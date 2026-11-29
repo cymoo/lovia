@@ -47,6 +47,9 @@ async def test_agent_as_tool() -> None:
     )
     result = await Runner.run(parent, "delegate to expert")
     assert result.output == "Got it: 42"
+    # The expert's input is the parent model's words, and is recorded as such.
+    (asked,) = [m for m in expert.model.calls[0] if m.role == "user"]  # type: ignore[union-attr]
+    assert (asked.content, asked.origin) == ("what is the answer?", "agent")
 
 
 async def test_agent_as_tool_forwards_max_turns() -> None:

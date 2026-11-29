@@ -20,3 +20,15 @@ export function parseReport(text) {
   if (!m) return null;
   return { id: m[1], ok: m[2] === 'done', agent: m[3], elapsed: Number(m[4]), body: m[5] ?? '' };
 }
+
+/**
+ * The report a user message is, going by who produced it (`origin`, as the
+ * server records it): a subagent's. What a person typed is never one, however
+ * it reads. A record older than origins names none; there the text decides.
+ * @param {string} text
+ * @param {string | null} [origin]
+ * @returns {SubagentReport | null}
+ */
+export function reportOf(text, origin) {
+  return origin === 'subagent' || origin == null ? parseReport(text) : null;
+}

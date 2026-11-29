@@ -66,6 +66,7 @@ class MessageCompletedData(TypedDict):
 class UserInjectedData(TypedDict):
     content: str
     turn: int
+    origin: str  # who produced it (InputEntry.origin)
 
 
 class ToolCallData(TypedDict):
@@ -537,7 +538,9 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
     if isinstance(ev, events.UserMessageInjected):
         return frame(
             "user_injected",
-            UserInjectedData(content=_text_parts(ev.content), turn=ev.turn),
+            UserInjectedData(
+                content=_text_parts(ev.content), turn=ev.turn, origin=ev.origin
+            ),
         )
     if isinstance(ev, events.ToolCallStarted):
         return frame(

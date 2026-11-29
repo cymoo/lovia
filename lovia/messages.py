@@ -37,7 +37,8 @@ class Message:
     :class:`ContentPart`\\ s (for multimodal input like images or files), or
     ``None`` when the assistant only emitted tool calls. ``tool_calls`` is only
     meaningful when ``role == "assistant"``; ``tool_call_id`` only when
-    ``role == "tool"``.
+    ``role == "tool"``. ``origin`` says who produced a ``user`` message (see
+    :attr:`InputEntry.origin <lovia.transcript.InputEntry.origin>`).
     """
 
     role: Role
@@ -46,6 +47,7 @@ class Message:
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str | None = None
     name: str | None = None  # optional: agent/tool display name
+    origin: str | None = None
 
     @property
     def text(self) -> str:
@@ -116,9 +118,16 @@ def system(text: str) -> Message:
 
 def user(
     content: "str | ContentPart | list[ContentPart]",
+    *,
+    origin: str | None = None,
 ) -> Message:
-    """Build a user message from a string, a single part, or a part list."""
-    return Message(role="user", content=normalize_content(content))
+    """Build a user message from a string, a single part, or a part list.
+
+    ``origin`` names who produced it when that is not the user — ``"agent"``
+    for a prompt another model wrote, say. Left out, a run's new input counts
+    as the user's.
+    """
+    return Message(role="user", content=normalize_content(content), origin=origin)
 
 
 def assistant(text: str) -> Message:

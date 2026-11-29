@@ -447,7 +447,8 @@ async def test_scheduler_injects_into_live_session() -> None:
         await Scheduler(deps).run_due()
 
         assert list(deps.supervisor._controllers) == ["conv"]  # no new session
-        assert ctrl.mailbox.drain() == ["do it"]  # the scheduled input was injected
+        (fired,) = ctrl.mailbox.drain()  # the scheduled input was injected
+        assert (fired.content, fired.origin) == ("do it", "scheduler")
         after = await store.get_schedule("s")
         assert after is not None
         assert after.last_session_id == "conv" and after.next_fire > now

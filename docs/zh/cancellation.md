@@ -57,7 +57,9 @@ Runner 在每个 Turn 开始时清空队列，并把每条内容作为普通用�
 | 操作 | 效果 |
 | --- | --- |
 | `token = mailbox.push(content)` | 把内容加入下一次 drain |
+| `mailbox.push(content, origin="...")` | 同上，并说明是谁产生的（见下） |
 | `mailbox.remove(token)` | 撤回尚未 drain 的内容 |
+| `mailbox.drain()` | 取出队列里的全部内容：每项带 `content`、`origin`、`token` |
 | `ctx.mailbox.push(content)` | 从 Tool 或 Hook 内追加指令 |
 
 `TurnStarted` Hook 紧接在该 Turn 的 drain 之前执行，因此 Hook 中 push 的内容会进入同一 Turn；
@@ -66,6 +68,29 @@ Runner 在每个 Turn 开始时清空队列，并把每条内容作为普通用�
 
 调用方提供的 Mailbox 在 Run 结束后仍可交给下一次 Run；Runner 自动创建的默认 Mailbox 则无法
 再次访问。Agent-as-tool 子 Run 会获得自己的 Mailbox。
+
+### 输入是谁产生的
+
+user 角色的消息并不都是用户输入的：子 Agent 的报告、定时任务的指令、Runner 自己的输出修复
+提示，都以同样的方式到达模型。因此每条输入都带一个 `origin`：
+
+| `origin` | 由谁产生 |
+| --- | --- |
+| `"user"` | 使用 Agent 的人 |
+| `"agent"` | 另一个模型：Agent-as-tool 的提示、子 Agent 的任务、`send_to_subagent` |
+| `"subagent"` | 子 Agent 交回的报告 |
+| `"scheduler"` | 定时任务的触发（`lovia web`） |
+| `"runtime"` | Runner 自己，例如输出修复的提示 |
+| `None` | 不知道：有 origin 之前的记录，或调用方自己构造、没有说明的历史 |
+
+没有写 origin 的新输入算作用户的：传给 `Runner.run` 的字符串或普通 `user(...)` 消息，以及
+不带参数的 `mailbox.push(content)`。替别人说话的代码要写明：`user(prompt, origin="agent")`、
+`mailbox.push(note, origin="my-plugin")`（插件用自己的名字；上面五个是 lovia 的）。
+`Message.origin`、`InputEntry.origin` 和 `UserMessageInjected.origin` 都带着它，经过 Session
+和 Checkpoint 也不丢。
+
+origin 是给检查、界面和审计用的标签，由提供输入的代码声明。它不改变发给模型的内容，也不会让
+内容获得更高的权限。
 
 ## 延伸阅读
 

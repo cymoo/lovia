@@ -150,6 +150,7 @@ def _copy(m: Message) -> Message:
         tool_calls=list(m.tool_calls),
         tool_call_id=m.tool_call_id,
         name=m.name,
+        origin=m.origin,
     )
 
 

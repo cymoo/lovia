@@ -148,11 +148,13 @@ class UserMessageInjected(MessageEvent):
     Emitted when the runner drains a :class:`~lovia.steering.Mailbox` entry and
     appends it to the transcript as a ``user`` message, so a live consumer can
     render the injected turn at the right point in the stream. ``turn`` is the
-    turn number at whose start the message was consumed.
+    turn number at whose start the message was consumed. ``origin`` is who
+    produced it (``InputEntry.origin``): not everything injected was typed.
     """
 
     content: "str | list[ContentPart]"
     turn: int
+    origin: str = "user"
 
 
 @dataclass

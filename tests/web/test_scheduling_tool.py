@@ -597,6 +597,7 @@ async def test_start_session_opens_a_spawned_chat() -> None:
     assert detail["origin"]["exists"] is True
     # It ran the instruction, recorded under its own source.
     assert detail["entries"][0]["content"] == "research tides"
+    assert detail["entries"][0]["origin"] == "agent"  # the model's words
     rec = await _wait_outcome(store, "spawn:s1")
     assert rec.session_id == new["id"] and rec.status == "completed"
     # The tool result names the chat; nothing is reported back beyond that.

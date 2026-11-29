@@ -68,7 +68,7 @@ Three guarantees shape every consumer:
 | `OutputDiscarded` | — | the turn's streamed deltas so far are void; clear what you rendered — a fresh stream follows |
 | `ModelRetrying` | `error`, `attempt`, `max_attempts`, `delay` | the model call failed transiently; per the [retry policy](retries.md), attempt `attempt + 1` follows in `delay` seconds |
 | `MessageCompleted` | `entries`, `usage`, `context_window` | one assistant turn fully assembled: the new `TranscriptEntry` values it produced, that model call's `Usage` (`input_tokens` is the prompt it sent), and the window the context policy budgeted it against (`None` when unknown) |
-| `UserMessageInjected` | `content`, `turn` | a [mailbox](cancellation.md#steering-a-live-run) message was folded in as a user turn |
+| `UserMessageInjected` | `content`, `turn`, `origin` | a [mailbox](cancellation.md#steering-a-live-run) message was folded in as a user turn; `origin` is [who produced it](cancellation.md#who-produced-an-input) |
 
 `OutputDiscarded` fires when the runner recovers from a mid-stream provider
 error by retrying

@@ -65,7 +65,9 @@ phase.
 | Operation | Effect |
 | --- | --- |
 | `token = mailbox.push(content)` | Queue content for the next drain |
+| `mailbox.push(content, origin="...")` | The same, naming who produced it (below) |
 | `mailbox.remove(token)` | Withdraw content that has not been drained |
+| `mailbox.drain()` | Take everything queued: items with `content`, `origin`, `token` |
 | `ctx.mailbox.push(content)` | Steer from a Tool or Hook |
 
 A `TurnStarted` Hook runs immediately before that turn's drain, so a push from
@@ -75,6 +77,32 @@ drained item emits [`UserMessageInjected`](streaming.md#model-output).
 Messages left in a caller-supplied mailbox remain available for a later run.
 Messages left in the runner-created default mailbox are unreachable. An
 Agent-as-tool sub-run deliberately gets its own mailbox.
+
+### Who produced an input
+
+Not every user-role message was typed by the user: a subagent's report, a
+scheduled instruction and the runner's own output-repair request reach the
+model the same way. Each input entry therefore carries an `origin`:
+
+| `origin` | Produced by |
+| --- | --- |
+| `"user"` | the person using the agent |
+| `"agent"` | another model: an Agent-as-tool prompt, a subagent's task, `send_to_subagent` |
+| `"subagent"` | a subagent, as its report |
+| `"scheduler"` | a schedule's fire (`lovia web`) |
+| `"runtime"` | the runner, such as an output-repair request |
+| `None` | unknown: a record from before origins, or history a caller built without saying |
+
+New input that names no origin is the user's: a string or a plain
+`user(...)` message given to `Runner.run`, and a bare `mailbox.push(content)`.
+Code that speaks for something else says so — `user(prompt, origin="agent")`,
+`mailbox.push(note, origin="my-plugin")` (a plugin uses a name of its own;
+the five above are lovia's). `Message.origin`, `InputEntry.origin` and
+`UserMessageInjected.origin` all carry it, through Sessions and Checkpoints.
+
+An origin is a label for your checks, your UI and your audit trail, claimed
+by the code that supplied the input. It does not change what the model is
+sent, and it gives content no extra authority.
 
 ## See also
 

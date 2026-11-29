@@ -57,6 +57,9 @@ async def test_custom_repair_strategy_retries_until_cap() -> None:
     assert result.output == Out(n=7)
     # Two repair prompts were issued before success.
     assert strategy.seen == 2
+    # They are the runner's, not something the user said.
+    origins = [m.origin for m in result.messages if m.role == "user"]
+    assert origins == ["user", "runtime", "runtime"]
 
 
 @pytest.mark.asyncio

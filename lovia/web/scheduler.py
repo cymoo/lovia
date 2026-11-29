@@ -27,6 +27,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from ..messages import user
 from .errors import WebError
 from .run_deps import RunTrigger, build_run_deps
 from .sse import SessionCreatedData
@@ -240,7 +241,7 @@ class Scheduler:
             target = sched.session_id
             live = self.deps.supervisor.get(target)
             if live is not None:
-                live.inject(fire_input(sched))
+                live.inject(fire_input(sched), origin="scheduler")
                 await self._advance(sched, now, last_session_id=target)
                 # Delivered into a live run — that run's outcome is its own
                 # (and recorded under the run's own source), so no record here.
@@ -341,7 +342,7 @@ class Scheduler:
                 await self.deps.supervisor.start(
                     session_id=target,
                     agent=agent,
-                    input=fire_input(sched),
+                    input=[user(fire_input(sched), origin="scheduler")],
                     is_new=is_new,
                     title_message=sched.input,
                     autostart=True,  # clientless: begin the run with no subscriber
@@ -357,7 +358,7 @@ class Scheduler:
             if exc.code == "run_active" and live is not None:
                 # A run took the chat while the hook ran: deliver into it, as
                 # for a chat already busy above.
-                live.inject(fire_input(sched))
+                live.inject(fire_input(sched), origin="scheduler")
                 await self._advance(sched, now, last_session_id=target)
                 return target
             if exc.code == "run_waiting":

@@ -179,6 +179,7 @@ async def test_mailbox_delivery_arrives_next_turn() -> None:
 
 
 async def test_wait_after_delivery_reports_already_delivered() -> None:
+    child = _child([text("findings!")])
     parent = Agent(
         name="parent",
         model=ScriptedProvider(
@@ -192,12 +193,19 @@ async def test_wait_after_delivery_reports_already_delivered() -> None:
             ]
         ),
         tools=[_barrier_tool()],
-        plugins=[Subagents(_child([text("findings!")]))],
+        plugins=[Subagents(child)],
     )
     result = await Runner.run(parent, "go")
     wait_out = _tool_result(result.entries, "c_wait")
     assert "already delivered" in wait_out
     assert "findings!" not in wait_out  # not repeated
+    # The delivered report is a user-role entry no user wrote; so is the
+    # prompt the child was started with.
+    (report,) = [m for m in result.messages if m.origin == "subagent"]
+    assert "findings!" in (report.content or "")
+    assert isinstance(child.model, ScriptedProvider)
+    (prompt,) = [m for m in child.model.calls[0] if m.role == "user"]
+    assert (prompt.content, prompt.origin) == ("research", "agent")
 
 
 # --------------------------------------------------------------------------- #
@@ -701,7 +709,9 @@ async def test_childspec_carries_the_spawn_mailbox() -> None:
     from lovia.steering import Mailbox
 
     assert isinstance(spec.mailbox, Mailbox)
-    assert spec.mailbox.drain() == ["extra constraint"]
+    (sent,) = spec.mailbox.drain()
+    # The parent model wrote it, not the user.
+    assert (sent.content, sent.origin) == ("extra constraint", "agent")
 
 
 # --------------------------------------------------------------------------- #

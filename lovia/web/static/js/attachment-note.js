@@ -6,7 +6,7 @@
 // instead of the raw "[Attached: …]" lines. Works whether the image
 // round-tripped inline (vision) or the turn flattened to text.
 
-import { parseReport } from './subagent-report.js';
+import { reportOf } from './subagent-report.js';
 import { isImagePath } from './util.js';
 
 // One path a line: a data directory may hold ", " (C:\Users\Li, Wei). The
@@ -22,14 +22,15 @@ const ABSOLUTE_PATH_RE = /^(\/|[A-Za-z]:[\\/]|\\\\)/;
 
 /**
  * @param {unknown} text A user turn's text.
+ * @param {string | null} [origin] Who produced the turn, when its record says.
  * @returns {{ text: string, attachments: { path?: string, name: string, kind: string }[] }}
  *   Uploads come back as `{ name, kind }` (served from the chat's folder),
  *   workspace files as `{ path, name, kind }`.
  */
-export function splitAttachmentNote(text) {
+export function splitAttachmentNote(text, origin) {
   if (typeof text !== 'string') return { text: '', attachments: [] };
   // A task's report carries no uploads; a note-shaped tail is its own text.
-  if (parseReport(text)) return { text, attachments: [] };
+  if (reportOf(text, origin)) return { text, attachments: [] };
   const m = text.match(NOTE_RE);
   const hit = m || text.match(LEGACY_NOTE_RE);
   if (!hit) return { text, attachments: [] };

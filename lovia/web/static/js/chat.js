@@ -2402,7 +2402,10 @@ function renderMessageActions(bubble) {
  */
 function branchCut(turn) {
   let next = turn.nextElementSibling;
-  while (next && !next.matches('.lv-turn.lv-user')) next = next.nextElementSibling;
+  // (A refused bubble is no turn of the chat: it never gets a ref.)
+  while (next && !next.matches('.lv-turn.lv-user:not(.lv-rejected)')) {
+    next = next.nextElementSibling;
+  }
   if (!next) return null;
   return /** @type {HTMLElement} */ (next).dataset.ref || undefined;
 }

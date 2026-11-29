@@ -12,7 +12,7 @@ pytest.importorskip("fastapi")
 from fastapi import Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from lovia import Agent, Todo, tool  # noqa: E402
+from lovia import Agent, Todo, __version__, tool  # noqa: E402
 from lovia.web import ChatUI, RouterDeps, create_app  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
@@ -1277,6 +1277,9 @@ def test_info_single_agent_capabilities() -> None:
     assert data["title"] == "lovia"
     assert data["agents"] == ["bot"]
     assert data["default_agent"] == "bot"
+    # The running code's version, not the installed metadata's (stale under
+    # an editable install).
+    assert data["version"] == __version__
     # ChatStore.in_memory() wires an InMemoryCheckpointer.
     assert data["features"]["checkpointing"] is True
     # _app disables title generation.

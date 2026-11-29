@@ -332,7 +332,10 @@ class TokenEstimator(Protocol):            # better-than-heuristic counting
 ```
 
 These are `runtime_checkable`, which only checks that the method *exists* — a
-wrong signature fails at call time. 
+wrong signature fails at call time. A provider that wraps another (caching,
+rate limiting, logging) must define each optional member it passes through,
+`supports_vision` included: from Python 3.12 the check doesn't see members
+reached through `__getattr__`, so such a wrapper silently loses them.
 [`ScriptedProvider`](testing.md) in `lovia.testing` is a complete, readable
 reference implementation.
 

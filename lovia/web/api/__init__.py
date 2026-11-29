@@ -13,9 +13,6 @@ mount into your own FastAPI app to build a custom front-end::
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
-
 try:
     from fastapi import APIRouter
 except ImportError as exc:  # pragma: no cover - depends on optional env
@@ -23,6 +20,7 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
     raise_missing_web_extra(exc)
 
+from ... import __version__
 from .. import desktop
 from ..schemas import DesktopInfo, ServerInfo, WorkspaceModesInfo
 from .agents import build_agents_router
@@ -40,13 +38,6 @@ from .workspace import build_workspace_router
 from .workspaces import build_workspaces_router
 
 __all__ = ["RouterDeps", "build_api_router"]
-
-
-def _lovia_version() -> str | None:
-    try:
-        return _pkg_version("lovia")
-    except PackageNotFoundError:  # pragma: no cover - source checkout w/o metadata
-        return None
 
 
 def _workspace_modes(deps: RouterDeps) -> WorkspaceModesInfo | None:
@@ -77,7 +68,7 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
             title=deps.title,
             agents=list(deps.agents),
             default_agent=deps.default_agent,
-            version=_lovia_version(),
+            version=__version__,
             # False only in the CLI's not-yet-configured state (no served
             # agents): the UI then shows the first-run setup instead of chat.
             configured=bool(deps.agents),

@@ -189,7 +189,12 @@ def test_a_providers_max_tokens_is_the_default_under_a_requests(spec: str) -> No
 
 
 def test_a_providers_max_tokens_takes_the_endpoints_dialect() -> None:
-    p = provider_from_string("openai:gpt-5", api_key="sk-test", max_tokens=800)
+    p = provider_from_string(
+        "openai:gpt-5",
+        api_key="sk-test",
+        base_url="https://api.openai.com/v1",  # not whatever OPENAI_BASE_URL says
+        max_tokens=800,
+    )
     payload = _payload(p, None)
     assert payload["max_completion_tokens"] == 800 and "max_tokens" not in payload
 

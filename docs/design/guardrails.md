@@ -178,12 +178,12 @@ Agent(..., tool_guardrails=[read_only])
 | 输出检查返回"到此结束" | 不做 | 以工具结果结尾的 run，`final_output`、结构化输出校验、Session 追加都没有定义（#260 评论） |
 | `origin` 提升权限、渲染成 system 消息 | 不做 | 硬规则，见第 1 节 |
 
-## 待决定
+## 已定（2026-11-29）
 
-1. **第 4 项要不要做。** 它没有现成的使用者；做的理由是把三处补齐，并且设计很小（复用 `Verdict` 和 `merge_verdicts`）。我的建议：做，放最后；如果代理工具那一段实现起来超过预期，就只留设计。
-2. **`Mailbox.push` 的默认来源**用 `"user"`（本文的选择）还是必填。必填更不容易标错，但每个调用点都要多写一个参数。
-3. **`output_continue_limit` 默认 3** 是否合适，以及要不要做成 `Agent` 字段。不做字段的话就是模块常量。
-4. **web 上被拒的 steer 怎么显示。** 本文只定了有 `InputRejected` 帧；具体样式留给第 2 项的 PR。
+1. **第 4 项做**，放最后。它没有现成的使用者；做的理由是把三处补齐，并且设计很小（复用 `Verdict` 和 `merge_verdicts`）。
+2. **`Mailbox.push` 的默认来源是 `"user"`**，不设为必填。
+3. **`Agent.output_continue_limit`，默认 3。**
+4. **web 上被拒的 steer 怎么显示**留给第 2 项的 PR；本文只定有 `InputRejected` 帧。
 
 ## 合并顺序
 

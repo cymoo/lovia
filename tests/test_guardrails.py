@@ -327,6 +327,90 @@ async def test_a_run_started_on_refused_steers_alone_calls_no_model() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_steer_arriving_while_the_only_leftover_is_refused_is_taken() -> None:
+    mailbox = Mailbox()
+    mailbox.push("banned leftover")
+
+    async def slow_banned(message: Message, ctx: Any) -> str | None:
+        if "banned" in message.text:
+            mailbox.push("just in time")  # queued, and told so, during the check
+            await asyncio.sleep(0)
+            return "banned word"
+        return None
+
+    provider = ScriptedProvider([text("ok")])
+    agent = Agent(name="a", model=provider, input_guardrails=[slow_banned])
+    result = await Runner.run(agent, [], mailbox=mailbox)
+    assert [m.text for m in result.messages if m.role == "user"] == ["just in time"]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_after_one_leftover_passed_keeps_it_in_the_snapshot() -> None:
+    mailbox = Mailbox()
+    mailbox.push("one")
+    mailbox.push("two")
+    token = CancelToken()
+
+    def stop_on_second(message: Message, ctx: Any) -> None:
+        if message.text == "two":
+            token.cancel("user stopped")  # a sync guardrail: no await to stop at
+
+    cp = InMemoryCheckpointer()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([text("never")]),
+        input_guardrails=[stop_on_second],
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent,
+            [],
+            mailbox=mailbox,
+            cancel_token=token,
+            checkpoint=CheckpointOptions(cp, "r1"),
+        )
+    # "one" left the mailbox for the transcript, so the snapshot must hold it;
+    # "two" was never settled, and stays queued.
+    snapshot = await cp.load("r1")
+    assert snapshot is not None and "one" in str(snapshot.entries)
+    assert [item.content for item in mailbox.pending()] == ["two"]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_wins_over_a_rejection_raised_after_it() -> None:
+    mailbox = Mailbox()
+    token = CancelToken()
+
+    def stop_then_reject(message: Message, ctx: Any) -> None:
+        if message.text == "steer":
+            token.cancel("user stopped")
+            raise GuardrailTripped("too late to matter")
+
+    provider = ScriptedProvider([call("trip", {}, call_id="c1"), text("never")])
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=[_pusher(mailbox, "steer")],
+        input_guardrails=[stop_then_reject],
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(agent, "go", mailbox=mailbox, cancel_token=token)
+    assert [item.content for item in mailbox.pending()] == ["steer"]
+
+
+@pytest.mark.asyncio
+async def test_a_raised_rejection_keeps_its_hint() -> None:
+    def strict(message: Message, ctx: Any) -> None:
+        raise GuardrailTripped("No attachments.", hint="Paste the text instead.")
+
+    agent = Agent(
+        name="a", model=ScriptedProvider([text("never")]), input_guardrails=[strict]
+    )
+    with pytest.raises(GuardrailTripped, match="Paste the text instead."):
+        await Runner.run(agent, "see attached")
+
+
+@pytest.mark.asyncio
 async def test_a_run_started_on_steers_goes_on_with_the_accepted_ones() -> None:
     mailbox = Mailbox()
     mailbox.push("banned leftover")

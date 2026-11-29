@@ -466,14 +466,22 @@ class RunLoop:
                     # began, as ``user`` entries the model sees on this call.
                     taken = False
                     refused: str | None = None
-                    async for ev in self._take_mailbox(state):
-                        if isinstance(ev, events.InputRejected):
-                            refused = refused or ev.reason
-                        else:
-                            taken = True
-                        yield ev
+                    while True:
+                        async for ev in self._take_mailbox(state):
+                            if isinstance(ev, events.InputRejected):
+                                refused = refused or ev.reason
+                            else:
+                                # In the transcript now: a stop from here on
+                                # must leave a snapshot that holds it.
+                                taken = admitted = True
+                            yield ev
+                        # A run started on what was queued, all of it refused
+                        # so far, has no instruction yet: what arrived during
+                        # those checks is its to take before it gives up.
+                        if admitted or refused is None or not self.mailbox:
+                            break
                     if not admitted:
-                        if refused is not None and not taken:
+                        if refused is not None:
                             # Everything this run was started on was refused:
                             # the model has no new instruction to act on.
                             raise GuardrailTripped(f"input guardrail: {refused}")

@@ -210,7 +210,9 @@ async def test_wait_after_delivery_reports_already_delivered() -> None:
 
 async def test_wait_says_so_when_a_guardrail_refused_the_report() -> None:
     def no_reports(message: Any, ctx: Any) -> str | None:
-        return "reports are not accepted" if message.origin == "subagent" else None
+        if message.origin == "subagent":
+            return f"not accepted: {message.text}"  # a reason that quotes it
+        return None
 
     parent = Agent(
         name="parent",
@@ -230,11 +232,13 @@ async def test_wait_says_so_when_a_guardrail_refused_the_report() -> None:
     )
     result = await Runner.run(parent, "go")
     # The report left the mailbox without entering the transcript: the model
-    # is not told it was delivered.
+    # is not told it was delivered — nor the guardrail's reason, which may
+    # quote what was refused.
     assert not any(m.origin == "subagent" for m in result.messages)
     wait_out = _tool_result(result.entries, "c_wait")
-    assert "refused its report: reports are not accepted" in wait_out
-    assert "already delivered" not in wait_out and "findings!" not in wait_out
+    assert "its report was refused by an input guardrail" in wait_out
+    assert "already delivered" not in wait_out
+    assert "findings!" not in str(result.entries)
 
 
 # --------------------------------------------------------------------------- #

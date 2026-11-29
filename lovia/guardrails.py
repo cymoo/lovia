@@ -57,40 +57,49 @@ async def input_rejection(
 
     Fails closed: a guardrail that raises, or returns something outside its
     contract, rejects. :class:`~lovia.RunCancelled` passes through, and a stop
-    issued while a guardrail was deciding wins over its answer.
+    issued while a guardrail was deciding wins over whatever it answered.
     """
     for guard in guardrails:
-        try:
-            verdict = guard(message, ctx)
-            if inspect.isawaitable(verdict):
-                verdict = await verdict
-                ctx.cancel_token.check()
-        except RunCancelled:
-            raise
-        except GuardrailTripped as exc:
-            return exc.args[0] if exc.args and exc.args[0] else "rejected"
-        except Exception as exc:
-            logger.warning(
-                "guardrail.error: %s failed (%s); the message is rejected",
-                getattr(guard, "__qualname__", guard),
-                type(exc).__name__,
-            )
-            logger.debug("guardrail.error: traceback", exc_info=True)
-            return _FAILED
-        if verdict is None or verdict is False or verdict == "":
-            continue
-        if verdict is True:
-            return "rejected"
-        if isinstance(verdict, str):
-            return verdict
-        logger.warning(
-            "guardrail.error: %s returned %s, not a reason or None; "
-            "the message is rejected",
-            getattr(guard, "__qualname__", guard),
-            type(verdict).__name__,
-        )
-        return _FAILED
+        reason = await _ask(guard, message, ctx)
+        ctx.cancel_token.check()
+        if reason is not None:
+            return reason
     return None
+
+
+async def _ask(
+    guard: InputGuardrail, message: Message, ctx: RunContext[Any]
+) -> str | None:
+    """One input guardrail's answer: the reason it rejects, or ``None``."""
+    try:
+        verdict = guard(message, ctx)
+        if inspect.isawaitable(verdict):
+            verdict = await verdict
+    except RunCancelled:
+        raise
+    except GuardrailTripped as exc:
+        return str(exc) or "rejected"  # with its hint, if it gave one
+    except Exception as exc:
+        logger.warning(
+            "guardrail.error: %s failed (%s); the message is rejected",
+            getattr(guard, "__qualname__", guard),
+            type(exc).__name__,
+        )
+        logger.debug("guardrail.error: traceback", exc_info=True)
+        return _FAILED
+    if verdict is None or verdict is False:
+        return None
+    if verdict is True:
+        return "rejected"
+    if isinstance(verdict, str):
+        return verdict or None
+    logger.warning(
+        "guardrail.error: %s returned %s, not a reason or None; "
+        "the message is rejected",
+        getattr(guard, "__qualname__", guard),
+        type(verdict).__name__,
+    )
+    return _FAILED
 
 
 async def _run_guardrail(

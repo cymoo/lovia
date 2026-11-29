@@ -166,6 +166,25 @@ async def test_a_verdict_built_wrong_denies_rather_than_asks() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_denial_stands_with_its_reason_whatever_comes_after() -> None:
+    def later_one_breaks(c: ToolCall, args: dict[str, Any], ctx: Any) -> None:
+        raise RuntimeError("not reached: the call is already refused")
+
+    provider = ScriptedProvider(
+        [call("write_file", {"path": "a.txt"}, call_id="c1"), text("ok")]
+    )
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=[write_file],
+        tool_guardrails=[_read_only, later_one_breaks],
+    )
+    result = await Runner.run(agent, "go")
+    # The model is told why, not that something failed.
+    assert "This chat is read-only." in _result(result.entries, "c1").output
+
+
+@pytest.mark.asyncio
 async def test_a_stop_does_not_wait_on_the_next_guardrail() -> None:
     token = CancelToken()
     asked: list[str] = []

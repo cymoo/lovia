@@ -237,5 +237,7 @@ async def tool_verdict(
             )
             logger.debug("guardrail.error: traceback", exc_info=True)
             return Verdict("deny", "a tool guardrail failed")
+        if verdict.action == "deny":
+            return verdict  # settled, with its reason: nothing later can lift it
         ctx.cancel_token.check()  # a stop does not wait on the next one
     return verdict

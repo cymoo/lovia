@@ -1,6 +1,6 @@
 # 拦截机制：输入来源、三处检查点
 
-> 状态：已定稿，待实现；经两轮外部评审（见文末） · 2026-11-29 · 范围：核心（`transcript.py`、`messages.py`、`steering.py`、`guardrails.py`、`checkpointer.py`、`runtime/`、`plugins/subagents.py`、`plugins/mcp.py`）；`lovia/web` 只做接线和显示。
+> 状态：已实现（#591–#593 及工具检查的 PR，v0.9.321–324；与本文的出入见文末"实现记录"）；经两轮外部评审（见文末） · 2026-11-29 · 范围：核心（`transcript.py`、`messages.py`、`steering.py`、`guardrails.py`、`checkpointer.py`、`runtime/`、`plugins/subagents.py`、`plugins/mcp.py`）；`lovia/web` 只做接线和显示。
 >
 > 行号指向 `main`（`9ca71bd9`，v0.9.320）。涉及 #562、#309、#260、#261。
 
@@ -275,3 +275,14 @@ Agent(..., tool_guardrails=[read_only])
 - **与现有 API 对齐。** 工具检查的返回值与 `Tool.permission` 相同；`user(..., origin=)`；`scheduler` 按生产者命名。
 
 没有采纳的都在"不做和暂缓"里，多数是现有行为而不是这次引入的。
+
+## 实现记录
+
+实现时与上文不同的地方：
+
+- **停止等待中的 run，排队的报告仍然保留**（第 2 节写的是整个队列都不写）。丢掉它就丢了子任务的结果，而"停止之后到达的报告直接写 Session"本来就是保留的路径；其余没经过检查的（用户的消息、定时任务的指令）不写。
+- **`Continue(feedback, required=False)`**（第 3 节没有）。只在 run 还有轮次、回合和预算时才要求继续，否则答案算通过。Subagents 的检查用它：否则在 `output_continue_limit=0` 或最后一个回合收尾的 run 会从成功变成失败。
+- **head 里是一个 `output_step`**，装着两个计数、`candidate` 和候选答案的结束原因，而不是三个并列的字段。
+- **`candidate` 标记保留到 run 存为已完成为止**，不是在答案被接受时清掉：接受之后、完成记录落盘之前崩溃，resume 仍然处置同一份答案。
+- **代理工具的内部字段叫 `Tool._forwards`**，由 `call_mcp_tool` 的 `permission` 和工具检查共用同一个解析函数。
+- **web 上被拒的 steer**：排队的气泡保持虚线，下面显示原因；没有对应气泡时（唤醒等待中的 run 的消息、另一个标签页发的）弹一条提示。Runner 发回给模型的话（输出检查的反馈、输出修复的提示）画成一张"已发回给模型"的通知卡。

@@ -53,6 +53,7 @@
 | `input_guardrails` | `[]` | 每条新的用户消息进入 Run 之前执行的检查 |
 | `output_guardrails` | `[]` | 对最终输出的检查：通过、拒绝，或 `Continue(feedback)` |
 | `output_continue_limit` | `3` | 输出护栏用 `Continue` 把一次 Run 送回去的轮数上限 |
+| `tool_guardrails` | `[]` | 审批之前对每次 Tool 调用的检查：`"deny"`、`"ask"`、`Verdict` 或 `None` |
 | `default_tool_retries` | `0` | `retries` 为 `None` 的 Tool 所使用的重试次数 |
 | `default_tool_timeout` | `None` | `timeout` 为 `None` 的 Tool 所使用的单次超时秒数 |
 | `max_tool_output_chars` | `200_000` | Agent 级 Tool 渲染结果上限；`None` 表示完整保存 |
@@ -139,6 +140,7 @@ Schema 推导、执行、审批和错误语义见[工具](tools.md)。
 | `hooks` | `None` | 与 Agent Hook 一起分发的事件处理器 |
 | `input_guardrails` | `[]` | 与 Agent 自身的检查一起，对每条新的用户消息执行 |
 | `output_guardrails` | `[]` | 合并到输出检查点的检查 |
+| `tool_guardrails` | `[]` | 与 Agent 自身的检查一起，对这次 Run 的每次 Tool 调用执行 |
 | `aclose` | no-op 协程 | 尽力执行的异步资源清理 |
 
 生命周期与状态作用域规则见[插件](plugins.md)。

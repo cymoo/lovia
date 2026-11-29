@@ -54,6 +54,7 @@ See [Running agents](running.md) for input forms and lifecycle semantics.
 | `input_guardrails` | `[]` | Checks asked about each new user message before it enters the Run |
 | `output_guardrails` | `[]` | Checks on the final output: pass, reject, or `Continue(feedback)` |
 | `output_continue_limit` | `3` | Rounds a Run's output guardrails may send it back with `Continue` |
+| `tool_guardrails` | `[]` | Checks on every Tool call before approval: `"deny"`, `"ask"`, a `Verdict`, or `None` |
 | `default_tool_retries` | `0` | Retry count for Tools whose `retries` is `None` |
 | `default_tool_timeout` | `None` | Per-attempt seconds for Tools whose `timeout` is `None` |
 | `max_tool_output_chars` | `200_000` | Agent-wide cap on rendered Tool results; `None` stores in full |
@@ -143,6 +144,7 @@ See [Tools](tools.md) for schema derivation, execution, approval, and errors.
 | `hooks` | `None` | Event handlers dispatched with Agent Hooks |
 | `input_guardrails` | `[]` | Checks asked, with the Agent's own, about each new user message |
 | `output_guardrails` | `[]` | Checks merged at the output checkpoint |
+| `tool_guardrails` | `[]` | Checks asked, with the Agent's own, about every Tool call of the Run |
 | `aclose` | no-op coroutine | Best-effort asynchronous resource cleanup |
 
 See [Plugins](plugins.md) for lifecycle and state-scoping rules.

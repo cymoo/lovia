@@ -31,7 +31,14 @@ from dataclasses import dataclass, field, replace
 from typing import Any, AsyncIterator
 
 from .. import events
-from ..approvals import Approval, ApprovalChannel, _Suspension
+from ..approvals import (
+    Approval,
+    ApprovalChannel,
+    Verdict,
+    _Suspension,
+    merge_verdicts,
+)
+from ..guardrails import tool_verdict
 from ..handoff import _HandoffSignal
 from ..messages import ToolCall
 from ..exceptions import RunCancelled, RunSuspended
@@ -224,12 +231,31 @@ class ToolCallProcessor:
             yield self._rejected(state, call, err)
             return
 
-        waited = False
-        try:
+        guardrails = state.agent.tool_guardrails + state.active.plugins.tool_guardrails
+
+        async def judge() -> Verdict:
+            """The tool's own verdict and the tool guardrails', the stricter
+            of them standing. What is judged at preflight is judged again,
+            the same way, when a waiting request is rechecked."""
             verdict = tool.decide(args, state.run_ctx)
             if inspect.isawaitable(verdict):
-                waited = True
                 verdict = await verdict
+            if verdict.action == "deny" or not guardrails:
+                return verdict
+            # A tool that only forwards is judged as the call it will make.
+            seen, seen_args = call, args
+            target = tool._forwards(args) if tool._forwards is not None else None
+            if target is not None:
+                name, seen_args = target
+                seen = ToolCall(id=call.id, name=name, arguments=json.dumps(seen_args))
+            return merge_verdicts(
+                verdict, await tool_verdict(guardrails, seen, seen_args, state.run_ctx)
+            )
+
+        try:
+            verdict = await judge()
+        except RunCancelled:
+            raise
         except Exception as exc:
             # Fail closed, and — like every other outcome — leave a
             # ToolResultEntry: a raising (or bool-returning) predicate must
@@ -246,11 +272,10 @@ class ToolCallProcessor:
             err = f"Tool {call.name} was denied by policy: permission check failed."
             yield self._rejected(state, call, err)
             return
-        if waited:
-            # A stop issued while an async predicate was deciding is the last
-            # word, as it is after the approval wait below. Outside the try:
-            # RunCancelled is a run-control signal, not a failed check.
-            self.cancel_token.check()
+        # A stop issued while a predicate or a guardrail was deciding is the
+        # last word, as it is after the approval wait below. Outside the try:
+        # RunCancelled is a run-control signal, not a failed check.
+        self.cancel_token.check()
         if verdict.action == "deny":
             err = _with_reason(f"Tool {call.name} was denied by policy", verdict.reason)
             yield self._rejected(state, call, err)
@@ -267,7 +292,7 @@ class ToolCallProcessor:
                 _channel=self.approvals,
                 # The same check, for a consumer that changes the permissions
                 # while the request waits (ApprovalRequired.recheck).
-                _judge=lambda: tool.decide(args, state.run_ctx),
+                _judge=judge,
             )
             yield request
             handler = state.agent.approval_handler

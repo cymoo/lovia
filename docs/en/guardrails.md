@@ -2,7 +2,8 @@
 
 Prompts are not a substitute for programmatic validation. Guardrails have a
 veto: **input guardrails** check each user message before it enters the run,
-and **output guardrails** check the final result before it returns.
+**output guardrails** check the final result before it returns, and
+[**tool guardrails**](#tool-guardrails) check every tool call before it runs.
 
 ```python
 from lovia import Agent
@@ -30,7 +31,8 @@ agent = Agent(
 | --- | --- |
 | What a user (or anything else) sends the agent | Input guardrail |
 | The final answer | Output guardrail |
-| One Tool's side effect | [Tool approval](tools.md#tool-approval), not a guardrail |
+| A call to a Tool you wrote | That Tool's own [`permission`](tools.md#tool-approval) |
+| A call to any Tool — a plugin's, an MCP server's | [Tool guardrail](#tool-guardrails) |
 
 ## The contract
 
@@ -119,6 +121,63 @@ tenant-aware (`ctx.deps`), usage-aware (`ctx.usage`), or transcript-aware
 [Plugins](plugins.md) may contribute guardrails too — they are asked along
 with the agent's own, and the loop (never the plugin) owns the abort.
 
+## Tool guardrails
+
+A Tool's [`permission`](tools.md#tool-approval) says whether *that* Tool may
+run. It is the right place for a Tool you wrote. It cannot say anything about
+a Tool someone else wrote — a plugin's, or the sixty an MCP server brings. A
+tool guardrail can: it is asked about every tool call of the run.
+
+```python
+from lovia import Agent, Verdict
+
+WRITES = {"create_issue", "merge_pull_request", "delete_branch"}
+
+
+def read_only(call, args, ctx):
+    if call.name in WRITES:
+        return Verdict("deny", "This chat is read-only.")
+
+
+agent = Agent(name="triage", model="<model>", plugins=[github],
+              tool_guardrails=[read_only])
+```
+
+- **Called as `fn(call, args, ctx)`**, sync or async: `call.name` and
+  `call.id` name the call, `args` are its parsed arguments. Both are copies
+  of the guardrail's own — changing them changes nothing.
+- **It answers as a `permission` does**: `"deny"`, `"ask"`, or a
+  [`Verdict`](tools.md#tool-approval) carrying a reason (and, for `ask`, the
+  scopes a grant would cover). `None` is no opinion. Here a returned string
+  is a decision, not a reason — `Verdict("deny", "why")` gives the reason.
+- **It can only tighten.** The strictest answer stands, among the guardrails
+  and the Tool's own `permission`. `"allow"` is no opinion: it does not let
+  through a call the Tool itself asks about.
+- **What follows is the Tool's usual path**: a `deny` is told to the model as
+  an error result, with your reason, and the run goes on; an `ask` goes
+  through the [approval](tools.md#tool-approval) flow.
+- **Before approval, and before the Tool runs.** A call is judged once when
+  the model asks for it — not again on a retry of the Tool.
+- **A tool reached through another is judged as itself.** An MCP server
+  loaded on demand is called through `call_mcp_tool`; the guardrail is asked
+  about the tool that call names, with its arguments, once. Write the rule
+  for the tool's name, however it is reached.
+
+Three things to keep in mind:
+
+- **A guardrail that breaks, denies** — one that raises, or returns
+  something that is not a decision (a `bool` is not: `True` reads as
+  "allowed" to some and "ask" to others).
+- **It may be asked about one call more than once.** A resumed run judges a
+  call it was suspended on again, and so does a serving layer that
+  [rechecks](tools.md#tool-approval) a waiting approval after the user
+  changes a setting. Calls made earlier in the same turn may still be
+  running. Answer from the call and the state of the world; do not count
+  calls or spend a quota inside one.
+- **It decides, it does not rewrite** — not the arguments, and not the
+  result. To change what a Tool you own receives or returns, use a
+  [tool policy](tools.md#tool-policies).
+
 ## Recipes
 
 **Check only what a person typed** — an input guardrail is asked about every
@@ -198,9 +257,10 @@ pre-processing for input.
 - **Guardrail latency is run latency.** Input guardrails sit before the
   model call; an LLM-screening guardrail adds a full round-trip. Keep the
   fast checks first in the list.
-- **Tool calls and streamed text are out of scope.** To police individual
-  tool calls, use [approval](tools.md#tool-approval) or a tool policy; to
-  police streamed text, filter in your consumer.
+- **Tool results and streamed text are out of scope.** No guardrail sees
+  what a Tool returned, or the answer's text as it streams: wrap a Tool you
+  own in a [tool policy](tools.md#tool-policies), and filter streamed text
+  in your consumer.
 
 ## See also
 

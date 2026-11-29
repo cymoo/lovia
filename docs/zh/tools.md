@@ -186,7 +186,10 @@ Plugin 提供的工具起作用：标注后，这个工具不再提供给不收�
 ## 工具审批
 
 每个 Tool 都带一个 `permission`：`"allow"`（默认）直接执行，`"ask"` 交给人决定，
-`"deny"` 拒绝。它可以是常量、带理由的 `Verdict`，或接收已解析参数和实时 Run Context 的谓词：
+`"deny"` 拒绝。它可以是常量、带理由的 `Verdict`，或接收已解析参数和实时 Run Context 的谓词。
+（想给不是你写的 Tool 定规则，比如插件的、MCP server 的，就给 Agent 配一个
+[工具护栏](guardrails.md#工具护栏)：每次调用都会问到它，它和 Tool 自己的 `permission` 里更严的
+那个生效。）
 
 ```python
 from lovia import Agent, Runner, Verdict, events, tool

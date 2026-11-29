@@ -45,7 +45,7 @@ so derive nothing from it here.
 | `instructions` | static text appended to the system prompt, rendered once at run start |
 | `view_injectors` | called **every turn**; their entries are appended to that turn's model view only — never persisted |
 | `hooks` | an `AgentHooks` receiving every run event, dispatched alongside the agent's own |
-| `input_guardrails` / `output_guardrails` | [guardrails](guardrails.md) asked along with the agent's own |
+| `input_guardrails` / `output_guardrails` / `tool_guardrails` | [guardrails](guardrails.md) asked along with the agent's own; a plugin's tool guardrail covers every tool of the run, not only its own |
 | `aclose` | coroutine awaited when the run ends (LIFO across plugins, best effort) |
 
 Plugin contributions merge into fixed extension points; the Plugin does not

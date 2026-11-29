@@ -86,6 +86,9 @@ class ConfigRuntime:
         # the config write endpoints then insist on a loopback Host header
         # (the DNS-rebinding guard; see api/config.py).
         self.require_local_host = False
+        # Names besides this machine's own that pass that check: what
+        # ``serve(allowed_hosts=)`` was given.
+        self.allowed_hosts: frozenset[str] = frozenset()
         self._deps: RouterDeps | None = None
         self._lock = asyncio.Lock()
         self._retire_tasks: set[asyncio.Task[None]] = set()

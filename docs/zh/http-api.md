@@ -109,7 +109,7 @@ API 路由抛出的错误都使用同一种响应体：
 | --- | --- | --- |
 | `invalid_request` | 400 / 422 | 输入格式错误或为空，被路由拒绝 |
 | `server_token` | 401 | 缺少 server token，或 token 无效 |
-| `local_origin_required` | 403 | 未配置认证时，从非本机 `Host` 修改配置 |
+| `local_origin_required` | 403 | 服务绑定回环地址且未配置认证时，来自非本机 `Host` 的请求 |
 | `path_denied` | 403 | 工作区策略拒绝访问该路径 |
 | `agent_not_found` | 404 | 没有以该名称提供服务的 Agent |
 | `session_not_found` | 404 | 聊天不存在 |

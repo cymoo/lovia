@@ -51,20 +51,23 @@ mailbox.push("重点检查 14:00 左右的 5xx 峰值。")
 result = await handle
 ```
 
-Runner 在每个 Turn 开始时清空队列，并把每条内容作为普通用户消息持久化。`push()` 不会打断
-当前正在进行的模型请求或 Tool 阶段。
+Runner 在每个 Turn 开始时逐条取出此刻已排队的消息，并把每条作为普通用户消息持久化；如果
+[输入护栏](guardrails.md)拒绝了某一条，这条消息会被丢弃，Run 继续。`push()` 不会打断当前
+正在进行的模型请求或 Tool 阶段。
 
 | 操作 | 效果 |
 | --- | --- |
-| `token = mailbox.push(content)` | 把内容加入下一次 drain |
+| `token = mailbox.push(content)` | 把内容排到下一个 Turn；token（字符串）是它的名字 |
 | `mailbox.push(content, origin="...")` | 同上，并说明是谁产生的（见下） |
-| `mailbox.remove(token)` | 撤回尚未 drain 的内容 |
-| `mailbox.drain()` | 取出队列里的全部内容：每项带 `content`、`origin`、`token` |
+| `mailbox.push(content, token="...")` | 同上，用你自己给的 token：要唯一，这样 push 之前就知道它 |
+| `mailbox.remove(token)` | 撤回尚未被取走的内容 |
+| `mailbox.pending()` | 查看队列里的内容，不取走：每项带 `content`、`origin`、`token` |
+| `mailbox.drain()` | 取出队列里的全部内容（同样的条目） |
 | `ctx.mailbox.push(content)` | 从 Tool 或 Hook 内追加指令 |
 
-`TurnStarted` Hook 紧接在该 Turn 的 drain 之前执行，因此 Hook 中 push 的内容会进入同一 Turn；
-其他位置 push 的内容进入下一 Turn。每条取出的消息都会发出
-[`UserMessageInjected`](streaming.md#模型输出)。
+`TurnStarted` Hook 紧接在该 Turn 取 mailbox 之前执行，因此 Hook 中 push 的内容会进入同一 Turn；
+其他位置 push 的内容进入下一 Turn。每条消息都由一个带着它 token 的事件了结：进入 Run 时是
+[`UserMessageInjected`](streaming.md#模型输出)，被护栏拒绝时是 `InputRejected`。
 
 调用方提供的 Mailbox 在 Run 结束后仍可交给下一次 Run；Runner 自动创建的默认 Mailbox 则无法
 再次访问。Agent-as-tool 子 Run 会获得自己的 Mailbox。

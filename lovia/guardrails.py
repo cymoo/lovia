@@ -1,42 +1,100 @@
-"""Guardrails — pre-run input checks and post-run output checks.
+"""Guardrails — checks with a veto over what enters a run and what it returns.
 
-A guardrail is just an async callable. Wrap one to gain a programmatic veto
-over runs:
+A guardrail is a callable, sync or async:
 
-* **Input guardrails** receive the rendered initial transcript before the
-  first model call. Use them to block obvious abuse, enforce length limits,
-  PII redaction, etc.
-* **Output guardrails** receive the run's final output. Use them to assert
-  invariants the model can violate (e.g. "must mention a citation").
+* **Input guardrails** are called as ``fn(message, ctx)``, once for each
+  ``user`` message about to enter the transcript: the run's opening input, and
+  every message a :class:`~lovia.steering.Mailbox` delivers later. A rejected
+  message never reaches the model.
+* **Output guardrails** are called as ``fn(output, ctx)`` with the run's final
+  output. Use them to assert invariants the model can violate (e.g. "must
+  mention a citation").
 
-Any guardrail may signal a violation by raising :class:`GuardrailTripped`,
-or by returning a truthy reason string. Returning ``None`` (or nothing)
-indicates the value is acceptable.
+A guardrail rejects by returning a reason string (or ``True``), or by raising
+:class:`GuardrailTripped`. ``None`` or ``False`` passes.
+
+A guardrail decides; it does not rewrite. And it may be asked the same thing
+twice (a run started over), so it should answer "is this acceptable now" and
+keep no count.
 """
 
 from __future__ import annotations
 
 import inspect
-from typing import Any, Awaitable, Callable, Union
+import logging
+from typing import Any, Awaitable, Callable, Sequence, Union
 
-from .exceptions import GuardrailTripped
+from .exceptions import GuardrailTripped, RunCancelled
 from .messages import Message
 from .run_context import RunContext
 
+logger = logging.getLogger(__name__)
 
 GuardrailVerdict = Union[None, str, bool]
-"""Falsy (``None``/``False``/``""``) means OK; a non-empty string or ``True``
-triggers a violation."""
+"""``None``, ``False`` or ``""`` passes; a non-empty string rejects with that
+reason, ``True`` with a generic one."""
+
+InputGuardrail = Callable[
+    [Message, RunContext[Any]], "GuardrailVerdict | Awaitable[GuardrailVerdict]"
+]
+"""``fn(message, ctx)``: one new ``user`` message. ``message.origin`` says who
+produced it; what was accepted before it is in ``ctx.entries``."""
+
+OutputGuardrail = Callable[
+    [Any, RunContext[Any]], "GuardrailVerdict | Awaitable[GuardrailVerdict]"
+]
+"""``fn(output, ctx)``: the run's final output, parsed."""
+
+# What the sender is told when a guardrail broke instead of deciding: the
+# exception's own text may quote the input it choked on.
+_FAILED = "the input guardrail failed"
 
 
-# Accept any callable, sync or async, returning a verdict or raising directly.
-# Input guardrails are called as ``fn(messages, ctx)``, output guardrails as
-# ``fn(output, ctx)`` — see the module docstring.
-GuardrailFn = Callable[..., "GuardrailVerdict | Awaitable[GuardrailVerdict]"]
+async def input_rejection(
+    guardrails: Sequence[InputGuardrail], message: Message, ctx: RunContext[Any]
+) -> str | None:
+    """Why ``message`` may not enter the run, or ``None`` when it may.
+
+    Fails closed: a guardrail that raises, or returns something outside its
+    contract, rejects. :class:`~lovia.RunCancelled` passes through, and a stop
+    issued while a guardrail was deciding wins over its answer.
+    """
+    for guard in guardrails:
+        try:
+            verdict = guard(message, ctx)
+            if inspect.isawaitable(verdict):
+                verdict = await verdict
+                ctx.cancel_token.check()
+        except RunCancelled:
+            raise
+        except GuardrailTripped as exc:
+            return exc.args[0] if exc.args and exc.args[0] else "rejected"
+        except Exception as exc:
+            logger.warning(
+                "guardrail.error: %s failed (%s); the message is rejected",
+                getattr(guard, "__qualname__", guard),
+                type(exc).__name__,
+            )
+            logger.debug("guardrail.error: traceback", exc_info=True)
+            return _FAILED
+        if verdict is None or verdict is False or verdict == "":
+            continue
+        if verdict is True:
+            return "rejected"
+        if isinstance(verdict, str):
+            return verdict
+        logger.warning(
+            "guardrail.error: %s returned %s, not a reason or None; "
+            "the message is rejected",
+            getattr(guard, "__qualname__", guard),
+            type(verdict).__name__,
+        )
+        return _FAILED
+    return None
 
 
 async def _run_guardrail(
-    guard: GuardrailFn,
+    guard: OutputGuardrail,
     arg: Any,
     ctx: RunContext[Any],
     *,
@@ -53,15 +111,8 @@ async def _run_guardrail(
     raise GuardrailTripped(f"{kind} guardrail: {verdict}")
 
 
-async def check_input_guardrails(
-    guardrails: list[GuardrailFn], messages: list[Message], ctx: RunContext[Any]
-) -> None:
-    for g in guardrails:
-        await _run_guardrail(g, messages, ctx, kind="input")
-
-
 async def check_output_guardrails(
-    guardrails: list[GuardrailFn], output: Any, ctx: RunContext[Any]
+    guardrails: Sequence[OutputGuardrail], output: Any, ctx: RunContext[Any]
 ) -> None:
     for g in guardrails:
         await _run_guardrail(g, output, ctx, kind="output")

@@ -145,16 +145,35 @@ class MessageCompleted(MessageEvent):
 class UserMessageInjected(MessageEvent):
     """A mid-run injected message, consumed at the start of a turn.
 
-    Emitted when the runner drains a :class:`~lovia.steering.Mailbox` entry and
+    Emitted when the runner takes a :class:`~lovia.steering.Mailbox` entry and
     appends it to the transcript as a ``user`` message, so a live consumer can
     render the injected turn at the right point in the stream. ``turn`` is the
     turn number at whose start the message was consumed. ``origin`` is who
     produced it (``InputEntry.origin``): not everything injected was typed.
+    ``token`` is the one its ``push`` returned, so a sender can tell which of
+    its messages this is.
     """
 
     content: "str | list[ContentPart]"
     turn: int
     origin: str = "user"
+    token: str | None = None
+
+
+@dataclass
+class InputRejected(MessageEvent):
+    """A mailbox message an input guardrail refused, at the start of a turn.
+
+    The message is dropped — it never enters the transcript, and the model is
+    not told — and the run goes on. The event carries no content: ``token``
+    (its ``push``'s) says which message it was, ``origin`` who produced it,
+    and ``reason`` what the guardrail gave.
+    """
+
+    token: str
+    origin: str
+    reason: str
+    turn: int
 
 
 @dataclass

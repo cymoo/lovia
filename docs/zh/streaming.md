@@ -64,7 +64,8 @@ result = await handle.result()
 | `OutputDiscarded` | — | 本轮已流出的 delta 作废；清掉你渲染的内容，之后会有一条新的流 |
 | `ModelRetrying` | `error`, `attempt`, `max_attempts`, `delay` | 模型调用遇到暂时性错误；按[重试策略](retries.md)，`delay` 秒后进行第 `attempt + 1` 次尝试 |
 | `MessageCompleted` | `entries`, `usage`, `context_window` | 一轮 assistant 回复已完整组装：包含它产生的新 `TranscriptEntry`、这次模型调用的 `Usage`（`input_tokens` 即它发出的提示长度），以及上下文策略为它做预算所依据的窗口（未知时为 `None`） |
-| `UserMessageInjected` | `content`, `turn`, `origin` | [mailbox](cancellation.md#在运行中追加指令) 消息被折入为用户消息；`origin` 是[谁产生的](cancellation.md#输入是谁产生的) |
+| `UserMessageInjected` | `content`, `turn`, `origin`, `token` | [mailbox](cancellation.md#在运行中追加指令) 消息被折入为用户消息；`origin` 是[谁产生的](cancellation.md#输入是谁产生的)，`token` 是 `push` 返回的那个 |
+| `InputRejected` | `token`, `origin`, `reason`, `turn` | [输入护栏](guardrails.md)拒绝了一条 mailbox 消息：消息被丢弃，Run 继续。不带内容，`token` 说明是哪一条 |
 
 当 runner 通过重试从 provider 的中途流式错误中恢复时，会触发
 `OutputDiscarded`

@@ -28,7 +28,6 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable
 
 if TYPE_CHECKING:
-    from ..messages import Message
     from ..workspace.protocol import WorkspaceSession
 
 from .. import events
@@ -55,6 +54,7 @@ from ..context import CompactionRequest, Compaction, ContextPolicy, ContextResul
 from ..exceptions import (
     BudgetExceeded,
     ContextOverflowError,
+    GuardrailTripped,
     MaxTurnsExceeded,
     OutputValidationError,
     RunCancelled,
@@ -62,8 +62,9 @@ from ..exceptions import (
     UserError,
 )
 from ..guardrails import (
-    check_input_guardrails,
+    InputGuardrail,
     check_output_guardrails,
+    input_rejection,
 )
 from ..handoff import Handoff, build_handoff_tool
 from ..log_config import CURRENT_AGENT
@@ -75,12 +76,11 @@ from ..transcript import (
     ToolResultEntry,
     TranscriptEntry,
     as_new_input,
-    entries_to_messages,
     leading_system_count,
     messages_to_entries,
     to_json_safe,
 )
-from ..messages import AssistantTurn, ToolCall, Usage
+from ..messages import AssistantTurn, Message, ToolCall, Usage
 from ..output import (
     DefaultOutputRepair,
     StructuredOutput,
@@ -282,23 +282,81 @@ class RunLoop:
             with suppress(ValueError):
                 CURRENT_AGENT.reset(token)
 
-    async def _drain_mailbox(self, state: RunState) -> AsyncIterator[events.Event]:
-        """Append any mailbox-injected messages as ``user`` turns.
+    @staticmethod
+    def _input_guardrails(state: RunState) -> "list[InputGuardrail]":
+        return state.agent.input_guardrails + state.active.plugins.input_guardrails
 
-        Called at the start of each turn (a safe point): each queued item
-        becomes an ``InputEntry`` the model sees on its next call, and a
-        :class:`events.UserMessageInjected` lets a live consumer render it.
-        Whatever is pushed after the last turn-start drain stays queued; a
-        caller who supplied the mailbox can feed it into the next run.
+    async def _admit_opening(self, state: RunState) -> bool:
+        """Ask the input guardrails about each ``user`` message of the opening
+        input, and raise :class:`GuardrailTripped` for the first one refused.
+        Returns whether the input held such a message at all.
+
+        A message joins the transcript once it has passed, so a guardrail
+        finds in ``ctx.entries`` what was accepted before the one it is asked
+        about — as it does for a message from the mailbox.
         """
-        for item in self.mailbox.drain():
+        opening = state.transcript[state.run_start :]
+        users = [e for e in opening if isinstance(e, InputEntry) and e.role == "user"]
+        guardrails = self._input_guardrails(state)
+        if not guardrails or not users:
+            return bool(users)
+        del state.transcript[state.run_start :]
+        for entry in opening:
+            if isinstance(entry, InputEntry) and entry.role == "user":
+                reason = await input_rejection(
+                    guardrails,
+                    Message(role="user", content=entry.content, origin=entry.origin),
+                    state.run_ctx,
+                )
+                if reason is not None:
+                    raise GuardrailTripped(f"input guardrail: {reason}")
+            state.transcript.append(entry)
+        return True
+
+    async def _take_mailbox(self, state: RunState) -> AsyncIterator[events.Event]:
+        """Take the messages queued at this turn's start, one at a time.
+
+        Each is put to the input guardrails while still queued, and removed
+        only once they have answered: a stop during a check leaves it and the
+        ones behind it in the mailbox, and a withdrawal in that time is
+        honored. An accepted message becomes an ``InputEntry`` the model sees
+        on its next call, with a :class:`events.UserMessageInjected`; a
+        refused one is dropped, with a :class:`events.InputRejected`. What is
+        pushed meanwhile waits for the next turn; what is pushed after the
+        last turn stays queued, for a caller who supplied the mailbox.
+        """
+        guardrails = self._input_guardrails(state)
+        for queued in self.mailbox.pending():
+            reason = None
+            if guardrails:
+                reason = await input_rejection(
+                    guardrails,
+                    Message(role="user", content=queued.content, origin=queued.origin),
+                    state.run_ctx,
+                )
+            if not self.mailbox.remove(queued.token):
+                continue  # withdrawn while it was checked
+            if reason is not None:
+                yield await self._emit(
+                    state,
+                    events.InputRejected(
+                        token=queued.token,
+                        origin=queued.origin,
+                        reason=reason,
+                        turn=state.turns,
+                    ),
+                )
+                continue
             state.transcript.append(
-                InputEntry(role="user", content=item.content, origin=item.origin)
+                InputEntry(role="user", content=queued.content, origin=queued.origin)
             )
             yield await self._emit(
                 state,
                 events.UserMessageInjected(
-                    content=item.content, turn=state.turns, origin=item.origin
+                    content=queued.content,
+                    turn=state.turns,
+                    origin=queued.origin,
+                    token=queued.token,
                 ),
             )
 
@@ -362,29 +420,28 @@ class RunLoop:
             )
 
             yield await self._emit(state, events.RunStarted(agent=state.agent))
-            logger.info(
-                # Quote the free-text input so its spaces/"=" don't read as fields.
-                "run.start: agent=%r model=%s input='%s'",
-                state.agent.name,
-                agent_model_label(state.agent),
-                truncate_repr(input_preview(self.user_input)),
-            )
 
             run_completed = False
             turn_durable = True
+            # Whether this run has input that passed the input guardrails. Until
+            # it has, nothing of it is saved: a snapshot would be resumed with
+            # no check, handing the model an input that was refused, or never
+            # judged. A resumed run's snapshot was written past that point.
+            admitted = self.resume_from is not None
             try:
-                # Input guardrails run once on the fully-built initial
-                # transcript. Skip on resume — they already ran on the
-                # original input.
-                input_guardrails = (
-                    state.agent.input_guardrails + state.active.plugins.input_guardrails
+                if not admitted:
+                    # A run given no message of its own (a serving layer's
+                    # next leg, started on what is queued) is admitted by its
+                    # first turn's mailbox instead.
+                    admitted = await self._admit_opening(state)
+                # After the check: the preview quotes the input.
+                logger.info(
+                    # Quote the free-text input so its spaces/"=" don't read as fields.
+                    "run.start: agent=%r model=%s input='%s'",
+                    state.agent.name,
+                    agent_model_label(state.agent),
+                    truncate_repr(input_preview(self.user_input)),
                 )
-                if input_guardrails and self.resume_from is None:
-                    await check_input_guardrails(
-                        input_guardrails,
-                        entries_to_messages(state.transcript),
-                        state.run_ctx,
-                    )
 
                 if self.resume_from is not None:
                     async for ev in self._drain_pending_calls(
@@ -402,13 +459,26 @@ class RunLoop:
                     yield await self._emit(
                         state, events.TurnStarted(agent=state.agent, turn=state.turns)
                     )
-                    # Fold in any messages injected since this turn's predecessor
+                    # A stop while a guardrail weighs a queued message ends
+                    # the turn before it began: it is not counted.
+                    turn_durable = False
+                    # Fold in the messages injected since this turn's predecessor
                     # began, as ``user`` entries the model sees on this call.
-                    drained_any = False
-                    async for ev in self._drain_mailbox(state):
-                        drained_any = True
+                    taken = False
+                    refused: str | None = None
+                    async for ev in self._take_mailbox(state):
+                        if isinstance(ev, events.InputRejected):
+                            refused = refused or ev.reason
+                        else:
+                            taken = True
                         yield ev
-                    if drained_any:
+                    if not admitted:
+                        if refused is not None and not taken:
+                            # Everything this run was started on was refused:
+                            # the model has no new instruction to act on.
+                            raise GuardrailTripped(f"input guardrail: {refused}")
+                        admitted = True
+                    if taken:
                         # Persist immediately: the messages are already consumed
                         # from the mailbox, so until the post-model save they
                         # would exist nowhere durable — a crash during the model
@@ -420,7 +490,6 @@ class RunLoop:
                         state.turns,
                     )
 
-                    turn_durable = False
                     turn = ModelTurnResult()
                     # Bracket the model call the way tool.start/tool.done bracket a
                     # tool, so a slow or hung provider is visible at INFO — not
@@ -549,7 +618,8 @@ class RunLoop:
                     # wait_for/timeout must still leave an ``interrupted``
                     # snapshot. Without the shield, awaiting here could itself
                     # be canceled and drop the checkpoint.
-                    await asyncio.shield(self.checkpoints.save_terminal(state, exc))
+                    if admitted:
+                        await asyncio.shield(self.checkpoints.save_terminal(state, exc))
                     # A failed sub-run's spend is still real spend: fold what
                     # accumulated up to the failure into the parent's books, so
                     # an agent-as-tool sub-run that trips its own budget doesn't

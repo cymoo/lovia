@@ -474,7 +474,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             # The run ended while its attachments were being looked up (on
             # another machine, for a remote chat): nothing left to steer.
             return {"accepted": False}
-        return {"accepted": True, "id": ctrl.inject(content)}
+        return {"accepted": True, "id": ctrl.inject(content, token=req.id)}
 
     @router.post("/api/chat/uninject")
     async def chat_uninject(req: InjectCancelRequest) -> dict[str, bool]:

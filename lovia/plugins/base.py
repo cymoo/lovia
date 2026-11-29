@@ -26,7 +26,7 @@ A plugin contributes capabilities across the agent's existing extension axes via
   run event, dispatched alongside the agent's own hooks. Lets a plugin observe
   the run (metrics, audit, notifications) without a second mechanism.
 * ``input_guardrails`` / ``output_guardrails`` — guardrail callables the runner
-  runs at its existing input/output checkpoints, merged with the agent's own.
+  runs at its input and output checkpoints, merged with the agent's own.
   The runner — never the plugin — owns the abort, so a self-contained feature
   (e.g. PII redaction) can ship its checks alongside its tools and instructions.
 
@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Protocol
 
 if TYPE_CHECKING:
-    from ..guardrails import GuardrailFn
+    from ..guardrails import InputGuardrail, OutputGuardrail
     from ..hooks import AgentHooks
     from ..run_context import RunContext
     from ..tools import Tool
@@ -91,11 +91,11 @@ class PluginInstance:
     """An :class:`~lovia.hooks.AgentHooks` receiving every run event,
     dispatched alongside the agent's own hooks."""
 
-    input_guardrails: list[GuardrailFn] = field(default_factory=list)
-    """Guardrails merged with the agent's own at the input checkpoint; the
-    runner — never the plugin — owns the abort."""
+    input_guardrails: list[InputGuardrail] = field(default_factory=list)
+    """Guardrails merged with the agent's own, asked about each new ``user``
+    message; the runner — never the plugin — owns the abort."""
 
-    output_guardrails: list[GuardrailFn] = field(default_factory=list)
+    output_guardrails: list[OutputGuardrail] = field(default_factory=list)
     """Guardrails merged with the agent's own at the output checkpoint."""
 
     aclose: Callable[[], Awaitable[None]] = _noop_aclose

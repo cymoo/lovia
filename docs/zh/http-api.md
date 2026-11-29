@@ -166,7 +166,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `POST /api/chat/reconnect?session_id=` | **SSE**：重新连接，或从 Checkpoint 恢复中断的 Run |
 | `POST /api/chat/approve` | 处理未决审批：`{session_id, call_id, decision, remember?, scopes?, reason?}` → `{ok, remembered, resumed}`。回答一个因这条请求而暂停的运行（`suspended`）时，会带着回答把它续跑起来，此时没有客户端连着（`resumed: true`）：用 `POST /api/chat/reconnect` 接上。`POST /api/chat/answer` 对暂停中的 `ask_human` 问题也是如此（返回 `{ok, resumed}`）。`remember`（仅允许时）同时为这条请求自己的每个 `scopes` 在本对话各记一条“总是允许”——传了 `scopes` 时只记其中列出的，只能缩小、不能扩大（列出请求没有的范围 → `400 invalid_request`，本次不做任何决定）；`reason`（仅拒绝时）会传给模型。授权先落库再唤醒运行，同范围的下一条调用不会在此期间再问；一个都没选、请求没有 scopes 或保存失败时 `remembered` 为 false（本次允许照常生效） |
 | `POST /api/chat/cancel?session_id=` | 取消正在执行的 Run（保留已完成的 Turn） |
-| `POST /api/chat/inject` / `uninject` | 为正在执行的 Run 排队或撤回[追加指令](cancellation.md#在运行中追加指令) |
+| `POST /api/chat/inject` / `uninject` | 为正在执行的 Run 排队或撤回[追加指令](cancellation.md#在运行中追加指令)。`inject` 返回 `{accepted, id}`；`accepted` 只表示已排队，之后 Run 的 `user_injected` 或 `input_rejected` 帧会带着这个 `id` 说明结果。想在收到回应之前就知道 `id`，可以自己传一个（唯一的字符串）。`uninject` 接收 `{session_id, id}` |
 | `GET /api/sessions?q=&limit=&offset=&per_workspace=&archived=` | 列出或搜索对话（置顶优先，支持分页）。`per_workspace=N` 改为按目录分页：全部置顶对话，加上每个目录最近的 `N` 个，对话多的目录不会把别的目录挤出去（没有目录的对话全部返回）。默认不含已归档的对话；`archived=true` 改为只列已归档的，搜索（`q`）两者都包含，每行的 `archived` 标明是哪一种。`DELETE` 清空全部对话 |
 | `GET /api/runs` | 正在运行的服务端托管任务，以及因审批而暂停的任务（`status: "waiting"`，不占运行槽位）。`run_id` 与该 Run 的生命周期事件和运行记录一致，自动续跑和恢复后都不变。`pending_approval` 是状态为 `blocked_on_approval` 或 `waiting` 的运行正在等待的请求，结构与它的 `approval_required` 帧相同（否则为 `null`）——页面可以在那个运行的对话之外提供审批，web UI 就这样在对话里显示子任务的审批；用该运行的 `session_id` 调 `POST /api/chat/approve` 回答。`waits_on`（`{kind, id}`，否则为 `null`）说明运行在等人做什么——`approval` 审批卡片、ask_human 的 `question`，或其他工具的等待（`call`）——以及对应调用的 id：页面据此提醒用户，每个调用提醒一次。`step`（`{name, args}`，两次调用之间为 `null`）是正在执行的工具调用，只带简短的标量参数，够显示一行 |
 | `GET /api/sessions?parent={id}` | 对话的子任务。每行另有 `spawn_id`（它的 `spawn_subagent` 结果里写的那个：`… [spawn <id>] …`）、`last_run_status`，以及 `last_run_seconds`（最近一次运行结束后的耗时） |
@@ -287,7 +287,8 @@ API 路由抛出的错误都使用同一种响应体：
 | `reasoning_delta` | `{delta}` |
 | `output_discarded` | `{}`：清除当前 Turn 已显示的增量内容 |
 | `message_completed` | `{message, usage}`：完整的模型回复；`usage` 是这次模型调用的用量，`last_input_tokens` 即它的提示长度；已知时 `context_window` 是为它做预算所依据的窗口（运行记录保留最后一个） |
-| `user_injected` | `{content, turn, origin}`：`origin` 是[谁产生的](cancellation.md#输入是谁产生的)——`"user"`，或后台任务报告的 `"subagent"`、定时任务触发的 `"scheduler"` |
+| `user_injected` | `{content, turn, origin, token}`：`origin` 是[谁产生的](cancellation.md#输入是谁产生的)——`"user"`，或后台任务报告的 `"subagent"`、定时任务触发的 `"scheduler"`。`token` 是这条消息的 id：`/api/chat/inject` 返回的或由调用方给定的 `id` |
+| `input_rejected` | `{token, origin, reason, turn}`：[输入护栏](guardrails.md)拒绝了一条排队的消息。消息被丢弃，Run 继续；这个帧不带内容，`token` 说明是哪一条 |
 | `tool_call` | `{id, name, arguments}`：`arguments` 是原始 JSON 字符串 |
 | `tool_result` | `{id, name, result, is_error, images?, arguments?}`：`images` 列出 `{index, mime_type}`，图片本身通过 `GET /api/sessions/{id}/tool-images/{call_id}/{index}` 获取。出错时带上该调用的 `arguments`：没开始执行就被拒绝的调用（被规则拒绝、工具不存在、参数格式错误等）不会先发 `tool_call` |
 | `todo` | `{call_id, name, todos}`：结构化 todo 更新，替代该调用的 `tool_result` |

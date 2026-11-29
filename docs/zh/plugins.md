@@ -39,7 +39,7 @@ Agent，也会依次执行目标 Agent 插件的 `setup()`。返回内容会合�
 | `instructions` | 追加到 system prompt，运行开始时渲染一次 |
 | `view_injectors` | **每轮**调用；返回的条目只进入本轮模型 View，不持久化 |
 | `hooks` | 接收运行事件，与 Agent 自身的 `AgentHooks` 一起触发 |
-| `input_guardrails` / `output_guardrails` | 与 Agent 自身的护栏合并，在既定检查点运行 |
+| `input_guardrails` / `output_guardrails` | 与 Agent 自身的[护栏](guardrails.md)一起被询问 |
 | `aclose` | 运行结束时等待的 coroutine（多个插件按 LIFO 顺序尽力清理） |
 
 插件的贡献内容只会合并到固定扩展点，Plugin 本身不接管控制流。中止、重试和 Handoff

@@ -2522,6 +2522,34 @@ function finalizeCurrentAssistantTurn() {
   store.reasoningEnd = 0;
 }
 
+/**
+ * The bubble waiting on the message `token` names, taken off the list. The
+ * page names each steer itself (steer), so a run's verdict finds its bubble
+ * whatever else was read in the same turn, and before the send has answered.
+ * @param {string | null | undefined} token
+ * @returns {HTMLElement | undefined}
+ */
+function takeQueued(token) {
+  const i = token ? _queuedTurns.findIndex((n) => n.dataset.injectId === token) : -1;
+  return i >= 0 ? _queuedTurns.splice(i, 1)[0] : undefined;
+}
+
+/**
+ * A queued bubble whose message an input guardrail refused: it stays muted,
+ * with the reason under it, and is no turn of the transcript.
+ * @param {HTMLElement} node
+ * @param {string} reason
+ */
+function markRejected(node, reason) {
+  node.querySelector('.lv-withdraw-btn')?.remove();
+  delete node.dataset.injectId;
+  node.classList.add('lv-rejected');
+  const note = document.createElement('div');
+  note.className = 'lv-rejected-note';
+  note.textContent = `${t('chat.inputRejected')} ${reason}`;
+  node.querySelector('.lv-bubble')?.appendChild(note);
+}
+
 // Promote a muted "queued" user bubble to a normal one once the run consumes it.
 function confirmQueuedTurn(node) {
   if (!node) return;
@@ -2561,7 +2589,7 @@ async function withdrawQueued(node) {
   node.remove();
   if (id) {
     try {
-      await api.uninject({ session_id: store.sessionId, id: Number(id) });
+      await api.uninject({ session_id: store.sessionId, id });
     } catch {
       /* best-effort */
     }
@@ -3316,9 +3344,7 @@ async function applyEvent({ event, data }) {
         finalizeCurrentAssistantTurn();
         startAssistantTurn();
       }
-      // Only what a person sent can be a bubble waiting here: a task's report
-      // or a schedule's fire, read in the same drain, is not its confirmation.
-      const queued = data.origin === 'user' ? _queuedTurns.shift() : undefined;
+      const queued = takeQueued(data.token);
       if (queued) {
         _drained.add(queued);
         confirmQueuedTurn(queued);
@@ -3332,6 +3358,17 @@ async function applyEvent({ event, data }) {
         appendUserTurn(text, { before: store.turnNode, attachments, origin: data.origin });
       }
       scrollDown();
+      break;
+    }
+
+    case 'input_rejected': {
+      // A guardrail refused a queued message: the run goes on without it.
+      // Sent from elsewhere, there is no bubble here to mark.
+      const queued = takeQueued(data.token);
+      if (queued) {
+        _drained.add(queued); // settled: steer() need not resend it
+        markRejected(queued, data.reason);
+      }
       break;
     }
 
@@ -4991,7 +5028,12 @@ async function steer(
   attachments = [],
   node = appendUserTurn(message, { queued: true, attachments }),
 ) {
-  if (node) _queuedTurns.push(node); // before the await: its drain may beat the answer
+  // Named here, not by the server's answer: the run may settle it first.
+  const id = mintChatId();
+  if (node) {
+    node.dataset.injectId = id;
+    _queuedTurns.push(node); // before the await: its drain may beat the answer
+  }
   /** @type {'accepted' | 'refused' | 'unknown'} */
   let outcome = 'refused';
   try {
@@ -4999,6 +5041,7 @@ async function steer(
       session_id: store.sessionId,
       message,
       attachments: attachmentPayload(attachments),
+      id,
     });
     if (res?.accepted) {
       if (node) addWithdrawButton(node, res.id);

@@ -1,16 +1,16 @@
 # Guardrails
 
-Prompts are not a substitute for programmatic validation. Guardrails can veto
-a run: **input guardrails** check the conversation before the first model call,
+Prompts are not a substitute for programmatic validation. Guardrails have a
+veto: **input guardrails** check each user message before it enters the run,
 and **output guardrails** check the final result before it returns.
 
 ```python
-from lovia import Agent, GuardrailTripped
+from lovia import Agent
 
 
-async def no_email_addresses(messages, ctx):
-    if any("@" in str(m.content) for m in messages):
-        raise GuardrailTripped("Email addresses are not allowed.")
+async def no_email_addresses(message, ctx):
+    if "@" in message.text:
+        return "Email addresses are not allowed."
 
 
 async def must_cite(output, ctx):
@@ -28,7 +28,7 @@ agent = Agent(
 
 | The rule checks… | Put it in… |
 | --- | --- |
-| User input or prior conversation | Input guardrail |
+| What a user (or anything else) sends the agent | Input guardrail |
 | The final answer | Output guardrail |
 | One Tool's side effect | [Tool approval](tools.md#tool-approval), not a guardrail |
 
@@ -36,46 +36,70 @@ agent = Agent(
 
 A guardrail is any callable, sync or async:
 
-- **Input**: called as `fn(messages, ctx)` with the chat-format view of the
-  fully built initial transcript (system prompt, session history, your
-  input) — once, before the first model call.
+- **Input**: called as `fn(message, ctx)`, once for each user message about
+  to enter the transcript — the run's opening input, and every message a
+  [mailbox](cancellation.md#steering-a-live-run) delivers later. `message` is
+  that one message: `message.text` is its text, `message.content` holds its
+  parts (attachments), and `message.origin` says
+  [who produced it](cancellation.md#who-produced-an-input). What was accepted
+  before it is in `ctx.entries` / `ctx.messages`.
 - **Output**: called as `fn(output, ctx)` with the run's final output —
   after parsing/validation, so with a typed
   [`output_type`](structured-output.md) you check the validated object, not
   raw text.
 
-Signal a violation either way:
+Reject either way:
 
-- **raise `GuardrailTripped("reason")`** — explicit, carries your message;
-- **return a truthy value** — a non-empty string becomes the reason
-  (`"output guardrail: Missing source citation."`); `True` produces a
-  generic one. `None`, `False`, and `""` mean "pass".
+- **return a reason** — a non-empty string, or `True` for a generic one.
+  `None`, `False`, and `""` mean "pass";
+- **raise `GuardrailTripped("reason")`**.
 
-A tripped guardrail **ends the run**: `Runner.run` raises
-`GuardrailTripped`; a stream closes with `RunFailed` carrying it. There is
-no automatic retry — a guardrail is a boundary, not a nudge (if you want
-"try again", catch the exception and re-run, or express the rule as an
+What a rejection does depends on what was rejected:
+
+| Rejected | Outcome |
+| --- | --- |
+| A message of the opening input | The run ends before any model call: `Runner.run` raises `GuardrailTripped`, a stream closes with `RunFailed` carrying it. No checkpoint is written |
+| A message from the mailbox | That message is dropped and the run goes on. The stream carries [`InputRejected`](streaming.md#model-output) with the message's token, origin and your reason — not its content. The model is not told |
+| The final output | The run ends: `GuardrailTripped`, as for the opening input |
+
+**A rejected input never reaches the model**, and is never written where a
+later run would read it back: not the transcript, a Checkpoint or the Session.
+That is the promise. Two things it does not cover: your reason is public (it
+is in the error, the event and the log — quote the input in it only if you
+mean to), and a sender's own UI may still show them what they sent.
+
+There is no automatic retry — a guardrail is a boundary, not a nudge (if you
+want "try again", catch the exception and re-run, or express the rule as an
 [eval check](eval.md) during development instead).
 
-Both hooks receive the live `ctx`
+Both kinds receive the live `ctx`
 ([`RunContext`](concepts.md#runcontext-the-one-handle)), so checks can be
 tenant-aware (`ctx.deps`), usage-aware (`ctx.usage`), or transcript-aware
 (`ctx.entries`). Guardrails run in list order; the first violation wins.
-[Plugins](plugins.md) may contribute guardrails too — they run at the same
-checkpoints, merged with the agent's own, and the loop (never the plugin)
-owns the abort.
+[Plugins](plugins.md) may contribute guardrails too — they are asked along
+with the agent's own, and the loop (never the plugin) owns the abort.
 
 ## Recipes
 
+**Check only what a person typed** — an input guardrail is asked about every
+user-role message, whoever produced it: a subagent's report and a scheduled
+instruction arrive the same way. Decide by origin:
+
+```python
+async def no_card_numbers(message, ctx):
+    if message.origin == "user" and looks_like_a_card(message.text):
+        return "Card numbers are not accepted here."
+```
+
 **Screen with a separate model** — a guardrail is async, so it can run its own
-scripted classifier:
+classifier:
 
 ```python
 screen = Agent(name="screen", model="<model>", output_type=bool,
                instructions="Answer true if the request asks for legal advice.")
 
-async def no_legal_advice(messages, ctx):
-    result = await screen.run(str(messages[-1].content))
+async def no_legal_advice(message, ctx):
+    result = await screen.run(message.text)
     if result.output:
         return "We can't provide legal advice."
 ```
@@ -96,20 +120,38 @@ pre-processing for input.
 
 ## Sharp edges
 
-- **Input guardrails see history too**, not just the new message — a rule
-  like "reject any @-sign" trips on messages from three turns ago that were
-  fine at the time. Check `messages[-1]` when you mean "the new input".
+- **A guardrail that breaks, rejects.** If an input guardrail raises anything
+  but `GuardrailTripped`, or returns something that is neither a reason nor
+  `None`, the message is refused with a generic reason; the exception's own
+  text is logged at debug level only, since it may quote the input. (A stop —
+  `RunCancelled` — is not a rejection, and wins over a verdict that arrives
+  after it.)
+- **A guardrail may be asked twice.** A run started over under the same
+  `run_id` checks its input again. Answer "is this acceptable now"; keep no
+  count and spend no quota inside one.
+- **History is not re-checked.** An input guardrail sees new messages only:
+  not the system prompt, Session history, or assistant/tool messages you
+  pass in yourself. Nor a resumed run's input — a snapshot exists only once
+  its opening input has passed.
+- **A queued message cannot veto work already waiting.** A resume first
+  finishes the tool calls it was suspended on, then takes the mailbox. A
+  message that came with the answer to an approval card is checked after
+  that card's tool has run.
+- **Handoffs: the acting agent's guardrails.** A mailbox message is put to
+  the agent that is active when it is taken. For a rule over a whole run,
+  give it to every agent, or to a plugin they share.
+- **A subagent's report has other ways in.** `wait_subagents` hands a
+  still-queued report back as a tool result, which no input guardrail sees.
 - **Output guardrails don't run on
   [checkpoint replays](sessions-and-checkpoints.md#run_id-is-an-idempotency-key)**
   — they ran on the original completion; a replay returns the stored result
   as-is.
 - **Guardrail latency is run latency.** Input guardrails sit before the
-  first model call; an LLM-screening guardrail adds a full round-trip.
-  Keep the fast checks first in the list.
-- **Mid-run content is out of scope by design** — guardrails bracket the
-  run. To police individual tool calls, use
-  [approval](tools.md#tool-approval) or a tool policy; to police streamed
-  text, filter in your consumer.
+  model call; an LLM-screening guardrail adds a full round-trip. Keep the
+  fast checks first in the list.
+- **Tool calls and streamed text are out of scope.** To police individual
+  tool calls, use [approval](tools.md#tool-approval) or a tool policy; to
+  police streamed text, filter in your consumer.
 
 ## See also
 

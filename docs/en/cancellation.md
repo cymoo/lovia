@@ -58,21 +58,27 @@ mailbox.push("Focus on the 5xx spike around 14:00.")
 result = await handle
 ```
 
-The runner drains queued messages at the start of each turn and persists each
-one as a normal user message. A push never interrupts the current model or tool
+At the start of each turn the runner takes the messages queued by then, one at
+a time, and persists each as a normal user message — unless an
+[input guardrail](guardrails.md) refuses it, in which case that message is
+dropped and the run goes on. A push never interrupts the current model or tool
 phase.
 
 | Operation | Effect |
 | --- | --- |
-| `token = mailbox.push(content)` | Queue content for the next drain |
+| `token = mailbox.push(content)` | Queue content for the next turn; the token (a string) names it |
 | `mailbox.push(content, origin="...")` | The same, naming who produced it (below) |
-| `mailbox.remove(token)` | Withdraw content that has not been drained |
-| `mailbox.drain()` | Take everything queued: items with `content`, `origin`, `token` |
+| `mailbox.push(content, token="...")` | The same, under a token of your own — unique, and known before the push |
+| `mailbox.remove(token)` | Withdraw content that has not been taken |
+| `mailbox.pending()` | What is queued, left in place: items with `content`, `origin`, `token` |
+| `mailbox.drain()` | Take everything queued (the same items) |
 | `ctx.mailbox.push(content)` | Steer from a Tool or Hook |
 
-A `TurnStarted` Hook runs immediately before that turn's drain, so a push from
-the Hook lands in the same turn. Other pushes land in the next turn. Each
-drained item emits [`UserMessageInjected`](streaming.md#model-output).
+A `TurnStarted` Hook runs immediately before that turn takes the mailbox, so a
+push from the Hook lands in the same turn. Other pushes land in the next turn.
+Each message is settled by one event carrying its token:
+[`UserMessageInjected`](streaming.md#model-output) when it joined the run,
+`InputRejected` when a guardrail refused it.
 
 Messages left in a caller-supplied mailbox remain available for a later run.
 Messages left in the runner-created default mailbox are unreachable. An

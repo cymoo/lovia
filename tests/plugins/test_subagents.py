@@ -208,6 +208,35 @@ async def test_wait_after_delivery_reports_already_delivered() -> None:
     assert (prompt.content, prompt.origin) == ("research", "agent")
 
 
+async def test_wait_says_so_when_a_guardrail_refused_the_report() -> None:
+    def no_reports(message: Any, ctx: Any) -> str | None:
+        return "reports are not accepted" if message.origin == "subagent" else None
+
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("spawn_subagent", {"prompt": "research"}, "c_spawn"),
+                    ("barrier", {}, "c_bar"),
+                ),
+                call("wait_subagents", {}, call_id="c_wait"),
+                text("done"),
+            ]
+        ),
+        tools=[_barrier_tool()],
+        plugins=[Subagents(_child([text("findings!")]))],
+        input_guardrails=[no_reports],
+    )
+    result = await Runner.run(parent, "go")
+    # The report left the mailbox without entering the transcript: the model
+    # is not told it was delivered.
+    assert not any(m.origin == "subagent" for m in result.messages)
+    wait_out = _tool_result(result.entries, "c_wait")
+    assert "refused its report: reports are not accepted" in wait_out
+    assert "already delivered" not in wait_out and "findings!" not in wait_out
+
+
 # --------------------------------------------------------------------------- #
 # wait edge cases
 # --------------------------------------------------------------------------- #

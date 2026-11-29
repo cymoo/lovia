@@ -148,7 +148,8 @@ def _every_chat_event() -> list[events.Event | LegFrame]:
         events.ReasoningDelta(delta="x"),
         events.OutputDiscarded(),
         events.MessageCompleted(entries=[]),
-        events.UserMessageInjected(content="x", turn=1),
+        events.UserMessageInjected(content="x", turn=1, token="t1"),
+        events.InputRejected(token="t2", origin="user", reason="no", turn=1),
         events.ToolCallStarted(call=call),
         events.ToolCallCompleted(call=call, result="ok", output="ok"),
         events.ToolCallCompleted(

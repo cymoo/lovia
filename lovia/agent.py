@@ -35,7 +35,7 @@ from .tools import Tool
 if TYPE_CHECKING:
     from .context.policy import ContextPolicy
     from .events import ApprovalRequired
-    from .guardrails import GuardrailFn
+    from .guardrails import InputGuardrail, OutputGuardrail
     from .hooks import AgentHooks
     from .messages import Message
     from .reliability import RunBudget
@@ -169,13 +169,17 @@ class Agent(Generic[TDeps]):
     consumer. With ``None``, the streaming consumer decides — and an
     unresolved request is denied, so runs never hang."""
 
-    input_guardrails: list["GuardrailFn"] = field(default_factory=list)
-    """Checks run against the input before the first model call; returning a
-    reason string (or ``True``) aborts with :class:`GuardrailTripped`."""
+    input_guardrails: list["InputGuardrail"] = field(default_factory=list)
+    """Checks called as ``fn(message, ctx)`` for each ``user`` message before
+    it enters the transcript — the opening input and what a mailbox delivers
+    later. Returning a reason string (or ``True``) rejects it: an opening
+    message aborts the run with :class:`GuardrailTripped`, a later one is
+    dropped and the run goes on. See :mod:`lovia.guardrails`."""
 
-    output_guardrails: list["GuardrailFn"] = field(default_factory=list)
-    """Checks run against the final output before it is returned; same
-    contract as ``input_guardrails``."""
+    output_guardrails: list["OutputGuardrail"] = field(default_factory=list)
+    """Checks called as ``fn(output, ctx)`` on the final output before it is
+    returned; a reason string (or ``True``) aborts with
+    :class:`GuardrailTripped`."""
 
     default_tool_retries: int = 0
     """Retries applied to every tool whose own ``retries`` is ``None``.

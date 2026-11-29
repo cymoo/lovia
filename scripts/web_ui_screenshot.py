@@ -313,7 +313,7 @@ class StubModel(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self) -> None:
-        self._json({"data": [{"id": "glm-5.2", "context_window": 200_000}]})
+        self._json({"data": [{"id": "glm-5.3", "context_window": 200_000}]})
 
     def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))
@@ -344,7 +344,7 @@ class StubModel(BaseHTTPRequestHandler):
                 {
                     "id": "chatcmpl-stub",
                     "object": "chat.completion",
-                    "model": "glm-5.2",
+                    "model": "glm-5.3",
                     "choices": [
                         {"index": 0, "message": message, "finish_reason": finish}
                     ],
@@ -379,7 +379,7 @@ class StubModel(BaseHTTPRequestHandler):
 
         def send(chunk: dict[str, Any]) -> None:
             chunk.update(
-                id="chatcmpl-stub", object="chat.completion.chunk", model="glm-5.2"
+                id="chatcmpl-stub", object="chat.completion.chunk", model="glm-5.3"
             )
             self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
             self.wfile.flush()
@@ -554,8 +554,8 @@ def main() -> None:
         # can only ever reach the stub (and memory lands here too).
         model = {
             "id": "stub",
-            "name": "glm-5.2",
-            "model": "glm-5.2",
+            "name": "glm-5.3",
+            "model": "glm-5.3",
             "flavor": "openai",
             "base_url": f"http://127.0.0.1:{stub.server_address[1]}/v1",
             "api_key": "stub",

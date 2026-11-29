@@ -41,7 +41,7 @@ def get_order(order_id: str) -> str:
 agent = Agent(
     name="support",
     instructions="Look the order up before answering, in one or two sentences.",
-    model="glm-5.2",  # a model your endpoint serves
+    model="glm-5.3",  # a model your endpoint serves
     tools=[get_order],
 )
 

@@ -40,7 +40,7 @@ def get_order(order_id: str) -> str:
 agent = Agent(
     name="support",
     instructions="回答前先查询订单，用一两句话回复。",
-    model="glm-5.2",  # 你的端点提供的模型
+    model="glm-5.3",  # 你的端点提供的模型
     tools=[get_order],
 )
 

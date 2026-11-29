@@ -22,7 +22,8 @@ from ._sqlite import SQLiteStore
 
 
 def _frozen(head: RunHead) -> RunHead:
-    """An independent copy of ``head``'s mutable bits (usage, context_state).
+    """An independent copy of ``head``'s mutable bits (usage, context_state,
+    output_step).
 
     ``context_state`` is deep-copied: it is a ``JsonObject`` whose *nested*
     lists/dicts the context policy mutates in place across turns, so a shallow
@@ -32,6 +33,7 @@ def _frozen(head: RunHead) -> RunHead:
         head,
         usage=head.usage.clone(),
         context_state=copy.deepcopy(head.context_state),
+        output_step=dict(head.output_step),
     )
 
 

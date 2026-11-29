@@ -51,7 +51,8 @@
 | `hooks` | `None` | `AgentHooks` 事件订阅器 |
 | `approval_handler` | `None` | 带门禁 Tool 的程序化 allow/deny/ask 策略 |
 | `input_guardrails` | `[]` | 每条新的用户消息进入 Run 之前执行的检查 |
-| `output_guardrails` | `[]` | 返回最终输出前执行的检查 |
+| `output_guardrails` | `[]` | 对最终输出的检查：通过、拒绝，或 `Continue(feedback)` |
+| `output_continue_limit` | `3` | 输出护栏用 `Continue` 把一次 Run 送回去的轮数上限 |
 | `default_tool_retries` | `0` | `retries` 为 `None` 的 Tool 所使用的重试次数 |
 | `default_tool_timeout` | `None` | `timeout` 为 `None` 的 Tool 所使用的单次超时秒数 |
 | `max_tool_output_chars` | `200_000` | Agent 级 Tool 渲染结果上限；`None` 表示完整保存 |

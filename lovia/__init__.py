@@ -37,6 +37,7 @@ from .parts import (
     ImagePart,
     TextPart,
 )
+from .guardrails import Continue
 from .exceptions import (
     BudgetExceeded,
     ContextOverflowError,
@@ -110,6 +111,7 @@ __all__ = [
     "ContextOverflowError",
     "Compaction",
     "ContextPolicy",
+    "Continue",
     "FileResultStore",
     "InMemoryResultStore",
     "ResultStore",
@@ -168,4 +170,4 @@ __all__ = [
     "user",
 ]
 
-__version__ = "0.9.322"
+__version__ = "0.9.323"

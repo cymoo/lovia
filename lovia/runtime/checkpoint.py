@@ -186,6 +186,7 @@ class CheckpointWriter:
                 if (budget := state.run_ctx.budget) is not None
                 else state.elapsed_before
             ),
+            output_step=state.output_step,
         )
         checkpointer = self.checkpointer
 

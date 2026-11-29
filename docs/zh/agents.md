@@ -37,6 +37,7 @@ agent = Agent(
 | `hooks` | `None` | 观察每个运行事件的 `AgentHooks`；见[可观测性](observability.md) |
 | `approval_handler` | `None` | 程序化审批策略；见[工具审批](tools.md#工具审批) |
 | `input_guardrails` / `output_guardrails` | `[]` | 有权停止运行的检查；见[护栏](guardrails.md) |
+| `output_continue_limit` | `3` | 输出护栏最多可以把一次运行[送回去](guardrails.md#把-run-送回去)几轮 |
 | `default_tool_retries` | `0` | 没有自行设置重试的工具使用这个值 |
 | `default_tool_timeout` | `None` | 没有自行设置超时的工具每次尝试使用这个值 |
 | `max_tool_output_chars` | `200_000` | 防止工具输出过大、导致运行记录无限膨胀的安全上限（见[工具](tools.md#输出截断)） |

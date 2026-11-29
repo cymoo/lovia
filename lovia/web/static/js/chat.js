@@ -516,7 +516,11 @@ function updateRegenButton() {
   const turns = transcriptEl.querySelectorAll('.lv-turn');
   const last = turns[turns.length - 1];
   if (!last || !last.classList.contains('lv-assistant')) return;
-  const users = transcriptEl.querySelectorAll('.lv-turn.lv-user[data-user-turn]');
+  // What the runner sent back on the way is part of the answer being redone:
+  // the turn to send again is the one before it.
+  const users = transcriptEl.querySelectorAll(
+    '.lv-turn.lv-user[data-user-turn]:not(.lv-runtime)',
+  );
   const lastUser = /** @type {HTMLElement} */ (users[users.length - 1]);
   // A task's report is not the user's to send again: sent from here it would
   // be recorded as their own message.
@@ -594,6 +598,17 @@ function appendUserText(turn, bubble, text, origin) {
     appendBubbleContent(bubble, makeReportCard(report));
     return;
   }
+  if (origin === 'runtime') {
+    // The runner's own words to the model — an output guardrail's feedback,
+    // an output-repair request. Like a report, a turn no one typed: a notice
+    // across the column, with no actions.
+    turn.classList.add('lv-report', 'lv-runtime');
+    appendBubbleContent(
+      bubble,
+      makeNoticeCard({ glyph: 'rotate-ccw', title: t('chat.sentBack'), text, plain: true }),
+    );
+    return;
+  }
   const body = document.createElement('div');
   body.className = 'lv-body';
   body.textContent = text;
@@ -605,49 +620,81 @@ function appendUserText(turn, bubble, text, origin) {
  * @returns {HTMLElement}
  */
 function makeReportCard(r) {
-  // The head is the toggle: what it shows stays put when the report opens
-  // under it. The task's run-scoped id (t1) and agent are the model's words,
-  // not the user's: left out.
-  const card = document.createElement('details');
-  card.className = 'lv-context-notice lv-report-card';
-  const head = document.createElement('summary');
-  const row = document.createElement('div');
-  row.className = 'lv-context-row';
-  row.innerHTML = icon('bot', { size: 13, cls: 'lv-context-icon' });
-  const title = document.createElement('span');
-  title.className = 'lv-context-title';
-  title.textContent = t('report.title');
+  // The task's run-scoped id (t1) and agent are the model's words, not the
+  // user's: left out.
   const meta = document.createElement('span');
   meta.className = 'lv-report-meta';
   meta.textContent = fmtElapsed(r.elapsed);
   const status = document.createElement('span');
   status.className = `lv-context-trigger lv-context-trigger--${r.ok ? 'proactive' : 'reactive'}`;
   status.textContent = t(r.ok ? 'task.completed' : 'task.failed');
-  row.append(title, meta, status);
+  return makeNoticeCard({
+    glyph: 'bot',
+    title: t('report.title'),
+    marks: [meta, status],
+    text: r.body,
+  });
+}
+
+/**
+ * A notice card for a turn no one typed: a titled head with the text's first
+ * line under it, opening to the whole text. Text that is that one line has
+ * nothing more to open to, and none at all leaves the head alone.
+ * @param {{ glyph: string, title: string, marks?: HTMLElement[], text: string, plain?: boolean }} opts
+ *   `plain`: the text is shown as written (what a program said to the model),
+ *   not rendered as Markdown.
+ * @returns {HTMLElement}
+ */
+function makeNoticeCard({ glyph, title, marks = [], text, plain = false }) {
+  // The head is the toggle: what it shows stays put when the text opens
+  // under it.
+  const card = document.createElement('details');
+  card.className = 'lv-context-notice lv-report-card';
+  const head = document.createElement('summary');
+  const row = document.createElement('div');
+  row.className = 'lv-context-row';
+  row.innerHTML = icon(glyph, { size: 13, cls: 'lv-context-icon' });
+  const name = document.createElement('span');
+  name.className = 'lv-context-title';
+  name.textContent = title;
+  row.append(name, ...marks);
   head.append(row);
   card.append(head);
-  const first = r.body.split('\n').find((line) => line.trim());
-  if (!first) {
+  const lines = text.split('\n').filter((line) => line.trim());
+  if (!lines.length) {
     card.classList.add('lv-report-empty');
     head.addEventListener('click', (e) => e.preventDefault()); // nothing to open
+    return card;
+  }
+  const preview = document.createElement('div');
+  preview.className = 'lv-context-detail lv-report-preview';
+  // Its first line as words: no heading, list or emphasis marks.
+  preview.textContent = plain
+    ? lines[0].trim()
+    : lines[0].replace(/^[\s#>*+-]+/, '').replace(/[*_`]/g, '');
+  head.append(preview);
+  if (plain && lines.length === 1) {
+    // All of it is on show already, wrapped rather than cut short.
+    card.classList.add('lv-report-empty', 'lv-report-whole');
+    head.addEventListener('click', (e) => e.preventDefault());
     return card;
   }
   const chevron = document.createElement('span');
   chevron.className = 'lv-report-chevron';
   chevron.innerHTML = icon('chevron-down', { size: 14 });
   row.append(chevron);
-  const preview = document.createElement('div');
-  preview.className = 'lv-context-detail lv-report-preview';
-  // Its first line as words: no heading, list or emphasis marks.
-  preview.textContent = first.replace(/^[\s#>*+-]+/, '').replace(/[*_`]/g, '');
-  head.append(preview);
   const body = document.createElement('div');
   body.className = 'lv-report-body lv-body';
   card.append(body);
   // Rendered on first open: a report runs to thousands of characters.
   card.addEventListener('toggle', () => {
     if (!card.open || body.childNodes.length) return;
-    renderMarkdownInto(body, r.body, { agent: store.agent });
+    if (plain) {
+      body.classList.add('lv-report-plain');
+      body.textContent = text.trim();
+      return;
+    }
+    renderMarkdownInto(body, text, { agent: store.agent });
     highlightCode(body);
   });
   return card;

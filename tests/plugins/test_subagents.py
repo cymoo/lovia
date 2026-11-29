@@ -85,6 +85,11 @@ def _child(script: list) -> Agent[Any]:
     return Agent(name="researcher", model=ScriptedProvider(script))
 
 
+# A bounded parent that finishes with a child still running is sent back
+# twice, then let go: a script that means to end that way answers three times.
+_INSISTS = [text("bye"), text("bye"), text("bye")]
+
+
 # --------------------------------------------------------------------------- #
 # spawn + wait (same turn: the withdraw path)
 # --------------------------------------------------------------------------- #
@@ -255,7 +260,7 @@ async def test_wait_timeout_reports_still_running() -> None:
             [
                 call("spawn_subagent", {"prompt": "slow work"}, call_id="c_spawn"),
                 call("wait_subagents", {"timeout_seconds": 0}, call_id="c_wait"),
-                text("done"),
+                *_INSISTS,
             ]
         ),
         plugins=[Subagents(child)],
@@ -299,7 +304,7 @@ async def test_spawn_declines_at_capacity() -> None:
                     ("spawn_subagent", {"prompt": "one"}, "c_s1"),
                     ("spawn_subagent", {"prompt": "two"}, "c_s2"),
                 ),
-                text("done"),
+                *_INSISTS,
             ]
         ),
         plugins=[Subagents(child, max_concurrent=1)],
@@ -345,17 +350,99 @@ async def test_bounded_run_end_cancels_children() -> None:
     parent = Agent(
         name="parent",
         model=ScriptedProvider(
-            [call("spawn_subagent", {"prompt": "p"}, call_id="c_spawn"), text("bye")]
+            [call("spawn_subagent", {"prompt": "p"}, call_id="c_spawn"), *_INSISTS]
         ),
         plugins=[Subagents(child)],
     )
     before = asyncio.all_tasks()
     result = await Runner.run(parent, "go")
+    # Sent back twice with the child still running, then let go: the plugin
+    # must not be what fails the run.
     assert result.output == "bye"
+    nudges = [m.text for m in result.messages if m.origin == "runtime"]
+    assert len(nudges) == 2 and all("Still running: t1 slow" in n for n in nudges)
     await asyncio.sleep(0)
     leaked = asyncio.all_tasks() - before
     assert not leaked  # aclose cancelled and awaited the parked child
     assert inner.calls == []  # the child never got past the gate
+
+
+@pytest.mark.parametrize("limits", [{"output_continue_limit": 0}, {"max_turns": 2}])
+async def test_children_still_running_never_fail_a_run_that_cannot_go_on(
+    limits: dict[str, int],
+) -> None:
+    gate = asyncio.Event()  # never set
+    child = Agent(name="slow", model=GatedProvider(ScriptedProvider([text("x")]), gate))
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [call("spawn_subagent", {"prompt": "p"}, call_id="c_spawn"), text("bye")]
+        ),
+        plugins=[Subagents(child)],
+        output_continue_limit=limits.get("output_continue_limit", 3),
+    )
+    # No round allowed, or no turn left: the answer stands, as it always did.
+    result = await Runner.run(parent, "go", max_turns=limits.get("max_turns", 10))
+    assert result.output == "bye"
+
+
+async def test_a_run_finishing_early_is_sent_back_for_its_children() -> None:
+    gate = asyncio.Event()
+    child = Agent(
+        name="slow", model=GatedProvider(ScriptedProvider([text("the findings")]), gate)
+    )
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                call("spawn_subagent", {"prompt": "p"}, call_id="c_spawn"),
+                text("all done!"),  # too early: t1 is still running
+                batch(("release", {}, "c_rel"), ("wait_subagents", {}, "c_wait")),
+                text("done, with the findings"),
+            ]
+        ),
+        tools=[_release_tool(gate)],
+        plugins=[Subagents(child)],
+    )
+    result = await Runner.run(parent, "go")
+    # The work the early answer would have thrown away was collected.
+    assert result.output == "done, with the findings"
+    assert "the findings" in _tool_result(result.entries, "c_wait")
+
+
+async def test_a_report_arriving_during_the_last_call_is_read() -> None:
+    gate = asyncio.Event()
+    child = Agent(
+        name="slow", model=GatedProvider(ScriptedProvider([text("late news")]), gate)
+    )
+
+    class FinishesAsTheReportLands(ScriptedProvider):
+        """Lets the child report while this — the would-be last — call streams,
+        after the turn's mailbox was taken: nobody would read it."""
+
+        async def stream(self, entries: Any, **kwargs: Any) -> Any:
+            if len(self.calls) == 1:
+                gate.set()
+                for _ in range(20):
+                    await asyncio.sleep(0)
+            async for delta in super().stream(entries, **kwargs):
+                yield delta
+
+    parent = Agent(
+        name="parent",
+        model=FinishesAsTheReportLands(
+            [
+                call("spawn_subagent", {"prompt": "p"}, call_id="c_spawn"),
+                text("nothing more to say"),
+                text("and the late news"),
+            ]
+        ),
+        plugins=[Subagents(child)],
+    )
+    result = await Runner.run(parent, "go")
+    assert result.output == "and the late news"
+    (report,) = [m for m in result.messages if m.origin == "subagent"]
+    assert "late news" in report.text
 
 
 # --------------------------------------------------------------------------- #
@@ -475,7 +562,7 @@ async def test_injector_shows_running_children_in_bounded_mode() -> None:
     parent = Agent(
         name="parent",
         model=ScriptedProvider(
-            [call("spawn_subagent", {"prompt": "p"}, call_id="c_spawn"), text("bye")]
+            [call("spawn_subagent", {"prompt": "p"}, call_id="c_spawn"), *_INSISTS]
         ),
         plugins=[Subagents(child)],
     )

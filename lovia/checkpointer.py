@@ -86,6 +86,13 @@ class RunHead:
     # legs (time suspended between them left out; 0 for a run without one).
     tool_calls: int = 0
     elapsed: float = 0.0
+    # Where the run stands in settling its final answer, owned by the runner:
+    # ``repairs`` and ``continues`` (the output-repair and continue rounds it
+    # has used, so a resume gets no fresh allowance), and ``candidate`` — the
+    # index in ``entries`` where a final answer not yet judged begins. Set
+    # with the model turn that gave it, cleared when it is accepted or sent
+    # back: a resume that finds it settles that answer before asking again.
+    output_step: JsonObject = field(default_factory=dict)
 
     def to_dict(self) -> JsonObject:
         return {
@@ -102,6 +109,7 @@ class RunHead:
             "started_at": self.started_at,
             "tool_calls": self.tool_calls,
             "elapsed": self.elapsed,
+            "output_step": to_json_safe(self.output_step) or {},
         }
 
     @classmethod
@@ -120,6 +128,7 @@ class RunHead:
             started_at=data.get("started_at"),
             tool_calls=data.get("tool_calls", 0),
             elapsed=data.get("elapsed", 0.0),
+            output_step=data.get("output_step") or {},
         )
 
     def to_json(self) -> str:
@@ -155,6 +164,7 @@ class RunSnapshot:
     started_at: float | None = None
     tool_calls: int = 0
     elapsed: float = 0.0
+    output_step: JsonObject = field(default_factory=dict)
 
     # ----- head <-> snapshot, used by store implementations -----
 
@@ -175,6 +185,7 @@ class RunSnapshot:
             started_at=self.started_at,
             tool_calls=self.tool_calls,
             elapsed=self.elapsed,
+            output_step=self.output_step,
         )
 
     @classmethod
@@ -198,6 +209,7 @@ class RunSnapshot:
             started_at=head.started_at,
             tool_calls=head.tool_calls,
             elapsed=head.elapsed,
+            output_step=head.output_step,
         )
 
     # ----- whole-snapshot (de)serialization (tests / direct callers) -----

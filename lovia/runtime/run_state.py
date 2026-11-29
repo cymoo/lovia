@@ -137,8 +137,12 @@ class RunState:
     # so the web UI can replay it on reload. Not persisted across resume: a
     # resumed run re-captures if it compacts again.
     context_notice: "CompactionNotice | None" = None
-    # Not persisted; resets on resume (bounded by max_turns).
+    # The output-repair and continue rounds this run has used, and where in
+    # ``run_entries`` a final answer not yet judged begins (``None`` when none
+    # is pending). Persisted together as ``RunHead.output_step``.
     output_repair_attempts: int = 0
+    output_continues: int = 0
+    candidate_start: int | None = None
     # Whether the run has input that passed the input guardrails. Until it
     # has, nothing of it is saved: a snapshot would be resumed with no check,
     # handing the model an input that was refused, or never judged. Not
@@ -198,6 +202,22 @@ class RunState:
         exactly what the Session appends and the checkpoint stores.
         """
         return self.transcript[self.run_start :]
+
+    @property
+    def output_step(self) -> dict[str, Any]:
+        """Where the run stands in settling its answer, as the head keeps it."""
+        step: dict[str, Any] = {}
+        if self.output_repair_attempts:
+            step["repairs"] = self.output_repair_attempts
+        if self.output_continues:
+            step["continues"] = self.output_continues
+        if self.candidate_start is not None:
+            step["candidate"] = self.candidate_start
+            if self.last_finish_reason is not None:
+                # The pending answer's: a resume that accepts it still says
+                # whether it was cut short.
+                step["finish"] = self.last_finish_reason
+        return step
 
     def activate(self, active: ActiveAgent) -> None:
         """Swap the active agent and mirror its public surface onto ``run_ctx``.

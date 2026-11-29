@@ -29,8 +29,9 @@ const ABSOLUTE_PATH_RE = /^(\/|[A-Za-z]:[\\/]|\\\\)/;
  */
 export function splitAttachmentNote(text, origin) {
   if (typeof text !== 'string') return { text: '', attachments: [] };
-  // A task's report carries no uploads; a note-shaped tail is its own text.
-  if (reportOf(text, origin)) return { text, attachments: [] };
+  // A task's report carries no uploads, nor does what the runner wrote to the
+  // model: a note-shaped tail is its own text.
+  if (origin === 'runtime' || reportOf(text, origin)) return { text, attachments: [] };
   const m = text.match(NOTE_RE);
   const hit = m || text.match(LEGACY_NOTE_RE);
   if (!hit) return { text, attachments: [] };

@@ -48,6 +48,9 @@ agent = Agent(
 - **返回理由**：非空字符串，或用 `True` 表示通用理由。`None`、`False`、`""` 表示通过；
 - **抛 `GuardrailTripped("reason")`**。
 
+输出护栏还有第三种回答：**返回 `Continue("反馈")`**，意思是“现在还不行，原因是这个”。Run 不会
+结束，而是带着这段反馈回到模型（见[下文](#把-run-送回去)）。
+
 拒绝之后发生什么，取决于被拒的是什么：
 
 | 被拒的 | 结果 |
@@ -60,8 +63,38 @@ agent = Agent(
 Session 都不会有。这是护栏的承诺。有两件事不在承诺之内：你给的理由是公开的（它出现在错误、
 事件和日志里，要不要在里面引用原文由你决定）；发送者自己的界面仍可能显示他发出的内容。
 
-这里不会自动重试。护栏是边界，不是提醒；如果想“再试一次”，请捕获异常后重跑，或者在开发期把
-规则写成 [eval check](eval.md)。
+拒绝是边界：不会重试。如果答案应该接着改而不是被拒掉，输出护栏改为返回 `Continue`。
+
+### 把 Run 送回去
+
+```python
+from lovia import Agent, Continue
+
+
+async def tests_pass(output, ctx):
+    failed = await run_tests(ctx.workspace)
+    if failed:
+        return Continue(f"还有 {len(failed)} 个测试失败：\n{failed.summary}")
+
+
+agent = Agent(name="coder", model="<model>", output_guardrails=[tests_pass])
+```
+
+模型认为自己做完了，检查说还没有。`Continue` 把反馈作为 Runner 自己的一条消息写进 transcript
+（`origin="runtime"`，界面可以据此把它和用户说的话区分开），Run 再走一个 Turn。它是真实的
+记录：resume 和 Session 都会保留它。
+
+- **有上限。** 每次 Run 最多 `Agent.output_continue_limit`（默认 `3`）轮。用完之后仍被送回的答案
+  会以 `GuardrailTripped` 中止；`0` 表示一轮也不允许。这些轮次同样消耗 Run 的 `max_turns` 和预算。
+- **能继续才要求。** `Continue("…", required=False)` 只在 Run 还能继续时生效；没有轮次或没有 Turn
+  可用时，答案直接算通过。适合宁可放行、也不愿由自己让 Run 失败的检查。
+- **多个护栏。** 按顺序执行。遇到拒绝立即结束，即使前面已有 `Continue`；否则所有 `Continue` 的
+  反馈合成一条消息。
+- **它管的是“能不能算完成”，不是显示。** 答案的文字在任何输出护栏看到之前就已经流式发给消费者了。
+- **用在调用方做不到的地方。** 脚本里围着 `Runner.run` 写个循环可以达到同样效果。`Continue` 是给
+  由 lovia 替你运行的 Agent 用的：子 Agent、Agent-as-tool、定时任务或 web 里的 Run，那里没有地方
+  写这个循环。内置的例子：[`Subagents`](multi-agent.md) 的 Agent 想在子任务还在运行时收尾，会被
+  送回去。
 
 两种护栏都会收到实时 `ctx`（[`RunContext`](concepts.md#runcontext访问运行状态)），因此可以读取
 租户信息（`ctx.deps`）、用量（`ctx.usage`）或运行记录（`ctx.entries`）。护栏按列表顺序运行，
@@ -118,7 +151,13 @@ async def short_enough(output, ctx):
 - **子 Agent 的报告还有别的入口。** `wait_subagents` 会把还在排队的报告作为工具结果直接返回，
   输入护栏看不到。
 - **输出护栏不会在 [checkpoint 重放](sessions-and-checkpoints.md#run_id-是幂等键)时运行。**
-  它们已经在原始完成时运行过；重放直接返回已存结果。
+  它们已经在原始完成时运行过；重放直接返回已存结果。但在它们判定期间被**打断**的 Run 不一样：
+  答案已经保存，resume 会把同一份答案再交给它们，而不是让模型重新回答。所以输出护栏也可能对
+  同一份答案被问两次。
+- **输出护栏自己出错，等于拒绝。** 它抛出 `GuardrailTripped` 以外的异常，或返回契约之外的值，
+  Run 都会以 `GuardrailTripped` 结束。
+- **护栏自己发起的 Agent 运行**（LLM 评审）不计入这次 Run 的用量、预算和超时。优先用真实信号，
+  比如测试的退出码；只有模型才能判断的事再交给评审。
 - **护栏延迟就是运行延迟。** 输入护栏在模型调用前执行；LLM 筛查护栏会增加一次完整往返。
   把快检查放在列表前面。
 - **工具调用和流式文本不在护栏范围内。** 要管单个工具调用，请用[审批](tools.md#工具审批)或工具策略；

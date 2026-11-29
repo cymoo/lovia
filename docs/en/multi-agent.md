@@ -188,9 +188,15 @@ budget=None, max_result_chars=16_000, instructions=None)`:
   `ChildSpec.max_turns` / `ChildSpec.budget`, `None` meaning its own default.
 - **Lifecycle is keyed on `deliver`.** With the default (`deliver=None`,
   *bounded*), reports push into the run's mailbox and anything still running
-  when the run ends is cancelled — children never outlive the run, and the
+  when the run ends is cancelled — children never outlive the run. The
   built-in instructions tell the model to `wait_subagents` or cancel before
-  finishing. With a callback (*detached*), every report goes through it
+  finishing, and an [output guardrail](guardrails.md#send-the-run-back) of the
+  plugin's holds it to that: an answer given while a child still runs, or
+  while a report it has not read is queued, is sent back (twice at most, and
+  only while the run has a turn to spare; then it stands — a model that
+  insists loses that work, as before). This covers a
+  run that would complete; one that is suspended or interrupted still tears
+  its children down. With a callback (*detached*), every report goes through it
   instead and children may outlive the run — that is the serving-layer mode
   ([web delivery](web-ui.md)). Detached children on the built-in runner keep
   using the parent's very `deps` object after the parent run has ended, so

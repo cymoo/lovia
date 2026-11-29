@@ -40,6 +40,7 @@ off, inherit, or auto-created.
 | `hooks` | `None` | an `AgentHooks` observing every run event; see [Observability](observability.md) |
 | `approval_handler` | `None` | programmatic approval policy; see [Tool approval](tools.md#tool-approval) |
 | `input_guardrails` / `output_guardrails` | `[]` | checks that can stop a run; see [Guardrails](guardrails.md) |
+| `output_continue_limit` | `3` | how many times output guardrails may [send a run back](guardrails.md#send-the-run-back) |
 | `default_tool_retries` | `0` | retries for tools that don't set their own |
 | `default_tool_timeout` | `None` | per-attempt timeout for tools that don't set their own |
 | `max_tool_output_chars` | `200_000` | transcript-size tripwire for runaway tool outputs (see [Tools](tools.md#output-truncation)) |

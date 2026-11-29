@@ -54,6 +54,10 @@ Reject either way:
   `None`, `False`, and `""` mean "pass";
 - **raise `GuardrailTripped("reason")`**.
 
+An output guardrail has a third answer: **return `Continue("feedback")`** —
+not acceptable yet, and here is why. The run goes back to the model with
+that feedback instead of ending ([below](#send-the-run-back)).
+
 What a rejection does depends on what was rejected:
 
 | Rejected | Outcome |
@@ -68,9 +72,45 @@ That is the promise. Two things it does not cover: your reason is public (it
 is in the error, the event and the log — quote the input in it only if you
 mean to), and a sender's own UI may still show them what they sent.
 
-There is no automatic retry — a guardrail is a boundary, not a nudge (if you
-want "try again", catch the exception and re-run, or express the rule as an
-[eval check](eval.md) during development instead).
+A rejection is a boundary: nothing is retried. When the answer should be
+worked on rather than refused, an output guardrail says `Continue` instead.
+
+### Send the run back
+
+```python
+from lovia import Agent, Continue
+
+
+async def tests_pass(output, ctx):
+    failed = await run_tests(ctx.workspace)
+    if failed:
+        return Continue(f"{len(failed)} tests still fail:\n{failed.summary}")
+
+
+agent = Agent(name="coder", model="<model>", output_guardrails=[tests_pass])
+```
+
+The model declared itself done; the check says it is not. `Continue` puts the
+feedback into the transcript as a message of the runner's own
+(`origin="runtime"` — your UI can tell it from what the user said), and the
+run takes another turn. It is a real entry: a resume and the Session keep it.
+
+- **A limit.** `Agent.output_continue_limit` (default `3`) rounds a run. An
+  answer still sent back after that many aborts with `GuardrailTripped`;
+  `0` allows none. The rounds also spend the run's `max_turns` and budget.
+- **Only if it can.** `Continue("…", required=False)` asks while the run can
+  go on, and lets the answer stand when it has no round or no turn left. For
+  a check that would rather let an answer through than be what ends the run.
+- **Several guardrails.** They run in order. A rejection ends the run at
+  once, even after an earlier `Continue`; otherwise every `Continue` is
+  folded into one message.
+- **It gates completion, not display.** The answer's text has streamed to
+  the consumer before any output guardrail sees it.
+- **Use it where the caller cannot.** A loop around `Runner.run` does the
+  same for a script. `Continue` is for an agent lovia runs for you — a
+  subagent, an Agent-as-tool, a scheduled or web run — where there is no
+  such loop to write. Built in: a [`Subagents`](multi-agent.md) agent is sent
+  back when it tries to finish with children still running.
 
 Both kinds receive the live `ctx`
 ([`RunContext`](concepts.md#runcontext-the-one-handle)), so checks can be
@@ -145,7 +185,16 @@ pre-processing for input.
 - **Output guardrails don't run on
   [checkpoint replays](sessions-and-checkpoints.md#run_id-is-an-idempotency-key)**
   — they ran on the original completion; a replay returns the stored result
-  as-is.
+  as-is. A run *interrupted* while they were deciding is another matter: its
+  answer was saved, and the resume puts that same answer to them again
+  rather than asking the model for a new one. So an output guardrail, too,
+  may see one answer twice.
+- **An output guardrail that breaks, rejects** — anything it raises other
+  than `GuardrailTripped`, and anything it returns outside its contract,
+  ends the run with `GuardrailTripped`.
+- **A guardrail that runs its own agent** (an LLM judge) is not counted in
+  this run's usage, budget or timeout. Prefer a real signal — a test's exit
+  code — and keep a judge for what only a model can tell.
 - **Guardrail latency is run latency.** Input guardrails sit before the
   model call; an LLM-screening guardrail adds a full round-trip. Keep the
   fast checks first in the list.

@@ -21,7 +21,13 @@ from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 async def test_a_chats_later_run_numbers_its_tasks_on() -> None:
     """A chat runs many times; a second ``t1`` would make its report card
     name two tasks at once."""
-    child = Agent(name="researcher", model=ScriptedProvider([text("a"), text("b")]))
+    # Held until its parent's run is over, so each report arrives as a run of
+    # its own rather than inside the one that spawned it.
+    gate = asyncio.Event()
+    child = Agent(
+        name="researcher",
+        model=GatedProvider(ScriptedProvider([text("a"), text("b")]), gate),
+    )
     provider = ScriptedProvider(
         [
             call("spawn_subagent", {"prompt": "first"}),
@@ -41,6 +47,7 @@ async def test_a_chats_later_run_numbers_its_tasks_on() -> None:
         return run is not None and run.status == "completed"
 
     for message, task in (("go", "t1"), ("again", "t2")):
+        gate.clear()
         await deps.supervisor.start(
             session_id="s4",
             agent=agent,
@@ -50,6 +57,8 @@ async def test_a_chats_later_run_numbers_its_tasks_on() -> None:
             autostart=True,
             source="user",
         )
+        await _poll(lambda: _none(deps.supervisor.get("s4")))
+        gate.set()
         await _poll(lambda: reported(task))
         await _poll(lambda: _none(deps.supervisor.get("s4")))
 

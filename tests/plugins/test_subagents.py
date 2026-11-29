@@ -744,3 +744,24 @@ async def test_task_ids_go_on_through_a_sessions_runs() -> None:
     # Another conversation starts from t1.
     other = await Runner.run(parent("d"), "go", session=session, session_id="s2")
     assert "Subagent t1 " in _tool_result(other.entries, "d")
+
+
+def test_a_registry_counts_on_from_spawns_it_did_not_make() -> None:
+    """An agent handed back to keeps its registry: another agent's spawns in
+    between are in the transcript, not in its count."""
+    from lovia.plugins.subagents import _Registry
+    from lovia.transcript import ToolCallEntry
+
+    def spawned(n: int) -> list[TranscriptEntry]:
+        return [
+            ToolCallEntry(call_id=f"c{n}", name="spawn_subagent", arguments="{}"),
+            ToolResultEntry(call_id=f"c{n}", output=f"Subagent t{n} (x) started"),
+        ]
+
+    registry = _Registry()
+    # Two in one turn: neither result is in the transcript yet.
+    assert [registry.next_id([]), registry.next_id([])] == ["t1", "t2"]
+    assert registry.next_id([*spawned(1), *spawned(2), *spawned(3)]) == "t4"
+    # Only a spawn's own result counts.
+    other = ToolResultEntry(call_id="r", output="Subagent t99 (x) started")
+    assert registry.next_id([other]) == "t5"

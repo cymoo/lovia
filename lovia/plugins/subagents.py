@@ -211,16 +211,16 @@ class _Registry:
 
     def __init__(self) -> None:
         self.records: dict[str, _Record] = {}
-        self._seq: int | None = None
+        self._seq = 0
 
     def next_id(self, entries: Sequence[TranscriptEntry]) -> str:
         """The next task id. Numbering goes on from the transcript's last
         one, so an id names one task for as long as the conversation lasts:
-        a session's later runs, and a resumed run's fresh registry, never
-        hand out a ``t1`` that a report already in the transcript carries."""
-        if self._seq is None:
-            self._seq = _last_issued(entries)
-        self._seq += 1
+        a session's later runs, a resumed run's fresh registry and an agent
+        handed back to never give out a ``t1`` the transcript already has.
+        The count kept here covers spawns whose results are not in it yet
+        (several in one turn)."""
+        self._seq = max(self._seq, _last_issued(entries)) + 1
         return f"t{self._seq}"
 
     def live(self) -> list[_Record]:

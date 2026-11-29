@@ -1075,6 +1075,15 @@ together with a ready `/?token=...` UI link, and an app built with neither
 `token` nor `auth` is refused there. The business API is never exposed
 anonymously on a non-loopback address.
 
+On loopback with no token, the API answers this machine's own address alone:
+a request whose `Host` is not `localhost`, `127.0.0.1`, `[::1]` or a
+`*.localhost` name gets a 403 (`local_origin_required`). That is what stops a
+web page whose domain was pointed at `127.0.0.1` (DNS rebinding) from
+starting runs or reading files. A reverse proxy that forwards the public
+`Host` (Caddy by default, nginx with `proxy_set_header Host $host`) therefore
+needs the app to carry a `token` or `auth`. The check is `serve()`'s (and
+`lovia web`'s): an unguarded app you run or mount yourself is not checked.
+
 ```python
 serve(create_app(agent, token="s3cret"), host="0.0.0.0")   # fixed token
 serve(agent, host="0.0.0.0")                                # generated + printed

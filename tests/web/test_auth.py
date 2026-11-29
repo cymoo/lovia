@@ -340,7 +340,46 @@ def test_serve_loopback_stays_open(
     captured = _fake_uvicorn(monkeypatch)
     serve(_app())
     assert "web API token" not in capsys.readouterr().out
-    assert TestClient(captured["app"]).get("/api/agents").status_code == 200
+    local = TestClient(captured["app"], base_url="http://127.0.0.1:8000")
+    assert local.get("/api/agents").status_code == 200
+
+
+def test_serve_loopback_answers_this_machines_address_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no token, the Host is what tells this machine's browser from a
+    page whose domain was pointed at 127.0.0.1 (DNS rebinding)."""
+    from lovia.web import serve
+
+    captured = _fake_uvicorn(monkeypatch)
+    serve(_app())
+    app = captured["app"]
+    client = TestClient(app)
+    for name in ("localhost:8000", "127.0.0.1:8000", "[::1]:8000", "x.localhost"):
+        res = client.get("/api/agents", headers={"host": name})
+        assert res.status_code == 200, name
+    rebound = TestClient(app, base_url="http://evil.example:8000")
+    # Every API route, reads and writes alike, before any body is read.
+    for method, path in (("GET", "/api/agents"), ("POST", "/api/chat")):
+        res = rebound.request(method, path, json={})
+        assert res.status_code == 403, path
+        assert res.json()["detail"]["code"] == "local_origin_required"
+    # The shell and the probe carry no data: still served.
+    assert rebound.get("/healthz").status_code == 200
+
+
+def test_the_host_check_is_serves_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unguarded app run or mounted by other code keeps its own front
+    door, and a guarded one is told apart by its token or auth."""
+    from lovia.web import serve
+
+    foreign = "http://chat.example"
+    assert TestClient(_app(), base_url=foreign).get("/api/agents").status_code == 200
+    captured = _fake_uvicorn(monkeypatch)
+    serve(_app(token=TOKEN))
+    proxied = TestClient(captured["app"], base_url=foreign)
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    assert proxied.get("/api/agents", headers=headers).status_code == 200
 
 
 def test_serve_refuses_an_unauthenticated_app_off_loopback(

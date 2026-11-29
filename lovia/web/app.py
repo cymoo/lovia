@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
 try:
-    from fastapi import Depends, FastAPI, HTTPException
+    from fastapi import Depends, FastAPI, HTTPException, Request
     from fastapi.staticfiles import StaticFiles
 except ImportError as exc:  # pragma: no cover - depends on optional env
     from ._deps import raise_missing_web_extra
@@ -30,7 +30,8 @@ from ..tracing import Tracer
 from .api import RouterDeps, build_api_router
 from ..tools.human import HumanChannel
 from .questions import QuestionRegistry
-from .auth import generate_token, is_loopback, token_dependency
+from .auth import generate_token, is_local_name, is_loopback, token_dependency
+from .errors import WebError
 from .followups import FollowupFn
 from .store import ChatStore
 from .transcribe import TranscribeFn
@@ -425,9 +426,23 @@ def create_app(
         # loopback-Host check (the DNS-rebinding guard in api/config.py).
         config_runtime.require_local_host = guard is None
     deps.desktop = guard is None
+    serving = _Serving(token=token, guarded=guard is not None)
+
+    async def local_host(request: Request) -> None:
+        # No token tells this machine's browser from a foreign page whose
+        # domain was pointed at 127.0.0.1 (DNS rebinding): the Host does.
+        if serving.local_only and not is_local_name(request.headers.get("host")):
+            raise WebError(
+                403,
+                "local_origin_required",
+                "this server answers this machine's own address only",
+                hint="to serve through a proxy or another name, give it a "
+                "token (lovia web --token, create_app(token=...)) or auth=",
+            )
+
     app.include_router(
         build_api_router(deps),
-        dependencies=[Depends(guard)] if guard is not None else None,
+        dependencies=[Depends(guard if guard is not None else local_host)],
     )
     if ui:
         chat_ui = ui if isinstance(ui, ChatUI) else ChatUI()
@@ -450,11 +465,11 @@ def create_app(
 
     # The app's served agents, store, and live runs, for introspection.
     app.state.deps = deps
-    app.state.lovia_serving = _Serving(token=token, guarded=guard is not None)
+    app.state.lovia_serving = serving
     return app
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Serving:
     """What :func:`serve` needs to know about an app :func:`create_app` built.
 
@@ -463,6 +478,10 @@ class _Serving:
 
     token: str | None
     guarded: bool
+    # Set by serve() for an unguarded app on loopback: the API then answers a
+    # local Host alone. Only the one binding the socket knows it is loopback —
+    # an unguarded app mounted or run elsewhere keeps its own front door.
+    local_only: bool = False
 
 
 def _generated_token(host: str) -> str | None:
@@ -526,6 +545,7 @@ def serve(
                 hint="build it with create_app(..., token=...) or auth=..., "
                 "or bind to 127.0.0.1",
             )
+        serving.local_only = not serving.guarded
         if serving.token:
             # Under a root_path the page is reachable only through the proxy
             # that strips it, and this process doesn't know that proxy's address.

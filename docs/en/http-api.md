@@ -117,7 +117,7 @@ normalizes all three.
 | --- | --- | --- |
 | `invalid_request` | 400 / 422 | a malformed or empty input the route rejected |
 | `server_token` | 401 | missing or invalid server token |
-| `local_origin_required` | 403 | a config write without auth from a non-local `Host` |
+| `local_origin_required` | 403 | a request without auth from a non-local `Host`, on a server bound to loopback |
 | `path_denied` | 403 | the workspace policy refuses the path |
 | `agent_not_found` | 404 | no served agent by that name |
 | `session_not_found` | 404 | no such chat |

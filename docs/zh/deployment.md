@@ -11,7 +11,7 @@
 | 边界 | 生产环境选择 |
 | --- | --- |
 | 身份认证 | `serve()` 在非回环地址上从不匿名开放 API（自动生成或固定的 `token`）；按用户区分身份需要 `auth=` 或带认证的网关 |
-| 网络 | 除非前方已有受保护的代理，否则保持默认的 Loopback 绑定 |
+| 网络 | 除非前方已有受保护的代理，否则保持默认的 Loopback 绑定；转发公网 `Host` 的代理需要给应用配上 `token` 或 `auth` |
 | Workspace | 从 `readonly` 或关闭状态开始；本地可写 Workspace 等同于宿主机代码执行能力 |
 | 密钥 | 只传入必要的环境变量；Workspace Shell 默认使用最小环境，除非设置 `inherit_env=True` |
 | 资源限制 | 设置 `max_turns`、`RunBudget`、Provider 超时、Tool 超时和输出上限 |

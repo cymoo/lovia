@@ -12,7 +12,7 @@ at the same time as each capability is opened—not as a final hardening pass.
 | Boundary | Production choice |
 | --- | --- |
 | Authentication | `serve()` never exposes the API anonymously off loopback (a generated or fixed `token`); per-user identity needs `auth=` or an authenticating gateway |
-| Network | Keep the default loopback bind unless a protected proxy is in front |
+| Network | Keep the default loopback bind unless a protected proxy is in front; a proxy that forwards the public `Host` needs the app to carry a `token` or `auth` |
 | Workspace | Start with `readonly` or disabled; a writable local Workspace is host-level code execution |
 | Secrets | Pass only required environment variables; Workspace Shell uses a minimal environment unless `inherit_env=True` |
 | Limits | Set `max_turns`, a `RunBudget`, provider timeouts, Tool timeouts, and output caps |

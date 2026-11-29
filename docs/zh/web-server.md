@@ -922,6 +922,13 @@ create_app(agent, transcribe=my_engine)
 而既未设置 `token` 也未设置 `auth` 的应用会被拒绝运行。因此，通过 `serve()` 启动的业务
 API 不会在非回环地址上匿名开放。
 
+绑定回环地址且没有 token 时，API 只应答本机自己的地址：`Host` 不是 `localhost`、
+`127.0.0.1`、`[::1]` 或 `*.localhost` 的请求会得到 403（`local_origin_required`）。
+这样，把域名指向 `127.0.0.1` 的网页（DNS rebinding）就无法发起运行或读取文件。因此，
+转发公网 `Host` 的反向代理（Caddy 默认如此，nginx 配了 `proxy_set_header Host $host`
+时也是）需要给应用配上 `token` 或 `auth`。这个检查属于 `serve()`（以及 `lovia web`）：
+你自己运行或挂载的无认证应用不受检查。
+
 ```python
 serve(create_app(agent, token="s3cret"), host="0.0.0.0")   # 固定 token
 serve(agent, host="0.0.0.0")                                # 自动生成并打印

@@ -453,7 +453,13 @@ function startEditUserTurn(node) {
   actions.className = 'lv-edit-actions';
   const hint = document.createElement('span');
   hint.className = 'lv-edit-hint';
-  hint.textContent = t('chat.editHint');
+  // Reports that landed since go with the rewind, whichever reply started
+  // their tasks: say so before they do.
+  let reports = false;
+  for (let n = node.nextElementSibling; n && !reports; n = n.nextElementSibling) {
+    reports = n.classList.contains('lv-report');
+  }
+  hint.textContent = t(reports ? 'chat.editHintReports' : 'chat.editHint');
   const cancelBtn = document.createElement('button');
   cancelBtn.type = 'button';
   cancelBtn.className = 'lv-btn lv-btn-ghost lv-btn-sm';

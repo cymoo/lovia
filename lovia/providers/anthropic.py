@@ -101,7 +101,7 @@ class AnthropicProvider:
         # the output headroom the context budget reserves is actually usable;
         # every current Claude model allows >= 32k output tokens. For retired
         # 3.x-era models with 4k/8k output caps, pass an explicit lower value.
-        default_max_tokens: int = 16_384,
+        max_tokens: int = 16_384,
         default_headers: dict[str, str] | None = None,
         trust_env: bool | None = None,
         # Whether the endpoint enforces the official Messages API dialect's
@@ -137,7 +137,7 @@ class AnthropicProvider:
         self._owns_client = client is None
         self._timeout = resolve_timeout(timeout)
         self._version = anthropic_version
-        self._default_max_tokens = default_max_tokens
+        self._max_tokens = max_tokens
         self._extra_headers = dict(default_headers or {})
         self._trust_env = resolve_trust_env(trust_env)
         self._route = proxy_route(trust_env, owns_client=client is None)
@@ -277,7 +277,7 @@ class AnthropicProvider:
             "max_tokens": (
                 settings.max_tokens
                 if settings and settings.max_tokens is not None
-                else self._default_max_tokens
+                else self._max_tokens
             ),
         }
         if system_blocks:

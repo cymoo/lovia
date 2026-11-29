@@ -205,6 +205,7 @@ class ConfigRuntime:
             supports_vision=profile.vision_override(),
             extra_body=profile.extra_body,
             trust_env=profile.trust_env,
+            max_tokens=profile.max_tokens,
         )
         memory = None
         if config.assistant.memory:
@@ -288,6 +289,7 @@ class ConfigRuntime:
                     supports_vision=profile.vision_override(),
                     extra_body=profile.extra_body,
                     trust_env=profile.trust_env,
+                    max_tokens=profile.max_tokens,
                 )
             except ValueError as exc:
                 raise UserError(str(exc)) from exc

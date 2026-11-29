@@ -44,7 +44,10 @@ agent = Agent(
 `OpenAIChatProvider(model, *, api_key=None, base_url=None, client=None,
 timeout=None, default_headers=None, supports_json_schema=None,
 trust_env=None, replay_reasoning=None, official_dialect=None,
-supports_vision=None, extra_body=None)`
+supports_vision=None, extra_body=None, max_tokens=None)`
+
+`max_tokens=` 是这个端点默认的输出上限：请求的 `ModelSettings.max_tokens` 未设置时发送，
+字段名按方言来（官方 API 上是 `max_completion_tokens`）。`provider_from_string` 也接受它。
 
 未显式传入时，凭证和端点来自环境变量：`OPENAI_API_KEY`、`OPENAI_BASE_URL`
 （默认 `https://api.openai.com/v1`）。
@@ -75,14 +78,14 @@ supports_vision=None, extra_body=None)`
 ## Anthropic Provider
 
 `AnthropicProvider(model, *, api_key=None, base_url=None, client=None,
-timeout=None, anthropic_version="2023-06-01", default_max_tokens=16_384,
+timeout=None, anthropic_version="2023-06-01", max_tokens=16_384,
 default_headers=None, trust_env=None, official_dialect=None,
 supports_vision=None, extra_body=None)`
 
 未显式传入时，凭证和端点来自环境变量：`ANTHROPIC_API_KEY`、`ANTHROPIC_BASE_URL`
 （默认 `https://api.anthropic.com/v1`）。Messages API 每次请求都需要 `max_tokens`，
-所以当 `settings.max_tokens` 未设置时，适配器会发送 `default_max_tokens`
-（16,384，对齐默认上下文策略的输出预留）。`supports_vision=` 的用法同[上文](#openai-provider)。
+所以当 `settings.max_tokens` 未设置时，适配器会发送 provider 的 `max_tokens`
+（不另外传就是 16,384，对齐默认上下文策略的输出预留）。`supports_vision=` 的用法同[上文](#openai-provider)。
 
 **Extended thinking**：按 Anthropic API 的方式通过 provider options 开启：
 

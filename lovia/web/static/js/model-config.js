@@ -207,7 +207,7 @@ export function ghostBtn(label, onClick) {
 }
 
 // What the Anthropic adapter asks for when a profile sets no max_tokens
-// (lovia/providers/anthropic.py `default_max_tokens`): its API requires one.
+// (lovia/providers/anthropic.py `max_tokens`): its API requires one.
 const ANTHROPIC_MAX_TOKENS = 16_384;
 
 /**

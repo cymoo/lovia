@@ -36,6 +36,7 @@ class Model(ScriptedProvider):
         self.supports_vision = vision
         self.runs = 0
         self.images = 0  # image parts in the last prompt it was sent
+        self.max_tokens: int | None = None  # the factory's max_tokens= keyword
 
     def stream(self, entries: Any, **kw: Any) -> Any:
         self.runs += 1
@@ -61,6 +62,7 @@ def served(
         if model.startswith("bad"):
             raise ValueError("no such vendor")
         provider = Model(model, vision=bool(kw.get("supports_vision")))
+        provider.max_tokens = kw.get("max_tokens")
         built.setdefault(model, []).append(provider)
         return provider
 
@@ -161,7 +163,8 @@ def test_the_agent_is_sized_to_the_chats_model(served) -> None:
     agent = client.app.state.deps.agents["lovia"]
     fast = runtime.on_model(agent, "fast")
     assert fast.model.model == "fast-model"
-    assert fast.settings.max_tokens == 512
+    # The output cap rides on the provider.
+    assert fast.model.max_tokens == 512
     assert fast.context_policy.context_window == 32_000
     assert fast.name == agent.name and fast.plugins == agent.plugins
     # The default's own id, or one that is gone: the agent as it is.

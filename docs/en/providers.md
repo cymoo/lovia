@@ -48,7 +48,12 @@ To avoid hard-coding models in scripts, `model_from_env()` reads `LOVIA_MODEL`
 `OpenAIChatProvider(model, *, api_key=None, base_url=None, client=None,
 timeout=None, default_headers=None, supports_json_schema=None,
 trust_env=None, replay_reasoning=None, official_dialect=None,
-supports_vision=None, extra_body=None)`
+supports_vision=None, extra_body=None, max_tokens=None)`
+
+`max_tokens=` is the endpoint's default output cap: sent when a request's
+`ModelSettings.max_tokens` is unset, under the name the dialect wants
+(`max_completion_tokens` on the official API). `provider_from_string` takes
+it too.
 
 Credentials and endpoint resolve from the environment when not passed:
 `OPENAI_API_KEY`, `OPENAI_BASE_URL` (default
@@ -90,16 +95,16 @@ retried, and nothing is guessed from the provider's wording.
 ## The Anthropic provider
 
 `AnthropicProvider(model, *, api_key=None, base_url=None, client=None,
-timeout=None, anthropic_version="2023-06-01", default_max_tokens=16_384,
+timeout=None, anthropic_version="2023-06-01", max_tokens=16_384,
 default_headers=None, trust_env=None, official_dialect=None,
 supports_vision=None, extra_body=None)`
 
 Credentials and endpoint resolve from the environment when not passed:
 `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` (default
 `https://api.anthropic.com/v1`). The Messages API requires `max_tokens` on
-every request, so when `settings.max_tokens` is unset the adapter sends
-`default_max_tokens` (16,384 — matching the default context policy's output
-reservation). `supports_vision=` works as [above](#the-openai-provider).
+every request, so when `settings.max_tokens` is unset the adapter sends the
+provider's `max_tokens` (16,384 unless you pass another — matching the default
+context policy's output reservation). `supports_vision=` works as [above](#the-openai-provider).
 
 **Extended thinking**: enable it per Anthropic's API via provider options —
 

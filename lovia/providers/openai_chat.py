@@ -279,6 +279,9 @@ class OpenAIChatProvider:
             same raw semantics (``None`` removes a field), rendered after the
             typed settings and before the agent's provider options, so the
             more specific scope wins.
+        max_tokens: The output cap for requests whose
+            ``ModelSettings.max_tokens`` is unset — this endpoint's default,
+            sent under the name its dialect wants. ``None`` sends none.
     """
 
     name = "openai-chat"
@@ -298,6 +301,7 @@ class OpenAIChatProvider:
         official_dialect: bool | None = None,
         supports_vision: bool | None = None,
         extra_body: JsonObject | None = None,
+        max_tokens: int | None = None,
     ) -> None:
         self.model = model
         self.base_url = (
@@ -321,6 +325,7 @@ class OpenAIChatProvider:
         self._official_dialect = official_dialect
         self._supports_vision = supports_vision
         self._extra_body = dict(extra_body or {})
+        self._max_tokens = max_tokens
 
     @property
     def supports_json_schema(self) -> bool:
@@ -416,19 +421,22 @@ class OpenAIChatProvider:
             payload["tools"] = tools
         if response_format is not None:
             payload["response_format"] = response_format
+        max_tokens = self._max_tokens
+        if settings is not None and settings.max_tokens is not None:
+            max_tokens = settings.max_tokens
+        if max_tokens is not None:
+            # Current official models reject the legacy ``max_tokens``
+            # ("use 'max_completion_tokens'"), while compatible endpoints
+            # mostly accept only the legacy spelling.
+            if self._speaks_official_dialect():
+                payload["max_completion_tokens"] = max_tokens
+            else:
+                payload["max_tokens"] = max_tokens
         if settings is not None:
             if settings.temperature is not None:
                 payload["temperature"] = settings.temperature
             if settings.top_p is not None:
                 payload["top_p"] = settings.top_p
-            if settings.max_tokens is not None:
-                # Current official models reject the legacy ``max_tokens``
-                # ("use 'max_completion_tokens'"), while compatible endpoints
-                # mostly accept only the legacy spelling.
-                if self._speaks_official_dialect():
-                    payload["max_completion_tokens"] = settings.max_tokens
-                else:
-                    payload["max_tokens"] = settings.max_tokens
             if settings.stop is not None:
                 payload["stop"] = settings.stop
             if settings.parallel_tool_calls is not None:

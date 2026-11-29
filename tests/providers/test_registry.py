@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from lovia.exceptions import UserError
 from lovia.providers import model_from_env, provider_from_string, register_provider
+from lovia.providers.base import ModelSettings
+from lovia.transcript import InputEntry
 
 
 class _FakeProvider:
@@ -161,6 +165,50 @@ def test_extra_body_reaches_the_builtin_providers(spec: str) -> None:
     )
 
     assert p._extra_body == {"reasoning_effort": "low"}
+
+
+def _payload(provider: Any, settings: ModelSettings | None) -> dict[str, Any]:
+    return provider._build_payload(
+        [InputEntry(role="user", content="hi")],
+        tools=None,
+        response_format=None,
+        settings=settings,
+        stream=True,
+    )
+
+
+@pytest.mark.parametrize("spec", ["openai:m1", "anthropic:m1", "bare-model"])
+def test_a_providers_max_tokens_is_the_default_under_a_requests(spec: str) -> None:
+    p = provider_from_string(
+        spec, api_key="sk-test", base_url="https://gateway.example/v1", max_tokens=800
+    )
+
+    assert _payload(p, None)["max_tokens"] == 800
+    assert _payload(p, ModelSettings(temperature=0.9))["max_tokens"] == 800
+    assert _payload(p, ModelSettings(max_tokens=50))["max_tokens"] == 50
+
+
+def test_a_providers_max_tokens_takes_the_endpoints_dialect() -> None:
+    p = provider_from_string(
+        "openai:gpt-5",
+        api_key="sk-test",
+        base_url="https://api.openai.com/v1",  # not whatever OPENAI_BASE_URL says
+        max_tokens=800,
+    )
+    payload = _payload(p, None)
+    assert payload["max_completion_tokens"] == 800 and "max_tokens" not in payload
+
+
+def test_without_a_max_tokens_only_anthropic_sends_one() -> None:
+    assert "max_tokens" not in _payload(
+        provider_from_string("openai:m1", api_key="sk-test"), None
+    )
+    assert (
+        _payload(provider_from_string("anthropic:m1", api_key="sk-test"), None)[
+            "max_tokens"
+        ]
+        == 16_384
+    )
 
 
 def test_entry_point_provider_class_receives_overrides(

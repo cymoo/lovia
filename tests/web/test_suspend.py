@@ -261,13 +261,18 @@ async def test_a_report_waits_with_the_run() -> None:
         assert row["status"] == "waiting"
         record = await deps.store.waiting_run("s1")
         assert record is not None and len(record.waiting_for["queued"]) == 1
+        assert record.waiting_for["queued"][0]["origin"] == "subagent"
         await ac.post(
             "/api/chat/approve",
             json={"session_id": "s1", "call_id": "c1", "decision": "approve"},
         )
         await _wait_run(ac, "s1", gone=True)
+        shown = (await ac.get("/api/sessions/s1")).json()["entries"]
     assert runs == ["push"]
     assert "[subagent t1: done] news" in _texts(provider)
+    # It kept its origin through the wait and the resume, and the page is told.
+    origins = [m["origin"] for m in shown if m["role"] == "user"]
+    assert origins == ["user", "subagent"]
 
 
 @pytest.mark.asyncio

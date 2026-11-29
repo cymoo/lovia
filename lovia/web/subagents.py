@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Any
 from ..agent import Agent
 from ..exceptions import RunCancelled
 from ..handoff import Handoff
+from ..messages import user
 from ..plugins.subagents import (
     ChildSpec,
     DeliverFn,
@@ -70,6 +71,10 @@ log = logging.getLogger(__name__)
 _RETRY_DELAYS = (0.0, 2.0, 5.0, 15.0, 30.0)
 
 
+def _report_entry(report: SubagentReport) -> InputEntry:
+    return InputEntry(role="user", content=report.text, origin="subagent")
+
+
 def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
     """Build the inject-or-start :data:`~lovia.plugins.DeliverFn` for ``deps``."""
 
@@ -83,7 +88,7 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
                 await asyncio.sleep(delay)
             live = deps.supervisor.get(sid)
             if live is not None:
-                live.inject(report.text)
+                live.inject(report.text, origin="subagent")
                 log.info(
                     "subagent %s: report injected into session %s's live run "
                     "(visible at its next turn)",
@@ -107,7 +112,7 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
                 # it and is read once the card is answered. A fresh run would
                 # take the suspended one's place, and a resume would only
                 # suspend again: the card is the user's to answer.
-                entry = entry_to_dict(InputEntry(role="user", content=report.text))
+                entry = entry_to_dict(_report_entry(report))
                 if await deps.store.queue_for_waiting(waiting.record.id, entry):
                     log.info(
                         "subagent %s: report queued for session %s's waiting run",
@@ -172,7 +177,7 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
                         await deps.supervisor.start(
                             session_id=sid,
                             agent=agent,
-                            input=report.text,
+                            input=[user(report.text, origin="subagent")],
                             is_new=False,
                             title_message=None,
                             autostart=True,  # clientless: consume it unattended
@@ -228,9 +233,9 @@ async def _hold(deps: "RouterDeps", report: SubagentReport, sid: str) -> None:
             return
         if (live := deps.supervisor.get(sid)) is not None:
             # The user spoke again in the meantime: that run reads it.
-            live.inject(report.text)
+            live.inject(report.text, origin="subagent")
             return
-        await deps.session.append(sid, [InputEntry(role="user", content=report.text)])
+        await deps.session.append(sid, [_report_entry(report)])
     deps.emit("session_appended", SessionAppendedData(session_id=sid))
     log.info(
         "subagent %s: session %s was stopped; report kept for its next message",
@@ -358,7 +363,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                 ctrl = await deps.supervisor.start(
                     session_id=child_sid,
                     agent=child,
-                    input=spec.prompt,
+                    input=[user(spec.prompt, origin="agent")],
                     is_new=False,  # no title generation for task sessions
                     title_message=None,
                     autostart=True,

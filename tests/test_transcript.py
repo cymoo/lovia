@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from lovia import (
@@ -10,7 +12,11 @@ from lovia import (
     TextPart,
     Usage,
 )
+from lovia.messages import user
 from lovia.transcript import (
+    as_new_input,
+    input_to_entries,
+    messages_to_entries,
     FinishDelta,
     InputEntry,
     AssistantTextEntry,
@@ -64,6 +70,43 @@ def test_entry_roundtrip(entry: object) -> None:
     payload = entry_to_dict(entry)  # type: ignore[arg-type]
     restored = entry_from_dict(payload)
     assert restored == entry
+
+
+def test_input_entry_origin_roundtrips_and_old_records_have_none() -> None:
+    report = InputEntry(role="user", content="done", origin="subagent")
+    payload = entry_to_dict(report)
+    assert payload["origin"] == "subagent"
+    assert entry_from_dict(payload) == report
+    # A record written before origins has no key, and reads back as unknown —
+    # never as "the user typed it".
+    old = entry_to_dict(InputEntry(role="user", content="hello"))
+    assert "origin" not in old
+    assert cast(InputEntry, entry_from_dict(old)).origin is None
+
+
+def test_origin_survives_the_message_view_and_back() -> None:
+    entries = [
+        InputEntry(role="user", content="go", origin="user"),
+        InputEntry(role="user", content="[subagent t1: done]", origin="subagent"),
+        InputEntry(role="user", content="from an old record"),
+    ]
+    messages = entries_to_messages(entries)
+    assert [m.origin for m in messages] == ["user", "subagent", None]
+    assert messages_to_entries(messages) == entries
+    assert input_to_entries(messages) == entries
+
+
+def test_as_new_input_defaults_user_entries_to_the_user() -> None:
+    entries = as_new_input(
+        [
+            InputEntry(role="system", content="be brief"),
+            InputEntry(role="user", content="hi"),
+            InputEntry(role="user", content="do x", origin="agent"),
+        ]
+    )
+    assert [cast(InputEntry, e).origin for e in entries] == [None, "user", "agent"]
+    assert user("hi").origin is None  # the default is given where input enters
+    assert user("do x", origin="agent").origin == "agent"
 
 
 def test_plain_tool_result_serialization_has_no_parts_key() -> None:

@@ -40,13 +40,14 @@ from ..runtime.checkpoint import CheckpointWriter
 from ..runtime.loop import pending_tool_calls
 from ..runtime.resume import normalize_replayed_entries, reachable_agents
 from ..session import STATE_META_KEY, TIMING_META_KEY
-from ..steering import InjectedContent, Mailbox
+from ..steering import Injected, InjectedContent, Mailbox
 from ..transcript import (
     AssistantTextEntry,
     InputEntry,
     ReasoningEntry,
     ToolResultEntry,
     TranscriptEntry,
+    as_new_input,
     entry_to_dict,
     input_to_entries,
 )
@@ -129,9 +130,11 @@ def _described(arguments: str | None) -> str:
     return " ".join(title.split())[:200] if isinstance(title, str) else ""
 
 
-def _queued_entry(content: InjectedContent) -> JsonObject:
+def _queued_entry(item: Injected) -> JsonObject:
     """A message a suspended run has not read yet, as its record keeps it."""
-    return entry_to_dict(InputEntry(role="user", content=content))
+    return entry_to_dict(
+        InputEntry(role="user", content=item.content, origin=item.origin)
+    )
 
 
 def agent_grant_context(name: str, agent: "Agent[Any]") -> str:
@@ -508,8 +511,8 @@ class RunController:
             snapshot=snapshot, buffered=buffered, subscription=sub, status=self.status
         )
 
-    def inject(self, content: InjectedContent) -> int:
-        return self.mailbox.push(content)
+    def inject(self, content: InjectedContent, *, origin: str = "user") -> int:
+        return self.mailbox.push(content, origin=origin)
 
     def uninject(self, token: int) -> bool:
         return self.mailbox.remove(token)
@@ -802,7 +805,7 @@ class RunController:
             self.in_flight_buffer.append(ev)
         if isinstance(ev, events.UserMessageInjected):
             self.current_turn_entries.append(
-                InputEntry(role="user", content=ev.content)
+                InputEntry(role="user", content=ev.content, origin=ev.origin)
             )
         elif isinstance(ev, events.MessageCompleted):
             self.current_turn_entries.extend(ev.entries)
@@ -1133,8 +1136,8 @@ class RunController:
                 leftover = self.mailbox.drain()
                 if not leftover or self.cancel.is_cancelled or not succeeded:
                     break
-                for content in leftover:
-                    self.mailbox.push(content)
+                for item in leftover:
+                    self.mailbox.push(item.content, origin=item.origin)
                 next_input = []
                 seed = []
                 ckpt = await self.supervisor._checkpoint_for(
@@ -1235,7 +1238,7 @@ class RunController:
                 # This is the record's one write: a report queued for it from
                 # here on goes straight to the row (queue_for_waiting).
                 waiting_for["queued"] = [
-                    _queued_entry(content) for content in self.mailbox.drain()
+                    _queued_entry(item) for item in self.mailbox.drain()
                 ]
                 try:
                     await store.finish_run(
@@ -1254,9 +1257,9 @@ class RunController:
                     # a run that will not read it: it waits with the run too.
                     # (No await between the last drain and the eviction below.)
                     while late := self.mailbox.drain():
-                        for content in late:
+                        for item in late:
                             await store.queue_for_waiting(
-                                record_id, _queued_entry(content)
+                                record_id, _queued_entry(item)
                             )
                 except Exception as exc:  # pragma: no cover - defensive
                     log.warning("run record write failed for %s: %s", sid, exc)
@@ -1593,10 +1596,12 @@ class RunSupervisor:
             # parts, which input_to_entries preserves into the InputEntry.
             if isinstance(input, str):
                 seed: list[TranscriptEntry] = (
-                    [InputEntry(role="user", content=input)] if input else []
+                    [InputEntry(role="user", content=input, origin="user")]
+                    if input
+                    else []
                 )
             else:
-                seed = input_to_entries(input) if input else []
+                seed = as_new_input(input_to_entries(input)) if input else []
             ctrl = RunController(
                 deps=self.deps,
                 supervisor=self,
@@ -1655,7 +1660,7 @@ class RunSupervisor:
         client: JsonObject | None = None,
         run_deps: Any = None,
         answers: dict[str, Approval] | None = None,
-        inbox: list[InjectedContent] | None = None,
+        inbox: list[InputEntry] | None = None,
         mailbox: Mailbox | None = None,
         source: str = "user",
         autostart: bool = False,
@@ -1750,8 +1755,10 @@ class RunSupervisor:
             # for a suspended card) must be judged against.
             ctrl.active_agent = reachable_agents(agent).get(snapshot.agent_name, agent)
             ctrl._answers = dict(answers or {})
-            for content in inbox or ():
-                ctrl.mailbox.push(content)
+            for entry in inbox or ():
+                # A record queued before origins has none: the user's, as
+                # every queued message then was shown.
+                ctrl.mailbox.push(entry.content, origin=entry.origin or "user")
             self._register(session_id, ctrl)
             self.last_client[session_id] = client
         if autostart:

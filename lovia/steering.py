@@ -38,17 +38,31 @@ from .parts import ContentPart
 InjectedContent = Union[str, list[ContentPart]]
 
 
+@dataclass(frozen=True)
+class Injected:
+    """One queued message: what it says, who produced it, and its token."""
+
+    content: InjectedContent
+    origin: str
+    token: int
+
+
 @dataclass
 class Mailbox:
     """A queue of messages to inject into a running agent at turn boundaries."""
 
-    _items: list[tuple[int, InjectedContent]] = field(default_factory=list, init=False)
+    _items: list[Injected] = field(default_factory=list, init=False)
     _seq: int = field(default=0, init=False)
 
-    def push(self, content: InjectedContent) -> int:
-        """Queue ``content`` for the next turn; return a token to :meth:`remove` it."""
+    def push(self, content: InjectedContent, *, origin: str = "user") -> int:
+        """Queue ``content`` for the next turn; return a token to :meth:`remove` it.
+
+        ``origin`` names who produced it (``InputEntry.origin``). Code that
+        pushes on its own behalf — a plugin's report, a hook's nudge — says
+        so; left out, the message counts as the user's.
+        """
         self._seq += 1
-        self._items.append((self._seq, content))
+        self._items.append(Injected(content, origin, self._seq))
         return self._seq
 
     def remove(self, token: int) -> bool:
@@ -57,19 +71,19 @@ class Mailbox:
         Returns ``True`` if it was removed, ``False`` if it was already drained
         (consumed) or the token is unknown.
         """
-        for i, (tok, _) in enumerate(self._items):
-            if tok == token:
+        for i, item in enumerate(self._items):
+            if item.token == token:
                 del self._items[i]
                 return True
         return False
 
-    def drain(self) -> list[InjectedContent]:
+    def drain(self) -> list[Injected]:
         """Return everything queued so far and clear the mailbox (FIFO)."""
         # Rebind-swap *first* so a concurrent push lands in the fresh list rather
         # than the one we're about to return — never silently dropped (matches
         # the module docstring's lost-append guarantee).
         items, self._items = self._items, []
-        return [content for _, content in items]
+        return items
 
     def __bool__(self) -> bool:
         """True while messages are still waiting to be drained."""

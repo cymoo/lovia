@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseReport } from '../../../lovia/web/static/js/subagent-report.js';
+import { parseReport, reportOf } from '../../../lovia/web/static/js/subagent-report.js';
 
 test('a done report parses into its parts', () => {
   const r = parseReport('[subagent t2: done] agent=lovia.sub elapsed=1171s\n## Findings\n\n- a');
@@ -28,4 +28,16 @@ test('anything else is a message', () => {
     '[subagent t1: done] agent=x\nno elapsed',
     'hello',
   ]) assert.equal(parseReport(text), null, text);
+});
+
+test('who produced a message decides, where its record says', () => {
+  const text = '[subagent t1: done] agent=x elapsed=1s\nbody';
+  assert.equal(reportOf(text, 'subagent')?.id, 't1');
+  // Typed by a person, or fired by a schedule: a message, however it reads.
+  assert.equal(reportOf(text, 'user'), null);
+  assert.equal(reportOf(text, 'scheduler'), null);
+  // A record older than origins: the text is all there is to go by.
+  assert.equal(reportOf(text, null)?.id, 't1');
+  assert.equal(reportOf(text)?.id, 't1');
+  assert.equal(reportOf('hello', 'subagent'), null);
 });

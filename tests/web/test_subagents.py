@@ -196,12 +196,15 @@ async def test_deliver_injects_into_live_run_and_autochain_consumes() -> None:
     gate.set()
     await _poll(lambda: _none(deps.supervisor.get("s1")))
     entries = await deps.session.load("s1")
-    texts = [
-        e.content
+    inputs = [
+        (e.content, e.origin)
         for e in entries
         if isinstance(e, InputEntry) and isinstance(e.content, str)
     ]
-    assert any("[subagent t1: done]" in t for t in texts)
+    # Who produced each survives the mailbox, the hop to the next leg and the
+    # session: the user's message, then the task's report.
+    assert [origin for _, origin in inputs] == ["user", "subagent"]
+    assert "[subagent t1: done]" in inputs[1][0]
 
 
 async def test_deliver_starts_clientless_run_when_idle() -> None:
@@ -214,12 +217,9 @@ async def test_deliver_starts_clientless_run_when_idle() -> None:
     await _poll(lambda: _none(deps.supervisor.get("s2")))
 
     entries = await deps.session.load("s2")
-    texts = [
-        e.content
-        for e in entries
-        if isinstance(e, InputEntry) and isinstance(e.content, str)
-    ]
-    assert any("[subagent t1: done]" in t for t in texts)
+    (report,) = [e for e in entries if isinstance(e, InputEntry)]
+    assert "[subagent t1: done]" in str(report.content)
+    assert report.origin == "subagent"  # the run's input, but not a user's
     run = await deps.store.latest_run_for("subagent-report:t1")
     assert run is not None
     assert run.status == "completed"
@@ -669,6 +669,7 @@ async def test_a_report_after_a_stop_is_kept_without_starting_a_run() -> None:
     entries = await deps.session.load("s7")
     report = entries[-1]  # after the turns the stop saved
     assert isinstance(report, InputEntry) and "late findings" in str(report.content)
+    assert report.origin == "subagent"  # kept in the chat, but no user's words
     assert ("session_appended", {"session_id": "s7"}) in emitted
 
     # The next message's run reads it.

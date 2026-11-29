@@ -175,9 +175,9 @@ async def resume_waiting(
                 resumed=True,
             ),
         )
-        inbox = [entry.content for entry in _queued(claimed)]
+        inbox = _queued(claimed)
         if message is not None:
-            inbox.append(message)
+            inbox.append(InputEntry(role="user", content=message, origin="user"))
         answers = {waiting.call_id: answer} if answer and waiting.call_id else {}
         ctrl = await deps.supervisor.start_resume(
             session_id=sid,
@@ -303,7 +303,7 @@ async def resume_interrupted(
         snapshot=current,
         client=client,
         run_deps=run_deps,
-        inbox=[message],
+        inbox=[InputEntry(role="user", content=message, origin="user")],
         autostart=True,
         await_approvals=await_approvals,
         fresh_allowance=True,

@@ -74,6 +74,7 @@ from ..transcript import (
     ToolCallEntry,
     ToolResultEntry,
     TranscriptEntry,
+    as_new_input,
     entries_to_messages,
     leading_system_count,
     messages_to_entries,
@@ -290,10 +291,15 @@ class RunLoop:
         Whatever is pushed after the last turn-start drain stays queued; a
         caller who supplied the mailbox can feed it into the next run.
         """
-        for content in self.mailbox.drain():
-            state.transcript.append(InputEntry(role="user", content=content))
+        for item in self.mailbox.drain():
+            state.transcript.append(
+                InputEntry(role="user", content=item.content, origin=item.origin)
+            )
             yield await self._emit(
-                state, events.UserMessageInjected(content=content, turn=state.turns)
+                state,
+                events.UserMessageInjected(
+                    content=item.content, turn=state.turns, origin=item.origin
+                ),
             )
 
     async def _stream_inner(
@@ -1394,7 +1400,9 @@ class RunLoop:
                 exc.output_type_name,
                 truncate_repr(str(exc)),
             )
-            state.transcript.append(InputEntry(role="user", content=repair_prompt))
+            state.transcript.append(
+                InputEntry(role="user", content=repair_prompt, origin="runtime")
+            )
             return _UNSET
 
     async def _finalize_run(
@@ -1561,8 +1569,8 @@ class RunLoop:
     def _user_input_entries(self) -> list[TranscriptEntry]:
         """This run's opening input, as transcript entries (the start of the run)."""
         if isinstance(self.user_input, str):
-            return [InputEntry(role="user", content=self.user_input)]
-        return list(messages_to_entries(self.user_input))
+            return [InputEntry(role="user", content=self.user_input, origin="user")]
+        return as_new_input(messages_to_entries(self.user_input))
 
     async def _system_prompt(
         self,

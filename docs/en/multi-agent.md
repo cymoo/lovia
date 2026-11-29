@@ -205,7 +205,9 @@ budget=None, max_result_chars=16_000, instructions=None)`:
   plugin state; model, instructions, tools, and workspace carry over.
 - `run_child` (advanced) swaps *how* a child executes: an override receives a
   `ChildSpec` and returns the child's `RunResult` — this is the seam the web
-  layer uses to route children through its run supervisor. Pair it with
+  layer uses to route children through its run supervisor. Start the child on
+  `user(spec.prompt, origin="agent")`: the parent model wrote the prompt, and
+  a bare string is recorded as [the user's input](cancellation.md#who-produced-an-input). Pair it with
   `deliver`; on its own, bounded-mode teardown would orphan the children it
   cannot cancel. `ChildSpec.spawn_id` is unique everywhere (`id`, `t1`, is
   unique within one session: its numbering goes on through the session's

@@ -42,11 +42,25 @@ class InputEntry:
     ``role`` field instead of two near-duplicates. ``content`` follows the
     same convention as :class:`Message`: a plain string for the common
     case, or a list of typed :class:`ContentPart`\\ s for multimodal input.
+
+    ``origin`` says who produced a ``user`` entry: ``"user"`` (the person
+    using the agent), ``"agent"`` (a prompt another model wrote),
+    ``"subagent"`` (a subagent's report), ``"scheduler"`` (a scheduled
+    instruction), ``"runtime"`` (a prompt the runner wrote, such as an
+    output-repair request) — or a name of a plugin's own. ``None`` is
+    unknown: a record written before origins, or history a caller built
+    without saying. A run's new input with no origin counts as the user's
+    (see :class:`~lovia.steering.Mailbox` and ``Runner.run``).
+
+    It is a label for checks, display and audit, claimed by whoever supplied
+    the entry. It never changes what the model is sent, and never gives
+    content more authority.
     """
 
     role: Literal["system", "user"]
     content: str | list[ContentPart]
     type: Literal["input"] = "input"
+    origin: str | None = None
 
 
 @dataclass
@@ -279,11 +293,14 @@ def entry_to_dict(entry: TranscriptEntry) -> JsonObject:
     ``dataclasses.asdict`` does the right thing for everything else.
     """
     if isinstance(entry, InputEntry):
-        return {
+        data: JsonObject = {
             "type": entry.type,
             "role": entry.role,
             "content": _content_to_dict(entry.content),
         }
+        if entry.origin is not None:
+            data["origin"] = entry.origin
+        return data
     if isinstance(entry, ToolResultEntry):
         out: JsonObject = {
             "type": entry.type,
@@ -357,6 +374,7 @@ def entry_from_dict(data: dict[str, Any]) -> TranscriptEntry:
         return InputEntry(
             role=data["role"],
             content=_content_from_dict(data["content"]),
+            origin=data.get("origin"),
         )
     if cls is ToolResultEntry:
         raw_parts = data.get("parts")
@@ -453,8 +471,19 @@ def input_to_entries(messages: list[Message]) -> list[TranscriptEntry]:
         if m.role not in ("system", "user"):
             raise ValueError(f"input_to_entries: unexpected role {m.role!r}")
         content = m.content if m.content is not None else ""
-        out.append(InputEntry(role=m.role, content=content))
+        out.append(InputEntry(role=m.role, content=content, origin=m.origin))
     return out
+
+
+def as_new_input(entries: list[TranscriptEntry]) -> list[TranscriptEntry]:
+    """Mark ``entries`` as a run's new input: a ``user`` entry that names no
+    origin is the user's. Only where input enters — history read back keeps
+    ``None``, which says the origin is unknown."""
+    for entry in entries:
+        if isinstance(entry, InputEntry) and entry.role == "user":
+            if entry.origin is None:
+                entry.origin = "user"
+    return entries
 
 
 def messages_to_entries(messages: list[Message]) -> list[TranscriptEntry]:
@@ -467,7 +496,7 @@ def messages_to_entries(messages: list[Message]) -> list[TranscriptEntry]:
     for m in messages:
         if m.role in ("system", "user"):
             content = m.content if m.content is not None else ""
-            out.append(InputEntry(role=m.role, content=content))
+            out.append(InputEntry(role=m.role, content=content, origin=m.origin))
         elif m.role == "assistant":
             if m.reasoning:
                 out.append(ReasoningEntry(content=m.reasoning))
@@ -523,7 +552,7 @@ def entries_to_messages(entries: list[TranscriptEntry]) -> list[Message]:
     for it in entries:
         if isinstance(it, InputEntry):
             flush_assistant()
-            out.append(Message(role=it.role, content=it.content))
+            out.append(Message(role=it.role, content=it.content, origin=it.origin))
         elif isinstance(it, ReasoningEntry):
             pending_reasoning = (pending_reasoning or "") + it.content
         elif isinstance(it, AssistantTextEntry):

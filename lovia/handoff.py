@@ -19,6 +19,7 @@ import hashlib
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
+from .messages import user
 from .reliability import DEFAULT_MAX_TURNS
 from .types import JsonObject
 from .tools import Tool
@@ -181,7 +182,7 @@ def agent_as_tool(
         prompt = args.get("input") or ""
         result = await Runner.run(
             agent,
-            prompt,
+            [user(prompt, origin="agent")],  # the parent model wrote it
             deps=ctx.deps,
             max_turns=max_turns,
             # A fresh copy per invocation: RunBudget carries internal state

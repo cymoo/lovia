@@ -15,7 +15,7 @@ import {
   switchSession,
   updateSessionTitle,
 } from './sessions.js';
-import { parseReport } from './subagent-report.js';
+import { reportOf } from './subagent-report.js';
 import { taskName } from './background-items.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from './diagrams.js';
@@ -538,10 +538,14 @@ function updateRegenButton() {
 /**
  * Append (or insert) a user message turn in the transcript.
  * @param {string} text
- * @param {{ queued?: boolean, before?: HTMLElement | null, attachments?: any[] | null }} [opts]
+ * @param {{ queued?: boolean, before?: HTMLElement | null, attachments?: any[] | null, origin?: string | null }} [opts]
+ *   `origin`: who produced it; left out, the person at this page typed it.
  * @returns {HTMLElement | null} The turn element, or null if the transcript is absent.
  */
-export function appendUserTurn(text, { queued = false, before = null, attachments = null } = {}) {
+export function appendUserTurn(
+  text,
+  { queued = false, before = null, attachments = null, origin = 'user' } = {},
+) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return null;
   if (!before) maybeDateSeparator(transcriptEl, Date.now());
@@ -552,7 +556,7 @@ export function appendUserTurn(text, { queued = false, before = null, attachment
     appendBubbleContent(bubble, makeAttachmentsBlock(attachments));
     emitAttachmentTouches(attachments);
   }
-  if (text) appendUserText(node, bubble, text);
+  if (text) appendUserText(node, bubble, text, origin);
   ensureFooter(bubble);
   if (!queued) {
     node.dataset.userTurn = String(_userTurnCount++);
@@ -580,9 +584,10 @@ export function appendUserTurn(text, { queued = false, before = null, attachment
  * @param {HTMLElement} turn
  * @param {Element | null} bubble
  * @param {string} text
+ * @param {string | null} [origin] Who produced the turn, when its record says.
  */
-function appendUserText(turn, bubble, text) {
-  const report = parseReport(text);
+function appendUserText(turn, bubble, text, origin) {
+  const report = reportOf(text, origin);
   if (report) {
     turn.classList.add('lv-report');
     turn.dataset.raw = text; // what regenerate sends again
@@ -2677,7 +2682,9 @@ function emitHistoryTouches(entries) {
   );
   for (const it of entries) {
     if (it.role === 'user') {
-      emitAttachmentTouches(splitAttachmentNote(contentText(it.content)).attachments);
+      emitAttachmentTouches(
+        splitAttachmentNote(contentText(it.content), it.origin).attachments,
+      );
     }
     for (const call of it.tool_calls || []) {
       if (landed.has(call.id)) emitWorkspaceTouch(call.name, toolPath(call.arguments));
@@ -2860,9 +2867,12 @@ function renderHistoryWindow({ stickBottom }) {
       // A turn's attachments survive in stored history only as the note the
       // server appends to the text (attachments.py `_attachment_note`); recover
       // the previews from it and show the clean message — matching live send.
-      const { text: bodyText, attachments } = splitAttachmentNote(contentText(it.content));
+      const { text: bodyText, attachments } = splitAttachmentNote(
+        contentText(it.content),
+        it.origin,
+      );
       if (attachments.length) appendBubbleContent(bubble, makeAttachmentsBlock(attachments));
-      if (bodyText) appendUserText(turn, bubble, bodyText);
+      if (bodyText) appendUserText(turn, bubble, bodyText, it.origin);
       ensureFooter(bubble);
       transcriptEl.appendChild(turn); // first: its actions look for the user turn above
       if (!turn.classList.contains('lv-report')) addMessageActions(bubble);
@@ -3306,15 +3316,17 @@ async function applyEvent({ event, data }) {
         finalizeCurrentAssistantTurn();
         startAssistantTurn();
       }
-      const queued = _queuedTurns.shift();
+      // Only what a person sent can be a bubble waiting here: a task's report
+      // or a schedule's fire, read in the same drain, is not its confirmation.
+      const queued = data.origin === 'user' ? _queuedTurns.shift() : undefined;
       if (queued) {
         _drained.add(queued);
         confirmQueuedTurn(queued);
       } else {
         // Injected elsewhere (e.g. another tab): render above the fresh bubble,
         // its attachment note back as previews (as history renders it).
-        const { text, attachments } = splitAttachmentNote(data.content);
-        appendUserTurn(text, { before: store.turnNode, attachments });
+        const { text, attachments } = splitAttachmentNote(data.content, data.origin);
+        appendUserTurn(text, { before: store.turnNode, attachments, origin: data.origin });
       }
       scrollDown();
       break;

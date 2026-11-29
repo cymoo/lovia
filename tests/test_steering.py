@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from lovia import Agent, AgentHooks, Mailbox, RunContext, Runner, events, tool
-from lovia.messages import Usage
+from lovia.messages import Usage, user
 from lovia.stores import InMemorySession
-from lovia.transcript import FinishDelta, TextDelta, UsageDelta
+from lovia.transcript import FinishDelta, InputEntry, TextDelta, UsageDelta
 
 from .scripted_provider import ScriptedProvider, call, text
 
@@ -19,9 +19,18 @@ def test_mailbox_push_drain_is_fifo() -> None:
     m.push("a")
     m.push("b")
     assert bool(m)
-    assert m.drain() == ["a", "b"]
+    assert [item.content for item in m.drain()] == ["a", "b"]
     assert m.drain() == []  # draining is destructive
     assert not m
+
+
+def test_mailbox_items_carry_origin_and_token() -> None:
+    m = Mailbox()
+    typed = m.push("go on")
+    report = m.push("[subagent t1: done]", origin="subagent")
+    first, second = m.drain()
+    assert (first.origin, first.token) == ("user", typed)  # the default
+    assert (second.origin, second.token) == ("subagent", report)
 
 
 def test_mailbox_remove_withdraws_a_queued_item() -> None:
@@ -31,7 +40,8 @@ def test_mailbox_remove_withdraws_a_queued_item() -> None:
     assert m.remove(t1) is True
     assert m.remove(t1) is False  # already withdrawn
     assert m.remove(999) is False  # unknown token
-    assert m.drain() == ["b"]  # only the un-withdrawn item remains
+    # only the un-withdrawn item remains
+    assert [item.content for item in m.drain()] == ["b"]
 
 
 # ------------------------------------------------------------- loop -------
@@ -82,6 +92,49 @@ async def test_injected_message_consumed_at_next_turn_start() -> None:
     assert "and another thing" in turn2_users
 
 
+async def test_origin_follows_an_input_into_the_transcript_and_the_event() -> None:
+    mailbox = Mailbox()
+
+    @tool
+    async def trip() -> str:
+        """Queue what a person typed and what a plugin reported."""
+        mailbox.push("typed")
+        mailbox.push("reported", origin="subagent")
+        return "ok"
+
+    provider = ScriptedProvider([call("trip", {}, call_id="c1"), text("done")])
+    agent = Agent(name="t", model=provider, tools=[trip])
+    seen, result = await _collect(Runner.stream(agent, "go", mailbox=mailbox))
+
+    users = [(m.content, m.origin) for m in result.messages if m.role == "user"]
+    # The run's own input names no origin, so it is the user's.
+    assert users == [("go", "user"), ("typed", "user"), ("reported", "subagent")]
+    injected = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    assert [ev.origin for ev in injected] == ["user", "subagent"]
+
+
+async def test_run_input_keeps_a_stated_origin_and_history_stays_unknown() -> None:
+    session = InMemorySession()
+    await session.append("s", [InputEntry(role="user", content="from an old record")])
+    provider = ScriptedProvider([text("ok")])
+    agent = Agent(name="t", model=provider)
+
+    result = await Runner.run(
+        agent,
+        [user("a parent wrote this", origin="agent"), user("plain")],
+        session=session,
+        session_id="s",
+    )
+
+    assert [(m.content, m.origin) for m in result.messages if m.role == "user"] == [
+        ("a parent wrote this", "agent"),
+        ("plain", "user"),
+    ]
+    # History read back is not new input: no default is given to it.
+    seen = [(m.content, m.origin) for m in provider.calls[0] if m.role == "user"]
+    assert seen[0] == ("from an old record", None)
+
+
 async def test_multiple_injected_messages_preserve_fifo_order() -> None:
     mailbox = Mailbox()
 
@@ -129,7 +182,7 @@ async def test_message_pushed_after_last_drain_stays_queued() -> None:
     # Nothing was injected this run...
     assert not any(isinstance(ev, events.UserMessageInjected) for ev in seen)
     # ...the late message is still queued for whoever runs next.
-    assert mailbox.drain() == ["too late"]
+    assert [item.content for item in mailbox.drain()] == ["too late"]
 
 
 async def test_run_without_pushes_emits_no_injection_events() -> None:

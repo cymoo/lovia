@@ -243,6 +243,7 @@ def message_to_out(m: Message, *, timestamp: float | None = None) -> MessageOut:
         name=m.name,
         tool_calls=_tool_calls(m),
         timestamp=timestamp,
+        origin=m.origin,
     )
 
 

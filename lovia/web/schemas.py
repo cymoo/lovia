@@ -490,6 +490,9 @@ class MessageOut(BaseModel):
     # A user message's stable id (see api/serialization.py user_turn_refs);
     # None until its run has finished.
     ref: str | None = None
+    # Who produced a user message (InputEntry.origin): "subagent" for a
+    # task's report, say. None when its record names none.
+    origin: str | None = None
     reasoning: str | None = None
     tool_call_id: str | None = None
     name: str | None = None

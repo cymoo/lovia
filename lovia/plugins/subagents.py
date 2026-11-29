@@ -46,6 +46,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Annotated, Any, Awaitable, Callable, Sequence
 
 from ..exceptions import RunCancelled, UserError
+from ..messages import user
 from ..reliability import DEFAULT_MAX_TURNS, CancelToken, RunBudget
 from ..run_context import RunContext
 from ..steering import Mailbox
@@ -122,7 +123,9 @@ class ChildSpec:
     """The child agent to run."""
 
     prompt: str
-    """The self-contained prompt the child was spawned with."""
+    """The self-contained prompt the child was spawned with. The parent model
+    wrote it: hand it on as ``user(spec.prompt, origin="agent")``, since a
+    bare string is recorded as the user's input."""
 
     token: CancelToken
     """The child's cancel signal — ``cancel_subagent`` trips it, and (in
@@ -473,7 +476,7 @@ class Subagents:
 
         return await Runner.run(
             child,
-            rec.prompt,
+            [user(rec.prompt, origin="agent")],
             deps=ctx.deps,
             max_turns=DEFAULT_MAX_TURNS if self.max_turns is None else self.max_turns,
             budget=replace(self.budget) if self.budget is not None else None,
@@ -504,7 +507,7 @@ class Subagents:
             except Exception:
                 log.exception("subagent %s: deliver callback failed", rec.id)
         else:
-            rec.mailbox_token = ctx.mailbox.push(rec.text)
+            rec.mailbox_token = ctx.mailbox.push(rec.text, origin="subagent")
 
     def _spawn_tool(self, registry: _Registry) -> Tool:
         properties: JsonObject = {
@@ -699,7 +702,7 @@ class Subagents:
                 )
             if rec.token.is_cancelled:
                 return f"Subagent {rec.id} is stopping; the message would be lost."
-            rec.mailbox.push(body)
+            rec.mailbox.push(body, origin="agent")
             return f"Delivered to {rec.id}; it sees the message at its next turn start."
 
         return send_to_subagent

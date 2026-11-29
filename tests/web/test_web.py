@@ -1598,6 +1598,7 @@ async def test_inject_mid_run_emits_user_injected_event() -> None:
     assert "user_injected" in kinds
     payload = next(d for (e, d) in evs if e == "user_injected")
     assert payload["content"] == "meanwhile"
+    assert payload["origin"] == "user"
     # It lands between the first turn's tool call and the run's end.
     assert kinds.index("tool_call") < kinds.index("user_injected") < kinds.index("done")
 

@@ -1,4 +1,5 @@
-"""Guardrails — checks with a veto over what enters a run and what it returns.
+"""Guardrails — checks with a veto over what enters a run, what it does and
+what it returns.
 
 A guardrail is a callable, sync or async:
 
@@ -6,29 +7,36 @@ A guardrail is a callable, sync or async:
   ``user`` message about to enter the transcript: the run's opening input, and
   every message a :class:`~lovia.steering.Mailbox` delivers later. A rejected
   message never reaches the model.
+* **Tool guardrails** are called as ``fn(call, args, ctx)`` for each tool
+  call the model asks for — any tool's — before it is approved or run.
 * **Output guardrails** are called as ``fn(output, ctx)`` with the run's final
   output. Use them to assert invariants the model can violate (e.g. "must
   mention a citation").
 
-A guardrail rejects by returning a reason string (or ``True``), or by raising
-:class:`GuardrailTripped`. ``None`` or ``False`` passes. An output guardrail
-has a third answer, :class:`Continue`: not acceptable yet, here is why — and
-the run goes back to the model with that.
+An input or output guardrail rejects by returning a reason string (or
+``True``), or by raising :class:`GuardrailTripped`; ``None`` or ``False``
+passes. An output guardrail has a third answer, :class:`Continue`: not
+acceptable yet, here is why — and the run goes back to the model with that.
+A tool guardrail answers in a tool permission's own terms — ``"deny"``,
+``"ask"``, or a :class:`~lovia.Verdict` — and can only tighten what the tool
+itself says.
 
 A guardrail decides; it does not rewrite. And it may be asked the same thing
-twice (a run started over), so it should answer "is this acceptable now" and
-keep no count.
+twice (a run started over, a request rechecked), so it should answer "is this
+acceptable now" and keep no count.
 """
 
 from __future__ import annotations
 
+import copy
 import inspect
 import logging
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Sequence, Union
 
+from .approvals import Decision, Verdict, as_verdict, merge_verdicts
 from .exceptions import GuardrailTripped, RunCancelled
-from .messages import Message
+from .messages import Message, ToolCall
 from .run_context import RunContext
 
 logger = logging.getLogger(__name__)
@@ -74,6 +82,17 @@ OutputGuardrail = Callable[
 """``fn(output, ctx)``: the run's final output, parsed — an ``output_type``
 object when the agent has one, else the text. Besides a verdict it may return
 :class:`Continue`."""
+
+ToolGuardrail = Callable[
+    [ToolCall, "dict[str, Any]", RunContext[Any]],
+    "Decision | Verdict | None | Awaitable[Decision | Verdict | None]",
+]
+"""``fn(call, args, ctx)``: one tool call the model asked for, before it is
+approved or run — ``call.name``, ``call.id``, and its parsed arguments. It
+answers as a tool's own ``permission`` does (``"allow"``, ``"ask"``,
+``"deny"`` or a :class:`~lovia.Verdict` with a reason), or ``None`` for no
+opinion. It can only tighten: the stricter of its answer and the tool's
+stands."""
 
 # What the sender is told when a guardrail broke instead of deciding: the
 # exception's own text may quote the input it choked on.
@@ -178,3 +197,47 @@ async def output_verdict(
                 ),
             )
     return requests
+
+
+async def tool_verdict(
+    guardrails: Sequence[ToolGuardrail],
+    call: ToolCall,
+    args: dict[str, Any],
+    ctx: RunContext[Any],
+) -> Verdict:
+    """What the tool guardrails say of one call: the most restrictive of
+    their answers, ``allow`` when none objects.
+
+    Each gets a copy of the call and of its arguments all to itself, so none
+    can change what another judges or what runs. Fails closed: a guardrail
+    that raises, or answers outside its contract, denies.
+    :class:`~lovia.RunCancelled` passes through.
+    """
+    verdict = Verdict("allow")
+    for guard in guardrails:
+        try:
+            answer = guard(
+                ToolCall(id=call.id, name=call.name, arguments=call.arguments),
+                copy.deepcopy(args),
+                ctx,
+            )
+            if inspect.isawaitable(answer):
+                answer = await answer
+            if answer is not None:
+                verdict = merge_verdicts(verdict, as_verdict(answer))
+        except RunCancelled:
+            raise
+        except Exception as exc:
+            # The type only: the text may quote the call's arguments.
+            logger.warning(
+                "guardrail.error: %s failed on %s (%s); the call is denied",
+                getattr(guard, "__qualname__", guard),
+                call.name,
+                type(exc).__name__,
+            )
+            logger.debug("guardrail.error: traceback", exc_info=True)
+            return Verdict("deny", "a tool guardrail failed")
+        if verdict.action == "deny":
+            return verdict  # settled, with its reason: nothing later can lift it
+        ctx.cancel_token.check()  # a stop does not wait on the next one
+    return verdict

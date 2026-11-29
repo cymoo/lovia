@@ -31,7 +31,7 @@ from ..transcript import TranscriptEntry
 
 if TYPE_CHECKING:
     from ..events import CompactionNotice
-    from ..guardrails import InputGuardrail, OutputGuardrail
+    from ..guardrails import InputGuardrail, OutputGuardrail, ToolGuardrail
     from ..handoff import _HandoffSignal
     from ..hooks import AgentHooks
     from ..plugins import ViewInjector
@@ -59,6 +59,7 @@ class PluginActivation:
     hooks: list["AgentHooks"] = field(default_factory=list)
     input_guardrails: list["InputGuardrail"] = field(default_factory=list)
     output_guardrails: list["OutputGuardrail"] = field(default_factory=list)
+    tool_guardrails: list["ToolGuardrail"] = field(default_factory=list)
 
 
 @dataclass

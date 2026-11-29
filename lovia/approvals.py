@@ -61,6 +61,16 @@ class Verdict:
                 f"Verdict.scopes must be a tuple of strings, got {self.scopes!r}"
             )
         object.__setattr__(self, "scopes", tuple(self.scopes))
+        # The reason is shown to a person, the scopes become grants: anything
+        # but text would fail later, past the point where a bad verdict is
+        # still refused.
+        if not isinstance(self.reason, str) or not all(
+            isinstance(scope, str) for scope in self.scopes
+        ):
+            raise TypeError(
+                "Verdict.reason must be a string and Verdict.scopes strings, "
+                f"got {self.reason!r} and {self.scopes!r}"
+            )
 
 
 def as_verdict(value: object) -> Verdict:

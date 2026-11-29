@@ -35,7 +35,7 @@ from .tools import Tool
 if TYPE_CHECKING:
     from .context.policy import ContextPolicy
     from .events import ApprovalRequired
-    from .guardrails import InputGuardrail, OutputGuardrail
+    from .guardrails import InputGuardrail, OutputGuardrail, ToolGuardrail
     from .hooks import AgentHooks
     from .messages import Message
     from .reliability import RunBudget
@@ -215,6 +215,14 @@ class Agent(Generic[TDeps]):
     aborts with :class:`GuardrailTripped`; ``0`` allows none. The rounds are
     counted across a run's handoffs and resumes, and still spend its
     ``max_turns`` and budget."""
+
+    tool_guardrails: list["ToolGuardrail"] = field(default_factory=list)
+    """Checks called as ``fn(call, args, ctx)`` for every tool call the model
+    asks for — its own tools', a plugin's, an MCP server's — before the call
+    is approved or run. Each answers as a tool's ``permission`` does
+    (``"deny"``, ``"ask"``, a :class:`~lovia.Verdict`), or ``None`` for no
+    opinion; the strictest of them and the tool's own stands. See
+    :mod:`lovia.guardrails`."""
 
     # Dynamic instruction fragments registered via @agent.instruction.
     # Rendered in registration order and appended after ``instructions``.

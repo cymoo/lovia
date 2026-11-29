@@ -214,7 +214,10 @@ to such a model at all, sparing it a call that can show it nothing. Tools in
 Every Tool carries a `permission`: `"allow"` (the default) runs the call,
 `"ask"` routes it through a human decision, `"deny"` refuses it. It can be a
 constant, a `Verdict` (a decision plus the *reason*), or a predicate over the
-parsed arguments and live Run Context:
+parsed arguments and live Run Context. (For a rule over Tools you did not
+write — a plugin's, an MCP server's — give the Agent a
+[tool guardrail](guardrails.md#tool-guardrails): it is asked about every call,
+and the stricter of it and the Tool's own `permission` stands.)
 
 ```python
 from lovia import Agent, Runner, Verdict, events, tool

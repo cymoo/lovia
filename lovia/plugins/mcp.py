@@ -54,7 +54,7 @@ import difflib
 import json
 import logging
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import (
     Annotated,
     Any,
@@ -835,17 +835,30 @@ def _make_search_tool(catalog: dict[str, Tool]) -> Tool:
 
 
 def _make_call_tool(catalog: dict[str, Tool]) -> Tool:
+    def _target(args: dict[str, Any]) -> tuple[Tool, dict[str, Any]] | None:
+        """The deferred tool a call names, and the arguments it is given."""
+        target = catalog.get(str(args.get("tool", "")))
+        if target is None:
+            return None
+        # These are *raw* args — a model may send a non-object ``arguments``.
+        # Read that as {} rather than crash: the call itself still fails
+        # argument validation with a correctable error.
+        raw = args.get("arguments")
+        return target, dict(raw) if isinstance(raw, dict) else {}
+
     def _permission(
         args: dict[str, Any], ctx: RunContext[Any]
     ) -> "Verdict | Awaitable[Verdict]":
-        target = catalog.get(str(args.get("tool", "")))
-        if target is None:
+        found = _target(args)
+        if found is None:
             return Verdict("allow")  # the call fails with unknown-tool before running
-        # Permission predicates see *raw* args — a model may send a non-object
-        # ``arguments``. Judge that as {} rather than crash: the call itself
-        # still fails argument validation with a correctable error.
-        raw = args.get("arguments")
-        return target.decide(dict(raw) if isinstance(raw, dict) else {}, ctx)
+        target, arguments = found
+        return target.decide(arguments, ctx)
+
+    def _forwards(args: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+        # What ``_permission`` judges is what a tool guardrail is asked about.
+        found = _target(args)
+        return None if found is None else (found[0].name, found[1])
 
     @tool(
         name="call_mcp_tool",
@@ -920,7 +933,7 @@ def _make_call_tool(catalog: dict[str, Tool]) -> Tool:
             return truncate_tool_output(rendered, cap)
         return rendered if parts is None else parts
 
-    return call_mcp_tool
+    return replace(call_mcp_tool, _forwards=_forwards)
 
 
 def deferred_tools(

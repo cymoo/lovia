@@ -25,8 +25,9 @@ A plugin contributes capabilities across the agent's existing extension axes via
 * ``hooks`` — an :class:`~lovia.hooks.AgentHooks` whose handlers receive every
   run event, dispatched alongside the agent's own hooks. Lets a plugin observe
   the run (metrics, audit, notifications) without a second mechanism.
-* ``input_guardrails`` / ``output_guardrails`` — guardrail callables the runner
-  runs at its input and output checkpoints, merged with the agent's own.
+* ``input_guardrails`` / ``output_guardrails`` / ``tool_guardrails`` —
+  guardrail callables the runner runs at its input, output and tool-call
+  checkpoints, merged with the agent's own.
   The runner — never the plugin — owns the abort, so a self-contained feature
   (e.g. PII redaction) can ship its checks alongside its tools and instructions.
 
@@ -43,7 +44,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Protocol
 
 if TYPE_CHECKING:
-    from ..guardrails import InputGuardrail, OutputGuardrail
+    from ..guardrails import InputGuardrail, OutputGuardrail, ToolGuardrail
     from ..hooks import AgentHooks
     from ..run_context import RunContext
     from ..tools import Tool
@@ -101,6 +102,10 @@ class PluginInstance:
     aclose: Callable[[], Awaitable[None]] = _noop_aclose
     """Coroutine awaited (LIFO, best effort) when the run ends — release
     resources opened during ``setup`` here."""
+
+    tool_guardrails: list[ToolGuardrail] = field(default_factory=list)
+    """Guardrails merged with the agent's own, asked about every tool call
+    of the run — other plugins' tools included."""
 
 
 class Plugin(Protocol):

@@ -980,6 +980,7 @@ class RunLoop:
                 act.hooks.append(inst.hooks)
             act.input_guardrails.extend(inst.input_guardrails)
             act.output_guardrails.extend(inst.output_guardrails)
+            act.tool_guardrails.extend(inst.tool_guardrails)
             _push_cleanup(resources, inst.aclose)
         return act
 

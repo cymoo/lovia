@@ -800,6 +800,55 @@ async def test_call_delegates_permission_to_the_underlying_tool() -> None:
     assert call_tool.decide(bad, ctx).action == "allow"
 
 
+async def test_a_tool_guardrail_judges_the_tool_a_deferred_call_reaches() -> None:
+    # A rule is written for a tool by its name; a deferred tool is reached
+    # through call_mcp_tool. The guardrail is asked once, about the target.
+    from lovia import Agent, Runner, Verdict
+    from lovia.testing import ScriptedProvider, call, text
+
+    session = FakeSession(pages=_issue_pages())
+    inst = await MCP(await _loaded(session, defer=True)).setup(_ctx())
+    asked: list[tuple[str, str, dict[str, Any]]] = []
+
+    def no_new_issues(c: Any, args: dict[str, Any], ctx: Any) -> Verdict | None:
+        asked.append((c.name, c.id, args))
+        return Verdict("deny", "Read-only.") if c.name == "create_issue" else None
+
+    def through(tool_name: str, call_id: str, **arguments: Any) -> Any:
+        return call(
+            "call_mcp_tool",
+            {"tool": tool_name, "arguments": arguments},
+            call_id=call_id,
+        )
+
+    provider = ScriptedProvider(
+        [
+            through("create_issue", "c1", title="x"),
+            through("list_issues", "c2"),
+            through("no_such_tool", "c3"),
+            text("done"),
+        ]
+    )
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=list(inst.tools),
+        tool_guardrails=[no_new_issues],
+    )
+    result = await Runner.run(agent, "go")
+    outputs = {e.call_id: e.output for e in result.entries if hasattr(e, "output")}
+    assert asked[:2] == [
+        ("create_issue", "c1", {"title": "x"}),  # the outer call's id
+        ("list_issues", "c2", {}),
+    ]
+    assert session.calls == [("list_issues", {})]  # the denied one never ran
+    assert "Read-only." in outputs["c1"]
+    # A name no deferred tool has: judged as the call it is, and it fails as
+    # it did, with the correctable error.
+    assert asked[2][0] == "call_mcp_tool"
+    assert "unknown deferred MCP tool" in outputs["c3"]
+
+
 async def test_call_delegates_an_async_permission_too() -> None:
     async def judge(args: dict[str, Any], ctx: RunContext[Any]) -> str:
         return "ask" if args.get("danger") else "allow"

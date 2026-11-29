@@ -182,13 +182,6 @@ class Agent(Generic[TDeps]):
     :class:`GuardrailTripped`; :class:`~lovia.Continue` sends the run back to
     the model with feedback instead."""
 
-    output_continue_limit: int = 3
-    """How many times a run's output guardrails may send it back with
-    :class:`~lovia.Continue`. An answer still refused after that many rounds
-    aborts with :class:`GuardrailTripped`; ``0`` allows none. The rounds are
-    counted across a run's handoffs and resumes, and still spend its
-    ``max_turns`` and budget."""
-
     default_tool_retries: int = 0
     """Retries applied to every tool whose own ``retries`` is ``None``.
     Per-tool ``@tool(retries=...)`` overrides."""
@@ -215,6 +208,13 @@ class Agent(Generic[TDeps]):
     is ``None`` (e.g. always JSON-serialize via a custom encoder). Successful
     results only: runner-produced ``"Tool error: ..."`` strings bypass
     renderers. ``None`` = the default rendering."""
+
+    output_continue_limit: int = 3
+    """How many times a run's :attr:`output_guardrails` may send it back with
+    :class:`~lovia.Continue`. An answer still refused after that many rounds
+    aborts with :class:`GuardrailTripped`; ``0`` allows none. The rounds are
+    counted across a run's handoffs and resumes, and still spend its
+    ``max_turns`` and budget."""
 
     # Dynamic instruction fragments registered via @agent.instruction.
     # Rendered in registration order and appended after ``instructions``.

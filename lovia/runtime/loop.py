@@ -458,9 +458,21 @@ class RunLoop:
                     )
                     self.cancel_token.check()
                     state.run_ctx.turn = state.turns  # the turn that gave it
-                    output, sent_back = await self._settle_answer(state, answer, None)
+                    # That turn was cut short before it could end; it ends
+                    # here, as it would have: after what is sent back, and
+                    # before a rejection fails the run.
+                    turn_ended = events.TurnEnded(agent=state.agent, turn=state.turns)
+                    try:
+                        output, sent_back = await self._settle_answer(
+                            state, answer, state.last_finish_reason
+                        )
+                    except GuardrailTripped:
+                        yield await self._emit(state, turn_ended)
+                        raise
                     if sent_back is not None:
                         yield await self._emit(state, sent_back)
+                    yield await self._emit(state, turn_ended)
+                    if sent_back is not None:
                         # Before the next request: the round is spent, and
                         # the answer it was spent on is no longer pending.
                         await self.checkpoints.save_running(state)
@@ -840,7 +852,7 @@ class RunLoop:
 
         step = snapshot.output_step if snapshot is not None else {}
         repairs, continues = step.get("repairs"), step.get("continues")
-        candidate = step.get("candidate")
+        candidate, finish = step.get("candidate"), step.get("finish")
         return RunState(
             run_ctx=run_ctx,
             active=active,
@@ -867,6 +879,7 @@ class RunLoop:
             output_repair_attempts=repairs if isinstance(repairs, int) else 0,
             output_continues=continues if isinstance(continues, int) else 0,
             candidate_start=candidate if isinstance(candidate, int) else None,
+            last_finish_reason=finish if isinstance(finish, str) else None,
             pending_handoff=(
                 resolve_pending_handoff(agent, snapshot)
                 if snapshot is not None
@@ -1522,7 +1535,7 @@ class RunLoop:
             )
             requests = await output_verdict(guardrails, output, state.run_ctx)
             round_left = state.output_continues < state.agent.output_continue_limit
-            if not round_left or state.turns >= self.max_turns:
+            if requests and not (round_left and self._turn_left(state)):
                 # Nowhere to go on to: a request that only asks if the run
                 # can is dropped, and the answer stands for it.
                 requests = [r for r in requests if r.required]
@@ -1592,6 +1605,17 @@ class RunLoop:
         for hooks in state.active.plugins.hooks:
             await dispatch(hooks, ev, state.run_ctx)
         return ev
+
+    def _turn_left(self, state: RunState) -> bool:
+        """Whether its turn and budget limits would let the run go on now."""
+        if state.turns >= self.max_turns:
+            return False
+        if self.budget is not None:
+            try:
+                self.budget.check(state.run_ctx.usage)
+            except BudgetExceeded:
+                return False
+        return True
 
     def _check_limits(self, state: RunState) -> None:
         if state.turns >= self.max_turns:

@@ -213,6 +213,10 @@ class RunState:
             step["continues"] = self.output_continues
         if self.candidate_start is not None:
             step["candidate"] = self.candidate_start
+            if self.last_finish_reason is not None:
+                # The pending answer's: a resume that accepts it still says
+                # whether it was cut short.
+                step["finish"] = self.last_finish_reason
         return step
 
     def activate(self, active: ActiveAgent) -> None:

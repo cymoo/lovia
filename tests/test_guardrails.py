@@ -16,6 +16,7 @@ from lovia import (
     GuardrailTripped,
     InMemoryCheckpointer,
     Mailbox,
+    RunBudget,
     RunCancelled,
     Runner,
     events,
@@ -596,18 +597,26 @@ async def test_a_resume_settles_the_saved_answer_before_asking_again() -> None:
             token.cancel("user stopped")
             await asyncio.sleep(0)
 
-    provider = ScriptedProvider([text("the answer")])
+    cut_short = text("the answer")
+    cut_short.finish_reason = "length"
+    provider = ScriptedProvider([cut_short])
     agent = Agent(name="a", model=provider, output_guardrails=[slow])
     with pytest.raises(RunCancelled):
         await Runner.run(
             agent, "hi", cancel_token=token, checkpoint=CheckpointOptions(cp, "r1")
         )
     snapshot = await cp.load("r1")
-    assert snapshot is not None and snapshot.output_step == {"candidate": 1}
+    assert snapshot is not None
+    assert snapshot.output_step == {"candidate": 1, "finish": "length"}
 
-    result = await Runner.run(agent, [], checkpoint=CheckpointOptions(cp, "r1"))
+    seen, result = await _collect(
+        Runner.stream(agent, [], checkpoint=CheckpointOptions(cp, "r1"))
+    )
     assert result.output == "the answer"
     assert len(provider.calls) == 1 and asked == 2  # judged again, not re-asked
+    # It is still said how that answer ended, and its turn is closed at last.
+    assert result.finish_reason == "length"
+    assert [type(ev).__name__ for ev in seen].count("TurnEnded") == 1
 
 
 @pytest.mark.asyncio
@@ -782,9 +791,23 @@ async def test_an_optional_continue_never_ends_the_run() -> None:
         model=ScriptedProvider([text("plain")]), output_continue_limit=0
     )
     assert (await Runner.run(no_rounds, "hi")).output == "plain"
-    # or no turn left.
+    # or no turn left,
     last_turn = agent.clone(model=ScriptedProvider([text("plain")]))
     assert (await Runner.run(last_turn, "hi", max_turns=1)).output == "plain"
+
+    # or no budget for one (run out while the check was at work): the answer
+    # it has beats a round it cannot take.
+    def spends_then_prefers(output: Any, ctx: Any) -> Continue | None:
+        ctx.budget.max_total_tokens = 1
+        return _prefers(output, ctx)
+
+    spent = Agent(
+        name="a",
+        model=ScriptedProvider([text("plain")]),
+        output_guardrails=[spends_then_prefers],
+    )
+    result = await Runner.run(spent, "hi", budget=RunBudget(max_total_tokens=100))
+    assert result.output == "plain"
 
 
 @pytest.mark.asyncio

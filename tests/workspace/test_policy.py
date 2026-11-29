@@ -539,6 +539,14 @@ def test_a_quoted_heredocs_body_is_data() -> None:
         "cat <<'EOF' | /bin/sh\nrm -rf /\nEOF",
         "cat <<'EOF'\nrm -rf /",
         "cat <<< 'EOF'\nrm -rf /\nEOF",  # a here-string
+        # No parser here: a line that takes one to read is left alone.
+        "bash<<'EOF'\nrm -rf /\nEOF",
+        "'ba'sh <<'EOF'\nrm -rf /\nEOF",
+        "$SHELL <<'EOF'\nrm -rf /\nEOF",
+        "echo \"<<'EOF'\"\nrm -rf /\nEOF",
+        "true # <<'EOF'\nrm -rf /\nEOF",
+        "cat <<A <<'EOF'\nrm -rf /\nA\nx\nEOF",
+        "cat <<'EO'F\nrm -rf /\nEO",
     ):
         assert WorkspacePolicy.trusted().decide_command(cmd).action == "deny", cmd
 

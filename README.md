@@ -1,7 +1,7 @@
 # lovia
 
 [![PyPI](https://img.shields.io/pypi/v/lovia)](https://pypi.org/project/lovia/)
-[![Python](https://img.shields.io/pypi/pyversions/lovia)](https://pypi.org/project/lovia/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://pypi.org/project/lovia/)
 [![CI](https://github.com/cymoo/lovia/actions/workflows/ci.yml/badge.svg)](https://github.com/cymoo/lovia/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/cymoo/lovia/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-cymoo.github.io%2Flovia-black)](https://cymoo.github.io/lovia/)
@@ -19,11 +19,6 @@ script to a product never means switching frameworks. The core depends only on
 | [**A library**](https://github.com/cymoo/lovia#a-library) | An agent loop in ordinary Python: tools, streaming, sessions, approvals, context management | `pip install lovia` |
 | [**A ready-made harness**](https://github.com/cymoo/lovia#a-ready-made-harness-lovia-web) | A local assistant that works in your project folders, with files, shell, memory, skills and MCP | `pip install "lovia[web]"`, then `lovia web` |
 | [**The base for your own**](https://github.com/cymoo/lovia#the-base-for-your-own-harness) | That assistant as a toolkit: add tools, brand the page, add views, or keep only the API | `lovia[web]`, then `default_app()` or `create_app()` |
-
-![The lovia web UI](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
-
-*`lovia web`: chats grouped by workspace, a chart a tool drew, the agent's plan
-above the composer, and the diff of the report it just updated.*
 
 ## A library
 
@@ -46,7 +41,7 @@ def get_order(order_id: str) -> str:
 agent = Agent(
     name="support",
     instructions="Look the order up before answering, in one or two sentences.",
-    model="glm-5.2",  # a model your endpoint serves
+    model="glm-5.3",  # a model your endpoint serves
     tools=[get_order],
 )
 
@@ -97,36 +92,26 @@ lovia web
 Open `http://127.0.0.1:8000` and add a model on first launch. New chats work in
 the directory you started from; `lovia web ~/code/app` picks another.
 
-- **It works in your folders.** It reads and edits files, runs commands, plans
-  with a todo list, searches the web (through a hosted search service, no key
-  needed — Parallel, or Exa then Tavily when it can't be reached; Settings →
-  Web search picks one or turns it off), draws charts and tables, and hands
-  independent work to background subagents. A panel follows what runs in the
-  background: each command's output, each task's progress and report.
-- **Many projects at once.** The sidebar groups chats by workspace. Each chat
-  has its own folder, model and permission mode, and the folder can be on an
-  SSH host or in a container. Ask the assistant about your workspaces or an
-  earlier chat and it looks them up.
-- **You stay in control.** Permission modes range from read-only to full
-  access. In the default mode, irreversible commands ask first and say why,
-  and an approval can be remembered for the chat; in every mode, dangerous
-  commands are refused.
-- **It follows your project.** A chat loads its folder's `AGENTS.md`,
-  `.agents/skills` and `.mcp.json`. In the composer, `/` lists commands and
-  skills and `@` mentions a file.
-- **A complete chat.** Streaming, branching from any reply, steering a run
-  while it works, attachments, scheduled runs, and long-term memory you can
-  edit. A run keeps going when you close the tab; one stopped by a turn limit
-  or a model outage carries on, plan and all, with your next message. Optional voice input turns
-  speech into text through a transcription service you choose.
-- **Settings without restarts.** Models, MCP servers, skills and the
-  assistant's instructions live in Settings; an MCP server with many tools
-  can load them on demand, keeping their definitions out of every prompt.
-  Everything is kept in one home directory, `~/.lovia`, never in your
-  repository.
+![The lovia web UI](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 
-On `127.0.0.1` no credentials are needed; binding any other address requires a
-token. `lovia web --help` lists the flags.
+*A profile charted in the chat, the fix it wrote, and on the right what is
+still running in the background: two tasks and two commands.*
+
+- **It works in your folders.** It reads and edits files, runs commands,
+  searches the web, keeps a plan, and hands independent work to background
+  subagents.
+- **Many projects at once.** Chats are grouped by workspace. Each has its own
+  folder, model and permission mode — on this machine, an SSH host, or in a
+  container.
+- **You stay in control.** Permission modes range from read-only to full
+  access. By default, irreversible commands ask first and say why; dangerous
+  ones are refused in every mode.
+- **A complete chat.** Streaming, branching, steering a run while it works,
+  attachments, scheduled runs, and long-term memory you can edit. A run keeps
+  going when you close the tab.
+
+It keeps everything in `~/.lovia`, never in your repository. On `127.0.0.1` no
+credentials are needed; binding any other address requires a token.
 
 **→ [Web UI guide](https://cymoo.github.io/lovia/web-ui/)**
 
@@ -222,20 +207,6 @@ lovia is in beta, on its way to 1.0. Until then, breaking changes can ship in
 patch releases; pin a version if that matters to you.
 [Stability](https://cymoo.github.io/lovia/stability/) lists what 1.0 will
 promise to keep.
-
-## Contributing
-
-```bash
-python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest
-.venv/bin/python -m ruff check . && .venv/bin/python -m ruff format .
-.venv/bin/python -m mypy lovia
-```
-
-Live provider tests are skipped unless enabled:
-`LOVIA_LIVE_TESTS=1 .venv/bin/python -m pytest -m live_provider`. Read
-[Architecture](https://cymoo.github.io/lovia/architecture/) before changing
-the internals.
 
 ## License
 

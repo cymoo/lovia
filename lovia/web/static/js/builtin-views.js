@@ -45,6 +45,12 @@ const TOOLS = {
   show_html: ['toolview.page', (a) => str(a.title) ?? ''],
   show_chart: ['toolview.chart', (a) => chartTitle(a.option) ?? ''],
   start_session: ['toolview.startSession', (a) => quoted(a.title) ?? ''],
+  // Background tasks (the Subagents plugin). A task is named by its prompt's
+  // first line, as its row in the Background tab is.
+  spawn_subagent: ['toolview.spawnTask', (a) => quoted(String(a.prompt ?? '').split('\n')[0])],
+  wait_subagents: ['toolview.waitTasks', null],
+  send_to_subagent: ['toolview.messageTask', (a) => str(a.id)],
+  cancel_subagent: ['toolview.stopTask', (a) => str(a.id)],
   // A deferred MCP server's tools: found, then called through one tool.
   search_mcp_tools: ['toolview.searchMcp', (a) => quoted(a.query)],
 };

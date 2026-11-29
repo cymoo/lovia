@@ -1,8 +1,9 @@
 # AGENTS.md
 
-Onboarding for AI coding assistants. Kept deliberately tight — deep internal
-architecture lives in [docs/architecture.md](docs/architecture.md); read the
-relevant section there before modifying a subsystem.
+Onboarding for AI coding assistants. Kept deliberately tight. The one-page map
+of the internals is [docs/architecture.md](docs/architecture.md); the reasoning
+behind a subsystem is in its `docs/design/*.md`. Read both for the part you are
+about to change.
 
 ## What this is
 

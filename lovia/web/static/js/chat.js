@@ -381,17 +381,18 @@ async function rewindTo(node, message) {
 }
 
 /**
- * Put the edit affordance on the LAST user turn, and nowhere else.
+ * Put the edit affordance on the LAST message the user wrote, and nowhere else.
  *
  * Editing rewinds to just before the message and drops everything after it —
  * destructively, in the store. On the tail that is exactly "regenerate, but
- * with changes": it costs the one reply you are looking at. On an older
+ * with changes": it costs the one reply you are looking at (and what its
+ * background tasks reported since). On an older
  * message the same hover icon silently discards every turn since, and the
  * tool calls it discards have already touched the workspace, so the surviving
  * transcript no longer describes what happened. Non-destructive editing of
  * arbitrary history needs branching (issue #150), not a confirm dialog.
  *
- * Mirrors updateRegenButton: same target turn, same lifecycle.
+ * Same lifecycle as updateRegenButton.
  */
 function updateEditButton() {
   document.querySelectorAll('.lv-btn-edit').forEach((b) => b.remove());
@@ -399,10 +400,14 @@ function updateEditButton() {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return;
   // Confirmed turns only: a queued bubble has no ordinal to rewind to yet.
-  const users = transcriptEl.querySelectorAll('.lv-turn.lv-user[data-user-turn]');
+  // A task's report is a user turn nobody wrote: the last one the user did
+  // write stays editable past it. The reports go with the rewind — the tasks
+  // behind them were started by the reply being replaced.
+  const users = transcriptEl.querySelectorAll(
+    '.lv-turn.lv-user[data-user-turn]:not(.lv-report)',
+  );
   const last = /** @type {HTMLElement | undefined} */ (users[users.length - 1]);
-  // A task's report on the tail: nothing the user wrote, nothing to edit.
-  if (last && !last.classList.contains('lv-report')) addEditButton(last);
+  if (last) addEditButton(last);
 }
 
 function addEditButton(node) {

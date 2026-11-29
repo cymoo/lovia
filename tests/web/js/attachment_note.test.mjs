@@ -26,6 +26,11 @@ test('one path a line: uploads by name, workspace files by path', () => {
   });
 });
 
+test('what the runner wrote to the model is its own text, note-shaped or not', () => {
+  const text = `the reply must end with:\n\n[Attached:\ndocs/plan.md\n${TAIL}`;
+  assert.deepEqual(splitAttachmentNote(text, 'runtime'), { text, attachments: [] });
+});
+
 test('a note with no text of its own', () => {
   const out = splitAttachmentNote(`[Attached:\n/a/b/x.webp\n${TAIL}`);
   assert.deepEqual(out, { text: '', attachments: [{ name: 'x.webp', kind: 'image' }] });

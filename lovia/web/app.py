@@ -30,7 +30,13 @@ from ..tracing import Tracer
 from .api import RouterDeps, build_api_router
 from ..tools.human import HumanChannel
 from .questions import QuestionRegistry
-from .auth import generate_token, is_local_name, is_loopback, token_dependency
+from .auth import (
+    generate_token,
+    host_allowed,
+    host_name,
+    is_loopback,
+    token_dependency,
+)
 from .errors import WebError
 from .followups import FollowupFn
 from .store import ChatStore
@@ -431,13 +437,16 @@ def create_app(
     async def local_host(request: Request) -> None:
         # No token tells this machine's browser from a foreign page whose
         # domain was pointed at 127.0.0.1 (DNS rebinding): the Host does.
-        if serving.local_only and not is_local_name(request.headers.get("host")):
+        hosts = serving.local_hosts
+        host = request.headers.get("host")
+        if hosts is not None and not host_allowed(host, hosts):
             raise WebError(
                 403,
                 "local_origin_required",
-                "this server answers this machine's own address only",
-                hint="to serve through a proxy or another name, give it a "
-                "token (lovia web --token, create_app(token=...)) or auth=",
+                f"this server does not answer to {host_name(host) or 'that name'}",
+                hint="behind a proxy that signs people in, name it: lovia web "
+                "--allowed-host NAME (serve(allowed_hosts=[...])); or give the "
+                "server a token",
             )
 
     app.include_router(
@@ -479,9 +488,10 @@ class _Serving:
     token: str | None
     guarded: bool
     # Set by serve() for an unguarded app on loopback: the API then answers a
-    # local Host alone. Only the one binding the socket knows it is loopback —
-    # an unguarded app mounted or run elsewhere keeps its own front door.
-    local_only: bool = False
+    # local Host alone, plus these names (``allowed_hosts``). None: unchecked.
+    # Only the one binding the socket knows it is loopback — an unguarded app
+    # mounted or run elsewhere keeps its own front door.
+    local_hosts: frozenset[str] | None = None
 
 
 def _generated_token(host: str) -> str | None:
@@ -504,6 +514,7 @@ def serve(
     *,
     host: str = "127.0.0.1",
     port: int = 8000,
+    allowed_hosts: Sequence[str] = (),
     **uvicorn_kwargs: Any,
 ) -> None:
     """Run a lovia app under uvicorn (blocking).
@@ -517,6 +528,11 @@ def serve(
     Safe by default off-loopback: agents get a generated token, printed with
     a ready ``/?token=...`` UI link, and an app built with neither ``token``
     nor ``auth`` is refused — the API is never exposed unauthenticated.
+
+    On loopback an app with neither answers this machine's own address alone
+    (the ``Host`` header; what keeps a page whose domain was pointed at
+    127.0.0.1 out). ``allowed_hosts`` adds the names or addresses a reverse
+    proxy forwards under. It is not authentication: the proxy signs people in.
     """
     try:
         import uvicorn
@@ -536,6 +552,7 @@ def serve(
         if isinstance(target, FastAPI)
         else create_app(target, token=_generated_token(host))
     )
+    names = frozenset(filter(None, map(host_name, allowed_hosts)))
     # Only an app create_app built is judged; any other brings its own auth.
     serving = getattr(app.state, "lovia_serving", None)
     if isinstance(serving, _Serving):
@@ -545,7 +562,11 @@ def serve(
                 hint="build it with create_app(..., token=...) or auth=..., "
                 "or bind to 127.0.0.1",
             )
-        serving.local_only = not serving.guarded
+        if not serving.guarded:
+            serving.local_hosts = names
+            runtime = app.state.deps.config_runtime
+            if runtime is not None:
+                runtime.allowed_hosts = names
         if serving.token:
             # Under a root_path the page is reachable only through the proxy
             # that strips it, and this process doesn't know that proxy's address.

@@ -23,8 +23,9 @@ module's check wholesale.
 
 from __future__ import annotations
 
+import ipaddress
 import secrets
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from urllib.parse import urlsplit
 
 try:
@@ -51,14 +52,29 @@ def is_local_name(value: str | None) -> bool:
     Without a token, the Host is what tells a same-machine browser from a
     foreign page whose domain was pointed at 127.0.0.1 (DNS rebinding).
     """
+    name = host_name(value)
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:  # a name, not an address literal
+        return name == "localhost" or name.endswith(".localhost")
+
+
+def host_name(value: str | None) -> str:
+    """The lower-cased host of a ``Host`` header, an ``Origin`` or a bare
+    ``name[:port]``; ``""`` when there is none."""
     if not value:
-        return False
+        return ""
     netloc = value.split("://", 1)[1] if "://" in value else value
     try:
-        name = urlsplit(f"//{netloc}").hostname or ""
+        return urlsplit(f"//{netloc}").hostname or ""
     except ValueError:  # a malformed IPv6 literal
-        return False
-    return name in {"localhost", "127.0.0.1", "::1"} or name.endswith(".localhost")
+        return ""
+
+
+def host_allowed(value: str | None, allowed: Collection[str]) -> bool:
+    """Whether a ``Host`` header names this machine or a name the deployer
+    declared its own (``serve(allowed_hosts=...)``)."""
+    return is_local_name(value) or host_name(value) in allowed
 
 
 def generate_token() -> str:

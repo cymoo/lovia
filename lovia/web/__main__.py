@@ -266,6 +266,15 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "otherwise (env LOVIA_WEB_TOKEN — preferred: flags are visible in the "
         "process list)",
     )
+    server.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="a name or address a reverse proxy forwards under (repeatable); "
+        "without a token the API otherwise answers this machine's own "
+        "address only. Not authentication: the proxy signs people in",
+    )
     server.add_argument("--title", help="page title (env LOVIA_TITLE, default lovia)")
     server.add_argument(
         "--db",
@@ -630,6 +639,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
             built_app,
             host=host,
             port=port,
+            allowed_hosts=args.allowed_host,
             log_level=level.lower(),
             root_path=root_path,
         )

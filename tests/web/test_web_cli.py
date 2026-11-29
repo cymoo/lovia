@@ -1058,9 +1058,13 @@ def test_main_port_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     )
     monkeypatch.setenv("LOVIA_PORT", "7777")
     captured = _capture_serving(monkeypatch)
-    rc = cli.main(["--app", "agentmod_port:agent"])
+    rc = cli.main(
+        ["--app", "agentmod_port:agent", "--allowed-host", "a.example"]
+        + ["--allowed-host", "10.0.0.5"]
+    )
     assert rc == 0
     assert captured["port"] == 7777
+    assert captured["allowed_hosts"] == ["a.example", "10.0.0.5"]
 
 
 def test_main_token_flag_env_precedence(

@@ -46,7 +46,7 @@ from ..config.schema import (
     is_global_dir,
     slugify,
 )
-from ..auth import is_local_name
+from ..auth import host_allowed
 from ..config.mcp import parse_servers, restore_secrets, spec_of
 from ..config.schema import MCPServerConfig
 from ..config.skills import scan_skills_status
@@ -328,16 +328,20 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
 
         Cookie CSRF is already blunted (SameSite=Lax + JSON bodies force a
         preflight); this closes the DNS-rebinding hole a token-less loopback
-        deployment would otherwise have. Deployments behind a proxy carry a
-        token/auth, which makes the Host header irrelevant.
+        deployment would otherwise have. Deployments behind a proxy name
+        theirs (``--allowed-host``) or carry a token/auth, which makes the
+        Host header irrelevant.
         """
-        if not runtime.require_local_host or is_local_name(request.headers.get("host")):
+        if not runtime.require_local_host or host_allowed(
+            request.headers.get("host"), runtime.allowed_hosts
+        ):
             return
         raise WebError(
             403,
             "local_origin_required",
             "configuration changes require a local origin",
-            hint="set --token to configure through a proxy",
+            hint="to configure through a proxy, name it (--allowed-host) or "
+            "set --token",
         )
 
     def _guard_write(request: Request) -> None:

@@ -355,9 +355,15 @@ def test_serve_loopback_answers_this_machines_address_only(
     serve(_app())
     app = captured["app"]
     client = TestClient(app)
-    for name in ("localhost:8000", "127.0.0.1:8000", "[::1]:8000", "x.localhost"):
+    # Every loopback address serve() binds without a token, as a literal.
+    local = "localhost:8000", "127.0.0.1:8000", "127.1.2.3", "[::1]:8000", "x.localhost"
+    for name in local:
         res = client.get("/api/agents", headers={"host": name})
         assert res.status_code == 200, name
+    # A name that only looks like one is a name.
+    for name in ("127.evil.example", "localhost.evil.example", ""):
+        res = client.get("/api/agents", headers={"host": name})
+        assert res.status_code == 403, name
     rebound = TestClient(app, base_url="http://evil.example:8000")
     # Every API route, reads and writes alike, before any body is read.
     for method, path in (("GET", "/api/agents"), ("POST", "/api/chat")):
@@ -366,6 +372,30 @@ def test_serve_loopback_answers_this_machines_address_only(
         assert res.json()["detail"]["code"] == "local_origin_required"
     # The shell and the probe carry no data: still served.
     assert rebound.get("/healthz").status_code == 200
+
+
+def test_serve_answers_the_names_a_proxy_forwards_under(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """``allowed_hosts``: a name or an address, with or without a port —
+    for the API and for Settings writes alike."""
+    from lovia.web import serve
+
+    captured = _fake_uvicorn(monkeypatch)
+    app = default_app(home=tmp_path / "home", workspace=None)
+    serve(app, allowed_hosts=["Chat.Example.com", "10.0.0.5:8443"])
+    assert "allowed_hosts" not in captured  # serve()'s own, not uvicorn's
+    client = TestClient(captured["app"])
+    for name in ("chat.example.com", "chat.example.com:443", "10.0.0.5"):
+        headers = {"host": name}
+        assert client.get("/api/agents", headers=headers).status_code == 200, name
+        res = client.put("/api/config/proxy", json={"trust_env": True}, headers=headers)
+        assert res.status_code == 200, (name, res.text)
+    for name in ("evil.example", "sub.chat.example.com"):
+        headers = {"host": name}
+        assert client.get("/api/agents", headers=headers).status_code == 403, name
+        res = client.put("/api/config/proxy", json={"trust_env": True}, headers=headers)
+        assert res.status_code == 403, name
 
 
 def test_the_host_check_is_serves_alone(monkeypatch: pytest.MonkeyPatch) -> None:

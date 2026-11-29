@@ -177,9 +177,17 @@ class Agent(Generic[TDeps]):
     dropped and the run goes on. See :mod:`lovia.guardrails`."""
 
     output_guardrails: list["OutputGuardrail"] = field(default_factory=list)
-    """Checks called as ``fn(output, ctx)`` on the final output before it is
-    returned; a reason string (or ``True``) aborts with
-    :class:`GuardrailTripped`."""
+    """Checks called as ``fn(output, ctx)`` on the final output before the
+    run completes. A reason string (or ``True``) aborts with
+    :class:`GuardrailTripped`; :class:`~lovia.Continue` sends the run back to
+    the model with feedback instead."""
+
+    output_continue_limit: int = 3
+    """How many times a run's output guardrails may send it back with
+    :class:`~lovia.Continue`. An answer still refused after that many rounds
+    aborts with :class:`GuardrailTripped`; ``0`` allows none. The rounds are
+    counted across a run's handoffs and resumes, and still spend its
+    ``max_turns`` and budget."""
 
     default_tool_retries: int = 0
     """Retries applied to every tool whose own ``retries`` is ``None``.

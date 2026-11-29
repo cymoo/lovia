@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from lovia import (
     Agent,
     CancelToken,
     CheckpointOptions,
+    Continue,
     GuardrailTripped,
     InMemoryCheckpointer,
     Mailbox,
@@ -462,3 +464,207 @@ async def test_output_guardrail_passing_yields_normal_result() -> None:
     agent = Agent(name="a", model=provider, output_guardrails=[require_citation])
     result = await Runner.run(agent, "hi")
     assert result.output == "answer [src]"
+
+
+# ------------------------------------------------------ output: continue ----
+
+
+def _needs_source(output: Any, ctx: Any) -> Continue | None:
+    return None if "[src]" in str(output) else Continue("Add a [src] tag.")
+
+
+@pytest.mark.asyncio
+async def test_continue_sends_the_run_back_with_feedback() -> None:
+    provider = ScriptedProvider([text("an answer"), text("an answer [src]")])
+    agent = Agent(name="a", model=provider, output_guardrails=[_needs_source])
+    seen, result = await _collect(Runner.stream(agent, "hi"))
+
+    assert result.output == "an answer [src]"
+    assert result.turns == 2
+    # The feedback is a real entry of the run, marked as the runner's own…
+    (feedback,) = [m for m in result.messages if m.origin == "runtime"]
+    assert feedback.text == "Add a [src] tag."
+    assert provider.calls[1][-1].text == "Add a [src] tag."
+    # …and announced before its turn ends, by no sender's token.
+    kinds = [type(ev).__name__ for ev in seen]
+    sent_back = kinds.index("UserMessageInjected")
+    assert kinds.index("TurnEnded") > sent_back
+    assert (seen[sent_back].origin, seen[sent_back].token) == ("runtime", None)  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_rejection_outranks_a_continue_and_requests_are_folded() -> None:
+    def also(output: Any, ctx: Any) -> Continue | None:
+        return None if "thanks" in str(output) else Continue("Say thanks.")
+
+    def never(output: Any, ctx: Any) -> str | None:
+        return "not allowed" if "forbidden" in str(output) else None
+
+    provider = ScriptedProvider([text("plain"), text("forbidden")])
+    agent = Agent(
+        name="a", model=provider, output_guardrails=[_needs_source, also, never]
+    )
+    with pytest.raises(GuardrailTripped, match="not allowed"):
+        await Runner.run(agent, "hi")
+    # Both requests reached the model as one message, in one extra round.
+    assert provider.calls[1][-1].text == "Add a [src] tag.\n\nSay thanks."
+
+
+@pytest.mark.asyncio
+async def test_continue_rounds_are_limited() -> None:
+    provider = ScriptedProvider([text("no"), text("no"), text("no"), text("never")])
+    agent = Agent(
+        name="a",
+        model=provider,
+        output_guardrails=[_needs_source],
+        output_continue_limit=2,
+    )
+    with pytest.raises(GuardrailTripped, match="still not acceptable after 2"):
+        await Runner.run(agent, "hi")
+    assert len(provider.calls) == 3  # the answer, and the two rounds allowed
+
+    none_allowed = agent.clone(
+        model=ScriptedProvider([text("no")]), output_continue_limit=0
+    )
+    with pytest.raises(GuardrailTripped, match="Add a \\[src\\] tag."):
+        await Runner.run(none_allowed, "hi")
+
+
+@pytest.mark.asyncio
+async def test_an_output_guardrail_that_breaks_rejects() -> None:
+    def broken(output: Any, ctx: Any) -> None:
+        raise ValueError("boom")
+
+    def wrong_type(output: Any, ctx: Any) -> Any:
+        return ["not", "a", "verdict"]
+
+    for guard in (broken, wrong_type):
+        agent = Agent(
+            name="a", model=ScriptedProvider([text("x")]), output_guardrails=[guard]
+        )
+        with pytest.raises(GuardrailTripped, match="the output guardrail failed"):
+            await Runner.run(agent, "hi")
+    with pytest.raises(ValueError):
+        Continue("  ")  # nothing to tell the model
+
+
+@pytest.mark.asyncio
+async def test_an_output_guardrail_checks_the_parsed_output() -> None:
+    @dataclass
+    class Answer:
+        n: int
+
+    def positive(output: Any, ctx: Any) -> Continue | None:
+        assert isinstance(output, Answer)
+        return None if output.n > 0 else Continue("n must be positive.")
+
+    provider = ScriptedProvider([text('{"n": 0}'), text('{"n": 4}')])
+    agent = Agent(
+        name="a", model=provider, output_type=Answer, output_guardrails=[positive]
+    )
+    assert (await Runner.run(agent, "hi")).output == Answer(n=4)
+
+
+@pytest.mark.asyncio
+async def test_an_output_repair_prompt_is_announced_too() -> None:
+    @dataclass
+    class Answer:
+        n: int
+
+    provider = ScriptedProvider([text("not json"), text('{"n": 1}')])
+    agent = Agent(name="a", model=provider, output_type=Answer)
+    seen, _ = await _collect(Runner.stream(agent, "hi"))
+    (repair,) = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    assert repair.origin == "runtime" and repair.token is None
+
+
+# -------------------------------------------------------- output: resume ----
+
+
+@pytest.mark.asyncio
+async def test_a_resume_settles_the_saved_answer_before_asking_again() -> None:
+    # The answer is saved with its model turn, before it is judged. Stopped
+    # there, the run must judge that answer on resume, not ask for another.
+    cp = InMemoryCheckpointer()
+    token = CancelToken()
+    asked = 0
+
+    async def slow(output: Any, ctx: Any) -> None:
+        nonlocal asked
+        asked += 1
+        if asked == 1:
+            token.cancel("user stopped")
+            await asyncio.sleep(0)
+
+    provider = ScriptedProvider([text("the answer")])
+    agent = Agent(name="a", model=provider, output_guardrails=[slow])
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent, "hi", cancel_token=token, checkpoint=CheckpointOptions(cp, "r1")
+        )
+    snapshot = await cp.load("r1")
+    assert snapshot is not None and snapshot.output_step == {"candidate": 1}
+
+    result = await Runner.run(agent, [], checkpoint=CheckpointOptions(cp, "r1"))
+    assert result.output == "the answer"
+    assert len(provider.calls) == 1 and asked == 2  # judged again, not re-asked
+
+
+@pytest.mark.asyncio
+async def test_a_resume_keeps_the_rounds_already_used() -> None:
+    cp = InMemoryCheckpointer()
+    token = CancelToken()
+
+    def stop_on_second(output: Any, ctx: Any) -> Continue:
+        if "second" in str(output):
+            token.cancel("user stopped")
+        return Continue("Again.")
+
+    provider = ScriptedProvider([text("first"), text("second"), text("third")])
+    agent = Agent(
+        name="a",
+        model=provider,
+        output_guardrails=[stop_on_second],
+        output_continue_limit=1,
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent, "hi", cancel_token=token, checkpoint=CheckpointOptions(cp, "r1")
+        )
+    snapshot = await cp.load("r1")
+    assert snapshot is not None and snapshot.output_step["continues"] == 1
+    # No fresh allowance: the one round was spent before the stop.
+    with pytest.raises(GuardrailTripped, match="still not acceptable after 1"):
+        await Runner.run(agent, [], checkpoint=CheckpointOptions(cp, "r1"))
+    assert len(provider.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_assistant_message_in_the_input_is_no_saved_answer() -> None:
+    # A caller may open a run with an assistant message of its own. Stopped
+    # before the first model call, a resume must not take it for the answer.
+    cp = InMemoryCheckpointer()
+    token = CancelToken()
+
+    class StopsBeforeAnswering(ScriptedProvider):
+        async def stream(self, entries: Any, **kwargs: Any) -> Any:
+            if not token.is_cancelled:
+                token.cancel("user stopped")
+                token.check()
+            async for delta in super().stream(entries, **kwargs):
+                yield delta
+
+    provider = StopsBeforeAnswering([text("the real answer")])
+    agent = Agent(name="a", model=provider, output_guardrails=[lambda o, c: None])
+    opening = [user("hi"), Message(role="assistant", content="a draft of mine")]
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent, opening, cancel_token=token, checkpoint=CheckpointOptions(cp, "r1")
+        )
+    snapshot = await cp.load("r1")
+    assert snapshot is not None and "candidate" not in snapshot.output_step
+    token2 = CancelToken()
+    result = await Runner.run(
+        agent, [], cancel_token=token2, checkpoint=CheckpointOptions(cp, "r1")
+    )
+    assert result.output == "the real answer"

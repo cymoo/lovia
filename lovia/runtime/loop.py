@@ -61,16 +61,13 @@ from ..exceptions import (
     RunSuspended,
     UserError,
 )
-from ..guardrails import (
-    InputGuardrail,
-    check_output_guardrails,
-    input_rejection,
-)
+from ..guardrails import InputGuardrail, input_rejection, output_verdict
 from ..handoff import Handoff, build_handoff_tool
 from ..log_config import CURRENT_AGENT
 from ..hooks import dispatch
 from ..steering import Mailbox
 from ..transcript import (
+    AssistantTextEntry,
     InputEntry,
     ToolCallEntry,
     ToolResultEntry,
@@ -451,6 +448,17 @@ class RunLoop:
                         yield ev
 
                 output: object = _UNSET
+                if state.candidate_start is not None:
+                    # The run was interrupted with a final answer saved but
+                    # not yet judged: settle that one before any new request.
+                    answer = "".join(
+                        entry.content
+                        for entry in state.run_entries[state.candidate_start :]
+                        if isinstance(entry, AssistantTextEntry)
+                    )
+                    output, sent_back = await self._settle_answer(state, answer, None)
+                    if sent_back is not None:
+                        yield await self._emit(state, sent_back)
                 while output is _UNSET:
                     self._check_limits(state)
                     state.turns += 1
@@ -531,6 +539,11 @@ class RunLoop:
                         len(assistant.tool_calls),
                         time.perf_counter() - model_started,
                     )
+                    if not assistant.tool_calls:
+                        # A final answer, saved below before it is judged:
+                        # mark where it begins, so a resume settles it rather
+                        # than asking the model again.
+                        state.candidate_start = len(state.run_entries)
                     state.transcript.extend(turn.turn_entries)
                     state.tool_calls += len(assistant.tool_calls)
                     # The turn has contributed entries to the transcript: from
@@ -558,7 +571,11 @@ class RunLoop:
                         ):
                             yield ev
                     else:
-                        output = await self._finalize_output(state, assistant)
+                        output, sent_back = await self._settle_answer(
+                            state, assistant.content or "", assistant.finish_reason
+                        )
+                        if sent_back is not None:
+                            yield await self._emit(state, sent_back)
 
                     yield await self._emit(
                         state, events.TurnEnded(agent=state.agent, turn=state.turns)
@@ -807,6 +824,9 @@ class RunLoop:
                     )
                     break
 
+        step = snapshot.output_step if snapshot is not None else {}
+        repairs, continues = step.get("repairs"), step.get("continues")
+        candidate = step.get("candidate")
         return RunState(
             run_ctx=run_ctx,
             active=active,
@@ -830,6 +850,9 @@ class RunLoop:
             ),
             tool_calls=snapshot.tool_calls if snapshot is not None else 0,
             elapsed_before=snapshot.elapsed if snapshot is not None else 0.0,
+            output_repair_attempts=repairs if isinstance(repairs, int) else 0,
+            output_continues=continues if isinstance(continues, int) else 0,
+            candidate_start=candidate if isinstance(candidate, int) else None,
             pending_handoff=(
                 resolve_pending_handoff(agent, snapshot)
                 if snapshot is not None
@@ -1441,15 +1464,19 @@ class RunLoop:
             await dispatch(prev_agent.hooks, ev, state.run_ctx)
         yield await self._emit(state, ev)
 
-    async def _finalize_output(
-        self, state: RunState, assistant: AssistantTurn
-    ) -> object:
-        """Parse the final assistant message, or arm one output-repair retry.
+    async def _settle_answer(
+        self, state: RunState, content: str, finish_reason: str | None
+    ) -> tuple[object, events.UserMessageInjected | None]:
+        """Settle a final answer: the run's output, or a prompt sent back.
 
-        Returns the run output, or :data:`_UNSET` after appending a repair
-        prompt so the loop rolls another turn.
+        ``content`` is parsed, then put to the output guardrails. Returns the
+        output and ``None`` when it stands. When it does not — it failed to
+        parse and a repair is allowed, or a guardrail asked to continue — a
+        prompt of the runner's own joins the transcript, and the result is
+        :data:`_UNSET` with the event that announces the prompt: the loop
+        rolls another turn. A rejection raises.
         """
-        if not assistant.content and state.active.structured_output is None:
+        if not content and state.active.structured_output is None:
             # No content and no tool calls still completes the run (the empty
             # string is the output), but it is almost always a provider hiccup
             # or a max_tokens truncation — leave a trace. The structured-output
@@ -1458,16 +1485,14 @@ class RunLoop:
             logger.warning(
                 "run.empty_output: model returned no content and no tool calls "
                 "(finish=%s); run completes with empty output",
-                assistant.finish_reason,
+                finish_reason,
             )
         try:
-            return self._parse_output(
-                state.active.structured_output, assistant.content or ""
-            )
+            output = self._parse_output(state.active.structured_output, content)
         except OutputValidationError as exc:
             attempt = state.output_repair_attempts + 1
-            repair_prompt = self._build_repair_prompt(state.agent, exc, attempt)
-            if repair_prompt is None:
+            prompt = self._build_repair_prompt(state.agent, exc, attempt)
+            if prompt is None:
                 raise
             state.output_repair_attempts = attempt
             logger.warning(
@@ -1477,27 +1502,46 @@ class RunLoop:
                 exc.output_type_name,
                 truncate_repr(str(exc)),
             )
-            state.transcript.append(
-                InputEntry(role="user", content=repair_prompt, origin="runtime")
+        else:
+            guardrails = (
+                state.agent.output_guardrails + state.active.plugins.output_guardrails
             )
-            return _UNSET
+            more = await output_verdict(guardrails, output, state.run_ctx)
+            if more is None:
+                state.candidate_start = None
+                return output, None
+            if state.output_continues >= state.agent.output_continue_limit:
+                raise GuardrailTripped(
+                    "output guardrail: still not acceptable after "
+                    f"{state.output_continues} more round(s): {more.feedback}",
+                    hint="Raise Agent.output_continue_limit to allow more rounds.",
+                )
+            state.output_continues += 1
+            prompt = more.feedback
+            logger.info(
+                "run.output_continue: agent=%r round=%d",
+                state.agent.name,
+                state.output_continues,
+            )
+        state.candidate_start = None
+        state.transcript.append(
+            InputEntry(role="user", content=prompt, origin="runtime")
+        )
+        sent_back = events.UserMessageInjected(
+            content=prompt, turn=state.turns, origin="runtime"
+        )
+        return _UNSET, sent_back
 
     async def _finalize_run(
         self, state: RunState, output: object, span: Span
     ) -> RunResult:
-        """Run output guardrails and build the result.
+        """Build the result of a run whose output has been settled.
 
         Session persistence and parent-usage settlement are deliberately NOT
         done here — both happen in ``_stream_inner`` after the checkpoint is
         finalized, so a failure in between can't leave a run both persisted and
         resumable, or its spend counted twice.
         """
-        output_guardrails = (
-            state.agent.output_guardrails + state.active.plugins.output_guardrails
-        )
-        if output_guardrails:
-            await check_output_guardrails(output_guardrails, output, state.run_ctx)
-
         result = RunResult(
             output=output,
             # This run's own entries (its input + what it produced), NOT the full

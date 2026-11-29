@@ -52,7 +52,8 @@ See [Running agents](running.md) for input forms and lifecycle semantics.
 | `hooks` | `None` | `AgentHooks` event subscribers |
 | `approval_handler` | `None` | Programmatic allow/deny/ask policy for gated Tools |
 | `input_guardrails` | `[]` | Checks asked about each new user message before it enters the Run |
-| `output_guardrails` | `[]` | Checks before returning the final output |
+| `output_guardrails` | `[]` | Checks on the final output: pass, reject, or `Continue(feedback)` |
+| `output_continue_limit` | `3` | Rounds a Run's output guardrails may send it back with `Continue` |
 | `default_tool_retries` | `0` | Retry count for Tools whose `retries` is `None` |
 | `default_tool_timeout` | `None` | Per-attempt seconds for Tools whose `timeout` is `None` |
 | `max_tool_output_chars` | `200_000` | Agent-wide cap on rendered Tool results; `None` stores in full |

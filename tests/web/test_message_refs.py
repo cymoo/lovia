@@ -244,10 +244,10 @@ class _Held:
             yield delta
 
 
-async def test_no_refs_frame_when_the_run_holds_turns_the_stream_never_showed() -> None:
-    """An output-repair prompt is a user entry no event announces: the turns
-    on screen (the sent message, then a queued one) aren't the run's, so the
-    frame — stamped onto them by position — is held back."""
+async def test_refs_cover_a_prompt_the_runner_wrote() -> None:
+    """An output-repair prompt is a user entry of the run's, announced like
+    any injected message: the page shows it between the sent message and the
+    queued one, so the frame — stamped by position — names all three."""
     from pydantic import BaseModel
 
     class Out(BaseModel):
@@ -267,9 +267,11 @@ async def test_no_refs_frame_when_the_run_holds_turns_the_stream_never_showed() 
         provider.gate.set()  # bad output → repair prompt → "queued" drained
         await asyncio.wait_for(task, 5)
         refs = await _detail_refs(ac, "s")
-    kinds = [e for e, _ in _parse_sse("\n".join(lines))]
-    assert "done" in kinds and "refs" not in kinds
-    assert len(refs) == 3 and None not in refs  # go, the repair, queued: on load
+    frames = _parse_sse("\n".join(lines))
+    injected = [d["origin"] for e, d in frames if e == "user_injected"]
+    assert injected == ["runtime", "user"]  # the repair prompt, then "queued"
+    assert len(refs) == 3 and None not in refs  # go, the repair, queued
+    assert _frame(frames, "refs")["refs"] == refs
 
 
 def test_turns_are_numbered_within_their_run() -> None:

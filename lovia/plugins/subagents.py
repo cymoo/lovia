@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Awaitable, Callable, Sequence
 
 from .. import events
 from ..exceptions import RunCancelled, UserError
+from ..guardrails import Continue
 from ..hooks import AgentHooks
 from ..messages import user
 from ..reliability import DEFAULT_MAX_TURNS, CancelToken, RunBudget
@@ -193,6 +194,9 @@ class _Record:
         return int(time.monotonic() - self.started)
 
 
+# How often a bounded run's answer is sent back while children are unfinished.
+# Below an agent's default ``output_continue_limit``, which it shares.
+_SEND_BACKS = 2
 _SPAWN = "spawn_subagent"
 # How every spawn result opens (the spawn tool below writes it): where a
 # later run reads back the last id this conversation issued.
@@ -424,6 +428,37 @@ class Subagents:
                 if rec.mailbox_token == ev.token:
                     rec.refused = True
 
+        sent_back = 0
+
+        def not_done_yet(_: object, ctx: RunContext[Any]) -> Continue | None:
+            """Hold a bounded run's answer while its children are unfinished.
+
+            Teardown cancels a child still running, and a report queued
+            during the last model call would be read by nobody: the caller
+            cannot make up for either once the run has returned. Asked at
+            most ``_SEND_BACKS`` times, then the answer stands — this must
+            not be what fails a run.
+            """
+            nonlocal sent_back
+            queued = {item.token for item in ctx.mailbox.pending()}
+            records = registry.records.values()
+            running = [r for r in records if not r.done]
+            unread = [r for r in records if r.mailbox_token in queued]
+            if not (running or unread) or sent_back >= _SEND_BACKS:
+                return None
+            sent_back += 1
+            if running:
+                return Continue(
+                    f"Still running: {_running_summary(running)}. Collect their "
+                    "reports with wait_subagents, or cancel them with "
+                    "cancel_subagent, before you finish — work you have not "
+                    "collected is lost."
+                )
+            return Continue(
+                "A subagent's report arrived as you were finishing; it follows. "
+                "Take it into account, then finish."
+            )
+
         return PluginInstance(
             tools=[
                 self._spawn_tool(registry),
@@ -434,6 +469,7 @@ class Subagents:
             view_injectors=[self._injector(registry, bounded=bounded)],
             instructions=instructions,
             hooks=hooks,
+            output_guardrails=[not_done_yet] if bounded else [],
             aclose=aclose,
         )
 

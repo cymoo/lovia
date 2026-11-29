@@ -888,10 +888,9 @@ class RunController:
     def _publish_refs(self, entries: list[TranscriptEntry]) -> None:
         """Name the finished leg's user turns (its segment is keyed by run_id).
 
-        Numbered from the run's own canonical ``entries``: the mirror misses
-        user entries no event announces, like an output-repair prompt. The
-        client stamps the frame onto its bubbles by position, so it is sent
-        only when those are the turns the mirror — what streamed — shows.
+        Numbered from the run's own canonical ``entries``. The client stamps
+        the frame onto its bubbles by position, so it is sent only when those
+        are the turns the mirror — what streamed — shows.
         """
         refs = user_turn_refs([Run(self.run_id, entries)])
         shown = sum(

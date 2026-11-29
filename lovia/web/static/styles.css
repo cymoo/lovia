@@ -3270,6 +3270,12 @@ button.lv-question-option:hover {
 .lv-turn.lv-user.lv-report .lv-turn-footer {
   display: none;
 }
+/* The reply above a notice keeps its row of actions (shown on hover) as the
+   space between them: with the turn's own margin on top of it the notice
+   hung twice as far below that reply as above the next. */
+.lv-turn.lv-assistant:has(+ .lv-turn.lv-user.lv-report) {
+  margin-bottom: 0;
+}
 .lv-report-card {
   margin: 0;
 }
@@ -3316,6 +3322,17 @@ button.lv-question-option:hover {
 }
 .lv-report-card[open] .lv-report-preview {
   display: none; /* the full report says it, right below */
+}
+/* One line that is the whole text: wrapped, since there is no opening it. */
+.lv-report-card.lv-report-whole .lv-report-preview {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* What a program told the model (a guardrail's feedback), as it wrote it. */
+.lv-turn.lv-user .lv-report-body.lv-report-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
 }
 .lv-turn.lv-user .lv-report-body {
   margin-top: 6px;

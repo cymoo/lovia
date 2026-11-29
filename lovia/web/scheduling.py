@@ -44,6 +44,7 @@ from typing import Annotated, Any, Literal
 
 from ..approvals import Verdict
 from ..exceptions import ToolError
+from ..messages import user
 from ..plugins.base import PluginInstance
 from ..run_context import RunContext
 from ..tools import Tool, tool
@@ -448,7 +449,7 @@ def _make_start_tool() -> Tool:
                 await deps.supervisor.start(
                     session_id=sid,
                     agent=agent,
-                    input=text,
+                    input=[user(text, origin="agent")],  # the model wrote it
                     # A given title stays; otherwise one is generated.
                     is_new=named is None,
                     title_message=text if named is None else None,

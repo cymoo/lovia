@@ -518,7 +518,9 @@ function updateRegenButton() {
   if (!last || !last.classList.contains('lv-assistant')) return;
   const users = transcriptEl.querySelectorAll('.lv-turn.lv-user[data-user-turn]');
   const lastUser = /** @type {HTMLElement} */ (users[users.length - 1]);
-  if (!lastUser) return;
+  // A task's report is not the user's to send again: sent from here it would
+  // be recorded as their own message.
+  if (!lastUser || lastUser.classList.contains('lv-report')) return;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'lv-btn-regen';
@@ -527,8 +529,7 @@ function updateRegenButton() {
   btn.innerHTML = icon('refresh-cw', { size: 15 });
   btn.addEventListener('click', () => {
     if (store.streaming) return;
-    // A report card keeps its text on the turn: its body is the card.
-    const text = (lastUser.dataset.raw ?? lastUser.querySelector('.lv-body')?.textContent)?.trim();
+    const text = lastUser.querySelector('.lv-body')?.textContent?.trim();
     if (text) rewindTo(lastUser, text);
   });
   ensureFooter(last.querySelector('.lv-bubble'))?.appendChild(btn);
@@ -590,7 +591,6 @@ function appendUserText(turn, bubble, text, origin) {
   const report = reportOf(text, origin);
   if (report) {
     turn.classList.add('lv-report');
-    turn.dataset.raw = text; // what regenerate sends again
     appendBubbleContent(bubble, makeReportCard(report));
     return;
   }
@@ -3322,6 +3322,9 @@ async function applyEvent({ event, data }) {
       if (queued) {
         _drained.add(queued);
         confirmQueuedTurn(queued);
+        // To where an injection from elsewhere is drawn, so the turns stand
+        // in the order the run read them (refs are stamped by position).
+        store.turnNode?.parentNode?.insertBefore(queued, store.turnNode);
       } else {
         // Injected elsewhere (e.g. another tab): render above the fresh bubble,
         // its attachment note back as previews (as history renders it).

@@ -223,7 +223,9 @@ composer (the folder and the permission mode).
 
 - The turn and retry limits are not in Settings: set `assistant.max_turns`
   (200) and `assistant.max_retries` (5) in `config.json` and restart. The
-  Assistant page shows the current values and the file's path. A file saved
+  Assistant page shows the current values and the file's path. An edit made
+  while the server runs is safe from Settings: the next save there takes the
+  file in first and keeps it (a file that no longer parses refuses the save). A file saved
   from Settings before 0.9.289 names the old default, `150`, and keeps it
   until you change it.
 - Memory is split by project (see

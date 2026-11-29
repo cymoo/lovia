@@ -1042,6 +1042,43 @@ def test_assistant_settings_apply(served, tmp_path: Path) -> None:
     assert "web_search" not in tools and "web_fetch" in tools
 
 
+def test_a_save_keeps_a_hand_edit_made_while_the_server_ran(served) -> None:
+    client, runtime, app = served
+    _add_model(client)
+    path = runtime.loaded.path
+    doc = json.loads(path.read_text())
+    doc["assistant"]["max_turns"] = 77  # file-only: Settings never sends it
+    doc["assistant"]["followups"] = False
+    path.write_text(json.dumps(doc))
+
+    res = client.put(ASSISTANT, json={"instructions": "Answer in haiku."})
+
+    assert res.status_code == 200, res.text
+    saved = json.loads(path.read_text())["assistant"]
+    assert saved["max_turns"] == 77 and saved["followups"] is False
+    assert saved["instructions"] == "Answer in haiku."
+    # Taken in like a save of its own: the next run gets the edited limit.
+    assert runtime.config.assistant.max_turns == 77
+    assert app.state.deps.max_turns == 77
+    # Its own writes are not mistaken for an edit.
+    assert client.put(ASSISTANT, json={"search": False}).status_code == 200
+    assert json.loads(path.read_text())["assistant"]["max_turns"] == 77
+
+
+def test_a_save_never_overwrites_a_file_that_no_longer_loads(served) -> None:
+    client, runtime, _app = served
+    _add_model(client)
+    path = runtime.loaded.path
+    path.write_text('{"version": 3, "assistant": {')  # mid-edit
+
+    res = client.put(ASSISTANT, json={"instructions": "Answer in haiku."})
+
+    assert res.status_code == 400
+    assert "invalid JSON" in res.json()["detail"]["message"]
+    assert path.read_text() == '{"version": 3, "assistant": {'
+    assert runtime.config.assistant.instructions == ""
+
+
 def test_one_agent_is_served_and_keeps_one_memory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

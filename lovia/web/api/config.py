@@ -344,11 +344,15 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
             "set --token",
         )
 
-    def _guard_write(request: Request) -> None:
-        """Every config write: the rebinding guard, then a writable file.
+    async def _guard_write(request: Request) -> None:
+        """Every config write: the rebinding guard, a writable file, and the
+        file as it is now.
 
         A read-only ``config.json`` (a read-only mount, say) refuses up
         front rather than after the swap — Settings shows it read-only too.
+        A file edited by hand while the server ran is taken in first, so the
+        write that follows keeps the edit; one that no longer loads refuses
+        the write rather than be overwritten.
         """
         _guard_host(request)
         if not runtime.writable:
@@ -358,6 +362,10 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
                 f"{runtime.loaded.label} is not writable",
                 hint="edit the file directly, then restart lovia web",
             )
+        try:
+            await runtime.catch_up()
+        except (UserError, ValueError) as exc:
+            raise WebError.from_exc(400, "invalid_request", exc) from exc
 
     def _permissions_out() -> dict[str, object]:
         from ..builder import AUTO_ALLOW_BUNDLES
@@ -497,7 +505,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
 
     @router.post("/models", status_code=201)
     async def create_model(body: ProfileIn, request: Request) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         cfg = runtime.config
         taken = {p.id for p in cfg.models}
         profile_id = body.id or slugify(body.name or body.model, taken)
@@ -518,7 +526,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
     async def update_model(
         profile_id: str, body: ProfileIn, request: Request
     ) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         cfg = runtime.config
         stored = cfg.profile(profile_id)
         if stored is None:
@@ -539,7 +547,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
         """A server-side copy, API key included — the key never reaches the
         browser, so a variant of the same endpoint (say, thinking off for the
         aux role) can't be made by copying the form."""
-        _guard_write(request)
+        await _guard_write(request)
         cfg = runtime.config
         stored = cfg.profile(profile_id)
         if stored is None:
@@ -555,7 +563,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
 
     @router.delete("/models/{profile_id}")
     async def delete_model(profile_id: str, request: Request) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         cfg = runtime.config
         if cfg.profile(profile_id) is None:
             raise WebError(404, "model_not_found", f"unknown model {profile_id!r}")
@@ -576,7 +584,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
 
     @router.put("/roles")
     async def update_roles(body: RolesIn, request: Request) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         roles = runtime.config.roles.model_dump()
         # Only the fields the client sent change; explicit null clears
         # (vision/aux) or is rejected (chat must always point somewhere).
@@ -615,7 +623,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
 
     @router.put("/search")
     async def update_search(body: SearchIn, request: Request) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         # Names no chat model: before one is configured, this saves for later.
         await _apply(_copy(search=_search_as(body).model_dump()), settings_only=True)
         return {"config": _config_out()}
@@ -647,7 +655,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
 
     @router.put("/proxy")
     async def update_proxy(body: ProxyIn, request: Request) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         # The models it routes are rebuilt with it; before one is
         # configured, it is saved for later.
         await _apply(_copy(trust_env=body.trust_env), settings_only=True)
@@ -657,14 +665,14 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
     async def update_keep_awake(
         body: KeepAwakeIn, request: Request
     ) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         # Read live by the app's lifespan: nothing to rebuild.
         await _apply(_copy(keep_awake=body.on), settings_only=True)
         return {"config": _config_out()}
 
     @router.put("/voice")
     async def update_voice(body: VoiceIn, request: Request) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         voice = runtime.config.voice.model_dump()
         sent = body.model_fields_set
         for name in sent - {"api_key"}:
@@ -683,7 +691,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
 
     @router.put("/skills")
     async def update_skills(body: SkillsIn, request: Request) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         _refuse_relative(body.dirs)
         await _apply(_copy(skills={"dirs": body.dirs}))
         return {"config": _config_out()}
@@ -695,7 +703,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
         """Apply the fields present, checked against what this deployment
         lets the browser change. ``settings_only``: it names no model, so
         before one is configured it is just saved."""
-        _guard_write(request)
+        await _guard_write(request)
         deployment = runtime.deployment
         lock = deployment.workspace_lock()
         stored = runtime.config.assistant.model_dump()
@@ -765,7 +773,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
     async def add_mcp_servers(
         body: MCPDocumentIn, request: Request
     ) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         added = [_with_secrets(s, None) for s in _parsed(body.document)]
         project = None
         here: list[str] = []
@@ -803,7 +811,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
     async def update_mcp_server(
         name: str, body: MCPDocumentIn, request: Request
     ) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         parsed = _parsed(body.document)
         if len(parsed) != 1:
             raise WebError(400, "invalid_request", "edit one server at a time")
@@ -828,7 +836,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
     async def set_mcp_server_enabled(
         name: str, body: MCPEnabledIn, request: Request
     ) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         async with mcp_lock:
             changed = _stored_server(name).model_copy(update={"enabled": body.enabled})
             await _apply_servers(
@@ -848,7 +856,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
 
     @router.delete("/mcp/{name}")
     async def delete_mcp_server(name: str, request: Request) -> dict[str, object]:
-        _guard_write(request)
+        await _guard_write(request)
         async with mcp_lock:
             _stored_server(name)
             await _apply_servers([s for s in runtime.config.mcp if s.name != name])
@@ -956,7 +964,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
         project's own on is what lets a repository's command run, and the
         record lives in the home beside ``config.json``: guarded like a
         config write. It applies from the chat's next run."""
-        _guard_write(request)
+        await _guard_write(request)
         key = await _project(body.session, body.root)
         missing = WebError(
             404, "mcp_server_not_found", f"unknown MCP server {body.name!r}"

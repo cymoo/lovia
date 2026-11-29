@@ -36,7 +36,7 @@ from ..sse import ConfigChangedData
 from ..transcribe import TranscribeFn, openai_transcriber
 from .check import mask_key
 from .schema import Connection, WebConfig
-from .storage import LoadedConfig, config_writable, save_config
+from .storage import LoadedConfig, config_writable, load_config, save_config
 
 if TYPE_CHECKING:
     from ..api.deps import RouterDeps
@@ -44,6 +44,15 @@ if TYPE_CHECKING:
     from ..store import ChatStore
 
 log = logging.getLogger("lovia.web.config")
+
+
+def _text(path: Path) -> str | None:
+    """The config file as it is on disk; ``None`` when it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
 
 # How long a retired provider may wait for its last run to finish before we
 # give up and leak it (never close a client under a marathon run).
@@ -91,6 +100,9 @@ class ConfigRuntime:
         self.allowed_hosts: frozenset[str] = frozenset()
         self._deps: RouterDeps | None = None
         self._lock = asyncio.Lock()
+        # The file's text as this process last read or wrote it: a different
+        # one on disk is a hand edit (see ``catch_up``).
+        self._on_disk = _text(loaded.path)
         self._retire_tasks: set[asyncio.Task[None]] = set()
         # Built on first need and kept across ``apply``: it holds the notes
         # files' locks, so a run still on the old agents and the editor (or
@@ -344,6 +356,27 @@ class ConfigRuntime:
 
     # ---------------------------------------------------------- applying -
 
+    def _save(self, config: WebConfig) -> None:
+        save_config(config, self.loaded.path)
+        self.loaded.exists = True
+        self._on_disk = _text(self.loaded.path)
+
+    async def catch_up(self) -> None:
+        """Adopt a ``config.json`` edited by hand since it was read or written.
+
+        A save writes the whole document from memory, so every Settings write
+        calls this first: the edit is applied like a save of its own, and the
+        write then builds on it instead of reverting it. A file that no
+        longer loads raises, which leaves it alone for its editor to fix.
+        """
+        text = _text(self.loaded.path)
+        if text is None or text == self._on_disk:
+            return
+        edited = load_config(self.loaded.path)
+        assert edited is not None  # its text was just read
+        await self.apply(edited, persist=False, settings_only=True)
+        self._on_disk = text
+
     async def apply(
         self, config: WebConfig, *, persist: bool = True, settings_only: bool = False
     ) -> None:
@@ -366,8 +399,7 @@ class ConfigRuntime:
             # so a retry still sees what changed.
             if settings_only and self.serveable(config):
                 if persist:
-                    save_config(config, self.loaded.path)
-                    self.loaded.exists = True
+                    self._save(config)
                 self.loaded.config = config
                 self._route(config)
                 return
@@ -377,8 +409,7 @@ class ConfigRuntime:
             try:
                 agents, aux_model = self.build(config)
                 if persist:
-                    save_config(config, self.loaded.path)
-                    self.loaded.exists = True
+                    self._save(config)
             except BaseException:
                 self._route(self.config)
                 raise

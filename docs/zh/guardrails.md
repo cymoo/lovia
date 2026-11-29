@@ -86,7 +86,8 @@ agent = Agent(name="coder", model="<model>", output_guardrails=[tests_pass])
 
 - **有上限。** 每次 Run 最多 `Agent.output_continue_limit`（默认 `3`）轮。用完之后仍被送回的答案
   会以 `GuardrailTripped` 中止；`0` 表示一轮也不允许。这些轮次同样消耗 Run 的 `max_turns` 和预算。
-  宁可放行也不愿让 Run 失败的检查，可以自己计数，问够了就返回 `None`。
+- **能继续才要求。** `Continue("…", required=False)` 只在 Run 还能继续时生效；没有轮次或没有 Turn
+  可用时，答案直接算通过。适合宁可放行、也不愿由自己让 Run 失败的检查。
 - **多个护栏。** 按顺序执行。遇到拒绝立即结束，即使前面已有 `Continue`；否则所有 `Continue` 的
   反馈合成一条消息。
 - **它管的是“能不能算完成”，不是显示。** 答案的文字在任何输出护栏看到之前就已经流式发给消费者了。

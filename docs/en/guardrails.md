@@ -97,9 +97,10 @@ run takes another turn. It is a real entry: a resume and the Session keep it.
 
 - **A limit.** `Agent.output_continue_limit` (default `3`) rounds a run. An
   answer still sent back after that many aborts with `GuardrailTripped`;
-  `0` allows none. The rounds also spend the run's `max_turns` and budget. A
-  check that would rather let go than fail keeps its own count and returns
-  `None` once it has asked enough.
+  `0` allows none. The rounds also spend the run's `max_turns` and budget.
+- **Only if it can.** `Continue("…", required=False)` asks while the run can
+  go on, and lets the answer stand when it has no round or no turn left. For
+  a check that would rather let an answer through than be what ends the run.
 - **Several guardrails.** They run in order. A rejection ends the run at
   once, even after an earlier `Continue`; otherwise every `Continue` is
   folded into one message.

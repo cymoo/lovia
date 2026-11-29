@@ -516,7 +516,11 @@ function updateRegenButton() {
   const turns = transcriptEl.querySelectorAll('.lv-turn');
   const last = turns[turns.length - 1];
   if (!last || !last.classList.contains('lv-assistant')) return;
-  const users = transcriptEl.querySelectorAll('.lv-turn.lv-user[data-user-turn]');
+  // What the runner sent back on the way is part of the answer being redone:
+  // the turn to send again is the one before it.
+  const users = transcriptEl.querySelectorAll(
+    '.lv-turn.lv-user[data-user-turn]:not(.lv-runtime)',
+  );
   const lastUser = /** @type {HTMLElement} */ (users[users.length - 1]);
   // A task's report is not the user's to send again: sent from here it would
   // be recorded as their own message.
@@ -598,7 +602,7 @@ function appendUserText(turn, bubble, text, origin) {
     // The runner's own words to the model — an output guardrail's feedback,
     // an output-repair request. Like a report, a turn no one typed: a notice
     // across the column, with no actions.
-    turn.classList.add('lv-report');
+    turn.classList.add('lv-report', 'lv-runtime');
     appendBubbleContent(
       bubble,
       makeNoticeCard({ glyph: 'rotate-ccw', title: t('chat.sentBack'), text, plain: true }),

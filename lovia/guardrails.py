@@ -53,9 +53,14 @@ class Continue:
     fail: …". It is a real transcript entry: the Session keeps it. An agent
     allows :attr:`~lovia.Agent.output_continue_limit` such rounds a run;
     asking for more is a rejection.
+
+    ``required=False`` asks only if the run can go on: when it has no such
+    round or no turn left, the answer stands instead. For a check that would
+    rather let an answer through than be what ends the run.
     """
 
     feedback: str
+    required: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.feedback, str) or not self.feedback.strip():
@@ -129,16 +134,16 @@ async def _ask(
 
 async def output_verdict(
     guardrails: Sequence[OutputGuardrail], output: Any, ctx: RunContext[Any]
-) -> Continue | None:
+) -> list[Continue]:
     """Put ``output`` to the output guardrails, in order.
 
     Raises :class:`GuardrailTripped` at the first that rejects — and for one
     that raises anything else, or answers outside its contract: it fails
-    closed. Otherwise returns the :class:`Continue` requests folded into one,
-    or ``None`` when every guardrail passed. A rejection outranks a request
-    to continue, whichever came first.
+    closed. Otherwise returns the :class:`Continue` requests, none when every
+    guardrail passed. A rejection outranks a request to continue, whichever
+    came first.
     """
-    feedback: list[str] = []
+    requests: list[Continue] = []
     for guard in guardrails:
         try:
             verdict = guard(output, ctx)
@@ -157,7 +162,7 @@ async def output_verdict(
         if verdict is None or verdict is False:
             continue
         if isinstance(verdict, Continue):
-            feedback.append(verdict.feedback)
+            requests.append(verdict)
         elif verdict is True:
             raise GuardrailTripped("output guardrail rejected the value")
         elif isinstance(verdict, str):
@@ -172,4 +177,4 @@ async def output_verdict(
                     "or None."
                 ),
             )
-    return Continue("\n\n".join(feedback)) if feedback else None
+    return requests

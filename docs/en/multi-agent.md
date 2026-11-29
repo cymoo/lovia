@@ -192,8 +192,9 @@ budget=None, max_result_chars=16_000, instructions=None)`:
   built-in instructions tell the model to `wait_subagents` or cancel before
   finishing, and an [output guardrail](guardrails.md#send-the-run-back) of the
   plugin's holds it to that: an answer given while a child still runs, or
-  while a report it has not read is queued, is sent back (twice at most, then
-  it stands — a model that insists loses that work, as before). This covers a
+  while a report it has not read is queued, is sent back (twice at most, and
+  only while the run has a turn to spare; then it stands — a model that
+  insists loses that work, as before). This covers a
   run that would complete; one that is suspended or interrupted still tears
   its children down. With a callback (*detached*), every report goes through it
   instead and children may outlive the run — that is the serving-layer mode

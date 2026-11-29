@@ -367,6 +367,25 @@ async def test_bounded_run_end_cancels_children() -> None:
     assert inner.calls == []  # the child never got past the gate
 
 
+@pytest.mark.parametrize("limits", [{"output_continue_limit": 0}, {"max_turns": 2}])
+async def test_children_still_running_never_fail_a_run_that_cannot_go_on(
+    limits: dict[str, int],
+) -> None:
+    gate = asyncio.Event()  # never set
+    child = Agent(name="slow", model=GatedProvider(ScriptedProvider([text("x")]), gate))
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [call("spawn_subagent", {"prompt": "p"}, call_id="c_spawn"), text("bye")]
+        ),
+        plugins=[Subagents(child)],
+        output_continue_limit=limits.get("output_continue_limit", 3),
+    )
+    # No round allowed, or no turn left: the answer stands, as it always did.
+    result = await Runner.run(parent, "go", max_turns=limits.get("max_turns", 10))
+    assert result.output == "bye"
+
+
 async def test_a_run_finishing_early_is_sent_back_for_its_children() -> None:
     gate = asyncio.Event()
     child = Agent(

@@ -435,9 +435,9 @@ class Subagents:
 
             Teardown cancels a child still running, and a report queued
             during the last model call would be read by nobody: the caller
-            cannot make up for either once the run has returned. Asked at
-            most ``_SEND_BACKS`` times, then the answer stands — this must
-            not be what fails a run.
+            cannot make up for either once the run has returned. This must
+            not be what fails a run: it asks at most ``_SEND_BACKS`` times,
+            and only while the run can go on (``required=False``).
             """
             nonlocal sent_back
             queued = {item.token for item in ctx.mailbox.pending()}
@@ -452,11 +452,13 @@ class Subagents:
                     f"Still running: {_running_summary(running)}. Collect their "
                     "reports with wait_subagents, or cancel them with "
                     "cancel_subagent, before you finish — work you have not "
-                    "collected is lost."
+                    "collected is lost.",
+                    required=False,
                 )
             return Continue(
                 "A subagent's report arrived as you were finishing; it follows. "
-                "Take it into account, then finish."
+                "Take it into account, then finish.",
+                required=False,
             )
 
         return PluginInstance(

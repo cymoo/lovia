@@ -668,3 +668,149 @@ async def test_an_assistant_message_in_the_input_is_no_saved_answer() -> None:
         agent, [], cancel_token=token2, checkpoint=CheckpointOptions(cp, "r1")
     )
     assert result.output == "the real answer"
+
+
+@pytest.mark.asyncio
+async def test_a_resume_judges_the_saved_answer_as_of_its_own_turn() -> None:
+    cp = InMemoryCheckpointer()
+    token = CancelToken()
+    turns: list[int] = []
+
+    def record(output: Any, ctx: Any) -> None:
+        turns.append(ctx.turn)
+        if len(turns) == 1:
+            token.cancel("user stopped")
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([text("the answer")]),
+        output_guardrails=[record],
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent, "hi", cancel_token=token, checkpoint=CheckpointOptions(cp, "r1")
+        )
+    await Runner.run(agent, [], checkpoint=CheckpointOptions(cp, "r1"))
+    assert turns == [1, 1]
+    # And a stop already in force when the resume begins is honored first.
+    stopped = CancelToken()
+    stopped.cancel("still stopped")
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent,
+            [],
+            cancel_token=stopped,
+            checkpoint=CheckpointOptions(cp, "r1", if_run_exists="restart"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_an_answer_accepted_but_not_yet_completed_is_not_asked_for_again() -> (
+    None
+):
+    class FailsToComplete(InMemoryCheckpointer):
+        """Loses the write that marks the run completed, once: a crash there."""
+
+        failed = False
+
+        async def append(self, run_id: Any, entries: Any, head: Any) -> None:
+            if head.status == "completed" and not self.failed:
+                self.failed = True
+                raise OSError("disk full")
+            await super().append(run_id, entries, head)
+
+    cp = FailsToComplete()
+    provider = ScriptedProvider([text("the answer")])
+    agent = Agent(name="a", model=provider, output_guardrails=[lambda o, c: None])
+    with pytest.raises(OSError):
+        await Runner.run(agent, "hi", checkpoint=CheckpointOptions(cp, "r1"))
+    result = await Runner.run(agent, [], checkpoint=CheckpointOptions(cp, "r1"))
+    assert result.output == "the answer" and len(provider.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_round_spent_on_resume_is_saved_before_the_next_request() -> None:
+    cp = InMemoryCheckpointer()
+    token = CancelToken()
+    asked = 0
+
+    def once_stopped_then_back(output: Any, ctx: Any) -> Continue | None:
+        nonlocal asked
+        asked += 1
+        if asked == 1:
+            token.cancel("user stopped")
+        return Continue("Again.") if asked == 2 else None
+
+    class FailsSecondCall(ScriptedProvider):
+        async def stream(self, entries: Any, **kwargs: Any) -> Any:
+            if len(self.calls) == 1:
+                raise ConnectionError("the request died")
+            async for delta in super().stream(entries, **kwargs):
+                yield delta
+
+    agent = Agent(
+        name="a",
+        model=FailsSecondCall([text("first")]),
+        output_guardrails=[once_stopped_then_back],
+        retry=None,
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent, "hi", cancel_token=token, checkpoint=CheckpointOptions(cp, "r1")
+        )
+    with pytest.raises(ConnectionError):
+        await Runner.run(agent, [], checkpoint=CheckpointOptions(cp, "r1"))
+    snapshot = await cp.load("r1")
+    assert snapshot is not None and snapshot.output_step == {"continues": 1}
+
+
+# ------------------------------------------------- output: only if it can ----
+
+
+def _prefers(output: Any, ctx: Any) -> Continue | None:
+    return None if "[src]" in str(output) else Continue("Add a [src].", required=False)
+
+
+@pytest.mark.asyncio
+async def test_an_optional_continue_never_ends_the_run() -> None:
+    # It is acted on while the run can go on…
+    provider = ScriptedProvider([text("plain"), text("with [src]")])
+    agent = Agent(name="a", model=provider, output_guardrails=[_prefers])
+    assert (await Runner.run(agent, "hi")).output == "with [src]"
+    # …and dropped where a required one would reject: no round allowed,
+    no_rounds = agent.clone(
+        model=ScriptedProvider([text("plain")]), output_continue_limit=0
+    )
+    assert (await Runner.run(no_rounds, "hi")).output == "plain"
+    # or no turn left.
+    last_turn = agent.clone(model=ScriptedProvider([text("plain")]))
+    assert (await Runner.run(last_turn, "hi", max_turns=1)).output == "plain"
+
+
+@pytest.mark.asyncio
+async def test_a_required_continue_is_not_dropped_with_an_optional_one() -> None:
+    provider = ScriptedProvider([text("plain")])
+    agent = Agent(
+        name="a",
+        model=provider,
+        output_guardrails=[_prefers, _needs_source],
+        output_continue_limit=0,
+    )
+    with pytest.raises(GuardrailTripped) as caught:
+        await Runner.run(agent, "hi")
+    # Only what was required is what ended it.
+    assert "Add a [src] tag." in str(caught.value)
+    assert "Add a [src]." not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_answer_still_ends_its_turn() -> None:
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([text("x")]),
+        output_guardrails=[lambda o, c: "no"],
+    )
+    seen = [ev async for ev in Runner.stream(agent, "hi")]
+    kinds = [type(ev).__name__ for ev in seen]
+    # The model's turn is closed before the stream says the run failed.
+    assert kinds.index("TurnEnded") < kinds.index("RunFailed")

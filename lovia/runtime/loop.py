@@ -456,9 +456,14 @@ class RunLoop:
                         for entry in state.run_entries[state.candidate_start :]
                         if isinstance(entry, AssistantTextEntry)
                     )
+                    self.cancel_token.check()
+                    state.run_ctx.turn = state.turns  # the turn that gave it
                     output, sent_back = await self._settle_answer(state, answer, None)
                     if sent_back is not None:
                         yield await self._emit(state, sent_back)
+                        # Before the next request: the round is spent, and
+                        # the answer it was spent on is no longer pending.
+                        await self.checkpoints.save_running(state)
                 while output is _UNSET:
                     self._check_limits(state)
                     state.turns += 1
@@ -571,9 +576,18 @@ class RunLoop:
                         ):
                             yield ev
                     else:
-                        output, sent_back = await self._settle_answer(
-                            state, assistant.content or "", assistant.finish_reason
-                        )
+                        try:
+                            output, sent_back = await self._settle_answer(
+                                state, assistant.content or "", assistant.finish_reason
+                            )
+                        except GuardrailTripped:
+                            # The model's turn is over all the same: a hook
+                            # that counts turns by this event must see it.
+                            yield await self._emit(
+                                state,
+                                events.TurnEnded(agent=state.agent, turn=state.turns),
+                            )
+                            raise
                         if sent_back is not None:
                             yield await self._emit(state, sent_back)
 
@@ -1506,18 +1520,24 @@ class RunLoop:
             guardrails = (
                 state.agent.output_guardrails + state.active.plugins.output_guardrails
             )
-            more = await output_verdict(guardrails, output, state.run_ctx)
-            if more is None:
-                state.candidate_start = None
+            requests = await output_verdict(guardrails, output, state.run_ctx)
+            round_left = state.output_continues < state.agent.output_continue_limit
+            if not round_left or state.turns >= self.max_turns:
+                # Nowhere to go on to: a request that only asks if the run
+                # can is dropped, and the answer stands for it.
+                requests = [r for r in requests if r.required]
+            if not requests:
+                # The marker stays until the run is saved as completed: a
+                # crash before that settles this same answer again.
                 return output, None
-            if state.output_continues >= state.agent.output_continue_limit:
+            prompt = "\n\n".join(r.feedback for r in requests)
+            if not round_left:
                 raise GuardrailTripped(
                     "output guardrail: still not acceptable after "
-                    f"{state.output_continues} more round(s): {more.feedback}",
+                    f"{state.output_continues} more round(s): {prompt}",
                     hint="Raise Agent.output_continue_limit to allow more rounds.",
                 )
             state.output_continues += 1
-            prompt = more.feedback
             logger.info(
                 "run.output_continue: agent=%r round=%d",
                 state.agent.name,

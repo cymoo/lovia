@@ -207,8 +207,9 @@ budget=None, max_result_chars=16_000, instructions=None)`:
   `ChildSpec` and returns the child's `RunResult` — this is the seam the web
   layer uses to route children through its run supervisor. Pair it with
   `deliver`; on its own, bounded-mode teardown would orphan the children it
-  cannot cancel. `ChildSpec.spawn_id` is unique across runs (`id`, `t1`, is
-  not) and stands in the `spawn_subagent` result, so a UI can lead from that
+  cannot cancel. `ChildSpec.spawn_id` is unique everywhere (`id`, `t1`, is
+  unique within one session: its numbering goes on through the session's
+  runs) and stands in the `spawn_subagent` result, so a UI can lead from that
   call to the child it keeps. `ChildSpec` carries no deps on purpose: a child that may
   outlive its parent, or run in another process, needs its own. The override
   builds them, as the web layer does through

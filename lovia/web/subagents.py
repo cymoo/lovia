@@ -330,7 +330,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             await deps.store.upsert(
                 child_sid,
                 agent=agent_key,
-                # Not its run-scoped id (t1): the user never names a task so.
+                # Not its task id (t1): the user never names a task so.
                 title=provisional_title(spec.prompt),
                 parent_id=parent,
                 spawn_id=spec.spawn_id,

@@ -47,11 +47,15 @@ log = logging.getLogger("lovia.web.config")
 
 
 def _text(path: Path) -> str | None:
-    """The config file as it is on disk; ``None`` when it cannot be read."""
+    """The config file as it is on disk; ``None`` when there is none. One
+    that is there but unreadable raises: it must not pass for absent, or a
+    save would replace it."""
     try:
         return path.read_text(encoding="utf-8")
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        raise UserError(f"cannot read {path}: {exc}") from exc
 
 
 # How long a retired provider may wait for its last run to finish before we

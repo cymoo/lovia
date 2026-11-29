@@ -1079,6 +1079,25 @@ def test_a_save_never_overwrites_a_file_that_no_longer_loads(served) -> None:
     assert runtime.config.assistant.instructions == ""
 
 
+@pytest.mark.skipif(
+    os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0,
+    reason="needs POSIX permission bits that bind the test user",
+)
+def test_a_save_never_replaces_a_file_it_cannot_read(served) -> None:
+    client, runtime, _app = served
+    _add_model(client)
+    path = runtime.loaded.path
+    before = path.read_text()
+    path.chmod(0o200)  # writable, so the write guard passes; not readable
+    try:
+        res = client.put(ASSISTANT, json={"instructions": "Answer in haiku."})
+    finally:
+        path.chmod(0o600)
+    assert res.status_code == 400
+    assert "cannot read" in res.json()["detail"]["message"]
+    assert path.read_text() == before
+
+
 def test_one_agent_is_served_and_keeps_one_memory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

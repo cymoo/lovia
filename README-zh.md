@@ -1,7 +1,7 @@
 # lovia
 
 [![PyPI](https://img.shields.io/pypi/v/lovia)](https://pypi.org/project/lovia/)
-[![Python](https://img.shields.io/pypi/pyversions/lovia)](https://pypi.org/project/lovia/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://pypi.org/project/lovia/)
 [![CI](https://github.com/cymoo/lovia/actions/workflows/ci.yml/badge.svg)](https://github.com/cymoo/lovia/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/cymoo/lovia/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-cymoo.github.io%2Flovia-black)](https://cymoo.github.io/lovia/zh/)
@@ -18,10 +18,6 @@
 | [**库**](#作为库) | 用普通 Python 写的 Agent 循环：工具、流式输出、会话、审批、上下文管理 | `pip install lovia` |
 | [**开箱即用的 harness**](#作为开箱即用的-harnesslovia-web) | 一个本地助手，直接在你的项目目录里干活：文件、shell、记忆、skills、MCP | `pip install "lovia[web]"`，然后 `lovia web` |
 | [**自定义 harness 的底座**](#作为自定义-harness-的底座) | 把这个助手当作工具箱：加工具、换品牌、加视图，或者只用它的 API | `lovia[web]`，然后 `default_app()` 或 `create_app()` |
-
-![lovia web 界面](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
-
-*`lovia web`：侧栏按工作区分组对话，工具画出的图表，输入框上方是 Agent 的计划，右侧是它刚更新的报告的 diff。*
 
 ## 作为库
 
@@ -90,23 +86,19 @@ lovia web
 打开 `http://127.0.0.1:8000`，首次启动时添加一个模型。新对话在启动目录里工作；
 `lovia web ~/code/app` 可以指定其他目录。
 
-- **在你的目录里干活。** 读写文件、执行命令、用 todo 清单规划、搜索网页（经托管搜索服务，
-  无需 key，默认先用 Parallel，连不上时换 Exa、Tavily；可在设置 → 联网搜索中指定或关闭）、画图表和表格，
-  把独立的工作交给后台子 Agent。后台在跑什么、命令输出了什么、子任务做到哪一步和最后的报告，都在右侧面板里看。
-- **同时处理多个项目。** 侧栏按工作区分组对话。每个对话有自己的目录、模型和权限模式，
-  目录也可以在 SSH 主机上或容器里。问助手你有哪些工作区、之前某个对话聊了什么，它会自己去查。
-- **始终由你掌控。** 权限模式从只读到完全访问。默认模式下，不可撤回的命令会先询问并说明
-  原因，批准可以在本对话内记住；任何模式下，危险命令都会被拒绝。
-- **遵循项目自己的约定。** 对话会加载所在目录的 `AGENTS.md`、`.agents/skills` 和
-  `.mcp.json`。输入框里 `/` 列出命令和 skills，`@` 引用文件。
-- **完整的聊天体验。** 流式输出、从任一回复分支、运行中插话、附件、定时任务，以及可编辑的
-  长期记忆。关掉标签页，运行也会继续；因轮数上限或模型服务中断而停下的运行，你再发一条消息，
-  它就带着原来的计划接着做。还可以开启语音输入，用你选的转写服务把说的话变成文字。
-- **设置不用重启。** 模型、MCP 服务器、skills 和助手的指令都在设置页里改；工具多的 MCP
-  服务器可以设为按需加载，工具定义不必每次都进提示词。所有数据都放在一个 home 目录
-  `~/.lovia` 里，从不放进你的仓库。
+![lovia web 界面](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 
-在 `127.0.0.1` 上无需认证；绑定其他地址时必须使用 token。完整参数见 `lovia web --help`。
+- **在你的目录里干活。** 读写文件、执行命令、搜索网页、维护一份计划，把独立的工作交给后台
+  子 Agent。
+- **同时处理多个项目。** 对话按工作区分组。每个对话有自己的目录、模型和权限模式，目录可以在
+  本机、SSH 主机上或容器里。
+- **始终由你掌控。** 权限模式从只读到完全访问。默认模式下，不可撤回的命令会先询问并说明原因；
+  任何模式下，危险命令都会被拒绝。
+- **完整的聊天体验。** 流式输出、分支、运行中插话、附件、定时任务，以及可编辑的长期记忆。
+  关掉标签页，运行也会继续。
+
+所有数据都放在 `~/.lovia` 里，从不放进你的仓库。在 `127.0.0.1` 上无需认证；绑定其他地址时必须
+使用 token。
 
 **→ [Web UI 指南](https://cymoo.github.io/lovia/zh/web-ui/)**
 
@@ -194,19 +186,6 @@ lovia 需要 Python 3.10 或更新版本。
 
 lovia 处于 beta 阶段，正在走向 1.0。在此之前，破坏性变更可能出现在补丁版本里；如果这对你
 很重要，请固定版本。1.0 将承诺保持稳定的范围见[稳定性](https://cymoo.github.io/lovia/zh/stability/)。
-
-## 参与开发
-
-```bash
-python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest
-.venv/bin/python -m ruff check . && .venv/bin/python -m ruff format .
-.venv/bin/python -m mypy lovia
-```
-
-真实端点测试默认跳过，开启方式：
-`LOVIA_LIVE_TESTS=1 .venv/bin/python -m pytest -m live_provider`。修改内部实现之前，请先读
-[架构说明](https://cymoo.github.io/lovia/zh/architecture/)。
 
 ## 许可证
 

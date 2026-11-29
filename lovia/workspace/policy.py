@@ -332,6 +332,53 @@ _OUTPUT_LIKE = ("--out", "--log-file", "--junit")
 _EXPANSION_CHARS = frozenset("*?[{$`" + ("%^" if os.name == "nt" else ""))
 
 
+# A here-document whose delimiter is quoted (`<<'EOF'`, `<<"EOF"`, `<<\EOF`):
+# the shell expands nothing in its body. `<<<` is a here-string, not one.
+_QUOTED_HEREDOC = re.compile(
+    r"""(?<!<)<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\([\w.-]+))(?=[\s;|&<>)]|$)"""
+)
+# Programs that run what they are fed: such a body is commands, not data.
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "fish"})
+# What would take reading a line as the shell does to tell apart.
+_NOT_PLAIN = frozenset("'\"\\#$`")
+
+
+def drop_heredoc_data(command: str) -> str:
+    """``command`` without the bodies of its quoted here-documents.
+
+    Such a body is data the shell passes on untouched (``cat > notes.md
+    <<'EOF'``): its lines are no commands to judge and its words claim no
+    paths. This is no shell parser, so it drops a body only where a glance
+    is enough: the line that opens it holds one ``<<``, nothing else quoted,
+    escaped, expanded or commented, and no shell to run the body
+    (``bash <<'EOF'``); and the closing line is there. Anything else is kept
+    and judged as before — an unquoted delimiter above all, whose body the
+    shell expands. A model writes files the plain way; that is the case this
+    serves."""
+    if os.name == "nt" or "<<" not in command:
+        return command
+    lines = command.split("\n")
+    kept: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        kept.append(line)
+        i += 1
+        opener = _QUOTED_HEREDOC.search(line)
+        if opener is None or line.count("<<") != 1:
+            continue
+        rest = line[: opener.start()] + line[opener.end() :]
+        if _NOT_PLAIN & set(rest) or _SHELLS & set(re.findall(r"[\w.-]+", rest)):
+            continue
+        dash, *names = opener.groups()
+        end = next(name for name in names if name)
+        for j in range(i, len(lines)):
+            if (lines[j].lstrip("\t") if dash else lines[j]) == end:
+                i = j + 1
+                break
+    return "\n".join(kept)
+
+
 def _mask_literal(command: str) -> str | None:
     """``command`` as the shell reads its plain quoting: each character it
     takes literally that would otherwise expand or end a command turned into
@@ -935,6 +982,7 @@ class WorkspacePolicy:
         """
         if not self.allow_shell:
             return Verdict("deny", "the shell is disabled for this workspace")
+        command = drop_heredoc_data(command)
         # The command where the shell ends its commands — not at a quoted `|`
         # (`jq '.[] | .name'`, `git commit -m "a; b"`) — read on the masked
         # line, cut on the command at the same places. Every grant on offer

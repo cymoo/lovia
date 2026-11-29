@@ -515,6 +515,42 @@ def test_a_command_ends_where_the_shell_ends_it() -> None:
     assert _opted_in().decide_command("pytest \\\n  -q tests").action == "allow"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="cmd.exe has no here-documents")
+def test_a_quoted_heredocs_body_is_data() -> None:
+    note = "cat > notes.md <<'EOF'\ngit push --force is dangerous\nrm -rf / too\nEOF"
+    # Text written to a file is no command: not refused in any mode…
+    assert WorkspacePolicy.trusted().decide_command(note).action == "allow"
+    assert WorkspacePolicy.coding().decide_command(note) == Verdict("ask", "")
+    # …in each spelling of a quoted delimiter, and what follows is still read.
+    for opener in ('<<"EOF"', "<<\\EOF", "<< 'EOF'"):
+        cmd = note.replace("<<'EOF'", opener)
+        assert WorkspacePolicy.trusted().decide_command(cmd).action == "allow", cmd
+    assert (
+        WorkspacePolicy.trusted().decide_command(note + "\nrm -rf /").action == "deny"
+    )
+    tabbed = "cat <<-'EOF'\n\trm -rf /\n\tEOF\necho done"
+    assert WorkspacePolicy.trusted().decide_command(tabbed).action == "allow"
+    # A body that can run is judged as before: an unquoted delimiter expands
+    # `$(...)`, a shell runs its input, and without a closing line nothing
+    # says where the data ends.
+    for cmd in (
+        "cat <<EOF\nrm -rf /\nEOF",
+        "bash <<'EOF'\nrm -rf /\nEOF",
+        "cat <<'EOF' | /bin/sh\nrm -rf /\nEOF",
+        "cat <<'EOF'\nrm -rf /",
+        "cat <<< 'EOF'\nrm -rf /\nEOF",  # a here-string
+        # No parser here: a line that takes one to read is left alone.
+        "bash<<'EOF'\nrm -rf /\nEOF",
+        "'ba'sh <<'EOF'\nrm -rf /\nEOF",
+        "$SHELL <<'EOF'\nrm -rf /\nEOF",
+        "echo \"<<'EOF'\"\nrm -rf /\nEOF",
+        "true # <<'EOF'\nrm -rf /\nEOF",
+        "cat <<A <<'EOF'\nrm -rf /\nA\nx\nEOF",
+        "cat <<'EO'F\nrm -rf /\nEO",
+    ):
+        assert WorkspacePolicy.trusted().decide_command(cmd).action == "deny", cmd
+
+
 @pytest.mark.skipif(os.name == "nt", reason="cmd.exe quotes differently")
 def test_what_the_lexical_cut_refused_stays_refused() -> None:
     from lovia.workspace.policy import _segments

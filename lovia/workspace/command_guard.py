@@ -56,7 +56,7 @@ import re
 import shlex
 
 from .paths import is_pseudo_device
-from .policy import FileOp
+from .policy import FileOp, drop_heredoc_data
 
 __all__ = ["extract_path_claims"]
 
@@ -124,6 +124,7 @@ def extract_path_claims(command: str) -> list[tuple[FileOp, str]]:
     command cannot be tokenized (unbalanced quotes), leaving the decision to
     the static command rules alone.
     """
+    command = drop_heredoc_data(command)
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     # A shell starts a comment only at a word's start; shlex would otherwise

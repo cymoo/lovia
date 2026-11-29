@@ -47,6 +47,13 @@ test('a call reads as what it did and to what', () => {
   assert.equal(builtinSummary('call_mcp_tool', {}), null);
   assert.equal(builtinSummary('search_mcp_tools', { query: 'issue' }), 'Find MCP tools “issue”');
   assert.equal(builtinSummary('start_session', { instruction: 'x' }), 'Start a chat');
+  // A background task is named by its prompt's first line, as its row is.
+  assert.equal(
+    builtinSummary('spawn_subagent', { prompt: 'Audit the endpoints\n\nLook at orders.py.' }),
+    'Start task “Audit the endpoints”',
+  );
+  assert.equal(builtinSummary('wait_subagents', {}), 'Wait for tasks');
+  assert.equal(builtinSummary('cancel_subagent', { id: 't1' }), 'Stop task t1');
 });
 
 test('arguments that do not fit keep the default line', () => {

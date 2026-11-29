@@ -94,6 +94,9 @@ the directory you started from; `lovia web ~/code/app` picks another.
 
 ![The lovia web UI](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 
+*A profile charted in the chat, the fix it wrote, and on the right what is
+still running in the background: two tasks and two commands.*
+
 - **It works in your folders.** It reads and edits files, runs commands,
   searches the web, keeps a plan, and hands independent work to background
   subagents.

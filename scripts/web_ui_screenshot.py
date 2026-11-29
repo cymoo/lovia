@@ -3,12 +3,12 @@
 Runs a real ``lovia web`` (the default agent, a ``trusted`` workspace)
 against a scripted OpenAI-compatible stub built into this file, so no API key is
 spent and nothing is nondeterministic. The tools really execute: the agent plans
-with ``todo_write`` (its last step left pending, so the plan line shows), reads
-``sales.csv``, writes and runs ``analyze.py``, charts the result with
-``show_chart``, and updates the committed
-``report.md``, whose diff is then opened in the Files panel's Changes tab. The
-workspace (a git repo), config, and chat DB live in a temp dir; only the images
-are written::
+with ``todo_write`` (its last step left pending, so the plan line shows), starts
+a dev server in the background, hands two jobs to background subagents, profiles
+``checkout.py``, charts where the time goes with ``show_chart``, fixes the
+slowest stage with ``edit_file`` and runs the tests. The panel's Background tab
+is then opened on what is still running. The workspace (a git repo), config, and
+chat DB live in a temp dir; only the images are written::
 
     python3 scripts/web_ui_screenshot.py      # -> docs/images/web-ui{,-dark}.webp
 
@@ -38,151 +38,181 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
 # Tall enough for the whole exchange, chart included, without scrolling.
-VIEWPORT = {"width": 1600, "height": 1200}
-SCALE = 1.5  # 2400x1800 output: sharp on retina at docs/README widths
+VIEWPORT = {"width": 1600, "height": 1320}
+SCALE = 1.5  # 2400x1980 output: sharp on retina at docs/README widths
 QUALITY = 0.88  # WebP quality; small text stays crisp in both themes
 
-PROMPT = (
-    "Analyze sales.csv: which region grew fastest from Q2 to Q3? "
-    "Update report.md for Q3."
-)
-TITLE = "Q3 regional sales analysis"
+PROMPT = "Checkout is slow. Find where the time goes and fix the worst part."
+TITLE = "Speed up checkout"
 FOLLOWUPS = [
-    "What drove West's growth in July?",
-    "Break the results down by product line",
-    "Go ahead with the Q4 forecast",
+    "Cache the tax service response too",
+    "Show the load test results",
+    "Go ahead with the rollout plan",
 ]
 # Earlier chats for the sidebar: (id, title, age in hours, workspace folder —
 # WORKSPACE, another in OTHER_WORKSPACES, or None for no project, "Chats").
-WORKSPACE = "sales-ops"
+WORKSPACE = "checkout-api"
 OTHER_WORKSPACES = ("billing-service", "churn-model")
 HISTORY = [
     ("s-tickets", "Summarize this week's support tickets", 5, None),
     ("s-invoice", "Fix rounding in invoice totals", 9, "billing-service"),
-    ("s-march", "Clean up the March revenue export", 26, WORKSPACE),
+    ("s-retry", "Add retries to the payment webhook", 26, WORKSPACE),
     ("s-billing", "Refactor the billing export script", 29, "billing-service"),
     ("s-okr", "Draft Q4 OKR review notes", 55, None),
     ("s-churn", "Explain the churn model features", 110, "churn-model"),
 ]
 
-SALES_CSV = "month,region,revenue\n" + "".join(
-    f"2026-{m:02d},{region},{revenue}\n"
-    for m, row in zip(
-        range(4, 10),
-        [
-            (182400, 141200, 203900, 118600),
-            (176800, 146900, 198300, 127400),
-            (189100, 150300, 207600, 134900),
-            (191500, 152800, 201200, 149300),
-            (186200, 158400, 205700, 163800),
-            (194700, 161900, 210400, 177200),
-        ],
-    )
-    for region, revenue in zip(("North", "South", "East", "West"), row)
-)
+# ---- the workspace ---------------------------------------------------------------
 
-ANALYZE_PY = """\
-import csv
-from collections import defaultdict
+CHECKOUT_PY = '''\
+"""Checkout: price a cart and reserve its stock."""
 
-totals = defaultdict(lambda: [0, 0])  # region -> [Q2, Q3]
-with open("sales.csv") as f:
-    for row in csv.DictReader(f):
-        quarter = 0 if int(row["month"][5:]) <= 6 else 1
-        totals[row["region"]][quarter] += int(row["revenue"])
+from db import query
+from tax import quote
 
-print(f"{'region':<8}{'Q2':>10}{'Q3':>10}{'growth':>9}")
-for region, (q2, q3) in sorted(totals.items(), key=lambda kv: kv[1][1] / kv[1][0], reverse=True):
-    print(f"{region:<8}{q2:>10,}{q3:>10,}{(q3 - q2) / q2:>+9.1%}")
-q2, q3 = (sum(v[i] for v in totals.values()) for i in (0, 1))
-print(f"{'Total':<8}{q2:>10,}{q3:>10,}{(q3 - q2) / q2:>+9.1%}")
+
+def load_items(cart):
+    items = []
+    for line in cart.lines:
+        items.append(query("SELECT * FROM products WHERE id = ?", line.product_id))
+    return items
+
+
+def checkout(cart):
+    items = load_items(cart)
+    subtotal = sum(item.price * line.qty for item, line in zip(items, cart.lines))
+    return {"subtotal": subtotal, "tax": quote(cart.region, subtotal)}
+'''
+
+# What the fix replaces, and with what (edit_file's ``old`` / ``new``).
+SLOW = """\
+    items = []
+    for line in cart.lines:
+        items.append(query("SELECT * FROM products WHERE id = ?", line.product_id))
+    return items
+"""
+FAST = """\
+    ids = [line.product_id for line in cart.lines]
+    rows = query("SELECT * FROM products WHERE id IN ?", ids)
+    by_id = {row.id: row for row in rows}
+    return [by_id[i] for i in ids]
 """
 
-# Committed before the run, so the Files panel's Changes tab diffs the update.
-Q2_REPORT_MD = """\
-# Q2 2026 Regional Sales Review
+# Stand-ins that print what the real thing would: nothing here needs a network
+# or a database, and each exits (or keeps running) as its part in the scene asks.
+PROFILE_PY = """\
+print("POST /checkout  p50 842 ms over 200 requests")
+for stage, ms in [("product queries", 488), ("tax service", 177),
+                  ("inventory lock", 101), ("serialization", 76)]:
+    print(f"  {stage:<16}{ms:>5} ms  {ms / 842:>5.0%}")
+"""
+# The ones that keep running say one line, then stay until the workspace (a
+# temp dir) is gone: however the server ends, none outlives the picture.
+_STAY = """\
+import os, time
 
-Q2 revenue was **$1.98M**, up **2.9%** from Q1 ($1.92M).
-
-| Region | Q1 | Q2 | Growth |
-|---|---:|---:|---:|
-| West | $355,400 | $380,900 | **+7.2%** |
-| South | $426,500 | $438,400 | +2.8% |
-| East | $598,200 | $609,800 | +1.9% |
-| North | $541,000 | $548,300 | +1.3% |
-
-## Highlights
-
-- **West is picking up.** It grew 7.2%, the fastest of any region.
-- **East and North are flat**, at +1.9% and +1.3%.
-
-## Next steps
-
-1. Watch whether West's growth holds into Q3.
+print({line!r}, flush=True)
+while os.path.exists(__file__):
+    time.sleep(1)
+"""
+SERVE_PY = _STAY.format(line="checkout-api listening on http://127.0.0.1:8080")
+WATCH_PY = _STAY.format(line="watching tests/ ... 6 passed")
+# The two that the background tasks park on: still at work in the picture.
+LOADTEST_PY = _STAY.format(line="load test: 50 rps for 15 min against /checkout")
+AUDIT_PY = _STAY.format(line="scanning orders.py, cart.py ...")
+MIGRATE_PY = """\
+print("dry run: would add index products(id), 0 rows rewritten")
+"""
+SEED_PY = """\
+print("seeded 500 carts into the dev database")
+"""
+TESTS_PY = """\
+print("tests/test_checkout.py ......                                    [100%]")
+print("6 passed in 0.41s")
 """
 
-# The figures below are what ANALYZE_PY prints for SALES_CSV; keep them in sync.
-REPORT_MD = """\
-# Q3 2026 Regional Sales Review
+FILES = {
+    "checkout.py": CHECKOUT_PY,
+    "profile.py": PROFILE_PY,
+    "serve.py": SERVE_PY,
+    "watch.py": WATCH_PY,
+    "migrate.py": MIGRATE_PY,
+    "seed.py": SEED_PY,
+    "loadtest.py": LOADTEST_PY,
+    "audit.py": AUDIT_PY,
+    "run_tests.py": TESTS_PY,
+    "README.md": "# Checkout API\n\nPrices a cart and reserves its stock.\n",
+}
 
-Q3 revenue was **$2.15M**, up **8.9%** from Q2 ($1.98M).
-
-| Region | Q2 | Q3 | Growth |
-|---|---:|---:|---:|
-| West | $380,900 | $490,300 | **+28.7%** |
-| South | $438,400 | $473,100 | +7.9% |
-| North | $548,300 | $572,400 | +4.4% |
-| East | $609,800 | $617,300 | +1.2% |
-
-## Highlights
-
-- **West is the growth engine.** Revenue rose every month, from $118.6k in April \
-to $177.2k in September, and West delivered 62% of the quarter's total increase.
-- **East is flat.** It is still the largest region but grew only 1.2%, and July \
-dipped below June.
-- **South is steady** at +7.9%, with a new monthly high in each month of Q3.
-
-## Next steps
-
-1. Find out what changed in West in July: new reps, pricing, or a large account.
-2. Review East's pipeline before Q4 planning.
-"""
+# ---- the script -------------------------------------------------------------------
 
 FINAL = (
-    "I analyzed `sales.csv` and updated `report.md` for Q3.\n\n"
-    "- **Total:** Q3 revenue was $2.15M, up **8.9%** from Q2.\n"
-    "- **Fastest growth:** **West, +28.7%**. It grew every month and delivered "
-    "62% of the quarter's increase.\n"
-    "- **Watch:** East is the largest region but grew only 1.2%.\n\n"
-    "Last on the plan is a Q4 forecast. Say the word and I'll draft it."
+    "Checkout spent **58%** of its time loading products one query at a time. "
+    "`load_items` now fetches them in one:\n\n"
+    "```python\n"
+    "def load_items(cart):\n"
+    "    ids = [line.product_id for line in cart.lines]\n"
+    '    rows = query("SELECT * FROM products WHERE id IN ?", ids)\n'
+    "    by_id = {row.id: row for row in rows}\n"
+    "    return [by_id[i] for i in ids]\n"
+    "```\n\n"
+    "p50 went from **842 ms** to **371 ms**, and the tests pass. A load test "
+    "and an audit of the other endpoints are still running in the background."
 )
 
-# Drawn in the chat by the built-in show_chart tool; figures as in REPORT_MD.
+# Drawn in the chat by the built-in show_chart tool; shares as PROFILE_PY prints.
 CHART = {
-    "title": {"text": "Revenue by region, Q2 vs Q3"},
-    "tooltip": {"trigger": "axis"},
-    "legend": {"right": 0},
-    "dataset": {
-        "source": [
-            ["region", "Q2", "Q3"],
-            ["West", 380900, 490300],
-            ["South", 438400, 473100],
-            ["North", 548300, 572400],
-            ["East", 609800, 617300],
-        ]
-    },
-    "xAxis": {"type": "category"},
-    "yAxis": {"type": "value"},
-    "series": [{"type": "bar"}, {"type": "bar"}],
+    "title": {"text": "Where a checkout request spends its time"},
+    "tooltip": {"trigger": "item"},
+    "series": [
+        {
+            "type": "pie",
+            "radius": ["44%", "72%"],
+            "center": ["50%", "54%"],
+            "label": {"formatter": "{b}  {c}%"},
+            "data": [
+                {"name": "Product queries", "value": 58},
+                {"name": "Tax service", "value": 21},
+                {"name": "Inventory lock", "value": 12},
+                {"name": "Serialization", "value": 9},
+            ],
+        }
+    ],
 }
 
 # The last step stays pending, so the plan line above the composer shows.
 PLAN = [
-    ("Inspect sales.csv and the Q2 report", "Inspecting the data"),
-    ("Compute Q2 vs Q3 growth by region", "Computing growth by region"),
-    ("Update report.md for Q3", "Updating report.md"),
-    ("Draft a Q4 forecast", "Drafting the Q4 forecast"),
+    ("Profile a checkout request", "Profiling checkout"),
+    ("Fix the slowest stage", "Fixing the product queries"),
+    ("Run the tests", "Running the tests"),
+    ("Roll out behind a flag", "Planning the rollout"),
 ]
+
+# The two jobs handed to background subagents. A task is titled by the first
+# line of its prompt, and the stub tells the child runs apart by it.
+AUDIT = "Audit the other endpoints for N+1 queries"
+LOADTEST = "Load-test the checkout fix"
+CHILD_TURNS: dict[str, list[dict[str, Any]]] = {
+    AUDIT: [
+        {"tool": {"name": "grep_files", "args": {"pattern": "for .* in .*:"}}},
+        {"tool": {"name": "read_file", "args": {"path": "checkout.py"}}},
+        # Parked here: the task is still at work when the picture is taken.
+        {
+            "tool": {
+                "name": "shell",
+                "args": {"command": "python3 audit.py orders.py cart.py"},
+            }
+        },
+    ],
+    LOADTEST: [
+        {
+            "tool": {
+                "name": "shell",
+                "args": {"command": "python3 loadtest.py --rps 50 --minutes 15"},
+            }
+        },
+    ],
+}
 
 
 def todos(done: int, *, active: bool = True) -> dict[str, Any]:
@@ -203,33 +233,41 @@ def todos(done: int, *, active: bool = True) -> dict[str, Any]:
     return {"name": "todo_write", "args": {"todos": items}}
 
 
+def shell(command: str, **args: Any) -> dict[str, Any]:
+    return {"name": "shell", "args": {"command": command, **args}}
+
+
+def spawn(job: str, detail: str) -> dict[str, Any]:
+    return {"name": "spawn_subagent", "args": {"prompt": f"{job}\n\n{detail}"}}
+
+
 # One entry per model turn of the main run, picked by how many tool results the
 # request already carries. ``reason`` streams as reasoning, ``text`` as the reply.
 TURNS: list[dict[str, Any]] = [
     {
-        "reason": "The user wants Q2 vs Q3 growth by region plus a written report. "
-        "Plan the steps, inspect the data, compute the totals with a script, "
-        "then write report.md.",
+        "reason": "Measure before changing anything: profile one checkout request, "
+        "fix whatever dominates, and confirm with the tests. The other endpoints "
+        "can be checked in parallel.",
         "tool": todos(0),
     },
-    {"tool": {"name": "read_file", "args": {"path": "sales.csv"}}},
-    {"tool": {"name": "read_file", "args": {"path": "report.md"}}},
-    {"tool": todos(1)},
-    {
-        "tool": {
-            "name": "write_file",
-            "args": {"path": "analyze.py", "content": ANALYZE_PY},
-        }
-    },
-    {"tool": {"name": "shell", "args": {"command": "python3 analyze.py"}}},
+    {"tool": shell("python3 serve.py --port 8080", background=True)},
+    {"tool": shell("python3 watch.py tests/", background=True)},
+    {"tool": shell("python3 seed.py --carts 500", background=True)},
+    {"tool": shell("python3 migrate.py --dry-run", background=True)},
+    {"tool": shell("python3 profile.py")},
     {"tool": {"name": "show_chart", "args": {"option": CHART}}},
-    {"tool": todos(2)},
+    {"tool": todos(1)},
+    {"tool": {"name": "read_file", "args": {"path": "checkout.py"}}},
     {
         "tool": {
-            "name": "write_file",
-            "args": {"path": "report.md", "content": REPORT_MD},
+            "name": "edit_file",
+            "args": {"path": "checkout.py", "old": SLOW, "new": FAST},
         }
     },
+    {"tool": spawn(AUDIT, "Look at orders.py and cart.py. Report file and line.")},
+    {"tool": spawn(LOADTEST, "50 rps for 15 minutes; report p50 and p99.")},
+    {"tool": todos(2)},
+    {"tool": shell("python3 run_tests.py")},
     {"tool": todos(3, active=False)},
     {"text": FINAL},
 ]
@@ -238,8 +276,8 @@ MEMORY_DIGEST = json.dumps(
     {
         "facts": [],
         "stale": [],
-        "summary": "Analyzed sales.csv: Q3 revenue up 8.9% on Q2; West grew fastest "
-        "(+28.7%). Wrote report.md.",
+        "summary": "Profiled checkout: product queries were 58% of the time; "
+        "batched them in load_items.",
     }
 )
 
@@ -248,7 +286,8 @@ MEMORY_DIGEST = json.dumps(
 
 
 def pick_turn(messages: list[dict[str, Any]]) -> dict[str, Any]:
-    """Answer the side calls by their prompts; walk TURNS for the main run."""
+    """Answer the side calls by their prompts; walk TURNS for the main run, and
+    a task's own turns for a subagent."""
     text = json.dumps(messages)
     if "facts: new durable facts" in text:  # the Memory plugin's run digest
         return {"text": MEMORY_DIGEST}
@@ -257,6 +296,12 @@ def pick_turn(messages: list[dict[str, Any]]) -> dict[str, Any]:
     if "follow-up" in text.lower():
         return {"text": "\n".join(FOLLOWUPS)}
     done = sum(1 for m in messages if m.get("role") == "tool")
+    opening = next(
+        (str(m.get("content")) for m in messages if m.get("role") == "user"), ""
+    )
+    for job, turns in CHILD_TURNS.items():
+        if opening.startswith(job):
+            return turns[done] if done < len(turns) else {"text": "Done."}
     return TURNS[done] if done < len(TURNS) else {"text": "Done."}
 
 
@@ -457,10 +502,11 @@ def shoot(url: str, out: Path) -> None:
         page.wait_for_selector("#followups .lv-followup", timeout=60_000)
         page.wait_for_selector(f"#chat-title:has-text('{TITLE}')")
 
-        page.click("#files-btn")
-        page.locator("#files-list").get_by_text("report.md", exact=True).first.click()
-        page.wait_for_selector("#files-viewer:not(.lv-hidden)")
-        page.wait_for_timeout(2500)  # the run-finished toast fades
+        page.click("#tasks-btn")  # the panel, on its Background tab
+        page.wait_for_selector("#background-list [data-part='ended']")
+        page.click("#background-list [data-part='ended']")  # and what has ended
+        # The run-finished toast fades, and the timers tick past a few seconds.
+        page.wait_for_timeout(24_000)
 
         encoder = browser.new_page()  # about:blank: no page CSP around data: URLs
         for scheme, name in (("light", "web-ui.webp"), ("dark", "web-ui-dark.webp")):
@@ -497,17 +543,13 @@ def main() -> None:
         ws, home, db = root / WORKSPACE, root / "home", root / "chat.db"
         for folder in (ws, home, *(root / name for name in OTHER_WORKSPACES)):
             folder.mkdir()
-        (ws / "sales.csv").write_text(SALES_CSV)
-        (ws / "README.md").write_text(
-            "# Sales ops\n\nMonthly revenue exports land in `sales.csv` "
-            "(one row per month and region).\n"
-        )
-        (ws / "report.md").write_text(Q2_REPORT_MD)
-        git = ["git", "-C", str(ws), "-c", "user.name=Sales Ops"]
-        git += ["-c", "user.email=ops@example.com"]
+        for name, content in FILES.items():
+            (ws / name).write_text(content)
+        git = ["git", "-C", str(ws), "-c", "user.name=Checkout"]
+        git += ["-c", "user.email=dev@example.com"]
         subprocess.run([*git, "init", "-q"], check=True)
         subprocess.run([*git, "add", "."], check=True)
-        subprocess.run([*git, "commit", "-q", "-m", "Q2 report"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "Checkout API"], check=True)
         # A throwaway --home: the server reads this config, not ~/.lovia, so it
         # can only ever reach the stub (and memory lands here too).
         model = {
@@ -562,7 +604,10 @@ def main() -> None:
                 shoot(url, args.out)
             finally:
                 proc.terminate()
-                proc.wait(timeout=10)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()  # its background tasks were still at work
     stub.shutdown()
 
 

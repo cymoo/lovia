@@ -88,6 +88,8 @@ lovia web
 
 ![lovia web 界面](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 
+*对话里是画出来的性能分析图和它写的修复；右侧是仍在后台运行的两个任务和两条命令。*
+
 - **在你的目录里干活。** 读写文件、执行命令、搜索网页、维护一份计划，把独立的工作交给后台
   子 Agent。
 - **同时处理多个项目。** 对话按工作区分组。每个对话有自己的目录、模型和权限模式，目录可以在

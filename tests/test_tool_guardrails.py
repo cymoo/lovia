@@ -142,8 +142,9 @@ async def test_a_guardrail_that_breaks_denies() -> None:
 
 @pytest.mark.asyncio
 async def test_a_verdict_built_wrong_denies_rather_than_asks() -> None:
-    # It passes for a Verdict until it is merged with another ask; left to
-    # raise there, a recheck would read the failure as "still ask".
+    # A Verdict refuses a reason that is no text where it is built — inside
+    # the guardrail, so the call is denied. Built, it would reach the
+    # approval card, or fail in a merge that a recheck reads as "still ask".
     def asks(c: ToolCall, args: dict[str, Any], ctx: Any) -> Verdict:
         return Verdict("ask", "have a look")
 

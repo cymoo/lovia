@@ -137,6 +137,11 @@ def test_verdict_rejects_an_invalid_action_at_construction() -> None:
     with pytest.raises(TypeError):
         Verdict("ask", "", "shell:ls")  # type: ignore[arg-type]
     assert Verdict("ask", "", ["shell:ls"]).scopes == ("shell:ls",)  # type: ignore[arg-type]
+    # The reason is shown to a person and the scopes become grants: text only.
+    with pytest.raises(TypeError):
+        Verdict("ask", {"why": "x"})  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        Verdict("ask", "", (1, 2))  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio

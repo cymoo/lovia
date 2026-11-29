@@ -242,6 +242,7 @@ class ToolCallProcessor:
                 verdict = await verdict
             if verdict.action == "deny" or not guardrails:
                 return verdict
+            self.cancel_token.check()  # a stop does not wait on a guardrail
             # A tool that only forwards is judged as the call it will make.
             seen, seen_args = call, args
             target = tool._forwards(args) if tool._forwards is not None else None

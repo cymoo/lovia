@@ -224,19 +224,18 @@ async def tool_verdict(
             if inspect.isawaitable(answer):
                 answer = await answer
             if answer is not None:
-                # Merged here, inside the try: a Verdict built wrong (a
-                # reason that is no string) fails at the merge, and denies.
                 verdict = merge_verdicts(verdict, as_verdict(answer))
         except RunCancelled:
             raise
         except Exception as exc:
+            # The type only: the text may quote the call's arguments.
             logger.warning(
-                "guardrail.error: %s failed on %s (%s: %s); the call is denied",
+                "guardrail.error: %s failed on %s (%s); the call is denied",
                 getattr(guard, "__qualname__", guard),
                 call.name,
                 type(exc).__name__,
-                exc,
             )
+            logger.debug("guardrail.error: traceback", exc_info=True)
             return Verdict("deny", "a tool guardrail failed")
         ctx.cancel_token.check()  # a stop does not wait on the next one
     return verdict

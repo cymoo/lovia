@@ -92,9 +92,24 @@ def test_counter_cache_keyed_by_provider_identity():
     pipeline = Compaction(context_window=1_000)
     p1, p2 = FakeProviderWithWindow(), FakeProviderWithWindow()
     c1 = pipeline._counter_for(p1)
-    assert pipeline._counter[0] is p1  # cached by identity, not id()
+    assert pipeline._counters[0][0] is p1  # cached by identity, not id()
     assert pipeline._counter_for(p1) is c1  # same object -> reuse
     assert pipeline._counter_for(p2) is not c1  # distinct object -> rebuild
+
+
+def test_counter_cache_survives_alternating_providers():
+    # Agents on different providers handing off to each other must not evict
+    # each other's counter (and its per-entry memo) on every call.
+    pipeline = Compaction(context_window=1_000)
+    p1, p2 = FakeProviderWithWindow(), FakeProviderWithWindow()
+    c1, c2 = pipeline._counter_for(p1), pipeline._counter_for(p2)
+    assert pipeline._counter_for(p1) is c1
+    assert pipeline._counter_for(p2) is c2
+    # Bounded: the least recently used provider goes first.
+    for _ in range(3):
+        pipeline._counter_for(FakeProviderWithWindow())
+    assert pipeline._counter_for(p2) is c2
+    assert pipeline._counter_for(p1) is not c1
 
 
 def test_a_model_that_takes_no_images_is_budgeted_for_the_text_it_gets():

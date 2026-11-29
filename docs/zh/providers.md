@@ -278,6 +278,9 @@ class TokenEstimator(Protocol):            # 比启发式更准的 token 计数
 ```
 
 它们是 `runtime_checkable` 的，只检查方法**存在**——签名写错要到调用时才报错。
+包装另一个 provider 的 provider（缓存、限流、日志）要把想透传的可选成员逐个显式定义，
+`supports_vision` 也一样：从 Python 3.12 起，这个检查看不到经 `__getattr__`
+转发的成员，这样的包装会悄悄丢掉它们。
 `lovia.testing` 里的 [`ScriptedProvider`](testing.md) 是完整、易读的参考实现。
 
 注册一个字符串前缀：

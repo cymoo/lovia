@@ -65,6 +65,8 @@ logger = logging.getLogger(__name__)
 
 # What an image costs a model that is sent a line of text in its place.
 _IMAGE_NOT_SHOWN_TOKENS = len(IMAGE_NOT_SHOWN) // 4 + 1
+# How many providers' token counters one policy keeps (least recent dropped).
+_COUNTER_SLOTS = 4
 # Calibration EMA: weight of the newest observation. Clamp bounds live next
 # to the state (:data:`~lovia.context.state.RATIO_MIN`/``RATIO_MAX``), which
 # applies them again when loading persisted scratch.
@@ -186,11 +188,13 @@ class Compaction:
             ]
         )
         self.store = store
-        # Cache the most-recent provider's counter, keyed by provider *identity*
-        # via a strong ref — NOT id(): a cached provider can't then be GC'd and
-        # have its id() reused by a different provider (which would hand back the
-        # wrong tokenizer). At most one provider is pinned at a time.
-        self._counter: tuple[object | None, TokenCounter] | None = None
+        # Recent providers' counters, most recent last. Each slot holds its
+        # provider by a strong ref and is matched by identity — NOT by id()
+        # alone: a pinned provider can't be GC'd and have its id() reused by a
+        # different one (which would hand back the wrong tokenizer). More than
+        # one slot so agents on different providers handing off to each other
+        # keep their per-entry memos warm.
+        self._counters: list[tuple[object | None, TokenCounter]] = []
         self._warned_lost_id = False
 
     async def compact(self, req: CompactionRequest) -> ContextResult:
@@ -664,16 +668,19 @@ class Compaction:
         state.save(req.scratch)
 
     def _counter_for(self, provider: object | None) -> TokenCounter:
-        cached = self._counter
-        if cached is not None and cached[0] is provider:
-            return cached[1]
+        counters = self._counters
+        for i, slot in enumerate(counters):
+            if slot[0] is provider:
+                counters.append(counters.pop(i))
+                return slot[1]
         # A model that takes no images is sent a line of text for each
         # (transcript.without_images): budget for that, not for the image.
         image_tokens = (
             self.image_tokens if supports_vision(provider) else _IMAGE_NOT_SHOWN_TOKENS
         )
         counter = TokenCounter(provider, image_tokens=image_tokens)
-        self._counter = (provider, counter)
+        counters.append((provider, counter))
+        del counters[:-_COUNTER_SLOTS]
         return counter
 
 

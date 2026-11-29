@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field, replace
@@ -49,7 +50,12 @@ from ..reliability import DEFAULT_MAX_TURNS, CancelToken, RunBudget
 from ..run_context import RunContext
 from ..steering import Mailbox
 from ..tools import Tool, tool
-from ..transcript import InputEntry, TranscriptEntry
+from ..transcript import (
+    InputEntry,
+    ToolCallEntry,
+    ToolResultEntry,
+    TranscriptEntry,
+)
 from ..types import JsonObject
 from .base import PluginInstance, ViewInjector
 
@@ -70,7 +76,8 @@ class SubagentReport:
     """One finished subagent, as delivered to a :data:`DeliverFn`."""
 
     id: str
-    """Run-scoped task id (``t1``, ``t2``, …)."""
+    """Task id (``t1``, ``t2``, …): what the model names the task by.
+    Numbered on through a session's runs, so one id is one task there."""
 
     agent: str
     """The child's ``Agent.name``."""
@@ -104,7 +111,8 @@ class ChildSpec:
     """
 
     id: str
-    """Run-scoped task id (``t1``, ``t2``, …)."""
+    """Task id (``t1``, ``t2``, …): what the model names the task by.
+    Numbered on through a session's runs, so one id is one task there."""
 
     spawn_id: str
     """Unique id of this spawn, across runs: what the ``spawn_subagent``
@@ -179,14 +187,39 @@ class _Record:
         return int(time.monotonic() - self.started)
 
 
+_SPAWN = "spawn_subagent"
+# How every spawn result opens (the spawn tool below writes it): where a
+# later run reads back the last id this conversation issued.
+_SPAWNED = re.compile(r"Subagent t(\d+) \(")
+
+
+def _last_issued(entries: Sequence[TranscriptEntry]) -> int:
+    """The highest task number a spawn in ``entries`` was given; 0 for none."""
+    spawns = {
+        e.call_id for e in entries if isinstance(e, ToolCallEntry) and e.name == _SPAWN
+    }
+    last = 0
+    for entry in entries:
+        if isinstance(entry, ToolResultEntry) and entry.call_id in spawns:
+            if found := _SPAWNED.match(entry.output):
+                last = max(last, int(found[1]))
+    return last
+
+
 class _Registry:
     """Per-run spawn table, built fresh in ``setup``."""
 
     def __init__(self) -> None:
         self.records: dict[str, _Record] = {}
-        self._seq = 0
+        self._seq: int | None = None
 
-    def next_id(self) -> str:
+    def next_id(self, entries: Sequence[TranscriptEntry]) -> str:
+        """The next task id. Numbering goes on from the transcript's last
+        one, so an id names one task for as long as the conversation lasts:
+        a session's later runs, and a resumed run's fresh registry, never
+        hand out a ``t1`` that a report already in the transcript carries."""
+        if self._seq is None:
+            self._seq = _last_issued(entries)
         self._seq += 1
         return f"t{self._seq}"
 
@@ -510,7 +543,7 @@ class Subagents:
             except UserError as exc:
                 return str(exc)
             rec = _Record(
-                id=registry.next_id(),
+                id=registry.next_id(ctx.entries),
                 spawn_id=uuid.uuid4().hex[:12],
                 agent_name=child.name,
                 prompt=prompt,
@@ -532,7 +565,7 @@ class Subagents:
             )
 
         return Tool(
-            name="spawn_subagent",
+            name=_SPAWN,
             description=(
                 "Start a background subagent on a self-contained task and "
                 "return immediately with its id. The subagent runs while you "

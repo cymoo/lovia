@@ -702,3 +702,45 @@ async def test_childspec_carries_the_spawn_mailbox() -> None:
 
     assert isinstance(spec.mailbox, Mailbox)
     assert spec.mailbox.drain() == ["extra constraint"]
+
+
+# --------------------------------------------------------------------------- #
+# ids across a session's runs
+# --------------------------------------------------------------------------- #
+
+
+async def test_task_ids_go_on_through_a_sessions_runs() -> None:
+    """A session's later run must not hand out a ``t1`` again: the report of
+    the first one is already in the transcript under that name."""
+
+    def parent(*spawns: str) -> Agent[Any]:
+        return Agent(
+            name="parent",
+            model=ScriptedProvider(
+                [
+                    batch(
+                        *(("spawn_subagent", {"prompt": "job"}, s) for s in spawns),
+                        ("wait_subagents", {}, "c_wait"),
+                    ),
+                    text("final"),
+                ]
+            ),
+            plugins=[Subagents(_child([text("done")] * 2), max_concurrent=2)],
+        )
+
+    session = InMemorySession()
+    first = await Runner.run(parent("a"), "go", session=session, session_id="s1")
+    assert "Subagent t1 " in _tool_result(first.entries, "a")
+
+    second = await Runner.run(
+        parent("b", "c"), "again", session=session, session_id="s1"
+    )
+    assert "Subagent t2 " in _tool_result(second.entries, "b")
+    assert "Subagent t3 " in _tool_result(second.entries, "c")
+    waited = _tool_result(second.entries, "c_wait")
+    assert "[subagent t2: done]" in waited and "[subagent t3: done]" in waited
+    assert "t1" not in waited  # this run's own tasks, under their own names
+
+    # Another conversation starts from t1.
+    other = await Runner.run(parent("d"), "go", session=session, session_id="s2")
+    assert "Subagent t1 " in _tool_result(other.entries, "d")

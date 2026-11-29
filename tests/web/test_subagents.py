@@ -18,6 +18,51 @@ from lovia.web.store import ChatStore  # noqa: E402
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 
 
+async def test_a_chats_later_run_numbers_its_tasks_on() -> None:
+    """A chat runs many times; a second ``t1`` would make its report card
+    name two tasks at once."""
+    child = Agent(name="researcher", model=ScriptedProvider([text("a"), text("b")]))
+    provider = ScriptedProvider(
+        [
+            call("spawn_subagent", {"prompt": "first"}),
+            text("bye"),
+            text("noted"),  # the first report's run
+            call("spawn_subagent", {"prompt": "second"}),
+            text("bye"),
+            text("noted"),  # the second report's run
+        ]
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(child)])
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s4", agent="bot", title="chat")
+
+    async def reported(task: str) -> bool:
+        run = await deps.store.latest_run_for(f"subagent-report:{task}")
+        return run is not None and run.status == "completed"
+
+    for message, task in (("go", "t1"), ("again", "t2")):
+        await deps.supervisor.start(
+            session_id="s4",
+            agent=agent,
+            input=message,
+            is_new=False,
+            title_message=None,
+            autostart=True,
+            source="user",
+        )
+        await _poll(lambda: reported(task))
+        await _poll(lambda: _none(deps.supervisor.get("s4")))
+
+    reports = [
+        e.content
+        for e in await deps.session.load("s4")
+        if isinstance(e, InputEntry)
+        and isinstance(e.content, str)
+        and e.content.startswith("[subagent ")
+    ]
+    assert [r.split(":")[0] for r in reports] == ["[subagent t1", "[subagent t2"]
+
+
 class GatedProvider:
     """Blocks every model call until ``gate`` is set, then delegates."""
 

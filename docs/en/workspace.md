@@ -153,7 +153,10 @@ names a program at a real command's start. Only plain quoting is read that
 way: a command holding an unquoted here-document (`<<`), a comment (a `#`
 starting a word) or a nested context (`$(`, a backtick, `${`) is judged as
 spelled and can be approved once, with no grant on offer. Whatever the cut as
-spelled refuses — a deny rule, the baseline — stays refused either way. The mode default `shell_default="allow"`
+spelled refuses — a deny rule, the baseline — stays refused either way. The
+body of a here-document with a quoted delimiter (`cat > notes.md <<'EOF'`) is
+data: its lines are not judged as commands and its words claim no paths —
+unless it is fed to a shell (`bash <<'EOF'`). The mode default `shell_default="allow"`
 is not a rule vouching for anything, so `trusted` runs `cat *` unprompted —
 which is its point.
 

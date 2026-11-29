@@ -332,6 +332,43 @@ _OUTPUT_LIKE = ("--out", "--log-file", "--junit")
 _EXPANSION_CHARS = frozenset("*?[{$`" + ("%^" if os.name == "nt" else ""))
 
 
+# A here-document whose delimiter is quoted (`<<'EOF'`, `<<"EOF"`, `<<\EOF`):
+# the shell expands nothing in its body. `<<<` is a here-string, not one.
+_QUOTED_HEREDOC = re.compile(r"""(?<!<)<<(-?)\s*(?:'([^'\n]+)'|"([^"\n]+)"|\\(\w+))""")
+# Programs that run what they are fed: such a body is commands, not data.
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "fish"})
+
+
+def drop_heredoc_data(command: str) -> str:
+    """``command`` without the bodies of its quoted here-documents.
+
+    Such a body is data the shell passes on untouched (``cat > notes.md
+    <<'EOF'``): its lines are no commands to judge and its words claim no
+    paths. Kept as it is, and so judged as before: an unquoted delimiter
+    (``$(...)`` runs in that body), a body fed to a shell (``bash <<'EOF'``),
+    and one with no closing line. Deliberately this small — a model writes
+    files this way; hiding work from the rules has easier spellings."""
+    if os.name == "nt" or "<<" not in command:
+        return command
+    lines = command.split("\n")
+    kept: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        kept.append(line)
+        i += 1
+        if _SHELLS & {word.rsplit("/", 1)[-1] for word in line.split()}:
+            continue
+        for match in _QUOTED_HEREDOC.finditer(line):
+            dash, *names = match.groups()
+            end = next(name for name in names if name)
+            for j in range(i, len(lines)):
+                if (lines[j].lstrip("\t") if dash else lines[j]) == end:
+                    i = j + 1
+                    break
+    return "\n".join(kept)
+
+
 def _mask_literal(command: str) -> str | None:
     """``command`` as the shell reads its plain quoting: each character it
     takes literally that would otherwise expand or end a command turned into
@@ -935,6 +972,7 @@ class WorkspacePolicy:
         """
         if not self.allow_shell:
             return Verdict("deny", "the shell is disabled for this workspace")
+        command = drop_heredoc_data(command)
         # The command where the shell ends its commands — not at a quoted `|`
         # (`jq '.[] | .name'`, `git commit -m "a; b"`) — read on the masked
         # line, cut on the command at the same places. Every grant on offer

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from lovia.workspace.command_guard import extract_path_claims
 
 
@@ -138,6 +142,16 @@ def test_flag_with_value_yields_the_value() -> None:
 def test_heredoc_and_herestring_targets_are_skipped() -> None:
     assert extract_path_claims("cat << EOF") == []
     assert extract_path_claims("cat <<< hello") == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="cmd.exe has no here-documents")
+def test_a_quoted_heredocs_body_claims_no_paths() -> None:
+    cmd = "cat > notes.md <<'EOF'\nsee /etc/passwd and ~/.ssh/id_rsa\nEOF\ncat /tmp/x"
+    claims = extract_path_claims(cmd)
+    assert ("write", "notes.md") in claims and ("read", "/tmp/x") in claims
+    assert not {"/etc/passwd", "~/.ssh/id_rsa"} & {path for _, path in claims}
+    # An unquoted one may expand `$(cat /etc/passwd)`: still read.
+    assert ("read", "/etc/passwd") in extract_path_claims(cmd.replace("'EOF'", "EOF"))
 
 
 def test_quoted_paths_survive_tokenization() -> None:

@@ -155,12 +155,16 @@ async def test_a_stop_drops_what_the_user_queued_for_a_waiting_run() -> None:
         await _suspend(ac)
         record = await store.waiting_run("s1")
         assert record is not None
-        for content, origin in (("typed, unchecked", "user"), ("a report", "subagent")):
+        for content, origin in (
+            ("typed, unchecked", "user"),
+            ("a schedule's instruction", "scheduler"),
+            ("a report", "subagent"),
+        ):
             entry = entry_to_dict(
                 InputEntry(role="user", content=content, origin=origin)
             )
             assert await store.queue_for_waiting(record.id, entry)
         await ac.post("/api/chat/cancel", params={"session_id": "s1"})
-    # No guardrail saw the user's message, so the next run must not find it
-    # as history. A report is kept, as one arriving after a stop is.
+    # No guardrail saw what was queued, so the next run must not find it as
+    # history. Only a report is kept, as one arriving after a stop is.
     assert _user_texts(await store.session.load("s1")) == ["go", "a report"]

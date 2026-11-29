@@ -327,12 +327,16 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
         for call in pending_tool_calls(entries)
     ]
     # A report it had not read yet stays in the chat, as one that arrives
-    # after a stop does: read with the user's next message. A message of the
-    # user's own does not: no input guardrail saw it, and from the Session
-    # the next run would read it unasked.
-    # (A record from before origins names none, and is kept as it then was.)
+    # after a stop does: read with the user's next message. Nothing else
+    # queued does — a message of the user's, a schedule's instruction: no
+    # input guardrail saw it, and from the Session the next run would read it
+    # unasked. (A record from before origins names none, and is kept as then.)
     queued = cast("list[dict[str, Any]]", claimed.get("queued") or [])
-    entries += [e for e in map(entry_from_dict, queued) if e.origin != "user"]  # type: ignore[union-attr]
+    entries += [
+        e
+        for e in map(entry_from_dict, queued)
+        if isinstance(e, InputEntry) and e.origin in ("subagent", None)
+    ]
     meta: JsonObject = {}
     if snapshot.started_at is not None:
         meta[TIMING_META_KEY] = {

@@ -327,6 +327,8 @@ class RunLoop:
         """
         guardrails = self._input_guardrails(state)
         for queued in self.mailbox.pending():
+            if all(queued.token != item.token for item in self.mailbox.pending()):
+                continue  # withdrawn while an earlier one was checked: unasked
             reason = None
             if guardrails:
                 reason = await input_rejection(
@@ -350,6 +352,9 @@ class RunLoop:
             state.transcript.append(
                 InputEntry(role="user", content=queued.content, origin=queued.origin)
             )
+            # In the transcript now: whatever ends the run from here on, even
+            # a hook cancelled over the event below, leaves a snapshot with it.
+            state.admitted = True
             yield await self._emit(
                 state,
                 events.UserMessageInjected(
@@ -423,17 +428,13 @@ class RunLoop:
 
             run_completed = False
             turn_durable = True
-            # Whether this run has input that passed the input guardrails. Until
-            # it has, nothing of it is saved: a snapshot would be resumed with
-            # no check, handing the model an input that was refused, or never
-            # judged. A resumed run's snapshot was written past that point.
-            admitted = self.resume_from is not None
+            state.admitted = self.resume_from is not None
             try:
-                if not admitted:
+                if not state.admitted:
                     # A run given no message of its own (a serving layer's
                     # next leg, started on what is queued) is admitted by its
                     # first turn's mailbox instead.
-                    admitted = await self._admit_opening(state)
+                    state.admitted = await self._admit_opening(state)
                 # After the check: the preview quotes the input.
                 logger.info(
                     # Quote the free-text input so its spaces/"=" don't read as fields.
@@ -471,21 +472,19 @@ class RunLoop:
                             if isinstance(ev, events.InputRejected):
                                 refused = refused or ev.reason
                             else:
-                                # In the transcript now: a stop from here on
-                                # must leave a snapshot that holds it.
-                                taken = admitted = True
+                                taken = True
                             yield ev
                         # A run started on what was queued, all of it refused
                         # so far, has no instruction yet: what arrived during
                         # those checks is its to take before it gives up.
-                        if admitted or refused is None or not self.mailbox:
+                        if state.admitted or refused is None or not self.mailbox:
                             break
-                    if not admitted:
+                    if not state.admitted:
                         if refused is not None:
                             # Everything this run was started on was refused:
                             # the model has no new instruction to act on.
                             raise GuardrailTripped(f"input guardrail: {refused}")
-                        admitted = True
+                        state.admitted = True
                     if taken:
                         # Persist immediately: the messages are already consumed
                         # from the mailbox, so until the post-model save they
@@ -626,7 +625,7 @@ class RunLoop:
                     # wait_for/timeout must still leave an ``interrupted``
                     # snapshot. Without the shield, awaiting here could itself
                     # be canceled and drop the checkpoint.
-                    if admitted:
+                    if state.admitted:
                         await asyncio.shield(self.checkpoints.save_terminal(state, exc))
                     # A failed sub-run's spend is still real spend: fold what
                     # accumulated up to the failure into the parent's books, so

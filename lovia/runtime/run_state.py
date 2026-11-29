@@ -139,6 +139,11 @@ class RunState:
     context_notice: "CompactionNotice | None" = None
     # Not persisted; resets on resume (bounded by max_turns).
     output_repair_attempts: int = 0
+    # Whether the run has input that passed the input guardrails. Until it
+    # has, nothing of it is saved: a snapshot would be resumed with no check,
+    # handing the model an input that was refused, or never judged. Not
+    # persisted: a snapshot exists only past that point.
+    admitted: bool = False
     turns: int = 0
     # The most recent model turn's provider-reported finish reason ("stop",
     # "length", "tool_calls", ...). Surfaced on RunResult so callers can tell

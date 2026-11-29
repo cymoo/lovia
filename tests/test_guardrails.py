@@ -289,7 +289,10 @@ async def test_a_steer_withdrawn_or_pushed_during_a_check() -> None:
     mailbox = Mailbox()
     tokens: list[str] = []
 
+    asked: list[str] = []
+
     async def meddle(message: Message, ctx: Any) -> None:
+        asked.append(message.text)
         if message.text == "one":
             mailbox.remove(tokens[1])  # "two" is withdrawn before its turn
             mailbox.push("late")  # and this arrives after the turn began
@@ -306,6 +309,8 @@ async def test_a_steer_withdrawn_or_pushed_during_a_check() -> None:
     )
     result = await Runner.run(agent, "go", mailbox=mailbox)
     assert [m.text for m in result.messages if m.role == "user"] == ["go", "one"]
+    # A withdrawn message is not shown to a guardrail either.
+    assert asked == ["go", "one"]
     # What came in meanwhile waits for a next turn; this run had none.
     assert [item.content for item in mailbox.pending()] == ["late"]
 

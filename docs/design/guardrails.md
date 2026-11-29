@@ -1,6 +1,6 @@
 # 拦截机制：输入来源、三处检查点
 
-> 状态：草案，经两轮外部评审（见文末） · 2026-11-29 · 范围：核心（`transcript.py`、`messages.py`、`steering.py`、`guardrails.py`、`checkpointer.py`、`runtime/`、`plugins/subagents.py`、`plugins/mcp.py`）；`lovia/web` 只做接线和显示。
+> 状态：已定稿，待实现；经两轮外部评审（见文末） · 2026-11-29 · 范围：核心（`transcript.py`、`messages.py`、`steering.py`、`guardrails.py`、`checkpointer.py`、`runtime/`、`plugins/subagents.py`、`plugins/mcp.py`）；`lovia/web` 只做接线和显示。
 >
 > 行号指向 `main`（`9ca71bd9`，v0.9.320）。涉及 #562、#309、#260、#261。
 

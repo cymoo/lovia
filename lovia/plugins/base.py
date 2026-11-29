@@ -99,13 +99,13 @@ class PluginInstance:
     output_guardrails: list[OutputGuardrail] = field(default_factory=list)
     """Guardrails merged with the agent's own at the output checkpoint."""
 
-    tool_guardrails: list[ToolGuardrail] = field(default_factory=list)
-    """Guardrails merged with the agent's own, asked about every tool call
-    of the run — other plugins' tools included."""
-
     aclose: Callable[[], Awaitable[None]] = _noop_aclose
     """Coroutine awaited (LIFO, best effort) when the run ends — release
     resources opened during ``setup`` here."""
+
+    tool_guardrails: list[ToolGuardrail] = field(default_factory=list)
+    """Guardrails merged with the agent's own, asked about every tool call
+    of the run — other plugins' tools included."""
 
 
 class Plugin(Protocol):

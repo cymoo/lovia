@@ -141,6 +141,56 @@ async def test_a_guardrail_that_breaks_denies() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_verdict_built_wrong_denies_rather_than_asks() -> None:
+    # It passes for a Verdict until it is merged with another ask; left to
+    # raise there, a recheck would read the failure as "still ask".
+    def asks(c: ToolCall, args: dict[str, Any], ctx: Any) -> Verdict:
+        return Verdict("ask", "have a look")
+
+    def asks_wrongly(c: ToolCall, args: dict[str, Any], ctx: Any) -> Verdict:
+        return Verdict("ask", {"not": "a reason"})  # type: ignore[arg-type]
+
+    provider = ScriptedProvider(
+        [call("write_file", {"path": "a.txt"}, call_id="c1"), text("ok")]
+    )
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=[write_file],
+        tool_guardrails=[asks, asks_wrongly],
+    )
+    seen = [ev async for ev in Runner.stream(agent, "go")]
+    assert not any(isinstance(ev, events.ApprovalRequired) for ev in seen)
+    assert RAN == []
+
+
+@pytest.mark.asyncio
+async def test_a_stop_does_not_wait_on_the_next_guardrail() -> None:
+    token = CancelToken()
+    asked: list[str] = []
+
+    def stops(c: ToolCall, args: dict[str, Any], ctx: Any) -> None:
+        asked.append("first")
+        token.cancel("user stopped")
+
+    def slow_service(c: ToolCall, args: dict[str, Any], ctx: Any) -> None:
+        asked.append("second")
+
+    provider = ScriptedProvider(
+        [call("write_file", {"path": "a.txt"}, call_id="c1"), text("never")]
+    )
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=[write_file],
+        tool_guardrails=[stops, slow_service],
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(agent, "go", cancel_token=token)
+    assert asked == ["first"] and RAN == []
+
+
+@pytest.mark.asyncio
 async def test_what_a_guardrail_does_to_its_copies_changes_nothing() -> None:
     def meddle(c: ToolCall, args: dict[str, Any], ctx: Any) -> None:
         c.id = "someone-else"

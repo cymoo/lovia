@@ -213,7 +213,7 @@ async def tool_verdict(
     that raises, or answers outside its contract, denies.
     :class:`~lovia.RunCancelled` passes through.
     """
-    verdicts: list[Verdict] = []
+    verdict = Verdict("allow")
     for guard in guardrails:
         try:
             answer = guard(
@@ -224,7 +224,9 @@ async def tool_verdict(
             if inspect.isawaitable(answer):
                 answer = await answer
             if answer is not None:
-                verdicts.append(as_verdict(answer))
+                # Merged here, inside the try: a Verdict built wrong (a
+                # reason that is no string) fails at the merge, and denies.
+                verdict = merge_verdicts(verdict, as_verdict(answer))
         except RunCancelled:
             raise
         except Exception as exc:
@@ -236,4 +238,5 @@ async def tool_verdict(
                 exc,
             )
             return Verdict("deny", "a tool guardrail failed")
-    return merge_verdicts(*verdicts)
+        ctx.cancel_token.check()  # a stop does not wait on the next one
+    return verdict

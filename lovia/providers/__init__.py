@@ -129,6 +129,7 @@ def provider_from_string(
     supports_vision: bool | None = None,
     extra_body: JsonObject | None = None,
     trust_env: bool | None = None,
+    max_tokens: int | None = None,
 ) -> Provider:
     """Build a provider from a ``"<vendor>:<model>"`` string.
 
@@ -141,8 +142,8 @@ def provider_from_string(
     looks like an Anthropic model is almost certainly a missing ``anthropic:``
     prefix, so we log a warning rather than silently misroute it.
 
-    ``api_key``/``base_url``/``supports_vision``/``extra_body``/``trust_env``
-    override the provider's environment- or host-derived defaults; a
+    ``api_key``/``base_url``/``supports_vision``/``extra_body``/``trust_env``/
+    ``max_tokens`` override the provider's environment- or host-derived defaults; a
     third-party factory that doesn't accept an override raises
     :class:`~lovia.UserError` (only when that override is actually given — an
     empty ``extra_body`` counts as not given).
@@ -158,6 +159,8 @@ def provider_from_string(
         kwargs["extra_body"] = extra_body
     if trust_env is not None:
         kwargs["trust_env"] = trust_env
+    if max_tokens is not None:
+        kwargs["max_tokens"] = max_tokens
     if ":" not in spec:
         if spec.lower().startswith("claude"):
             logger.warning(
@@ -175,6 +178,7 @@ def provider_from_string(
             supports_vision=supports_vision,
             extra_body=extra_body,
             trust_env=trust_env,
+            max_tokens=max_tokens,
         )
     vendor, model = spec.split(":", 1)
     vendor = vendor.lower()
@@ -193,7 +197,7 @@ def provider_from_string(
         except TypeError as exc:
             raise UserError(
                 f"provider plugin {vendor!r} does not accept "
-                f"api_key/base_url/supports_vision/extra_body/trust_env "
+                f"api_key/base_url/supports_vision/extra_body/trust_env/max_tokens "
                 f"overrides: {exc}"
             ) from exc
     raise UserError(

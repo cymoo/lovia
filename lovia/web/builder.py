@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
 
 from ..agent import Agent, InstructionsFn
 from ..exceptions import UserError
 from ..plugins import Memory, Plugin, Skills, Subagents, Todo
-from ..providers import ModelSettings, Provider, provider_from_string, supports_vision
+from ..providers import Provider, provider_from_string, supports_vision
 from ..reliability import RetryPolicy
 from ..run_context import RunContext
 from ..tools import (
@@ -228,6 +228,7 @@ def resolve_vision_tool(
             supports_vision=profile.vision_override(),
             extra_body=profile.extra_body,
             trust_env=profile.trust_env,
+            max_tokens=profile.max_tokens,
         )
     except (UserError, ValueError) as exc:
         log.warning(
@@ -255,6 +256,7 @@ def resolve_aux_model(profile: ModelProfile | None) -> Provider | None:
             base_url=profile.base_url,
             extra_body=profile.extra_body,
             trust_env=profile.trust_env,
+            max_tokens=profile.max_tokens,
         )
     except (UserError, ValueError) as exc:
         log.warning(
@@ -470,7 +472,6 @@ def build_agent(
     config = config or WebConfig()
     spec = config.assistant
     profile = config.default_profile()
-    settings = ModelSettings(max_tokens=profile.max_tokens if profile else None)
     # Compaction sizes itself to the window the profile states, else the
     # provider's advertised one.
     policy = Compaction(context_window=profile.context_window if profile else None)
@@ -516,7 +517,6 @@ def build_agent(
             name=f"{DEFAULT_AGENT_ID}{SUBAGENT_SUFFIX}",
             instructions=instructions,
             model=provider,
-            settings=settings,
             retry=retry,
             context_policy=policy,
             plugins=[p for p in plugins if isinstance(p, (Skills, Todo))],
@@ -535,7 +535,6 @@ def build_agent(
         name=DEFAULT_AGENT_ID,
         instructions=instructions,
         model=provider,
-        settings=settings,
         retry=retry,
         context_policy=policy,
         plugins=plugins,
@@ -560,8 +559,8 @@ def on_model(
     vision_tool: Tool | None,
 ) -> Agent[Any]:
     """``agent`` run on another configured model — a chat's own pick: the
-    model, and what :func:`build_agent` sizes to it (the output cap, the
-    compaction window, which vision tool it needs). A context policy a
+    model, and what :func:`build_agent` sizes to it (the compaction window,
+    which vision tool it needs; the output cap rides on ``provider``). A context policy a
     ``customize`` hook put in place stays, unless it is a ``Compaction``
     sized to another window."""
     tools = [t for t in agent.tools if t.name != DESCRIBE_IMAGE]
@@ -575,7 +574,6 @@ def on_model(
         policy = Compaction(context_window=profile.context_window)
     return agent.clone(
         model=provider,
-        settings=replace(agent.settings, max_tokens=profile.max_tokens),
         context_policy=policy,
         tools=tools,
     )

@@ -1107,7 +1107,7 @@ def test_max_tokens_round_trips_through_a_profile(served) -> None:
     out = _add_model(client, max_tokens=4096)
     model = out["config"]["models"][0]
     assert model["max_tokens"] == 4096
-    assert app.state.deps.agents["lovia"].settings.max_tokens == 4096
+    assert app.state.deps.agents["lovia"].model._max_tokens == 4096
 
 
 @pytest.mark.parametrize(

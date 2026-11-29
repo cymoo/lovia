@@ -987,19 +987,22 @@ def test_build_agent_declares_render_surface(
     assert SURFACE_NOTE in system_prompt
 
 
-def test_build_agent_max_tokens(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_a_profiles_max_tokens_rides_on_its_provider() -> None:
+    # On the provider, not the agent: titles, follow-ups and image
+    # descriptions run on the same profile with agents of their own.
     config = WebConfig.model_validate(
-        {"models": [{"id": "m", "model": "test-model", "max_tokens": 1234}]}
+        {
+            "models": [
+                {"id": "m", "model": "test-model", "max_tokens": 1234},
+                {"id": "plain", "model": "test-model"},
+            ],
+            "roles": {"aux": "m"},
+        }
     )
-    agent = builder.build_agent(
-        _DEPLOY, ChatStore.in_memory(), _provider(), config=config
-    )
-    assert agent.settings.max_tokens == 1234
-    (child,) = next(p for p in agent.plugins if type(p).__name__ == "Subagents").agents
-    assert child.settings.max_tokens == 1234
+    aux = builder.resolve_aux_model(config.aux_profile())
+    assert aux is not None and aux._max_tokens == 1234
+    plain = builder.resolve_aux_model(config.models[1])
+    assert plain is not None and plain._max_tokens is None
 
 
 # ----------------------------------------------------------------- main -

@@ -1,8 +1,9 @@
 """Input + output guardrails.
 
-A guardrail is just an async (or sync) callable. Returning a reason string
-(or ``True``) blocks the run with :class:`GuardrailTripped`; returning
-``None``/``False`` allows it.
+A guardrail is just an async (or sync) callable. An input guardrail is asked
+about each new user message, an output guardrail about the final answer.
+Returning a reason string (or ``True``) rejects — here that ends the run with
+:class:`GuardrailTripped`; returning ``None``/``False`` allows it.
 
 Run::
 
@@ -16,19 +17,17 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from lovia import Agent, GuardrailTripped, Runner, model_from_env
+from lovia import Agent, GuardrailTripped, Message, Runner, model_from_env
 
 load_dotenv()
 
 MODEL = model_from_env()  # LOVIA_MODEL etc.; raises with a hint if unset
 
 
-async def block_pii(messages: list[Any], ctx: Any) -> str | None:
-    """Refuse to process anything that smells like an SSN."""
-    for m in messages:
-        text = (m.text or "") if hasattr(m, "text") else ""
-        if "ssn" in text.lower():
-            return "input mentions an SSN"
+async def block_pii(message: Message, ctx: Any) -> str | None:
+    """Refuse a message that smells like an SSN — asked about each new one."""
+    if "ssn" in message.text.lower():
+        return "input mentions an SSN"
     return None
 
 

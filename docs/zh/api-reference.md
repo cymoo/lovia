@@ -50,7 +50,7 @@
 | `plugins` | `[]` | 每次 Run、每个 Handoff 目标激活一次的 Plugin |
 | `hooks` | `None` | `AgentHooks` 事件订阅器 |
 | `approval_handler` | `None` | 带门禁 Tool 的程序化 allow/deny/ask 策略 |
-| `input_guardrails` | `[]` | 第一次模型调用前执行的检查 |
+| `input_guardrails` | `[]` | 每条新的用户消息进入 Run 之前执行的检查 |
 | `output_guardrails` | `[]` | 返回最终输出前执行的检查 |
 | `default_tool_retries` | `0` | `retries` 为 `None` 的 Tool 所使用的重试次数 |
 | `default_tool_timeout` | `None` | `timeout` 为 `None` 的 Tool 所使用的单次超时秒数 |
@@ -136,7 +136,7 @@ Schema 推导、执行、审批和错误语义见[工具](tools.md)。
 | `view_injectors` | `[]` | 每 Turn 向模型 View 添加临时 Transcript Entry 的 callable |
 | `instructions` | `None` | 追加到系统提示词的静态文本 |
 | `hooks` | `None` | 与 Agent Hook 一起分发的事件处理器 |
-| `input_guardrails` | `[]` | 合并到输入检查点的检查 |
+| `input_guardrails` | `[]` | 与 Agent 自身的检查一起，对每条新的用户消息执行 |
 | `output_guardrails` | `[]` | 合并到输出检查点的检查 |
 | `aclose` | no-op 协程 | 尽力执行的异步资源清理 |
 

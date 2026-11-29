@@ -51,7 +51,7 @@ See [Running agents](running.md) for input forms and lifecycle semantics.
 | `plugins` | `[]` | Plugins activated once per Run and per Handoff target |
 | `hooks` | `None` | `AgentHooks` event subscribers |
 | `approval_handler` | `None` | Programmatic allow/deny/ask policy for gated Tools |
-| `input_guardrails` | `[]` | Checks before the first model call |
+| `input_guardrails` | `[]` | Checks asked about each new user message before it enters the Run |
 | `output_guardrails` | `[]` | Checks before returning the final output |
 | `default_tool_retries` | `0` | Retry count for Tools whose `retries` is `None` |
 | `default_tool_timeout` | `None` | Per-attempt seconds for Tools whose `timeout` is `None` |
@@ -140,7 +140,7 @@ See [Tools](tools.md) for schema derivation, execution, approval, and errors.
 | `view_injectors` | `[]` | Per-turn callables adding transient Transcript entries to the model View |
 | `instructions` | `None` | Static text appended to the system prompt |
 | `hooks` | `None` | Event handlers dispatched with Agent Hooks |
-| `input_guardrails` | `[]` | Checks merged at the input checkpoint |
+| `input_guardrails` | `[]` | Checks asked, with the Agent's own, about each new user message |
 | `output_guardrails` | `[]` | Checks merged at the output checkpoint |
 | `aclose` | no-op coroutine | Best-effort asynchronous resource cleanup |
 

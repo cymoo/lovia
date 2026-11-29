@@ -1,15 +1,15 @@
 # 护栏
 
-提示词不能替代程序化校验。护栏（guardrail）可以直接否决运行：**输入护栏**在首次模型
-调用前检查对话，**输出护栏**在返回最终答案前检查结果。
+提示词不能替代程序化校验。护栏（guardrail）有否决权：**输入护栏**在每条用户消息进入
+Run 之前检查它，**输出护栏**在返回最终答案前检查结果。
 
 ```python
-from lovia import Agent, GuardrailTripped
+from lovia import Agent
 
 
-async def no_email_addresses(messages, ctx):
-    if any("@" in str(m.content) for m in messages):
-        raise GuardrailTripped("不允许包含邮箱地址。")
+async def no_email_addresses(message, ctx):
+    if "@" in message.text:
+        return "不允许包含邮箱地址。"
 
 
 async def must_cite(output, ctx):
@@ -27,7 +27,7 @@ agent = Agent(
 
 | 规则检查什么 | 放在哪里 |
 | --- | --- |
-| 用户输入或已有对话 | 输入护栏 |
+| 用户（或别的来源）发给 Agent 的内容 | 输入护栏 |
 | 最终答案 | 输出护栏 |
 | 某一次 Tool 的副作用 | [Tool 审批](tools.md#工具审批)，而不是护栏 |
 
@@ -35,27 +35,49 @@ agent = Agent(
 
 护栏可以是任意可调用对象，同步和异步均可：
 
-- **输入**：以 `fn(messages, ctx)` 调用，`messages` 是完整初始 transcript 的 chat 格式视图
-  （system prompt、session 历史、本次输入）。只在第一次模型调用前运行一次。
+- **输入**：以 `fn(message, ctx)` 调用，每条即将进入 transcript 的用户消息调用一次：Run 的
+  开场输入，以及之后 [mailbox](cancellation.md#在运行中追加指令) 送来的每一条。`message` 就是
+  这一条消息：`message.text` 是文字，`message.content` 含附件，`message.origin` 说明
+  [是谁产生的](cancellation.md#输入是谁产生的)。在它之前已被接受的内容在 `ctx.entries` /
+  `ctx.messages` 里。
 - **输出**：以 `fn(output, ctx)` 调用，`output` 是运行的最终输出。它在解析/校验后运行，所以如果
   使用类型化 [`output_type`](structured-output.md)，你检查的是校验后的对象，不是原始文本。
 
-用两种方式表示违规：
+两种方式表示拒绝：
 
-- **抛 `GuardrailTripped("reason")`**：显式，携带你的消息；
-- **返回真值**：非空字符串会作为原因（`"output guardrail: Missing source citation."`）；
-  `True` 产生通用原因。`None`、`False`、`""` 表示通过。
+- **返回理由**：非空字符串，或用 `True` 表示通用理由。`None`、`False`、`""` 表示通过；
+- **抛 `GuardrailTripped("reason")`**。
 
-触发护栏会**结束运行**：`Runner.run` 抛出 `GuardrailTripped`；stream 以携带该错误的
-`RunFailed` 结束。这里不会自动重试。护栏是边界，不是提醒；如果想“再试一次”，请捕获异常后
-重跑，或者在开发期把规则写成 [eval check](eval.md)。
+拒绝之后发生什么，取决于被拒的是什么：
+
+| 被拒的 | 结果 |
+| --- | --- |
+| 开场输入里的一条消息 | Run 在任何模型调用之前结束：`Runner.run` 抛出 `GuardrailTripped`，stream 以携带该错误的 `RunFailed` 结束。不写 Checkpoint |
+| mailbox 里的一条消息 | 这条消息被丢弃，Run 继续。stream 里出现 [`InputRejected`](streaming.md#模型输出)，带着这条消息的 token、origin 和你给的理由，不带内容。模型不会被告知 |
+| 最终输出 | Run 结束：`GuardrailTripped`，与开场输入相同 |
+
+**被拒的输入不会到达模型**，也不会写进之后的 Run 会读回来的地方：transcript、Checkpoint、
+Session 都不会有。这是护栏的承诺。有两件事不在承诺之内：你给的理由是公开的（它出现在错误、
+事件和日志里，要不要在里面引用原文由你决定）；发送者自己的界面仍可能显示他发出的内容。
+
+这里不会自动重试。护栏是边界，不是提醒；如果想“再试一次”，请捕获异常后重跑，或者在开发期把
+规则写成 [eval check](eval.md)。
 
 两种护栏都会收到实时 `ctx`（[`RunContext`](concepts.md#runcontext访问运行状态)），因此可以读取
 租户信息（`ctx.deps`）、用量（`ctx.usage`）或运行记录（`ctx.entries`）。护栏按列表顺序运行，
-以第一个违规为准。[插件](plugins.md)也可以贡献护栏；它们与 Agent 自身的护栏在相同检查点合并，
+以第一个违规为准。[插件](plugins.md)也可以贡献护栏；它们与 Agent 自身的护栏一起被询问，
 中止仍由运行循环负责。
 
 ## 常见写法
+
+**只检查人输入的内容**：输入护栏会被问到每一条 user 角色的消息，不论是谁产生的。子 Agent 的
+报告、定时任务的指令也是这样进来的。按 origin 决定管不管：
+
+```python
+async def no_card_numbers(message, ctx):
+    if message.origin == "user" and looks_like_a_card(message.text):
+        return "这里不接受银行卡号。"
+```
 
 **用专门模型筛查**：guardrail 可以是 async，因此可以调用自己的分类器：
 
@@ -63,8 +85,8 @@ agent = Agent(
 screen = Agent(name="screen", model="<model>", output_type=bool,
                instructions="如果请求在寻求法律建议，回答 true。")
 
-async def no_legal_advice(messages, ctx):
-    result = await screen.run(str(messages[-1].content))
+async def no_legal_advice(message, ctx):
+    result = await screen.run(message.text)
     if result.output:
         return "我们不能提供法律建议。"
 ```
@@ -82,13 +104,24 @@ async def short_enough(output, ctx):
 
 ## 边界
 
-- **输入护栏看到历史，而不只是新消息。** “拒绝任何 @ 符号”这种规则会因为三轮前的消息触发，
-  即使当时是合法的。只想检查新输入时，请看 `messages[-1]`。
+- **护栏自己出错，等于拒绝。** 输入护栏抛出 `GuardrailTripped` 以外的异常，或返回既不是理由
+  也不是 `None` 的值时，消息会被拒绝，理由是一句通用的话；异常原文只记在 debug 日志里，因为
+  它可能引用了输入。（停止，即 `RunCancelled`，不算拒绝；先发出的停止优先于之后才返回的判定。）
+- **护栏可能被问两次。** 用同一个 `run_id` 重新开始的 Run 会再检查一遍输入。护栏应该回答
+  “现在这样行不行”，不要在里面计数或扣配额。
+- **历史不会重审。** 输入护栏只看到新消息：system prompt、Session 历史、你自己传入的
+  assistant / tool 消息都不看。恢复的 Run 的输入也不看：只有开场输入通过之后才会有快照。
+- **排队的消息否决不了已经在等的工作。** 恢复时先完成它挂起时的工具调用，再取 mailbox。随着
+  审批卡的回答一起来的消息，是在那张卡对应的工具执行之后才被检查的。
+- **Handoff 之后用当前 Agent 的护栏。** mailbox 里的消息交给取出它时正在执行的 Agent。想让
+  一条规则管整个 Run，就放进每个 Agent，或它们共用的插件。
+- **子 Agent 的报告还有别的入口。** `wait_subagents` 会把还在排队的报告作为工具结果直接返回，
+  输入护栏看不到。
 - **输出护栏不会在 [checkpoint 重放](sessions-and-checkpoints.md#run_id-是幂等键)时运行。**
   它们已经在原始完成时运行过；重放直接返回已存结果。
-- **护栏延迟就是运行延迟。** 输入护栏在第一次模型调用前执行；LLM 筛查护栏会增加一次完整往返。
+- **护栏延迟就是运行延迟。** 输入护栏在模型调用前执行；LLM 筛查护栏会增加一次完整往返。
   把快检查放在列表前面。
-- **中途内容不在护栏范围内**，这是设计。要管单个工具调用，请用[审批](tools.md#工具审批)或工具策略；
+- **工具调用和流式文本不在护栏范围内。** 要管单个工具调用，请用[审批](tools.md#工具审批)或工具策略；
   要管流式文本，请在消费者里过滤。
 
 ## 延伸阅读

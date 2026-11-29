@@ -131,10 +131,12 @@ def _described(arguments: str | None) -> str:
 
 
 def _queued_entry(item: Injected) -> JsonObject:
-    """A message a suspended run has not read yet, as its record keeps it."""
-    return entry_to_dict(
+    """A message a suspended run has not read yet, as its record keeps it:
+    an input entry, plus the token its sender knows it by."""
+    entry = entry_to_dict(
         InputEntry(role="user", content=item.content, origin=item.origin)
     )
+    return {**entry, "token": item.token}
 
 
 def agent_grant_context(name: str, agent: "Agent[Any]") -> str:
@@ -415,6 +417,11 @@ class RunController:
         # The leg the mirror shows — trails ``run_id`` across an auto-chain hop
         # until the next leg resets the mirror; None before the first leg.
         self._mirror_run_id: str | None = None
+        # Whether the run's input has passed the agent's input guardrails:
+        # the runner asks them before its first turn, so a fresh run's has
+        # once a turn starts, and a resumed one's did before it was saved.
+        # Until then the input is shown, but must not reach the Session.
+        self._admitted = False
         self.current_turn_entries: list[TranscriptEntry] = []
         self.in_flight_buffer: list[events.Event | LegFrame] = []
         self.pending_approval: ApprovalAsked | None = None
@@ -511,10 +518,16 @@ class RunController:
             snapshot=snapshot, buffered=buffered, subscription=sub, status=self.status
         )
 
-    def inject(self, content: InjectedContent, *, origin: str = "user") -> int:
-        return self.mailbox.push(content, origin=origin)
+    def inject(
+        self,
+        content: InjectedContent,
+        *,
+        origin: str = "user",
+        token: str | None = None,
+    ) -> str:
+        return self.mailbox.push(content, origin=origin, token=token)
 
-    def uninject(self, token: int) -> bool:
+    def uninject(self, token: str) -> bool:
         return self.mailbox.remove(token)
 
     def cancel_run(self, *, user: bool, reason: str | None = None) -> None:
@@ -688,6 +701,9 @@ class RunController:
         """The current leg's ``run_id`` and its transcript as shown: the
         finished turns, the running turn so far, the model call still
         streaming, and an interrupted result for each unanswered call."""
+        if not self._admitted:
+            # Its input is all there is, and no guardrail has passed it yet.
+            return self.run_id, []
         if self._mirror_run_id is None:
             # The task has not opened its first leg: the input is all there is.
             run_id, entries = self.run_id, list(self._seed_entries)
@@ -776,6 +792,7 @@ class RunController:
         ):
             self.in_flight_buffer.pop()
         if isinstance(ev, events.TurnStarted):
+            self._admitted = True
             self.turns = ev.turn
             self.active_agent = ev.agent
             self.in_flight_buffer = []
@@ -1131,13 +1148,11 @@ class RunController:
                         # the agent from the registry by this string.
                         self.agent_name,
                     )
-                # Auto-chain: leftovers re-queued, next run starts with empty
-                # input so the loop drains+emits them as user turns (Phase 1).
-                leftover = self.mailbox.drain()
-                if not leftover or self.cancel.is_cancelled or not succeeded:
+                # Auto-chain: what is still queued stays queued (tokens and
+                # all), and the next run starts with empty input, so the loop
+                # takes it as user turns — past its input guardrails.
+                if not self.mailbox or self.cancel.is_cancelled or not succeeded:
                     break
-                for item in leftover:
-                    self.mailbox.push(item.content, origin=item.origin)
                 next_input = []
                 seed = []
                 ckpt = await self.supervisor._checkpoint_for(
@@ -1660,7 +1675,7 @@ class RunSupervisor:
         client: JsonObject | None = None,
         run_deps: Any = None,
         answers: dict[str, Approval] | None = None,
-        inbox: list[InputEntry] | None = None,
+        inbox: list[Injected] | None = None,
         mailbox: Mailbox | None = None,
         source: str = "user",
         autostart: bool = False,
@@ -1750,15 +1765,14 @@ class RunSupervisor:
             )
             ctrl.history_runs = history
             ctrl.completed_mirror = list(seed)
+            ctrl._admitted = True  # a snapshot holds only input that passed
             # The agent that was acting, a handoff target perhaps: what an
             # answer given before the task replays its turn (a grant written
             # for a suspended card) must be judged against.
             ctrl.active_agent = reachable_agents(agent).get(snapshot.agent_name, agent)
             ctrl._answers = dict(answers or {})
-            for entry in inbox or ():
-                # A record queued before origins has none: the user's, as
-                # every queued message then was shown.
-                ctrl.mailbox.push(entry.content, origin=entry.origin or "user")
+            for item in inbox or ():
+                ctrl.mailbox.push(item.content, origin=item.origin, token=item.token)
             self._register(session_id, ctrl)
             self.last_client[session_id] = client
         if autostart:

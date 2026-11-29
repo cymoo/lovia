@@ -67,6 +67,17 @@ class UserInjectedData(TypedDict):
     content: str
     turn: int
     origin: str  # who produced it (InputEntry.origin)
+    token: str | None  # the id its sender gave or was given: which message it is
+
+
+class InputRejectedData(TypedDict):
+    """A queued message an input guardrail refused: dropped, the run goes on.
+    No content — ``token`` tells its sender which message it was."""
+
+    token: str
+    origin: str
+    reason: str
+    turn: int
 
 
 class ToolCallData(TypedDict):
@@ -276,6 +287,7 @@ CHAT_EVENTS: dict[str, type] = {
     "output_discarded": EmptyData,
     "message_completed": MessageCompletedData,
     "user_injected": UserInjectedData,
+    "input_rejected": InputRejectedData,
     "tool_call": ToolCallData,
     "tool_result": ToolResultData,
     "todo": TodoData,
@@ -539,7 +551,17 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         return frame(
             "user_injected",
             UserInjectedData(
-                content=_text_parts(ev.content), turn=ev.turn, origin=ev.origin
+                content=_text_parts(ev.content),
+                turn=ev.turn,
+                origin=ev.origin,
+                token=ev.token,
+            ),
+        )
+    if isinstance(ev, events.InputRejected):
+        return frame(
+            "input_rejected",
+            InputRejectedData(
+                token=ev.token, origin=ev.origin, reason=ev.reason, turn=ev.turn
             ),
         )
     if isinstance(ev, events.ToolCallStarted):

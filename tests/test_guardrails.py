@@ -2,23 +2,40 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
 
-from lovia import Agent, GuardrailTripped, Runner
+from lovia import (
+    Agent,
+    CancelToken,
+    CheckpointOptions,
+    GuardrailTripped,
+    InMemoryCheckpointer,
+    Mailbox,
+    RunCancelled,
+    Runner,
+    events,
+    tool,
+)
+from lovia.messages import Message, user
+from lovia.stores import InMemorySession
 
-from .scripted_provider import ScriptedProvider, text
+from .scripted_provider import ScriptedProvider, call, text
+
+
+def _banned(message: Message, ctx: Any) -> str | None:
+    return "banned word" if "banned" in message.text else None
+
+
+# ---------------------------------------------------------------- opening ----
 
 
 @pytest.mark.asyncio
 async def test_input_guardrail_blocks_run_before_provider_call() -> None:
-    async def block_banned(messages: list[Any], ctx: Any) -> str | None:
-        joined = " ".join(getattr(m, "text", "") or "" for m in messages)
-        return "banned word" if "banned" in joined else None
-
     provider = ScriptedProvider([text("never runs")])
-    agent = Agent(name="a", model=provider, input_guardrails=[block_banned])
+    agent = Agent(name="a", model=provider, input_guardrails=[_banned])
     with pytest.raises(GuardrailTripped, match="banned word"):
         await Runner.run(agent, "this is banned input")
     assert provider.calls == []
@@ -26,13 +43,401 @@ async def test_input_guardrail_blocks_run_before_provider_call() -> None:
 
 @pytest.mark.asyncio
 async def test_input_guardrail_returning_none_lets_run_proceed() -> None:
-    async def allow(messages: list[Any], ctx: Any) -> str | None:
+    async def allow(message: Message, ctx: Any) -> str | None:
         return None
 
     provider = ScriptedProvider([text("ok")])
     agent = Agent(name="a", model=provider, input_guardrails=[allow])
     result = await Runner.run(agent, "hi")
     assert result.output == "ok"
+
+
+@pytest.mark.asyncio
+async def test_guardrail_returning_empty_string_means_ok() -> None:
+    # Contract: only a *non-empty* string (or True) is a violation, so a
+    # falsy "" must let the run proceed rather than trip with a blank reason.
+    async def noisy_ok(message: Message, ctx: Any) -> str:
+        return ""
+
+    provider = ScriptedProvider([text("fine")])
+    agent = Agent(name="a", model=provider, input_guardrails=[noisy_ok])
+    result = await Runner.run(agent, "hi")
+    assert result.output == "fine"
+
+
+@pytest.mark.asyncio
+async def test_sync_guardrail_returning_bool_is_supported() -> None:
+    def block_all(message: Message, ctx: Any) -> bool:
+        return True
+
+    provider = ScriptedProvider([text("never")])
+    agent = Agent(name="a", model=provider, input_guardrails=[block_all])
+    with pytest.raises(GuardrailTripped):
+        await Runner.run(agent, "anything")
+
+
+@pytest.mark.asyncio
+async def test_multiple_guardrails_run_in_declaration_order() -> None:
+    order: list[str] = []
+
+    async def first(message: Message, ctx: Any) -> str | None:
+        order.append("first")
+        return None
+
+    async def second(message: Message, ctx: Any) -> str | None:
+        order.append("second")
+        return "stop here"
+
+    async def third(message: Message, ctx: Any) -> str | None:  # pragma: no cover
+        order.append("third")
+        return None
+
+    provider = ScriptedProvider([text("never")])
+    agent = Agent(name="a", model=provider, input_guardrails=[first, second, third])
+    with pytest.raises(GuardrailTripped, match="stop here"):
+        await Runner.run(agent, "hi")
+    assert order == ["first", "second"]
+
+
+@pytest.mark.asyncio
+async def test_input_guardrail_is_asked_about_each_new_user_message_only() -> None:
+    asked: list[tuple[str, str | None, list[str]]] = []
+
+    def record(message: Message, ctx: Any) -> None:
+        accepted = [m.text for m in ctx.messages if m.role == "user"]
+        asked.append((message.text, message.origin, accepted))
+
+    session = InMemorySession()
+    agent = Agent(
+        name="a",
+        instructions="be brief",
+        model=ScriptedProvider([text("one"), text("two")]),
+        input_guardrails=[record],
+    )
+    await Runner.run(agent, "first", session=session, session_id="s")
+    await Runner.run(
+        agent,
+        [user("a parent's task", origin="agent"), user("second")],
+        session=session,
+        session_id="s",
+    )
+    # Never the system prompt, and never history: only what is new, each
+    # with what was accepted before it.
+    assert asked == [
+        ("first", "user", []),
+        ("a parent's task", "agent", ["first"]),
+        ("second", "user", ["first", "a parent's task"]),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_guardrail_that_breaks_rejects_without_quoting_its_error() -> None:
+    def broken(message: Message, ctx: Any) -> None:
+        raise ValueError(f"cannot parse {message.text!r}")
+
+    def wrong_type(message: Message, ctx: Any) -> Any:
+        return ["not", "a", "verdict"]
+
+    for guard in (broken, wrong_type):
+        provider = ScriptedProvider([text("never")])
+        agent = Agent(name="a", model=provider, input_guardrails=[guard])
+        with pytest.raises(GuardrailTripped) as caught:
+            await Runner.run(agent, "my card is 4111")
+        assert "4111" not in str(caught.value)  # the input is not echoed back
+        assert provider.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_guardrail_may_raise_its_own_rejection() -> None:
+    def strict(message: Message, ctx: Any) -> None:
+        raise GuardrailTripped("No email addresses.")
+
+    agent = Agent(
+        name="a", model=ScriptedProvider([text("never")]), input_guardrails=[strict]
+    )
+    with pytest.raises(GuardrailTripped, match="No email addresses."):
+        await Runner.run(agent, "a@b.c")
+
+
+@pytest.mark.asyncio
+async def test_a_refused_opening_input_leaves_no_snapshot() -> None:
+    # A snapshot would be resumed with no check: the refused input would
+    # reach the model on the second try.
+    cp = InMemoryCheckpointer()
+    provider = ScriptedProvider([text("never"), text("never")])
+    agent = Agent(name="a", model=provider, input_guardrails=[_banned])
+    for _ in range(2):  # the same run id again is a new run, checked again
+        with pytest.raises(GuardrailTripped):
+            await Runner.run(
+                agent, "banned input", checkpoint=CheckpointOptions(cp, "r1")
+            )
+        assert await cp.load("r1") is None
+    assert provider.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_stop_during_the_opening_check_leaves_no_snapshot() -> None:
+    cp = InMemoryCheckpointer()
+    token = CancelToken()
+
+    async def slow(message: Message, ctx: Any) -> None:
+        token.cancel("user stopped")
+        await asyncio.sleep(0)
+
+    provider = ScriptedProvider([text("never")])
+    agent = Agent(name="a", model=provider, input_guardrails=[slow])
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent, "hi", cancel_token=token, checkpoint=CheckpointOptions(cp, "r1")
+        )
+    assert await cp.load("r1") is None
+    assert provider.calls == []
+
+
+# ---------------------------------------------------------------- mailbox ----
+
+
+async def _collect(handle: Any) -> tuple[list[events.Event], Any]:
+    seen: list[events.Event] = []
+    async for ev in handle:
+        seen.append(ev)
+    result = next(ev.result for ev in seen if isinstance(ev, events.RunCompleted))
+    return seen, result
+
+
+def _pusher(mailbox: Mailbox, *contents: str, tokens: list[str] | None = None) -> Any:
+    @tool
+    async def trip() -> str:
+        """Queue follow-ups, then return."""
+        for content in contents:
+            token = mailbox.push(content)
+            if tokens is not None:
+                tokens.append(token)
+        return "ok"
+
+    return trip
+
+
+@pytest.mark.asyncio
+async def test_a_refused_steer_is_dropped_and_the_run_goes_on() -> None:
+    mailbox = Mailbox()
+    tokens: list[str] = []
+    cp = InMemoryCheckpointer()
+    provider = ScriptedProvider([call("trip", {}, call_id="c1"), text("done")])
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=[_pusher(mailbox, "banned steer", "fine steer", tokens=tokens)],
+        input_guardrails=[_banned],
+    )
+    seen, result = await _collect(
+        Runner.stream(
+            agent, "go", mailbox=mailbox, checkpoint=CheckpointOptions(cp, "r1")
+        )
+    )
+
+    assert result.output == "done"
+    # The refused one is nowhere the model, a resume or a session would read
+    # it; the one queued behind it went through.
+    assert [m.text for m in result.messages if m.role == "user"] == ["go", "fine steer"]
+    assert "banned steer" not in str(provider.calls)
+    snapshot = await cp.load("r1")
+    assert snapshot is not None and "banned steer" not in str(snapshot.entries)
+    # Its sender is told which message, and why — not what it said.
+    (rejected,) = [ev for ev in seen if isinstance(ev, events.InputRejected)]
+    assert (rejected.token, rejected.origin) == (tokens[0], "user")
+    assert rejected.reason == "banned word"
+    (accepted,) = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    assert accepted.token == tokens[1]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_during_a_steer_check_keeps_the_queue_and_the_turn() -> None:
+    mailbox = Mailbox()
+    token = CancelToken()
+
+    async def stop_on_first(message: Message, ctx: Any) -> None:
+        if message.text == "one":
+            token.cancel("user stopped")
+        await asyncio.sleep(0)
+
+    provider = ScriptedProvider([call("trip", {}, call_id="c1"), text("never")])
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=[_pusher(mailbox, "one", "two")],
+        input_guardrails=[stop_on_first],
+    )
+    cp = InMemoryCheckpointer()
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent,
+            "go",
+            mailbox=mailbox,
+            cancel_token=token,
+            checkpoint=CheckpointOptions(cp, "r1"),
+        )
+    # Neither the one being checked nor the one behind it was taken, and the
+    # turn that never began is not counted.
+    assert [item.content for item in mailbox.pending()] == ["one", "two"]
+    snapshot = await cp.load("r1")
+    assert snapshot is not None and snapshot.turns == 1
+
+
+@pytest.mark.asyncio
+async def test_a_steer_withdrawn_or_pushed_during_a_check() -> None:
+    mailbox = Mailbox()
+    tokens: list[str] = []
+
+    asked: list[str] = []
+
+    async def meddle(message: Message, ctx: Any) -> None:
+        asked.append(message.text)
+        if message.text == "one":
+            mailbox.remove(tokens[1])  # "two" is withdrawn before its turn
+            mailbox.push("late")  # and this arrives after the turn began
+        await asyncio.sleep(0)
+
+    provider = ScriptedProvider(
+        [call("trip", {}, call_id="c1"), text("mid"), text("end")]
+    )
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=[_pusher(mailbox, "one", "two", tokens=tokens)],
+        input_guardrails=[meddle],
+    )
+    result = await Runner.run(agent, "go", mailbox=mailbox)
+    assert [m.text for m in result.messages if m.role == "user"] == ["go", "one"]
+    # A withdrawn message is not shown to a guardrail either.
+    assert asked == ["go", "one"]
+    # What came in meanwhile waits for a next turn; this run had none.
+    assert [item.content for item in mailbox.pending()] == ["late"]
+
+
+@pytest.mark.asyncio
+async def test_a_run_started_on_refused_steers_alone_calls_no_model() -> None:
+    # A serving layer's next leg: no input of its own, only what is queued.
+    mailbox = Mailbox()
+    mailbox.push("banned leftover")
+    cp = InMemoryCheckpointer()
+    provider = ScriptedProvider([text("never")])
+    agent = Agent(name="a", model=provider, input_guardrails=[_banned])
+    with pytest.raises(GuardrailTripped, match="banned word"):
+        await Runner.run(
+            agent, [], mailbox=mailbox, checkpoint=CheckpointOptions(cp, "r1")
+        )
+    assert provider.calls == []
+    assert await cp.load("r1") is None
+
+
+@pytest.mark.asyncio
+async def test_a_steer_arriving_while_the_only_leftover_is_refused_is_taken() -> None:
+    mailbox = Mailbox()
+    mailbox.push("banned leftover")
+
+    async def slow_banned(message: Message, ctx: Any) -> str | None:
+        if "banned" in message.text:
+            mailbox.push("just in time")  # queued, and told so, during the check
+            await asyncio.sleep(0)
+            return "banned word"
+        return None
+
+    provider = ScriptedProvider([text("ok")])
+    agent = Agent(name="a", model=provider, input_guardrails=[slow_banned])
+    result = await Runner.run(agent, [], mailbox=mailbox)
+    assert [m.text for m in result.messages if m.role == "user"] == ["just in time"]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_after_one_leftover_passed_keeps_it_in_the_snapshot() -> None:
+    mailbox = Mailbox()
+    mailbox.push("one")
+    mailbox.push("two")
+    token = CancelToken()
+
+    def stop_on_second(message: Message, ctx: Any) -> None:
+        if message.text == "two":
+            token.cancel("user stopped")  # a sync guardrail: no await to stop at
+
+    cp = InMemoryCheckpointer()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([text("never")]),
+        input_guardrails=[stop_on_second],
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(
+            agent,
+            [],
+            mailbox=mailbox,
+            cancel_token=token,
+            checkpoint=CheckpointOptions(cp, "r1"),
+        )
+    # "one" left the mailbox for the transcript, so the snapshot must hold it;
+    # "two" was never settled, and stays queued.
+    snapshot = await cp.load("r1")
+    assert snapshot is not None and "one" in str(snapshot.entries)
+    assert [item.content for item in mailbox.pending()] == ["two"]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_wins_over_a_rejection_raised_after_it() -> None:
+    mailbox = Mailbox()
+    token = CancelToken()
+
+    def stop_then_reject(message: Message, ctx: Any) -> None:
+        if message.text == "steer":
+            token.cancel("user stopped")
+            raise GuardrailTripped("too late to matter")
+
+    provider = ScriptedProvider([call("trip", {}, call_id="c1"), text("never")])
+    agent = Agent(
+        name="a",
+        model=provider,
+        tools=[_pusher(mailbox, "steer")],
+        input_guardrails=[stop_then_reject],
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(agent, "go", mailbox=mailbox, cancel_token=token)
+    assert [item.content for item in mailbox.pending()] == ["steer"]
+
+
+@pytest.mark.asyncio
+async def test_a_raised_rejection_keeps_its_hint() -> None:
+    def strict(message: Message, ctx: Any) -> None:
+        raise GuardrailTripped("No attachments.", hint="Paste the text instead.")
+
+    agent = Agent(
+        name="a", model=ScriptedProvider([text("never")]), input_guardrails=[strict]
+    )
+    with pytest.raises(GuardrailTripped, match="Paste the text instead."):
+        await Runner.run(agent, "see attached")
+
+
+@pytest.mark.asyncio
+async def test_a_run_started_on_steers_goes_on_with_the_accepted_ones() -> None:
+    mailbox = Mailbox()
+    mailbox.push("banned leftover")
+    mailbox.push("fine leftover")
+    provider = ScriptedProvider([text("ok")])
+    agent = Agent(name="a", model=provider, input_guardrails=[_banned])
+    result = await Runner.run(agent, [], mailbox=mailbox)
+    assert result.output == "ok"
+    assert [m.text for m in result.messages if m.role == "user"] == ["fine leftover"]
+
+
+def test_a_mailbox_token_may_be_the_senders_own() -> None:
+    mailbox = Mailbox()
+    assert mailbox.push("a", token="mine") == "mine"
+    made = mailbox.push("b")
+    assert made != "mine" and isinstance(made, str)
+    assert [item.token for item in mailbox.pending()] == ["mine", made]
+    assert mailbox.remove("mine") and not mailbox.remove("mine")
+    assert bool(mailbox)  # pending() takes nothing
+
+
+# ----------------------------------------------------------------- output ----
 
 
 @pytest.mark.asyncio
@@ -57,50 +462,3 @@ async def test_output_guardrail_passing_yields_normal_result() -> None:
     agent = Agent(name="a", model=provider, output_guardrails=[require_citation])
     result = await Runner.run(agent, "hi")
     assert result.output == "answer [src]"
-
-
-@pytest.mark.asyncio
-async def test_guardrail_returning_empty_string_means_ok() -> None:
-    # Contract: only a *non-empty* string (or True) is a violation, so a
-    # falsy "" must let the run proceed rather than trip with a blank reason.
-    async def noisy_ok(messages: list[Any], ctx: Any) -> str:
-        return ""
-
-    provider = ScriptedProvider([text("fine")])
-    agent = Agent(name="a", model=provider, input_guardrails=[noisy_ok])
-    result = await Runner.run(agent, "hi")
-    assert result.output == "fine"
-
-
-@pytest.mark.asyncio
-async def test_sync_guardrail_returning_bool_is_supported() -> None:
-    def block_all(messages: list[Any], ctx: Any) -> bool:
-        return True
-
-    provider = ScriptedProvider([text("never")])
-    agent = Agent(name="a", model=provider, input_guardrails=[block_all])
-    with pytest.raises(GuardrailTripped):
-        await Runner.run(agent, "anything")
-
-
-@pytest.mark.asyncio
-async def test_multiple_guardrails_run_in_declaration_order() -> None:
-    order: list[str] = []
-
-    async def first(messages: list[Any], ctx: Any) -> str | None:
-        order.append("first")
-        return None
-
-    async def second(messages: list[Any], ctx: Any) -> str | None:
-        order.append("second")
-        return "stop here"
-
-    async def third(messages: list[Any], ctx: Any) -> str | None:  # pragma: no cover
-        order.append("third")
-        return None
-
-    provider = ScriptedProvider([text("never")])
-    agent = Agent(name="a", model=provider, input_guardrails=[first, second, third])
-    with pytest.raises(GuardrailTripped, match="stop here"):
-        await Runner.run(agent, "hi")
-    assert order == ["first", "second"]

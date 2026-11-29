@@ -407,11 +407,15 @@ class InjectRequest(BaseModel):
     message: str = Field(max_length=10_000_000)
     # As ChatRequest.attachments: they ride the steer into the run.
     attachments: list[Attachment] | None = Field(default=None, max_length=20)
+    # A unique id of the sender's own for this message: what the answer, the
+    # run's ``user_injected`` / ``input_rejected`` frame and ``/uninject``
+    # name it by. One is made when left out.
+    id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class InjectCancelRequest(BaseModel):
     session_id: str
-    id: int
+    id: str = Field(max_length=64)
 
 
 class ChatResponse(BaseModel):

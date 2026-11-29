@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -32,7 +33,7 @@ from ..checkpointer import RunSnapshot
 from ..runtime.loop import pending_tool_calls
 from ..runtime.resume import normalize_replayed_entries
 from ..session import STATE_META_KEY, TIMING_META_KEY
-from ..steering import InjectedContent
+from ..steering import Injected, InjectedContent
 from ..transcript import InputEntry, ToolResultEntry, entry_from_dict
 from ..types import JsonObject
 from .api.serialization import drop_system_entries
@@ -177,7 +178,7 @@ async def resume_waiting(
         )
         inbox = _queued(claimed)
         if message is not None:
-            inbox.append(InputEntry(role="user", content=message, origin="user"))
+            inbox.append(Injected(message, "user", uuid.uuid4().hex))
         answers = {waiting.call_id: answer} if answer and waiting.call_id else {}
         ctrl = await deps.supervisor.start_resume(
             session_id=sid,
@@ -303,7 +304,7 @@ async def resume_interrupted(
         snapshot=current,
         client=client,
         run_deps=run_deps,
-        inbox=[InputEntry(role="user", content=message, origin="user")],
+        inbox=[Injected(message, "user", uuid.uuid4().hex)],
         autostart=True,
         await_approvals=await_approvals,
         fresh_allowance=True,
@@ -325,9 +326,17 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
         ToolResultEntry(call_id=call.id, output=_STOPPED, is_error=True)
         for call in pending_tool_calls(entries)
     ]
-    # What it had not read yet stays in the chat, as a report that arrives
-    # after a stop does: read with the user's next message.
-    entries += _queued(claimed)
+    # A report it had not read yet stays in the chat, as one that arrives
+    # after a stop does: read with the user's next message. Nothing else
+    # queued does — a message of the user's, a schedule's instruction: no
+    # input guardrail saw it, and from the Session the next run would read it
+    # unasked. (A record from before origins names none, and is kept as then.)
+    queued = cast("list[dict[str, Any]]", claimed.get("queued") or [])
+    entries += [
+        e
+        for e in map(entry_from_dict, queued)
+        if isinstance(e, InputEntry) and e.origin in ("subagent", None)
+    ]
     meta: JsonObject = {}
     if snapshot.started_at is not None:
         meta[TIMING_META_KEY] = {
@@ -376,10 +385,16 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
     return True
 
 
-def _queued(waiting_for: JsonObject) -> list[InputEntry]:
-    """The messages a waiting run had not read yet, oldest first."""
-    queued = cast("list[dict[str, Any]]", waiting_for.get("queued") or [])
-    return [cast(InputEntry, entry_from_dict(e)) for e in queued]
+def _queued(waiting_for: JsonObject) -> list[Injected]:
+    """The messages a waiting run had not read yet, oldest first: back as the
+    mailbox held them. A record from before origins and tokens names neither;
+    such a message is shown as the user's, as it was then."""
+    out: list[Injected] = []
+    for raw in cast("list[dict[str, Any]]", waiting_for.get("queued") or []):
+        entry = cast(InputEntry, entry_from_dict(raw))
+        token = raw.get("token") or uuid.uuid4().hex
+        out.append(Injected(entry.content, entry.origin or "user", token))
+    return out
 
 
 async def _wound_down(deps: RouterDeps, session_id: str) -> None:

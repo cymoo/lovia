@@ -73,7 +73,9 @@ result. The steps below show the actual order.
    dynamic fragments and any per-run `extra_instructions`), workspace
    instructions, plugin instructions, and — for providers without native
    JSON-schema support — the structured-output contract.
-3. Run **input guardrails** once against the built transcript.
+3. Ask the **input guardrails** about each user message of the input; a
+   refusal ends the run here, with nothing saved. (They are asked again about
+   every message a mailbox delivers at the start of a later turn.)
 
 ### Each turn
 

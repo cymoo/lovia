@@ -45,7 +45,9 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Annotated, Any, Awaitable, Callable, Sequence
 
+from .. import events
 from ..exceptions import RunCancelled, UserError
+from ..hooks import AgentHooks
 from ..messages import user
 from ..reliability import DEFAULT_MAX_TURNS, CancelToken, RunBudget
 from ..run_context import RunContext
@@ -173,8 +175,9 @@ class _Record:
     result: "RunResult | None" = None
     error: BaseException | None = None
     text: str = ""
-    mailbox_token: int | None = None
+    mailbox_token: str | None = None
     collected: bool = False  # returned (or announced) via wait_subagents
+    refused: bool = False  # an input guardrail dropped the report
 
     @property
     def done(self) -> bool:
@@ -411,6 +414,16 @@ class Subagents:
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
 
+        hooks = AgentHooks()
+
+        @hooks.on(events.InputRejected)
+        def report_refused(ev: events.InputRejected, _: RunContext[Any]) -> None:
+            # Gone from the mailbox, but not into the transcript: without
+            # this, wait_subagents would tell the model it had been delivered.
+            for rec in registry.records.values():
+                if rec.mailbox_token == ev.token:
+                    rec.refused = True
+
         return PluginInstance(
             tools=[
                 self._spawn_tool(registry),
@@ -420,6 +433,7 @@ class Subagents:
             ],
             view_injectors=[self._injector(registry, bounded=bounded)],
             instructions=instructions,
+            hooks=hooks,
             aclose=aclose,
         )
 
@@ -662,6 +676,13 @@ class Subagents:
                 # Withdrew the still-queued push: return the report directly
                 # instead — it must reach the context exactly once.
                 parts.append(rec.text)
+            elif rec.refused:
+                # Not the guardrail's reason: it may quote the report, and a
+                # tool result is the model's to read.
+                parts.append(
+                    f"{rec.id} finished, but its report was refused by an "
+                    "input guardrail and is not available."
+                )
             else:
                 parts.append(
                     f"{rec.id} finished; its report was already delivered as a message."

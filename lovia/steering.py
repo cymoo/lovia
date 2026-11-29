@@ -2,10 +2,11 @@
 
 The inbound dual of :class:`~lovia.reliability.CancelToken`. Where a cancel
 token signals "stop at the next safe point", a :class:`Mailbox` carries user
-messages *into* a run: the runner drains it at the start of every turn (a safe
-point) and appends each item as a normal ``user`` message, so the model sees it
-on its next call. Whatever is still queued when the run ends is left for the
-caller to feed into the next run.
+messages *into* a run: at the start of every turn (a safe point) the runner
+takes what is queued, asks the agent's input guardrails about each message,
+and appends the accepted ones as normal ``user`` messages, so the model sees
+them on its next call. Whatever is still queued when the run ends is left for
+the caller to feed into the next run.
 
 Like the cancel token, a mailbox is always present on a run: the runner exposes
 the caller-supplied instance — or a default it creates — as
@@ -28,6 +29,7 @@ applies to the web layer's per-session state applies here.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from typing import Union
 
@@ -44,7 +46,7 @@ class Injected:
 
     content: InjectedContent
     origin: str
-    token: int
+    token: str
 
 
 @dataclass
@@ -52,30 +54,45 @@ class Mailbox:
     """A queue of messages to inject into a running agent at turn boundaries."""
 
     _items: list[Injected] = field(default_factory=list, init=False)
-    _seq: int = field(default=0, init=False)
 
-    def push(self, content: InjectedContent, *, origin: str = "user") -> int:
+    def push(
+        self,
+        content: InjectedContent,
+        *,
+        origin: str = "user",
+        token: str | None = None,
+    ) -> str:
         """Queue ``content`` for the next turn; return a token to :meth:`remove` it.
 
         ``origin`` names who produced it (``InputEntry.origin``). Code that
         pushes on its own behalf — a plugin's report, a hook's nudge — says
         so; left out, the message counts as the user's.
-        """
-        self._seq += 1
-        self._items.append(Injected(content, origin, self._seq))
-        return self._seq
 
-    def remove(self, token: int) -> bool:
+        ``token`` names the message from here to the event that settles it
+        (:class:`~lovia.events.UserMessageInjected` or
+        :class:`~lovia.events.InputRejected`). Bring your own — unique, and
+        yours to keep so — when the sender must know it before this returns,
+        or when the message moves to another mailbox; left out, one is made.
+        """
+        token = token or uuid.uuid4().hex
+        self._items.append(Injected(content, origin, token))
+        return token
+
+    def remove(self, token: str) -> bool:
         """Withdraw a still-queued item by its :meth:`push` token.
 
-        Returns ``True`` if it was removed, ``False`` if it was already drained
-        (consumed) or the token is unknown.
+        Returns ``True`` if it was removed, ``False`` if it was already
+        consumed or the token is unknown.
         """
         for i, item in enumerate(self._items):
             if item.token == token:
                 del self._items[i]
                 return True
         return False
+
+    def pending(self) -> list[Injected]:
+        """What is queued, oldest first, left where it is."""
+        return list(self._items)
 
     def drain(self) -> list[Injected]:
         """Return everything queued so far and clear the mailbox (FIFO)."""

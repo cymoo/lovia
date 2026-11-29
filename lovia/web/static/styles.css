@@ -1783,6 +1783,12 @@ body.lv-view-open #files-btn {
   color: var(--lv-danger);
   border-color: var(--lv-border-strong);
 }
+/* A queued message an input guardrail refused: still muted, with why. */
+.lv-rejected-note {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--lv-danger);
+}
 
 .lv-turn-footer {
   display: flex;

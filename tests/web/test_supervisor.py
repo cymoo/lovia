@@ -1243,6 +1243,7 @@ async def test_freeze_answers_dangling_resumed_tool_call() -> None:
     )
     # The mirror a resumed-then-stopped run would carry: a pending, unexecuted call.
     ctrl.run_id = ctrl._mirror_run_id = "run-x"
+    ctrl._admitted = True  # resumed: its input passed before it was saved
     ctrl.completed_mirror = [
         InputEntry(role="user", content="go"),
         AssistantTextEntry(content="on it"),

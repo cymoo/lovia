@@ -504,7 +504,8 @@ host's account may enter — with `RemoteHost.attachments_list` /
 - **A cancelled `shell` call may leave work half-done.** The process group
   is killed on timeout, but a run-level cancel between approval and
   completion behaves like any [sync-tool cancellation](tools.md#sharp-edges):
-  effects may land anyway; resume re-executes dangling calls.
+  effects may land anyway. A resume doesn't run it again: the model is told
+  its outcome is unknown ([interrupted calls](tools.md#interrupted-calls-and-idempotent)).
 - **Background processes are session-scoped.** They die on `close()` and
   are not restored by a checkpoint resume — treat a dev server started with
   `background=true` as something to re-start, not something that survives.

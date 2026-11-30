@@ -60,7 +60,7 @@ print(agent.run_sync("我的订单 A-1042 到哪了？").output)
 - [**审批**](https://cymoo.github.io/lovia/zh/tools/#工具审批)：敏感工具的调用可以由任意 UI
   决定，也可以挂起运行，等有人回来再答。
 - [**Session 与 Checkpoint**](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/)：
-  对话持久化，崩溃的运行从中断处续跑。
+  对话持久化，崩溃的运行从中断处续跑；可能已经执行过的调用不会重复，除非工具声明了幂等。
 - [**上下文压缩**](https://cymoo.github.io/lovia/zh/context/)：从不改写 transcript，
   让 provider 的提示词缓存持续命中。
 - [**工作区**](https://cymoo.github.io/lovia/zh/workspace/)：文件和 shell 工具由同一套

@@ -47,7 +47,7 @@ def recall_tool_result(store: "ResultStore | None") -> Tool:
     nowhere).
     """
 
-    @tool(name="recall_tool_result")
+    @tool(name="recall_tool_result", idempotent=True)
     async def _recall(
         ctx: RunContext[Any],
         ref: Annotated[

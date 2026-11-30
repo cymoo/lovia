@@ -84,6 +84,7 @@ def web_search(impl: WebSearch, *, name: str = "web_search") -> Tool:
         name=name,
         result_renderer=_render_search_results,
         retries=2,
+        idempotent=True,
         description=(
             "Search the web and return a list of {title, url, snippet}.\n"
             f"{FENCE_NOTE}"

@@ -86,6 +86,7 @@ def _where(root: str | None, names: dict[str, str]) -> str:
 
 @tool(
     name="list_workspaces",
+    idempotent=True,
     description=(
         "List the user's workspaces — the directories (local or on another "
         "host) their chats work in, as the sidebar shows them — with each "
@@ -132,6 +133,7 @@ async def _chat_root(deps: RouterDeps, ctx: RunContext[Any]) -> str | None:
 
 @tool(
     name="list_chats",
+    idempotent=True,
     description=(
         "List the user's chats, most recent first (pinned ones lead): id, "
         "title, workspace and last activity. Filter by text in the title, "
@@ -193,6 +195,7 @@ def _chat_line(meta: ChatMeta, names: dict[str, str], current: str | None) -> st
 
 @tool(
     name="read_chat",
+    idempotent=True,
     description=(
         "Read what was said in another chat: the user's and the assistant's "
         "text, no tool calls or results, newest last — a turn not finished "
@@ -293,6 +296,7 @@ def _messages(entries: list[TranscriptEntry]) -> list[tuple[str, str]]:
 
 @tool(
     name="lovia_status",
+    idempotent=True,
     description=(
         "This chat and the app it runs in: the lovia version, this chat's "
         "workspace, permission mode and model, the configured models, and the "

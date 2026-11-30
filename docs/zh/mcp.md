@@ -165,6 +165,9 @@ async with server.session() as conn:      # 只打开一次
   这样的结果是内容片段，不经过任何
   renderer。配置了自定义 `result_renderer` 的服务器是例外：它的 renderer 仍然拿到原始
   `MCPToolResult`，并返回文本。标记了 `isError` 的结果也是文本。
+- **恢复 run 时，被打断的调用只有在服务器给工具标了 `readOnlyHint` 或 `idempotentHint`
+  时才会重跑**。两者默认都是 false，和 [`idempotent=`](tools.md#被打断的调用与-idempotent)
+  一致。经 `call_mcp_tool` 调用的延迟加载工具不会重跑。
 - **支持范围仅限工具。** MCP 提示词、资源浏览、采样、OAuth 和订阅不在支持范围内；
   这个插件只做一件事。
 

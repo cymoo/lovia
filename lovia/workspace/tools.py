@@ -231,6 +231,7 @@ def _render_edit_result(result: Any, ctx: RunContext[Any]) -> Any:
 
 @tool(
     name="read_file",
+    idempotent=True,
     description=(
         "Read a UTF-8 text file.\n"
         "- path is workspace-relative (e.g. 'src/app.py') or absolute.\n"
@@ -271,6 +272,7 @@ DOWNSCALE_HINT = (
 
 @tool(
     name="view_image",
+    idempotent=True,
     description=(
         "Look at an image file: the image itself is returned for you to see.\n"
         "- path is workspace-relative (e.g. 'shots/app.png') or absolute.\n"
@@ -375,6 +377,7 @@ async def edit_file(
 
 @tool(
     name="list_files",
+    idempotent=True,
     description=(
         "List files and directories in the workspace.\n"
         "- Without pattern: lists the direct children of path (directories "
@@ -435,6 +438,7 @@ async def list_files(
 
 @tool(
     name="grep_files",
+    idempotent=True,
     description=(
         "Search file contents in the workspace with a regular expression "
         "(Python re syntax).\n"
@@ -755,6 +759,8 @@ def _process_reminder(statuses: list[ProcessStatus]) -> list[TranscriptEntry] | 
     # Killing changes what every later command observes (ports freed, files
     # no longer being written) — barrier, same as shell.
     parallel=False,
+    # Not idempotent: killing twice is harmless, but the first kill takes the
+    # unread output, so a second returns none of it.
     retries=_NO_RETRY,
 )
 async def kill_process(

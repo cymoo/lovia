@@ -69,6 +69,7 @@ def make_describe_image_tool(vision_model: str | Provider) -> Tool:
 
     @tool(
         name=DESCRIBE_IMAGE,
+        idempotent=True,
         description=(
             "Have an image file described to you (you will get text, not the "
             "image). The paths of images the user attaches are listed in their "

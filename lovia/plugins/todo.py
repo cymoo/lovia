@@ -172,7 +172,12 @@ def _render_result(result: list[TodoItem], ctx: RunContext[Any]) -> str:
 
 
 def _make_tool(store: TodoList, tool_name: str) -> Tool:
-    @tool(name=tool_name, description=_TOOL_DESCRIPTION, result_renderer=_render_result)
+    @tool(
+        name=tool_name,
+        description=_TOOL_DESCRIPTION,
+        result_renderer=_render_result,
+        idempotent=True,  # the whole list each time
+    )
     async def todo_write(
         ctx: RunContext[Any],
         todos: Annotated[

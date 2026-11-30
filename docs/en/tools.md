@@ -37,6 +37,7 @@ Choose safeguards from the Tool's behavior:
 | Read-only and independent | Keep default concurrency |
 | Writes or other non-reentrant side effects | `parallel=False` |
 | Temporary failures are safe to retry | `retries=` and `timeout=` |
+| Safe to call again after a crash (reads, lookups) | `idempotent=True` |
 | Charges, sends, deletes, or other sensitive effects | `permission="ask"` |
 | May return a large payload | `max_output_chars=` |
 
@@ -129,7 +130,8 @@ The details that matter in practice:
   deterministic even while execution is concurrent.
 - Results are checkpointed as they complete and appended to the transcript
   in **completion order**; everything downstream pairs calls to results by
-  `call_id`, so ordering is cosmetic.
+  `call_id`, so ordering is cosmetic. A turn whose calls reuse an id (a
+  provider quirk) runs serially, so its results pair as requested.
 - Stream events of different calls interleave — correlate by `ev.call.id`
   ([Streaming](streaming.md#tools-and-approval)).
 - `parallel=` controls *execution*. The request-side twin — whether the
@@ -156,6 +158,40 @@ async def flaky_lookup(key: str) -> str:
   `kill_process`) set `retries=0`, so `default_tool_retries` never re-runs
   them: a failed mutation may already have happened. Do the same for your own
   tools with side effects.
+
+## Interrupted calls and `idempotent=`
+
+A run can stop while a tool is running — a cancel, a server restart, a
+crash. When the run is [resumed](sessions-and-checkpoints.md#what-resume-actually-does),
+a call with no result is one of two kinds:
+
+- **Never started** (queued behind a barrier, waiting on an approval): it
+  runs as usual.
+- **May have started**: it runs again only if its tool says that is safe.
+  Otherwise its result says the run stopped before the tool returned and its
+  outcome is unknown, and the model decides what to do — check, or call
+  again.
+
+```python
+@tool(idempotent=True)
+async def get_order(order_id: str) -> dict:
+    """Look up an order."""
+    ...
+```
+
+`idempotent=True` declares that calling the tool again with the same
+arguments changes nothing more and returns something as useful — reads and
+lookups. The default is `False`, so a tool that charges, sends, or posts is
+never repeated behind your back. Built-in tools set it where it holds: the
+readers (`read_file`, `list_files`, `grep_files`, `web_fetch`, `web_search`,
+`now`, memory's `recall`, …), `ask_human`, `todo_write` and
+`cancel_subagent` are idempotent; `shell`, `write_file`, `edit_file`,
+`read_process_output`, `kill_process`, memory's `remember` / `forget` and
+the other subagent tools are not. MCP tools take it from their `readOnlyHint` /
+`idempotentHint` annotations ([MCP](mcp.md#how-mcp-tools-behave)).
+
+A tool that raises `RunSuspended` asks to be called again: it is rerun on
+resume whatever its flag, from the start.
 
 ## Output truncation
 

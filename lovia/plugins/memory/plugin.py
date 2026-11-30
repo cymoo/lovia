@@ -1065,7 +1065,8 @@ class Memory:
             return reply
 
         if scope is None:
-
+            # Not idempotent: ``replaces`` deletes a best match, and a second
+            # run could match (and delete) a different note.
             @tool(name="remember", description=_REMEMBER_DESCRIPTION)
             async def remember(
                 fact: Annotated[str, _FACT_DOC],
@@ -1103,6 +1104,7 @@ class Memory:
             else _FORGET_SCOPED_DESCRIPTION.format(name=self.scope_name)
         )
 
+        # Not idempotent, as ``remember(replaces=)``: deletes a best match.
         @tool(name="forget", description=description)
         async def forget(
             fact: Annotated[str, "The full text of the note to remove."],
@@ -1121,7 +1123,7 @@ class Memory:
             else _RECALL_SCOPED_DESCRIPTION.format(name=self.scope_name)
         )
 
-        @tool(name="recall", description=description)
+        @tool(name="recall", description=description, idempotent=True)
         async def recall(
             ctx: RunContext[Any],
             query: Annotated[str, "What to look for in past conversations."],

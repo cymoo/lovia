@@ -118,6 +118,10 @@ def build_handoff_tool(handoff: Handoff) -> Tool:
         # also treats ``_handoff`` itself as a barrier, so this flag cannot
         # be overridden into a race.
         parallel=False,
+        # Without a callback the tool only returns a signal, so a resume may
+        # run it again; ``on_handoff`` may act, and returns before the signal
+        # exists, so one cut off there is not repeated.
+        idempotent=handoff.on_handoff is None,
         # Lets the runner reject a second handoff in the same turn *before*
         # invoking it (and firing its on_handoff side effects) — the first
         # handoff of a turn wins.

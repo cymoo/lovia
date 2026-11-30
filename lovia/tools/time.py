@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 __all__ = ["current_date", "now"]
 
 
-@tool
+@tool(idempotent=True)
 def now(
     tz: Annotated[
         str | None,

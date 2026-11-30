@@ -63,7 +63,8 @@ What the loop gives you, each a few lines away:
 - [**Approvals**](https://cymoo.github.io/lovia/tools/#tool-approval) for
   sensitive tools: answer from any UI, or suspend the run until someone does.
 - [**Sessions and checkpoints**](https://cymoo.github.io/lovia/sessions-and-checkpoints/):
-  conversations persist, and a crashed run resumes where it stopped.
+  conversations persist, and a crashed run resumes where it stopped, without
+  repeating a call that may already have run unless its tool is idempotent.
 - [**Context compaction**](https://cymoo.github.io/lovia/context/) that never
   rewrites the transcript and keeps provider prompt caches warm.
 - [**A workspace**](https://cymoo.github.io/lovia/workspace/): file and shell

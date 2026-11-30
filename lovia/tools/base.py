@@ -151,6 +151,12 @@ class Tool:
     # (``transcript.without_images``) — so the flag is a UX hint, never
     # load-bearing for correctness.
     returns_images: bool = False
+    # Calling it again with the same arguments changes nothing more and
+    # returns something as useful (a read). The runner relies on it in one
+    # place: after an interruption, a call that may already have been
+    # running is run again only when this is true; otherwise its result says
+    # the outcome is unknown. False, as the MCP ``idempotentHint`` defaults.
+    idempotent: bool = False
     # Set by build_handoff_tool: lets the runner recognise a handoff tool
     # *before* invoking it, so a second handoff in the same turn is rejected
     # without firing its on_handoff side effects.
@@ -392,6 +398,7 @@ def tool(
     policies: list[ToolPolicy] | tuple[ToolPolicy, ...] = (),
     parallel: bool = True,
     returns_images: bool = False,
+    idempotent: bool = False,
     strict: bool = False,
 ) -> Tool: ...
 
@@ -410,6 +417,7 @@ def tool(
     policies: list[ToolPolicy] | tuple[ToolPolicy, ...] = (),
     parallel: bool = True,
     returns_images: bool = False,
+    idempotent: bool = False,
     strict: bool = False,
 ) -> Callable[[Callable[..., Any]], Tool]: ...
 
@@ -427,6 +435,7 @@ def tool(
     policies: list[ToolPolicy] | tuple[ToolPolicy, ...] = (),
     parallel: bool = True,
     returns_images: bool = False,
+    idempotent: bool = False,
     strict: bool = False,
 ) -> Tool | Callable[[Callable[..., Any]], Tool]:
     """Decorate a function to turn it into a :class:`Tool`.
@@ -457,6 +466,12 @@ def tool(
     alone, then the rest of the turn's calls proceed. Use it for tools with
     non-reentrant side effects. Cancelling a batch cannot interrupt a sync
     tool's thread (it finishes in the background).
+
+    ``idempotent=True`` declares that calling the tool again with the same
+    arguments changes nothing more and returns something as useful — a read,
+    say. A resumed run then reruns a call that may have been running when
+    the run stopped; otherwise that call is not repeated and the model is
+    told its outcome is unknown.
     """
 
     def make(func: Callable[..., Any]) -> Tool:
@@ -521,6 +536,7 @@ def tool(
             policies=tuple(policies),
             parallel=parallel,
             returns_images=returns_images,
+            idempotent=idempotent,
         )
 
     if fn is None:

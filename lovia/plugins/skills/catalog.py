@@ -190,7 +190,7 @@ class SkillCatalog:
         lines.
         """
 
-        @tool
+        @tool(idempotent=True)
         async def load_skill(
             name: Annotated[
                 str, "The skill name, exactly as listed in the skills index."
@@ -220,7 +220,7 @@ class SkillCatalog:
             )
             return f"[skill: {skill.name}{location}]\n{_frame(skill.body)}"
 
-        @tool
+        @tool(idempotent=True)
         async def read_skill_file(
             name: Annotated[str, "The skill name."],
             relpath: Annotated[str, "Relative path inside the skill directory."],

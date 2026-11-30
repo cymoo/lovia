@@ -769,6 +769,7 @@ class Subagents:
     def _cancel_tool(self, registry: _Registry) -> Tool:
         @tool(
             name="cancel_subagent",
+            idempotent=True,
             description=(
                 "Stop a background subagent. It halts at its next safe point "
                 "and delivers no report."

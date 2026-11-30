@@ -93,6 +93,13 @@ class RunHead:
     # with the model turn that gave it, cleared when it is accepted or sent
     # back: a resume that finds it settles that answer before asking again.
     output_step: JsonObject = field(default_factory=dict)
+    # Ids of the tool calls that may already have been running, with no
+    # result, when the run stopped (an id once per such call). Exact in a head written as the run ends;
+    # ``None`` in one written while it was still going, as nothing then knew
+    # which calls a crash would cut. A resume does not run such a call again
+    # unless its tool is idempotent. Missing (an older snapshot) reads as
+    # ``[]``: every pending call runs, as it used to.
+    in_flight: list[str] | None = field(default_factory=list)
 
     def to_dict(self) -> JsonObject:
         return {
@@ -110,6 +117,7 @@ class RunHead:
             "tool_calls": self.tool_calls,
             "elapsed": self.elapsed,
             "output_step": to_json_safe(self.output_step) or {},
+            "in_flight": self.in_flight,
         }
 
     @classmethod
@@ -129,6 +137,7 @@ class RunHead:
             tool_calls=data.get("tool_calls", 0),
             elapsed=data.get("elapsed", 0.0),
             output_step=data.get("output_step") or {},
+            in_flight=data.get("in_flight", []),
         )
 
     def to_json(self) -> str:
@@ -165,6 +174,7 @@ class RunSnapshot:
     tool_calls: int = 0
     elapsed: float = 0.0
     output_step: JsonObject = field(default_factory=dict)
+    in_flight: list[str] | None = field(default_factory=list)
 
     # ----- head <-> snapshot, used by store implementations -----
 
@@ -186,6 +196,7 @@ class RunSnapshot:
             tool_calls=self.tool_calls,
             elapsed=self.elapsed,
             output_step=self.output_step,
+            in_flight=self.in_flight,
         )
 
     @classmethod
@@ -210,6 +221,7 @@ class RunSnapshot:
             tool_calls=head.tool_calls,
             elapsed=head.elapsed,
             output_step=head.output_step,
+            in_flight=head.in_flight,
         )
 
     # ----- whole-snapshot (de)serialization (tests / direct callers) -----

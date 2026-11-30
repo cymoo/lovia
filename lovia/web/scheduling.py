@@ -293,7 +293,7 @@ _LIST_DESCRIPTION = (
 
 
 def _make_list_tool(store: ChatStore) -> Tool:
-    @tool(name="list_schedules", description=_LIST_DESCRIPTION)
+    @tool(name="list_schedules", description=_LIST_DESCRIPTION, idempotent=True)
     async def list_schedules(ctx: RunContext[Any]) -> str:
         rows = await store.list_schedules()
         if not rows:
@@ -334,6 +334,8 @@ _CANCEL_DESCRIPTION = (
 
 
 def _make_cancel_tool(store: ChatStore) -> Tool:
+    # Not idempotent: rerun after the user turned the schedule back on, a
+    # cancel would undo their decision.
     @tool(name="cancel_schedule", description=_CANCEL_DESCRIPTION)
     async def cancel_schedule(
         ctx: RunContext[Any],

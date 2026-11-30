@@ -219,7 +219,9 @@ def ask_human(channel: HumanChannel, *, name: str = "ask_human") -> Tool:
     # parallel=False: one pending question per run at a time. Humans answer
     # dialogs sequentially, later questions often depend on earlier answers,
     # and a UI can then treat "the run's pending question" as unambiguous.
-    @tool(name=name, parallel=False)
+    # idempotent: a question cut off by a crash went with the process, so
+    # asking it again is what a resume should do.
+    @tool(name=name, parallel=False, idempotent=True)
     async def _ask(
         ctx: RunContext[Any],
         question: Annotated[str, "The question to ask the human."],

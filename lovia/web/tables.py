@@ -28,7 +28,7 @@ MAX_TABLE_BYTES = 64 * 1024
 Cell = str | int | float | bool | None
 
 
-@tool
+@tool(idempotent=True)
 def show_table(
     columns: Annotated[list[str], "Column headings."],
     rows: Annotated[list[list[Cell]], "The rows, each with one value per column."],

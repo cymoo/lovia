@@ -21,6 +21,7 @@ import { reportOf } from './subagent-report.js';
 import { taskName } from './background-items.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from './diagrams.js';
+import { noteChanged } from './changed-files.js';
 import { icon } from './icons.js';
 import { enterToSend, openSettings } from './settings.js';
 import { readFollowups, writeFollowups, dropFollowups } from './followup-cache.js';
@@ -108,8 +109,13 @@ export function highlightCode(container, opts = {}) {
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
 function emitWorkspaceTouch(name, path) {
-  if (name !== 'write_file' && name !== 'edit_file') return;
+  if (!writesFile(name)) return;
   if (path) store.emit('workspace-file-touched', { path });
+}
+
+/** @param {string | undefined} name */
+function writesFile(name) {
+  return name === 'write_file' || name === 'edit_file';
 }
 
 // A sent message's attachments are this chat's files too — the user brought
@@ -309,9 +315,12 @@ function ensureFooter(bubble) {
 
 function appendBubbleContent(bubble, node) {
   if (!bubble || !node) return;
-  // Content lands above the tail: the waiting dots (syncAwaiting), else the
-  // footer — so a step still sees the activity group it extends.
-  const tail = bubble.querySelector(':scope > .lv-awaiting, :scope > .lv-turn-footer');
+  // Content lands above the tail: the files-changed card, the waiting dots
+  // (syncAwaiting), else the footer — so a step still sees the activity
+  // group it extends.
+  const tail = bubble.querySelector(
+    ':scope > .lv-changed, :scope > .lv-awaiting, :scope > .lv-turn-footer',
+  );
   if (isStep(node)) {
     placeStep(bubble, node, tail);
     return;
@@ -3031,6 +3040,10 @@ function renderHistoryWindow({ stickBottom }) {
           // running (its empty <pre> is hidden by CSS).
           if (result) setToolResult(node, result.text, result.isError, result.images);
           else refreshTool(node);
+          // As live: a write that landed is on the reply's files-changed card.
+          if (result && !result.isError && writesFile(call.name)) {
+            noteChanged(currentBubble, toolPath(call.arguments));
+          }
           if (planCalls.has(call)) fillPlanRow(node, parsePlan(call.arguments) ?? []);
           // A result-less ask_human call is still parked server-side: rebuild
           // its interactive card so a reloaded or re-attached tab can answer
@@ -3510,7 +3523,9 @@ async function applyEvent({ event, data }) {
       // A write counts as "touched" once it landed — not at the call, which
       // a denied approval or a failing tool may never turn into a file.
       if (!data.is_error) {
-        emitWorkspaceTouch(data.name, store.toolNodes.get(data.id)?.dataset.toolPath);
+        const node = store.toolNodes.get(data.id);
+        emitWorkspaceTouch(data.name, node?.dataset.toolPath);
+        if (writesFile(data.name)) noteChanged(node?.closest('.lv-bubble'), node?.dataset.toolPath);
       }
       break;
     }

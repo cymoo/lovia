@@ -36,6 +36,7 @@ def search_docs(
 | 纯读取、彼此独立 | 保持默认并发 |
 | 写入或其他不可重入副作用 | `parallel=False` |
 | 临时故障可以安全重试 | `retries=` 与 `timeout=` |
+| 崩溃后可以安全地再调一次（读取、查询） | `idempotent=True` |
 | 涉及费用、发送或删除 | `permission="ask"` |
 | 可能返回大量内容 | `max_output_chars=` |
 
@@ -113,7 +114,8 @@ async def apply_migration(name: str) -> str:
 - Preflight（预算检查、审批、参数校验）总是按请求顺序串行执行，所以审批提示
   和预算计数在并发执行时仍然确定。
 - 结果按完成顺序 checkpoint 并追加进 transcript；下游都通过 `call_id` 配对调用和
-  结果，所以顺序只影响展示。
+  结果，所以顺序只影响展示。同一轮里如果有调用重复使用了同一个 id（provider 的
+  怪癖），这一轮就串行执行，保证结果按请求顺序配对。
 - 不同调用的流式事件会交错；用 `ev.call.id` 关联
   （见[流式输出](streaming.md#工具与审批)）。
 - `parallel=` 控制的是**执行**。请求侧的对应项，也就是模型是否可以在同一轮发出
@@ -137,6 +139,31 @@ async def flaky_lookup(key: str) -> str:
 - 工作区里会改动状态的工具（`write_file`、`edit_file`、`shell`、`kill_process`）
   设了 `retries=0`，`default_tool_retries` 不会重跑它们：一次失败的改动可能已经
   发生了。你自己有副作用的工具也建议这样设置。
+
+## 被打断的调用与 `idempotent=`
+
+run 可能在工具运行时停下：被取消、服务重启、进程崩溃。
+[恢复](sessions-and-checkpoints.md#恢复运行的过程)这个 run 时，没有结果的调用分两种：
+
+- **还没开始**（排在屏障后面、在等审批）：照常执行。
+- **可能已经开始**：只有工具声明可以重跑时才再执行。否则它的结果会说明 run 在工具
+  返回前停下、结果未知，由模型决定下一步：先核实，或者再调一次。
+
+```python
+@tool(idempotent=True)
+async def get_order(order_id: str) -> dict:
+    """查询订单。"""
+    ...
+```
+
+`idempotent=True` 声明：用同样的参数再调一次，不会再改变什么，返回的结果也同样有用，
+比如读取和查询。默认是 `False`，所以扣费、发送、发帖这类工具不会被悄悄重放。内置工具
+在成立的地方设了它：读取类（`read_file`、`list_files`、`grep_files`、`web_fetch`、
+`web_search`、`now` 等）、`kill_process`、`ask_human`、记忆和 todo 工具是幂等的；
+`shell`、`write_file`、`edit_file`、`read_process_output` 和子代理工具不是。MCP 工具按
+它的 `readOnlyHint` / `idempotentHint` 注解来定（见 [MCP](mcp.md)）。
+
+抛出 `RunSuspended` 的工具是在要求之后再调一次：恢复时不管这个标记，都会从头重跑。
 
 ## 输出截断
 

@@ -861,6 +861,7 @@ def web_fetch(
         name=name,
         result_renderer=_render_page,
         retries=2,
+        idempotent=True,
         description=(
             "Fetch a URL and return its content: web pages as Markdown (their "
             "main content when they mark one), PDFs as text, JSON compacted, "

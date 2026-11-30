@@ -189,6 +189,10 @@ single MCP session are unsupported; give each concurrent worker its own.
   parts, which no renderer formats. A server with a custom `result_renderer`
   is the exception: its renderer still gets the raw `MCPToolResult` and
   returns text. A result flagged `isError` is text too.
+- **A resumed run reruns a call cut off mid-flight only if the server
+  annotates the tool `readOnlyHint` or `idempotentHint`** — both default to
+  false, as [`idempotent=`](tools.md#interrupted-calls-and-idempotent)
+  does. A deferred tool reached through `call_mcp_tool` is never rerun.
 - **Scope is deliberately tools-only.** MCP prompts, resource browsing,
   sampling, OAuth, and subscriptions are non-goals; the plugin does one
   thing.

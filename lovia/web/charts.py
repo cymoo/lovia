@@ -81,7 +81,7 @@ def validate_chart_option(option: Mapping[str, Any]) -> None:
     )
 
 
-@tool
+@tool(idempotent=True)
 def show_chart(
     option: Annotated[
         dict[str, Any],

@@ -18,6 +18,7 @@ Three layers, by lifetime:
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -163,6 +164,12 @@ class RunState:
     extra_instructions: str | None = None
     # Set by the tool phase when a handoff tool fired; consumed by the loop.
     pending_handoff: "_HandoffSignal | None" = None
+    # Tool calls, by call id, that may have started and have no result yet:
+    # counted up right before a tool body runs, down when its result lands
+    # (or it puts itself off with RunSuspended). Seeded on resume from the
+    # snapshot's ``in_flight``; the terminal save writes it back there. A
+    # resume does not rerun these unless their tool is idempotent.
+    in_doubt: Counter[str] = field(default_factory=Counter)
     # Boundary between prior session history and THIS run's own entries in the
     # live transcript: ``run_start`` is the index where this run's first entry
     # (its opening input) begins — just past ``[system] + prior history``. The

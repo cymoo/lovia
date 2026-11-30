@@ -356,7 +356,8 @@ await box.aclose()
   都需要 `ShellExecutor` 或隔离主机。文档和生成的 system prompt 都会明确说明这一点。
 - **`denied_paths` 胜过一切，包括你自己的 `readable=` 授权。** 调试“为什么读不了”前，先看优先级。
 - **被取消的 `shell` 调用可能留下半完成状态。** 超时时会杀掉 process group，但运行级取消如果发生在审批后、
-  完成前，就和任何[同步工具取消](tools.md#使用建议)一样：副作用可能仍然发生；恢复会重新执行悬空调用。
+  完成前，就和任何[同步工具取消](tools.md#使用建议)一样：副作用可能仍然发生。恢复时不会再执行它，
+  模型会被告知结果未知（见[被打断的调用](tools.md#被打断的调用与-idempotent)）。
 - **后台进程随 session 存亡。** `close()` 时被杀掉，checkpoint 恢复也不会还原——用
   `background=true` 启动的 dev server 应当被视为需要重启的东西，而不是会一直活着的东西。
   Session 本身活多久由服务层决定：默认随 Run 存亡；在 `lovia web` 中则随聊天存亡（见上文）。

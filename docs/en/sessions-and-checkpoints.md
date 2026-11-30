@@ -163,10 +163,21 @@ between still leaves a replayable snapshot) and `resume_from=` (rehydrate a
 
 Resuming rebuilds the run — system prompt re-rendered, session history
 reloaded, the snapshot's entries appended — and then **drains pending tool
-calls**: calls the crash left without results are re-executed (same turn
-number) before the loop continues. Completed results are never re-run;
-dangling calls are. Design your side-effecting tools for at-least-once, or
-make them idempotent.
+calls** (same turn number) before the loop continues. Completed results are
+never re-run. A call left without a result:
+
+- runs as usual if it never started — queued behind a barrier, or waiting
+  on an approval that is answered now;
+- runs again if it may have started and its tool is
+  [`idempotent=True`](tools.md#interrupted-calls-and-idempotent);
+- otherwise is not run: its result says its outcome is unknown, and the
+  model decides what to do.
+
+The snapshot records which calls may have started when the run stops
+cleanly (cancel, suspension, a limit, an error). After a hard crash it
+can't, so every pending call counts as possibly started. Resume the latest
+snapshot of a run, one owner at a time: an older one passed as
+`resume_from=` knows nothing of what ran since.
 
 Resume works across [handoffs](multi-agent.md): the snapshot records the
 *active* agent by name, and the runner re-resolves it from the entry
@@ -207,9 +218,10 @@ unknown entry `type` is an error.
 - **Reusing a completed `run_id` silently drops your new input** — by
   design (replay). If you meant "next turn of the conversation", that's a
   session, not a checkpoint.
-- **Tools re-execute on resume.** Only calls with stored results are safe;
-  anything dangling runs again. Non-idempotent tools (charges, sends) need
-  their own dedup keyed by `ctx.run_id` + call arguments.
+- **Mark reads `idempotent=True`.** Without it, a read cut off by a crash
+  isn't rerun on resume; the model is told its outcome is unknown and has
+  to ask again. With it on a tool that charges or sends, a crash can repeat
+  the charge.
 - **`run_id` collisions across sessions corrupt nothing but confuse
   everything** — the checkpointer is global; two "runs" sharing an id are
   one run to it. Generate ids, don't compose them from user input.

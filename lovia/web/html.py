@@ -26,7 +26,7 @@ __all__ = ["MAX_HTML_BYTES", "show_html"]
 MAX_HTML_BYTES = 128 * 1024
 
 
-@tool
+@tool(idempotent=True)
 def show_html(
     html: Annotated[
         str, "A complete, self-contained HTML page: inline CSS and JS only."

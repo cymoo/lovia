@@ -885,6 +885,7 @@ class RunLoop:
                 if snapshot is not None
                 else None
             ),
+            in_doubt=_in_doubt(snapshot) if snapshot is not None else Counter(),
         )
 
     async def _resolve_active(
@@ -1009,6 +1010,11 @@ class RunLoop:
                 len(pending),
                 state.turns,
             )
+            # Before anything runs: the head this resumed may be an exact one
+            # that calls these clean. Once one starts, a crash must not leave
+            # that head saying so — a live head says "unknown" (in_flight
+            # None), as a fresh turn's does before its tools run.
+            await self.checkpoints.save_running(state)
             # Mirror the restored turn counter onto the public context, exactly
             # as a normal turn start does — tools draining here must see the
             # turn they belong to, not the RunContext default of 0.
@@ -1302,7 +1308,8 @@ class RunLoop:
         ``Tool.parallel=False`` — and every handoff tool, whatever its flag —
         is an execution barrier: in-flight calls finish first, the tool runs
         inline and alone, then spawning resumes. A batch of only such tools
-        reproduces the serial loop verbatim.
+        reproduces the serial loop verbatim; so does a batch that reuses a
+        call id.
 
         Aborts: a ``BudgetExceeded`` or ``RunSuspended`` from preflight stops
         *spawning* but lets in-flight calls finish and persist (the RunBudget
@@ -1310,11 +1317,17 @@ class RunLoop:
         only unstarted calls are left dangling for a resume to drain. Anything
         else (``RunCancelled``, a checkpoint store failure, an unexpected
         bug, the consumer abandoning the stream) cancels the in-flight tasks
-        promptly; their calls dangle and a resume re-executes them, exactly
-        as a serial abort left every not-yet-run call.
+        promptly; their calls dangle, counted in ``state.in_doubt``, and a
+        resume reruns them only if their tool is idempotent. Calls not yet
+        started dangle uncounted, and a resume runs them as usual.
         """
         batch = _ToolBatch()
         abort: BudgetExceeded | RunSuspended | None = None
+        # Results pair with calls by id, in request order; parallel calls
+        # land in completion order. A batch that reuses an id (a provider
+        # quirk) therefore runs serially, or a result could be paired with
+        # the wrong call and a resume rerun one that already ran.
+        serial = len({call.id for call in calls}) < len(calls)
         try:
             for call in calls:
                 # Surface (and persist) finished work before the next gate —
@@ -1339,7 +1352,7 @@ class RunLoop:
                     continue  # rejected: entry + ToolCallCompleted already out
                 tool, args = outcome.ready
 
-                if tool._handoff or not tool.parallel:
+                if serial or tool._handoff or not tool.parallel:
                     # Execution barrier. ``_handoff`` is checked on its own so
                     # a hand-built Tool(_handoff=True, parallel=True) still
                     # cannot race the first-handoff-wins dedup.
@@ -2074,6 +2087,22 @@ def pending_tool_calls(entries: list[TranscriptEntry]) -> list[ToolCall]:
                 ToolCall(id=entry.call_id, name=entry.name, arguments=entry.arguments)
             )
     return pending
+
+
+def _in_doubt(snapshot: RunSnapshot) -> Counter[str]:
+    """The pending calls of ``snapshot`` that may already have run, by id.
+
+    ``in_flight`` names them when the run stopped cleanly; ``None`` (a head
+    written while the run was live: a crash) puts every pending call in
+    doubt. Carried into the resumed run's count so a stop in this leg can't
+    forget what the last one left uncertain.
+    """
+    listed = snapshot.in_flight
+    return Counter(
+        call.id
+        for call in pending_tool_calls(snapshot.entries)
+        if listed is None or call.id in listed
+    )
 
 
 @dataclass

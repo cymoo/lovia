@@ -159,6 +159,19 @@ def _field(obj: Any, name: str, legacy: str, default: Any = None) -> Any:
     return getattr(obj, legacy, default) if value is None else value
 
 
+def _idempotent(entry: Any) -> bool:
+    """Whether an MCP tool says a repeat call is harmless: read-only, or
+    idempotent. Both hints default to false in the spec, as ``Tool.idempotent``
+    does, so a tool with no annotations is not rerun by a resume."""
+    ann = getattr(entry, "annotations", None)
+    if ann is None:
+        return False
+    return bool(
+        _field(ann, "read_only_hint", "readOnlyHint")
+        or _field(ann, "idempotent_hint", "idempotentHint")
+    )
+
+
 def _approx_bytes(b64: str | None) -> int:
     """Approximate decoded byte length of a base64 string without decoding it."""
     if not b64:
@@ -473,6 +486,7 @@ class MCPConnection:
                     timeout=self.timeout,
                     max_output_chars=self.max_output_chars,
                     result_renderer=renderer,
+                    idempotent=_idempotent(entry),
                 )
             )
         self._tools = tools
@@ -769,6 +783,7 @@ def _deferred_instructions(by_server: list[tuple[str | None, list[str]]]) -> str
 def _make_search_tool(catalog: dict[str, Tool]) -> Tool:
     @tool(
         name="search_mcp_tools",
+        idempotent=True,
         description=(
             "Find deferred MCP tools and return their full definitions "
             "(name, description, parameters JSON schema).\n"

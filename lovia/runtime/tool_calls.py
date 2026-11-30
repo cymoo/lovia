@@ -17,9 +17,11 @@ exactly one :class:`ToolResultEntry` — such calls never dangle. Calls
 interrupted by an abort are the deliberate exception: ``RunCancelled``, a
 checkpoint store failure, or the consumer abandoning the stream cancels the
 turn's in-flight tasks, and a canceled call leaves no entry — it stays
-pending and a resume re-executes it (see ``pending_tool_calls``). Results
-append in completion order — safe, because everything downstream pairs
-calls to results by ``call_id``, never by position.
+pending (see ``pending_tool_calls``). A call that had started stays counted
+in ``RunState.in_doubt``, and a resume reruns it only if its tool is
+idempotent. Results append in completion order — safe, because everything
+downstream pairs calls to results by ``call_id``, never by position (and a
+batch that reuses an id runs serially, so its results pair as requested).
 """
 
 from __future__ import annotations
@@ -105,6 +107,25 @@ def _normalize_call_args(state: RunState, call_id: str) -> None:
 # transient ``ToolCallCompleted`` event regardless.
 _KEEP_RAW_MAX_CHARS = 16_000
 
+# The result a resume gives a call that may already have run, in place of
+# running a tool that is not idempotent again. True whether or not it had
+# started: either way nothing recorded what it did.
+INTERRUPTED = (
+    "Interrupted: the run stopped before this tool returned; its outcome is "
+    "unknown. Check its effect before calling it again."
+)
+
+
+def _landed(state: RunState, call_id: str) -> None:
+    """Take one call of ``call_id`` off ``state.in_doubt``: it has a result
+    now, or it asked to be called again. A no-op for a call never counted
+    (one rejected before it ran), so a count can't go below zero and hide a
+    later call that reuses the id."""
+    if state.in_doubt[call_id] > 0:
+        state.in_doubt[call_id] -= 1
+        if not state.in_doubt[call_id]:
+            del state.in_doubt[call_id]
+
 
 @dataclass
 class PreflightResult:
@@ -136,8 +157,9 @@ class ToolCallProcessor:
     ) -> AsyncIterator[events.Event]:
         """Gate one requested call before execution.
 
-        Serial, in request order: cancel/budget checks, tool lookup, handoff
-        dedup, argument parsing, and the approval flow. Every rejection
+        Serial, in request order: cancel/budget checks, tool lookup, a call
+        a resume found in doubt (not rerun unless its tool is idempotent),
+        handoff dedup, argument parsing, and the approval flow. Every rejection
         appends its error :class:`ToolResultEntry` (via :meth:`_rejected`)
         and yields the matching ``ToolCallCompleted(is_error=True)``; only a
         call that passes every gate fills ``outcome`` for execution. A
@@ -171,6 +193,20 @@ class ToolCallProcessor:
             logger.warning("tool.unknown: %s call_id=%s", call.name, call.id)
             yield self._rejected(state, call, err)
             return
+
+        if state.in_doubt[call.id] > 0:
+            # Only after a resume: the call may already have run when the run
+            # stopped, and nothing recorded what it did.
+            if not tool.idempotent:
+                logger.warning(
+                    "tool.interrupted: %s call_id=%s (outcome unknown, not rerun)",
+                    call.name,
+                    call.id,
+                )
+                yield self._rejected(state, call, INTERRUPTED)
+                return
+            # Safe to repeat: it runs as a fresh call, counted again as it starts.
+            _landed(state, call.id)
 
         if tool._handoff and state.pending_handoff is not None:
             # First handoff of the turn wins. Rejecting *before* invoke means
@@ -383,6 +419,11 @@ class ToolCallProcessor:
             truncate_repr(args),
         )
 
+        # From here the tool may act, so a stop leaves the call in doubt until
+        # its result lands. Counted after ToolCallStarted (a barrier's start
+        # event awaits hooks, and a stop there runs nothing) and with no await
+        # before the tool body.
+        state.in_doubt[call.id] += 1
         try:
             with tool_call_span(tracer, name=tool.name, call_id=call.id):
                 result = await run_tool(
@@ -418,6 +459,9 @@ class ToolCallProcessor:
                 # approval — names its own call: that run's affair, reported
                 # below like its other failures.)
                 exc.call = call
+                # Asking to be called again is the tool's own word that a
+                # rerun is safe: not in doubt.
+                _landed(state, call.id)
                 raise
             # Libraries do raise message-less exceptions (a bare ConnectError
             # from a dropped connection); the class name beats "Tool error: ".
@@ -516,6 +560,7 @@ class ToolCallProcessor:
                 parts=parts,
             )
         )
+        _landed(state, call.id)
         if not is_error:
             logger.info(
                 "tool.done: %s call_id=%s result=%s",
@@ -543,6 +588,7 @@ class ToolCallProcessor:
         state.transcript.append(
             ToolResultEntry(call_id=call.id, output=err, is_error=True)
         )
+        _landed(state, call.id)
         _normalize_call_args(state, call.id)
         return events.ToolCallCompleted(
             call=call, result=err, is_error=True, output=err

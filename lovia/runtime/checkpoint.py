@@ -78,8 +78,13 @@ class CheckpointWriter:
         mask the original run failure.
         """
         status = self.classify(exc)
+        # The run has stopped: what is still counted is exactly what may have
+        # been cut mid-call. (A live head can't know that, so writes None.)
+        in_flight = sorted(+state.in_doubt)
         try:
-            await self._save(state, status=status, error=error_payload(exc))
+            await self._save(
+                state, status=status, error=error_payload(exc), in_flight=in_flight
+            )
         except Exception:
             logger.exception(
                 "checkpoint.%s_snapshot: could not persist run state", status
@@ -160,6 +165,7 @@ class CheckpointWriter:
         status: RunStatus,
         output: object | None = None,
         error: JsonObject | None = None,
+        in_flight: list[str] | None = None,
     ) -> None:
         """Append this run's new entries and refresh the head. ``output`` must
         already be JSON-safe: ``complete`` pre-serializes it;
@@ -187,6 +193,7 @@ class CheckpointWriter:
                 else state.elapsed_before
             ),
             output_step=state.output_step,
+            in_flight=in_flight,
         )
         checkpointer = self.checkpointer
 

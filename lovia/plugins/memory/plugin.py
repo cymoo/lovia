@@ -1065,8 +1065,8 @@ class Memory:
             return reply
 
         if scope is None:
-
-            @tool(name="remember", description=_REMEMBER_DESCRIPTION)
+            # idempotent: writes dedupe by key, so saving a fact again is a no-op.
+            @tool(name="remember", description=_REMEMBER_DESCRIPTION, idempotent=True)
             async def remember(
                 fact: Annotated[str, _FACT_DOC],
                 replaces: Annotated[str, _REPLACES_DOC] = "",
@@ -1092,6 +1092,7 @@ class Memory:
             remember_about,
             name="remember",
             description=_REMEMBER_SCOPED_DESCRIPTION.format(name=self.scope_name),
+            idempotent=True,
         )
 
     def _make_forget(self, scope: _Tier | None = None) -> Tool:
@@ -1103,7 +1104,7 @@ class Memory:
             else _FORGET_SCOPED_DESCRIPTION.format(name=self.scope_name)
         )
 
-        @tool(name="forget", description=description)
+        @tool(name="forget", description=description, idempotent=True)
         async def forget(
             fact: Annotated[str, "The full text of the note to remove."],
         ) -> str:
@@ -1121,7 +1122,7 @@ class Memory:
             else _RECALL_SCOPED_DESCRIPTION.format(name=self.scope_name)
         )
 
-        @tool(name="recall", description=description)
+        @tool(name="recall", description=description, idempotent=True)
         async def recall(
             ctx: RunContext[Any],
             query: Annotated[str, "What to look for in past conversations."],

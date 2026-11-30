@@ -393,17 +393,19 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
 
 
 @pytest.mark.parametrize(
-    ("code", "pointer", "says"),
+    ("code", "pointer", "history", "says"),
     [
-        ("run_active", None, "unfinished work"),  # a run got there first
-        ("too_many_runs", None, "limit"),
-        (None, "r-cut", "unfinished work"),  # a cut-off run is not replaced
+        ("run_active", None, True, "unfinished work"),  # a run got there first
+        ("too_many_runs", None, True, "limit"),
+        (None, "r-cut", True, "unfinished work"),  # a cut-off run is not replaced
         # A pointer a crash left after its checkpoint went holds nothing back.
-        ("too_many_runs", "r-stale", "limit"),
+        ("too_many_runs", "r-stale", True, "limit"),
+        # Its task never got in (a guardrail): nothing to go on from.
+        (None, None, False, "kept nothing"),
     ],
 )
 async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
-    tmp_path, monkeypatch, code, pointer, says
+    tmp_path, monkeypatch, code, pointer, history, says
 ) -> None:
     """The task's chat holds unfinished work, or the server is full: the
     follow-up fails, saying why, and the task chat is left as it was — its
@@ -441,6 +443,10 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
 
     if pointer is not None:
         await deps.store.set_active_run_id("t", pointer)
+    if history:
+        await deps.session.append(
+            "t", [InputEntry(role="user", content="dig", origin="agent")]
+        )
 
     async def load(run_id: str) -> Any:
         from types import SimpleNamespace

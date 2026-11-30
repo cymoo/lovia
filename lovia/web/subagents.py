@@ -225,6 +225,13 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                 deps, child_sid
             ):
                 raise RuntimeError(_TASK_CHAT_BUSY)
+            # … or keep nothing to go on from (its task never got in: an input
+            # guardrail turned it away): the message alone is no task.
+            elif not await deps.session.load(child_sid):
+                raise RuntimeError(
+                    "its chat kept nothing of the task; spawn a new subagent "
+                    "with everything it needs"
+                )
             if parent is not None and task is None:
                 # A switch of the parent's mode reaches the tasks it lists;
                 # one made while this task was being set up missed it. Read

@@ -176,7 +176,9 @@ The model gets four tools and a per-turn status reminder:
   a child's conversation is kept for as long as the run that holds it; a
   `run_child` override gets the follow-up as `ChildSpec(continues=True)`
   with the task's `spawn_id` and the message as `prompt` — the web app
-  goes on in the task's chat.
+  goes on in the task's chat. A task an earlier run spawned is found by its
+  child's `Agent.name` in the asking agent's catalog: give agents that hand
+  off to each other children of distinct names.
 - `cancel_subagent(id)` — cooperative stop, no report.
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,

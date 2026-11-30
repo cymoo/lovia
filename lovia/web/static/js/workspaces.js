@@ -42,6 +42,21 @@ export function isRemote(root) {
 }
 
 /**
+ * Where a remote location is, short, for beside its name: the host
+ * ("box"), the container ("api"), a container and its Docker's host
+ * ("api · box"), or a declared host's name. Users are left out (the name
+ * is to tell places apart); '' for a local path.
+ * @param {string | null | undefined} root
+ */
+export function hostLabel(root) {
+  const m = /^(ssh|docker|docker\+ssh|remote):\/\/([^/]*)(?:\/([^/]*))?/.exec(root || '');
+  if (!m) return '';
+  const [, scheme, host, next = ''] = m;
+  const bare = (/** @type {string} */ s) => s.slice(s.lastIndexOf('@') + 1);
+  return scheme === 'docker+ssh' ? `${bare(next)} · ${bare(host)}` : bare(host);
+}
+
+/**
  * The key of the directory `path` on the host `front` ("ssh://box"), or null
  * when `path` is not one the host can take as typed: it must be absolute or
  * start at the home directory ("~").
@@ -315,6 +330,13 @@ export function groupHeader(group, rerender) {
   name.className = 'lv-ws-group-name';
   name.textContent = group.label;
   toggle.appendChild(name);
+  const where = hostLabel(group.root);
+  if (where) {
+    const host = document.createElement('span');
+    host.className = 'lv-ws-group-host';
+    host.textContent = where;
+    toggle.appendChild(host);
+  }
   toggle.insertAdjacentHTML(
     'beforeend',
     `<span class="lv-ws-group-chevron" aria-hidden="true">${icon('chevron-right', { size: 13 })}</span>`,
@@ -571,6 +593,12 @@ function pathInput(onSubmit, host) {
   /** @type {string[]} */
   let options = [];
   let loaded = false;
+  // A host's first listing waits on its connection (seconds over SSH):
+  // say so, and say why it failed — never "no folders" for a host it
+  // couldn't reach.
+  let connecting = false;
+  /** @type {any} */
+  let failed = null;
   let active = -1;
   /** @type {AbortController | null} */
   let inflight = null;
@@ -608,7 +636,14 @@ function pathInput(onSubmit, host) {
       list.appendChild(opt);
       if (i === active) opt.scrollIntoView?.({ block: 'nearest' });
     });
-    if (loaded && !options.length) {
+    if (failed) {
+      list.appendChild(unreachable(failed, 'lv-ws-path-empty lv-ws-path-error', host?.() || ''));
+    } else if (connecting) {
+      const wait = document.createElement('div');
+      wait.className = 'lv-ws-path-empty';
+      wait.textContent = t('ws.connecting');
+      list.appendChild(wait);
+    } else if (loaded && !options.length) {
       const empty = document.createElement('div');
       empty.className = 'lv-ws-path-empty';
       empty.textContent = t('ws.noFolders');
@@ -623,8 +658,14 @@ function pathInput(onSubmit, host) {
       // A remote host not named yet: nothing to ask, nothing to show.
       options = [];
       loaded = false;
+      failed = null;
       draw();
       return;
+    }
+    if (front && !loaded && !connecting) {
+      connecting = true;
+      failed = null;
+      draw();
     }
     try {
       // Empty: what's in the home directory, without typing it in for them.
@@ -635,10 +676,20 @@ function pathInput(onSubmit, host) {
       if (ctrl.signal.aborted) return;
       options = Array.isArray(found) ? found : [];
       loaded = true;
+      connecting = false;
+      failed = null;
       active = -1;
       draw();
-    } catch {
-      /* aborted or offline: keep what shows */
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      connecting = false;
+      // Unreachable: say why in the list. Offline and the like: keep what shows.
+      if (/** @type {any} */ (err)?.code === 'workspace_unreachable') {
+        failed = err;
+        options = [];
+        loaded = false;
+      }
+      draw();
     }
   };
   const schedule = () => {
@@ -655,6 +706,8 @@ function pathInput(onSubmit, host) {
     inflight?.abort();
     options = [];
     loaded = false;
+    connecting = false;
+    failed = null;
     active = -1;
     draw();
     void fetchNow();
@@ -688,7 +741,17 @@ function pathInput(onSubmit, host) {
       else onSubmit(input.value.trim());
     }
   });
-  return { wrap, input, refresh: reset };
+  /** Say in the list why the host can't be reached (an add that found out). */
+  const showUnreachable = (/** @type {any} */ err) => {
+    clearTimeout(timer);
+    inflight?.abort();
+    options = [];
+    loaded = false;
+    connecting = false;
+    failed = err;
+    draw();
+  };
+  return { wrap, input, refresh: reset, showUnreachable };
 }
 
 /**
@@ -707,6 +770,37 @@ function folderError(err) {
     return t('ws.errNotAllowed', { why: err.hint || '' });
   }
   return String(err?.message || err);
+}
+
+/**
+ * Why a host can't be reached, in two lines: what the server — quoting the
+ * host, or Docker — said, then what to check, in the page's language (in
+ * place of the server's English hint, which says the same).
+ * @param {any} err a `workspace_unreachable` error
+ * @param {string} className the box's class
+ * @param {string} [front] the location's front ("ssh://box"): what to check
+ *   depends on its kind
+ */
+function unreachable(err, className, front = '') {
+  const hint = err?.hint ? ` — ${err.hint}` : '';
+  const message = String(err?.message || '');
+  const said = hint && message.endsWith(hint) ? message.slice(0, -hint.length) : message;
+  const kind = front.slice(0, front.indexOf('://'));
+  const check = document.createElement('span');
+  check.className = 'lv-ws-unreachable-check';
+  check.textContent = t(
+    kind === 'ssh'
+      ? 'ws.checkSsh'
+      : kind === 'docker'
+        ? 'ws.checkDocker'
+        : kind === 'docker+ssh'
+          ? 'ws.checkDockerSsh'
+          : 'ws.unreachableCheck',
+  );
+  const box = document.createElement('div');
+  box.className = className;
+  box.append(t('ws.errUnreachable', { why: said }), check);
+  return box;
 }
 
 /** @param {string} text */
@@ -881,18 +975,26 @@ export function addWorkspaceDialog() {
       const target = front === undefined ? path : remoteKey(front, path);
       if (target === null) return fail(t('ws.errAbsolute'));
       okBtn.disabled = true;
+      // A host is asked first (seconds over SSH): the button says so.
+      if (front !== undefined) okBtn.textContent = t('ws.connecting');
       try {
         added = await api.addWorkspace(target);
       } catch (err) {
-        fail(folderError(err));
+        // A host out of reach is said where its folders would be, once.
+        if (/** @type {any} */ (err)?.code === 'workspace_unreachable') showUnreachable(err);
+        else fail(folderError(err));
         okBtn.disabled = false;
+        okBtn.textContent = t('ws.addBtn');
         return;
       }
       await reloadList();
       toast(t('ws.added', { name: workspaceName(added?.root) }));
       dialog.close('ok');
     };
-    const { wrap, input, refresh } = pathInput((path) => void submit(path), where.front);
+    const { wrap, input, refresh, showUnreachable } = pathInput(
+      (path) => void submit(path),
+      where.front,
+    );
     const localPlaceholder = input.placeholder;
     const placeholder = () =>
       where.front() === undefined ? localPlaceholder : t('ws.pathPlaceholder');

@@ -214,9 +214,10 @@ def build_workspaces_router(deps: RouterDeps) -> APIRouter:
         as typed (``~`` kept), within what this server allows to be added.
 
         With ``host`` — the front of a remote location's key, ``ssh://box`` —
-        the folders are that host's. Nothing to suggest (a host that can't
-        be reached included) is an empty list: this only feeds a picker, and
-        adding the location is what reports why.
+        the folders are that host's. Nothing to suggest is an empty list:
+        this only feeds a picker. Except a host that can't be reached, a 502
+        ``workspace_unreachable`` saying why — so the picker never reads it as
+        a folder with nothing in it.
         """
         _require_switch(deps)
         switch = deps.workspace_switch
@@ -233,7 +234,9 @@ def build_workspaces_router(deps: RouterDeps) -> APIRouter:
                 return []
             try:
                 return await switch.remote_host(ref).complete_dirs(path or "~/")
-            except (UserError, WorkspaceError, OSError):
+            except WorkspaceError as exc:
+                raise WebError.from_exc(502, "workspace_unreachable", exc) from exc
+            except (UserError, OSError):
                 return []
         if switch.roots is None:
             return []

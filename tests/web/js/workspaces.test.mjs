@@ -112,6 +112,15 @@ test('a remote location is a key spelled like a URL; a path is local', () => {
   }
 });
 
+test('hostLabel: where a remote folder is, short, without users', () => {
+  const { hostLabel } = load();
+  assert.equal(hostLabel('ssh://neo@box/srv/app'), 'box');
+  assert.equal(hostLabel('docker://dev@api/app'), 'api');
+  assert.equal(hostLabel('docker+ssh://me@box/dev@api/app'), 'api · box');
+  assert.equal(hostLabel('remote://far/~/app'), 'far');
+  for (const local of ['/srv/app', '~/app', '', null]) assert.equal(hostLabel(local), '');
+});
+
 test('remoteKey: a host and a typed path make the key the server stores', () => {
   const { remoteKey } = load();
   assert.equal(remoteKey('ssh://box', '/srv/app'), 'ssh://box/srv/app');

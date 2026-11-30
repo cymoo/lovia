@@ -689,6 +689,14 @@ def test_a_host_that_cannot_be_reached_is_said_so_not_dropped(places) -> None:
             502,
             "workspace_unreachable",
         )
+        # The folder picker too: never an empty list ("no folders") for it.
+        res = c.get(
+            "/api/workspaces/dirs", params={"path": "/", "host": "remote://gone"}
+        )
+        assert (res.status_code, res.json()["detail"]["code"]) == (
+            502,
+            "workspace_unreachable",
+        )
         # An upload waits with the chat, here: the host is not asked yet.
         draft = "ab" * 16
         up = c.post(

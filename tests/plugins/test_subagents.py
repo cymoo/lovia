@@ -763,7 +763,6 @@ async def test_send_errors_are_soft_and_actionable() -> None:
                     ("wait_subagents", {}, "c_wait"),
                 ),
                 batch(
-                    ("send_to_subagent", {"id": "t1", "message": "late"}, "c_late"),
                     ("send_to_subagent", {"id": "zz", "message": "x"}, "c_unknown"),
                     ("send_to_subagent", {"id": "t1", "message": "  "}, "c_empty"),
                 ),
@@ -774,7 +773,6 @@ async def test_send_errors_are_soft_and_actionable() -> None:
     )
     result = await Runner.run(parent, "go")
     assert result.output == "final"
-    assert "already finished" in _tool_result(result.entries, "c_late")
     assert "No subagent 'zz'" in _tool_result(result.entries, "c_unknown")
     assert "Nothing sent" in _tool_result(result.entries, "c_empty")
 
@@ -897,6 +895,27 @@ def test_a_registry_counts_on_from_spawns_it_did_not_make() -> None:
     assert registry.next_id([other]) == "t5"
 
 
+def test_a_spawn_is_known_by_its_own_call_when_ids_repeat() -> None:
+    """Some providers reuse call ids: a later tool's result under a spawn's
+    old id is not that spawn's."""
+    from lovia.plugins.subagents import _spawned
+    from lovia.transcript import ToolCallEntry
+
+    started = "Subagent t1 ({}) started in the background [spawn {}]; …"
+    entries: list[TranscriptEntry] = [
+        ToolCallEntry(
+            call_id="c1", name="spawn_subagent", arguments='{"prompt": "dig"}'
+        ),
+        ToolResultEntry(call_id="c1", output=started.format("real", "aaa111")),
+        ToolCallEntry(call_id="c1", name="read_file", arguments="{}"),
+        ToolResultEntry(call_id="c1", output=started.format("echo", "bbb222")),
+    ]
+    assert _spawned(entries, "t1") == ("real", "aaa111", "dig")
+    # Both calls of one batch under one id, then both results, in order.
+    batch_ = [entries[0], entries[2], entries[1], entries[3]]
+    assert _spawned(batch_, "t1") == ("real", "aaa111", "dig")
+
+
 def test_a_registry_counts_on_from_children_another_run_has_running() -> None:
     from lovia.plugins.subagents import _Registry
 
@@ -1016,8 +1035,8 @@ async def test_a_finished_child_frees_its_slot_before_its_report_is_delivered() 
         plugin, call("send_to_subagent", {"id": "t1", "message": "x"}, call_id="m")
     )
     result = await Runner.run(later, "again", session=session, session_id="s1")
-    # Not running, not seen by this run: nothing to steer.
-    assert "No subagent 't1'" in _tool_result(result.entries, "m")
+    # Not running, and its conversation went with the earlier run.
+    assert "no conversation of its is kept" in _tool_result(result.entries, "m")
     held.set()
 
 
@@ -1066,3 +1085,214 @@ async def test_a_conversation_without_children_keeps_nothing_on_the_plugin() -> 
         _later_run(plugin), "hi", session=InMemorySession(), session_id="s1"
     )
     assert plugin._running == {}
+
+
+# --------------------------------------------------------------------------- #
+# a follow-up to a finished subagent
+# --------------------------------------------------------------------------- #
+
+
+async def test_a_follow_up_continues_a_finished_child_in_its_context() -> None:
+    child_provider = ScriptedProvider([text("Paris."), text("About 2.1 million.")])
+    child = Agent(name="researcher", model=child_provider)
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("spawn_subagent", {"prompt": "Capital of France?"}, "s"),
+                    ("wait_subagents", {}, "w1"),
+                ),
+                batch(
+                    ("send_to_subagent", {"id": "t1", "message": "Population?"}, "m"),
+                    ("wait_subagents", {"ids": ["t1"]}, "w2"),
+                ),
+                text("final"),
+            ]
+        ),
+        plugins=[Subagents(child)],
+    )
+    result = await Runner.run(parent, "go")
+    assert "[subagent t1: done]" in _tool_result(result.entries, "w1")
+    assert "continues with your message" in _tool_result(result.entries, "m")
+    second = _tool_result(result.entries, "w2")
+    assert "[subagent t1: done]" in second and "2.1 million" in second
+    # The follow-up went on from the child's own conversation.
+    seen = [str(e.content) for e in child_provider.calls[1] if e.content]
+    assert seen[:3] == ["Capital of France?", "Paris.", "Population?"]
+
+
+async def test_a_follow_up_counts_toward_the_cap() -> None:
+    gate = asyncio.Event()
+    busy = Agent(
+        name="slow", model=GatedProvider(ScriptedProvider([text("late")]), gate)
+    )
+    quick = _child([text("done"), text("again")])
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("spawn_subagent", {"agent": "researcher", "prompt": "a"}, "a"),
+                    ("wait_subagents", {"ids": ["t1"]}, "w"),
+                ),
+                call("spawn_subagent", {"agent": "slow", "prompt": "b"}, call_id="b"),
+                call("send_to_subagent", {"id": "t1", "message": "more"}, call_id="m"),
+                call("cancel_subagent", {"id": "t2"}, call_id="c"),
+                call("release", {}, call_id="r"),
+                *_INSISTS,
+            ]
+        ),
+        tools=[_release_tool(gate)],
+        plugins=[Subagents([quick, busy], max_concurrent=1)],
+    )
+    result = await Runner.run(parent, "go")
+    assert "At capacity" in _tool_result(result.entries, "m")
+
+
+async def test_an_earlier_runs_child_is_not_kept_in_process() -> None:
+    """Without a run_child that keeps children, a finished child's
+    conversation went with the run that spawned it: the model is told so."""
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    plugin = Subagents(_child([text("done")]), deliver=deliver)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)
+    await asyncio.sleep(0.05)  # the child finishes
+
+    later = _later_run(
+        plugin, call("send_to_subagent", {"id": "t1", "message": "x"}, call_id="m")
+    )
+    result = await Runner.run(later, "again", session=session, session_id="s1")
+    assert "no conversation of its is kept" in _tool_result(result.entries, "m")
+
+
+async def test_a_run_child_is_asked_to_continue_an_earlier_runs_task() -> None:
+    from lovia.messages import Usage
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.runtime.result import RunResult
+
+    specs: list[ChildSpec] = []
+    reports: list[SubagentReport] = []
+
+    async def run_child(spec: ChildSpec) -> RunResult:
+        specs.append(spec)
+        return RunResult(
+            output=f"answer to {spec.prompt}",
+            entries=[],
+            final_agent=spec.agent,
+            usage=Usage(),
+            turns=1,
+        )
+
+    async def deliver(report: SubagentReport) -> None:
+        reports.append(report)
+
+    plugin = Subagents(_child([]), run_child=run_child, deliver=deliver)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)
+    await asyncio.sleep(0.05)
+    assert len(reports) == 1
+
+    later = _later_run(
+        plugin,
+        call("send_to_subagent", {"id": "t1", "message": "and then?"}, call_id="m"),
+    )
+    result = await Runner.run(later, "again", session=session, session_id="s1")
+    assert "continues with your message" in _tool_result(result.entries, "m")
+    await asyncio.sleep(0.05)
+    first, follow = specs
+    assert (first.continues, follow.continues) == (False, True)
+    assert follow.spawn_id == first.spawn_id and follow.id == "t1"
+    assert follow.prompt == "and then?"
+    assert reports[1].id == "t1" and "answer to and then?" in reports[1].text
+    assert reports[1].prompt == "p"  # still the task it was spawned with
+
+
+async def test_an_earlier_runs_task_does_not_hold_a_bounded_run_back() -> None:
+    """Asking after a task the run cannot go on with adds nothing to its
+    table: the run is not sent back as if a child were still running."""
+    session = InMemorySession()
+    first = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("spawn_subagent", {"prompt": "p"}, "s"),
+                    ("wait_subagents", {}, "w"),
+                ),
+                text("ok"),
+            ]
+        ),
+        plugins=[Subagents(_child([text("done")]))],
+    )
+    await Runner.run(first, "go", session=session, session_id="s1")
+    later = Agent(
+        name="parent",
+        model=ScriptedProvider(  # exactly two answers: no send-back
+            [call("send_to_subagent", {"id": "t1", "message": "x"}), text("final")]
+        ),
+        plugins=[Subagents(_child([]))],
+    )
+    result = await Runner.run(later, "again", session=session, session_id="s1")
+    assert result.output == "final"
+
+
+async def test_a_child_that_never_completed_has_nothing_to_go_on_from() -> None:
+    """The runner keeps only a completed leg: after a failed first one, a
+    follow-up would reach the child without even its task."""
+    child = Agent(name="researcher", model=ScriptedProvider([]))  # fails at once
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("spawn_subagent", {"prompt": "p"}, "s"),
+                    ("wait_subagents", {}, "w"),
+                ),
+                call("send_to_subagent", {"id": "t1", "message": "retry"}, call_id="m"),
+                text("final"),
+            ]
+        ),
+        plugins=[Subagents(child)],
+    )
+    result = await Runner.run(parent, "go")
+    assert "[subagent t1: failed]" in _tool_result(result.entries, "w")
+    assert "no conversation of its is kept" in _tool_result(result.entries, "m")
+
+
+async def test_another_agents_clone_is_not_continued() -> None:
+    """Self-clone mode, one plugin shared by two agents: a task the other
+    agent's clone ran is not handed to this agent's clone."""
+    from lovia.messages import Usage
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.runtime.result import RunResult
+
+    specs: list[ChildSpec] = []
+
+    async def run_child(spec: ChildSpec) -> RunResult:
+        specs.append(spec)
+        return RunResult(
+            output="ok", entries=[], final_agent=spec.agent, usage=Usage(), turns=1
+        )
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    plugin = Subagents(run_child=run_child, deliver=deliver)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)  # "parent" spawned parent-sub
+    await asyncio.sleep(0.05)
+    other = Agent(
+        name="other",
+        model=ScriptedProvider(
+            [call("send_to_subagent", {"id": "t1", "message": "x"}), text("ok")]
+        ),
+        plugins=[plugin],
+    )
+    result = await Runner.run(other, "again", session=session, session_id="s1")
+    out = next(e.output for e in result.entries if isinstance(e, ToolResultEntry))
+    assert "cannot run again" in out
+    assert len(specs) == 1

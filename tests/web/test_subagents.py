@@ -319,6 +319,168 @@ async def test_wired_plugin_delivers_end_to_end(caplog) -> None:
     assert "subagent-report:t1: delivered to idle session s3" in caplog.text
 
 
+async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
+    """Report → the parent asks more → the child goes on in its task chat,
+    with all it had there → a second report."""
+    import re
+    from pathlib import Path
+
+    from lovia.transcript import ToolResultEntry
+
+    child_provider = ScriptedProvider([text("Paris."), text("About 2.1 million.")])
+    child = Agent(name="researcher", model=child_provider)
+    provider = ScriptedProvider(
+        [
+            call("spawn_subagent", {"prompt": "Capital of France?"}),
+            text("asked"),
+            text("noted"),  # the first report's run
+            call("send_to_subagent", {"id": "t1", "message": "Population?"}),
+            text("asked again"),
+            text("noted again"),  # the second report's run
+        ]
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(child)])
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s9", agent="bot", title="chat")
+
+    async def say(message: str) -> None:
+        await deps.supervisor.start(
+            session_id="s9",
+            agent=agent,
+            input=message,
+            is_new=False,
+            title_message=None,
+            autostart=True,
+            source="user",
+        )
+
+    async def reported(n: int) -> bool:
+        if deps.supervisor.get("s9") is not None:
+            return False
+        entries = await deps.session.load("s9")
+        reports = [e for e in entries if getattr(e, "origin", None) == "subagent"]
+        return len(reports) == n
+
+    await say("go")
+    await _poll(lambda: reported(1))
+    await say("and the population?")
+    await _poll(lambda: reported(2))
+
+    (task,) = await deps.store.list_children("s9")  # the same task chat
+    inputs = [
+        e.content for e in await deps.session.load(task.id) if isinstance(e, InputEntry)
+    ]
+    assert inputs == ["Capital of France?", "Population?"]
+    # Its second leg saw the first.
+    seen = [str(e.content) for e in child_provider.calls[1] if e.content]
+    assert seen[:3] == ["Capital of France?", "Paris.", "Population?"]
+    last = [
+        e.content
+        for e in await deps.session.load("s9")
+        if getattr(e, "origin", None) == "subagent"
+    ][-1]
+    assert "[subagent t1: done]" in str(last) and "2.1 million" in str(last)
+    # The chat leads from the follow-up's card to the task, as from a spawn's.
+    js = (Path(__file__).parents[2] / "lovia/web/static/js/tools.js").read_text()
+    literal = re.search(r"const CONTINUED_TASK = /(.+)/;", js).group(1)  # type: ignore[union-attr]
+    (sent,) = [
+        e.output
+        for e in await deps.session.load("s9")
+        if isinstance(e, ToolResultEntry) and "continues with your message" in e.output
+    ]
+    found = re.match(literal, sent)
+    assert found is not None and found.group(1) == task.origin_ref
+
+
+@pytest.mark.parametrize(
+    ("code", "pointer", "history", "says"),
+    [
+        ("run_active", None, True, "unfinished work"),  # a run got there first
+        ("too_many_runs", None, True, "limit"),
+        (None, "r-cut", True, "unfinished work"),  # a cut-off run is not replaced
+        # A pointer a crash left after its checkpoint went holds nothing back.
+        ("too_many_runs", "r-stale", True, "limit"),
+        # Its task never got in (a guardrail): nothing to go on from.
+        (None, None, False, "kept nothing"),
+    ],
+)
+async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
+    tmp_path, monkeypatch, code, pointer, history, says
+) -> None:
+    """The task's chat holds unfinished work, or the server is full: the
+    follow-up fails, saying why, and the task chat is left as it was — its
+    own permission mode included."""
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.reliability import CancelToken
+    from lovia.steering import Mailbox
+    from lovia.web import WorkspaceSwitch
+    from lovia.web.errors import WebError
+    from lovia.web.subagents import subagent_runner
+    from lovia.workspace import Workspace
+
+    agent = Agent(
+        name="bot",
+        model=ScriptedProvider([]),
+        workspace=Workspace.local(str(tmp_path)),
+    )
+    app = create_app(
+        agent, store=ChatStore.in_memory(), titles=False, workspaces=WorkspaceSwitch()
+    )
+    deps = app.state.deps
+    root = str(tmp_path.resolve())
+    await deps.store.upsert(
+        "p", agent="bot", title="chat", workspace_root=root, workspace_mode="trusted"
+    )
+    await deps.store.upsert(
+        "t",
+        agent="bot",
+        title="task",
+        parent_id="p",
+        spawn_id="abc123",
+        workspace_root=root,
+        workspace_mode="readonly",
+    )
+
+    if pointer is not None:
+        await deps.store.set_active_run_id("t", pointer)
+    if history:
+        await deps.session.append(
+            "t", [InputEntry(role="user", content="dig", origin="agent")]
+        )
+
+    async def load(run_id: str) -> Any:
+        from types import SimpleNamespace
+
+        # Only r-cut is a resumable checkpoint; r-stale's went (or finished).
+        return SimpleNamespace(status="interrupted") if run_id == "r-cut" else None
+
+    monkeypatch.setattr(deps.store.checkpointer, "load", load)
+
+    async def busy(**_kw: Any) -> Any:
+        assert code is not None, "a cut-off task chat starts nothing"
+        raise WebError(409, code, "refused")
+
+    monkeypatch.setattr(deps.supervisor, "start", busy)
+    spec = ChildSpec(
+        id="t1",
+        spawn_id="abc123",
+        agent=agent,
+        prompt="more?",
+        token=CancelToken(),
+        parent_session_id="p",
+        max_turns=None,
+        budget=None,
+        mailbox=Mailbox(),
+        continues=True,
+    )
+    with pytest.raises(RuntimeError, match=says):
+        await subagent_runner(deps)(spec)
+    task = await deps.store.get("t")
+    assert task is not None and task.workspace_mode == "readonly"
+    if pointer is not None:
+        assert await deps.store.get_active_run_id("t") == pointer
+
+
 async def test_run_source_filter_tags_task_context_logs() -> None:
     import logging
 

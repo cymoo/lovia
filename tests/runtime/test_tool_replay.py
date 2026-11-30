@@ -183,9 +183,15 @@ async def test_parallel_calls_settle_by_their_own_tool() -> None:
     task = asyncio.create_task(
         Runner.run(agent, "go", checkpoint=CheckpointOptions(cp, "r"))
     )
-    while len(t.runs) < 2:
-        await asyncio.sleep(0.01)
-    task.cancel()
+
+    async def both_started() -> None:
+        while len(t.runs) < 2:
+            await asyncio.sleep(0.01)
+
+    try:
+        await asyncio.wait_for(both_started(), timeout=2)  # parallel, not serial
+    finally:
+        task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     snap = await cp.load("r")
@@ -480,6 +486,37 @@ async def test_the_session_history_is_not_drained() -> None:
     assert t.runs == []
     own = result.entries[-3:]
     assert [e.output for e in own if isinstance(e, ToolResultEntry)] == [INTERRUPTED]
+
+
+async def test_a_rejected_rerun_does_not_take_a_same_id_calls_mark() -> None:
+    # After a crash both calls with id x are in doubt. The first (a read) is
+    # released to run again, then denied; the second (a write) must still be
+    # settled, not run as though it never started.
+    t = _Counting()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([text("ok")]),
+        tools=[t.make("look", idempotent=True, permission="deny"), t.make("post")],
+    )
+    snap = _snapshot(("x", "look"), ("x", "post"), in_flight=None)
+    result = await Runner.run(agent, [], checkpoint=CheckpointOptions(resume_from=snap))
+    assert t.runs == []
+    assert _results(result.entries)["x"][1] == INTERRUPTED
+
+
+async def test_a_loaded_snapshot_does_not_alias_the_store() -> None:
+    cp = InMemoryCheckpointer()
+    snap = _snapshot(("c1", "post"), in_flight=["c1"])
+    head = snap.head
+    await cp.append("r", snap.entries, head)
+    assert head.in_flight is not None
+    head.in_flight.clear()
+    loaded = await cp.load("r")
+    assert loaded is not None and loaded.in_flight == ["c1"]
+    assert loaded.in_flight is not None
+    loaded.in_flight.clear()
+    again = await cp.load("r")
+    assert again is not None and again.in_flight == ["c1"]
 
 
 def test_a_handoff_is_idempotent_only_without_a_callback() -> None:

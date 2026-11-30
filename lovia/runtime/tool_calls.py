@@ -117,10 +117,10 @@ INTERRUPTED = (
 
 
 def _landed(state: RunState, call_id: str) -> None:
-    """Take one call of ``call_id`` off ``state.in_doubt``: it has a result
-    now, or it asked to be called again. A no-op for a call never counted
-    (one rejected before it ran), so a count can't go below zero and hide a
-    later call that reuses the id."""
+    """Take one call of ``call_id`` off ``state.in_doubt``: its tool body
+    ended with a result, it asked to be called again, or a resume settled
+    or released it. Never below zero, which would hide a later call that
+    reuses the id."""
     if state.in_doubt[call_id] > 0:
         state.in_doubt[call_id] -= 1
         if not state.in_doubt[call_id]:
@@ -198,9 +198,13 @@ class ToolCallProcessor:
                     call.name,
                     call.id,
                 )
+                _landed(state, call.id)
                 yield self._rejected(state, call, INTERRUPTED)
                 return
-            # Safe to repeat: it runs as a fresh call, counted again as it starts.
+            # Safe to repeat: it runs as a fresh call, counted again as it
+            # starts. (Taken off here, once: should a later gate reject it,
+            # that rejection must not take another call's mark that shares
+            # its id — no other rejection touches the count.)
             _landed(state, call.id)
 
         if tool is None:
@@ -589,7 +593,6 @@ class ToolCallProcessor:
         state.transcript.append(
             ToolResultEntry(call_id=call.id, output=err, is_error=True)
         )
-        _landed(state, call.id)
         _normalize_call_args(state, call.id)
         return events.ToolCallCompleted(
             call=call, result=err, is_error=True, output=err

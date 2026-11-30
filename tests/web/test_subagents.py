@@ -393,15 +393,17 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
 
 
 @pytest.mark.parametrize(
-    ("code", "cut_off", "says"),
+    ("code", "pointer", "says"),
     [
-        ("run_active", False, "unfinished work"),  # a run got there first
-        ("too_many_runs", False, "limit"),
-        (None, True, "unfinished work"),  # a cut-off run is not replaced
+        ("run_active", None, "unfinished work"),  # a run got there first
+        ("too_many_runs", None, "limit"),
+        (None, "r-cut", "unfinished work"),  # a cut-off run is not replaced
+        # A pointer a crash left after its checkpoint went holds nothing back.
+        ("too_many_runs", "r-stale", "limit"),
     ],
 )
 async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
-    tmp_path, monkeypatch, code, cut_off, says
+    tmp_path, monkeypatch, code, pointer, says
 ) -> None:
     """The task's chat holds unfinished work, or the server is full: the
     follow-up fails, saying why, and the task chat is left as it was — its
@@ -437,8 +439,13 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
         workspace_mode="readonly",
     )
 
-    if cut_off:
-        await deps.store.set_active_run_id("t", "r-cut")
+    if pointer is not None:
+        await deps.store.set_active_run_id("t", pointer)
+
+    async def load(run_id: str) -> Any:
+        return object() if run_id == "r-cut" else None  # only r-cut is kept
+
+    monkeypatch.setattr(deps.store.checkpointer, "load", load)
 
     async def busy(**_kw: Any) -> Any:
         assert code is not None, "a cut-off task chat starts nothing"
@@ -461,8 +468,8 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
         await subagent_runner(deps)(spec)
     task = await deps.store.get("t")
     assert task is not None and task.workspace_mode == "readonly"
-    if cut_off:
-        assert await deps.store.get_active_run_id("t") == "r-cut"
+    if pointer is not None:
+        assert await deps.store.get_active_run_id("t") == pointer
 
 
 async def test_run_source_filter_tags_task_context_logs() -> None:

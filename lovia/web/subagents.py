@@ -84,6 +84,17 @@ _TASK_CHAT_BUSY = (
 )
 
 
+async def _unfinished(deps: "RouterDeps", sid: str) -> bool:
+    """Whether chat ``sid`` has a run that may go on (waiting on a card, or
+    cut off): its pointer names a checkpoint that is still there. A pointer
+    left behind by a crash after its run's checkpoint went names nothing."""
+    store = deps.store
+    run_id = await store.get_active_run_id(sid)
+    if run_id is None or store.checkpointer is None:
+        return False
+    return await store.checkpointer.load(run_id) is not None
+
+
 async def _task_chat(deps: "RouterDeps", spec: ChildSpec) -> "ChatMeta":
     """The task chat a follow-up goes on in: the parent's task of this spawn."""
     if spec.parent_session_id is not None:
@@ -209,9 +220,8 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             # one cut off, whatever its agent): not the parent's to take over.
             # It runs under the task chat's own mode, which a switch of the
             # parent's already reaches.
-            elif (
-                deps.supervisor.get(child_sid) is not None
-                or await deps.store.get_active_run_id(child_sid) is not None
+            elif deps.supervisor.get(child_sid) is not None or await _unfinished(
+                deps, child_sid
             ):
                 raise RuntimeError(_TASK_CHAT_BUSY)
             if parent is not None and task is None:

@@ -909,6 +909,9 @@ def test_a_spawn_is_known_by_its_own_call_when_ids_repeat() -> None:
         ToolResultEntry(call_id="c1", output=started.format("echo", "bbb222")),
     ]
     assert _spawned(entries, "t1") == ("real", "aaa111")
+    # Both calls of one batch under one id, then both results, in order.
+    batch_ = [entries[0], entries[2], entries[1], entries[3]]
+    assert _spawned(batch_, "t1") == ("real", "aaa111")
 
 
 def test_a_registry_counts_on_from_children_another_run_has_running() -> None:

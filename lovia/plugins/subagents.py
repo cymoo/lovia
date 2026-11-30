@@ -224,15 +224,17 @@ _STARTED = re.compile(
 
 
 def _spawn_results(entries: Sequence[TranscriptEntry]) -> list[str]:
-    """What each spawn_subagent call answered. A result belongs to the latest
-    call with its id: some providers reuse call ids across turns."""
-    called: dict[str, str] = {}
+    """What each spawn_subagent call answered. Results pair with calls of
+    their id in order: some providers reuse call ids, across turns and even
+    within one."""
+    called: dict[str, list[str]] = {}
     results: list[str] = []
     for e in entries:
         if isinstance(e, ToolCallEntry):
-            called[e.call_id] = e.name
-        elif isinstance(e, ToolResultEntry) and called.get(e.call_id) == _SPAWN:
-            results.append(e.output)
+            called.setdefault(e.call_id, []).append(e.name)
+        elif isinstance(e, ToolResultEntry) and called.get(e.call_id):
+            if called[e.call_id].pop(0) == _SPAWN:
+                results.append(e.output)
     return results
 
 
@@ -339,7 +341,7 @@ class _Registry:
         outcome once it has finished."""
         live = list(self.running.values())
         for rec in live:
-            self.records.setdefault(rec.id, rec)
+            self.records[rec.id] = rec  # over a kept earlier leg, as in find
         return live
 
 

@@ -115,6 +115,7 @@ class ProcessWatcher:
 
     async def run(self) -> None:
         """Look at what is running every couple of seconds, until cancelled."""
+        self._silent = False  # an app's next lifespan speaks again
         try:
             while True:
                 self._wake.clear()

@@ -2949,6 +2949,23 @@ function renderHistoryWindow({ stickBottom }) {
   }
   showPlan(plan, { update: false, lastTurn });
 
+  // Each reply's writes, also from the full history: a long reply's first
+  // ones may sit above the window, and its files-changed card lists them all.
+  // Keyed by the replies' user-message count, like `userIdx` below.
+  /** @type {Map<number, [string, string][]>} */
+  const writesByReply = new Map();
+  let replyOf = 0;
+  for (const it of entries) {
+    if (it.role === 'user') replyOf++;
+    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
+      const result = pendingResults.get(call);
+      if (!result || result.isError) continue;
+      const writes = writesByReply.get(replyOf) ?? [];
+      writes.push([call.name, result.text]);
+      writesByReply.set(replyOf, writes);
+    }
+  }
+
   // Absolute user-turn numbering spans the FULL history — the rendered
   // window may start mid-transcript.
   _userTurnCount = entries.filter((e) => e.role === 'user').length;
@@ -2998,6 +3015,10 @@ function renderHistoryWindow({ stickBottom }) {
         currentBubble = result.bubble;
         // Its question, by absolute ordinal: the window may start below it.
         if (userIdx > 0) result.node.dataset.question = String(userIdx - 1);
+        // Its card, whole; what the reply says next lands above it.
+        for (const [name, text] of writesByReply.get(userIdx) ?? []) {
+          noteChanged(currentBubble, name, text);
+        }
       }
       const text = contentText(it.content);
       if (it.reasoning) {
@@ -3035,10 +3056,6 @@ function renderHistoryWindow({ stickBottom }) {
           // running (its empty <pre> is hidden by CSS).
           if (result) setToolResult(node, result.text, result.isError, result.images);
           else refreshTool(node);
-          // As live: a write that changed its file is on the reply's card.
-          if (result && !result.isError) {
-            noteChanged(currentBubble, call.name, toolPath(call.arguments), result.text);
-          }
           if (planCalls.has(call)) fillPlanRow(node, parsePlan(call.arguments) ?? []);
           // A result-less ask_human call is still parked server-side: rebuild
           // its interactive card so a reloaded or re-attached tab can answer
@@ -3520,7 +3537,7 @@ async function applyEvent({ event, data }) {
       if (!data.is_error) {
         const node = store.toolNodes.get(data.id);
         emitWorkspaceTouch(data.name, node?.dataset.toolPath);
-        noteChanged(node?.closest('.lv-bubble'), data.name, node?.dataset.toolPath, data.result);
+        noteChanged(node?.closest('.lv-bubble'), data.name, data.result);
       }
       break;
     }

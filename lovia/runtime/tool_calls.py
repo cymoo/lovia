@@ -165,9 +165,12 @@ class ToolCallProcessor:
         — the call now has its result — releases it.
         """
         async for ev in self._gates(call, outcome, state=state):
+            if outcome.held and isinstance(ev, events.ToolCallCompleted):
+                # Its result is in the transcript: release the mark before
+                # anyone sees the event (a stop in a hook must not keep it).
+                _landed(state, call.id)
+                outcome.held = False
             yield ev
-        if outcome.held and outcome.ready is None:
-            _landed(state, call.id)
 
     async def _gates(
         self,

@@ -174,8 +174,9 @@ never re-run. A call left without a result:
   model decides what to do.
 
 The snapshot records which calls may have started when the run stops
-cleanly (cancel, suspension, a limit, an error). After a hard crash it
-can't, so every pending call counts as possibly started. Resume the latest
+cleanly (cancel, suspension, a limit, an error). After a hard crash — or a
+stream whose consumer stopped reading it — it can't, so every pending call
+counts as possibly started. Resume the latest
 snapshot of a run, one owner at a time: an older one passed as
 `resume_from=` knows nothing of what ran since. A snapshot written before
 lovia 0.9.331 records none of this, and resumes as it used to: every pending

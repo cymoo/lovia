@@ -536,6 +536,39 @@ async def test_a_mark_held_through_a_suspension_stays_with_its_call() -> None:
     assert _results(result.entries)["x"] == ["look done", INTERRUPTED]
 
 
+async def test_a_rejected_rerun_releases_its_mark_before_the_event() -> None:
+    # The denied read's result is written; a stop in the hook that sees it
+    # must not leave its mark behind for the never-started write with the
+    # same id (in doubt only because of the crash before).
+    t = _Counting()
+    hooks = AgentHooks()
+
+    @hooks.on(events.ToolCallCompleted)
+    async def stop_here(ev: events.ToolCallCompleted, ctx: Any) -> None:
+        await asyncio.sleep(30)
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([text("ok")]),
+        tools=[t.make("look", idempotent=True, permission="deny"), t.make("post")],
+        hooks=hooks,
+    )
+    cp = InMemoryCheckpointer()
+    crashed = _snapshot(("x", "look"), ("x", "post"), in_flight=["x"])
+    await cp.append("r", crashed.entries, crashed.head)
+    task = asyncio.create_task(_resume(agent, cp))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    snap = await cp.load("r")
+    assert snap is not None and snap.in_flight == []
+
+    agent = Agent(name="a", model=ScriptedProvider([text("ok")]), tools=agent.tools)
+    await _resume(agent, cp)
+    assert t.runs == ["post"]
+
+
 async def test_a_loaded_snapshot_does_not_alias_the_store() -> None:
     cp = InMemoryCheckpointer()
     snap = _snapshot(("c1", "post"), in_flight=["c1"])

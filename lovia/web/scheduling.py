@@ -334,7 +334,9 @@ _CANCEL_DESCRIPTION = (
 
 
 def _make_cancel_tool(store: ChatStore) -> Tool:
-    @tool(name="cancel_schedule", description=_CANCEL_DESCRIPTION, idempotent=True)
+    # Not idempotent: rerun after the user turned the schedule back on, a
+    # cancel would undo their decision.
+    @tool(name="cancel_schedule", description=_CANCEL_DESCRIPTION)
     async def cancel_schedule(
         ctx: RunContext[Any],
         schedule_id: Annotated[

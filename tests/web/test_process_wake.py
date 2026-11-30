@@ -135,6 +135,7 @@ async def test_a_silenced_watcher_still_records_but_wakes_nobody(
 
     async with _world(tmp_path) as w:
         session = await w.session()
+        await asyncio.sleep(0.05)  # the watcher under way, as at shutdown
         pending = asyncio.create_task(asyncio.Event().wait())
         w.deps.processes._notices.add(pending)
         await w.deps.processes.silence()

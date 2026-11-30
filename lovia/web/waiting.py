@@ -306,6 +306,10 @@ async def resume_interrupted(
         current = await store.checkpointer.load(snapshot.run_id)
         if current is None or current.status not in RESUMABLE:
             return None
+        # ...or resumed and suspended on a card since, under the same
+        # checkpoint: what is queued for that card must not be bypassed.
+        if await find_waiting(deps, sid) is not None:
+            return None
         return await deps.supervisor.start_resume(
             session_id=sid,
             agent=agent,
@@ -313,6 +317,7 @@ async def resume_interrupted(
             client=client,
             run_deps=run_deps,
             inbox=[Injected(message, origin, uuid.uuid4().hex)],
+            source=source,
             autostart=True,
             await_approvals=await_approvals,
             fresh_allowance=True,

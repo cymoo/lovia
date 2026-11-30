@@ -145,6 +145,33 @@ async def test_a_reconnect_does_not_resume_a_run_cut_off_by_an_outage() -> None:
     assert await store.checkpointer.load(rid) is not None
 
 
+async def test_a_resume_never_bypasses_a_card_it_meets(monkeypatch) -> None:
+    """Resumed by someone else and suspended on a card while this resume's
+    hook ran (same checkpoint): it leaves that run to the card's queue."""
+    from lovia.web import waiting
+
+    agent, provider = _outage_agent([text("never")])
+    store = ChatStore.in_memory()
+    app = _app(agent, store=store, retry=RetryPolicy(max_attempts=1))
+    deps = app.state.deps
+    async with _client(app) as ac:
+        rid = await _cut_by_outage(ac, store)
+        found = await waiting.find_interrupted(deps, "s1")
+        assert found is not None
+        calls = len(provider.calls)
+
+        async def a_card(deps, sid):  # type: ignore[no-untyped-def]
+            return object()
+
+        monkeypatch.setattr(waiting, "find_waiting", a_card)
+        resumed = await waiting.resume_interrupted(
+            deps, "s1", found, message="news", origin="subagent"
+        )
+    assert resumed is None and len(provider.calls) == calls
+    snap = await store.checkpointer.load(rid)
+    assert snap is not None and snap.status == "interrupted"
+
+
 @pytest.mark.parametrize("stream", [True, False])
 async def test_a_message_continues_a_run_cut_off_while_its_hook_ran(
     monkeypatch, stream: bool
@@ -211,17 +238,29 @@ async def test_a_schedule_skips_a_chat_whose_run_was_cut_off() -> None:
     assert "interrupted" in (skipped[0].error or "")
 
 
-async def test_a_task_report_continues_a_run_cut_off_by_an_outage() -> None:
+async def test_a_task_report_continues_a_run_cut_off_by_an_outage(
+    monkeypatch,
+) -> None:
     """The report is the chat's next message: it continues the run, which
     still knows its task and progress — a fresh run would see neither."""
     agent, provider = _outage_agent([text("noted; carrying on with step 2")])
     store = ChatStore.in_memory()
     app = _app(agent, store=store, retry=RetryPolicy(max_attempts=1))
+    supervisor = app.state.deps.supervisor
+    real_resume, sources = supervisor.start_resume, []
+
+    async def resume(**kwargs):  # type: ignore[no-untyped-def]
+        sources.append(kwargs.get("source"))
+        return await real_resume(**kwargs)
+
+    monkeypatch.setattr(supervisor, "start_resume", resume)
     async with _client(app) as ac:
         rid = await _cut_by_outage(ac, store)
         news = "[subagent t1: done] news"
         await subagent_deliver(app.state.deps)(_report("s1", text=news))
         await _wait_run(ac, "s1", gone=True)
+    # Said as a report's run, so an open chat reloads what it added.
+    assert sources == ["subagent-report:t1"]
     seen = provider.calls[-1]
     assert _saw(seen, TASK) and _saw(seen, "[~] step 2") and _saw(seen, news)
     assert await store.checkpointer.load(rid) is None  # finished into the chat

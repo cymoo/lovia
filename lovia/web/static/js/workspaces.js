@@ -688,6 +688,7 @@ function pathInput(onSubmit, host) {
         failed = err;
         options = [];
         loaded = false;
+        active = -1;
       }
       draw();
     }
@@ -749,6 +750,7 @@ function pathInput(onSubmit, host) {
     loaded = false;
     connecting = false;
     failed = err;
+    active = -1;
     draw();
   };
   return { wrap, input, refresh: reset, showUnreachable };
@@ -980,9 +982,11 @@ export function addWorkspaceDialog() {
       try {
         added = await api.addWorkspace(target);
       } catch (err) {
-        // A host out of reach is said where its folders would be, once.
-        if (/** @type {any} */ (err)?.code === 'workspace_unreachable') showUnreachable(err);
-        else fail(folderError(err));
+        // A host out of reach is said where its folders would be, once —
+        // if the picker still shows that place (not one picked since).
+        if (/** @type {any} */ (err)?.code === 'workspace_unreachable') {
+          if (where.front() === front) showUnreachable(err);
+        } else fail(folderError(err));
         okBtn.disabled = false;
         okBtn.textContent = t('ws.addBtn');
         return;

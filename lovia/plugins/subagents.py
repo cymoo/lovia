@@ -250,16 +250,23 @@ class _Registry:
             return self._own
         return self._shared.get(self._key, {})
 
-    def remove(self, id: str) -> None:
-        """A child stopped executing."""
-        if self._shared is None:
-            self._own.pop(id, None)
-            return
-        running = self._shared.get(self._key)
-        if running is not None:
-            running.pop(id, None)
-            if not running:
-                del self._shared[self._key]
+    def remover(self, id: str) -> Callable[[], None]:
+        """What takes child ``id`` off the running table once it stops
+        executing. It holds the table, not this registry: a detached child
+        outliving the run must not keep the run's outcomes alive."""
+        shared, key, own = self._shared, self._key, self._own
+
+        def remove() -> None:
+            if shared is None:
+                own.pop(id, None)
+                return
+            running = shared.get(key)
+            if running is not None:
+                running.pop(id, None)
+                if not running:
+                    del shared[key]
+
+        return remove
 
     def next_id(self, entries: Sequence[TranscriptEntry]) -> str:
         """The next task id. Numbering goes on from the transcript's last
@@ -267,9 +274,10 @@ class _Registry:
         a session's later runs, a resumed run's fresh registry and an agent
         handed back to never give out a ``t1`` the transcript already has.
         The count kept here covers spawns whose results are not in it yet
-        (several in one turn), and so do the running ones another run of
-        the conversation spawned."""
-        shared = max((int(i[1:]) for i in self.running if i[1:].isdigit()), default=0)
+        (several in one turn), and so do the ones this run knows of that
+        another run of the conversation spawned (running, or since ended)."""
+        known = [*self.running, *self.records]
+        shared = max((int(i[1:]) for i in known if i[1:].isdigit()), default=0)
         self._seq = max(self._seq, _last_issued(entries), shared) + 1
         return f"t{self._seq}"
 
@@ -572,7 +580,7 @@ class Subagents:
         rec: _Record,
         child: "Agent[Any]",
         ctx: RunContext[Any],
-        registry: _Registry,
+        stop_running: Callable[[], None],
     ) -> None:
         try:
             await self._execute(rec, child, ctx)
@@ -580,7 +588,7 @@ class Subagents:
             # Done executing: from here on it neither takes a slot nor reads
             # a message, though delivering its report may take a while.
             rec.ended = True
-            registry.remove(rec.id)
+            stop_running()
         await self._finish(rec, ctx)
 
     async def _execute(
@@ -696,7 +704,9 @@ class Subagents:
                 started=time.monotonic(),
             )
             registry.add(rec)
-            rec.task = asyncio.create_task(self._drive(rec, child, ctx, registry))
+            rec.task = asyncio.create_task(
+                self._drive(rec, child, ctx, registry.remover(rec.id))
+            )
             if self.deliver is not None:
                 self._detached.add(rec.task)
                 rec.task.add_done_callback(self._detached.discard)

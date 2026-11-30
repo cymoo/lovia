@@ -900,9 +900,16 @@ def test_a_registry_counts_on_from_spawns_it_did_not_make() -> None:
 def test_a_registry_counts_on_from_children_another_run_has_running() -> None:
     from lovia.plugins.subagents import _Registry
 
-    shared: dict[str, Any] = {"s1": {"t3": object()}}
-    assert _Registry(shared, "s1").next_id([]) == "t4"
+    from types import SimpleNamespace
+
+    shared: dict[str, Any] = {"s1": {"t3": SimpleNamespace(id="t3")}}
+    registry = _Registry(shared, "s1")
+    assert registry.live()  # this run is told of t3
+    assert registry.next_id([]) == "t4"
     assert _Registry(shared, "s2").next_id([]) == "t1"
+    # t3 ends before this run's transcript names it: still not reissued.
+    del shared["s1"]
+    assert registry.next_id([]) == "t5"
 
 
 # --------------------------------------------------------------------------- #

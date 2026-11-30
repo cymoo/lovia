@@ -159,9 +159,9 @@ async def get_order(order_id: str) -> dict:
 `idempotent=True` 声明：用同样的参数再调一次，不会再改变什么，返回的结果也同样有用，
 比如读取和查询。默认是 `False`，所以扣费、发送、发帖这类工具不会被悄悄重放。内置工具
 在成立的地方设了它：读取类（`read_file`、`list_files`、`grep_files`、`web_fetch`、
-`web_search`、`now`、记忆的 `recall` 等）、`ask_human` 和 `todo_write` 是幂等的；
-`shell`、`write_file`、`edit_file`、`read_process_output`、`kill_process`、记忆的
-`remember` / `forget` 和子代理工具不是。MCP 工具按
+`web_search`、`now`、记忆的 `recall` 等）、`ask_human`、`todo_write` 和
+`cancel_subagent` 是幂等的；`shell`、`write_file`、`edit_file`、`read_process_output`、
+`kill_process`、记忆的 `remember` / `forget` 和其余子代理工具不是。MCP 工具按
 它的 `readOnlyHint` / `idempotentHint` 注解来定（见 [MCP](mcp.md)）。
 
 抛出 `RunSuspended` 的工具是在要求之后再调一次：恢复时不管这个标记，都会从头重跑。

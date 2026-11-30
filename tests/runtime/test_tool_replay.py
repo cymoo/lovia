@@ -504,6 +504,38 @@ async def test_a_rejected_rerun_does_not_take_a_same_id_calls_mark() -> None:
     assert _results(result.entries)["x"][1] == INTERRUPTED
 
 
+async def test_a_mark_held_through_a_suspension_stays_with_its_call() -> None:
+    # After a crash both calls with id x are in doubt. The read may rerun but
+    # waits on an approval that suspends: both marks must survive that stop,
+    # or the next resume settles the read and runs the write.
+    t = _Counting()
+    answers: list[Approval] = []
+
+    def handler(request: events.ApprovalRequired, ctx: Any) -> Any:
+        if answers:
+            return answers.pop()
+        request.suspend()
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([text("ok")]),
+        tools=[t.make("look", idempotent=True, permission="ask"), t.make("post")],
+        approval_handler=handler,
+    )
+    cp = InMemoryCheckpointer()
+    crashed = _snapshot(("x", "look"), ("x", "post"), in_flight=None)
+    await cp.append("r", crashed.entries, crashed.head)
+    with pytest.raises(RunSuspended):
+        await _resume(agent, cp)
+    snap = await cp.load("r")
+    assert snap is not None and snap.in_flight == ["x", "x"]
+
+    answers.append(Approval(True))
+    result = await _resume(agent, cp)
+    assert t.runs == ["look"]
+    assert _results(result.entries)["x"] == ["look done", INTERRUPTED]
+
+
 async def test_a_loaded_snapshot_does_not_alias_the_store() -> None:
     cp = InMemoryCheckpointer()
     snap = _snapshot(("c1", "post"), in_flight=["c1"])

@@ -1362,7 +1362,7 @@ class RunLoop:
                     if batch.suspended is not None:
                         break  # left pending with the call that put it off
                     async for ev in processor.execute(
-                        call, tool, args, state=state, tracer=tracer
+                        call, tool, args, state=state, tracer=tracer, held=outcome.held
                     ):
                         yield await self._emit(state, ev)
                     # Persist after each tool result so a crash mid
@@ -1371,7 +1371,7 @@ class RunLoop:
                     await self.checkpoints.save_running(state)
                 else:
                     gen = processor.execute(
-                        call, tool, args, state=state, tracer=tracer
+                        call, tool, args, state=state, tracer=tracer, held=outcome.held
                     )
                     batch.active += 1
                     # create_task copies the current context, so the

@@ -177,7 +177,9 @@ The snapshot records which calls may have started when the run stops
 cleanly (cancel, suspension, a limit, an error). After a hard crash it
 can't, so every pending call counts as possibly started. Resume the latest
 snapshot of a run, one owner at a time: an older one passed as
-`resume_from=` knows nothing of what ran since.
+`resume_from=` knows nothing of what ran since. A snapshot written before
+lovia 0.9.331 records none of this, and resumes as it used to: every pending
+call runs again.
 
 Resume works across [handoffs](multi-agent.md): the snapshot records the
 *active* agent by name, and the runner re-resolves it from the entry

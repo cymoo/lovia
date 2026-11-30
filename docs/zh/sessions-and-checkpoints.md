@@ -145,7 +145,8 @@ snapshot）和 `resume_from=`（从你自己拿到的 `RunSnapshot` 恢复）。
 
 run 干净地停下时（取消、挂起、超限、出错），snapshot 会记下哪些调用可能已经开始；硬崩溃
 时记不下来，所有未完成的调用都按“可能已经开始”处理。请恢复一个 run 的最新 snapshot，同一时间
-只有一个所有者：经 `resume_from=` 传入的旧 snapshot 不知道之后又跑了什么。
+只有一个所有者：经 `resume_from=` 传入的旧 snapshot 不知道之后又跑了什么。lovia 0.9.331
+之前写下的 snapshot 没有这些记录，恢复时还按原来的方式：所有未完成的调用都会再执行。
 
 恢复也支持 [Handoff](multi-agent.md)：snapshot 按名称记录**活跃** Agent，Runner 会从入口
 Agent 的 Handoff 图中重新解析——因此整张图里 Agent 名称必须唯一（两个不同 Agent 同名时恢复

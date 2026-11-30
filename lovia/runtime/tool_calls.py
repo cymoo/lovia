@@ -140,6 +140,9 @@ class PreflightResult:
     """
 
     ready: tuple[Tool, dict[str, Any]] | None = None
+    # The call holds a resume's in-doubt mark and may run again (its tool is
+    # idempotent): ``execute`` takes the mark over rather than counting anew.
+    held: bool = False
 
 
 @dataclass
@@ -149,6 +152,24 @@ class ToolCallProcessor:
     budget: RunBudget | None = None
 
     async def preflight(
+        self,
+        call: ToolCall,
+        outcome: PreflightResult,
+        *,
+        state: RunState,
+    ) -> AsyncIterator[events.Event]:
+        """Gate one requested call before execution (see :meth:`_gates`).
+
+        A call holding a resume's in-doubt mark keeps it through every gate:
+        a stop or suspension there leaves it in doubt still. Only a rejection
+        — the call now has its result — releases it.
+        """
+        async for ev in self._gates(call, outcome, state=state):
+            yield ev
+        if outcome.held and outcome.ready is None:
+            _landed(state, call.id)
+
+    async def _gates(
         self,
         call: ToolCall,
         outcome: PreflightResult,
@@ -201,11 +222,8 @@ class ToolCallProcessor:
                 _landed(state, call.id)
                 yield self._rejected(state, call, INTERRUPTED)
                 return
-            # Safe to repeat: it runs as a fresh call, counted again as it
-            # starts. (Taken off here, once: should a later gate reject it,
-            # that rejection must not take another call's mark that shares
-            # its id — no other rejection touches the count.)
-            _landed(state, call.id)
+            # Safe to repeat. The mark stays until this call's result lands.
+            outcome.held = True
 
         if tool is None:
             err = f"Tool {call.name!r} is not available."
@@ -395,6 +413,7 @@ class ToolCallProcessor:
         *,
         state: RunState,
         tracer: Tracer,
+        held: bool = False,
     ) -> AsyncIterator[events.Event]:
         """Run one preflighted call to its terminal outcome.
 
@@ -427,8 +446,10 @@ class ToolCallProcessor:
         # From here the tool may act, so a stop leaves the call in doubt until
         # its result lands. Counted after ToolCallStarted (a barrier's start
         # event awaits hooks, and a stop there runs nothing) and with no await
-        # before the tool body.
-        state.in_doubt[call.id] += 1
+        # before the tool body. A call rerun by a resume (``held``) already
+        # carries its mark from the last stop.
+        if not held:
+            state.in_doubt[call.id] += 1
         try:
             with tool_call_span(tracer, name=tool.name, call_id=call.id):
                 result = await run_tool(

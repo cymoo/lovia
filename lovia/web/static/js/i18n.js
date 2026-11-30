@@ -248,6 +248,7 @@ const MESSAGES = {
     'approval.always': '本对话中总是允许',
     'approval.pickHint': '点击命令可单独取消',
     'approval.scopeToggle': '{scope}：点击切换是否记住',
+    'approval.scopeWide': '记住后，{cmd} 带任何子命令和参数都不再询问（单独有规则的命令仍会询问）。',
     'approval.remembered': '已记住 {scopes}',
     'approval.scopeRead': '读取 {path}',
     'approval.scopeWrite': '写入 {path}',
@@ -1269,6 +1270,8 @@ const EN = {
   'approval.always': 'Always allow in this chat:',
   'approval.pickHint': 'Click one to leave it out',
   'approval.scopeToggle': '{scope}: click to include or leave out',
+  'approval.scopeWide':
+    'Remembered, {cmd} runs with any subcommand or arguments without asking (commands with a rule of their own still ask).',
   'approval.remembered': 'Remembering {scopes}',
   'approval.scopeRead': 'read {path}',
   'approval.scopeWrite': 'write {path}',

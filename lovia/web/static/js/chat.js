@@ -55,9 +55,10 @@ import {
   outcomeText,
   pendingTaskApprovals,
   ranAfter,
-  scopeLabel,
   scopeList,
   scopePick,
+  scopeReach,
+  scopeTag,
   shellArgs,
   shellMeta,
   foldCommand,
@@ -362,9 +363,10 @@ async function rewindTo(node, message) {
   // Before the rewind: a chat from before chats had a directory picks one
   // first, or the turns after this one would go with nothing to replace them.
   if (!(await ensureLinked())) return false;
+  const sid = store.sessionId;
   try {
     const res = await api.rewindSession(
-      store.sessionId,
+      sid,
       ref ? { ref } : { user_turn: Number(userTurn) },
     );
     renderHistory(res.entries || []);
@@ -374,6 +376,11 @@ async function rewindTo(node, message) {
     toast(err.message || t('chat.rewindFailed'), { type: 'error' });
     return false;
   }
+  // Tasks the replaced reply started keep running, and would report into
+  // the new one: offer to stop them, as a stop does (all of the chat's live
+  // tasks — asked before the new reply can start any; a stopped one sends
+  // no report).
+  if (sid) void offerToStopTasks(sid);
   document.getElementById('empty-state')?.remove();
   appendUserTurn(message);
   runStream(message); // fire-and-forget: its own finally restores the UI
@@ -1356,8 +1363,10 @@ function buildScopePicker(scopes, pick) {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'lv-scope';
-    chip.textContent = scopeLabel(scope);
-    chip.title = t('approval.scopeToggle', { scope });
+    chip.textContent = scopeTag(scope);
+    chip.title = [t('approval.scopeToggle', { scope }), scopeReach(scope)]
+      .filter(Boolean)
+      .join('\n');
     chip.addEventListener('click', () => {
       pick.toggle(scope);
       sync();
@@ -1528,8 +1537,8 @@ export async function showGrants() {
     const row = document.createElement('li');
     row.className = 'lv-grant' + (g.active ? '' : ' lv-grant-inactive');
     const scope = document.createElement('code');
-    scope.textContent = scopeLabel(g.scope);
-    scope.title = g.scope;
+    scope.textContent = scopeTag(g.scope);
+    scope.title = [g.scope, scopeReach(g.scope)].filter(Boolean).join('\n');
     row.append(scope);
     if (!g.active) {
       const note = document.createElement('span');

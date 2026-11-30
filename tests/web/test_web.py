@@ -1539,6 +1539,36 @@ def test_inject_no_active_run_is_not_accepted() -> None:
     assert r.json() == {"accepted": False}
 
 
+def test_inject_looks_the_run_up_again_after_its_content_resolves(monkeypatch) -> None:
+    # Resolving attachments awaits (a remote chat's are on another machine):
+    # a run that ends meanwhile is no longer there to steer.
+    from types import SimpleNamespace
+
+    from lovia.parts import TextPart
+    from lovia.web.api import chat as chat_api
+
+    app = _app(_make_agent([text("hi")]))
+    ended = SimpleNamespace(
+        agent=None, inject=lambda *a, **k: pytest.fail("steered a run that ended")
+    )
+    lookups: list[str] = []
+
+    def get(session_id: str) -> object:
+        lookups.append(session_id)
+        return ended if len(lookups) == 1 else None  # live, then gone
+
+    async def resolve(message, attachments, agent, folder):  # type: ignore[no-untyped-def]
+        return [TextPart(message)]
+
+    monkeypatch.setattr(app.state.deps.supervisor, "get", get)
+    monkeypatch.setattr(chat_api, "user_content", resolve)
+    r = TestClient(app).post(
+        "/api/chat/inject", json={"session_id": "s", "message": "x"}
+    )
+    assert r.json() == {"accepted": False}
+    assert lookups == ["s", "s"]
+
+
 def test_inject_rejects_empty_message() -> None:
     c = TestClient(_app(_make_agent([text("hi")])))
     r = c.post("/api/chat/inject", json={"session_id": "s", "message": "   "})

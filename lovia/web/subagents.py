@@ -48,7 +48,7 @@ from .workspaces import workspace_config
 from .notify import notify_chat
 from .run_deps import RunTrigger, build_run_deps
 from .sse import SessionCreatedData
-from .waiting import find_waiting, stop_waiting
+from .waiting import RESUMABLE, find_waiting, stop_waiting
 
 if TYPE_CHECKING:
     from ..runtime.result import RunResult
@@ -86,13 +86,14 @@ _TASK_CHAT_BUSY = (
 
 async def _unfinished(deps: "RouterDeps", sid: str) -> bool:
     """Whether chat ``sid`` has a run that may go on (waiting on a card, or
-    cut off): its pointer names a checkpoint that is still there. A pointer
-    left behind by a crash after its run's checkpoint went names nothing."""
+    cut off): its pointer names a resumable checkpoint. One a crash left
+    behind — gone, or finished — holds nothing back."""
     store = deps.store
     run_id = await store.get_active_run_id(sid)
     if run_id is None or store.checkpointer is None:
         return False
-    return await store.checkpointer.load(run_id) is not None
+    snapshot = await store.checkpointer.load(run_id)
+    return snapshot is not None and snapshot.status in RESUMABLE
 
 
 async def _task_chat(deps: "RouterDeps", spec: ChildSpec) -> "ChatMeta":

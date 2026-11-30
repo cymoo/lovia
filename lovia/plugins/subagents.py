@@ -193,6 +193,7 @@ class _Record:
     collected: bool = False  # returned (or announced) via wait_subagents
     refused: bool = False  # an input guardrail dropped the report
     child: "Agent[Any] | None" = None  # what runs it; a follow-up runs it again
+    follow_up: str | None = None  # the parent's message this leg answers
     # Its conversation so far, run in-process: a follow-up goes on from it.
     session: "InMemorySession | None" = None
 
@@ -642,7 +643,7 @@ class Subagents:
                         id=rec.id,
                         spawn_id=rec.spawn_id,
                         agent=child,
-                        prompt=rec.prompt,
+                        prompt=rec.follow_up or rec.prompt,
                         token=rec.token,
                         parent_session_id=ctx.session_id,
                         max_turns=self.max_turns,
@@ -673,7 +674,7 @@ class Subagents:
         session = rec.session or InMemorySession()
         result = await Runner.run(
             child,
-            [user(rec.prompt, origin="agent")],
+            [user(rec.follow_up or rec.prompt, origin="agent")],
             session=session,
             session_id=rec.spawn_id,
             deps=ctx.deps,
@@ -837,7 +838,7 @@ class Subagents:
             except UserError as exc:
                 return str(exc)
         # A new leg of the same task: same id, same spawn, fresh outcome.
-        rec.prompt = message
+        rec.follow_up = message  # the spawn's prompt stays the task's
         rec.token = CancelToken()
         rec.mailbox = Mailbox()
         rec.started = time.monotonic()

@@ -1206,6 +1206,7 @@ async def test_a_run_child_is_asked_to_continue_an_earlier_runs_task() -> None:
     assert follow.spawn_id == first.spawn_id and follow.id == "t1"
     assert follow.prompt == "and then?"
     assert reports[1].id == "t1" and "answer to and then?" in reports[1].text
+    assert reports[1].prompt == "p"  # still the task it was spawned with
 
 
 async def test_an_earlier_runs_task_does_not_hold_a_bounded_run_back() -> None:

@@ -443,7 +443,10 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
         await deps.store.set_active_run_id("t", pointer)
 
     async def load(run_id: str) -> Any:
-        return object() if run_id == "r-cut" else None  # only r-cut is kept
+        from types import SimpleNamespace
+
+        # Only r-cut is a resumable checkpoint; r-stale's went (or finished).
+        return SimpleNamespace(status="interrupted") if run_id == "r-cut" else None
 
     monkeypatch.setattr(deps.store.checkpointer, "load", load)
 

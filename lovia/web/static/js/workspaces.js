@@ -822,9 +822,11 @@ function whereRow(onChange) {
   paint();
   row.append(tabs, host, on, dockerHost);
   const names = () => [host.value.trim(), kind === 'docker' ? dockerHost.value.trim() : ''];
-  // One word each: a "/" would move the key's boundary to another
-  // container or folder than the one typed.
-  const word = (/** @type {string} */ s) => !/[\s/]/.test(s);
+  // One word each, as the server takes them: a "/" would move the key's
+  // boundary to another container or folder than the one typed, and no
+  // part (of user@name) may look like an option.
+  const word = (/** @type {string} */ s) =>
+    !/[\s/]/.test(s) && s.split('@').every((part) => !part.startsWith('-'));
   return {
     row,
     front: () => {

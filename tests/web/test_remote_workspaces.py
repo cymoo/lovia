@@ -823,6 +823,18 @@ def test_the_folder_picker_lists_the_hosts_folders(places) -> None:
             c.portal.call(far.aclose)
 
 
+def test_a_container_front_without_its_container_reaches_nothing(places) -> None:
+    # "docker+ssh://box" lacks the container: the picker's placeholder path
+    # must not be taken for one (a container named "x" on box).
+    here, _ = places
+    switch = WorkspaceSwitch(remotes="any")
+    with _client(_agent(here, [text("x")]), switch) as c:
+        res = c.get(
+            "/api/workspaces/dirs", params={"path": "/", "host": "docker+ssh://box"}
+        )
+        assert res.json() == [] and not switch._hosts
+
+
 def test_remote_locations_are_refused_where_they_are_not_offered(places) -> None:
     here, there = places
     key = f"remote://far{there}"

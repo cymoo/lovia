@@ -486,11 +486,16 @@ async def test_a_far_side_that_cannot_start_says_why(tmp_path) -> None:
 
 async def test_a_start_refused_on_stdout_is_quoted(tmp_path) -> None:
     # `docker exec` says why it couldn't start on stdout, where the
-    # protocol is awaited: that is the reason given, not dropped as noise.
-    refusal = "echo 'exec: \"python3\": executable file not found in $PATH'; exit 127"
+    # protocol is awaited: that is the reason given, not dropped as noise —
+    # also when ssh warns about something on stderr meanwhile.
+    refusal = (
+        "echo 'Warning: Permanently added box' >&2; "
+        "echo 'exec: \"python3\": executable file not found in $PATH'; exit 127"
+    )
     host = RemoteHost("box", command=("sh", "-c", refusal))
-    with pytest.raises(WorkspaceError, match="executable file not found"):
+    with pytest.raises(WorkspaceError, match="executable file not found") as caught:
         await host.open(str(tmp_path), policy=WorkspacePolicy.coding())
+    assert "Permanently added" in str(caught.value)
 
 
 async def test_a_silent_far_side_is_given_up_on(tmp_path, monkeypatch) -> None:

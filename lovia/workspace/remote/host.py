@@ -114,7 +114,16 @@ class _Connection:
                 reaping.add_done_callback(_reaping.discard)
                 raise
             await self.aclose()
-            said = "".join(self._stderr).strip() or "".join(self._preamble).strip()
+            # Both: ssh may warn on stderr while `docker exec` says the
+            # actual reason on stdout.
+            said = "\n".join(
+                text
+                for text in (
+                    "".join(self._stderr).strip(),
+                    "".join(self._preamble).strip(),
+                )
+                if text
+            )
             raise WorkspaceError(
                 f"Could not start the remote workspace on {name}."
                 + (f" It said: {said}" if said else ""),

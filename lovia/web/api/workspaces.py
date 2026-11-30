@@ -223,7 +223,13 @@ def build_workspaces_router(deps: RouterDeps) -> APIRouter:
         assert switch is not None
         if host is not None:
             ref = WorkspaceRef.parse(f"{host.rstrip('/')}/x")
-            if not ref.remote or switch.remote_refusal(ref) is not None:
+            # The placeholder must stay the path: a front short of its own
+            # parts ("docker+ssh://box", no container) would read it as one.
+            if (
+                not ref.remote
+                or ref.root != "/x"
+                or switch.remote_refusal(ref) is not None
+            ):
                 return []
             try:
                 return await switch.remote_host(ref).complete_dirs(path or "~/")

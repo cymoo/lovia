@@ -895,3 +895,174 @@ def test_a_registry_counts_on_from_spawns_it_did_not_make() -> None:
     # Only a spawn's own result counts.
     other = ToolResultEntry(call_id="r", output="Subagent t99 (x) started")
     assert registry.next_id([other]) == "t5"
+
+
+def test_a_registry_counts_on_from_children_another_run_has_running() -> None:
+    from lovia.plugins.subagents import _Registry
+
+    from types import SimpleNamespace
+
+    shared: dict[str, Any] = {"s1": {"t3": SimpleNamespace(id="t3")}}
+    registry = _Registry(shared, "s1")
+    assert registry.live()  # this run is told of t3
+    assert registry.next_id([]) == "t4"
+    assert _Registry(shared, "s2").next_id([]) == "t1"
+    # t3 ends before this run's transcript names it: still not reissued.
+    del shared["s1"]
+    assert registry.next_id([]) == "t5"
+
+
+# --------------------------------------------------------------------------- #
+# detached children across a conversation's runs
+# --------------------------------------------------------------------------- #
+
+
+def _later_run(plugin: Subagents, *steps: Any) -> Agent[Any]:
+    return Agent(
+        name="parent",
+        model=ScriptedProvider([*steps, text("ok")]),
+        plugins=[plugin],
+    )
+
+
+async def _spawn_and_leave(plugin: Subagents, session: InMemorySession) -> None:
+    first = _later_run(plugin, call("spawn_subagent", {"prompt": "p"}, call_id="s"))
+    await Runner.run(first, "go", session=session, session_id="s1")
+
+
+async def test_a_later_run_lists_and_steers_a_child_an_earlier_one_spawned() -> None:
+    gate = asyncio.Event()
+    child = Agent(
+        name="slow", model=GatedProvider(ScriptedProvider([text("late news")]), gate)
+    )
+    delivered = asyncio.Event()
+
+    async def deliver(report: SubagentReport) -> None:
+        delivered.set()
+
+    plugin = Subagents(child, deliver=deliver)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)
+
+    later = _later_run(
+        plugin,
+        call("send_to_subagent", {"id": "t1", "message": "be brief"}, call_id="m"),
+    )
+    result = await Runner.run(later, "status?", session=session, session_id="s1")
+    assert "Delivered to t1" in _tool_result(result.entries, "m")
+    rec = plugin._running["s1"]["t1"]
+    assert [item.content for item in rec.mailbox.pending()] == ["be brief"]
+    # Its status reminder lists the child it did not spawn.
+    provider = later.model
+    assert isinstance(provider, ScriptedProvider)
+    assert any(
+        "Background subagents running: t1 slow" in str(e.content)
+        for e in provider.calls[0]
+    )
+
+    gate.set()
+    await asyncio.wait_for(delivered.wait(), timeout=5)
+    assert plugin._running == {}  # nothing kept once no child runs
+
+
+async def test_a_later_run_cancels_and_counts_a_child_an_earlier_one_spawned() -> None:
+    gate = asyncio.Event()
+    child = Agent(
+        name="slow", model=GatedProvider(ScriptedProvider([text("late news")]), gate)
+    )
+    reports: list[SubagentReport] = []
+
+    async def deliver(report: SubagentReport) -> None:
+        reports.append(report)
+
+    plugin = Subagents(child, deliver=deliver, max_concurrent=1)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)
+
+    later = _later_run(
+        plugin,
+        call("spawn_subagent", {"prompt": "another"}, call_id="s2"),
+        call("cancel_subagent", {"id": "t1"}, call_id="c"),
+    )
+    result = await Runner.run(later, "more", session=session, session_id="s1")
+    assert "At capacity (1 subagents running: t1 slow" in _tool_result(
+        result.entries, "s2"
+    )
+    assert "asked to stop" in _tool_result(result.entries, "c")
+
+    (rec,) = plugin._running["s1"].values()
+    assert rec.token.is_cancelled  # the earlier run's child
+    gate.set()
+    assert rec.task is not None
+    await asyncio.wait_for(rec.task, timeout=5)
+    assert plugin._running == {}
+
+
+async def test_a_finished_child_frees_its_slot_before_its_report_is_delivered() -> None:
+    held = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def deliver(report: SubagentReport) -> None:
+        entered.set()
+        await held.wait()  # a serving layer retrying a busy chat
+
+    plugin = Subagents(_child([text("done")]), deliver=deliver)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    assert plugin._running == {}
+
+    later = _later_run(
+        plugin, call("send_to_subagent", {"id": "t1", "message": "x"}, call_id="m")
+    )
+    result = await Runner.run(later, "again", session=session, session_id="s1")
+    # Not running, not seen by this run: nothing to steer.
+    assert "No subagent 't1'" in _tool_result(result.entries, "m")
+    held.set()
+
+
+async def test_a_child_listed_to_a_later_run_can_be_waited_for_once_it_ends() -> None:
+    """The reminder told the model of t1; t1 then finishes while its report
+    is still being delivered. Waiting for it reports the outcome, not "still
+    running" and not "unknown"."""
+    gate = asyncio.Event()
+    held = asyncio.Event()
+    child = Agent(
+        name="slow", model=GatedProvider(ScriptedProvider([text("late news")]), gate)
+    )
+
+    async def deliver(report: SubagentReport) -> None:
+        await held.wait()
+
+    plugin = Subagents(child, deliver=deliver)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)
+
+    later = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                call("release", {}, call_id="r"),
+                call("wait_subagents", {"ids": ["t1"]}, call_id="w"),
+                text("ok"),
+            ]
+        ),
+        tools=[_release_tool(gate)],
+        plugins=[plugin],
+    )
+    result = await Runner.run(later, "status?", session=session, session_id="s1")
+    assert "t1 finished; its report is delivered as a message." in _tool_result(
+        result.entries, "w"
+    )
+    held.set()
+
+
+async def test_a_conversation_without_children_keeps_nothing_on_the_plugin() -> None:
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    plugin = Subagents(_child([text("done")]), deliver=deliver)
+    await Runner.run(
+        _later_run(plugin), "hi", session=InMemorySession(), session_id="s1"
+    )
+    assert plugin._running == {}

@@ -77,13 +77,11 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
     return deliver
 
 
-# Why a follow-up could not go on in a task's chat: someone is working there.
-_TASK_CHAT_BUSY = {
-    "run_active": "its chat has a run going (someone is working there); "
-    "try again once it is done",
-    "run_waiting": "its chat waits on an approval; it goes on once that is answered",
-    "run_interrupted": "its chat's last run was cut off; continue it there first",
-}
+# Why a follow-up could not go on in a task's chat.
+_TASK_CHAT_BUSY = (
+    "its chat has unfinished work (a run going, one waiting on an approval, or "
+    "one cut off); that run goes on there first — try again once it is done"
+)
 
 
 async def _task_chat(deps: "RouterDeps", spec: ChildSpec) -> "ChatMeta":
@@ -205,15 +203,18 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                 )
             # A follow-up: the task's own chat may be gone or going (deleted by
             # itself — the gate covers the parent's tree, under the same lock).
-            elif (
-                child_sid in deps._deleting
-                or (stored := await deps.store.get(child_sid)) is None
-            ):
+            elif child_sid in deps._deleting or await deps.store.get(child_sid) is None:
                 raise RuntimeError("its task chat was deleted; spawn a new subagent")
-            else:
-                # Its mode as it is: put back if the chat turns out busy.
-                previous = stored.workspace_mode
-            if parent is not None:
+            # … or hold unfinished work (a run going, one waiting on a card,
+            # one cut off, whatever its agent): not the parent's to take over.
+            # It runs under the task chat's own mode, which a switch of the
+            # parent's already reaches.
+            elif (
+                deps.supervisor.get(child_sid) is not None
+                or await deps.store.get_active_run_id(child_sid) is not None
+            ):
+                raise RuntimeError(_TASK_CHAT_BUSY)
+            if parent is not None and task is None:
                 # A switch of the parent's mode reaches the tasks it lists;
                 # one made while this task was being set up missed it. Read
                 # by the same rule again now the row exists — a later switch
@@ -225,9 +226,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                     snapshot = deps.run_snapshot(parent)
                     meta = await deps.store.get(parent)
                     mode = deps.inherited(snapshot, meta).mode
-                    # Against what is stored now: a follow-up's task chat may
-                    # have switched while run_deps ran.
-                    if mode != (binding.mode if task is None else previous):
+                    if mode != binding.mode:
                         await deps.store.set_workspace_mode(child_sid, mode)
             try:
                 ctrl = await deps.supervisor.start(
@@ -244,13 +243,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                     client=client,
                     run_deps=run_deps,
                 )
-            except Exception as exc:
-                if task is not None:
-                    # Nothing ran: the task chat keeps the mode it had (the
-                    # parent's was written for this follow-up only).
-                    await deps.store.set_workspace_mode(child_sid, previous)
-                if not isinstance(exc, WebError):
-                    raise
+            except WebError as exc:
                 if task is None:
                     # No-op for today's 409/429 (both raise before the
                     # workspace binding), but keeps "delete session ⇒ close
@@ -263,10 +256,13 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                         "the server is at its concurrent-run limit; "
                         "wait for other work to finish and try again"
                     ) from exc
-                if task is not None and exc.code in _TASK_CHAT_BUSY:
-                    # Someone is working in the task's chat: its run is not
-                    # the parent's to take over.
-                    raise RuntimeError(_TASK_CHAT_BUSY[exc.code]) from exc
+                if task is not None and exc.code in (
+                    "run_active",
+                    "run_waiting",
+                    "run_interrupted",
+                ):
+                    # Someone got there first, since the look above.
+                    raise RuntimeError(_TASK_CHAT_BUSY) from exc
                 raise
         assert ctrl.task is not None  # autostart began it
         log.info(

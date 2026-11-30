@@ -393,14 +393,19 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
 
 
 @pytest.mark.parametrize(
-    ("code", "says"),
-    [("run_active", "someone is working there"), ("too_many_runs", "limit")],
+    ("code", "cut_off", "says"),
+    [
+        ("run_active", False, "unfinished work"),  # a run got there first
+        ("too_many_runs", False, "limit"),
+        (None, True, "unfinished work"),  # a cut-off run is not replaced
+    ],
 )
 async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
-    tmp_path, monkeypatch, code, says
+    tmp_path, monkeypatch, code, cut_off, says
 ) -> None:
-    """Someone is working in the task's chat, or the server is full: the
-    follow-up fails, saying why, and the task keeps its own permission mode."""
+    """The task's chat holds unfinished work, or the server is full: the
+    follow-up fails, saying why, and the task chat is left as it was — its
+    own permission mode included."""
     from lovia.plugins.subagents import ChildSpec
     from lovia.reliability import CancelToken
     from lovia.steering import Mailbox
@@ -432,7 +437,11 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
         workspace_mode="readonly",
     )
 
+    if cut_off:
+        await deps.store.set_active_run_id("t", "r-cut")
+
     async def busy(**_kw: Any) -> Any:
+        assert code is not None, "a cut-off task chat starts nothing"
         raise WebError(409, code, "refused")
 
     monkeypatch.setattr(deps.supervisor, "start", busy)
@@ -452,6 +461,8 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
         await subagent_runner(deps)(spec)
     task = await deps.store.get("t")
     assert task is not None and task.workspace_mode == "readonly"
+    if cut_off:
+        assert await deps.store.get_active_run_id("t") == "r-cut"
 
 
 async def test_run_source_filter_tags_task_context_logs() -> None:

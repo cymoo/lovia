@@ -321,10 +321,12 @@ class _Registry:
     def find(self, id: str) -> _Record | None:
         """The task named ``id``: one this run has seen, or one still running
         that another run spawned (from here on, this run's too)."""
-        rec = self.records.get(id)
-        if rec is None and (rec := self.running.get(id)) is not None:
+        # The running one first: a record this run kept may be an earlier leg
+        # of a task another agent of the conversation has since continued.
+        if (rec := self.running.get(id)) is not None:
             self.records[id] = rec
-        return rec
+            return rec
+        return self.records.get(id)
 
     def seen(self) -> list[_Record]:
         """Every task this run can name: its own and the running ones."""

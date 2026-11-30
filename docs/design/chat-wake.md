@@ -183,7 +183,7 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 
 - 同一个任务 id 再跑一段：新的取消令牌和 mailbox，计入 `max_concurrent`，跑完照常报告。
 - 进程内：每个子 agent 自带一个 `InMemorySession`，runner 在一段成功后把它无损地追加进去，下一段从那里接着跑。它只活在持有记录的 run 里；之前的 run 派出、已结束的任务，从 transcript 的 spawn 结果认出来，如实回答"上下文已不在这里，请重新派一个"。
-- `run_child`：`ChildSpec` 末尾加 `continues: bool = False`，`spawn_id` 指明哪个任务，`prompt` 是新消息。web 按 `spawn_id` 找到父对话下的任务对话，在里面起一个新 run，其余和派生一样（权限沿用父 run 的、`follow` 跨挂起、取消令牌转成 `supervisor.cancel`）。任务对话正被人用着（有 run、挂在卡片上、被打断）时不抢，作为失败报告回给父 agent。之前的 run 派出的任务也能续：靠 transcript 里的 spawn 结果拿到 id、agent 名和 `spawn_id`。
+- `run_child`：`ChildSpec` 末尾加 `continues: bool = False`，`spawn_id` 指明哪个任务，`prompt` 是新消息。web 按 `spawn_id` 找到父对话下的任务对话，在里面起一个新 run（`follow` 跨挂起、取消令牌转成 `supervisor.cancel`，和派生一样）。权限用任务对话自己存的模式，不写父 run 的：父对话切换模式本来就级联到任务（#457），人在任务对话里改过的就是人的选择；先写再回滚会让同时进来的人的 run 拿到临时模式（评审第三轮）。任务对话有未完成的工作（有 run、挂在卡片上、被打断，即有检查点指针）时不抢，作为失败报告回给父 agent。之前的 run 派出的任务也能续：靠 transcript 里的 spawn 结果拿到 id、agent 名和 `spawn_id`。
 - 续跑的工具结果里带 `[spawn <id>]`，web 卡片和 spawn 卡片一样能点进任务。
 
 ## 5. 不做

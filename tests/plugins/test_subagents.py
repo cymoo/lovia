@@ -895,6 +895,22 @@ def test_a_registry_counts_on_from_spawns_it_did_not_make() -> None:
     assert registry.next_id([other]) == "t5"
 
 
+def test_a_spawn_is_known_by_its_own_call_when_ids_repeat() -> None:
+    """Some providers reuse call ids: a later tool's result under a spawn's
+    old id is not that spawn's."""
+    from lovia.plugins.subagents import _spawned
+    from lovia.transcript import ToolCallEntry
+
+    started = "Subagent t1 ({}) started in the background [spawn {}]; …"
+    entries: list[TranscriptEntry] = [
+        ToolCallEntry(call_id="c1", name="spawn_subagent", arguments="{}"),
+        ToolResultEntry(call_id="c1", output=started.format("real", "aaa111")),
+        ToolCallEntry(call_id="c1", name="read_file", arguments="{}"),
+        ToolResultEntry(call_id="c1", output=started.format("echo", "bbb222")),
+    ]
+    assert _spawned(entries, "t1") == ("real", "aaa111")
+
+
 def test_a_registry_counts_on_from_children_another_run_has_running() -> None:
     from lovia.plugins.subagents import _Registry
 

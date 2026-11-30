@@ -224,14 +224,16 @@ _STARTED = re.compile(
 
 
 def _spawn_results(entries: Sequence[TranscriptEntry]) -> list[str]:
-    spawns = {
-        e.call_id for e in entries if isinstance(e, ToolCallEntry) and e.name == _SPAWN
-    }
-    return [
-        e.output
-        for e in entries
-        if isinstance(e, ToolResultEntry) and e.call_id in spawns
-    ]
+    """What each spawn_subagent call answered. A result belongs to the latest
+    call with its id: some providers reuse call ids across turns."""
+    called: dict[str, str] = {}
+    results: list[str] = []
+    for e in entries:
+        if isinstance(e, ToolCallEntry):
+            called[e.call_id] = e.name
+        elif isinstance(e, ToolResultEntry) and called.get(e.call_id) == _SPAWN:
+            results.append(e.output)
+    return results
 
 
 def _last_issued(entries: Sequence[TranscriptEntry]) -> int:

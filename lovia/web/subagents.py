@@ -225,7 +225,9 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                     snapshot = deps.run_snapshot(parent)
                     meta = await deps.store.get(parent)
                     mode = deps.inherited(snapshot, meta).mode
-                    if mode != binding.mode:
+                    # Against what is stored now: a follow-up's task chat may
+                    # have switched while run_deps ran.
+                    if mode != (binding.mode if task is None else previous):
                         await deps.store.set_workspace_mode(child_sid, mode)
             try:
                 ctrl = await deps.supervisor.start(
@@ -242,7 +244,13 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                     client=client,
                     run_deps=run_deps,
                 )
-            except WebError as exc:
+            except Exception as exc:
+                if task is not None:
+                    # Nothing ran: the task chat keeps the mode it had (the
+                    # parent's was written for this follow-up only).
+                    await deps.store.set_workspace_mode(child_sid, previous)
+                if not isinstance(exc, WebError):
+                    raise
                 if task is None:
                     # No-op for today's 409/429 (both raise before the
                     # workspace binding), but keeps "delete session ⇒ close
@@ -255,10 +263,6 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                         "the server is at its concurrent-run limit; "
                         "wait for other work to finish and try again"
                     ) from exc
-                if task is not None:
-                    # Nothing ran: the task chat keeps the mode it had (the
-                    # parent's was written for this follow-up only).
-                    await deps.store.set_workspace_mode(child_sid, previous)
                 if task is not None and exc.code in _TASK_CHAT_BUSY:
                     # Someone is working in the task's chat: its run is not
                     # the parent's to take over.

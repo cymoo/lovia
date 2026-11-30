@@ -392,11 +392,15 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
     assert found is not None and found.group(1) == task.origin_ref
 
 
+@pytest.mark.parametrize(
+    ("code", "says"),
+    [("run_active", "someone is working there"), ("too_many_runs", "limit")],
+)
 async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, code, says
 ) -> None:
-    """Someone is working in the task's chat: the follow-up fails, saying
-    why, and the task keeps its own permission mode."""
+    """Someone is working in the task's chat, or the server is full: the
+    follow-up fails, saying why, and the task keeps its own permission mode."""
     from lovia.plugins.subagents import ChildSpec
     from lovia.reliability import CancelToken
     from lovia.steering import Mailbox
@@ -429,7 +433,7 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
     )
 
     async def busy(**_kw: Any) -> Any:
-        raise WebError(409, "run_active", "a run is active")
+        raise WebError(409, code, "refused")
 
     monkeypatch.setattr(deps.supervisor, "start", busy)
     spec = ChildSpec(
@@ -444,7 +448,7 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
         mailbox=Mailbox(),
         continues=True,
     )
-    with pytest.raises(RuntimeError, match="someone is working there"):
+    with pytest.raises(RuntimeError, match=says):
         await subagent_runner(deps)(spec)
     task = await deps.store.get("t")
     assert task is not None and task.workspace_mode == "readonly"

@@ -460,6 +460,7 @@ class LatestRun(NamedTuple):
     error: str | None
     error_code: str | None = None
     id: str = ""
+    source: str = ""
 
     @property
     def seconds(self) -> float | None:
@@ -2137,7 +2138,7 @@ class ChatStore:
             marks = ",".join("?" for _ in chunk)
             rows = await self._read_all(
                 "SELECT r.session_id, r.status, r.started_at, r.finished_at, "
-                "r.error, r.error_code, r.id FROM chat_runs r JOIN ("
+                "r.error, r.error_code, r.id, r.source FROM chat_runs r JOIN ("
                 "SELECT session_id, MAX(started_at) AS ts FROM chat_runs "
                 f"WHERE session_id IN ({marks}) GROUP BY session_id"
                 ") m ON r.session_id = m.session_id AND r.started_at = m.ts",

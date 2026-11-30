@@ -316,7 +316,7 @@ async def test_wired_plugin_delivers_end_to_end(caplog) -> None:
     # The lifecycle is legible in the logs: spawn, end, delivery.
     assert f"task session {task.id} started" in caplog.text
     assert f"task session {task.id} ended: completed" in caplog.text
-    assert "report delivered to idle session s3" in caplog.text
+    assert "subagent-report:t1: delivered to idle session s3" in caplog.text
 
 
 async def test_run_source_filter_tags_task_context_logs() -> None:
@@ -691,7 +691,7 @@ async def test_a_settled_stop_still_holds_reports() -> None:
     """Once the stopped run has wound down only its record says so. A later
     finished run ends the hold."""
     from lovia.web.store import RunRow
-    from lovia.web.subagents import _stopped
+    from lovia.web.notify import _stopped
 
     deps = _app(Agent(name="bot", model=ScriptedProvider([]))).state.deps
     await deps.store.upsert("s8", agent="bot", title="chat")

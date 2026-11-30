@@ -149,7 +149,7 @@ async def test_a_report_waits_while_a_card_answer_is_claimed(monkeypatch) -> Non
     """A suspended run whose card was just answered reads "running" before
     its resume registers: a report then waits for it, never continues the
     run in the answer's place."""
-    from lovia.web import subagents
+    from lovia.web import notify
 
     agent, provider = _outage_agent([text("never")])
     store = ChatStore.in_memory()
@@ -171,7 +171,7 @@ async def test_a_report_waits_while_a_card_answer_is_claimed(monkeypatch) -> Non
 
         monkeypatch.setattr(store, "latest_runs", claimed)
         monkeypatch.setattr(deps.supervisor, "start_resume", resume)
-        monkeypatch.setattr(subagents, "_RETRY_DELAYS", (0.0, 0.0))
+        monkeypatch.setattr(notify, "_RETRY_DELAYS", (0.0, 0.0))
         await subagent_deliver(deps)(_report("s1"))
     assert resumes == [] and len(provider.calls) == calls  # nothing resumed
     assert await store.get_active_run_id("s1") == rid

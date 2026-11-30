@@ -40,6 +40,7 @@ like ``agent_as_tool`` sub-runs.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -224,33 +225,42 @@ _STARTED = re.compile(
 )
 
 
-def _spawn_results(entries: Sequence[TranscriptEntry]) -> list[str]:
-    """What each spawn_subagent call answered. Results pair with calls of
-    their id in order: some providers reuse call ids, across turns and even
-    within one."""
-    called: dict[str, list[str]] = {}
-    results: list[str] = []
+def _spawn_results(
+    entries: Sequence[TranscriptEntry],
+) -> list[tuple[ToolCallEntry, str]]:
+    """Each spawn_subagent call with what it answered. Results pair with calls
+    of their id in order: some providers reuse call ids, across turns and
+    even within one."""
+    called: dict[str, list[ToolCallEntry]] = {}
+    results: list[tuple[ToolCallEntry, str]] = []
     for e in entries:
         if isinstance(e, ToolCallEntry):
-            called.setdefault(e.call_id, []).append(e.name)
+            called.setdefault(e.call_id, []).append(e)
         elif isinstance(e, ToolResultEntry) and called.get(e.call_id):
-            if called[e.call_id].pop(0) == _SPAWN:
-                results.append(e.output)
+            call = called[e.call_id].pop(0)
+            if call.name == _SPAWN:
+                results.append((call, e.output))
     return results
 
 
 def _last_issued(entries: Sequence[TranscriptEntry]) -> int:
     """The highest task number a spawn in ``entries`` was given; 0 for none."""
-    found = (_SPAWNED.match(out) for out in _spawn_results(entries))
+    found = (_SPAWNED.match(out) for _, out in _spawn_results(entries))
     return max((int(m[1]) for m in found if m), default=0)
 
 
-def _spawned(entries: Sequence[TranscriptEntry], id: str) -> tuple[str, str] | None:
-    """The agent name and spawn id task ``id`` was started with, going by
-    its spawn result in ``entries``."""
-    for out in _spawn_results(entries):
+def _spawned(
+    entries: Sequence[TranscriptEntry], id: str
+) -> tuple[str, str, str] | None:
+    """The agent name, spawn id and prompt task ``id`` was started with,
+    going by its spawn call and result in ``entries``."""
+    for call, out in _spawn_results(entries):
         if (m := _STARTED.match(out)) and m[1] == id:
-            return m[2], m[3]
+            try:
+                prompt = str(json.loads(call.arguments or "{}").get("prompt") or "")
+            except (ValueError, AttributeError):
+                prompt = ""
+            return m[2], m[3], prompt
     return None
 
 
@@ -863,12 +873,12 @@ class Subagents:
         found = _spawned(ctx.entries, id)
         if found is None:
             return None
-        agent_name, spawn_id = found
+        agent_name, spawn_id, prompt = found
         return _Record(
             id=id,
             spawn_id=spawn_id,
             agent_name=agent_name,
-            prompt="",
+            prompt=prompt,
             token=CancelToken(),
             mailbox=Mailbox(),
             started=time.monotonic(),

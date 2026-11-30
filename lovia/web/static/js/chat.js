@@ -3538,6 +3538,7 @@ async function applyEvent({ event, data }) {
         const node = store.toolNodes.get(data.id);
         emitWorkspaceTouch(data.name, node?.dataset.toolPath);
         noteChanged(node?.closest('.lv-bubble'), data.name, data.result);
+        scrollDown(); // the card may have grown: keep a reader at the bottom there
       }
       break;
     }

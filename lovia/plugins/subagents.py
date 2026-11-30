@@ -179,6 +179,9 @@ class _Record:
     error: BaseException | None = None
     text: str = ""
     mailbox_token: str | None = None
+    # Stopped executing. Its report may still be on the way (``done``: the
+    # task, delivery included, is over).
+    ended: bool = False
     collected: bool = False  # returned (or announced) via wait_subagents
     refused: bool = False  # an input guardrail dropped the report
 
@@ -228,10 +231,35 @@ class _Registry:
     run sees, steers, cancels and counts children an earlier one spawned.
     """
 
-    def __init__(self, running: dict[str, _Record] | None = None) -> None:
+    def __init__(
+        self,
+        shared: dict[str, dict[str, _Record]] | None = None,
+        key: str | None = None,
+    ) -> None:
         self.records: dict[str, _Record] = {}
-        self.running: dict[str, _Record] = {} if running is None else running
+        # Looked up by key on every use, never held: an entry exists only
+        # while the conversation has a child running.
+        self._shared = shared if shared is not None and key is not None else None
+        self._key = key or ""
+        self._own: dict[str, _Record] = {}
         self._seq = 0
+
+    @property
+    def running(self) -> dict[str, _Record]:
+        if self._shared is None:
+            return self._own
+        return self._shared.get(self._key, {})
+
+    def remove(self, id: str) -> None:
+        """A child stopped executing."""
+        if self._shared is None:
+            self._own.pop(id, None)
+            return
+        running = self._shared.get(self._key)
+        if running is not None:
+            running.pop(id, None)
+            if not running:
+                del self._shared[self._key]
 
     def next_id(self, entries: Sequence[TranscriptEntry]) -> str:
         """The next task id. Numbering goes on from the transcript's last
@@ -247,7 +275,10 @@ class _Registry:
 
     def add(self, rec: _Record) -> None:
         self.records[rec.id] = rec
-        self.running[rec.id] = rec
+        if self._shared is None:
+            self._own[rec.id] = rec
+        else:
+            self._shared.setdefault(self._key, {})[rec.id] = rec
 
     def find(self, id: str) -> _Record | None:
         """The task named ``id``: one this run has seen, or one still running
@@ -259,12 +290,17 @@ class _Registry:
 
     def seen(self) -> list[_Record]:
         """Every task this run can name: its own and the running ones."""
-        for rec in list(self.running.values()):
-            self.records.setdefault(rec.id, rec)
+        self.live()
         return list(self.records.values())
 
     def live(self) -> list[_Record]:
-        return list(self.running.values())
+        """The children running now. Each becomes one this run has seen: a
+        model told of it (the status reminder) can still ask for its
+        outcome once it has finished."""
+        live = list(self.running.values())
+        for rec in live:
+            self.records.setdefault(rec.id, rec)
+        return live
 
 
 # --------------------------------------------------------------------------- #
@@ -405,8 +441,8 @@ class Subagents:
         default_factory=dict, init=False, repr=False
     )
     # Detached children still executing, per session: shared by the runs of
-    # a conversation (see _Registry). A key stays once made, so no run holds
-    # a dict another run no longer sees.
+    # a conversation (see _Registry). A session has an entry only while one
+    # of its children runs.
     _running: dict[str, dict[str, _Record]] = field(
         default_factory=dict, init=False, repr=False
     )
@@ -432,12 +468,9 @@ class Subagents:
 
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         bounded = self.deliver is None
-        shared = (
-            self._running.setdefault(ctx.session_id, {})
-            if not bounded and ctx.session_id is not None
-            else None
+        registry = (
+            _Registry(self._running, ctx.session_id) if not bounded else _Registry()
         )
-        registry = _Registry(shared)
         instructions: str | None
         if self.instructions is None:
             instructions = _INSTRUCTIONS_BOUNDED if bounded else _INSTRUCTIONS_DETACHED
@@ -539,14 +572,15 @@ class Subagents:
         rec: _Record,
         child: "Agent[Any]",
         ctx: RunContext[Any],
-        running: dict[str, _Record],
+        registry: _Registry,
     ) -> None:
         try:
             await self._execute(rec, child, ctx)
         finally:
             # Done executing: from here on it neither takes a slot nor reads
             # a message, though delivering its report may take a while.
-            running.pop(rec.id, None)
+            rec.ended = True
+            registry.remove(rec.id)
         await self._finish(rec, ctx)
 
     async def _execute(
@@ -662,9 +696,7 @@ class Subagents:
                 started=time.monotonic(),
             )
             registry.add(rec)
-            rec.task = asyncio.create_task(
-                self._drive(rec, child, ctx, registry.running)
-            )
+            rec.task = asyncio.create_task(self._drive(rec, child, ctx, registry))
             if self.deliver is not None:
                 self._detached.add(rec.task)
                 rec.task.add_done_callback(self._detached.discard)
@@ -734,14 +766,14 @@ class Subagents:
                 max(timeout_seconds, 0), _MAX_WAIT_SECONDS
             )
             while True:
-                fresh = [r for r in targets if r.done and not r.collected]
+                fresh = [r for r in targets if r.ended and not r.collected]
                 if fresh:
                     return self._collect(fresh, targets, ctx)
-                if all(r.done for r in targets):
+                if all(r.ended for r in targets):
                     return "All targeted subagents already finished and were reported."
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    running = [r for r in targets if not r.done]
+                    running = [r for r in targets if not r.ended]
                     return (
                         f"Timed out; still running: {_running_summary(running)}. "
                         "Keep working and check again, or cancel_subagent."
@@ -780,11 +812,17 @@ class Subagents:
                     f"{rec.id} finished, but its report was refused by an "
                     "input guardrail and is not available."
                 )
+            elif self.deliver is not None:
+                # Handed to the delivery callback, which may still be on its
+                # way to the conversation.
+                parts.append(
+                    f"{rec.id} finished; its report is delivered as a message."
+                )
             else:
                 parts.append(
                     f"{rec.id} finished; its report was already delivered as a message."
                 )
-        running = [r for r in targets if not r.done]
+        running = [r for r in targets if not r.ended]
         if running:
             parts.append(f"Still running: {_running_summary(running)}.")
         return "\n\n".join(parts)
@@ -813,7 +851,7 @@ class Subagents:
             if rec is None:
                 known = ", ".join(r.id for r in registry.seen()) or "none"
                 return f"No subagent {id!r} (known: {known})."
-            if rec.id not in registry.running:
+            if rec.ended:
                 return (
                     f"Subagent {rec.id} already finished; nothing to steer. "
                     "Spawn a new one instead."
@@ -842,7 +880,7 @@ class Subagents:
             if rec is None:
                 known = ", ".join(r.id for r in registry.seen()) or "none"
                 return f"No subagent {id!r} (known: {known})."
-            if rec.id not in registry.running:
+            if rec.ended:
                 return f"Subagent {rec.id} already finished."
             rec.token.cancel("cancelled by the parent agent")
             return (

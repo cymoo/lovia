@@ -900,8 +900,9 @@ def test_a_registry_counts_on_from_spawns_it_did_not_make() -> None:
 def test_a_registry_counts_on_from_children_another_run_has_running() -> None:
     from lovia.plugins.subagents import _Registry
 
-    shared: dict[str, Any] = {"t3": object()}
-    assert _Registry(shared).next_id([]) == "t4"  # type: ignore[arg-type]
+    shared: dict[str, Any] = {"s1": {"t3": object()}}
+    assert _Registry(shared, "s1").next_id([]) == "t4"
+    assert _Registry(shared, "s2").next_id([]) == "t1"
 
 
 # --------------------------------------------------------------------------- #
@@ -954,8 +955,7 @@ async def test_a_later_run_lists_and_steers_a_child_an_earlier_one_spawned() -> 
 
     gate.set()
     await asyncio.wait_for(delivered.wait(), timeout=5)
-    await asyncio.sleep(0)
-    assert plugin._running["s1"] == {}
+    assert plugin._running == {}  # nothing kept once no child runs
 
 
 async def test_a_later_run_cancels_and_counts_a_child_an_earlier_one_spawned() -> None:
@@ -988,9 +988,7 @@ async def test_a_later_run_cancels_and_counts_a_child_an_earlier_one_spawned() -
     gate.set()
     assert rec.task is not None
     await asyncio.wait_for(rec.task, timeout=5)
-    assert plugin._running["s1"] == {}
-    # Another conversation shares nothing with this one.
-    assert "s2" not in plugin._running
+    assert plugin._running == {}
 
 
 async def test_a_finished_child_frees_its_slot_before_its_report_is_delivered() -> None:
@@ -1005,7 +1003,7 @@ async def test_a_finished_child_frees_its_slot_before_its_report_is_delivered() 
     session = InMemorySession()
     await _spawn_and_leave(plugin, session)
     await asyncio.wait_for(entered.wait(), timeout=5)
-    assert plugin._running["s1"] == {}
+    assert plugin._running == {}
 
     later = _later_run(
         plugin, call("send_to_subagent", {"id": "t1", "message": "x"}, call_id="m")
@@ -1014,3 +1012,50 @@ async def test_a_finished_child_frees_its_slot_before_its_report_is_delivered() 
     # Not running, not seen by this run: nothing to steer.
     assert "No subagent 't1'" in _tool_result(result.entries, "m")
     held.set()
+
+
+async def test_a_child_listed_to_a_later_run_can_be_waited_for_once_it_ends() -> None:
+    """The reminder told the model of t1; t1 then finishes while its report
+    is still being delivered. Waiting for it reports the outcome, not "still
+    running" and not "unknown"."""
+    gate = asyncio.Event()
+    held = asyncio.Event()
+    child = Agent(
+        name="slow", model=GatedProvider(ScriptedProvider([text("late news")]), gate)
+    )
+
+    async def deliver(report: SubagentReport) -> None:
+        await held.wait()
+
+    plugin = Subagents(child, deliver=deliver)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)
+
+    later = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                call("release", {}, call_id="r"),
+                call("wait_subagents", {"ids": ["t1"]}, call_id="w"),
+                text("ok"),
+            ]
+        ),
+        tools=[_release_tool(gate)],
+        plugins=[plugin],
+    )
+    result = await Runner.run(later, "status?", session=session, session_id="s1")
+    assert "t1 finished; its report is delivered as a message." in _tool_result(
+        result.entries, "w"
+    )
+    held.set()
+
+
+async def test_a_conversation_without_children_keeps_nothing_on_the_plugin() -> None:
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    plugin = Subagents(_child([text("done")]), deliver=deliver)
+    await Runner.run(
+        _later_run(plugin), "hi", session=InMemorySession(), session_id="s1"
+    )
+    assert plugin._running == {}

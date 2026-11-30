@@ -106,9 +106,10 @@ class ProcessWatcher:
         self._watches: dict[str, _Watch] = {}
         self._looks: dict[str, asyncio.Task[None]] = {}
         self._wake = asyncio.Event()
-        # Exit notices on their way to a chat (see _notify): stopped with
-        # the watcher, so a shutdown wakes no chat.
+        # Exit notices on their way to a chat (see _notify), and whether to
+        # send any more: a shutdown silences them first, so it wakes no chat.
         self._notices: set[asyncio.Task[None]] = set()
+        self._silent = False
 
     # ------------------------------------------------------------ watching -
 
@@ -139,6 +140,15 @@ class ProcessWatcher:
 
     def _looked(self, session_id: str, _task: "asyncio.Task[None]") -> None:
         self._looks.pop(session_id, None)
+
+    async def silence(self) -> None:
+        """Send no more exit notices, and drop those on their way. Watching
+        and recording go on."""
+        self._silent = True
+        notices = list(self._notices)
+        for task in notices:
+            task.cancel()
+        await asyncio.gather(*notices, return_exceptions=True)
 
     def mark(self, session_id: str, *, started: str = "", title: str = "") -> None:
         """Something in the chat's workspace session may have changed:
@@ -246,7 +256,7 @@ class ProcessWatcher:
             and not s.exit_seen
             and s.process_id not in watch.user_stops
         ]
-        if exited:
+        if exited and not self._silent:
             self._notify(session_id, watch, exited)
 
     def _notify(

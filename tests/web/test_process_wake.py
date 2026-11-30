@@ -126,6 +126,27 @@ async def test_a_stopping_watcher_takes_its_notices_with_it(
     assert notice.cancelled()
 
 
+async def test_a_silenced_watcher_still_records_but_wakes_nobody(
+    tmp_path, sent
+) -> None:
+    """Shutdown silences the watcher before the runs wind down: what is on
+    its way is dropped, nothing new is sent, and records are still written."""
+    from lovia.web.process_logs import load_records
+
+    async with _world(tmp_path) as w:
+        session = await w.session()
+        pending = asyncio.create_task(asyncio.Event().wait())
+        w.deps.processes._notices.add(pending)
+        await w.deps.processes.silence()
+        assert pending.cancelled()
+
+        pid = (await session.spawn("exit 4")).process_id
+        w.deps.processes.mark(CHAT)
+        await _until(lambda: load_records(w.folder))
+        assert w.record(pid)[0].exit_code == 4
+        assert sent == []
+
+
 def test_the_chat_recognises_what_the_server_writes() -> None:
     """The chat draws an exit as a card by matching ``exit_notice``'s text
     (static/js/process-notice.js): neither side can change it alone."""

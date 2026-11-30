@@ -25,7 +25,9 @@ Two lifecycle modes, keyed on :attr:`Subagents.deliver`:
 * **detached** (``deliver=fn``) — children may outlive the run; every report
   goes through the callback instead of the mailbox (a serving layer routes it
   to the conversation, e.g. the web app's inject-or-start). Task references
-  are held on the plugin *object* so detached work survives run teardown.
+  are held on the plugin *object* so detached work survives run teardown,
+  and so are the children still running, per session: a later run of the
+  conversation lists, steers, cancels and counts them like its own.
 
 Children run headless: an approval request nobody resolves is denied by the
 runner's default, so the run cannot hang — give children approval-free
@@ -217,10 +219,18 @@ def _last_issued(entries: Sequence[TranscriptEntry]) -> int:
 
 
 class _Registry:
-    """Per-run spawn table, built fresh in ``setup``."""
+    """Per-run spawn table, built fresh in ``setup``.
 
-    def __init__(self) -> None:
+    ``records`` holds what this run has seen: its outcomes stay here for
+    ``wait_subagents``. ``running`` holds the children still executing. In
+    detached mode it is the plugin's dict for the session, shared by every
+    run of that conversation (and by an agent handed back to), so a later
+    run sees, steers, cancels and counts children an earlier one spawned.
+    """
+
+    def __init__(self, running: dict[str, _Record] | None = None) -> None:
         self.records: dict[str, _Record] = {}
+        self.running: dict[str, _Record] = {} if running is None else running
         self._seq = 0
 
     def next_id(self, entries: Sequence[TranscriptEntry]) -> str:
@@ -229,12 +239,32 @@ class _Registry:
         a session's later runs, a resumed run's fresh registry and an agent
         handed back to never give out a ``t1`` the transcript already has.
         The count kept here covers spawns whose results are not in it yet
-        (several in one turn)."""
-        self._seq = max(self._seq, _last_issued(entries)) + 1
+        (several in one turn), and so do the running ones another run of
+        the conversation spawned."""
+        shared = max((int(i[1:]) for i in self.running if i[1:].isdigit()), default=0)
+        self._seq = max(self._seq, _last_issued(entries), shared) + 1
         return f"t{self._seq}"
 
+    def add(self, rec: _Record) -> None:
+        self.records[rec.id] = rec
+        self.running[rec.id] = rec
+
+    def find(self, id: str) -> _Record | None:
+        """The task named ``id``: one this run has seen, or one still running
+        that another run spawned (from here on, this run's too)."""
+        rec = self.records.get(id)
+        if rec is None and (rec := self.running.get(id)) is not None:
+            self.records[id] = rec
+        return rec
+
+    def seen(self) -> list[_Record]:
+        """Every task this run can name: its own and the running ones."""
+        for rec in list(self.running.values()):
+            self.records.setdefault(rec.id, rec)
+        return list(self.records.values())
+
     def live(self) -> list[_Record]:
-        return [r for r in self.records.values() if not r.done]
+        return list(self.running.values())
 
 
 # --------------------------------------------------------------------------- #
@@ -374,6 +404,12 @@ class Subagents:
     _catalog: "dict[str, Agent[Any]]" = field(
         default_factory=dict, init=False, repr=False
     )
+    # Detached children still executing, per session: shared by the runs of
+    # a conversation (see _Registry). A key stays once made, so no run holds
+    # a dict another run no longer sees.
+    _running: dict[str, dict[str, _Record]] = field(
+        default_factory=dict, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         from ..agent import Agent
@@ -395,8 +431,13 @@ class Subagents:
         self._catalog = catalog
 
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
-        registry = _Registry()
         bounded = self.deliver is None
+        shared = (
+            self._running.setdefault(ctx.session_id, {})
+            if not bounded and ctx.session_id is not None
+            else None
+        )
+        registry = _Registry(shared)
         instructions: str | None
         if self.instructions is None:
             instructions = _INSTRUCTIONS_BOUNDED if bounded else _INSTRUCTIONS_DETACHED
@@ -494,6 +535,21 @@ class Subagents:
         return ctx.agent.clone(name=f"{ctx.agent.name}-sub", plugins=[], handoffs=[])
 
     async def _drive(
+        self,
+        rec: _Record,
+        child: "Agent[Any]",
+        ctx: RunContext[Any],
+        running: dict[str, _Record],
+    ) -> None:
+        try:
+            await self._execute(rec, child, ctx)
+        finally:
+            # Done executing: from here on it neither takes a slot nor reads
+            # a message, though delivering its report may take a while.
+            running.pop(rec.id, None)
+        await self._finish(rec, ctx)
+
+    async def _execute(
         self, rec: _Record, child: "Agent[Any]", ctx: RunContext[Any]
     ) -> None:
         try:
@@ -517,7 +573,6 @@ class Subagents:
                 rec.result = await self._run_inline(rec, child, ctx)
         except Exception as exc:
             rec.error = exc
-        await self._finish(rec, ctx)
 
     async def _run_inline(
         self, rec: _Record, child: "Agent[Any]", ctx: RunContext[Any]
@@ -606,8 +661,10 @@ class Subagents:
                 mailbox=Mailbox(),
                 started=time.monotonic(),
             )
-            registry.records[rec.id] = rec
-            rec.task = asyncio.create_task(self._drive(rec, child, ctx))
+            registry.add(rec)
+            rec.task = asyncio.create_task(
+                self._drive(rec, child, ctx, registry.running)
+            )
             if self.deliver is not None:
                 self._detached.add(rec.task)
                 rec.task.add_done_callback(self._detached.discard)
@@ -658,18 +715,20 @@ class Subagents:
                 "How long to wait before reporting back anyway (max 600).",
             ] = 60,
         ) -> str:
-            if not registry.records:
+            seen = registry.seen()
+            if not seen:
                 return "No subagents have been spawned."
             if ids:
-                unknown = [i for i in ids if i not in registry.records]
+                found = {i: registry.find(i) for i in ids}
+                unknown = [i for i, rec in found.items() if rec is None]
                 if unknown:
-                    known = ", ".join(registry.records)
+                    known = ", ".join(r.id for r in seen)
                     return (
                         f"Unknown subagent id(s) {', '.join(unknown)} (known: {known})."
                     )
-                targets = [registry.records[i] for i in ids]
+                targets = [rec for rec in found.values() if rec is not None]
             else:
-                targets = list(registry.records.values())
+                targets = seen
 
             deadline = time.monotonic() + min(
                 max(timeout_seconds, 0), _MAX_WAIT_SECONDS
@@ -750,11 +809,11 @@ class Subagents:
             body = message.strip()
             if not body:
                 return "Nothing sent: the message was empty."
-            rec = registry.records.get(id.strip())
+            rec = registry.find(id.strip())
             if rec is None:
-                known = ", ".join(registry.records) or "none"
+                known = ", ".join(r.id for r in registry.seen()) or "none"
                 return f"No subagent {id!r} (known: {known})."
-            if rec.done:
+            if rec.id not in registry.running:
                 return (
                     f"Subagent {rec.id} already finished; nothing to steer. "
                     "Spawn a new one instead."
@@ -779,11 +838,11 @@ class Subagents:
             ctx: RunContext[Any],
             id: Annotated[str, "The subagent id, as returned by spawn_subagent."],
         ) -> str:
-            rec = registry.records.get(id.strip())
+            rec = registry.find(id.strip())
             if rec is None:
-                known = ", ".join(registry.records) or "none"
+                known = ", ".join(r.id for r in registry.seen()) or "none"
                 return f"No subagent {id!r} (known: {known})."
-            if rec.done:
+            if rec.id not in registry.running:
                 return f"Subagent {rec.id} already finished."
             rec.token.cancel("cancelled by the parent agent")
             return (

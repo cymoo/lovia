@@ -173,7 +173,10 @@ budget=None, max_result_chars=16_000, instructions=None)`：
   执意收尾的模型仍会丢掉那部分工作，和以前一样）。这只管本来会正常完成的 Run；被挂起或中断的
   Run 仍会清理它的子任务。传入 `deliver` 回调后，报告全部交给
   回调处理，子 Agent 也可以在父 Run 结束后继续运行。这种方式主要供 Web 服务等
-  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。此时如果用的是内置 runner，
+  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。同一会话（`session_id`）后来的
+  Run 能看到前面的 Run 派出、仍在运行的子 Agent：状态提醒会列出它们，
+  `send_to_subagent`、`cancel_subagent`、`wait_subagents` 对它们同样有效，
+  `max_concurrent` 也按整个会话计数。此时如果用的是内置 runner，
   父 Run 结束后，子运行仍在使用父运行的同一个 `deps` 对象。所以不要在 deps 里放随运行
   结束就关闭的资源（比如数据库会话、请求级的客户端），或者在 `run_child` 替换实现里
   为子运行单独构造 deps。

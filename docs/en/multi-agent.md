@@ -198,7 +198,11 @@ budget=None, max_result_chars=16_000, instructions=None)`:
   run that would complete; one that is suspended or interrupted still tears
   its children down. With a callback (*detached*), every report goes through it
   instead and children may outlive the run — that is the serving-layer mode
-  ([web delivery](web-ui.md)). Detached children on the built-in runner keep
+  ([web delivery](web-ui.md)). A later run of the same session (`session_id`)
+  sees the children an earlier one spawned that are still running: the status
+  reminder lists them, `send_to_subagent`, `cancel_subagent` and
+  `wait_subagents` reach them, and `max_concurrent` counts them, per session.
+  Detached children on the built-in runner keep
   using the parent's very `deps` object after the parent run has ended, so
   keep anything closed at run end (a database session, a request-scoped
   client) out of it, or build the child's deps in a `run_child` override.

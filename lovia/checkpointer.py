@@ -94,7 +94,7 @@ class RunHead:
     # back: a resume that finds it settles that answer before asking again.
     output_step: JsonObject = field(default_factory=dict)
     # Ids of the tool calls that may already have been running, with no
-    # result, when the run stopped. Exact in a head written as the run ends;
+    # result, when the run stopped (an id once per such call). Exact in a head written as the run ends;
     # ``None`` in one written while it was still going, as nothing then knew
     # which calls a crash would cut. A resume does not run such a call again
     # unless its tool is idempotent. Missing (an older snapshot) reads as

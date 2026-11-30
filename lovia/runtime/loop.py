@@ -1001,7 +1001,8 @@ class RunLoop:
         just now — a restored one wins over a drained second transfer, as in
         the original turn).
         """
-        pending = pending_tool_calls(state.transcript)
+        # This run's own: the Session holds finished runs, nothing to resume.
+        pending = pending_tool_calls(state.run_entries)
         if not pending and state.pending_handoff is None:
             return
         if pending:
@@ -2092,17 +2093,17 @@ def pending_tool_calls(entries: list[TranscriptEntry]) -> list[ToolCall]:
 def _in_doubt(snapshot: RunSnapshot) -> Counter[str]:
     """The pending calls of ``snapshot`` that may already have run, by id.
 
-    ``in_flight`` names them when the run stopped cleanly; ``None`` (a head
-    written while the run was live: a crash) puts every pending call in
-    doubt. Carried into the resumed run's count so a stop in this leg can't
-    forget what the last one left uncertain.
+    ``in_flight`` names them, an id once per call, when the run stopped
+    cleanly; ``None`` (a head written while the run was live: a crash) puts
+    every pending call in doubt. Carried into the resumed run's count so a
+    stop in this leg can't forget what the last one left uncertain.
     """
-    listed = snapshot.in_flight
-    return Counter(
-        call.id
-        for call in pending_tool_calls(snapshot.entries)
-        if listed is None or call.id in listed
-    )
+    pending = Counter(call.id for call in pending_tool_calls(snapshot.entries))
+    if snapshot.in_flight is None:
+        return pending
+    # At most as many as are pending. Calls that reuse an id ran serially,
+    # in order, so the ones in doubt are the first of them the drain meets.
+    return Counter(snapshot.in_flight) & pending
 
 
 @dataclass

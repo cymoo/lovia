@@ -80,7 +80,7 @@ class CheckpointWriter:
         status = self.classify(exc)
         # The run has stopped: what is still counted is exactly what may have
         # been cut mid-call. (A live head can't know that, so writes None.)
-        in_flight = sorted(+state.in_doubt)
+        in_flight = sorted(state.in_doubt.elements())  # an id once per call
         try:
             await self._save(
                 state, status=status, error=error_payload(exc), in_flight=in_flight

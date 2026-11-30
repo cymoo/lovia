@@ -425,6 +425,63 @@ async def test_a_settled_call_counts_once_toward_the_budget() -> None:
     assert t.runs == []
 
 
+async def test_of_two_calls_sharing_an_id_only_the_cut_one_is_in_doubt() -> None:
+    t = _Counting()
+    cp = InMemoryCheckpointer()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider(
+            [batch(("post", {}, "x"), ("notify", {}, "x")), text("ok")]
+        ),
+        tools=[t.make("post", block=True), t.make("notify")],
+    )
+    await _cut(agent, cp, t.started)
+    snap = await cp.load("r")
+    assert snap is not None and snap.in_flight == ["x"]  # one call, not both
+
+    result = await _resume(agent, cp)
+    assert t.runs == ["post", "notify"]
+    assert _results(result.entries)["x"] == [INTERRUPTED, "notify done"]
+
+
+async def test_a_call_whose_tool_is_gone_is_still_reported_in_doubt() -> None:
+    agent = Agent(name="a", model=ScriptedProvider([text("ok")]))
+    snap = _snapshot(("c1", "post"), in_flight=["c1"])
+    result = await Runner.run(agent, [], checkpoint=CheckpointOptions(resume_from=snap))
+    assert _results(result.entries)["c1"] == [INTERRUPTED]
+
+
+async def test_the_session_history_is_not_drained() -> None:
+    # A finished run in the Session left a call without a result; it is
+    # history, not this run's to resume, and must not take this run's mark.
+    from lovia.stores import InMemorySession
+
+    session = InMemorySession()
+    await session.append(
+        "s1",
+        [
+            InputEntry(role="user", content="earlier"),
+            ToolCallEntry(call_id="x", name="post", arguments="{}"),
+        ],
+        run_id="old",
+    )
+    t = _Counting()
+    agent = Agent(
+        name="a", model=ScriptedProvider([text("ok")]), tools=[t.make("post")]
+    )
+    snap = _snapshot(("x", "post"), in_flight=["x"])
+    result = await Runner.run(
+        agent,
+        [],
+        session=session,
+        session_id="s1",
+        checkpoint=CheckpointOptions(resume_from=snap),
+    )
+    assert t.runs == []
+    own = result.entries[-3:]
+    assert [e.output for e in own if isinstance(e, ToolResultEntry)] == [INTERRUPTED]
+
+
 def test_a_handoff_is_idempotent_only_without_a_callback() -> None:
     target = Agent(name="b")
     assert build_handoff_tool(Handoff(target=target)).idempotent
@@ -476,7 +533,7 @@ def test_workspace_tools_that_a_resume_may_repeat() -> None:
         "view_image": True,
         "list_files": True,
         "grep_files": True,
-        "kill_process": True,  # killing an exited process only reports it
+        "kill_process": False,  # the first kill takes the unread output
         "shell": False,
         "write_file": False,
         "edit_file": False,

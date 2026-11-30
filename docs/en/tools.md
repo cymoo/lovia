@@ -184,9 +184,9 @@ arguments changes nothing more and returns something as useful — reads and
 lookups. The default is `False`, so a tool that charges, sends, or posts is
 never repeated behind your back. Built-in tools set it where it holds: the
 readers (`read_file`, `list_files`, `grep_files`, `web_fetch`, `web_search`,
-`now`, …), `kill_process`, `ask_human`, and the memory and todo tools are
-idempotent; `shell`, `write_file`, `edit_file`, `read_process_output` and the
-subagent tools are not. MCP tools take it from their `readOnlyHint` /
+`now`, memory's `recall`, …), `ask_human` and `todo_write` are idempotent;
+`shell`, `write_file`, `edit_file`, `read_process_output`, `kill_process`,
+memory's `remember` / `forget` and the subagent tools are not. MCP tools take it from their `readOnlyHint` /
 `idempotentHint` annotations ([MCP](mcp.md#how-mcp-tools-behave)).
 
 A tool that raises `RunSuspended` asks to be called again: it is rerun on

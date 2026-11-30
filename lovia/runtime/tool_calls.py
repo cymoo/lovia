@@ -157,9 +157,9 @@ class ToolCallProcessor:
     ) -> AsyncIterator[events.Event]:
         """Gate one requested call before execution.
 
-        Serial, in request order: cancel/budget checks, tool lookup, a call
-        a resume found in doubt (not rerun unless its tool is idempotent),
-        handoff dedup, argument parsing, and the approval flow. Every rejection
+        Serial, in request order: cancel/budget checks, a call a resume
+        found in doubt (not rerun unless its tool is idempotent), tool
+        lookup, handoff dedup, argument parsing, and the approval flow. Every rejection
         appends its error :class:`ToolResultEntry` (via :meth:`_rejected`)
         and yields the matching ``ToolCallCompleted(is_error=True)``; only a
         call that passes every gate fills ``outcome`` for execution. A
@@ -188,16 +188,11 @@ class ToolCallProcessor:
         # carries a ``BaseException`` (there is none here). No ``ToolCallStarted``
         # precedes them because the tool never starts; see the event docstrings.
         tool = state.active.tools_by_name.get(call.name)
-        if tool is None:
-            err = f"Tool {call.name!r} is not available."
-            logger.warning("tool.unknown: %s call_id=%s", call.name, call.id)
-            yield self._rejected(state, call, err)
-            return
-
         if state.in_doubt[call.id] > 0:
             # Only after a resume: the call may already have run when the run
-            # stopped, and nothing recorded what it did.
-            if not tool.idempotent:
+            # stopped, and nothing recorded what it did. (A tool gone since
+            # says nothing either way: what matters is it may have acted.)
+            if tool is None or not tool.idempotent:
                 logger.warning(
                     "tool.interrupted: %s call_id=%s (outcome unknown, not rerun)",
                     call.name,
@@ -207,6 +202,12 @@ class ToolCallProcessor:
                 return
             # Safe to repeat: it runs as a fresh call, counted again as it starts.
             _landed(state, call.id)
+
+        if tool is None:
+            err = f"Tool {call.name!r} is not available."
+            logger.warning("tool.unknown: %s call_id=%s", call.name, call.id)
+            yield self._rejected(state, call, err)
+            return
 
         if tool._handoff and state.pending_handoff is not None:
             # First handoff of the turn wins. Rejecting *before* invoke means

@@ -759,8 +759,8 @@ def _process_reminder(statuses: list[ProcessStatus]) -> list[TranscriptEntry] | 
     # Killing changes what every later command observes (ports freed, files
     # no longer being written) — barrier, same as shell.
     parallel=False,
-    # Killing an exited process just reports how it ended.
-    idempotent=True,
+    # Not idempotent: killing twice is harmless, but the first kill takes the
+    # unread output, so a second returns none of it.
     retries=_NO_RETRY,
 )
 async def kill_process(

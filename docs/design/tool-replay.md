@@ -1,6 +1,6 @@
 # 恢复时的工具重放：`Tool.idempotent` 与存疑调用
 
-> 状态：草案，经两轮外部评审（astra，结果见文末）· 2026-11-30 · 范围：核心（`tools/base.py`、`checkpointer.py`、`runtime/checkpoint.py`、`runtime/loop.py`、`runtime/tool_calls.py`、`handoff.py`、各内置工具的声明）。
+> 状态：实现见 #602；设计经两轮、实现经一轮外部评审（astra，结果见文末）· 2026-11-30 · 范围：核心（`tools/base.py`、`checkpointer.py`、`runtime/checkpoint.py`、`runtime/loop.py`、`runtime/tool_calls.py`、`handoff.py`、各内置工具的声明）。
 >
 > 行号指向 `main`（`fc7f3697`，v0.9.330）。涉及 #284。
 
@@ -88,7 +88,7 @@ provider 偶尔会在同一回合给两个调用同一个 id。结果按出现�
 
 办法：**一个回合里 id 有重复，这一批就全部串行执行**（在 `_tool_phase` 里当作屏障）。结果于是按请求顺序追加，配对是准的。只有这种少见的批次失去并发。
 
-计数按 id 合并，于是剩下一个保守的角落：这种批次被打断时，同一 id 后面没开始的调用也算存疑，会被结算。少见，且不会重复副作用，不再细分。
+串行之后，同一 id 的调用按顺序执行，存疑的一定是前面的那几个。所以 `in_flight` 每个存疑调用记一次 id（`["x"]` 表示一个、`["x", "x"]` 表示两个），恢复时依次给最先遇到的那几个计数，后面没开始的照常执行。
 
 ### 写进检查点：`RunHead.in_flight: list[str] | None`
 
@@ -96,10 +96,12 @@ provider 偶尔会在同一回合给两个调用同一个 id。结果按出现�
 
 | 保存 | `in_flight` |
 | --- | --- |
-| `save_terminal`（取消、挂起、超限、可重试的失败……） | 精确：计数大于零的 id |
+| `save_terminal`（取消、挂起、超限、可重试的失败……） | 精确：每个存疑调用记一次 id |
 | `save_running`、`complete` | `None`：run 还活着，不知道它死的时候哪些在跑 |
 
-恢复时：一个待定调用存疑，当且仅当 `in_flight is None`，或它的 id 在 `in_flight` 里。计数据此给初值，每个存疑的待定调用加一。
+恢复时，计数的初值：`in_flight` 为 `None`，就是所有待定调用；否则是 `Counter(in_flight)` 与待定调用的交集（多出来的不算）。
+
+只看本 run 自己的条目（`run_entries`），不看 Session 历史：Session 存的是已经结束的 run，没有要恢复的东西。drain 原先扫的是整个 transcript，历史里一个同 id 的悬空调用会用掉本 run 的存疑计数，而且它自己还会被执行。
 
 **继承很重要。** 上一段留下两个存疑调用，这一段刚结算完第一个就又被干净地取消。如果计数不从 head 继承，终止保存会写出 `[]`，第三段就把第二个当成干净的调用执行了。
 
@@ -139,16 +141,16 @@ provider 偶尔会在同一回合给两个调用同一个 id。结果按出现�
 
 ## 3. 预检里的一道门
 
-不另开一轮"先结算"。在 `preflight`（`tool_calls.py:130`）已有的取消检查、计数、预算检查和工具查找之后，加一道门：
+不另开一轮"先结算"。在 `preflight`（`tool_calls.py:130`）已有的取消检查、计数、预算检查之后、"找不到工具"之前，加一道门：
 
 ```
 call.id 在 state.in_doubt 里：
-  工具不幂等 → self._rejected(state, call, INTERRUPTED)；return
-  工具幂等   → 计数减一，照常往下走（真正执行时会重新加一）
+  工具不在了，或不幂等 → self._rejected(state, call, INTERRUPTED)；return
+  工具幂等             → 计数减一，照常往下走（真正执行时会重新加一）
 ```
 
 - 预算按请求顺序扣，和今天一样；"待定调用恢复时再算一次"的种子公式不用改（`loop.py:820`、`supervisor.py:1398`）。
-- 找不到工具的，照旧报"不可用"。
+- 存疑的调用，工具在恢复后不在了（比如 MCP 服务器不再列出它），也给"已中断"：只报"不可用"，模型就不知道之前那次可能已经生效。
 - 走 `_rejected`（`tool_calls.py:530`）：写 `ToolResultEntry(is_error=True)`，发出 `ToolCallCompleted`，不先发 `ToolCallStarted`，和别的预检拒绝一样（`events.py:197`）；顺带规范化参数，结果之后照常存一次。web 已经能处理这种形状，恢复后卡片从"运行中"变成这条错误。
 - 普通回合里计数是空的，这道门只在恢复后起作用，不需要另外判断"是不是在恢复"。
 
@@ -172,9 +174,6 @@ call.id 在 state.in_doubt 里：
 | `now`、`web_search`、`web_fetch`、`recall_tool_result`、记忆的 `recall` | 只读。`web_fetch` 自己已经写明"只发 GET，重试安全"（`page.py:858`） |
 | `load_skill`、`read_skill_file`、`search_mcp_tools` | 只读 |
 | web：`describe_image`、`show_chart`、`show_table`、`show_html`、`list_schedules`、`list_workspaces`、`list_chats`、`read_chat`、`lovia_status` | 只产出结果，或只读 |
-| `kill_process` | 代码里写明幂等：进程已经退出就只报告它的结果（`workspace/local.py:1740`）。重启后进程已随会话消失，按 id 找不到，报错，不会误杀别的进程 |
-| 记忆的 `remember` | 写入按键去重（`plugin.py:213`），重跑是空操作。带 `replaces=` 时，重跑找不到旧条目，只得到一句"没匹配"，不会写错 |
-| 记忆的 `forget` | 重跑得到"没找到"，效果一样 |
 | `cancel_subagent`、`cancel_schedule` | 重跑得到"已经结束"、"已经停用"（`subagents.py:786`、`scheduling.py:358`） |
 | `ask_human` | 硬崩溃后原来的问题已经随进程消失，重问一次正是想要的；被回答的那种恢复走挂起契约 |
 | `todo_write` | 整表覆盖 |
@@ -188,6 +187,8 @@ call.id 在 state.in_doubt 里：
 | `edit_file` | `old` 是 `new` 的子串时（`replace_all` 或唯一匹配），会再替换一次；否则报"找不到"，模型会以为编辑失败了 |
 | `write_file` | 中断与恢复之间有人改过文件，会被整份盖掉。`create_only=true` 时，第一次已经建好文件，重放会报错并建议"去掉 `create_only` 再试"（`workspace/tools.py:320`） |
 | `read_process_output` | 第一次已经取走的输出，第二次拿不到了（"自上次读取以来"，`workspace/tools.py:655`） |
+| `kill_process` | 杀两次无害，但第一次已经取走了未读输出，第二次拿不到 |
+| 记忆的 `remember`、`forget` | `remember(replaces=)` 和 `forget` 删除的是"最佳匹配"（会退到子串匹配）。第一次删掉 `uses Python`，重跑可能删掉 `uses Python at work` |
 | 子代理的启动工具、`send_to_subagent` | 多启动一个子代理、多发一条消息 |
 | `wait_subagents` | 第一次已经收取的报告，第二次不会再给（`subagents.py:703`） |
 | web：`schedule_run`、`start_session` | 多建一个定时任务、多开一个对话 |
@@ -298,9 +299,16 @@ astra（gpt-6.2-astra，中等推理强度），两轮。
 - 不再让 web 共用核心的文案：web 冻结那句已经准确，共用只换来字面一致。
 - 删掉"Session 里的条目都已配对"这个错误说法，连同它支撑的那条实现要点。
 
-**自己砍掉的：** 键从条目下标改为 `call_id` 计数。待定调用只在最后一个回合，id 就够了。省掉下标穿过三层签名和一个带下标的 `pending_tool_calls`。代价只在重复 id 的批次里：被打断时，同一 id 后面没开始的调用也算存疑。
+**自己砍掉的：** 键从条目下标改为 `call_id` 计数。待定调用只在最后一个回合，id 就够了。省掉下标穿过三层签名和一个带下标的 `pending_tool_calls`。（实现评审后 `in_flight` 改为每个调用记一次 id，重复 id 也不再有保守的角落，见下。）
 
 **不采纳：**
 
 - `web_search` 和自定义 `web_fetch` 后端改为 `False`。理由是后端可能是付费的。可重跑与否，看的是工具的契约：搜索和取页面都是只读的。而且不重跑时，模型自己还会再调一次，花的钱一样，只是多一个回合。
 - 旧快照按出错类型区分（`RunSuspended` 读成 `[]`，其余读成 `None`）。缺省读成 `[]` 就是今天的行为，不比 `main` 差；只在升级那一刻碰到一次，不值得为它读 `error.type`。
+
+### 实现评审（#602，第一轮，6 条，全部采纳）
+
+- drain 只取本 run 自己的待定调用，不扫 Session 历史。
+- `in_flight` 每个存疑调用记一次 id；同 id 的调用里只有被打断的那个存疑。
+- 存疑调用的工具在恢复后不在了，也给"已中断"，不只报"不可用"。
+- `remember`、`forget`、`kill_process` 改回 `False`（理由见第 4 节）。设计阶段把它们标成幂等，是我核实得不够细。

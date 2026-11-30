@@ -617,6 +617,13 @@ does not stop them; deleting the chat or stopping the Web server reaps them,
 and a server restart does not restore them. See
 [Workspace](workspace.md#background-processes) for the full lifecycle.
 
+A command that ends on its own tells the chat: a card says it ended and with
+what exit code, and the Agent picks the work up again — in the reply under way,
+or in a new one when the chat is idle. A command the Agent or you stopped, or
+one the server stopped on its way down, tells nothing; nor does one whose end
+the Agent has already read. After you stop a reply, the notice waits in the
+chat for your next message instead.
+
 What a process wrote outlives it: its record goes to `process-logs/` next to
 the chat database, one file per process, the newest 30 per chat, deleted with
 the chat. All of a database's together are held to 300 MB

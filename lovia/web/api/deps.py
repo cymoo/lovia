@@ -299,6 +299,10 @@ class RouterDeps:
                         self.questions.suspend_session(sid)
                 await self.questions.aclose()
             await scheduler.stop()
+            # Before the runs wind down, like the scheduler: a command that
+            # exits now must not wake a chat. The watcher itself goes on
+            # recording until the runs are down.
+            await self.processes.silence()
             await self.supervisor.shutdown()
             watcher.cancel()
             with suppress(asyncio.CancelledError):

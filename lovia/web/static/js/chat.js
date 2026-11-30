@@ -378,11 +378,12 @@ async function rewindTo(node, message) {
   }
   // Tasks the replaced reply started keep running, and would report into
   // the new one: offer to stop them, as a stop does (all of the chat's live
-  // tasks — asked before the new reply can start any; a stopped one sends
-  // no report).
-  if (sid) void offerToStopTasks(sid);
+  // tasks; a stopped one sends no report). Looked up before the new reply
+  // starts, so none of its own can be among them.
+  const offered = sid ? offerToStopTasks(sid) : null;
   document.getElementById('empty-state')?.remove();
   appendUserTurn(message);
+  await offered;
   runStream(message); // fire-and-forget: its own finally restores the UI
   return true;
 }

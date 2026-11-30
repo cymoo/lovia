@@ -10,7 +10,9 @@ import { addCodeBlockControls, copyToClipboard, openImageLightbox, showDialog } 
 import { fmtElapsed } from './elapsed.js';
 import {
   forkChat,
+  liveTasks,
   loadSessions,
+  offerToStop,
   offerToStopTasks,
   switchSession,
   updateSessionTitle,
@@ -364,6 +366,11 @@ async function rewindTo(node, message) {
   // first, or the turns after this one would go with nothing to replace them.
   if (!(await ensureLinked())) return false;
   const sid = store.sessionId;
+  // Tasks the replaced reply started keep running, and would report into the
+  // new one: offer to stop them, as a stop does (all of the chat's live
+  // tasks; a stopped one sends no report). Looked up alongside the rewind:
+  // before the new reply exists, and with no pause between rewind and resend.
+  const tasks = sid ? liveTasks(sid) : Promise.resolve([]);
   try {
     const res = await api.rewindSession(
       sid,
@@ -376,15 +383,10 @@ async function rewindTo(node, message) {
     toast(err.message || t('chat.rewindFailed'), { type: 'error' });
     return false;
   }
-  // Tasks the replaced reply started keep running, and would report into
-  // the new one: offer to stop them, as a stop does (all of the chat's live
-  // tasks; a stopped one sends no report). Looked up before the new reply
-  // starts, so none of its own can be among them.
-  const offered = sid ? offerToStopTasks(sid) : null;
   document.getElementById('empty-state')?.remove();
   appendUserTurn(message);
-  await offered;
   runStream(message); // fire-and-forget: its own finally restores the UI
+  void tasks.then(offerToStop);
   return true;
 }
 

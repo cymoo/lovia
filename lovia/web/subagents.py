@@ -57,7 +57,7 @@ from .workspaces import workspace_config
 from .run_deps import RunTrigger, build_run_deps
 from .sse import SessionAppendedData, SessionCreatedData
 from ..transcript import InputEntry, entry_to_dict
-from .waiting import find_waiting, stop_waiting
+from .waiting import find_interrupted, find_waiting, resume_interrupted, stop_waiting
 
 if TYPE_CHECKING:
     from ..runtime.result import RunResult
@@ -121,6 +121,57 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
                     )
                     return
                 continue  # resumed meanwhile: the next attempt injects into it
+            source = f"subagent-report:{report.id}"
+            if (interrupted := await find_interrupted(deps, sid)) is not None:
+                # The chat's run was cut off and nobody has continued it: the
+                # report continues it, as a person's message would. A fresh
+                # run would orphan its work (it lives in its checkpoint).
+                last = (await deps.store.latest_runs([sid])).get(sid)
+                if last is not None and last.status == "running":
+                    # Not cut off: suspended on a card that a request has just
+                    # claimed and is about to resume (its record reads
+                    # "running", no run registered yet). The answer and what
+                    # was queued with the card go first: try again then.
+                    continue
+                try:
+                    resumed = await resume_interrupted(
+                        deps,
+                        sid,
+                        interrupted,
+                        message=report.text,
+                        origin="subagent",
+                        source=source,
+                    )
+                except WebError as exc:
+                    # Taken by another run meanwhile (the next attempt injects
+                    # into it), or at the run cap: try again, as a start does.
+                    if exc.code in ("run_active", "too_many_runs"):
+                        continue
+                    log.warning(
+                        "subagent %s: could not continue session %s's run (%s); "
+                        "report dropped",
+                        report.id,
+                        sid,
+                        exc.detail,
+                    )
+                    return
+                except Exception as exc:  # the run_deps hook refused it
+                    log.warning(
+                        "subagent %s: could not continue session %s's run (%s); "
+                        "report dropped",
+                        report.id,
+                        sid,
+                        exc,
+                    )
+                    return
+                if resumed is not None:
+                    log.info(
+                        "subagent %s: report continues session %s's interrupted run",
+                        report.id,
+                        sid,
+                    )
+                    return
+                continue  # resumed or cleared meanwhile: try again
             try:
                 agent = deps.pick(deps.agent_of(row))
             except WebError:
@@ -143,7 +194,6 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
                 return
             # The chat's own context: this run continues it.
             client = deps.supervisor.last_client.get(sid)
-            source = f"subagent-report:{report.id}"
             try:
                 run_deps = await build_run_deps(
                     deps.run_deps,
@@ -199,7 +249,13 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
                 # start() — the next attempt injects into it. too_many_runs: at
                 # the concurrency cap — wait for a slot. run_waiting: suspended
                 # on a card meanwhile — the next attempt queues for it.
-                if exc.code not in ("run_active", "too_many_runs", "run_waiting"):
+                # run_interrupted: cut off meanwhile — the next one continues it.
+                if exc.code not in (
+                    "run_active",
+                    "too_many_runs",
+                    "run_waiting",
+                    "run_interrupted",
+                ):
                     raise
         log.warning(
             "subagent %s: could not deliver to session %s "

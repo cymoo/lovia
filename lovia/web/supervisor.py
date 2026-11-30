@@ -88,7 +88,7 @@ from ..workspace.remote import RemoteWorkspace
 from ..workspace.workspace import LocalWorkspace, WorkspaceSessionBinding
 from .run_deps import RUN_CLIENT, RUN_PROJECT, RUN_SERVER
 from .store import RunRow, grant_context
-from .waiting import find_waiting
+from .waiting import find_interrupted, find_waiting
 from .workspaces import ChatBinding
 
 if TYPE_CHECKING:
@@ -1569,6 +1569,16 @@ class RunSupervisor:
                     "run_waiting",
                     "this chat's run waits on an approval",
                     hint="answer its approval card to resume it, or stop it",
+                )
+            # So is one cut off by a limit, a failure or a shutdown: its work
+            # lives only in its checkpoint, which a fresh run would orphan. A
+            # message continues it (resume_interrupted); others skip or queue.
+            if await find_interrupted(self.deps, session_id) is not None:
+                raise WebError(
+                    409,
+                    "run_interrupted",
+                    "this chat's run stopped and waits for a message",
+                    hint="send a message to the chat to continue it",
                 )
             meta = await self.deps.store.get(session_id)
             agent_name = self.deps.name_of(agent)  # before binding copies the agent

@@ -265,12 +265,15 @@ async def resume_interrupted(
     message: InjectedContent,
     request: Request | None = None,
     await_approvals: bool = True,
+    origin: str = "user",
+    source: str = "user",
 ) -> RunController | None:
     """Resume chat ``sid``'s interrupted run (from :func:`find_interrupted`)
     now, with ``message`` read at its next turn and its limits counted afresh
     from where it stopped; with no subscriber (the caller attaches). None
     when it is no longer there to resume (another request resumed or cleared
-    it meanwhile)."""
+    it meanwhile). ``origin`` says who wrote the message (a task's report:
+    ``"subagent"``), ``source`` what started the run, for the run_deps hook."""
     store = deps.store
     assert store.checkpointer is not None  # find_interrupted found one
     snapshot = interrupted.snapshot
@@ -285,30 +288,40 @@ async def resume_interrupted(
         RunTrigger(
             session_id=sid,
             agent=deps.at_root(agent, binding),
-            source="user",
+            source=source,
             request=request,
             client_context=client,
             resumed=True,
         ),
     )
-    # The hook may have let another request resume (or clear) it meanwhile,
-    # even to its end: resume only what the chat still points at, read afresh.
-    if await store.get_active_run_id(sid) != snapshot.run_id:
-        return None
-    current = await store.checkpointer.load(snapshot.run_id)
-    if current is None or current.status not in RESUMABLE:
-        return None
-    return await deps.supervisor.start_resume(
-        session_id=sid,
-        agent=agent,
-        snapshot=current,
-        client=client,
-        run_deps=run_deps,
-        inbox=[Injected(message, "user", uuid.uuid4().hex)],
-        autostart=True,
-        await_approvals=await_approvals,
-        fresh_allowance=True,
-    )
+    # Registered through the delete gate (the hook ran outside it): a chat
+    # being deleted gets no run it would miss.
+    async with deps._chat_alive(sid) as alive:
+        if not alive:
+            return None
+        # The hook may have let another request resume (or clear) it meanwhile,
+        # even to its end: resume only what the chat still points at, read afresh.
+        if await store.get_active_run_id(sid) != snapshot.run_id:
+            return None
+        current = await store.checkpointer.load(snapshot.run_id)
+        if current is None or current.status not in RESUMABLE:
+            return None
+        # ...or resumed and suspended on a card since, under the same
+        # checkpoint: what is queued for that card must not be bypassed.
+        if await find_waiting(deps, sid) is not None:
+            return None
+        return await deps.supervisor.start_resume(
+            session_id=sid,
+            agent=agent,
+            snapshot=current,
+            client=client,
+            run_deps=run_deps,
+            inbox=[Injected(message, origin, uuid.uuid4().hex)],
+            source=source,
+            autostart=True,
+            await_approvals=await_approvals,
+            fresh_allowance=True,
+        )
 
 
 async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:

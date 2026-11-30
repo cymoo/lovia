@@ -34,13 +34,16 @@ from .sse import SessionCreatedData
 from .stop_check import with_stop_check
 from .store import RunRow
 from .titles import provisional_title
-from .waiting import find_waiting
+from .waiting import find_interrupted, find_waiting
 
 if TYPE_CHECKING:
     from .api.deps import RouterDeps
     from .store import ScheduleRow
 
 log = logging.getLogger(__name__)
+
+#: Why a fire into a fixed chat was skipped while its run waits to be continued.
+_INTERRUPTED = "the chat's last run was interrupted"
 
 TRIGGER_KINDS = ("cron", "every", "at")
 
@@ -251,6 +254,10 @@ class Scheduler:
                 # fresh one would take that one's place.
                 await self._skip_waiting(sched, now, agent_name, target)
                 return None
+            if await find_interrupted(self.deps, target) is not None:
+                # Its run was cut off and waits for a person (see below).
+                await self._skip_waiting(sched, now, agent_name, target, _INTERRUPTED)
+                return None
             meta = await self.store.get(target)
             is_new = meta is None
         else:
@@ -365,6 +372,13 @@ class Scheduler:
                 # Suspended on a card since the check above.
                 await self._skip_waiting(sched, now, agent_name, target)
                 return None
+            if exc.code == "run_interrupted":
+                # Cut off (a limit, a failure, a shutdown) since the check
+                # above and not continued yet: a fire would orphan its work,
+                # and continuing it unattended could run into the same wall
+                # on every fire.
+                await self._skip_waiting(sched, now, agent_name, target, _INTERRUPTED)
+                return None
             if exc.code == "too_many_runs":
                 # At the concurrency cap: defer (leave next_fire due → retried).
                 # Drop the freshly-created session row so repeated 429s on a
@@ -402,9 +416,7 @@ class Scheduler:
         target: str,
         why: str = "the chat's run is waiting for approval",
     ) -> None:
-        log.info(
-            "schedule %s: chat %s waits on an approval; skipping", sched.id, target
-        )
+        log.info("schedule %s: skipping chat %s: %s", sched.id, target, why)
         await self._advance(sched, now, last_session_id=target)
         await self._record(sched, now, agent_name, "skipped", why)
 

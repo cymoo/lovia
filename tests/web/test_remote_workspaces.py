@@ -21,6 +21,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia import Agent  # noqa: E402
+from lovia.exceptions import UserError  # noqa: E402
 from lovia.parts import ImagePart  # noqa: E402
 from lovia.run_context import RunContext  # noqa: E402
 from lovia.web import WorkspaceSwitch, create_app  # noqa: E402
@@ -90,6 +91,8 @@ def test_a_location_is_one_string_that_reads_back() -> None:
         ("ssh://box/srv/project", "ssh", "box", "/srv/project", "ssh:box"),
         ("ssh://neo@10.0.0.2/srv/a b", "ssh", "neo@10.0.0.2", "/srv/a b", "ssh:neo@10.0.0.2"),
         ("docker://dev@api/app", "docker", "dev@api", "/app", "docker:dev@api"),
+        ("docker+ssh://me@box/dev@api/app", "docker+ssh", "me@box", "/app", "docker:dev@api (me@box)"),
+        ("docker+ssh://box/api/~/app", "docker+ssh", "box", "~/app", "docker:api (box)"),
         ("remote://far/~/project", "remote", "far", "~/project", "far"),
         # Looks a little like one, is a local directory.
         ("/tmp/odd://name", None, None, "/tmp/odd://name", None),
@@ -113,6 +116,18 @@ def test_any_remote_builds_one_host_per_destination() -> None:
     api = switch.remote_host(WorkspaceRef.parse("docker://dev@api/app"))
     assert api.name == "docker:dev@api"
     assert list(api.command) == ["docker", "exec", "-i", "-u", "dev", "api"]
+    # The same container on another machine's Docker: a host of its own,
+    # reached over SSH, never this machine's `docker`.
+    far = switch.remote_host(WorkspaceRef.parse("docker+ssh://box/dev@api/app"))
+    assert far is not api and far.name == "docker:dev@api (box)"
+    assert list(far.command[-7:]) == ["box", "docker", "exec", "-i", "-u", "dev", "api"]
+    assert far.command[0] == "ssh" and far.quote
+    assert WorkspaceRef.parse("docker+ssh://box/api/app").container == "api"
+    with pytest.raises(UserError):
+        switch.remote_host(WorkspaceRef.parse("docker+ssh://box//app"))
+    # A malformed key whose display name matches is refused, warm cache or not.
+    with pytest.raises(UserError):
+        switch.remote_host(WorkspaceRef.parse("docker://dev@api (box)/app"))
     # Declared hosts only answer to their names.
     declared = WorkspaceSwitch(remotes={"far": box})
     assert declared.remote_refusal(WorkspaceRef.parse("remote://far/x")) is None
@@ -674,6 +689,14 @@ def test_a_host_that_cannot_be_reached_is_said_so_not_dropped(places) -> None:
             502,
             "workspace_unreachable",
         )
+        # The folder picker too: never an empty list ("no folders") for it.
+        res = c.get(
+            "/api/workspaces/dirs", params={"path": "/", "host": "remote://gone"}
+        )
+        assert (res.status_code, res.json()["detail"]["code"]) == (
+            502,
+            "workspace_unreachable",
+        )
         # An upload waits with the chat, here: the host is not asked yet.
         draft = "ab" * 16
         up = c.post(
@@ -699,6 +722,15 @@ def test_a_host_that_cannot_be_reached_is_said_so_not_dropped(places) -> None:
                 "workspace_unreachable",
             )
         assert c.get("/api/sessions").json() == []
+        # A message with none, to a chat that has some: its run puts them on
+        # the host first, and that is where it learns the host is gone.
+        bare = c.post(
+            "/api/chat", json={"message": "look", "session_id": draft, "workspace": key}
+        )
+        assert (bare.status_code, bare.json()["detail"]["code"]) == (
+            502,
+            "workspace_unreachable",
+        )
 
 
 def test_an_agent_whose_own_workspace_is_remote_has_a_files_panel(places) -> None:
@@ -797,6 +829,18 @@ def test_the_folder_picker_lists_the_hosts_folders(places) -> None:
             assert dirs(f"{there}/", host=None) == [f"{there}/alpha", f"{there}/beta"]
         finally:
             c.portal.call(far.aclose)
+
+
+def test_a_container_front_without_its_container_reaches_nothing(places) -> None:
+    # "docker+ssh://box" lacks the container: the picker's placeholder path
+    # must not be taken for one (a container named "x" on box).
+    here, _ = places
+    switch = WorkspaceSwitch(remotes="any")
+    with _client(_agent(here, [text("x")]), switch) as c:
+        res = c.get(
+            "/api/workspaces/dirs", params={"path": "/", "host": "docker+ssh://box"}
+        )
+        assert res.json() == [] and not switch._hosts
 
 
 def test_remote_locations_are_refused_where_they_are_not_offered(places) -> None:

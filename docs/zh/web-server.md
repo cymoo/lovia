@@ -805,7 +805,8 @@ app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ss
 ```
 
 远程对话的 `workspace` 写成 URL 的样子：声明过的主机是 `remote://box/srv/project`，`"any"` 之下是
-`ssh://box/srv/project` 或 `docker://dev@api/app`。这个字符串就是它的 `workspace_root`，侧栏按它分组，
+`ssh://box/srv/project`、`docker://dev@api/app` 或 `docker+ssh://box/dev@api/app`（`box` 的 Docker 上的这个容器）。
+这个字符串就是它的 `workspace_root`，侧栏按它分组，
 记住的授权也挂在它下面。它按对话模式对应的 policy 运行，在主机那一端执行。`agent_for` 拿到的是本机上的一个目录，
 所以远程对话不调用它，而是调用 `agent_for_remote(agent, ref)`，`ref` 带有位置的 `host_name` 和 `root`；
 如果你提供的 Agent 本身已经带着某个本地项目的指令或技能，就在这里去掉。`lovia web` 是这样做的，并换上主机上的

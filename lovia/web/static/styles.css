@@ -954,6 +954,22 @@ body.lv-sidebar-resizing {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* A remote folder's host, after its name — two "app"s on two hosts read
+   apart. It gives way first when the row is short: the name keeps its
+   width (up to most of the row), the host takes what is left. */
+.lv-ws-group-name:has(+ .lv-ws-group-host) {
+  flex-shrink: 0;
+  max-width: 65%;
+}
+.lv-ws-group-host {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--lv-muted-2);
+}
 /* Folded over the open chat: the heading reads as the selected row's. */
 .lv-ws-group-head.lv-current .lv-ws-group-toggle {
   color: var(--lv-ink);
@@ -1091,6 +1107,10 @@ body.lv-sidebar-resizing {
 dialog.lv-custom-dialog:has(.lv-ws-dialog) {
   max-width: 480px;
 }
+/* With location tabs, room for them and a container's two fields in a row. */
+dialog.lv-custom-dialog:has(.lv-ws-where) {
+  max-width: 560px;
+}
 .lv-ws-dialog {
   min-width: 0;
 }
@@ -1138,6 +1158,15 @@ dialog.lv-custom-dialog:has(.lv-ws-dialog) {
   font-family: var(--lv-mono);
   font-size: 13px;
 }
+/* A container's Docker host sits after it, narrower: "api on [box]". */
+.lv-ws-where-on {
+  flex: 0 0 auto;
+  font-size: 13px;
+  color: var(--lv-muted);
+}
+.lv-ws-where-docker-host.lv-dialog-input {
+  flex: 0 1 120px;
+}
 .lv-ws-path {
   position: relative;
 }
@@ -1178,6 +1207,16 @@ dialog.lv-custom-dialog:has(.lv-ws-dialog) {
   padding: 6px 8px;
   font-size: 12.5px;
   color: var(--lv-muted-2);
+}
+/* A host out of reach, where its folders would be: why, then what to check. */
+.lv-ws-path-error {
+  color: var(--lv-danger);
+  overflow-wrap: anywhere;
+}
+.lv-ws-unreachable-check {
+  display: block;
+  margin-top: 4px;
+  color: var(--lv-muted);
 }
 .lv-ws-path-option:hover,
 .lv-ws-path-option.lv-active {

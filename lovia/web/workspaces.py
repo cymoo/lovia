@@ -206,6 +206,9 @@ def own_root(agent: Agent[Any]) -> Path | None:
     return resolve_root(cfg.root) if cfg is not None else None
 
 
+_SCHEMES = ("ssh", "docker", "docker+ssh", "remote")
+
+
 @dataclass(frozen=True)
 class WorkspaceRef:
     """Where a chat works, taken apart: a local directory, or a host and a
@@ -216,25 +219,36 @@ class WorkspaceRef:
     directory is its resolved path, as ever. A remote one is spelled like a
     URL: ``ssh://box/srv/project`` (an SSH destination), ``docker://api/app``
     or ``docker://dev@api/app`` (a running container, entered as ``dev``),
-    ``remote://name/srv/project`` (a host the deployment declared by name).
-    Only the few places that open, check or describe a workspace parse it;
-    everything else just carries the string.
+    ``docker+ssh://box/dev@api/app`` (that container on the Docker of the SSH
+    destination ``box``), ``remote://name/srv/project`` (a host the
+    deployment declared by name). Only the few places that open, check or
+    describe a workspace parse it; everything else just carries the string.
     """
 
     root: str
     scheme: str | None = None
-    """``None`` for a local directory, else ``ssh`` / ``docker`` / ``remote``."""
+    """``None`` for a local directory, else ``ssh`` / ``docker`` /
+    ``docker+ssh`` / ``remote``."""
     host: str | None = None
+    container: str | None = None
+    """``[user@]container`` of a ``docker+ssh`` location (``host`` is the SSH
+    destination there); ``None`` for every other kind."""
 
     @classmethod
     def parse(cls, key: str) -> "WorkspaceRef":
         scheme, sep, rest = key.partition("://")
-        if not sep or scheme not in ("ssh", "docker", "remote"):
+        if not sep or scheme not in _SCHEMES:
             return cls(root=key)
         host, _, path = rest.partition("/")
+        container = None
+        if scheme == "docker+ssh":
+            container, _, path = path.partition("/")
         # ``host/srv/x`` is /srv/x there; ``host/~/x`` is under its home.
         return cls(
-            root=path if path.startswith("~") else "/" + path, scheme=scheme, host=host
+            root=path if path.startswith("~") else "/" + path,
+            scheme=scheme,
+            host=host,
+            container=container,
         )
 
     @property
@@ -246,15 +260,23 @@ class WorkspaceRef:
         """The string a chat stores: :meth:`parse` reads it back."""
         if self.scheme is None:
             return self.root
-        return f"{self.scheme}://{self.host}/{self.root.lstrip('/')}"
+        front = (
+            f"{self.host}/{self.container}" if self.container is not None else self.host
+        )
+        return f"{self.scheme}://{front}/{self.root.lstrip('/')}"
 
     @property
     def host_name(self) -> str | None:
         """What the host is called — in the page, and in the record of an
-        approval: the declared name, or ``ssh:box`` / ``docker:api``."""
+        approval: the declared name, or ``ssh:box`` / ``docker:api`` /
+        ``docker:api (box)``."""
         if self.scheme is None:
             return None
-        return self.host if self.scheme == "remote" else f"{self.scheme}:{self.host}"
+        if self.scheme == "remote":
+            return self.host
+        if self.scheme == "docker+ssh":
+            return f"docker:{self.container} ({self.host})"
+        return f"{self.scheme}:{self.host}"
 
 
 @dataclass(frozen=True)
@@ -309,7 +331,8 @@ class WorkspaceSwitch:
       a mapping of names to :class:`~lovia.workspace.RemoteHost` for those
       hosts only (``remote://name/path``), or ``"any"`` for any SSH
       destination or running container the server's own account can reach
-      (``ssh://box/path``, ``docker://api/path``) — which is that account's
+      (``ssh://box/path``, ``docker://api/path``, a container on an SSH
+      destination's Docker: ``docker+ssh://box/api/path``) — which is that account's
       whole reach, so it belongs on a server only its owner can use. A
       remote chat runs with the mode's policy, enforced on the host; the
       Files panel, uploads and attachments read and write there too.
@@ -333,7 +356,9 @@ class WorkspaceSwitch:
     agent_for_remote: Callable[[Agent[Any], WorkspaceRef], Agent[Any]] | None = None
     # The hosts built for ``remotes="any"``, one per destination for the
     # app's life: a host is a connection, and every chat there shares it.
-    _hosts: dict[str, RemoteHost] = field(
+    # Keyed by the destination itself, never its display name (which two
+    # destinations, one of them malformed, could share).
+    _hosts: dict[tuple[str | None, str | None, str | None], RemoteHost] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
 
@@ -436,14 +461,22 @@ class WorkspaceSwitch:
         if ref.scheme == "remote":
             return cast("Mapping[str, RemoteHost]", self.remotes)[ref.host or ""]
         name = ref.host_name or ""
-        host = self._hosts.get(name)
+        slot = (ref.scheme, ref.host, ref.container)
+        host = self._hosts.get(slot)
         if host is None:
             if ref.scheme == "ssh":
                 host = RemoteHost.ssh(ref.host or "", name=name)
             else:
-                user, _, container = (ref.host or "").rpartition("@")
-                host = RemoteHost.docker(container, user=user or None, name=name)
-            self._hosts[name] = host
+                over = ref.scheme == "docker+ssh"
+                spec = (ref.container if over else ref.host) or ""
+                user, _, container = spec.rpartition("@")
+                host = RemoteHost.docker(
+                    container,
+                    user=user or None,
+                    name=name,
+                    ssh=(ref.host or "") if over else None,
+                )
+            self._hosts[slot] = host
         return host
 
     def remote_workspace(

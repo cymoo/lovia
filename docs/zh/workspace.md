@@ -327,7 +327,9 @@ await box.aclose()
 
 - **SSH** 始终是非交互的（`BatchMode`）：先配好密钥或 agent 认证，密码提示只会让连接卡住。端口、密钥、跳板机
   写在 `~/.ssh/config` 里。
-- **容器**默认以镜像的默认用户进入，通常是 root；传 `user=`，让智能体写出的文件有合适的属主。
+- **容器**默认以镜像的默认用户进入，通常是 root；传 `user=`，让智能体写出的文件有合适的属主。另一台机器
+  Docker 上的容器加 `ssh=`：`RemoteHost.docker("my-api", ssh="box")` 经 SSH 在 `box` 上执行 `docker exec`，
+  本机不需要 Docker。
 - **其他**任何能带着标准输入输出执行命令的东西也可以作为主机：
   `RemoteHost("pod", command=("kubectl", "exec", "-i", "pod", "--"))`。如果这条命令会把参数交给一个 shell
   （`ssh` 就是这样），设 `quote=True`。

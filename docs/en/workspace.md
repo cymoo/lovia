@@ -459,7 +459,10 @@ at another interpreter with `RemoteHost.ssh("box", python="/opt/py/bin/python3")
   authentication first — a password prompt could only hang. Port, key and
   jump host belong in `~/.ssh/config`.
 - **Containers** are entered as the image's default user, often root; pass
-  `user=` so files the agent writes are owned by someone sensible.
+  `user=` so files the agent writes are owned by someone sensible. A container
+  on another machine's Docker takes `ssh=`: `RemoteHost.docker("my-api",
+  ssh="box")` runs `docker exec` on `box` over SSH, so this machine needs no
+  Docker.
 - **Anything else** that can run a command with stdio piped is a host too:
   `RemoteHost("pod", command=("kubectl", "exec", "-i", "pod", "--"))`. Set
   `quote=True` when the command hands its arguments to a shell (as `ssh` does).

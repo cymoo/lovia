@@ -386,13 +386,16 @@ async def attachments_for_run(
     A remote run always gets its folder, guarded: a host that won't keep
     copies, or a put that fails, leaves the copies short (logged, tried
     again next run) — never what is already there writable. A host out of
-    reach fails the run here, as opening its session would next.
+    reach fails the run here, as opening its session would next: a 502.
     """
     folder = await store.attachment_folder(session_id)
     cfg = files_config(agent)
     if folder is None or not isinstance(cfg, RemoteWorkspace):
         return folder
-    there, copies, refused = await cfg.host.attachments_list(folder.name)
+    try:
+        there, copies, refused = await cfg.host.attachments_list(folder.name)
+    except WorkspaceError as exc:
+        raise WebError.from_exc(502, "workspace_unreachable", exc) from exc
     if refused is not None:
         log.warning("attachments not copied to %s: %s", cfg.host.name, refused)
     else:

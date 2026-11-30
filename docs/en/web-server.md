@@ -920,7 +920,8 @@ app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ss
 ```
 
 A remote chat's `workspace` is spelled like a URL — `remote://box/srv/project`
-for a declared host, `ssh://box/srv/project` or `docker://dev@api/app` under
+for a declared host, `ssh://box/srv/project`, `docker://dev@api/app` or
+`docker+ssh://box/dev@api/app` (that container on `box`'s Docker) under
 `"any"` — and that string is its `workspace_root` everywhere: in the sidebar's
 grouping, in what an approval is remembered under. It runs with the chat
 mode's policy, enforced on the host. In place of `agent_for` — which is

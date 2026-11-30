@@ -145,6 +145,38 @@ async def test_a_reconnect_does_not_resume_a_run_cut_off_by_an_outage() -> None:
     assert await store.checkpointer.load(rid) is not None
 
 
+async def test_a_report_waits_while_a_card_answer_is_claimed(monkeypatch) -> None:
+    """A suspended run whose card was just answered reads "running" before
+    its resume registers: a report then waits for it, never continues the
+    run in the answer's place."""
+    from lovia.web import subagents
+
+    agent, provider = _outage_agent([text("never")])
+    store = ChatStore.in_memory()
+    app = _app(agent, store=store, retry=RetryPolicy(max_attempts=1))
+    deps = app.state.deps
+    async with _client(app) as ac:
+        rid = await _cut_by_outage(ac, store)
+        calls = len(provider.calls)
+        real_latest = store.latest_runs
+
+        async def claimed(sids):  # type: ignore[no-untyped-def]
+            rows = await real_latest(sids)
+            return {sid: row._replace(status="running") for sid, row in rows.items()}
+
+        resumes: list[object] = []
+
+        async def resume(**kwargs):  # type: ignore[no-untyped-def]
+            resumes.append(kwargs)
+
+        monkeypatch.setattr(store, "latest_runs", claimed)
+        monkeypatch.setattr(deps.supervisor, "start_resume", resume)
+        monkeypatch.setattr(subagents, "_RETRY_DELAYS", (0.0, 0.0))
+        await subagent_deliver(deps)(_report("s1"))
+    assert resumes == [] and len(provider.calls) == calls  # nothing resumed
+    assert await store.get_active_run_id("s1") == rid
+
+
 async def test_a_resume_never_bypasses_a_card_it_meets(monkeypatch) -> None:
     """Resumed by someone else and suspended on a card while this resume's
     hook ran (same checkpoint): it leaves that run to the card's queue."""
@@ -173,11 +205,13 @@ async def test_a_resume_never_bypasses_a_card_it_meets(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("stream", [True, False])
-async def test_a_message_continues_a_run_cut_off_while_its_hook_ran(
+async def test_a_message_that_loses_the_race_to_an_interruption_is_refused(
     monkeypatch, stream: bool
 ) -> None:
     """The route looked before the run was cut off (its hook was running):
-    start() refuses, and the message continues the run after all."""
+    start() refuses rather than orphan the run, and the run stays the
+    chat's — the next message continues it. (Continuing it from here would
+    run the hook a second time for one message.)"""
     from lovia.web.api import chat as chat_api
 
     agent, provider = _outage_agent([text("carrying on with step 2")])
@@ -199,18 +233,22 @@ async def test_a_message_continues_a_run_cut_off_while_its_hook_ran(
 
         monkeypatch.setattr(chat_api, "find_interrupted", find)
         monkeypatch.setattr(supervisor, "start", start)
+        calls = len(provider.calls)
         body = {"message": "继续", "session_id": "s1"}
-        if stream:
-            evs = await _stream(ac, "/api/chat/stream", json=body)
-            assert [e for e, _ in evs][-1] == "done"
-        else:
-            res = await ac.post("/api/chat", json=body)
-            assert res.status_code == 200, res.text
+        path = "/api/chat/stream" if stream else "/api/chat"
+        res = await ac.post(path, json=body)
+        assert started
+        assert res.status_code == 409
+        assert res.json()["detail"]["code"] == "run_interrupted"
+        assert len(provider.calls) == calls  # nothing ran
+        assert await store.get_active_run_id("s1") == rid  # still the chat's run
+
+        monkeypatch.undo()  # sent again, it continues the run
+        evs = await _stream(ac, "/api/chat/stream", json=body)
         await _wait_run(ac, "s1", gone=True)
-    assert started
+    assert [e for e, _ in evs][-1] == "done"
     users = [m.content for m in provider.calls[-1] if m.role == "user"]
-    assert users == [TASK, "继续"]  # the same run, carried on
-    assert await store.checkpointer.load(rid) is None
+    assert users == [TASK, "继续"]
 
 
 async def test_a_schedule_skips_a_chat_whose_run_was_cut_off() -> None:

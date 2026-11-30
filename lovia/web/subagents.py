@@ -126,6 +126,13 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
                 # The chat's run was cut off and nobody has continued it: the
                 # report continues it, as a person's message would. A fresh
                 # run would orphan its work (it lives in its checkpoint).
+                last = (await deps.store.latest_runs([sid])).get(sid)
+                if last is not None and last.status == "running":
+                    # Not cut off: suspended on a card that a request has just
+                    # claimed and is about to resume (its record reads
+                    # "running", no run registered yet). The answer and what
+                    # was queued with the card go first: try again then.
+                    continue
                 try:
                     resumed = await resume_interrupted(
                         deps,

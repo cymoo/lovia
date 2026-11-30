@@ -319,6 +319,79 @@ async def test_wired_plugin_delivers_end_to_end(caplog) -> None:
     assert "subagent-report:t1: delivered to idle session s3" in caplog.text
 
 
+async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
+    """Report → the parent asks more → the child goes on in its task chat,
+    with all it had there → a second report."""
+    import re
+    from pathlib import Path
+
+    from lovia.transcript import ToolResultEntry
+
+    child_provider = ScriptedProvider([text("Paris."), text("About 2.1 million.")])
+    child = Agent(name="researcher", model=child_provider)
+    provider = ScriptedProvider(
+        [
+            call("spawn_subagent", {"prompt": "Capital of France?"}),
+            text("asked"),
+            text("noted"),  # the first report's run
+            call("send_to_subagent", {"id": "t1", "message": "Population?"}),
+            text("asked again"),
+            text("noted again"),  # the second report's run
+        ]
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(child)])
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s9", agent="bot", title="chat")
+
+    async def say(message: str) -> None:
+        await deps.supervisor.start(
+            session_id="s9",
+            agent=agent,
+            input=message,
+            is_new=False,
+            title_message=None,
+            autostart=True,
+            source="user",
+        )
+
+    async def reported(n: int) -> bool:
+        if deps.supervisor.get("s9") is not None:
+            return False
+        entries = await deps.session.load("s9")
+        reports = [e for e in entries if getattr(e, "origin", None) == "subagent"]
+        return len(reports) == n
+
+    await say("go")
+    await _poll(lambda: reported(1))
+    await say("and the population?")
+    await _poll(lambda: reported(2))
+
+    (task,) = await deps.store.list_children("s9")  # the same task chat
+    inputs = [
+        e.content for e in await deps.session.load(task.id) if isinstance(e, InputEntry)
+    ]
+    assert inputs == ["Capital of France?", "Population?"]
+    # Its second leg saw the first.
+    seen = [str(e.content) for e in child_provider.calls[1] if e.content]
+    assert seen[:3] == ["Capital of France?", "Paris.", "Population?"]
+    last = [
+        e.content
+        for e in await deps.session.load("s9")
+        if getattr(e, "origin", None) == "subagent"
+    ][-1]
+    assert "[subagent t1: done]" in str(last) and "2.1 million" in str(last)
+    # The chat leads from the follow-up's card to the task, as from a spawn's.
+    js = (Path(__file__).parents[2] / "lovia/web/static/js/tools.js").read_text()
+    literal = re.search(r"const CONTINUED_TASK = /(.+)/;", js).group(1)  # type: ignore[union-attr]
+    (sent,) = [
+        e.output
+        for e in await deps.session.load("s9")
+        if isinstance(e, ToolResultEntry) and "continues with your message" in e.output
+    ]
+    found = re.match(literal, sent)
+    assert found is not None and found.group(1) == task.origin_ref
+
+
 async def test_run_source_filter_tags_task_context_logs() -> None:
     import logging
 

@@ -68,6 +68,7 @@ from .base import PluginInstance, ViewInjector
 if TYPE_CHECKING:
     from ..agent import Agent
     from ..runtime.result import RunResult
+    from ..stores.session import InMemorySession
 
 log = logging.getLogger(__name__)
 
@@ -156,6 +157,13 @@ class ChildSpec:
     hand it to however it runs the child (``Runner.run(mailbox=...)`` or its
     serving-layer equivalent), or sends silently never arrive."""
 
+    continues: bool = False
+    """``True``: not a new child, but the finished task ``spawn_id`` names,
+    given a follow-up by ``send_to_subagent``. ``prompt`` is the parent's new
+    message: run it with the context that task already has (``lovia.web``:
+    another run in its task chat). An override that cannot should raise; the
+    parent is told the follow-up failed."""
+
 
 RunChildFn = Callable[[ChildSpec], Awaitable["RunResult"]]
 
@@ -184,6 +192,9 @@ class _Record:
     ended: bool = False
     collected: bool = False  # returned (or announced) via wait_subagents
     refused: bool = False  # an input guardrail dropped the report
+    child: "Agent[Any] | None" = None  # what runs it; a follow-up runs it again
+    # Its conversation so far, run in-process: a follow-up goes on from it.
+    session: "InMemorySession | None" = None
 
     @property
     def done(self) -> bool:
@@ -204,21 +215,38 @@ class _Record:
 _SEND_BACKS = 2
 _SPAWN = "spawn_subagent"
 # How every spawn result opens (the spawn tool below writes it): where a
-# later run reads back the last id this conversation issued.
+# later run reads back the last id this conversation issued, and what a task
+# it can no longer see was.
 _SPAWNED = re.compile(r"Subagent t(\d+) \(")
+_STARTED = re.compile(
+    r"Subagent (t\d+) \((.*?)\) started in the background \[spawn ([0-9a-f]+)\]"
+)
+
+
+def _spawn_results(entries: Sequence[TranscriptEntry]) -> list[str]:
+    spawns = {
+        e.call_id for e in entries if isinstance(e, ToolCallEntry) and e.name == _SPAWN
+    }
+    return [
+        e.output
+        for e in entries
+        if isinstance(e, ToolResultEntry) and e.call_id in spawns
+    ]
 
 
 def _last_issued(entries: Sequence[TranscriptEntry]) -> int:
     """The highest task number a spawn in ``entries`` was given; 0 for none."""
-    spawns = {
-        e.call_id for e in entries if isinstance(e, ToolCallEntry) and e.name == _SPAWN
-    }
-    last = 0
-    for entry in entries:
-        if isinstance(entry, ToolResultEntry) and entry.call_id in spawns:
-            if found := _SPAWNED.match(entry.output):
-                last = max(last, int(found[1]))
-    return last
+    found = (_SPAWNED.match(out) for out in _spawn_results(entries))
+    return max((int(m[1]) for m in found if m), default=0)
+
+
+def _spawned(entries: Sequence[TranscriptEntry], id: str) -> tuple[str, str] | None:
+    """The agent name and spawn id task ``id`` was started with, going by
+    its spawn result in ``entries``."""
+    for out in _spawn_results(entries):
+        if (m := _STARTED.match(out)) and m[1] == id:
+            return m[2], m[3]
+    return None
 
 
 class _Registry:
@@ -581,9 +609,11 @@ class Subagents:
         child: "Agent[Any]",
         ctx: RunContext[Any],
         stop_running: Callable[[], None],
+        *,
+        continues: bool = False,
     ) -> None:
         try:
-            await self._execute(rec, child, ctx)
+            await self._execute(rec, child, ctx, continues=continues)
         finally:
             # Done executing: from here on it neither takes a slot nor reads
             # a message, though delivering its report may take a while.
@@ -592,7 +622,12 @@ class Subagents:
         await self._finish(rec, ctx)
 
     async def _execute(
-        self, rec: _Record, child: "Agent[Any]", ctx: RunContext[Any]
+        self,
+        rec: _Record,
+        child: "Agent[Any]",
+        ctx: RunContext[Any],
+        *,
+        continues: bool,
     ) -> None:
         try:
             if self.run_child is not None:
@@ -609,6 +644,7 @@ class Subagents:
                         if self.budget is not None
                         else None,
                         mailbox=rec.mailbox,
+                        continues=continues,
                     )
                 )
             else:
@@ -622,10 +658,17 @@ class Subagents:
         # Local import: plugins must stay importable without the runner
         # (mirrors agent_as_tool's circular-import guard).
         from ..runner import Runner
+        from ..stores.session import InMemorySession
 
+        # The child's own conversation: a completed leg is kept in it, and a
+        # follow-up goes on from there.
+        if rec.session is None:
+            rec.session = InMemorySession()
         return await Runner.run(
             child,
             [user(rec.prompt, origin="agent")],
+            session=rec.session,
+            session_id=rec.spawn_id,
             deps=ctx.deps,
             max_turns=DEFAULT_MAX_TURNS if self.max_turns is None else self.max_turns,
             budget=replace(self.budget) if self.budget is not None else None,
@@ -702,14 +745,9 @@ class Subagents:
                 token=CancelToken(),
                 mailbox=Mailbox(),
                 started=time.monotonic(),
+                child=child,
             )
-            registry.add(rec)
-            rec.task = asyncio.create_task(
-                self._drive(rec, child, ctx, registry.remover(rec.id))
-            )
-            if self.deliver is not None:
-                self._detached.add(rec.task)
-                rec.task.add_done_callback(self._detached.discard)
+            self._start(rec, ctx, registry)
             # The web chat finds the task of a card by the spawn id in this
             # text (web/static/js/tools.js); tests/web pins the two together.
             return (
@@ -733,6 +771,88 @@ class Subagents:
                 "additionalProperties": False,
             },
             invoke=invoke,
+        )
+
+    def _start(
+        self,
+        rec: _Record,
+        ctx: RunContext[Any],
+        registry: _Registry,
+        *,
+        continues: bool = False,
+    ) -> None:
+        """Run ``rec``'s child: a spawn, or a follow-up to a finished one."""
+        assert rec.child is not None
+        registry.add(rec)
+        rec.task = asyncio.create_task(
+            self._drive(
+                rec, rec.child, ctx, registry.remover(rec.id), continues=continues
+            )
+        )
+        if self.deliver is not None:
+            self._detached.add(rec.task)
+            rec.task.add_done_callback(self._detached.discard)
+
+    def _follow_up(
+        self, rec: _Record, message: str, ctx: RunContext[Any], registry: _Registry
+    ) -> str:
+        """Continue finished ``rec`` with ``message``, in the context it has."""
+        if self.run_child is None and rec.session is None:
+            return (
+                f"Subagent {rec.id} finished, and its conversation is no longer "
+                "kept here. Spawn a new subagent with everything it needs."
+            )
+        live = registry.live()
+        if len(live) >= self.max_concurrent:
+            return (
+                f"At capacity ({len(live)} subagents running: "
+                f"{_running_summary(live)}). wait_subagents for one to "
+                f"finish, or cancel one, then send to {rec.id} again."
+            )
+        if rec.child is None:
+            try:
+                rec.child = self._resolve_child(
+                    rec.agent_name if self._catalog else None, ctx
+                )
+            except UserError as exc:
+                return str(exc)
+        # A new leg of the same task: same id, same spawn, fresh outcome.
+        rec.prompt = message
+        rec.token = CancelToken()
+        rec.mailbox = Mailbox()
+        rec.started = time.monotonic()
+        rec.result = rec.error = None
+        rec.text = ""
+        rec.mailbox_token = None
+        rec.ended = rec.collected = rec.refused = False
+        self._start(rec, ctx, registry, continues=True)
+        # The web chat leads from this card to the task by the spawn id
+        # (web/static/js/tools.js); tests/web pins the two together.
+        return (
+            f"Subagent {rec.id} continues with your message [spawn "
+            f"{rec.spawn_id}], in the context of its earlier work; its new "
+            "report will arrive as a message when it finishes."
+        )
+
+    def _recall(self, id: str, ctx: RunContext[Any]) -> _Record | None:
+        """A finished task an earlier run spawned, as its spawn result in the
+        transcript names it. Only a ``run_child`` that keeps its children
+        (the web app's task chats) can go on with one: in-process, its
+        conversation went with that run."""
+        found = _spawned(ctx.entries, id)
+        if found is None:
+            return None
+        agent_name, spawn_id = found
+        return _Record(
+            id=id,
+            spawn_id=spawn_id,
+            agent_name=agent_name,
+            prompt="",
+            token=CancelToken(),
+            mailbox=Mailbox(),
+            started=time.monotonic(),
+            ended=True,
+            collected=True,  # its report was delivered back then
         )
 
     # -- wait / cancel ---------------------------------------------------- #
@@ -841,11 +961,15 @@ class Subagents:
         @tool(
             name="send_to_subagent",
             description=(
-                "Send a message to a running background subagent. It is "
-                "injected as a user message at the subagent's next turn "
-                "start — use it to add a forgotten constraint, narrow scope, "
-                "or redirect work without restarting. Write it standalone: "
-                "the subagent still sees nothing of this conversation."
+                "Send a message to a background subagent.\n"
+                "- Running: the message reaches it at its next turn start — "
+                "add a forgotten constraint, narrow scope, or redirect work "
+                "without restarting.\n"
+                "- Finished: the message continues it, with everything it "
+                "already did and read in its context — ask a follow-up "
+                "question or for more work; a new report arrives as before.\n"
+                "Write it standalone: the subagent sees nothing of this "
+                "conversation but its own task."
             ),
         )
         async def send_to_subagent(
@@ -853,19 +977,17 @@ class Subagents:
             id: Annotated[str, "The subagent id, as returned by spawn_subagent."],
             message: Annotated[str, "The message to deliver."],
         ) -> str:
-            _ = ctx
             body = message.strip()
             if not body:
                 return "Nothing sent: the message was empty."
             rec = registry.find(id.strip())
+            if rec is None and (rec := self._recall(id.strip(), ctx)) is not None:
+                registry.records[rec.id] = rec
             if rec is None:
                 known = ", ".join(r.id for r in registry.seen()) or "none"
                 return f"No subagent {id!r} (known: {known})."
             if rec.ended:
-                return (
-                    f"Subagent {rec.id} already finished; nothing to steer. "
-                    "Spawn a new one instead."
-                )
+                return self._follow_up(rec, body, ctx, registry)
             if rec.token.is_cancelled:
                 return f"Subagent {rec.id} is stopping; the message would be lost."
             rec.mailbox.push(body, origin="agent")

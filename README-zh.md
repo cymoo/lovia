@@ -56,7 +56,7 @@ print(agent.run_sync("我的订单 A-1042 到哪了？").output)
 - [**工具**](https://cymoo.github.io/lovia/zh/tools/)来自带类型的函数，并发执行；
   [**结构化输出**](https://cymoo.github.io/lovia/zh/structured-output/)直接校验成 Pydantic 模型。
 - [**多 Agent**](https://cymoo.github.io/lovia/zh/multi-agent/)：handoff、agent-as-tool，
-  或者在后台运行、稍后汇报的子 Agent。
+  或者在后台运行、稍后汇报、还能被追问的子 Agent。
 - [**审批**](https://cymoo.github.io/lovia/zh/tools/#工具审批)：敏感工具的调用可以由任意 UI
   决定，也可以挂起运行，等有人回来再答。
 - [**Session 与 Checkpoint**](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/)：

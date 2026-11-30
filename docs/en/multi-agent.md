@@ -170,6 +170,13 @@ The model gets four tools and a per-turn status reminder:
   a scope change) without restarting it. Each spawn gets its own
   [steering mailbox](cancellation.md#steering-a-live-run); a `run_child` override receives it as
   `ChildSpec.mailbox` and must hand it to however it runs the child.
+  Sent to a **finished** child, the message continues it: the same task id
+  runs again with everything it did and read before, and a new report
+  arrives as the first did (it counts toward `max_concurrent`). In-process,
+  a child's conversation is kept for as long as the run that holds it; a
+  `run_child` override gets the follow-up as `ChildSpec(continues=True)`
+  with the task's `spawn_id` and the message as `prompt` — the web app
+  goes on in the task's chat.
 - `cancel_subagent(id)` — cooperative stop, no report.
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,

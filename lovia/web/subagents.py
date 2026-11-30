@@ -53,6 +53,7 @@ from .waiting import find_waiting, stop_waiting
 if TYPE_CHECKING:
     from ..runtime.result import RunResult
     from .api.deps import RouterDeps
+    from .store import ChatMeta
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +75,24 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
         )
 
     return deliver
+
+
+# Why a follow-up could not go on in a task's chat: someone is working there.
+_TASK_CHAT_BUSY = {
+    "run_active": "its chat has a run going (someone is working there); "
+    "try again once it is done",
+    "run_waiting": "its chat waits on an approval; it goes on once that is answered",
+    "run_interrupted": "its chat's last run was cut off; continue it there first",
+}
+
+
+async def _task_chat(deps: "RouterDeps", spec: ChildSpec) -> "ChatMeta":
+    """The task chat a follow-up goes on in: the parent's task of this spawn."""
+    if spec.parent_session_id is not None:
+        for row in await deps.store.list_children(spec.parent_session_id):
+            if row.origin_ref == spec.spawn_id:
+                return row
+    raise RuntimeError("its task chat is gone; spawn a new subagent")
 
 
 def subagent_runner(deps: "RouterDeps") -> RunChildFn:
@@ -102,7 +121,9 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         # in the meantime would take the run — and its snapshot — away.
         spawned_by = deps.run_snapshot(spec.parent_session_id)
 
-        child_sid = uuid.uuid4().hex
+        # A follow-up goes on in the task's own chat, with all it has in it.
+        task = await _task_chat(deps, spec) if spec.continues else None
+        child_sid = task.id if task is not None else uuid.uuid4().hex
         # The registry key the task chat speaks afterwards. The child agent
         # itself is unregistered (often a clone), so record the parent chat's
         # agent — a follow-up message in the finished task then runs the
@@ -138,7 +159,11 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                 if own is not None:
                     child = child.clone(workspace=own)
         # Checked before the hook sees where the task works.
-        binding = deps.new_chat_binding(child, inherited.mode, inherited.root)
+        binding = (
+            deps.chat_binding(child, task)
+            if task is not None
+            else deps.new_chat_binding(child, inherited.mode, inherited.root)
+        )
         # A task works for the chat that spawned it, so in its context. The
         # run_deps hook decides before the task chat exists: a refusal
         # fails the spawn and leaves nothing behind.
@@ -164,19 +189,22 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         async with gate as alive:
             if not alive:
                 raise RunCancelled("the chat that spawned this task was deleted")
-            await deps.store.upsert(
-                child_sid,
-                agent=agent_key,
-                # Not its task id (t1): the user never names a task so.
-                title=provisional_title(spec.prompt),
-                parent_id=parent,
-                spawn_id=spec.spawn_id,
-                workspace_root=binding.root,
-                workspace_mode=binding.mode,
-                # The plugin's own limits, for every leg the task runs.
-                max_turns=spec.max_turns,
-                budget=spec.budget,
-            )
+            if task is None:
+                await deps.store.upsert(
+                    child_sid,
+                    agent=agent_key,
+                    # Not its task id (t1): the user never names a task so.
+                    title=provisional_title(spec.prompt),
+                    parent_id=parent,
+                    spawn_id=spec.spawn_id,
+                    workspace_root=binding.root,
+                    workspace_mode=binding.mode,
+                    # The plugin's own limits, for every leg the task runs.
+                    max_turns=spec.max_turns,
+                    budget=spec.budget,
+                )
+            elif await deps.store.get(child_sid) is None:
+                raise RuntimeError("its task chat was deleted; spawn a new subagent")
             if parent is not None:
                 # A switch of the parent's mode reaches the tasks it lists;
                 # one made while this task was being set up missed it. Read
@@ -207,33 +235,41 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                     run_deps=run_deps,
                 )
             except WebError as exc:
-                # No-op for today's 409/429 (both raise before the workspace
-                # binding), but keeps "delete session ⇒ close its workspace"
-                # airtight if start()'s failure points ever move.
-                await deps.workspaces.close(child_sid, keep_records=False)
-                await deps.store.delete(child_sid)
+                if task is None:
+                    # No-op for today's 409/429 (both raise before the
+                    # workspace binding), but keeps "delete session ⇒ close
+                    # its workspace" airtight if start()'s failure points
+                    # ever move.
+                    await deps.workspaces.close(child_sid, keep_records=False)
+                    await deps.store.delete(child_sid)
                 if exc.code == "too_many_runs":
                     raise RuntimeError(
                         "the server is at its concurrent-run limit; "
-                        "wait for other work to finish and spawn again"
+                        "wait for other work to finish and try again"
                     ) from exc
+                if task is not None and exc.code in _TASK_CHAT_BUSY:
+                    # Someone is working in the task's chat: its run is not
+                    # the parent's to take over.
+                    raise RuntimeError(_TASK_CHAT_BUSY[exc.code]) from exc
                 raise
         assert ctrl.task is not None  # autostart began it
         log.info(
-            "subagent %s: task session %s started (agent=%s, parent=%s)",
+            "subagent %s: task session %s %s (agent=%s, parent=%s)",
             spec.id,
             child_sid,
+            "continued" if task is not None else "started",
             spec.agent.name,
             spec.parent_session_id,
         )
-        deps.emit(
-            "session_created",
-            SessionCreatedData(
-                session_id=child_sid,
-                agent=agent_key,
-                title=provisional_title(spec.prompt),
-            ),
-        )
+        if task is None:
+            deps.emit(
+                "session_created",
+                SessionCreatedData(
+                    session_id=child_sid,
+                    agent=agent_key,
+                    title=provisional_title(spec.prompt),
+                ),
+            )
 
         async def watch_token() -> None:
             while not spec.token.is_cancelled:

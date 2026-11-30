@@ -175,11 +175,16 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 | 子 → 父，结束时 | 报告，唤醒父对话 | 不变 |
 | 子 → 人，运行中 | 审批 / `ask_human` 进父对话的任务托盘 | 不变 |
 | 子 → 父，运行中 | 无 | **不做** |
-| 父 → 已结束的子 | 无（web 里人可以在任务对话里继续说） | **不做，记为以后** |
+| 父 → 已结束的子 | 无（web 里人可以在任务对话里继续说） | **继续它**（下文，Neo 2026-12-01 定为本轮做） |
 
 **不给子 agent 加 `send_to_parent`。** Claude Code 有这个能力，Codex 和 OpenCode 都没有（Codex 明确规定发给根的消息不起回合）。不加的理由：子 agent 运行中的每条消息都会成为父对话的一次注入或唤醒，四个子 agent 各自报进度就是一场唤醒风暴；子 agent 想问父 agent，最自然的写法是带着问题结束，报告本身就是消息；需要人拍板的，审批和 `ask_human` 已经进托盘。
 
-**以后可以做、现在不做：向已结束的子 agent 发消息即继续它。** 这是唯一值得的双向扩展：报告 → 父追问 → 子带着上下文继续 → 再报告。Claude Code（`SendMessage` 继续已完成的 agent）和 OpenCode（用子 sessionID 再调 task）都这么做，不需要新工具，只是 `send_to_subagent` 对已结束任务的行为从"拒绝"变成"继续"。web 里任务对话本来就持久，继续就是对它 `notify_chat`；进程内要保留 `RunResult.entries` 重跑。要动 `RunChildFn` 的契约（`ChildSpec` 加"继续哪个任务"），等有具体需求再做。
+**向已结束的子 agent 发消息即继续它。** 这是唯一值得的双向扩展：报告 → 父追问 → 子带着上下文继续 → 再报告。Claude Code（`SendMessage` 继续已完成的 agent）和 OpenCode（用子 sessionID 再调 task）都这么做。不需要新工具，`send_to_subagent` 对已结束任务的行为从"拒绝"变成"继续"：
+
+- 同一个任务 id 再跑一段：新的取消令牌和 mailbox，计入 `max_concurrent`，跑完照常报告。
+- 进程内：每个子 agent 自带一个 `InMemorySession`，runner 在一段成功后把它无损地追加进去，下一段从那里接着跑。它只活在持有记录的 run 里；之前的 run 派出、已结束的任务，从 transcript 的 spawn 结果认出来，如实回答"上下文已不在这里，请重新派一个"。
+- `run_child`：`ChildSpec` 末尾加 `continues: bool = False`，`spawn_id` 指明哪个任务，`prompt` 是新消息。web 按 `spawn_id` 找到父对话下的任务对话，在里面起一个新 run，其余和派生一样（权限沿用父 run 的、`follow` 跨挂起、取消令牌转成 `supervisor.cancel`）。任务对话正被人用着（有 run、挂在卡片上、被打断）时不抢，作为失败报告回给父 agent。之前的 run 派出的任务也能续：靠 transcript 里的 spawn 结果拿到 id、agent 名和 `spawn_id`。
+- 续跑的工具结果里带 `[spawn <id>]`，web 卡片和 spawn 卡片一样能点进任务。
 
 ## 5. 不做
 

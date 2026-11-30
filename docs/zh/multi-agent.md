@@ -153,6 +153,10 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
   作为用户消息注入（补一条遗漏的约束、收窄范围），无需重启任务。每次 spawn 都有自己的
   [steering 邮箱](cancellation.md#在运行中追加指令)；`run_child` 覆盖实现会通过 `ChildSpec.mailbox` 拿到它，
   并必须把它接入实际运行子 Agent 的方式。
+  发给**已结束**的子 Agent 时，这条消息会让它接着做：同一个任务 id 再跑一段，带着之前做过、读过的
+  全部内容，跑完照常送来新的报告（也计入 `max_concurrent`）。进程内运行时，子 Agent 的对话只在持有它的
+  那个 Run 里保留；`run_child` 覆盖实现收到的是 `ChildSpec(continues=True)`，带着任务的 `spawn_id`，
+  `prompt` 就是这条消息——Web 应用会在任务自己的对话里接着跑。
 - `cancel_subagent(id)`：请求子 Agent 停止；被取消的任务不会产生报告。
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,

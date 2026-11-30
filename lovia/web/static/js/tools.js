@@ -557,16 +557,23 @@ function isPlainEdit(node, text) {
 }
 
 // What shell(background=true) answers (workspace/tools.py _render_command_result),
-// and spawn_subagent (plugins/subagents.py): tests/web pins both.
+// and spawn_subagent / send_to_subagent to a finished task
+// (plugins/subagents.py): tests/web pins them.
 const STARTED_PROCESS = /^started background process (\S+) \(pid /;
 const STARTED_TASK = /^Subagent \S+ \(.*\) started in the background \[spawn ([0-9a-f]+)\]/;
+const CONTINUED_TASK = /^Subagent \S+ continues with your message \[spawn ([0-9a-f]+)\]/;
 
 /** A card that started something in the background opens it in the panel. */
 function offerBackground(node, result) {
   if (node.querySelector('.lv-tool-open-background')) return;
   const { tool } = node.dataset;
   const id = tool === 'shell' ? STARTED_PROCESS.exec(result)?.[1] : null;
-  const spawnId = tool === 'spawn_subagent' ? STARTED_TASK.exec(result)?.[1] : null;
+  const spawnId =
+    tool === 'spawn_subagent'
+      ? STARTED_TASK.exec(result)?.[1]
+      : tool === 'send_to_subagent'
+        ? CONTINUED_TASK.exec(result)?.[1]
+        : null;
   if (!id && !spawnId) return;
   const open = toolActionBtn(id ? 'terminal' : 'bot', t(id ? 'bg.viewOutput' : 'bg.viewTask'));
   open.classList.add('lv-tool-open-file', 'lv-tool-open-background');

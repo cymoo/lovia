@@ -463,27 +463,46 @@ async function stopTasks(ids) {
 }
 
 /**
+ * The ids of `sid`'s tasks running now; none when that can't be told (only
+ * ever the basis of an offer).
+ * @param {string} sid
+ * @returns {Promise<string[]>}
+ */
+export async function liveTasks(sid) {
+  try {
+    // Runs fetched now, not the cached set: a task started a moment ago may
+    // not be in it yet.
+    const [tasks, runs] = await Promise.all([
+      api.listSessions({ parent: sid }),
+      api.listRuns(),
+    ]);
+    const running = new Set(runs.map((r) => r.session_id));
+    return tasks.filter((s) => running.has(s.id)).map((s) => s.id);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Say that tasks still run, and offer to stop them.
+ * @param {string[]} live task ids (from liveTasks)
+ */
+export function offerToStop(live) {
+  if (!live.length) return;
+  toast(t('toast.tasksStillRunning', { n: live.length }), {
+    timeout: 10_000,
+    action: { label: t('toast.stopTasks'), run: () => void stopTasks(live) },
+  });
+}
+
+/**
  * After a chat's run is stopped. Its tasks keep running — they are work of
  * their own, and the stopped run is often not the one that spawned them — so
  * say they do, and offer to stop them as well.
  * @param {string} sid The chat whose run was just stopped.
  */
 export async function offerToStopTasks(sid) {
-  let tasks, runs;
-  try {
-    // Runs fetched now, not the cached set: a task started a moment ago may
-    // not be in it yet.
-    [tasks, runs] = await Promise.all([api.listSessions({ parent: sid }), api.listRuns()]);
-  } catch {
-    return; // the chat's own stop stands; this is only an offer
-  }
-  const running = new Set(runs.map((r) => r.session_id));
-  const live = tasks.filter((s) => running.has(s.id)).map((s) => s.id);
-  if (!live.length) return;
-  toast(t('toast.tasksStillRunning', { n: live.length }), {
-    timeout: 10_000,
-    action: { label: t('toast.stopTasks'), run: () => void stopTasks(live) },
-  });
+  offerToStop(await liveTasks(sid));
 }
 
 // ---- Load ----------------------------------------------------------------

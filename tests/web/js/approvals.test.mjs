@@ -16,6 +16,8 @@ import {
   scopeLabel,
   scopeList,
   scopePick,
+  scopeReach,
+  scopeTag,
   shellArgs,
   shellMeta,
   foldCommand,
@@ -42,6 +44,17 @@ test('scope chips: the command for shell, a verb for paths, else verbatim', () =
   assert.equal(scopeLabel('mail:external'), 'mail:external');
   assert.equal(scopeLabel('shell:'), 'shell:');
   assert.equal(scopeLabel('plain'), 'plain');
+});
+
+test('a whole program shows its reach: "git *", and says so on hover', () => {
+  // A command no rule names is offered by its first word: every subcommand.
+  assert.equal(scopeTag('shell:git'), 'git *');
+  assert.match(scopeReach('shell:git'), /git/);
+  // A rule's own scope, a path, a tool: as before, nothing more to say.
+  for (const scope of ['shell:git push', 'read:~/notes', 'mcp:gh__push', 'shell:']) {
+    assert.equal(scopeTag(scope), scopeLabel(scope), scope);
+    assert.equal(scopeReach(scope), '', scope);
+  }
 });
 
 test('scope pick: one click takes all, chips leave some out, order is kept', () => {

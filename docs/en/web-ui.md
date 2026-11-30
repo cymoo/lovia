@@ -1129,7 +1129,8 @@ A report shows as a collapsed card, not as a message of yours: ↑/↓ recall sk
 it and it has no edit button.
 
 A task is not owned by the parent Run, so stopping the parent does not stop the
-task — the stop notice says which tasks still run and offers **Stop them too**;
+task — the stop notice says which tasks still run and offers **Stop them too**,
+and so does editing or regenerating a reply (a stopped task sends no report);
 deleting the parent chat stops its tasks and deletes them with it. A task's approval pauses it like any other run: the chat that spawned it keeps waiting on it, and answering the card (in the task's chat or the parent's tray) lets it finish. A server shutdown stops tasks rather than pausing them, and unfinished tasks are not
 resumed after a server restart.
 

@@ -49,6 +49,35 @@ export function scopeLabel(scope) {
 }
 
 /**
+ * Whether `scope` remembers a whole program — `shell:git` is every git
+ * subcommand and argument (a command no rule names is offered by its first
+ * word), not the one command that asked.
+ * @param {string} scope
+ */
+function scopeIsWide(scope) {
+  return /^shell:\S+$/.test(scope);
+}
+
+/**
+ * A scope where it stands alone (a chip, a remembered grant): its label, with
+ * " *" after a whole program — "git *" — so how far it reaches shows before
+ * it is ticked.
+ * @param {string} scope
+ */
+export function scopeTag(scope) {
+  return scopeIsWide(scope) ? `${scopeLabel(scope)} *` : scopeLabel(scope);
+}
+
+/**
+ * The longer word on a scope, for its tooltip: what a whole program covers,
+ * else nothing.
+ * @param {string} scope
+ */
+export function scopeReach(scope) {
+  return scopeIsWide(scope) ? t('approval.scopeWide', { cmd: scopeLabel(scope) }) : '';
+}
+
+/**
  * Which of a card's scopes "always allow" will remember. Nothing is picked
  * until the user says so; the checkbox picks all of them, and each chip can
  * then be left out — so the common case stays one click, and a broad scope

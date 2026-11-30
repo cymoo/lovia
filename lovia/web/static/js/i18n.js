@@ -248,6 +248,8 @@ const MESSAGES = {
     'approval.always': '本对话中总是允许',
     'approval.pickHint': '点击命令可单独取消',
     'approval.scopeToggle': '{scope}：点击切换是否记住',
+    'approval.scopeWide':
+      '记住的是整个 {cmd}：以后按“{cmd}”询问的命令都自动允许，不论子命令和参数。按别的范围询问的（如 git push）和拒绝规则不受影响。',
     'approval.remembered': '已记住 {scopes}',
     'approval.scopeRead': '读取 {path}',
     'approval.scopeWrite': '写入 {path}',
@@ -1269,6 +1271,8 @@ const EN = {
   'approval.always': 'Always allow in this chat:',
   'approval.pickHint': 'Click one to leave it out',
   'approval.scopeToggle': '{scope}: click to include or leave out',
+  'approval.scopeWide':
+    'This remembers all of {cmd}: any later ask for “{cmd}” is allowed, whatever the subcommand or arguments. Asks for another scope (git push, say) and deny rules are unaffected.',
   'approval.remembered': 'Remembering {scopes}',
   'approval.scopeRead': 'read {path}',
   'approval.scopeWrite': 'write {path}',

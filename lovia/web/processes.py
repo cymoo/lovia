@@ -520,17 +520,19 @@ def exit_notice(status: ProcessStatus, title: str = "") -> str:
     (static/js/process-notice.js); tests/web pins the two together.
     """
     code = "unknown" if status.exit_code is None else status.exit_code
-    command = _one_line(status.command)
+    # A command of several lines keeps them apart (↵), each as written: a
+    # newline separates commands, which a plain space would not.
+    lines = [line.strip() for line in status.command.splitlines()]
+    command = _cut(" ↵ ".join(line for line in lines if line))
     return (
         f"[process {status.process_id}: exited with code {code}] "
-        f"{_one_line(title) or command}\n"
+        f"{_cut(' '.join(title.split())) or command}\n"
         f"$ {command}\n"
         f"Call read_process_output('{status.process_id}') for its output."
     )
 
 
-def _one_line(text: str, limit: int = 200) -> str:
-    line = " ".join(text.split())
+def _cut(line: str, limit: int = 200) -> str:
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 

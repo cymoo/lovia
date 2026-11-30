@@ -134,18 +134,20 @@ def test_the_chat_recognises_what_the_server_writes() -> None:
     pattern = re.compile(literal)
     status = ProcessStatus(
         process_id="bg-1a2b3c",
-        command="npm run\n  build",
+        command="cd web\n  npm run  build\n",
         cwd=".",
         status="exited",
         exit_code=1,
         started_at=0.0,
     )
-    m = pattern.match(exit_notice(status, "Build the front end"))
+    m = pattern.match(exit_notice(status, "Build the\nfront end"))
     assert m is not None
-    assert m.groups() == ("bg-1a2b3c", "1", "Build the front end", "npm run build")
+    # Lines stay apart and as written; the title is one line.
+    command = "cd web ↵ npm run  build"
+    assert m.groups() == ("bg-1a2b3c", "1", "Build the front end", command)
     unknown = pattern.match(exit_notice(replace(status, exit_code=None)))
     assert unknown is not None
-    assert unknown.groups()[1:3] == ("unknown", "npm run build")
+    assert unknown.groups()[1:3] == ("unknown", command)
 
 
 async def test_an_exit_wakes_an_idle_chat(tmp_path) -> None:

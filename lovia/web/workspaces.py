@@ -356,7 +356,9 @@ class WorkspaceSwitch:
     agent_for_remote: Callable[[Agent[Any], WorkspaceRef], Agent[Any]] | None = None
     # The hosts built for ``remotes="any"``, one per destination for the
     # app's life: a host is a connection, and every chat there shares it.
-    _hosts: dict[str, RemoteHost] = field(
+    # Keyed by the destination itself, never its display name (which two
+    # destinations, one of them malformed, could share).
+    _hosts: dict[tuple[str | None, str | None, str | None], RemoteHost] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
 
@@ -459,7 +461,8 @@ class WorkspaceSwitch:
         if ref.scheme == "remote":
             return cast("Mapping[str, RemoteHost]", self.remotes)[ref.host or ""]
         name = ref.host_name or ""
-        host = self._hosts.get(name)
+        slot = (ref.scheme, ref.host, ref.container)
+        host = self._hosts.get(slot)
         if host is None:
             if ref.scheme == "ssh":
                 host = RemoteHost.ssh(ref.host or "", name=name)
@@ -473,7 +476,7 @@ class WorkspaceSwitch:
                     name=name,
                     ssh=(ref.host or "") if over else None,
                 )
-            self._hosts[name] = host
+            self._hosts[slot] = host
         return host
 
     def remote_workspace(

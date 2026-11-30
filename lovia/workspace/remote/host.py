@@ -124,6 +124,7 @@ class _Connection:
                     "container)."
                 ),
             ) from exc
+        self._preamble.clear()
         self._tasks.append(asyncio.create_task(self._read()))
         self._tasks.append(asyncio.create_task(self._keep_alive()))
         return self
@@ -136,7 +137,8 @@ class _Connection:
             try:
                 message = json.loads(line)
             except ValueError:
-                self._preamble.append(line.decode("utf-8", "replace"))
+                # Kept short: only ever quoted in a failure's message.
+                self._preamble.append(line[:500].decode("utf-8", "replace"))
                 continue
             if isinstance(message, dict) and "ready" in message:
                 if message["ready"] != PROTOCOL:

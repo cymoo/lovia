@@ -125,6 +125,9 @@ def test_any_remote_builds_one_host_per_destination() -> None:
     assert WorkspaceRef.parse("docker+ssh://box/api/app").container == "api"
     with pytest.raises(UserError):
         switch.remote_host(WorkspaceRef.parse("docker+ssh://box//app"))
+    # A malformed key whose display name matches is refused, warm cache or not.
+    with pytest.raises(UserError):
+        switch.remote_host(WorkspaceRef.parse("docker://dev@api (box)/app"))
     # Declared hosts only answer to their names.
     declared = WorkspaceSwitch(remotes={"far": box})
     assert declared.remote_refusal(WorkspaceRef.parse("remote://far/x")) is None

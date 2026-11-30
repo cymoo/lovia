@@ -699,7 +699,8 @@ function pathInput(onSubmit, host) {
 function folderError(err) {
   if (err?.code === 'file_not_found' || err?.code === 'workspace_missing') return t('ws.errMissing');
   if (err?.code === 'workspace_unreachable') {
-    return t('ws.errUnreachable', { why: err.hint || err.message || '' });
+    // The message says why (what the host or Docker said), the hint after it.
+    return t('ws.errUnreachable', { why: err.message || err.hint || '' });
   }
   if (err?.code === 'invalid_request' && err?.status === 400) return t('ws.errAbsolute');
   if (err?.code === 'workspace_not_allowed') {
@@ -732,6 +733,7 @@ function whereRow(onChange) {
       row: null,
       front: () => /** @type {string | undefined} */ (undefined),
       kind: () => '',
+      problem: () => '',
     };
   }
   const row = document.createElement('div');
@@ -819,17 +821,25 @@ function whereRow(onChange) {
   dockerHost.addEventListener('change', onChange);
   paint();
   row.append(tabs, host, on, dockerHost);
+  const names = () => [host.value.trim(), kind === 'docker' ? dockerHost.value.trim() : ''];
+  // One word each: a "/" would move the key's boundary to another
+  // container or folder than the one typed.
+  const word = (/** @type {string} */ s) => !/[\s/]/.test(s);
   return {
     row,
     front: () => {
       if (!kind) return undefined;
       if (!named()) return kind; // a declared host: "remote://name"
-      const name = host.value.trim();
-      if (!name) return '';
-      const at = kind === 'docker' ? dockerHost.value.trim() : '';
+      const [name, at] = names();
+      if (!name || !word(name) || !word(at)) return '';
       return at ? `docker+ssh://${at}/${name}` : `${kind}://${name}`;
     },
     kind: () => kind,
+    /** Why `front()` is '': the message key to show. */
+    problem: () => {
+      if (names()[0]) return 'ws.errHostWord';
+      return kind === 'docker' ? 'ws.errContainer' : 'ws.errHost';
+    },
   };
 }
 
@@ -864,7 +874,7 @@ export function addWorkspaceDialog() {
     const submit = async (/** @type {string} */ path) => {
       if (!path) return;
       const front = where.front();
-      if (front === '') return fail(t(where.kind() === 'docker' ? 'ws.errContainer' : 'ws.errHost'));
+      if (front === '') return fail(t(where.problem()));
       // On a host the location is its key; here, the path as typed.
       const target = front === undefined ? path : remoteKey(front, path);
       if (target === null) return fail(t('ws.errAbsolute'));

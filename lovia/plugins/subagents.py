@@ -660,14 +660,15 @@ class Subagents:
         from ..runner import Runner
         from ..stores.session import InMemorySession
 
-        # The child's own conversation: a completed leg is kept in it, and a
-        # follow-up goes on from there.
-        if rec.session is None:
-            rec.session = InMemorySession()
-        return await Runner.run(
+        # The child's own conversation: a completed leg is kept in it (the
+        # runner saves only those), and a follow-up goes on from there. It is
+        # the record's once a leg has completed: before, there is nothing to
+        # go on from — not even the task.
+        session = rec.session or InMemorySession()
+        result = await Runner.run(
             child,
             [user(rec.prompt, origin="agent")],
-            session=rec.session,
+            session=session,
             session_id=rec.spawn_id,
             deps=ctx.deps,
             max_turns=DEFAULT_MAX_TURNS if self.max_turns is None else self.max_turns,
@@ -679,6 +680,8 @@ class Subagents:
             tracer=ctx._tracer,
             _parent_usage=ctx.usage,
         )
+        rec.session = session
+        return result
 
     async def _finish(self, rec: _Record, ctx: RunContext[Any]) -> None:
         if rec.cancelled:
@@ -798,9 +801,12 @@ class Subagents:
     ) -> str:
         """Continue finished ``rec`` with ``message``, in the context it has."""
         if self.run_child is None and rec.session is None:
+            # In-process, a conversation is kept by the run that holds the
+            # record, and only once a leg has completed.
             return (
-                f"Subagent {rec.id} finished, and its conversation is no longer "
-                "kept here. Spawn a new subagent with everything it needs."
+                f"Subagent {rec.id} finished, and no conversation of its is "
+                "kept here to go on from. Spawn a new subagent with everything "
+                "it needs."
             )
         live = registry.live()
         if len(live) >= self.max_concurrent:
@@ -809,6 +815,14 @@ class Subagents:
                 f"{_running_summary(live)}). wait_subagents for one to "
                 f"finish, or cancel one, then send to {rec.id} again."
             )
+        if rec.child is None and not self._catalog:
+            # A clone of whoever is asking: only the same agent's clone is the
+            # child that task had.
+            if rec.agent_name != f"{ctx.agent.name}-sub":
+                return (
+                    f"Subagent {rec.id} was {rec.agent_name}, which this agent "
+                    "cannot run again. Spawn a new subagent instead."
+                )
         if rec.child is None:
             try:
                 rec.child = self._resolve_child(
@@ -980,9 +994,9 @@ class Subagents:
             body = message.strip()
             if not body:
                 return "Nothing sent: the message was empty."
-            rec = registry.find(id.strip())
-            if rec is None and (rec := self._recall(id.strip(), ctx)) is not None:
-                registry.records[rec.id] = rec
+            # One an earlier run spawned joins this run's records only once a
+            # follow-up starts it (``_start``).
+            rec = registry.find(id.strip()) or self._recall(id.strip(), ctx)
             if rec is None:
                 known = ", ".join(r.id for r in registry.seen()) or "none"
                 return f"No subagent {id!r} (known: {known})."

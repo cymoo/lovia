@@ -1015,7 +1015,7 @@ async def test_a_finished_child_frees_its_slot_before_its_report_is_delivered() 
     )
     result = await Runner.run(later, "again", session=session, session_id="s1")
     # Not running, and its conversation went with the earlier run.
-    assert "no longer kept here" in _tool_result(result.entries, "m")
+    assert "no conversation of its is kept" in _tool_result(result.entries, "m")
     held.set()
 
 
@@ -1145,7 +1145,7 @@ async def test_an_earlier_runs_child_is_not_kept_in_process() -> None:
         plugin, call("send_to_subagent", {"id": "t1", "message": "x"}, call_id="m")
     )
     result = await Runner.run(later, "again", session=session, session_id="s1")
-    assert "no longer kept here" in _tool_result(result.entries, "m")
+    assert "no conversation of its is kept" in _tool_result(result.entries, "m")
 
 
 async def test_a_run_child_is_asked_to_continue_an_earlier_runs_task() -> None:
@@ -1187,3 +1187,90 @@ async def test_a_run_child_is_asked_to_continue_an_earlier_runs_task() -> None:
     assert follow.spawn_id == first.spawn_id and follow.id == "t1"
     assert follow.prompt == "and then?"
     assert reports[1].id == "t1" and "answer to and then?" in reports[1].text
+
+
+async def test_an_earlier_runs_task_does_not_hold_a_bounded_run_back() -> None:
+    """Asking after a task the run cannot go on with adds nothing to its
+    table: the run is not sent back as if a child were still running."""
+    session = InMemorySession()
+    first = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("spawn_subagent", {"prompt": "p"}, "s"),
+                    ("wait_subagents", {}, "w"),
+                ),
+                text("ok"),
+            ]
+        ),
+        plugins=[Subagents(_child([text("done")]))],
+    )
+    await Runner.run(first, "go", session=session, session_id="s1")
+    later = Agent(
+        name="parent",
+        model=ScriptedProvider(  # exactly two answers: no send-back
+            [call("send_to_subagent", {"id": "t1", "message": "x"}), text("final")]
+        ),
+        plugins=[Subagents(_child([]))],
+    )
+    result = await Runner.run(later, "again", session=session, session_id="s1")
+    assert result.output == "final"
+
+
+async def test_a_child_that_never_completed_has_nothing_to_go_on_from() -> None:
+    """The runner keeps only a completed leg: after a failed first one, a
+    follow-up would reach the child without even its task."""
+    child = Agent(name="researcher", model=ScriptedProvider([]))  # fails at once
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("spawn_subagent", {"prompt": "p"}, "s"),
+                    ("wait_subagents", {}, "w"),
+                ),
+                call("send_to_subagent", {"id": "t1", "message": "retry"}, call_id="m"),
+                text("final"),
+            ]
+        ),
+        plugins=[Subagents(child)],
+    )
+    result = await Runner.run(parent, "go")
+    assert "[subagent t1: failed]" in _tool_result(result.entries, "w")
+    assert "no conversation of its is kept" in _tool_result(result.entries, "m")
+
+
+async def test_another_agents_clone_is_not_continued() -> None:
+    """Self-clone mode, one plugin shared by two agents: a task the other
+    agent's clone ran is not handed to this agent's clone."""
+    from lovia.messages import Usage
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.runtime.result import RunResult
+
+    specs: list[ChildSpec] = []
+
+    async def run_child(spec: ChildSpec) -> RunResult:
+        specs.append(spec)
+        return RunResult(
+            output="ok", entries=[], final_agent=spec.agent, usage=Usage(), turns=1
+        )
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    plugin = Subagents(run_child=run_child, deliver=deliver)
+    session = InMemorySession()
+    await _spawn_and_leave(plugin, session)  # "parent" spawned parent-sub
+    await asyncio.sleep(0.05)
+    other = Agent(
+        name="other",
+        model=ScriptedProvider(
+            [call("send_to_subagent", {"id": "t1", "message": "x"}), text("ok")]
+        ),
+        plugins=[plugin],
+    )
+    result = await Runner.run(other, "again", session=session, session_id="s1")
+    out = next(e.output for e in result.entries if isinstance(e, ToolResultEntry))
+    assert "cannot run again" in out
+    assert len(specs) == 1

@@ -392,6 +392,64 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
     assert found is not None and found.group(1) == task.origin_ref
 
 
+async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
+    tmp_path, monkeypatch
+) -> None:
+    """Someone is working in the task's chat: the follow-up fails, saying
+    why, and the task keeps its own permission mode."""
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.reliability import CancelToken
+    from lovia.steering import Mailbox
+    from lovia.web import WorkspaceSwitch
+    from lovia.web.errors import WebError
+    from lovia.web.subagents import subagent_runner
+    from lovia.workspace import Workspace
+
+    agent = Agent(
+        name="bot",
+        model=ScriptedProvider([]),
+        workspace=Workspace.local(str(tmp_path)),
+    )
+    app = create_app(
+        agent, store=ChatStore.in_memory(), titles=False, workspaces=WorkspaceSwitch()
+    )
+    deps = app.state.deps
+    root = str(tmp_path.resolve())
+    await deps.store.upsert(
+        "p", agent="bot", title="chat", workspace_root=root, workspace_mode="trusted"
+    )
+    await deps.store.upsert(
+        "t",
+        agent="bot",
+        title="task",
+        parent_id="p",
+        spawn_id="abc123",
+        workspace_root=root,
+        workspace_mode="readonly",
+    )
+
+    async def busy(**_kw: Any) -> Any:
+        raise WebError(409, "run_active", "a run is active")
+
+    monkeypatch.setattr(deps.supervisor, "start", busy)
+    spec = ChildSpec(
+        id="t1",
+        spawn_id="abc123",
+        agent=agent,
+        prompt="more?",
+        token=CancelToken(),
+        parent_session_id="p",
+        max_turns=None,
+        budget=None,
+        mailbox=Mailbox(),
+        continues=True,
+    )
+    with pytest.raises(RuntimeError, match="someone is working there"):
+        await subagent_runner(deps)(spec)
+    task = await deps.store.get("t")
+    assert task is not None and task.workspace_mode == "readonly"
+
+
 async def test_run_source_filter_tags_task_context_logs() -> None:
     import logging
 

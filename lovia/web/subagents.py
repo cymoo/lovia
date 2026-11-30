@@ -203,8 +203,16 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                     max_turns=spec.max_turns,
                     budget=spec.budget,
                 )
-            elif await deps.store.get(child_sid) is None:
+            # A follow-up: the task's own chat may be gone or going (deleted by
+            # itself — the gate covers the parent's tree, under the same lock).
+            elif (
+                child_sid in deps._deleting
+                or (stored := await deps.store.get(child_sid)) is None
+            ):
                 raise RuntimeError("its task chat was deleted; spawn a new subagent")
+            else:
+                # Its mode as it is: put back if the chat turns out busy.
+                previous = stored.workspace_mode
             if parent is not None:
                 # A switch of the parent's mode reaches the tasks it lists;
                 # one made while this task was being set up missed it. Read
@@ -247,6 +255,10 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                         "the server is at its concurrent-run limit; "
                         "wait for other work to finish and try again"
                     ) from exc
+                if task is not None:
+                    # Nothing ran: the task chat keeps the mode it had (the
+                    # parent's was written for this follow-up only).
+                    await deps.store.set_workspace_mode(child_sid, previous)
                 if task is not None and exc.code in _TASK_CHAT_BUSY:
                     # Someone is working in the task's chat: its run is not
                     # the parent's to take over.

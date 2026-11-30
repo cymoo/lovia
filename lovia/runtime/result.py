@@ -44,9 +44,7 @@ class RunResult:
     finish_reason: str | None = None
     """Provider-reported finish reason of the final model turn (``"stop"``,
     ``"length"``, ...) — check it to tell a complete answer from a
-    ``max_tokens``-truncated one. ``None`` when the provider reported none or
-    the result was replayed from a completed checkpoint (it is not persisted
-    in snapshots)."""
+    ``max_tokens``-truncated one. ``None`` when the provider reported none."""
 
     last_input_tokens: int | None = None
     """Prompt size of the run's **final** model call — how full the context

@@ -128,8 +128,8 @@ result = await Runner.run(
 
 - **`RunResult.entries` 不是完整 transcript**：它只是本次运行的增量。用它渲染
   “整段对话”的代码会不小心丢掉之前的历史；请用 session。
-- **`finish_reason` 可能是 `None`**：provider 没报时如此；从已完成 checkpoint
-  重放结果时也如此，因为 snapshot 不持久化它。
+- **`finish_reason` 可能是 `None`**：provider 没报时如此；从 0.9.323 之前保存的
+  已完成 checkpoint 重放结果时也如此。
 - **模型回复既没有内容也没有工具调用时，运行会完成**，输出为空字符串（会记录 warning 日志）。
   这几乎总是 provider 抖动或 `max_tokens` 截断；在相信空答案之前，先检查 `finish_reason`。
 - **`run_sync` 拥有事件循环**：它拒绝在现有事件循环里运行。notebook 里如果已经有

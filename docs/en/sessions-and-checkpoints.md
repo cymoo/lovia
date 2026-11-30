@@ -148,7 +148,7 @@ model, and either way the answer comes back. Two subtleties:
 
 - **A replay re-emits terminal events only.** Hooks and output guardrails
   ran on the original completion and are not re-run; usage folds into the
-  caller; `finish_reason` is `None` (not persisted). Session persistence
+  caller; `finish_reason` is the original one. Session persistence
   *is* re-applied — idempotently — which heals a crash that landed between
   checkpoint finalization and the session append.
 

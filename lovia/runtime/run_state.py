@@ -152,8 +152,10 @@ class RunState:
     turns: int = 0
     # The most recent model turn's provider-reported finish reason ("stop",
     # "length", "tool_calls", ...). Surfaced on RunResult so callers can tell
-    # a complete answer from a max_tokens-truncated one. Not persisted: a
-    # result replayed from a completed checkpoint reports ``None``.
+    # a complete answer from a max_tokens-truncated one, and read by the tool
+    # phase to tell a call cut off mid-arguments from bad JSON. Persisted in
+    # ``RunHead.output_step``: whatever a resume settles (pending calls, a
+    # pending answer) came from that turn.
     last_finish_reason: str | None = None
     # Per-run system-prompt addendum (``extra_instructions``). Run-scoped: it is
     # appended to every active agent's instructions, including agents reached
@@ -214,10 +216,8 @@ class RunState:
             step["continues"] = self.output_continues
         if self.candidate_start is not None:
             step["candidate"] = self.candidate_start
-            if self.last_finish_reason is not None:
-                # The pending answer's: a resume that accepts it still says
-                # whether it was cut short.
-                step["finish"] = self.last_finish_reason
+        if self.last_finish_reason is not None:
+            step["finish"] = self.last_finish_reason
         return step
 
     def activate(self, active: ActiveAgent) -> None:

@@ -249,7 +249,7 @@ const MESSAGES = {
     'approval.pickHint': '点击命令可单独取消',
     'approval.scopeToggle': '{scope}：点击切换是否记住',
     'approval.scopeWide':
-      '记住的是整个 {cmd}：以后没有单独规则的 {cmd} 命令都自动允许，不论子命令和参数。有单独规则的（如 git push）、拒绝规则和对路径的询问照旧。',
+      '记住的是整个 {cmd}：以后按“{cmd}”询问的命令都自动允许，不论子命令和参数。按别的范围询问的（如 git push）和拒绝规则不受影响。',
     'approval.remembered': '已记住 {scopes}',
     'approval.scopeRead': '读取 {path}',
     'approval.scopeWrite': '写入 {path}',
@@ -1272,7 +1272,7 @@ const EN = {
   'approval.pickHint': 'Click one to leave it out',
   'approval.scopeToggle': '{scope}: click to include or leave out',
   'approval.scopeWide':
-    'This remembers all of {cmd}: from now on any {cmd} command no rule names is allowed, whatever its subcommand or arguments. Those with a rule of their own (git push, say), deny rules and path checks still apply.',
+    'This remembers all of {cmd}: any later ask for “{cmd}” is allowed, whatever the subcommand or arguments. Asks for another scope (git push, say) and deny rules are unaffected.',
   'approval.remembered': 'Remembering {scopes}',
   'approval.scopeRead': 'read {path}',
   'approval.scopeWrite': 'write {path}',

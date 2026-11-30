@@ -299,10 +299,13 @@ class RouterDeps:
                         self.questions.suspend_session(sid)
                 await self.questions.aclose()
             await scheduler.stop()
-            await self.supervisor.shutdown()
+            # Before the runs wind down, like the scheduler: a command that
+            # exits now must not wake a chat (its notices go with it). The
+            # records of what still runs come from closing the workspaces.
             watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await watcher
+            await self.supervisor.shutdown()
             # After the runs: workspace processes deliberately outlive run
             # ends, so only this closes them (kill -9 orphans them) — and
             # records what they wrote.

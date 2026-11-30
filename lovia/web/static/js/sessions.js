@@ -235,8 +235,9 @@ export function initEventStream() {
       const d = JSON.parse(e.data);
       // "interrupted" is a server shutdown/resumable pause, not an outcome.
       if (d.status !== 'interrupted') _notifyRunFinished(d.session_id, d.run_id, d.status);
-      // A clientless run (a scheduled fire, or a subagent report delivery)
-      // finished on the open chat before this tab attached to it (a fast run
+      // A clientless run (a scheduled fire, a subagent report delivery, a
+      // background command's exit) finished on the open chat before this
+      // tab attached to it (a fast run
       // wins the race against the reconnect above): reload the transcript so
       // its results appear. User-sourced runs never reload here — this
       // client just rendered its own stream.
@@ -247,6 +248,7 @@ export function initEventStream() {
         (src.startsWith('schedule:') ||
           src.startsWith('subagent:') ||
           src.startsWith('subagent-report:') ||
+          src.startsWith('process:') ||
           src.startsWith('spawn:'))
       ) {
         refreshTranscript();

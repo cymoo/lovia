@@ -3467,6 +3467,15 @@ button.lv-question-option:hover {
   overflow-wrap: anywhere;
   font-size: 12.5px;
 }
+/* A background command's exit: what it was for stays in the head, the
+   command opens under it as a terminal line. */
+.lv-process-card[open] .lv-report-preview {
+  display: block;
+}
+.lv-turn.lv-user .lv-process-card .lv-report-body.lv-report-plain {
+  font-family: var(--lv-mono);
+  font-size: 12px;
+}
 .lv-turn.lv-user .lv-report-body {
   margin-top: 6px;
   max-height: 480px;

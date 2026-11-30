@@ -32,6 +32,7 @@ from .process_logs import (
     read_record,
     save_record,
 )
+from .notify import notify_chat
 from .schemas import ProcessInfo
 from .sse import ProcessesChangedData
 from .workspaces import CloseReason
@@ -105,6 +106,9 @@ class ProcessWatcher:
         self._watches: dict[str, _Watch] = {}
         self._looks: dict[str, asyncio.Task[None]] = {}
         self._wake = asyncio.Event()
+        # Exit notices on their way to a chat (see _notify): stopped with
+        # the watcher, so a shutdown wakes no chat.
+        self._notices: set[asyncio.Task[None]] = set()
 
     # ------------------------------------------------------------ watching -
 
@@ -128,10 +132,10 @@ class ProcessWatcher:
                 except asyncio.TimeoutError:
                     pass
         finally:
-            looks = list(self._looks.values())
-            for task in looks:
+            tasks = [*self._looks.values(), *self._notices]
+            for task in tasks:
                 task.cancel()
-            await asyncio.gather(*looks, return_exceptions=True)
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     def _looked(self, session_id: str, _task: "asyncio.Task[None]") -> None:
         self._looks.pop(session_id, None)
@@ -231,6 +235,40 @@ class ProcessWatcher:
         watch.known = {s.process_id: s for s in statuses}
         if before != {s.process_id: s.status for s in statuses}:
             self._announce(session_id, watch)
+        # Ended on its own since the last look (or before the first one), and
+        # nobody has told the model yet. A kill reads "killed"; a user's stop
+        # can race a natural exit, so it is checked by name.
+        exited = [
+            s
+            for s in statuses
+            if s.status == "exited"
+            and before.get(s.process_id) != "exited"
+            and not s.exit_seen
+            and s.process_id not in watch.user_stops
+        ]
+        if exited:
+            self._notify(session_id, watch, exited)
+
+    def _notify(
+        self, session_id: str, watch: _Watch, exited: list[ProcessStatus]
+    ) -> None:
+        """Tell the chat's model these commands exited, waking an idle chat.
+        Sent off as a task: delivery may wait for a busy server."""
+        text = "\n\n".join(
+            exit_notice(s, watch.titles.get(s.process_id, "")) for s in exited
+        )
+        source = "process:" + ",".join(s.process_id for s in exited)
+        task = asyncio.create_task(self._deliver(session_id, text, source))
+        self._notices.add(task)
+        task.add_done_callback(self._notices.discard)
+
+    async def _deliver(self, session_id: str, text: str, source: str) -> None:
+        try:
+            await notify_chat(
+                self._deps, session_id, text, origin="process", source=source
+            )
+        except Exception:  # noqa: BLE001 — best effort, like a report's
+            log.warning("%s: delivery to %s failed", source, session_id, exc_info=True)
 
     def _announce(self, session_id: str, watch: _Watch) -> None:
         running = sum(s.status == "running" for s in watch.known.values())
@@ -473,6 +511,27 @@ class ProcessWatcher:
             return None
         found = await asyncio.to_thread(read_record, folder, process_id)
         return None if found is None else (found[0].base, found[1])
+
+
+def exit_notice(status: ProcessStatus, title: str = "") -> str:
+    """What the model is told when a background command exits on its own.
+
+    The chat draws it as a card by matching this head and command line
+    (static/js/process-notice.js); tests/web pins the two together.
+    """
+    code = "unknown" if status.exit_code is None else status.exit_code
+    command = _one_line(status.command)
+    return (
+        f"[process {status.process_id}: exited with code {code}] "
+        f"{_one_line(title) or command}\n"
+        f"$ {command}\n"
+        f"Call read_process_output('{status.process_id}') for its output."
+    )
+
+
+def _one_line(text: str, limit: int = 200) -> str:
+    line = " ".join(text.split())
+    return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
 def _ended_by(watch: _Watch, status: ProcessStatus) -> EndedBy:

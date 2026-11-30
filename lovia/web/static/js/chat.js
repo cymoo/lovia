@@ -18,6 +18,7 @@ import {
   updateSessionTitle,
 } from './sessions.js';
 import { reportOf } from './subagent-report.js';
+import { processExitsOf } from './process-notice.js';
 import { taskName } from './background-items.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from './diagrams.js';
@@ -612,6 +613,14 @@ function appendUserText(turn, bubble, text, origin) {
     appendBubbleContent(bubble, makeReportCard(report));
     return;
   }
+  const exits = processExitsOf(text, origin);
+  if (exits) {
+    // A background command that ended on its own, told to the model so it
+    // can carry on: one card per command, like a report.
+    turn.classList.add('lv-report');
+    for (const exit of exits) appendBubbleContent(bubble, makeExitCard(exit));
+    return;
+  }
   if (origin === 'runtime') {
     // The runner's own words to the model — an output guardrail's feedback,
     // an output-repair request. Like a report, a turn no one typed: a notice
@@ -651,15 +660,46 @@ function makeReportCard(r) {
 }
 
 /**
+ * What the command was for (the title the model gave it) under the head,
+ * opening to the command itself. Exit 0 reads as done; anything else names
+ * its code, in the failure tone.
+ * @param {import('./process-notice.js').ProcessExit} exit
+ * @returns {HTMLElement}
+ */
+function makeExitCard(exit) {
+  const marks = [];
+  if (exit.code !== null) {
+    const status = document.createElement('span');
+    const ok = exit.code === 0;
+    status.className = `lv-context-trigger lv-context-trigger--${ok ? 'proactive' : 'reactive'}`;
+    status.textContent = ok ? t('task.completed') : t('process.exitCode', { code: exit.code });
+    marks.push(status);
+  }
+  const command = `$ ${exit.command}`;
+  const named = exit.title !== exit.command;
+  const card = makeNoticeCard({
+    glyph: 'terminal',
+    title: t('process.title'),
+    marks,
+    text: command,
+    preview: named ? exit.title : undefined,
+    plain: true,
+  });
+  card.classList.add('lv-process-card');
+  return card;
+}
+
+/**
  * A notice card for a turn no one typed: a titled head with the text's first
  * line under it, opening to the whole text. Text that is that one line has
  * nothing more to open to, and none at all leaves the head alone.
- * @param {{ glyph: string, title: string, marks?: HTMLElement[], text: string, plain?: boolean }} opts
+ * @param {{ glyph: string, title: string, marks?: HTMLElement[], text: string, preview?: string, plain?: boolean }} opts
  *   `plain`: the text is shown as written (what a program said to the model),
- *   not rendered as Markdown.
+ *   not rendered as Markdown. `preview`: the line under the head, when it is
+ *   not the text's first (the text then always opens).
  * @returns {HTMLElement}
  */
-function makeNoticeCard({ glyph, title, marks = [], text, plain = false }) {
+function makeNoticeCard({ glyph, title, marks = [], text, preview: headline, plain = false }) {
   // The head is the toggle: what it shows stays put when the text opens
   // under it.
   const card = document.createElement('details');
@@ -683,11 +723,11 @@ function makeNoticeCard({ glyph, title, marks = [], text, plain = false }) {
   const preview = document.createElement('div');
   preview.className = 'lv-context-detail lv-report-preview';
   // Its first line as words: no heading, list or emphasis marks.
-  preview.textContent = plain
-    ? lines[0].trim()
-    : lines[0].replace(/^[\s#>*+-]+/, '').replace(/[*_`]/g, '');
+  preview.textContent =
+    headline ??
+    (plain ? lines[0].trim() : lines[0].replace(/^[\s#>*+-]+/, '').replace(/[*_`]/g, ''));
   head.append(preview);
-  if (plain && lines.length === 1) {
+  if (plain && lines.length === 1 && headline === undefined) {
     // All of it is on show already, wrapped rather than cut short.
     card.classList.add('lv-report-empty', 'lv-report-whole');
     head.addEventListener('click', (e) => e.preventDefault());

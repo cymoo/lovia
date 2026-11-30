@@ -365,6 +365,18 @@ class Scheduler:
                 # Suspended on a card since the check above.
                 await self._skip_waiting(sched, now, agent_name, target)
                 return None
+            if exc.code == "run_interrupted":
+                # Cut off (a limit, a failure, a shutdown) and not continued
+                # yet: a fire would orphan its work, and continuing it
+                # unattended could run into the same wall on every fire.
+                await self._skip_waiting(
+                    sched,
+                    now,
+                    agent_name,
+                    target,
+                    "the chat's last run was interrupted",
+                )
+                return None
             if exc.code == "too_many_runs":
                 # At the concurrency cap: defer (leave next_fire due → retried).
                 # Drop the freshly-created session row so repeated 429s on a
@@ -402,9 +414,7 @@ class Scheduler:
         target: str,
         why: str = "the chat's run is waiting for approval",
     ) -> None:
-        log.info(
-            "schedule %s: chat %s waits on an approval; skipping", sched.id, target
-        )
+        log.info("schedule %s: skipping chat %s: %s", sched.id, target, why)
         await self._advance(sched, now, last_session_id=target)
         await self._record(sched, now, agent_name, "skipped", why)
 

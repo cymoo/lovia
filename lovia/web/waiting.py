@@ -265,12 +265,15 @@ async def resume_interrupted(
     message: InjectedContent,
     request: Request | None = None,
     await_approvals: bool = True,
+    origin: str = "user",
+    source: str = "user",
 ) -> RunController | None:
     """Resume chat ``sid``'s interrupted run (from :func:`find_interrupted`)
     now, with ``message`` read at its next turn and its limits counted afresh
     from where it stopped; with no subscriber (the caller attaches). None
     when it is no longer there to resume (another request resumed or cleared
-    it meanwhile)."""
+    it meanwhile). ``origin`` says who wrote the message (a task's report:
+    ``"subagent"``), ``source`` what started the run, for the run_deps hook."""
     store = deps.store
     assert store.checkpointer is not None  # find_interrupted found one
     snapshot = interrupted.snapshot
@@ -285,7 +288,7 @@ async def resume_interrupted(
         RunTrigger(
             session_id=sid,
             agent=deps.at_root(agent, binding),
-            source="user",
+            source=source,
             request=request,
             client_context=client,
             resumed=True,
@@ -304,7 +307,7 @@ async def resume_interrupted(
         snapshot=current,
         client=client,
         run_deps=run_deps,
-        inbox=[Injected(message, "user", uuid.uuid4().hex)],
+        inbox=[Injected(message, origin, uuid.uuid4().hex)],
         autostart=True,
         await_approvals=await_approvals,
         fresh_allowance=True,

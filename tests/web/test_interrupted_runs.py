@@ -5,6 +5,7 @@ doesn't resume it on its own."""
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -16,10 +17,14 @@ from lovia.exceptions import ProviderError  # noqa: E402
 from lovia.messages import Usage  # noqa: E402
 from lovia.plugins.todo import Todo  # noqa: E402
 from lovia.reliability import RetryPolicy, RunBudget  # noqa: E402
+from lovia.web import subagent_deliver  # noqa: E402
+from lovia.web.scheduler import Scheduler  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 from lovia.web.supervisor import _counted_from  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
+from .test_scheduler import _row  # noqa: E402
+from .test_subagents import _report  # noqa: E402
 from .test_supervisor import _client, _wait_run  # noqa: E402
 from .test_web import _app, _parse_sse  # noqa: E402
 
@@ -138,6 +143,50 @@ async def test_a_reconnect_does_not_resume_a_run_cut_off_by_an_outage() -> None:
     assert res.json()["detail"]["code"] == "run_interrupted"
     assert len(provider.calls) == calls  # nothing spent
     assert await store.checkpointer.load(rid) is not None
+
+
+async def test_a_schedule_skips_a_chat_whose_run_was_cut_off() -> None:
+    """A fire into the chat would orphan the run's work, and continuing it
+    unattended could hit the same wall on every fire: it is skipped, said so,
+    and the run stays the chat's to continue."""
+    agent, provider = _outage_agent([])
+    store = ChatStore.in_memory()
+    app = _app(agent, store=store, retry=RetryPolicy(max_attempts=1))
+    sched = Scheduler(app.state.deps)
+    async with _client(app) as ac:
+        rid = await _cut_by_outage(ac, store)
+        calls = len(provider.calls)
+        now = time.time()
+        await store.add_schedule(
+            _row(id="sc", agent="bot", session_id="s1", next_fire=now - 1, now=now)
+        )
+        await sched.run_due()
+    assert len(provider.calls) == calls  # no run started
+    assert await store.get_active_run_id("s1") == rid  # still the chat's run
+    snap = await store.checkpointer.load(rid)
+    assert snap is not None and snap.status == "interrupted"
+    skipped = [r for r in await store.list_runs(source="schedule:sc")]
+    assert [r.status for r in skipped] == ["skipped"]
+    assert "interrupted" in (skipped[0].error or "")
+
+
+async def test_a_task_report_continues_a_run_cut_off_by_an_outage() -> None:
+    """The report is the chat's next message: it continues the run, which
+    still knows its task and progress — a fresh run would see neither."""
+    agent, provider = _outage_agent([text("noted; carrying on with step 2")])
+    store = ChatStore.in_memory()
+    app = _app(agent, store=store, retry=RetryPolicy(max_attempts=1))
+    async with _client(app) as ac:
+        rid = await _cut_by_outage(ac, store)
+        news = "[subagent t1: done] news"
+        await subagent_deliver(app.state.deps)(_report("s1", text=news))
+        await _wait_run(ac, "s1", gone=True)
+    seen = provider.calls[-1]
+    assert _saw(seen, TASK) and _saw(seen, "[~] step 2") and _saw(seen, news)
+    assert await store.checkpointer.load(rid) is None  # finished into the chat
+    entries = await store.session.load("s1")
+    (report,) = [e for e in entries if getattr(e, "content", None) == news]
+    assert report.origin == "subagent"  # shown as a report, not as the user
 
 
 @tool

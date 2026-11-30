@@ -126,7 +126,8 @@ Worker 崩溃后，只需重新提交同一个调用：中断的运行会恢复�
   ```
 
 - **重放只会再次发送终止事件。** 钩子和输出护栏已在原运行结束时执行，不会重复运行；用量会计入
-  调用方；`finish_reason` 为 `None`（没有持久化）。session 持久化会重新应用，但因为幂等，
+  调用方；`finish_reason` 与原运行一致（0.9.323 之前保存的 checkpoint 为 `None`）。
+  session 持久化会重新应用，但因为幂等，
   可以修复“checkpoint 完成后、session 追加前”崩溃留下的窗口。
 
 `CheckpointOptions` 还接受 `delete_on_success=True`（运行写入 session 后删除 snapshot，适合持久记录

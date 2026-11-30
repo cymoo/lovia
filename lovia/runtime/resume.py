@@ -174,8 +174,6 @@ def result_from_completed_snapshot(
     ``agent`` is the snapshot's *active* agent (resolved via
     :func:`resolve_resume_agent`), so ``final_agent`` and the output-type
     coercion reflect the agent that actually finished the run.
-    ``finish_reason`` is not persisted in snapshots, so a replayed result
-    reports ``None`` there.
     """
     target_output_type = output_type if output_type is not None else agent.output_type
     output = snapshot.output
@@ -188,6 +186,7 @@ def result_from_completed_snapshot(
         output = coerce_output(target_output_type, output)
     elif output is None:
         output = ""
+    finish = snapshot.output_step.get("finish")  # absent in pre-0.9.323 heads
     return RunResult(
         output=output,
         # Normalized like the replay path's session heal, so a caller that
@@ -197,6 +196,7 @@ def result_from_completed_snapshot(
         final_agent=agent,
         usage=snapshot.usage.clone(),
         turns=snapshot.turns,
+        finish_reason=finish if isinstance(finish, str) else None,
         last_input_tokens=snapshot.last_input_tokens,
     )
 

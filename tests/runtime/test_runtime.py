@@ -215,6 +215,52 @@ async def test_length_truncated_tool_call_tells_model_it_hit_the_token_limit() -
     assert "Invalid JSON" not in tool_msg.content
 
 
+@pytest.mark.parametrize(
+    ("finish", "says"), [("length", "output token limit"), (None, "Invalid JSON")]
+)
+async def test_a_resumed_cut_off_call_keeps_its_finish_reason(
+    finish: str | None, says: str
+) -> None:
+    # The call is saved with its turn, then left pending (a budget of zero
+    # stops it before its arguments are read). The resume that drains it must
+    # still know why the turn ended; a head without one (older checkpoints)
+    # falls back to the plain message.
+    bad = AssistantTurn(
+        content=None,
+        tool_calls=[ToolCall(id="c1", name="add", arguments='{"a": 1')],
+        usage=Usage(input_tokens=1, output_tokens=1),
+        finish_reason=finish,
+    )
+    cp = InMemoryCheckpointer()
+    agent = Agent(name="t", model=ScriptedProvider([bad, text("ok")]), tools=[add])
+    with pytest.raises(BudgetExceeded):
+        await Runner.run(
+            agent,
+            "go",
+            budget=RunBudget(max_tool_calls=0),
+            checkpoint=CheckpointOptions(cp, "r1"),
+        )
+
+    result = await Runner.run(agent, [], checkpoint=CheckpointOptions(cp, "r1"))
+
+    tool_msg = next(m for m in result.messages if m.role == "tool")
+    assert says in tool_msg.content
+
+
+async def test_a_replayed_completed_run_reports_its_finish_reason() -> None:
+    cut_short = text("partial")
+    cut_short.finish_reason = "length"
+    provider = ScriptedProvider([cut_short])
+    cp = InMemoryCheckpointer()
+    agent = Agent(name="t", model=provider)
+    first = await Runner.run(agent, "go", checkpoint=CheckpointOptions(cp, "r1"))
+
+    replayed = await Runner.run(agent, "go", checkpoint=CheckpointOptions(cp, "r1"))
+
+    assert len(provider.calls) == 1
+    assert first.finish_reason == replayed.finish_reason == "length"
+
+
 # ---------------------------------------------------------------------------
 # Compacted views keep the per-run extra_instructions addendum
 # ---------------------------------------------------------------------------

@@ -141,8 +141,8 @@ checkpoint. For the full conversation, read `ctx.entries` inside a hook, or
   delta. Code that renders "the conversation" from it will silently drop
   prior history; use the session for that.
 - **`finish_reason` can be `None`** — when the provider reported none, or
-  when the result was replayed from a completed checkpoint (it isn't
-  persisted in snapshots).
+  when the result was replayed from a completed checkpoint saved before
+  0.9.323.
 - **A model reply with no content and no tool calls completes the run** with
   an empty-string output (logged as a warning). It's almost always a
   provider hiccup or `max_tokens` truncation — check `finish_reason` before

@@ -109,13 +109,8 @@ export function highlightCode(container, opts = {}) {
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
 function emitWorkspaceTouch(name, path) {
-  if (!writesFile(name)) return;
+  if (name !== 'write_file' && name !== 'edit_file') return;
   if (path) store.emit('workspace-file-touched', { path });
-}
-
-/** @param {string | undefined} name */
-function writesFile(name) {
-  return name === 'write_file' || name === 'edit_file';
 }
 
 // A sent message's attachments are this chat's files too — the user brought
@@ -3040,9 +3035,9 @@ function renderHistoryWindow({ stickBottom }) {
           // running (its empty <pre> is hidden by CSS).
           if (result) setToolResult(node, result.text, result.isError, result.images);
           else refreshTool(node);
-          // As live: a write that landed is on the reply's files-changed card.
-          if (result && !result.isError && writesFile(call.name)) {
-            noteChanged(currentBubble, toolPath(call.arguments));
+          // As live: a write that changed its file is on the reply's card.
+          if (result && !result.isError) {
+            noteChanged(currentBubble, call.name, toolPath(call.arguments), result.text);
           }
           if (planCalls.has(call)) fillPlanRow(node, parsePlan(call.arguments) ?? []);
           // A result-less ask_human call is still parked server-side: rebuild
@@ -3525,7 +3520,7 @@ async function applyEvent({ event, data }) {
       if (!data.is_error) {
         const node = store.toolNodes.get(data.id);
         emitWorkspaceTouch(data.name, node?.dataset.toolPath);
-        if (writesFile(data.name)) noteChanged(node?.closest('.lv-bubble'), node?.dataset.toolPath);
+        noteChanged(node?.closest('.lv-bubble'), data.name, node?.dataset.toolPath, data.result);
       }
       break;
     }

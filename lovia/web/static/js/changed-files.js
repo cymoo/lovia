@@ -7,33 +7,63 @@
 import { t } from './i18n.js';
 import { store } from './store.js';
 import { icon } from './icons.js';
+import { normalizeRel } from './util.js';
 
 /** Paths listed before the rest fold under "N more". */
 const SHOWN = 5;
 
-/** @type {WeakMap<Element, string[]>} each reply's changed paths, in order */
+/** @type {WeakMap<Element, Map<string, string>>} each reply's paths: key → as first written */
 const _changed = new WeakMap();
 
 /**
- * Note that the reply in `bubble` changed `path` (a write that landed), and
- * draw its card — growing as the reply works.
- * @param {Element | null | undefined} bubble
- * @param {string | null | undefined} path
+ * Whether a call's result says it changed the file. A call can return
+ * normally and change nothing (old text not found, old == new, a
+ * create_only that found the file): only these renderings say it did —
+ * `_render_file_change` and `_render_edit_result` in workspace/tools.py.
+ * @param {string | undefined} name
+ * @param {unknown} result the call's result as text
  */
-export function noteChanged(bubble, path) {
-  if (!bubble || !path) return;
-  const paths = _changed.get(bubble) ?? [];
-  if (paths.includes(path)) return;
-  paths.push(path);
+export function changedBy(name, result) {
+  const text = typeof result === 'string' ? result.trim() : '';
+  if (name === 'write_file') return /^(created|updated) .+ \(\d+ bytes\)$/.test(text);
+  if (name === 'edit_file') return /^edited .+ \(\d+ replacements?\)$/.test(text);
+  return false;
+}
+
+/**
+ * The key two spellings of one file share — as the Files panel's: an
+ * absolute path as is, a relative one without "./", "a/../" and the like.
+ * @param {string} path
+ */
+export function pathKey(path) {
+  return path.startsWith('/') ? path : normalizeRel(path);
+}
+
+/**
+ * Put `path` on the card of the reply in `bubble` if the call `name` changed
+ * it (`result`, its result text) — the card appears with the first and grows
+ * as the reply works.
+ * @param {Element | null | undefined} bubble
+ * @param {string | undefined} name
+ * @param {string | null | undefined} path
+ * @param {unknown} result
+ */
+export function noteChanged(bubble, name, path, result) {
+  if (!bubble || !path || !changedBy(name, result)) return;
+  const paths = _changed.get(bubble) ?? new Map();
+  const key = pathKey(path);
+  if (paths.has(key)) return;
+  paths.set(key, path);
   _changed.set(bubble, paths);
-  draw(bubble, paths);
+  draw(bubble, [...paths.values()]);
 }
 
 /**
  * @param {Element} bubble
  * @param {string[]} paths
+ * @param {string} [focus] the control to focus once drawn (its data-focus)
  */
-function draw(bubble, paths) {
+function draw(bubble, paths, focus) {
   let card = /** @type {HTMLElement | null} */ (
     bubble.querySelector(':scope > .lv-changed')
   );
@@ -48,6 +78,9 @@ function draw(bubble, paths) {
       bubble.querySelector(':scope > .lv-awaiting, :scope > .lv-turn-footer'),
     );
   }
+  // A redraw (a new write, the list opened) keeps the keyboard where it was.
+  const active = /** @type {HTMLElement | null} */ (document.activeElement);
+  focus ??= card.contains(active) ? active?.dataset.focus : undefined;
   const open = card.dataset.expanded === 'true';
 
   const head = document.createElement('div');
@@ -59,6 +92,7 @@ function draw(bubble, paths) {
   const all = document.createElement('button');
   all.type = 'button';
   all.className = 'lv-changed-all';
+  all.dataset.focus = 'all';
   all.textContent = t('changed.viewAll');
   all.addEventListener('click', () => store.emit('show-workspace-changes'));
   head.append(title, all);
@@ -72,15 +106,22 @@ function draw(bubble, paths) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'lv-changed-more';
+    btn.dataset.focus = 'more';
     btn.textContent = t('changed.more', { n: paths.length - shown.length });
     btn.addEventListener('click', () => {
       /** @type {HTMLElement} */ (card).dataset.expanded = 'true';
-      draw(bubble, paths);
+      // The first path it reveals takes the focus the button had.
+      draw(bubble, paths, `path:${pathKey(paths[shown.length])}`);
     });
     more.appendChild(btn);
     list.appendChild(more);
   }
   card.replaceChildren(head, list);
+  if (focus) {
+    /** @type {HTMLElement | null} */ (
+      [...card.querySelectorAll('button')].find((b) => b.dataset.focus === focus) ?? null
+    )?.focus();
+  }
 }
 
 /**
@@ -112,6 +153,7 @@ function row(path) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'lv-changed-path';
+  btn.dataset.focus = `path:${pathKey(path)}`;
   btn.title = path;
   const [folder, file] = splitPath(path);
   if (folder) {

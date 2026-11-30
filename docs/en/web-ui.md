@@ -551,6 +551,11 @@ diff, a file, a log — for when you come back to it. The Changes tab carries th
 lines this chat's files gained and lost (`+12 −3`, left out on a panel too
 narrow for it), the Background tab how many things run.
 
+A reply that wrote files ends with a quiet card naming them — what its
+`write_file` and `edit_file` calls changed, in order (a change made by a shell
+command isn't counted); a path opens the file here, *View changes* opens this
+tab.
+
 **Changes** lists the files this chat wrote, plus the Workspace files attached
 to its messages, newest first. In a
 git work tree a folded second group lists the other uncommitted changes

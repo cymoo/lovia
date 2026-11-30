@@ -3198,6 +3198,100 @@ button.lv-question-option:hover {
   align-items: center;
   gap: 7px;
 }
+
+/* The files a reply changed, at its end: the notice look, quiet. */
+.lv-changed {
+  margin: 12px 0 4px;
+  padding: 9px 14px 8px;
+  background: var(--lv-surface);
+  border: 1px solid var(--lv-border);
+  border-radius: var(--lv-radius);
+  font-size: 12.5px;
+  color: var(--lv-muted);
+}
+[data-theme="dark"] .lv-changed {
+  background: var(--lv-surface-2);
+}
+.lv-changed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lv-changed-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--lv-ink-2);
+}
+.lv-changed-title svg {
+  flex-shrink: 0;
+  color: var(--lv-muted-2);
+}
+.lv-changed-all {
+  margin-left: auto;
+  padding: 1px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--lv-muted);
+  cursor: pointer;
+  border-radius: var(--lv-radius-xs);
+}
+.lv-changed-all:hover {
+  color: var(--lv-ink);
+  text-decoration: underline;
+}
+.lv-changed-list {
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-changed-path,
+.lv-changed-more {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px 2px 21px; /* under the title, past its icon */
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--lv-radius-xs);
+}
+.lv-changed-path {
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.lv-changed-path:hover,
+.lv-changed-more:hover {
+  background: var(--lv-surface-2);
+}
+[data-theme="dark"] .lv-changed-path:hover,
+[data-theme="dark"] .lv-changed-more:hover {
+  background: var(--lv-surface);
+}
+.lv-changed-dir {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--lv-muted-2);
+}
+.lv-changed-name {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--lv-ink-2);
+}
+.lv-changed-more {
+  color: var(--lv-muted);
+}
 .lv-context-icon {
   flex-shrink: 0;
   color: var(--lv-muted-2);

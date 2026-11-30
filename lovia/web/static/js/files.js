@@ -2475,6 +2475,15 @@ export function initFiles() {
   // jump straight to the file the tool touched.
   // A message's uploaded file (chat.js): a preview over the chat.
   store.on('preview-upload', (file) => void previewUpload(file));
+  // A reply's files-changed card: the chat's changes, with their diffs.
+  store.on('show-workspace-changes', () => {
+    if (!state.available) {
+      toast(t('files.noWorkspace'));
+      return;
+    }
+    void setMode('changes');
+    if (!state.open) setOpen(true);
+  });
   store.on('open-workspace-file', async ({ path }) => {
     if (!state.available) {
       toast(t('files.noWorkspace'));

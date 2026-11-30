@@ -467,6 +467,19 @@ def test_render_edit_result_guard() -> None:
     assert _render_edit_result(failed, _ctx(None)) == "edit failed"
 
 
+def test_render_success_forms_the_web_card_reads() -> None:
+    # changedFile in web/static/js/changed-files.js matches exactly these
+    # (tests/web/js/changed_files.test.mjs holds the same strings).
+    ctx = _ctx(None)
+    for action in ("created", "updated"):
+        done = FileChange(ok=True, path="src/a.py", action=action, bytes_written=12)
+        assert _render_file_change(done, ctx) == f"{action} src/a.py (12 bytes)"
+    one = EditResult(ok=True, path="a.py", replacements=1, changed=True)
+    assert _render_edit_result(one, ctx) == "edited a.py (1 replacement)"
+    two = EditResult(ok=True, path="a.py", replacements=2, changed=True)
+    assert _render_edit_result(two, ctx) == "edited a.py (2 replacements)"
+
+
 def test_render_command_result_timeout() -> None:
     res = CommandResult(exit_code=None, stdout="", stderr="killed", timed_out=True)
     assert _render_command_result(res, _ctx(None)) == "command timed out\nkilled"

@@ -21,6 +21,7 @@ import { reportOf } from './subagent-report.js';
 import { taskName } from './background-items.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from './diagrams.js';
+import { noteChanged } from './changed-files.js';
 import { icon } from './icons.js';
 import { enterToSend, openSettings } from './settings.js';
 import { readFollowups, writeFollowups, dropFollowups } from './followup-cache.js';
@@ -309,9 +310,12 @@ function ensureFooter(bubble) {
 
 function appendBubbleContent(bubble, node) {
   if (!bubble || !node) return;
-  // Content lands above the tail: the waiting dots (syncAwaiting), else the
-  // footer — so a step still sees the activity group it extends.
-  const tail = bubble.querySelector(':scope > .lv-awaiting, :scope > .lv-turn-footer');
+  // Content lands above the tail: the files-changed card, the waiting dots
+  // (syncAwaiting), else the footer — so a step still sees the activity
+  // group it extends.
+  const tail = bubble.querySelector(
+    ':scope > .lv-changed, :scope > .lv-awaiting, :scope > .lv-turn-footer',
+  );
   if (isStep(node)) {
     placeStep(bubble, node, tail);
     return;
@@ -2945,6 +2949,23 @@ function renderHistoryWindow({ stickBottom }) {
   }
   showPlan(plan, { update: false, lastTurn });
 
+  // Each reply's writes, also from the full history: a long reply's first
+  // ones may sit above the window, and its files-changed card lists them all.
+  // Keyed by the replies' user-message count, like `userIdx` below.
+  /** @type {Map<number, [string, string][]>} */
+  const writesByReply = new Map();
+  let replyOf = 0;
+  for (const it of entries) {
+    if (it.role === 'user') replyOf++;
+    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
+      const result = pendingResults.get(call);
+      if (!result || result.isError) continue;
+      const writes = writesByReply.get(replyOf) ?? [];
+      writes.push([call.name, result.text]);
+      writesByReply.set(replyOf, writes);
+    }
+  }
+
   // Absolute user-turn numbering spans the FULL history — the rendered
   // window may start mid-transcript.
   _userTurnCount = entries.filter((e) => e.role === 'user').length;
@@ -2994,6 +3015,10 @@ function renderHistoryWindow({ stickBottom }) {
         currentBubble = result.bubble;
         // Its question, by absolute ordinal: the window may start below it.
         if (userIdx > 0) result.node.dataset.question = String(userIdx - 1);
+        // Its card, whole; what the reply says next lands above it.
+        for (const [name, text] of writesByReply.get(userIdx) ?? []) {
+          noteChanged(currentBubble, name, text);
+        }
       }
       const text = contentText(it.content);
       if (it.reasoning) {
@@ -3510,7 +3535,10 @@ async function applyEvent({ event, data }) {
       // A write counts as "touched" once it landed — not at the call, which
       // a denied approval or a failing tool may never turn into a file.
       if (!data.is_error) {
-        emitWorkspaceTouch(data.name, store.toolNodes.get(data.id)?.dataset.toolPath);
+        const node = store.toolNodes.get(data.id);
+        emitWorkspaceTouch(data.name, node?.dataset.toolPath);
+        noteChanged(node?.closest('.lv-bubble'), data.name, data.result);
+        scrollDown(); // the card may have grown: keep a reader at the bottom there
       }
       break;
     }

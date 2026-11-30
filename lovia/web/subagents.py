@@ -5,21 +5,12 @@ never outlive their run. A chat UI usually wants the detached experience
 instead: the model answers now, and a subagent's report lands in the
 conversation whenever it is ready. :func:`wire_subagents` flips every served
 ``Subagents`` plugin still on the core default (``deliver=None``) into
-detached mode, with a deliver that routes each report to its parent session
-the same way the scheduler routes a fire (see ``Scheduler._fire``):
-
-* the session has a live supervised run → inject into its mailbox (the next
-  turn sees it; the supervisor's auto-chain covers a run that is just
-  finishing);
-* no live run, and the chat's last run was stopped → keep the report in the
-  chat as a message, starting nothing: the user said stop, so the model reads
-  it with their next message (``session_appended`` tells open pages);
-* no live run otherwise → start a clientless supervised run with the report as its
-  input (recorded under source ``subagent-report:<task id>``, distinct from
-  the child task run's ``subagent:<session>``), so the model reacts to the
-  report and the exchange persists in the transcript;
-* the concurrency cap (or a lost start race) → retry with backoff, then drop
-  with a warning.
+detached mode, with a deliver that hands each report to its parent chat
+through :func:`~lovia.web.notify.notify_chat`: injected into a live run,
+kept in a stopped chat, queued with a suspended one, continuing a cut-off one,
+or starting a run in an idle one (recorded under source
+``subagent-report:<task id>``, distinct from the child task run's
+``subagent:<session>``).
 
 Attaching the plugin stays the user's explicit choice; *adapting* an
 attached plugin to the serving context is automatic — ``create_app`` wires
@@ -54,25 +45,16 @@ from .errors import WebError
 from ..workspace.remote import RemoteWorkspace
 from ..workspace.workspace import WorkspaceSessionBinding
 from .workspaces import workspace_config
+from .notify import notify_chat
 from .run_deps import RunTrigger, build_run_deps
-from .sse import SessionAppendedData, SessionCreatedData
-from ..transcript import InputEntry, entry_to_dict
-from .waiting import find_interrupted, find_waiting, resume_interrupted, stop_waiting
+from .sse import SessionCreatedData
+from .waiting import find_waiting, stop_waiting
 
 if TYPE_CHECKING:
     from ..runtime.result import RunResult
     from .api.deps import RouterDeps
 
 log = logging.getLogger(__name__)
-
-# Backoff between delivery attempts when the supervisor is at its concurrency
-# cap (or a start race was lost). Long enough for a slot to free up, short
-# enough that a report still lands while the user is around.
-_RETRY_DELAYS = (0.0, 2.0, 5.0, 15.0, 30.0)
-
-
-def _report_entry(report: SubagentReport) -> InputEntry:
-    return InputEntry(role="user", content=report.text, origin="subagent")
 
 
 def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
@@ -83,221 +65,15 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
         if sid is None:
             log.info("subagent %s: no session to deliver to; dropped", report.id)
             return
-        for delay in _RETRY_DELAYS:
-            if delay:
-                await asyncio.sleep(delay)
-            live = deps.supervisor.get(sid)
-            if live is not None:
-                live.inject(report.text, origin="subagent")
-                log.info(
-                    "subagent %s: report injected into session %s's live run "
-                    "(visible at its next turn)",
-                    report.id,
-                    sid,
-                )
-                return
-            row = await deps.store.get(sid)
-            if row is None:
-                log.info(
-                    "subagent %s: session %s is gone; report dropped",
-                    report.id,
-                    sid,
-                )
-                return
-            if await _stopped(deps, sid):
-                await _hold(deps, report, sid)
-                return
-            if (waiting := await find_waiting(deps, sid)) is not None:
-                # The chat's run is suspended on a card: the report waits with
-                # it and is read once the card is answered. A fresh run would
-                # take the suspended one's place, and a resume would only
-                # suspend again: the card is the user's to answer.
-                entry = entry_to_dict(_report_entry(report))
-                if await deps.store.queue_for_waiting(waiting.record.id, entry):
-                    log.info(
-                        "subagent %s: report queued for session %s's waiting run",
-                        report.id,
-                        sid,
-                    )
-                    return
-                continue  # resumed meanwhile: the next attempt injects into it
-            source = f"subagent-report:{report.id}"
-            if (interrupted := await find_interrupted(deps, sid)) is not None:
-                # The chat's run was cut off and nobody has continued it: the
-                # report continues it, as a person's message would. A fresh
-                # run would orphan its work (it lives in its checkpoint).
-                last = (await deps.store.latest_runs([sid])).get(sid)
-                if last is not None and last.status == "running":
-                    # Not cut off: suspended on a card that a request has just
-                    # claimed and is about to resume (its record reads
-                    # "running", no run registered yet). The answer and what
-                    # was queued with the card go first: try again then.
-                    continue
-                try:
-                    resumed = await resume_interrupted(
-                        deps,
-                        sid,
-                        interrupted,
-                        message=report.text,
-                        origin="subagent",
-                        source=source,
-                    )
-                except WebError as exc:
-                    # Taken by another run meanwhile (the next attempt injects
-                    # into it), or at the run cap: try again, as a start does.
-                    if exc.code in ("run_active", "too_many_runs"):
-                        continue
-                    log.warning(
-                        "subagent %s: could not continue session %s's run (%s); "
-                        "report dropped",
-                        report.id,
-                        sid,
-                        exc.detail,
-                    )
-                    return
-                except Exception as exc:  # the run_deps hook refused it
-                    log.warning(
-                        "subagent %s: could not continue session %s's run (%s); "
-                        "report dropped",
-                        report.id,
-                        sid,
-                        exc,
-                    )
-                    return
-                if resumed is not None:
-                    log.info(
-                        "subagent %s: report continues session %s's interrupted run",
-                        report.id,
-                        sid,
-                    )
-                    return
-                continue  # resumed or cleared meanwhile: try again
-            try:
-                agent = deps.pick(deps.agent_of(row))
-            except WebError:
-                log.warning(
-                    "subagent %s: no agent is served anymore; report dropped",
-                    report.id,
-                )
-                return
-            # The chat's own directory, checked before the hook sees it.
-            try:
-                binding = deps.chat_binding(agent, row)
-            except WebError as exc:
-                log.warning(
-                    "subagent %s: session %s's directory is refused (%s); "
-                    "report dropped",
-                    report.id,
-                    sid,
-                    exc.detail,
-                )
-                return
-            # The chat's own context: this run continues it.
-            client = deps.supervisor.last_client.get(sid)
-            try:
-                run_deps = await build_run_deps(
-                    deps.run_deps,
-                    RunTrigger(
-                        session_id=sid,
-                        agent=deps.at_root(agent, binding),
-                        source=source,
-                        client_context=client or {},
-                    ),
-                )
-            except Exception as exc:
-                log.warning(
-                    "subagent %s: run_deps refused the report run (%s); report dropped",
-                    report.id,
-                    exc,
-                )
-                return
-            try:
-                # While run_deps ran, the chat may have been deleted, or the
-                # user may have started a run in it and stopped it.
-                async with deps._chat_alive(sid) as alive:
-                    if not alive:
-                        log.info(
-                            "subagent %s: session %s is gone; report dropped",
-                            report.id,
-                            sid,
-                        )
-                        return
-                    held = await _stopped(deps, sid)
-                    if not held:
-                        await deps.supervisor.start(
-                            session_id=sid,
-                            agent=agent,
-                            input=[user(report.text, origin="subagent")],
-                            is_new=False,
-                            title_message=None,
-                            autostart=True,  # clientless: consume it unattended
-                            source=source,
-                            client=client,
-                            run_deps=run_deps,
-                        )
-                if held:  # outside the block: _hold takes the chat itself
-                    await _hold(deps, report, sid)
-                    return
-                log.info(
-                    "subagent %s: report delivered to idle session %s via a new run",
-                    report.id,
-                    sid,
-                )
-                return
-            except WebError as exc:
-                # run_active: another run claimed the session between get() and
-                # start() — the next attempt injects into it. too_many_runs: at
-                # the concurrency cap — wait for a slot. run_waiting: suspended
-                # on a card meanwhile — the next attempt queues for it.
-                # run_interrupted: cut off meanwhile — the next one continues it.
-                if exc.code not in (
-                    "run_active",
-                    "too_many_runs",
-                    "run_waiting",
-                    "run_interrupted",
-                ):
-                    raise
-        log.warning(
-            "subagent %s: could not deliver to session %s "
-            "(supervisor busy); report dropped",
-            report.id,
+        await notify_chat(
+            deps,
             sid,
+            report.text,
+            origin="subagent",
+            source=f"subagent-report:{report.id}",
         )
 
     return deliver
-
-
-async def _stopped(deps: "RouterDeps", sid: str) -> bool:
-    """Whether the chat's last run was stopped: one still winding down (its
-    record reads "cancelled" only once it has), or the newest record says so."""
-    if deps.supervisor.stopping(sid):
-        return True
-    last = (await deps.store.latest_runs([sid])).get(sid)
-    return last is not None and last.status == "cancelled"
-
-
-async def _hold(deps: "RouterDeps", report: SubagentReport, sid: str) -> None:
-    """The chat's last run was stopped: the user said stop, so the report
-    starts nothing. It is kept in the chat as a message — shown now, read by
-    the model with the user's next one."""
-    # After the stopped run's own save, or the report would sit above the
-    # turns it stopped in.
-    await deps.supervisor.settle(sid)
-    async with deps._chat_alive(sid) as alive:
-        if not alive:
-            log.info("subagent %s: session %s is gone; report dropped", report.id, sid)
-            return
-        if (live := deps.supervisor.get(sid)) is not None:
-            # The user spoke again in the meantime: that run reads it.
-            live.inject(report.text, origin="subagent")
-            return
-        await deps.session.append(sid, [_report_entry(report)])
-    deps.emit("session_appended", SessionAppendedData(session_id=sid))
-    log.info(
-        "subagent %s: session %s was stopped; report kept for its next message",
-        report.id,
-        sid,
-    )
 
 
 def subagent_runner(deps: "RouterDeps") -> RunChildFn:

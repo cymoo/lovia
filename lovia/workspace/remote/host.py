@@ -72,6 +72,10 @@ class _Connection:
         self._sent = 0  # … and how many of them had left at the last look
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._stderr: deque[str] = deque(maxlen=20)
+        # What came out before "ready" that wasn't the protocol: a login
+        # shell's chatter, or why the start failed (`docker exec` says that
+        # on stdout).
+        self._preamble: deque[str] = deque(maxlen=5)
         self._tasks: list[asyncio.Task[None]] = []
         self.loop = asyncio.get_running_loop()
 
@@ -110,7 +114,7 @@ class _Connection:
                 reaping.add_done_callback(_reaping.discard)
                 raise
             await self.aclose()
-            said = "".join(self._stderr).strip()
+            said = "".join(self._stderr).strip() or "".join(self._preamble).strip()
             raise WorkspaceError(
                 f"Could not start the remote workspace on {name}."
                 + (f" It said: {said}" if said else ""),
@@ -132,6 +136,7 @@ class _Connection:
             try:
                 message = json.loads(line)
             except ValueError:
+                self._preamble.append(line.decode("utf-8", "replace"))
                 continue
             if isinstance(message, dict) and "ready" in message:
                 if message["ready"] != PROTOCOL:
@@ -370,21 +375,23 @@ class RemoteHost:
         user: str | None = None,
         name: str | None = None,
         python: str = "python3",
+        ssh: str | None = None,
     ) -> "RemoteHost":
-        """A running container on this machine's Docker. ``user`` is who to
-        be inside it — the default is the image's, often root, and files the
+        """A running container on this machine's Docker, or with ``ssh`` on
+        the Docker of that SSH destination (``docker exec`` runs there, so
+        this machine needs no Docker of its own). ``user`` is who to be
+        inside it — the default is the image's, often root, and files the
         agent writes are owned accordingly."""
         as_user = ("-u", _checked(user, "container user")) if user else ()
+        enter = ("docker", "exec", "-i", *as_user, _checked(container, "container"))
+        if ssh is None:
+            return cls(name=name or container, command=enter, python=python)
+        # ssh hands these words to a shell over there: quote each one.
         return cls(
-            name=name or container,
-            command=(
-                "docker",
-                "exec",
-                "-i",
-                *as_user,
-                _checked(container, "container"),
-            ),
+            name=name or f"{container} ({ssh})",
+            command=(*cls.ssh(ssh).command, *map(shlex.quote, enter)),
             python=python,
+            quote=True,
         )
 
     def _argv(self) -> list[str]:

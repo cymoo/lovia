@@ -33,11 +33,12 @@ const COLLAPSED_KEY = 'lovia-workspace-collapsed'; // localStorage: folded group
 /**
  * Whether `root` names a place on another machine. A remote location is
  * stored as one string spelled like a URL — "ssh://box/srv/app",
- * "docker://dev@api/app", "remote://name/srv/app" — where a local one is a path.
+ * "docker://dev@api/app", "docker+ssh://box/dev@api/app" (a container on
+ * box's Docker), "remote://name/srv/app" — where a local one is a path.
  * @param {string | null | undefined} root
  */
 export function isRemote(root) {
-  return /^(ssh|docker|remote):\/\//.test(root || '');
+  return /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || '');
 }
 
 /**
@@ -720,12 +721,19 @@ function para(text, className = '') {
  * opens remote workspaces — an SSH host, a running container, or one of the
  * hosts it declared. `row` is the control (null when there is only "here");
  * `front()` the front of a remote location's key ("ssh://box"), '' while the
- * host is still to be named, undefined for this computer.
+ * host is still to be named, undefined for this computer; `kind()` the tab
+ * ('' for this computer).
  * @param {() => void} onChange
  */
 function whereRow(onChange) {
   const remotes = _list?.remotes;
-  if (!remotes) return { row: null, front: () => /** @type {string | undefined} */ (undefined) };
+  if (!remotes) {
+    return {
+      row: null,
+      front: () => /** @type {string | undefined} */ (undefined),
+      kind: () => '',
+    };
+  }
   const row = document.createElement('div');
   row.className = 'lv-ws-where';
   // Tabs, in the Files panel's look: a handful of choices, all in view.
@@ -748,6 +756,22 @@ function whereRow(onChange) {
   host.autocomplete = 'off';
   host.setAttribute('autocapitalize', 'off');
   host.hidden = true;
+  // A container's Docker: this computer's, or an SSH host's ("api on box").
+  // Empty reads as its placeholder, this computer — the common case.
+  const on = document.createElement('span');
+  on.className = 'lv-ws-where-on';
+  on.textContent = t('ws.dockerOn');
+  on.hidden = true;
+  const dockerHost = document.createElement('input');
+  dockerHost.type = 'text';
+  dockerHost.className = 'lv-dialog-input lv-ws-where-host lv-ws-where-docker-host';
+  dockerHost.spellcheck = false;
+  dockerHost.autocomplete = 'off';
+  dockerHost.setAttribute('autocapitalize', 'off');
+  dockerHost.placeholder = t('ws.dockerHere');
+  dockerHost.title = t('ws.dockerHostLabel');
+  dockerHost.setAttribute('aria-label', t('ws.dockerHostLabel'));
+  dockerHost.hidden = true;
   const named = () => kind === 'ssh' || kind === 'docker';
   const buttons = choices.map(([value, label]) => {
     const tab = document.createElement('button');
@@ -773,6 +797,8 @@ function whereRow(onChange) {
     paint();
     host.hidden = !named();
     host.value = '';
+    on.hidden = dockerHost.hidden = kind !== 'docker';
+    dockerHost.value = '';
     if (named()) {
       host.placeholder = t(kind === 'ssh' ? 'ws.hostSsh' : 'ws.hostDocker');
       host.setAttribute('aria-label', host.placeholder);
@@ -790,16 +816,20 @@ function whereRow(onChange) {
     buttons[next].focus();
   });
   host.addEventListener('change', onChange);
+  dockerHost.addEventListener('change', onChange);
   paint();
-  row.append(tabs, host);
+  row.append(tabs, host, on, dockerHost);
   return {
     row,
     front: () => {
       if (!kind) return undefined;
       if (!named()) return kind; // a declared host: "remote://name"
       const name = host.value.trim();
-      return name ? `${kind}://${name}` : '';
+      if (!name) return '';
+      const at = kind === 'docker' ? dockerHost.value.trim() : '';
+      return at ? `docker+ssh://${at}/${name}` : `${kind}://${name}`;
     },
+    kind: () => kind,
   };
 }
 
@@ -823,7 +853,10 @@ export function addWorkspaceDialog() {
     };
     const where = whereRow(() => {
       error.hidden = true;
-      hint.textContent = t(where.front() === undefined ? 'ws.addHint' : 'ws.addRemoteHint');
+      const kind = where.kind();
+      hint.textContent = t(
+        !kind ? 'ws.addHint' : kind === 'docker' ? 'ws.addDockerHint' : 'ws.addRemoteHint',
+      );
       input.placeholder = placeholder();
       input.value = '';
       refresh();
@@ -831,7 +864,7 @@ export function addWorkspaceDialog() {
     const submit = async (/** @type {string} */ path) => {
       if (!path) return;
       const front = where.front();
-      if (front === '') return fail(t('ws.errHost'));
+      if (front === '') return fail(t(where.kind() === 'docker' ? 'ws.errContainer' : 'ws.errHost'));
       // On a host the location is its key; here, the path as typed.
       const target = front === undefined ? path : remoteKey(front, path);
       if (target === null) return fail(t('ws.errAbsolute'));

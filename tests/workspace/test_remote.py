@@ -484,6 +484,15 @@ async def test_a_far_side_that_cannot_start_says_why(tmp_path) -> None:
     assert "python3 >= 3.10" in str(caught.value)
 
 
+async def test_a_start_refused_on_stdout_is_quoted(tmp_path) -> None:
+    # `docker exec` says why it couldn't start on stdout, where the
+    # protocol is awaited: that is the reason given, not dropped as noise.
+    refusal = "echo 'exec: \"python3\": executable file not found in $PATH'; exit 127"
+    host = RemoteHost("box", command=("sh", "-c", refusal))
+    with pytest.raises(WorkspaceError, match="executable file not found"):
+        await host.open(str(tmp_path), policy=WorkspacePolicy.coding())
+
+
 async def test_a_silent_far_side_is_given_up_on(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(host_module, "_PING_SECONDS", 0.05)
     monkeypatch.setattr(host_module, "_PING_TIMEOUT", 0.2)
@@ -659,11 +668,24 @@ def test_host_commands_are_built_safely() -> None:
     ]  # fmt: skip
     assert (ssh.name, docker.name) == ("neo@box", "api")
 
+    # Over SSH, `docker exec` runs in a shell there: each word arrives
+    # quoted, and the boot command still follows as words of its own.
+    far = RemoteHost.docker("api;id", user="dev", ssh="neo@box")
+    argv = far._argv()
+    assert argv[:12] == [
+        "ssh", "-T", "-o", "BatchMode=yes", "--", "neo@box",
+        "docker", "exec", "-i", "-u", "dev", "'api;id'",
+    ]  # fmt: skip
+    assert argv[12].startswith("python3 -I -u -c '") and len(argv) == 13
+    assert far.name == "api;id (neo@box)"
+
     for bad in ("-oProxyCommand=evil", "two words", ""):
         with pytest.raises(UserError):
             RemoteHost.ssh(bad)
         with pytest.raises(UserError):
             RemoteHost.docker(bad)
+        with pytest.raises(UserError):
+            RemoteHost.docker("api", ssh=bad)
 
 
 async def test_remote_workspace_runs_an_agent(host, tmp_path) -> None:

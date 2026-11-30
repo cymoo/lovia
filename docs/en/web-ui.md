@@ -807,7 +807,9 @@ agent reads that folder's [`AGENTS.md`](#project-instructions) and
 **Local**, **SSH** and **Container**. On the last two, name the host — an alias
 from `~/.ssh/config` or `user@host`; a running container, or
 `user@container` to be someone other than its default user — and the list
-shows *its* folders. Chats in that folder run there: the agent's file and
+shows *its* folders. A container runs on this machine's Docker unless the box
+after it names an SSH host: then it is that host's Docker, reached over SSH,
+and this machine needs no Docker at all. Chats in that folder run there: the agent's file and
 shell tools work on the host, under the chat's permission mode, and the
 sidebar marks the folder with a server icon. The host needs `python3` 3.10
 or newer and nothing installed, and SSH must work without a password prompt

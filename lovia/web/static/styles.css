@@ -1091,6 +1091,10 @@ body.lv-sidebar-resizing {
 dialog.lv-custom-dialog:has(.lv-ws-dialog) {
   max-width: 480px;
 }
+/* With location tabs, room for them and a container's two fields in a row. */
+dialog.lv-custom-dialog:has(.lv-ws-where) {
+  max-width: 560px;
+}
 .lv-ws-dialog {
   min-width: 0;
 }
@@ -1137,6 +1141,15 @@ dialog.lv-custom-dialog:has(.lv-ws-dialog) {
   margin-top: 0;
   font-family: var(--lv-mono);
   font-size: 13px;
+}
+/* A container's Docker host sits after it, narrower: "api on [box]". */
+.lv-ws-where-on {
+  flex: 0 0 auto;
+  font-size: 13px;
+  color: var(--lv-muted);
+}
+.lv-ws-where-docker-host.lv-dialog-input {
+  flex: 0 1 120px;
 }
 .lv-ws-path {
   position: relative;

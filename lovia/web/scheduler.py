@@ -34,13 +34,16 @@ from .sse import SessionCreatedData
 from .stop_check import with_stop_check
 from .store import RunRow
 from .titles import provisional_title
-from .waiting import find_waiting
+from .waiting import find_interrupted, find_waiting
 
 if TYPE_CHECKING:
     from .api.deps import RouterDeps
     from .store import ScheduleRow
 
 log = logging.getLogger(__name__)
+
+#: Why a fire into a fixed chat was skipped while its run waits to be continued.
+_INTERRUPTED = "the chat's last run was interrupted"
 
 TRIGGER_KINDS = ("cron", "every", "at")
 
@@ -251,6 +254,10 @@ class Scheduler:
                 # fresh one would take that one's place.
                 await self._skip_waiting(sched, now, agent_name, target)
                 return None
+            if await find_interrupted(self.deps, target) is not None:
+                # Its run was cut off and waits for a person (see below).
+                await self._skip_waiting(sched, now, agent_name, target, _INTERRUPTED)
+                return None
             meta = await self.store.get(target)
             is_new = meta is None
         else:
@@ -366,16 +373,11 @@ class Scheduler:
                 await self._skip_waiting(sched, now, agent_name, target)
                 return None
             if exc.code == "run_interrupted":
-                # Cut off (a limit, a failure, a shutdown) and not continued
-                # yet: a fire would orphan its work, and continuing it
-                # unattended could run into the same wall on every fire.
-                await self._skip_waiting(
-                    sched,
-                    now,
-                    agent_name,
-                    target,
-                    "the chat's last run was interrupted",
-                )
+                # Cut off (a limit, a failure, a shutdown) since the check
+                # above and not continued yet: a fire would orphan its work,
+                # and continuing it unattended could run into the same wall
+                # on every fire.
+                await self._skip_waiting(sched, now, agent_name, target, _INTERRUPTED)
                 return None
             if exc.code == "too_many_runs":
                 # At the concurrency cap: defer (leave next_fire due → retried).

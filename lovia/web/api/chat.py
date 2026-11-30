@@ -239,20 +239,45 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             stranded = (
                 await store.get_active_run_id(sid) if checkpointer is not None else None
             )
-            ctrl = await deps.supervisor.start(
-                session_id=sid,
-                agent=agent,
-                input=content if isinstance(content, str) else [user(content)],
-                is_new=is_new,
-                title_message=req.message,
-                autostart=True,
-                client=client,
-                run_deps=run_deps,
-                # No client to ask: Runner.run's approval behaviour.
-                await_approvals=False,
-            )
-            if checkpointer is not None and stranded:
-                await checkpointer.delete(stranded)
+            try:
+                ctrl = await deps.supervisor.start(
+                    session_id=sid,
+                    agent=agent,
+                    input=content if isinstance(content, str) else [user(content)],
+                    is_new=is_new,
+                    title_message=req.message,
+                    autostart=True,
+                    client=client,
+                    run_deps=run_deps,
+                    # No client to ask: Runner.run's approval behaviour.
+                    await_approvals=False,
+                )
+            except WebError as exc:
+                # A run in this chat was cut off since the check above (while
+                # the hook ran): this message continues it after all.
+                late = (
+                    await find_interrupted(deps, sid)
+                    if exc.code == "run_interrupted"
+                    else None
+                )
+                resumed = (
+                    await resume_interrupted(
+                        deps,
+                        sid,
+                        late,
+                        message=content,
+                        request=request,
+                        await_approvals=False,
+                    )
+                    if late is not None
+                    else None
+                )
+                if resumed is None:
+                    raise
+                ctrl = resumed
+            else:
+                if checkpointer is not None and stranded:
+                    await checkpointer.delete(stranded)
         assert ctrl.task is not None  # autostart began it
         # asyncio.wait never cancels what it waits on: a request cancelled
         # by its client going away leaves the run to finish into the chat.
@@ -441,6 +466,15 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             live = deps.supervisor.get(sid)
             if exc.code == "run_active" and live is not None:
                 return attach(live)
+            # Or a run in this chat was cut off while the hook ran: the
+            # message continues it, as it would have on arrival.
+            if exc.code == "run_interrupted" and (
+                late := await find_interrupted(deps, sid)
+            ):
+                if req.busy == "reject":
+                    raise _interrupted_busy() from exc
+                if res := await continue_run(late):
+                    return res
             raise
         # Nothing may await between the start and the subscribe that begins
         # the run; past it, a failed delete only orphans a checkpoint.

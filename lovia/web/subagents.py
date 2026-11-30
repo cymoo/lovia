@@ -135,7 +135,20 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
                         origin="subagent",
                         source=source,
                     )
-                except Exception as exc:  # its directory refused, or run_deps
+                except WebError as exc:
+                    # Taken by another run meanwhile (the next attempt injects
+                    # into it), or at the run cap: try again, as a start does.
+                    if exc.code in ("run_active", "too_many_runs"):
+                        continue
+                    log.warning(
+                        "subagent %s: could not continue session %s's run (%s); "
+                        "report dropped",
+                        report.id,
+                        sid,
+                        exc.detail,
+                    )
+                    return
+                except Exception as exc:  # the run_deps hook refused it
                     log.warning(
                         "subagent %s: could not continue session %s's run (%s); "
                         "report dropped",

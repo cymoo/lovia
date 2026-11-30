@@ -294,24 +294,29 @@ async def resume_interrupted(
             resumed=True,
         ),
     )
-    # The hook may have let another request resume (or clear) it meanwhile,
-    # even to its end: resume only what the chat still points at, read afresh.
-    if await store.get_active_run_id(sid) != snapshot.run_id:
-        return None
-    current = await store.checkpointer.load(snapshot.run_id)
-    if current is None or current.status not in RESUMABLE:
-        return None
-    return await deps.supervisor.start_resume(
-        session_id=sid,
-        agent=agent,
-        snapshot=current,
-        client=client,
-        run_deps=run_deps,
-        inbox=[Injected(message, origin, uuid.uuid4().hex)],
-        autostart=True,
-        await_approvals=await_approvals,
-        fresh_allowance=True,
-    )
+    # Registered through the delete gate (the hook ran outside it): a chat
+    # being deleted gets no run it would miss.
+    async with deps._chat_alive(sid) as alive:
+        if not alive:
+            return None
+        # The hook may have let another request resume (or clear) it meanwhile,
+        # even to its end: resume only what the chat still points at, read afresh.
+        if await store.get_active_run_id(sid) != snapshot.run_id:
+            return None
+        current = await store.checkpointer.load(snapshot.run_id)
+        if current is None or current.status not in RESUMABLE:
+            return None
+        return await deps.supervisor.start_resume(
+            session_id=sid,
+            agent=agent,
+            snapshot=current,
+            client=client,
+            run_deps=run_deps,
+            inbox=[Injected(message, origin, uuid.uuid4().hex)],
+            autostart=True,
+            await_approvals=await_approvals,
+            fresh_allowance=True,
+        )
 
 
 async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:

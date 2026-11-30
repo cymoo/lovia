@@ -145,6 +145,47 @@ async def test_a_reconnect_does_not_resume_a_run_cut_off_by_an_outage() -> None:
     assert await store.checkpointer.load(rid) is not None
 
 
+@pytest.mark.parametrize("stream", [True, False])
+async def test_a_message_continues_a_run_cut_off_while_its_hook_ran(
+    monkeypatch, stream: bool
+) -> None:
+    """The route looked before the run was cut off (its hook was running):
+    start() refuses, and the message continues the run after all."""
+    from lovia.web.api import chat as chat_api
+
+    agent, provider = _outage_agent([text("carrying on with step 2")])
+    store = ChatStore.in_memory()
+    app = _app(agent, store=store, retry=RetryPolicy(max_attempts=1))
+    supervisor = app.state.deps.supervisor
+    async with _client(app) as ac:
+        rid = await _cut_by_outage(ac, store)
+        real_find, real_start = chat_api.find_interrupted, supervisor.start
+        started = False
+
+        async def find(deps, sid):  # type: ignore[no-untyped-def]
+            return await real_find(deps, sid) if started else None
+
+        async def start(*args, **kwargs):  # type: ignore[no-untyped-def]
+            nonlocal started
+            started = True
+            return await real_start(*args, **kwargs)
+
+        monkeypatch.setattr(chat_api, "find_interrupted", find)
+        monkeypatch.setattr(supervisor, "start", start)
+        body = {"message": "继续", "session_id": "s1"}
+        if stream:
+            evs = await _stream(ac, "/api/chat/stream", json=body)
+            assert [e for e, _ in evs][-1] == "done"
+        else:
+            res = await ac.post("/api/chat", json=body)
+            assert res.status_code == 200, res.text
+        await _wait_run(ac, "s1", gone=True)
+    assert started
+    users = [m.content for m in provider.calls[-1] if m.role == "user"]
+    assert users == [TASK, "继续"]  # the same run, carried on
+    assert await store.checkpointer.load(rid) is None
+
+
 async def test_a_schedule_skips_a_chat_whose_run_was_cut_off() -> None:
     """A fire into the chat would orphan the run's work, and continuing it
     unattended could hit the same wall on every fire: it is skipped, said so,

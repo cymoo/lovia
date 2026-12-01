@@ -45,7 +45,8 @@ class ForkSeed:
     entries: list[TranscriptEntry]
     """The transcript before the turn: prior history and the run's own
     entries, without the runner's system prompt. Write it into the child's
-    session as one segment."""
+    session as one segment. The entries are the parent's own objects, as a
+    session's are: read them, never change one in place."""
 
     context_state: dict[str, Any]
     """The context policy's carried state as of the turn (a deep copy): the

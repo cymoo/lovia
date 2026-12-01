@@ -580,14 +580,14 @@ class Subagents:
     """``None`` picks the built-in text for the active mode; ``""`` omits;
     anything else replaces."""
 
+    name: str = "subagents"
+
     fork: bool = False
     """Offer ``spawn_subagent(context="fork")`` as well: a child that is the
     current agent itself, going on from the conversation as it stood before
     the spawning turn, then its task. It has the parent's tools, but may not
     use this plugin's or hand off. With a ``run_child`` override, setting it
     promises the override runs a fork from :attr:`ChildSpec.seed`."""
-
-    name: str = "subagents"
 
     # Strong refs to detached children so they survive run teardown: the event
     # loop holds tasks only weakly. Object-level on purpose:
@@ -1064,7 +1064,8 @@ class Subagents:
             started=time.monotonic(),
             ended=True,
             collected=True,  # its report was delivered back then
-            fork=_was_fork(ctx.entries, spawn_id),
+            # With fork off the argument was ignored: a fresh child ran.
+            fork=self.fork and _was_fork(ctx.entries, spawn_id),
         )
 
     # -- wait / cancel ---------------------------------------------------- #

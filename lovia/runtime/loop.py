@@ -565,7 +565,9 @@ class RunLoop:
                         # than asking the model again.
                         state.candidate_start = len(state.run_entries)
                     state.turn_start = (
-                        len(state.run_entries) if assistant.tool_calls else None
+                        len(state.transcript) - state.run_start
+                        if assistant.tool_calls
+                        else None
                     )
                     state.transcript.extend(turn.turn_entries)
                     state.tool_calls += len(assistant.tool_calls)

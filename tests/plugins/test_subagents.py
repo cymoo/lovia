@@ -804,8 +804,12 @@ async def test_a_message_sent_during_the_childs_last_call_is_in_its_report() -> 
                     {"id": "t1", "message": "also cover the budget"},
                     call_id="c_send",
                 ),
-                call("let_go", {}, call_id="c_go"),
-                call("wait_subagents", {}, call_id="c_wait"),
+                # One turn: no turn start between them reads the report, so
+                # the wait withdraws it and returns it.
+                batch(
+                    ("let_go", {}, "c_go"),
+                    ("wait_subagents", {}, "c_wait"),
+                ),
                 text("final"),
             ]
         ),

@@ -1445,22 +1445,36 @@ class RunController:
         is written (:func:`~lovia.web.notify.redeliver`): a report or an exit
         notice. A person's or a schedule's message is dropped, as on a stop
         of a waiting run: no guardrail saw it, and the page shows it unsent.
-        Nothing goes on a shutdown, nor out of a chat being deleted."""
+        Nothing goes on a shutdown, nor out of a chat being deleted.
+
+        Only what goes is taken out: a task's mailbox is its parent's
+        ``send_to_subagent`` channel too (``ChildSpec.mailbox``), and the
+        plugin names what the parent sent in the task's report once the task
+        has ended. In a mailbox no one else holds, what stays is dropped."""
         from .waiting import KEPT_ORIGINS
 
-        unread = self.mailbox.drain()
+        unread = self.mailbox.pending()
         shutdown = self.supervisor._closing or (
             self.cancel.is_cancelled and not self._user_cancelled
         )
         kept = (
             []
             if shutdown or self._discard_partial
-            else [i for i in unread if i.origin in KEPT_ORIGINS]
+            else [
+                i
+                for i in unread
+                if i.origin in KEPT_ORIGINS and self.mailbox.remove(i.token)
+            ]
         )
-        if len(kept) < len(unread):
+        going = {i.token for i in kept}
+        dropped = sum(
+            i.token not in going and not (self.is_task and i.origin == "agent")
+            for i in unread
+        )
+        if dropped:
             log.info(
                 "dropped %d unread message(s) of session %s's run",
-                len(unread) - len(kept),
+                dropped,
                 self.session_id,
             )
         return kept

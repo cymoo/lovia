@@ -167,9 +167,11 @@ The model gets four tools and a per-turn status reminder:
   returned directly, so nothing arrives twice.
 - `send_to_subagent(id, message)` — steer a running child: the message is
   injected as a user message at its next turn start (a forgotten constraint,
-  a scope change) without restarting it. Each spawn gets its own
+  a scope change) without restarting it. A child that finishes or fails
+  before reading it says so in its report, quoting the message. Each spawn gets its own
   [steering mailbox](cancellation.md#steering-a-live-run); a `run_child` override receives it as
-  `ChildSpec.mailbox` and must hand it to however it runs the child.
+  `ChildSpec.mailbox` and must hand it to however it runs the child, leaving
+  what the child never read in it.
   Sent to a **finished** child, the message continues it: the same task id
   runs again with everything it did and read before, and a new report
   arrives as the first did (it counts toward `max_concurrent`). In-process,

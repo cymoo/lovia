@@ -191,6 +191,13 @@ class ChildSpec:
     ``seed.extra_instructions`` and ``seed.context_policy``: an override has
     no other way to them. ``prompt`` then already says what the child is."""
 
+    model: str | None = None
+    """The model the task was spawned on, one of :attr:`Subagents.models`,
+    on every leg of it; ``None`` when none was chosen. ``agent`` already
+    carries it (``clone(model=...)``). An override applies it its own way
+    (``lovia.web``: as the task chat's model, by profile id, which every
+    leg and resume of the task reads)."""
+
 
 RunChildFn = Callable[[ChildSpec], Awaitable["RunResult"]]
 
@@ -227,6 +234,7 @@ class _Record:
     session: "InMemorySession | None" = None
     fork: bool = False  # spawned with context="fork"
     seed: ForkSeed | None = None  # a fork's, from its spawn
+    model: str | None = None  # spawned with model=
 
     @property
     def done(self) -> bool:
@@ -294,17 +302,17 @@ def _spawned(
     return None
 
 
-def _was_fork(entries: Sequence[TranscriptEntry], spawn_id: str) -> bool:
-    """Whether spawn ``spawn_id`` in ``entries`` asked for a fork: the only
-    record of what a task an earlier run spawned was."""
+def _spawn_args(entries: Sequence[TranscriptEntry], spawn_id: str) -> dict[str, Any]:
+    """What spawn ``spawn_id`` in ``entries`` was called with: the only
+    record of what a task an earlier run spawned was (a fork, its model)."""
     for call, out in _spawn_results(entries):
         if (m := _STARTED.match(out)) and m[3] == spawn_id:
             try:
                 args = json.loads(call.arguments or "{}")
-                return bool(args.get("context") == "fork")
-            except (ValueError, AttributeError):
-                return False
-    return False
+            except ValueError:
+                return {}
+            return args if isinstance(args, dict) else {}
+    return {}
 
 
 _OWN_TOOLS = frozenset(
@@ -589,6 +597,12 @@ class Subagents:
     use this plugin's or hand off. With a ``run_child`` override, setting it
     promises the override runs a fork from :attr:`ChildSpec.seed`."""
 
+    models: Sequence[str] = ()
+    """The models a spawn may run its child on: ``spawn_subagent`` then takes
+    ``model``, one of these, with either ``context``. Each is what
+    ``Agent.model`` accepts (``"vendor:model"``): the child, and each
+    follow-up of it, is a clone on that model. Empty: no ``model`` parameter."""
+
     # Strong refs to detached children so they survive run teardown: the event
     # loop holds tasks only weakly. Object-level on purpose:
     # the per-run registry dies with the run, detached work must not.
@@ -608,6 +622,8 @@ class Subagents:
     def __post_init__(self) -> None:
         from ..agent import Agent
 
+        if isinstance(self.models, str):  # one name, not its characters
+            self.models = (self.models,)
         agents = (self.agents,) if isinstance(self.agents, Agent) else self.agents
         catalog: dict[str, Agent[Any]] = {}
         for agent in agents:
@@ -777,6 +793,7 @@ class Subagents:
                         continues=continues,
                         context="fork" if rec.fork else "fresh",
                         seed=None if continues else rec.seed,
+                        model=rec.model,
                     )
                 )
             else:
@@ -891,6 +908,23 @@ class Subagents:
                     "opinion: a fork shares your assumptions."
                 ),
             }
+        if self.models:
+            model_help = "Which model the subagent runs on; omit it to keep its own"
+            if self.fork:
+                model_help += (
+                    " (a fork's is yours). Either context takes any model, but "
+                    "a fork on a model other than yours reads this whole "
+                    "conversation again at full price: for a little "
+                    "background, use a fresh subagent and put the background "
+                    "in your prompt."
+                )
+            else:
+                model_help += "."
+            properties["model"] = {
+                "type": "string",
+                "enum": list(self.models),
+                "description": model_help,
+            }
 
         async def invoke(args: dict[str, Any], ctx: RunContext[Any]) -> str:
             prompt = str(args.get("prompt") or "").strip()
@@ -903,6 +937,13 @@ class Subagents:
                 return (
                     "Nothing spawned: a fork is always you; name an agent "
                     'only with context "fresh".'
+                )
+            # Not checked against the schema before this call: checked here.
+            model = args.get("model") if self.models else None
+            if model is not None and model not in self.models:
+                return (
+                    f"Nothing spawned: unknown model {model!r} (available: "
+                    f"{', '.join(self.models)})."
                 )
             live = registry.live()
             if len(live) >= self.max_concurrent:
@@ -925,6 +966,8 @@ class Subagents:
                     child = self._resolve_child(args.get("agent"), ctx)
                 except UserError as exc:
                     return str(exc)
+            if model is not None:
+                child = child.clone(model=model)
             rec = _Record(
                 id=registry.next_id(ctx.entries),
                 spawn_id=uuid.uuid4().hex[:12],
@@ -936,6 +979,7 @@ class Subagents:
                 child=child,
                 fork=seed is not None,
                 seed=seed,
+                model=model,
             )
             self._start(rec, ctx, registry)
             # The web chat finds the task of a card by the spawn id in this
@@ -1002,6 +1046,7 @@ class Subagents:
                 f"{_running_summary(live)}). wait_subagents for one to "
                 f"finish, or cancel one, then send to {rec.id} again."
             )
+        recalled = rec.child is None
         if rec.child is None and rec.fork:
             # Its kind came back from the spawn call: a fork of whoever is
             # asking, if that is the agent it forked.
@@ -1026,6 +1071,8 @@ class Subagents:
                 )
             except UserError as exc:
                 return str(exc)
+        if recalled and rec.model is not None:
+            rec.child = rec.child.clone(model=rec.model)
         # A new leg of the same task: same id, same spawn, fresh outcome.
         rec.follow_up = message  # the spawn's prompt stays the task's
         rec.token = CancelToken()
@@ -1054,6 +1101,8 @@ class Subagents:
         if found is None:
             return None
         agent_name, spawn_id, prompt = found
+        args = _spawn_args(ctx.entries, spawn_id)
+        model = args.get("model")
         return _Record(
             id=id,
             spawn_id=spawn_id,
@@ -1064,8 +1113,10 @@ class Subagents:
             started=time.monotonic(),
             ended=True,
             collected=True,  # its report was delivered back then
-            # With fork off the argument was ignored: a fresh child ran.
-            fork=self.fork and _was_fork(ctx.entries, spawn_id),
+            # With fork off the argument was ignored: a fresh child ran. Its
+            # model, likewise, only while it is still on offer.
+            fork=self.fork and args.get("context") == "fork",
+            model=model if model in self.models else None,
         )
 
     # -- wait / cancel ---------------------------------------------------- #

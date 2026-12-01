@@ -60,7 +60,8 @@ What the loop gives you, each a few lines away:
   validated into Pydantic models.
 - [**Multi-agent**](https://cymoo.github.io/lovia/multi-agent/) by handoff,
   agent-as-tool, or background subagents that report back and take
-  follow-ups — fresh, or forked from the conversation so far.
+  follow-ups — fresh, or forked from the conversation so far, on a model
+  picked per task.
 - [**Approvals**](https://cymoo.github.io/lovia/tools/#tool-approval) for
   sensitive tools: answer from any UI, or suspend the run until someone does.
 - [**Sessions and checkpoints**](https://cymoo.github.io/lovia/sessions-and-checkpoints/):

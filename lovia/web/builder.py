@@ -527,9 +527,18 @@ def build_agent(
         )
         child.instruction(current_date())
         # Cap below max_background_runs (8): parent + children + scheduler
-        # fires must all fit without starving each other.
+        # fires must all fit without starving each other. Any configured
+        # model a spawn may pick, by profile id as a chat picks one: the
+        # task runner puts it on (web/subagents.py). A Settings change
+        # rebuilds this agent, and the list with it.
+        ids = [p.id for p in config.models]
         plugins.append(
-            Subagents([_customized(child, customize)], max_concurrent=3, fork=True)
+            Subagents(
+                [_customized(child, customize)],
+                max_concurrent=3,
+                fork=True,
+                models=ids if len(ids) > 1 else (),
+            )
         )
     if question_channel is not None:
         tools = [*tools, ask_human(question_channel)]

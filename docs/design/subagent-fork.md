@@ -199,7 +199,7 @@ fork 可以写文件，和白纸一样受继承来的工作区策略约束。并
 
 ## 评审记录
 
-**Copilot（#614，2026-12-02）。** 三条都采纳：
+**Copilot（#614，2026-12-02）。** 三条都采纳；改后的内容没有再审，留给实现 PR 的代码评审。
 
 - guardrail 加给所有 `subagent:` 的 run 会误伤配置进目录的白纸子代理，它们可以有自己的 handoff 和 Subagents 插件。改为只加给 fork，用来源 `subagent:<session>:fork` 认（§5）。这个问题出在第 2 轮之后加的"不分白纸和 fork"，astra 三轮都没有指出。
 - web 的拒绝列表写的是"定时任务"，没有点名 `start_session`，而它会立刻开出一个不受限的 agent。改为列出 Scheduling 插件的全部工具（§5）。

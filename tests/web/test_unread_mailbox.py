@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 from lovia import Agent, tool  # noqa: E402
-from lovia.transcript import InputEntry  # noqa: E402
+from lovia.transcript import AssistantTextEntry, InputEntry  # noqa: E402
 from lovia.web import create_app  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
@@ -144,6 +144,39 @@ async def test_a_message_injected_as_the_run_finishes_is_read() -> None:
     assert injected
     assert len(provider.calls) == 2
     assert any("late steer" in str(m.content) for m in provider.calls[-1])
+
+
+async def test_a_stop_after_the_leg_is_stored_still_keeps_the_report() -> None:
+    """Stopped as its finished leg clears its pointer: the leg is stored
+    already, so the stop's own write is a no-op — the report is saved on its
+    own, and open pages are told."""
+    agent = Agent(name="bot", model=ScriptedProvider([text("done")]))
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    emitted: list[str] = []
+    emit = deps.emit
+    deps.emit = lambda name, data: (emitted.append(name), emit(name, data))[1]
+    await deps.store.upsert("s8", agent="bot", title="chat")
+    clear = deps.store.clear_active_run_id
+    stopped = False
+
+    async def clear_then_stop(sid: str, **kw: Any) -> Any:
+        nonlocal stopped
+        if not stopped and (live := deps.supervisor.get(sid)) is not None:
+            stopped = True
+            live.inject("[subagent t1] findings", origin="subagent")
+            deps.supervisor.cancel(sid)
+        return await clear(sid, **kw)
+
+    deps.store.clear_active_run_id = clear_then_stop
+    await _start(deps, agent, "s8", "go")
+    await _settled(deps, "s8")
+    assert stopped
+    entries = await deps.session.load("s8")
+    assert isinstance(entries[-2], AssistantTextEntry)  # the leg, stored once
+    assert entries[-1] == InputEntry(
+        role="user", content="[subagent t1] findings", origin="subagent"
+    )
+    assert "session_appended" in emitted
 
 
 async def test_a_stopped_run_is_stopping_until_its_record_says_so() -> None:

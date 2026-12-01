@@ -71,6 +71,7 @@ from .sse import (
     RunFinishedData,
     RunStartedData,
     RunStatusData,
+    SessionAppendedData,
     SessionData,
     LegFrame,
     LegTiming,
@@ -686,26 +687,33 @@ class RunController:
         Without a checkpointer the loop would mint its own id, so nothing is
         folded.
 
-        The reports and exit notices still queued go in too, below: their
-        senders won't send them again, and a follow-up reads the chat only
-        once this write lands (:meth:`RunSupervisor.settle`).
+        The reports and exit notices still queued are saved with it, below
+        and on their own (the leg may be stored already, or have nothing to
+        fold): their senders won't send them again, and a follow-up reads the
+        chat only once this write lands (:meth:`RunSupervisor.settle`).
         """
         from .waiting import KEPT_ORIGINS
 
         if self._frozen is not None or self.deps.session is None:
             return
         run_id, entries = self._seen()
-        if run_id is None or not entries:
+        notices: list[TranscriptEntry] = [
+            InputEntry(role="user", content=item.content, origin=item.origin)
+            for item in self.mailbox.pending()
+            if item.origin in KEPT_ORIGINS and self.mailbox.remove(item.token)
+        ]
+        if (run_id is None or not entries) and not notices:
             return
-        for item in self.mailbox.pending():
-            if item.origin in KEPT_ORIGINS and self.mailbox.remove(item.token):
-                entries.append(
-                    InputEntry(role="user", content=item.content, origin=item.origin)
-                )
         # The pointer names the current leg — past the mirror's on an
         # auto-chain hop, the leg the stop kept from starting.
         self._frozen = asyncio.ensure_future(
-            self._write_frozen(run_id, entries, time.time(), self.run_id)
+            self._write_frozen(
+                run_id if entries else None,
+                entries,
+                notices,
+                time.time(),
+                self.run_id,
+            )
         )
 
     def _seen(self) -> tuple[str | None, list[TranscriptEntry]]:
@@ -751,6 +759,31 @@ class RunController:
         return run_id, normalize_replayed_entries(entries)
 
     async def _write_frozen(
+        self,
+        run_id: str | None,
+        entries: list[TranscriptEntry],
+        notices: list[TranscriptEntry],
+        stopped_at: float,
+        pointer: str | None,
+    ) -> None:
+        if run_id is not None:
+            await self._write_seen(run_id, entries, stopped_at, pointer)
+        if notices:
+            assert self.deps.session is not None  # freeze() checked
+            try:
+                await self.deps.session.append(self.session_id, notices)
+            except Exception as exc:  # noqa: BLE001 — logged, like the leg's
+                log.warning(
+                    "could not keep session %s's unread notices: %s",
+                    self.session_id,
+                    exc,
+                )
+            else:
+                self.deps.emit(
+                    "session_appended", SessionAppendedData(session_id=self.session_id)
+                )
+
+    async def _write_seen(
         self,
         run_id: str,
         entries: list[TranscriptEntry],

@@ -159,10 +159,10 @@ result = await Runner.run(agent, "Research X and Y, then compare them.")
 
 The model gets four tools and a per-turn status reminder:
 
-- `spawn_subagent(prompt, agent=..., context=...)` — start a child on a
+- `spawn_subagent(prompt, agent=..., context=..., model=...)` — start a child on a
   self-contained prompt (the child sees nothing else). Declines beyond
   `max_concurrent`. With `fork=True` the model can pass `context="fork"`
-  instead (below).
+  instead, and with `models` set it can pick the child's model (below).
 - `wait_subagents(ids=None, timeout_seconds=60)` — block until a targeted
   child finishes (or the timeout passes) and collect its report. A report
   whose automatic mailbox push has not been seen yet is *withdrawn* and
@@ -186,7 +186,8 @@ The model gets four tools and a per-turn status reminder:
 - `cancel_subagent(id)` — cooperative stop, no report.
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
-budget=None, max_result_chars=16_000, instructions=None, fork=False)`:
+budget=None, max_result_chars=16_000, instructions=None, fork=False,
+models=())`:
 
 - With the built-in runner, children inherit the parent's `deps` and tracer,
   and their token usage folds into the parent's `usage` — like `as_tool`
@@ -236,6 +237,18 @@ budget=None, max_result_chars=16_000, instructions=None, fork=False)`:
   first request can usually reuse the provider's prompt cache; a tool
   guardrail refuses it this plugin's four tools and every handoff, so a fork
   goes one level deep. It cannot be combined with `agent`.
+- `models=["vendor:model", ...]` lets the model put a child on one of these
+  models, per spawn: `spawn_subagent` takes `model`, an enum of the list
+  (a value outside it spawns nothing and names the list). It goes with
+  every kind — a fresh self-clone, a catalog `agent`, a fork — and the
+  child is a clone on that model; a fork on another model is still the same
+  agent under the same guardrail, but its first request reads the whole
+  conversation at full price, which the parameter's description tells the
+  model. Follow-ups stay on it, a task an earlier run spawned too (read back
+  from its spawn call, while the model is still in the list). Left empty,
+  there is no `model` parameter. With a context policy that fixes
+  `context_window`, list no model with a smaller window: a fork keeps the
+  parent's policy.
 - `run_child` (advanced) swaps *how* a child executes: an override receives a
   `ChildSpec` and returns the child's `RunResult` — this is the seam the web
   layer uses to route children through its run supervisor. Start the child on
@@ -256,6 +269,9 @@ budget=None, max_result_chars=16_000, instructions=None, fork=False)`:
   segment with `context_state` in its `meta`), `extra_instructions` and
   `context_policy` — which the override must hand to the child run. Setting
   `fork=True` with an override is the promise that it does.
+  `ChildSpec.model` is the model the spawn chose, on every leg (`None` for
+  none); `spec.agent` already runs on it, and an override that keeps tasks
+  of its own applies it its own way (the web app: as the task chat's model).
 
 ## Compose larger patterns
 

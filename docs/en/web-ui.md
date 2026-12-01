@@ -1139,6 +1139,12 @@ send in its chat yourself runs the assistant as in any chat. The fork's Files
 panel lists what the parent chat changed too, and a task card it inherited
 finds no task there.
 
+With more than one model configured, a spawn can also pick the task's model
+(fresh or fork) from those in **Settings → Models**; the choice follows as
+models are added or removed. The pick is recorded on the task's chat, like a
+model you pick for a chat: every leg of the task, follow-ups and resumes
+included, runs on it, whatever the parent chat or the default switches to.
+
 A custom Agent must attach the `Subagents` Plugin. `create_app()` wires a
 Plugin using its default execution mode into Web supervision; disable that with
 `create_app(..., wire_subagents=False)`. An app mounting `build_api_router`

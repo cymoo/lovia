@@ -144,9 +144,9 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
 
 父 Agent 会获得四个工具；系统提示还会在每轮注明后台任务的当前状态：
 
-- `spawn_subagent(prompt, agent=..., context=...)`：用一段无需依赖父对话的完整提示词启动子 Agent；
+- `spawn_subagent(prompt, agent=..., context=..., model=...)`：用一段无需依赖父对话的完整提示词启动子 Agent；
   子 Agent 看不到父对话。正在运行的任务达到 `max_concurrent` 后，新任务会被拒绝。
-  设了 `fork=True` 时，模型也可以传 `context="fork"`（见下文）。
+  设了 `fork=True` 时，模型也可以传 `context="fork"`；设了 `models` 时，还可以给子 Agent 选模型（见下文）。
 - `wait_subagents(ids=None, timeout_seconds=60)`：等待指定任务完成或超时，并收取
   已完成任务的报告。如果报告已经自动进入消息队列、但还没有被模型读取，它会从
   队列中撤回并直接返回，因此同一份报告不会出现两次。
@@ -163,7 +163,8 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
 - `cancel_subagent(id)`：请求子 Agent 停止；被取消的任务不会产生报告。
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
-budget=None, max_result_chars=16_000, instructions=None, fork=False)`：
+budget=None, max_result_chars=16_000, instructions=None, fork=False,
+models=())`：
 
 - 使用内置 runner 时，子运行继承父运行的 `deps` 和 Tracer，Token 用量也计入父运行的
   `usage`，这一点与 `as_tool` 相同。每个子 Agent 使用独立的取消令牌；
@@ -199,6 +200,13 @@ budget=None, max_result_chars=16_000, instructions=None, fork=False)`：
   Agent 的工具、插件、`extra_instructions` 和上下文策略，所以第一个请求通常还能读到 provider
   的缓存；一条工具护栏拒绝它调用本插件的四个工具和所有 handoff，fork 因此只有一层。它不能和
   `agent` 一起用。
+- `models=["vendor:model", ...]` 让模型在每次 spawn 时从这个列表里给子 Agent 选一个模型：
+  `spawn_subagent` 多一个参数 `model`，在 schema 里是这个列表的枚举（不在列表里的值不会派出任务，
+  回复里列出可选的）。它对每一种子 Agent 都成立：白纸的自克隆、目录里的 `agent`、fork；子 Agent
+  就是换到这个模型上的克隆。换了模型的 fork 仍是同一个 Agent、同一条护栏，但第一个请求要按全价
+  重读整段对话，参数说明里会告诉模型这一点。后续消息留在同一个模型上，之前的 Run 派出的任务也是
+  （从那次 spawn 调用的参数读回，只要这个模型还在列表里）。留空就没有 `model` 参数。上下文策略
+  写死了 `context_window` 时，不要往列表里放窗口更小的模型：fork 沿用父运行的策略。
 - `run_child` 是面向服务层的高级扩展点，用来接管子 Agent 的执行过程。它接收
   `ChildSpec` 并返回子运行的 `RunResult`；Web 层借此把任务交给自己的运行管理器。
   启动子运行时传 `user(spec.prompt, origin="agent")`：这段提示是父模型写的，直接传字符串会被记成
@@ -213,6 +221,8 @@ budget=None, max_result_chars=16_000, instructions=None, fork=False)`：
   fork 的第一段还带 `ChildSpec.seed`：父对话（`entries`，作为一个 session segment 写入，
   `meta` 里放 `context_state`）、`extra_instructions` 和 `context_policy`，替换实现要把它们交给子运行。
   设了替换实现又打开 `fork`，就是承诺它会这样做。
+  `ChildSpec.model` 是这次 spawn 选的模型，每一段都带（没选就是 `None`）；`spec.agent` 已经在这个模型上，
+  自己保存任务的替换实现按自己的方式落实它（Web 应用：记成任务对话的模型）。
 
 ## 组合更复杂的流程
 

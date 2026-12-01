@@ -1,0 +1,158 @@
+"""What a run ends with still queued in its mailbox (#603): a report or an
+exit notice is delivered again, a person's message is dropped on a stop, and
+nothing injected as a run finishes is accepted without being read."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from lovia import Agent, tool  # noqa: E402
+from lovia.transcript import InputEntry  # noqa: E402
+from lovia.web import create_app  # noqa: E402
+from lovia.web.store import ChatStore  # noqa: E402
+
+from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
+
+
+async def _poll(predicate, *, timeout: float = 5.0) -> None:
+    async def loop() -> None:
+        while not await predicate():
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(loop(), timeout=timeout)
+
+
+def _gated_tool() -> tuple[Any, asyncio.Event, asyncio.Event]:
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    @tool
+    async def wait() -> str:
+        """Block until released."""
+        entered.set()
+        await release.wait()
+        return "released"
+
+    return wait, entered, release
+
+
+async def _start(deps: Any, agent: Agent, sid: str, message: str) -> None:
+    await deps.supervisor.start(
+        session_id=sid,
+        agent=agent,
+        input=message,
+        is_new=False,
+        title_message=None,
+        autostart=True,
+        source="user",
+    )
+
+
+async def _settled(deps: Any, sid: str) -> None:
+    await _poll(lambda: _idle(deps, sid))
+    await asyncio.gather(*deps._bg_tasks)
+
+
+async def _idle(deps: Any, sid: str) -> bool:
+    return deps.supervisor.get(sid) is None and not deps.supervisor.stopping(sid)
+
+
+async def test_a_stop_keeps_the_reports_it_left_unread() -> None:
+    """A report queued during the stopped turn stays in the chat, below the
+    turns the stop saved; the user's queued message goes, and nothing runs."""
+    wait, entered, release = _gated_tool()
+    provider = ScriptedProvider([call("wait", {})])
+    agent = Agent(name="bot", model=provider, tools=[wait])
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    await deps.store.upsert("s1", agent="bot", title="chat")
+    await _start(deps, agent, "s1", "go")
+    await asyncio.wait_for(entered.wait(), 5)
+    live = deps.supervisor.get("s1")
+    live.inject("[subagent t1] findings", origin="subagent")
+    live.inject("one more thing")
+    deps.supervisor.cancel("s1")
+    release.set()
+    await _settled(deps, "s1")
+
+    entries = await deps.session.load("s1")
+    report = entries[-1]
+    assert isinstance(report, InputEntry) and report.origin == "subagent"
+    assert report.content == "[subagent t1] findings"
+    assert not any("one more thing" in str(getattr(e, "content", "")) for e in entries)
+    assert [r.status for r in await deps.store.list_runs()] == ["cancelled"]
+
+
+async def test_a_run_cut_off_with_a_report_unread_goes_on_with_it() -> None:
+    """Out of turns with a report queued: the report continues the run, as
+    one arriving a moment later would."""
+    wait, entered, release = _gated_tool()
+    provider = ScriptedProvider([call("wait", {}), text("noted")])
+    agent = Agent(name="bot", model=provider, tools=[wait])
+    deps = create_app(
+        agent, store=ChatStore.in_memory(), titles=False, max_turns=1
+    ).state.deps
+    await deps.store.upsert("s2", agent="bot", title="chat")
+    await _start(deps, agent, "s2", "go")
+    await asyncio.wait_for(entered.wait(), 5)
+    deps.supervisor.get("s2").inject("[subagent t1] findings", origin="subagent")
+    release.set()
+
+    async def continued() -> bool:  # the same record, resumed
+        return [r.status for r in await deps.store.list_runs()] == ["completed"]
+
+    await _poll(continued)
+    assert len(provider.calls) == 2
+    assert any("findings" in str(m.content) for m in provider.calls[-1])
+
+
+async def test_a_message_injected_as_the_run_finishes_is_read() -> None:
+    """Accepted while the finished run clears its pointer: the run goes on
+    with it rather than leave it unread."""
+    provider = ScriptedProvider([text("first"), text("second")])
+    agent = Agent(name="bot", model=provider)
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    await deps.store.upsert("s3", agent="bot", title="chat")
+    clear = deps.store.clear_active_run_id
+    injected = False
+
+    async def clear_then_inject(sid: str, **kw: Any) -> Any:
+        nonlocal injected
+        result = await clear(sid, **kw)
+        if not injected and (live := deps.supervisor.get(sid)) is not None:
+            injected = True
+            live.inject("late steer")
+        return result
+
+    deps.store.clear_active_run_id = clear_then_inject
+    await _start(deps, agent, "s3", "go")
+    await _settled(deps, "s3")
+    assert injected
+    assert len(provider.calls) == 2
+    assert any("late steer" in str(m.content) for m in provider.calls[-1])
+
+
+async def test_a_stopped_run_is_stopping_until_its_record_says_so() -> None:
+    """Between the eviction and the "cancelled" record a report must still
+    find the chat stopped, or it would wake the run the user stopped."""
+    wait, entered, release = _gated_tool()
+    agent = Agent(name="bot", model=ScriptedProvider([call("wait", {})]), tools=[wait])
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    await deps.store.upsert("s4", agent="bot", title="chat")
+    finish = deps.store.finish_run
+    seen: list[bool] = []
+
+    async def finish_run(record_id: str, **kw: Any) -> Any:
+        seen.append(deps.supervisor.stopping("s4"))
+        return await finish(record_id, **kw)
+
+    deps.store.finish_run = finish_run
+    await _start(deps, agent, "s4", "go")
+    await asyncio.wait_for(entered.wait(), 5)
+    deps.supervisor.cancel("s4")
+    release.set()
+    await _settled(deps, "s4")
+    assert seen == [True]

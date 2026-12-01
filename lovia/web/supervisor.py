@@ -1147,6 +1147,11 @@ class RunController:
                         # the agent from the registry by this string.
                         self.agent_name,
                     )
+                if succeeded and store.checkpointer is not None:
+                    # Before the check below, not after: from that check to
+                    # the eviction nothing may yield, or a message injected
+                    # in between is accepted and read by no run.
+                    await store.clear_active_run_id(sid, expected=self.run_id)
                 # Auto-chain: what is still queued stays queued (tokens and
                 # all), and the next run starts with empty input, so the loop
                 # takes it as user turns — past its input guardrails.
@@ -1157,7 +1162,13 @@ class RunController:
                 ckpt = await self.supervisor._checkpoint_for(
                     sid, uuid.uuid4().hex, self.client, record_id=record_id
                 )
-            if succeeded and store.checkpointer is not None:
+            if (
+                succeeded
+                and self.cancel.is_cancelled
+                and store.checkpointer is not None
+            ):
+                # Stopped on an auto-chain hop: the pointer names the leg
+                # the stop kept from starting.
                 await store.clear_active_run_id(sid, expected=self.run_id)
         except RunSuspended as exc:
             # Suspended on a card nobody answered, or by a tool that put its
@@ -1283,6 +1294,10 @@ class RunController:
             await deps.approvals.release(sid)
             self.hub.close()
             self.supervisor._evict(sid, self)
+            # Nothing reaches this mailbox from here on (``get`` no longer
+            # finds the run): what is still in it was accepted and read by no
+            # run. A waiting run took its own, and keeps the mailbox.
+            unread = [] if waiting_for is not None else self.mailbox.drain()
             if title_args is not None:
                 deps.schedule_title(*title_args)
             if self._user_cancelled or (not succeeded and final_error is None):
@@ -1335,6 +1350,11 @@ class RunController:
                     )
             except Exception as exc:  # pragma: no cover - defensive
                 log.warning("run record write failed for %s: %s", sid, exc)
+            finally:
+                # Only once the record says "cancelled": until then
+                # ``stopping`` says it, or a report arriving meanwhile would
+                # find the chat idle and wake the run the user just stopped.
+                self.supervisor._drained(sid, self)
             log.info(
                 "run finished: session=%s status=%s%s",
                 sid,
@@ -1351,6 +1371,34 @@ class RunController:
                     source=self.source,
                 ),
             )
+            if unread:
+                self._hand_over(unread)
+
+    def _hand_over(self, unread: list[Injected]) -> None:
+        """Deliver again what this run left unread, once its record is
+        written: a report or an exit notice goes the way one arriving now
+        would (kept after a stop, continuing a cut-off run, waking an idle
+        chat). A person's or a schedule's message is dropped, as on a stop
+        of a waiting run: no guardrail saw it, and the page shows it unsent.
+        Nothing goes on a shutdown, nor out of a chat being deleted."""
+        from .notify import notify_later
+        from .waiting import KEPT_ORIGINS
+
+        sid = self.session_id
+        shutdown = self.cancel.is_cancelled and not self._user_cancelled
+        kept = (
+            []
+            if shutdown or self._discard_partial
+            else [i for i in unread if i.origin in KEPT_ORIGINS]
+        )
+        if len(kept) < len(unread):
+            log.info(
+                "dropped %d unread message(s) of session %s's run",
+                len(unread) - len(kept),
+                sid,
+            )
+        if kept:
+            notify_later(self.deps, sid, kept)
 
 
 # --------------------------------------------------------------------------- #
@@ -1935,6 +1983,9 @@ class RunSupervisor:
     def _evict(self, session_id: str, ctrl: RunController) -> None:
         if self._controllers.get(session_id) is ctrl:
             self._controllers.pop(session_id, None)
+
+    def _drained(self, session_id: str, ctrl: RunController) -> None:
+        """A stopped run's record is written: it no longer winds down."""
         draining = self._draining.get(session_id)
         if draining is not None:
             draining.discard(ctrl)

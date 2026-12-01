@@ -19,6 +19,9 @@ run, a stopped one, one suspended on a card, one cut off, or an idle one.
   task's own): nobody is there to read that run, so the message is kept;
 * the concurrency cap (or a lost start race) → retry with backoff, then drop
   with a warning. Delivery is best effort.
+
+A message a run ended with still queued (:func:`notify_later`) is delivered
+again, as if it arrived just then.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..messages import user
+from ..steering import Injected
 from ..transcript import InputEntry, entry_to_dict
 from .errors import WebError
 from .run_deps import RunTrigger, build_run_deps
@@ -37,9 +41,13 @@ from .waiting import find_interrupted, find_waiting, resume_interrupted
 if TYPE_CHECKING:
     from .api.deps import RouterDeps
 
-__all__ = ["notify_chat"]
+__all__ = ["notify_chat", "notify_later"]
 
 log = logging.getLogger(__name__)
+
+# The source a redelivered message's run is recorded under: what the sender
+# named it is gone with the mailbox, but not the kind of sender.
+_AGAIN = {"subagent": "subagent-report:unread", "process": "process:unread"}
 
 # Backoff between delivery attempts when the supervisor is at its concurrency
 # cap (or a start race was lost). Long enough for a slot to free up, short
@@ -196,6 +204,27 @@ async def notify_chat(
     log.warning(
         "%s: could not deliver to session %s (supervisor busy); dropped", source, sid
     )
+
+
+def notify_later(deps: "RouterDeps", sid: str, unread: list[Injected]) -> None:
+    """Deliver again, in order and in the background, the reports and exit
+    notices a run of chat ``sid`` ended with unread."""
+
+    async def deliver() -> None:
+        for item in unread:
+            if not isinstance(item.content, str):  # pragma: no cover - text only
+                continue
+            source = _AGAIN.get(item.origin, item.origin)
+            try:
+                await notify_chat(
+                    deps, sid, item.content, origin=item.origin, source=source
+                )
+            except Exception:  # noqa: BLE001 — best effort, like the first try
+                log.warning("%s: delivery to %s failed", source, sid, exc_info=True)
+
+    task = asyncio.create_task(deliver())
+    deps._bg_tasks.add(task)
+    task.add_done_callback(deps._bg_tasks.discard)
 
 
 async def _stopped(deps: "RouterDeps", sid: str) -> bool:

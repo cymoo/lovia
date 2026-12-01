@@ -53,6 +53,11 @@ log = logging.getLogger(__name__)
 #: Checkpoint statuses a run can resume from.
 RESUMABLE = ("interrupted", "running")
 
+#: Who sends the queued messages a run that ends unread does not drop: a
+#: report, a background command's exit. Their sender won't send them again;
+#: a person's message or a schedule's instruction no guardrail saw is dropped.
+KEPT_ORIGINS = ("subagent", "process")
+
 # The result a stop gives the call its run was suspended on.
 _STOPPED = "Not run: the run was stopped while this call waited for approval."
 
@@ -349,7 +354,7 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
     entries += [
         e
         for e in map(entry_from_dict, queued)
-        if isinstance(e, InputEntry) and e.origin in ("subagent", "process", None)
+        if isinstance(e, InputEntry) and (e.origin is None or e.origin in KEPT_ORIGINS)
     ]
     meta: JsonObject = {}
     if snapshot.started_at is not None:

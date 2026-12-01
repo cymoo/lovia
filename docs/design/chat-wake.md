@@ -196,6 +196,7 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 - **子 agent 运行中发消息给父**：见 §4。
 - **按输出内容唤醒**（"日志里出现 ready 时叫我"，类似 Claude Code 的 Monitor）：模型可以写 `until grep -q ready log; do sleep 1; done` 作为一条后台命令，退出即唤醒。退出唤醒已经覆盖。
 - **run 收尾时注入会丢**（背景里那道缝）：现存 bug，影响所有 `inject` 调用方（用户的 `/inject` 和 `/api/chat`、定时触发、子 agent 报告），修法是让 run 在最后一次决定不再接一段时同步封住 mailbox，并让每个调用方处理"被拒"。范围是 supervisor 和 API，不是唤醒；见 #603。同一个 issue 记下：子 agent 报告的投递在关服快照之后仍可能注册新 run。
+  #603 最终没有改调用方：正常结束时，清指针挪到最后一次检查之前，检查到 `_evict` 之间不再让出；其余结束方式在 `_evict` 后同步取出 mailbox 剩下的东西，报告和退出通知在记录写完后经 `notify_later` 重投（停止 → 留在聊天里，被截断 → 续跑，失败 → 唤醒），用户和定时的丢掉，关服时都不投。被停的 run 在记录写成"cancelled"之后才离开 `_draining`。
 - **换目录后作废还在重试的进程通知**：见 §2。
 
 ## 6. 测试

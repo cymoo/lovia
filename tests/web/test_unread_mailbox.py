@@ -54,7 +54,7 @@ async def _start(deps: Any, agent: Agent, sid: str, message: str) -> None:
 
 async def _settled(deps: Any, sid: str) -> None:
     await _poll(lambda: _idle(deps, sid))
-    await asyncio.gather(*deps._bg_tasks)
+    await asyncio.gather(*list(deps.supervisor._redelivering))
 
 
 async def _idle(deps: Any, sid: str) -> bool:
@@ -63,7 +63,8 @@ async def _idle(deps: Any, sid: str) -> bool:
 
 async def test_a_stop_keeps_the_reports_it_left_unread() -> None:
     """A report queued during the stopped turn stays in the chat, below the
-    turns the stop saved; the user's queued message goes, and nothing runs."""
+    turns the stop saved, by the time the stop has drained (what a whole-chat
+    fork waits for); the user's queued message goes, and nothing runs."""
     wait, entered, release = _gated_tool()
     provider = ScriptedProvider([call("wait", {})])
     agent = Agent(name="bot", model=provider, tools=[wait])
@@ -76,7 +77,7 @@ async def test_a_stop_keeps_the_reports_it_left_unread() -> None:
     live.inject("one more thing")
     deps.supervisor.cancel("s1")
     release.set()
-    await _settled(deps, "s1")
+    assert await deps.supervisor.drain("s1")
 
     entries = await deps.session.load("s1")
     report = entries[-1]
@@ -156,3 +157,49 @@ async def test_a_stopped_run_is_stopping_until_its_record_says_so() -> None:
     release.set()
     await _settled(deps, "s4")
     assert seen == [True]
+
+
+async def test_a_message_left_unread_twice_is_only_kept() -> None:
+    """Delivered again, a report is marked; left unread once more (its run
+    cut off again before reading it) it is kept in the chat, never handed to
+    another run — or a run that can't read it would be woken forever."""
+    from lovia.steering import Injected
+    from lovia.web.notify import redeliver
+
+    agent = Agent(name="bot", model=ScriptedProvider([]))
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    await deps.store.upsert("s5", agent="bot", title="chat")
+    await redeliver(
+        deps, "s5", [Injected("[subagent t1] again", "subagent", "again:x")]
+    )
+    (kept,) = await deps.session.load("s5")
+    assert isinstance(kept, InputEntry) and kept.content == "[subagent t1] again"
+    assert await deps.store.list_runs() == []
+
+
+async def test_a_delivery_again_marks_the_message() -> None:
+    wait, entered, release = _gated_tool()
+    agent = Agent(name="bot", model=ScriptedProvider([call("wait", {})]), tools=[wait])
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    await deps.store.upsert("s6", agent="bot", title="chat")
+    await _start(deps, agent, "s6", "go")
+    await asyncio.wait_for(entered.wait(), 5)
+    from lovia.steering import Injected
+    from lovia.web.notify import redeliver
+
+    await redeliver(deps, "s6", [Injected("[subagent t1] late", "subagent", "x")])
+    (queued,) = deps.supervisor.get("s6").mailbox.pending()
+    assert queued.token == "again:x"
+    deps.supervisor.cancel("s6")
+    release.set()
+    assert await deps.supervisor.drain("s6")
+
+
+async def test_nothing_is_delivered_again_once_shutdown_begins() -> None:
+    from lovia.steering import Injected
+
+    agent = Agent(name="bot", model=ScriptedProvider([]))
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    await deps.supervisor.shutdown()
+    deps.supervisor._redeliver_later("s7", [Injected("r", "subagent", "x")])
+    assert not deps.supervisor._redelivering

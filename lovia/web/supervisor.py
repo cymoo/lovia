@@ -1297,7 +1297,7 @@ class RunController:
             # Nothing reaches this mailbox from here on (``get`` no longer
             # finds the run): what is still in it was accepted and read by no
             # run. A waiting run took its own, and keeps the mailbox.
-            unread = [] if waiting_for is not None else self.mailbox.drain()
+            unread = self._unread() if waiting_for is None else []
             if title_args is not None:
                 deps.schedule_title(*title_args)
             if self._user_cancelled or (not succeeded and final_error is None):
@@ -1348,6 +1348,13 @@ class RunController:
                         if self.usage.total_tokens
                         else None,
                     )
+                if unread and status == "cancelled":
+                    # Kept in the chat within the stop's wind-down, so what
+                    # waits for it (``drain``: a whole-chat fork) sees it.
+                    from .notify import redeliver
+
+                    await redeliver(deps, sid, unread)
+                    unread = []
             except Exception as exc:  # pragma: no cover - defensive
                 log.warning("run record write failed for %s: %s", sid, exc)
             finally:
@@ -1372,20 +1379,20 @@ class RunController:
                 ),
             )
             if unread:
-                self._hand_over(unread)
+                self.supervisor._redeliver_later(sid, unread)
 
-    def _hand_over(self, unread: list[Injected]) -> None:
-        """Deliver again what this run left unread, once its record is
-        written: a report or an exit notice goes the way one arriving now
-        would (kept after a stop, continuing a cut-off run, waking an idle
-        chat). A person's or a schedule's message is dropped, as on a stop
+    def _unread(self) -> list[Injected]:
+        """Take what this run leaves unread that goes again, once its record
+        is written (:func:`~lovia.web.notify.redeliver`): a report or an exit
+        notice. A person's or a schedule's message is dropped, as on a stop
         of a waiting run: no guardrail saw it, and the page shows it unsent.
         Nothing goes on a shutdown, nor out of a chat being deleted."""
-        from .notify import notify_later
         from .waiting import KEPT_ORIGINS
 
-        sid = self.session_id
-        shutdown = self.cancel.is_cancelled and not self._user_cancelled
+        unread = self.mailbox.drain()
+        shutdown = self.supervisor._closing or (
+            self.cancel.is_cancelled and not self._user_cancelled
+        )
         kept = (
             []
             if shutdown or self._discard_partial
@@ -1395,10 +1402,9 @@ class RunController:
             log.info(
                 "dropped %d unread message(s) of session %s's run",
                 len(unread) - len(kept),
-                sid,
+                self.session_id,
             )
-        if kept:
-            notify_later(self.deps, sid, kept)
+        return kept
 
 
 # --------------------------------------------------------------------------- #
@@ -1480,6 +1486,9 @@ class RunSupervisor:
         # Set when a controller registers for a session, so a caller following
         # that session's run across suspensions (see :meth:`follow`) wakes.
         self._registered: dict[str, asyncio.Event] = {}
+        # Deliveries of what ended runs left unread; shutdown closes the path.
+        self._redelivering: set[asyncio.Task[None]] = set()
+        self._closing = False
 
     @property
     def max_background_runs(self) -> int:
@@ -1992,9 +2001,23 @@ class RunSupervisor:
             if not draining:
                 self._draining.pop(session_id, None)
 
+    def _redeliver_later(self, session_id: str, unread: list[Injected]) -> None:
+        from .notify import redeliver
+
+        if self._closing:
+            return
+        task = asyncio.create_task(redeliver(self.deps, session_id, unread))
+        self._redelivering.add(task)
+        task.add_done_callback(self._redelivering.discard)
+
     async def shutdown(self, *, grace: float = 10.0) -> None:
         from .waiting import find_waiting, stop_waiting
 
+        # Before the snapshot below: a delivery would start a run past it.
+        self._closing = True
+        for task in list(self._redelivering):
+            task.cancel()
+        await asyncio.gather(*list(self._redelivering), return_exceptions=True)
         ctrls = list(self._controllers.values())
         for c in ctrls:
             if c.pending_approval is not None and not c.is_task:

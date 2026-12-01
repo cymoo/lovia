@@ -649,7 +649,8 @@ class RunInfo(BaseModel):
     status: Literal["running", "blocked_on_approval", "waiting"]
     turns: int
     # What started the run: "user" | "schedule:<id>" | "subagent:<session>"
-    # | "subagent-report:<task>" | "spawn:<session>" — lets a UI tie a live
+    # (":fork" after it for a fork's) | "subagent-report:<task>" |
+    # "spawn:<session>" — lets a UI tie a live
     # run back to what fired it.
     source: str = "user"
     # Epoch seconds when the run began — the sidebar's elapsed ticker.

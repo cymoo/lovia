@@ -1691,6 +1691,16 @@ class ChatStore:
 
         return ref if await self._meta._run(_impl) else None
 
+    async def copy_ui_data(self, source_id: str, target_id: str) -> None:
+        """Copy ``source_id``'s UI data to ``target_id`` under the same refs:
+        a history copied from that chat draws its cards from them."""
+        await self._write(
+            "INSERT INTO chat_ui_data (session_id, id, created_at, payload) "
+            "SELECT ?, id, created_at, payload FROM chat_ui_data "
+            "WHERE session_id = ?",
+            (target_id, source_id),
+        )
+
     async def get_ui_data(self, session_id: str, ref: str) -> bytes | None:
         """The JSON bytes stored under ``ref`` — None unless it belongs to ``session_id``."""
         return await self._read_one(

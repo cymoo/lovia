@@ -1,0 +1,596 @@
+"""A fork under lovia.web: its task chat opens on the parent's conversation as
+it stood at the spawn, and every leg of it — follow-ups and resumes too — runs
+under the fork's guardrail, on the model the spawning run was on."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from pathlib import Path
+from typing import Any, Iterator
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from lovia import Agent, Mailbox, Subagents, tool  # noqa: E402
+from lovia.checkpointer import RunHead  # noqa: E402
+from lovia.messages import Usage  # noqa: E402
+from lovia.plugins.subagents import _FORK_HEAD  # noqa: E402
+from lovia.reliability import RetryPolicy  # noqa: E402
+from lovia.session import STATE_META_KEY  # noqa: E402
+from lovia.tools import Tool  # noqa: E402
+from lovia.transcript import (  # noqa: E402
+    AssistantTextEntry,
+    InputEntry,
+    ToolCallEntry,
+    ToolResultEntry,
+    TranscriptEntry,
+    entry_to_dict,
+)
+from lovia.web import create_app  # noqa: E402
+from lovia.web.builder import Deployment  # noqa: E402
+from lovia.web.config import (  # noqa: E402
+    AssistantConfig,
+    ConfigRuntime,
+    LoadedConfig,
+    WebConfig,
+    storage,
+)
+from lovia.web.config import runtime as runtime_module  # noqa: E402
+from lovia.web.store import ChatStore, RunRow  # noqa: E402
+from lovia.web.subagents import _FORK_DENIED  # noqa: E402
+
+from ..plugins.test_subagents_fork import Forking  # noqa: E402
+from ..scripted_provider import ScriptedProvider, batch, call, text  # noqa: E402
+from .test_interrupted_runs import _Flaky, _gateway_down, _stream  # noqa: E402
+from .test_subagents import GatedProvider, _app, _none, _poll, _task_of  # noqa: E402
+from .test_supervisor import _client, _wait_run  # noqa: E402
+
+FORK = {"prompt": "dig into X", "context": "fork"}
+
+
+def _stand_ins(ran: list[str], names: Any = _FORK_DENIED) -> list[Tool]:
+    """A tool under each of ``names`` that notes it ran: a fork is refused
+    them by name, whatever they do."""
+
+    def make(name: str) -> Tool:
+        @tool(name=name)
+        async def stand_in() -> str:
+            """A stand-in."""
+            ran.append(name)
+            return "ran"
+
+        return stand_in
+
+    return [make(n) for n in sorted(names)]
+
+
+async def _say(deps: Any, sid: str, agent: Agent[Any], message: str) -> None:
+    await deps.supervisor.start(
+        session_id=sid,
+        agent=agent,
+        input=message,
+        is_new=False,
+        title_message=None,
+        autostart=True,
+        source="user",
+    )
+
+
+async def _reported(deps: Any, sid: str, n: int) -> bool:
+    """Whether ``sid`` is idle with ``n`` task reports in it."""
+    if deps.supervisor.get(sid) is not None:
+        return False
+    entries = await deps.session.load(sid)
+    return sum(getattr(e, "origin", None) == "subagent" for e in entries) == n
+
+
+def _said(entries: list[TranscriptEntry]) -> list[str]:
+    return [
+        str(e.content)
+        for e in entries
+        if isinstance(e, AssistantTextEntry)
+        or (isinstance(e, InputEntry) and e.role != "system")
+    ]
+
+
+def _results(entries: list[TranscriptEntry]) -> dict[str, str]:
+    return {e.call_id: e.output for e in entries if isinstance(e, ToolResultEntry)}
+
+
+# --------------------------------------------------------------------------- #
+# what the task chat opens on
+# --------------------------------------------------------------------------- #
+
+
+async def test_a_forks_chat_opens_on_the_parents_conversation() -> None:
+    provider = Forking(
+        [
+            text("hi there"),
+            call("spawn_subagent", FORK),
+            text("spawned"),
+            text("noted"),  # the report
+        ],
+        fork=[text("found X")],
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(fork=True)])
+    deps = _app(agent).state.deps
+    await deps.store.upsert("p", agent="bot", title="chat")
+    ref = await deps.store.put_ui_data("p", b'{"rows": [1]}')
+    await _say(deps, "p", agent, "hello")
+    await _poll(lambda: _none(deps.supervisor.get("p")))
+    await _say(deps, "p", agent, "look into X")
+    await _poll(lambda: _reported(deps, "p", 1))
+
+    task = await _task_of(deps, "p")
+    assert task.title == "dig into X"  # its task, not the head above it
+    seeded, own = await deps.session.segments(task.id)
+    parent = await deps.session.load("p")
+    # The parent's conversation up to the spawning turn, entry for entry, as
+    # one segment carrying the compaction state.
+    assert [entry_to_dict(e) for e in seeded.entries] == [
+        entry_to_dict(e) for e in parent[:3]
+    ]
+    assert _said(seeded.entries) == ["hello", "hi there", "look into X"]
+    assert STATE_META_KEY in seeded.meta
+    assert _said(own.entries) == [_FORK_HEAD + "dig into X", "found X"]
+    # What the fork's first call saw: that, then its task.
+    (first, *_) = provider.views[True]
+    assert _said(first) == [*_said(seeded.entries), _FORK_HEAD + "dig into X"]
+    # Its run says it is a fork's; the cards it inherits have their data.
+    last = (await deps.store.latest_runs([task.id]))[task.id]
+    assert last.source == f"subagent:{task.id}:fork" and last.status == "completed"
+    assert await deps.store.get_ui_data(task.id, ref) == b'{"rows": [1]}'
+    assert "found X" in str(parent[-2].content)  # the report reached the parent
+
+
+async def test_a_parent_that_finishes_first_leaks_nothing_into_the_fork() -> None:
+    # The spawn waits in run_deps while the parent run ends and saves its
+    # spawning turn: the fork still starts from before that turn.
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def run_deps(trigger: Any) -> None:
+        if trigger.source.startswith("subagent:"):
+            entered.set()
+            await release.wait()
+
+    provider = Forking(
+        [call("spawn_subagent", FORK), text("spawned"), text("noted")],
+        fork=[text("found X")],
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(fork=True)])
+    app = create_app(
+        agent, store=ChatStore.in_memory(), titles=False, run_deps=run_deps
+    )
+    deps = app.state.deps
+    await deps.store.upsert("p", agent="bot", title="chat")
+    await _say(deps, "p", agent, "look into X")
+    await asyncio.wait_for(entered.wait(), 5)
+    await _poll(lambda: _none(deps.supervisor.get("p")))
+    assert "spawned" in _said(await deps.session.load("p"))
+    release.set()
+    await _poll(lambda: _reported(deps, "p", 1))
+
+    task = await _task_of(deps, "p")
+    seeded, _own = await deps.session.segments(task.id)
+    assert _said(seeded.entries) == ["look into X"]
+    assert not any(isinstance(e, ToolCallEntry) for e in seeded.entries)
+
+
+async def test_a_failed_seeding_leaves_no_task_chat(monkeypatch) -> None:
+    provider = Forking(
+        [call("spawn_subagent", FORK), text("spawned"), text("noted")],
+        fork=[text("never")],
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(fork=True)])
+    deps = _app(agent).state.deps
+    await deps.store.upsert("p", agent="bot", title="chat")
+    written: list[str] = []
+
+    async def boom(source_id: str, target_id: str) -> None:
+        written.append(target_id)  # after its transcript went in
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(deps.store, "copy_ui_data", boom)
+    await _say(deps, "p", agent, "look into X")
+    await _poll(lambda: _reported(deps, "p", 1))
+
+    (sid,) = written
+    assert await deps.store.list_children("p") == []
+    assert await deps.store.get(sid) is None
+    assert await deps.session.load(sid) == []
+    assert provider.views[True] == []
+    (report,) = [
+        e
+        for e in await deps.session.load("p")
+        if getattr(e, "origin", None) == "subagent"
+    ]
+    assert "disk full" in str(report.content)
+
+
+# --------------------------------------------------------------------------- #
+# what a fork may not do
+# --------------------------------------------------------------------------- #
+
+
+async def test_a_fork_is_refused_the_parents_own_tools_and_goes_on() -> None:
+    ran: list[str] = []
+    refused = [*sorted(_FORK_DENIED), "spawn_subagent", "transfer_to_other"]
+    provider = Forking(
+        [call("spawn_subagent", FORK), text("spawned"), text("noted")],
+        fork=[
+            batch(
+                *(
+                    (name, {"prompt": "x"} if name == "spawn_subagent" else {})
+                    for name in refused
+                )
+            ),
+            text("done anyway"),
+        ],
+    )
+    other = Agent(name="other", model=ScriptedProvider([]))
+    agent = Agent(
+        name="bot",
+        model=provider,
+        tools=_stand_ins(ran),
+        handoffs=[other],
+        plugins=[Subagents(fork=True)],
+    )
+    deps = _app(agent).state.deps
+    await deps.store.upsert("p", agent="bot", title="chat")
+    await _say(deps, "p", agent, "look into X")
+    await _poll(lambda: _reported(deps, "p", 1))
+
+    task = await _task_of(deps, "p")
+    results = _results(await deps.session.load(task.id))
+    assert len(results) == len(refused)
+    assert all("a fork cannot" in out for out in results.values())
+    assert ran == []
+    (report,) = [
+        e
+        for e in await deps.session.load("p")
+        if getattr(e, "origin", None) == "subagent"
+    ]
+    assert "done anyway" in str(report.content)
+
+
+async def test_a_fresh_child_keeps_its_handoffs_and_its_own_subagents() -> None:
+    # A catalog child is not a fork: what it was built with, it may use.
+    ran: list[str] = []
+    gate = asyncio.Event()  # never set: the grandchild only has to start
+    grandchild = Agent(
+        name="deep", model=GatedProvider(ScriptedProvider([text("deeper")]), gate)
+    )
+    helper = Agent(name="helper", model=ScriptedProvider([text("helped")]))
+    child = Agent(
+        name="researcher",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("start_session", {}, "c1"),
+                    ("spawn_subagent", {"prompt": "go"}, "c2"),
+                ),
+                call("transfer_to_helper", {}, call_id="c3"),
+            ]
+        ),
+        tools=_stand_ins(ran, {"start_session"}),
+        handoffs=[helper],
+        plugins=[Subagents(grandchild)],
+    )
+    provider = ScriptedProvider(
+        [call("spawn_subagent", {"prompt": "dig"}), text("spawned"), text("noted")]
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(child, fork=True)])
+    deps = _app(agent).state.deps
+    await deps.store.upsert("p", agent="bot", title="chat")
+    await _say(deps, "p", agent, "look into X")
+    await _poll(lambda: _reported(deps, "p", 1))
+
+    task = (await deps.store.list_children("p"))[0]
+    entries = await deps.session.load(task.id)
+    results = _results(entries)
+    assert ran == ["start_session"]
+    assert results["c2"].startswith("Subagent t1 (deep) started")
+    assert "helped" in _said(entries)
+    last = (await deps.store.latest_runs([task.id]))[task.id]
+    assert last.source == f"subagent:{task.id}"
+    deeper = await _task_of(deps, task.id, live=True)
+    deps.supervisor.cancel(deeper.id)
+    await _poll(lambda: _none(deps.supervisor.get(deeper.id)))
+
+
+async def test_a_follow_up_to_a_fork_is_still_a_guarded_fork() -> None:
+    ran: list[str] = []
+    provider = Forking(
+        [
+            call("spawn_subagent", FORK),
+            text("spawned"),
+            text("noted"),
+            call("send_to_subagent", {"id": "t1", "message": "and more"}),
+            text("asked"),
+            text("noted again"),
+        ],
+        fork=[text("first"), call("start_session", {}, call_id="f1"), text("second")],
+    )
+    agent = Agent(
+        name="bot",
+        model=provider,
+        tools=_stand_ins(ran),
+        plugins=[Subagents(fork=True)],
+    )
+    deps = _app(agent).state.deps
+    await deps.store.upsert("p", agent="bot", title="chat")
+    await _say(deps, "p", agent, "look into X")
+    await _poll(lambda: _reported(deps, "p", 1))
+    await _say(deps, "p", agent, "and more?")
+    await _poll(lambda: _reported(deps, "p", 2))
+
+    (task,) = await deps.store.list_children("p")
+    assert "a fork cannot" in _results(await deps.session.load(task.id))["f1"]
+    assert ran == []
+    runs = await deps.store.list_runs(session_id=task.id)
+    assert len(runs) == 2
+    assert {r.source for r in runs} == {f"subagent:{task.id}:fork"}
+
+
+# --------------------------------------------------------------------------- #
+# the guardrail across resumes: each path hands in the served agent
+# --------------------------------------------------------------------------- #
+
+
+_REFUSED = batch(("start_session", {}, "r1"), ("spawn_subagent", {"prompt": "x"}, "r2"))
+
+
+def _resumable(provider: ScriptedProvider, ran: list[str]) -> Agent[Any]:
+    @tool(permission="ask")
+    async def push() -> str:
+        """Push to the remote."""
+        ran.append("push")
+        return "pushed"
+
+    @tool
+    async def note() -> str:
+        """Take a note."""
+        return "noted"
+
+    return Agent(
+        name="bot",
+        model=provider,
+        tools=[push, note, *_stand_ins(ran, {"start_session"})],
+        plugins=[Subagents(fork=True)],
+    )
+
+
+async def _start_fork(app: Any, agent: Agent[Any]) -> None:
+    """Start ``agent`` in task chat ``t1`` (parent ``p1``) as a fork's run."""
+    store = app.state.deps.store
+    await store.upsert("p1", agent="bot", title="parent")
+    await store.upsert("t1", agent="bot", title="task", parent_id="p1")
+    await app.state.deps.supervisor.start(
+        session_id="t1",
+        agent=agent,
+        input="go",
+        is_new=False,
+        title_message=None,
+        autostart=True,
+        source="subagent:t1:fork",
+        mailbox=Mailbox(),
+    )
+
+
+async def _still_refused(store: ChatStore, ran: list[str]) -> None:
+    results = _results(await store.session.load("t1"))
+    assert "a fork cannot" in results["r1"] and "a fork cannot" in results["r2"]
+    assert "start_session" not in ran
+
+
+async def test_an_answer_resumes_a_fork_under_its_guardrail() -> None:
+    # Answered after the supervisor let go of what it suspended the run with:
+    # the resume runs the served agent, the guardrail read off the record.
+    ran: list[str] = []
+    provider = ScriptedProvider(
+        [call("push", {}, call_id="c1"), _REFUSED, text("done")]
+    )
+    agent = _resumable(provider, ran)
+    store = ChatStore.in_memory()
+    app = create_app(agent, store=store, titles=False, suspend_after=0.2)
+    async with _client(app) as ac:
+        await _start_fork(app, agent)
+        await _wait_run(ac, "t1", status="waiting")
+        app.state.deps.supervisor.forget("t1")
+        res = await ac.post(
+            "/api/chat/approve",
+            json={"session_id": "t1", "call_id": "c1", "decision": "approve"},
+        )
+        assert res.json()["resumed"] is True
+        await _wait_run(ac, "t1", gone=True)
+    assert ran == ["push"]
+    await _still_refused(store, ran)
+
+
+async def test_a_message_continues_a_cut_off_fork_under_its_guardrail() -> None:
+    ran: list[str] = []
+    provider = _Flaky([call("note", {}), _gateway_down(), _REFUSED, text("done")])
+    agent = _resumable(provider, ran)
+    store = ChatStore.in_memory()
+    app = create_app(
+        agent, store=store, titles=False, retry=RetryPolicy(max_attempts=1)
+    )
+    async with _client(app) as ac:
+        await _start_fork(app, agent)
+        await _wait_run(ac, "t1", gone=True)
+        assert (await ac.get("/api/sessions/t1")).json()["waiting"]["kind"] == "message"
+        evs = await _stream(
+            ac, "/api/chat/stream", json={"message": "go on", "session_id": "t1"}
+        )
+        assert [e for e, _ in evs][-1] == "done"
+    await _still_refused(store, ran)
+
+
+async def test_a_page_reattaching_after_a_restart_resumes_a_fork_guarded() -> None:
+    store = ChatStore.in_memory()
+    await store.upsert("p1", agent="bot", title="parent")
+    await store.upsert("t1", agent="bot", title="task", parent_id="p1")
+    assert store.checkpointer is not None
+    await store.checkpointer.append(
+        "run-1",
+        [InputEntry(role="user", content="go", origin="agent")],
+        RunHead(
+            agent_name="bot",
+            usage=Usage(),
+            turns=1,
+            status="interrupted",
+            error={"type": "RunCancelled", "message": "server shutting down"},
+        ),
+    )
+    await store.set_active_run_id("t1", "run-1")
+    await store.start_run(
+        RunRow(
+            id="run-1",
+            session_id="t1",
+            agent="bot",
+            source="subagent:t1:fork",
+            status="interrupted",
+            error=None,
+            started_at=time.time(),
+            finished_at=None,
+            usage=None,
+        )
+    )
+    ran: list[str] = []
+    app = create_app(
+        _resumable(ScriptedProvider([_REFUSED, text("done")]), ran),
+        store=store,
+        titles=False,
+    )
+    async with _client(app) as ac:
+        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "t1"})
+    assert [e for e, _ in evs][-1] == "done"
+    await _still_refused(store, ran)
+
+
+# --------------------------------------------------------------------------- #
+# the model a fork runs on
+# --------------------------------------------------------------------------- #
+
+
+class _Model(Forking):
+    def __init__(self, model: str, parent: list[Any], fork: list[Any]) -> None:
+        super().__init__(parent, fork)
+        self.model = model  # type: ignore[misc]
+        self.supports_vision = False
+        self.max_tokens: int | None = None
+
+
+@pytest.fixture
+def two_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
+    """Serve the default assistant on ``main`` (the default) and ``fast``,
+    each one provider whose scripts a test sets: ``serve(main=…, fast=…)``."""
+    monkeypatch.chdir(tmp_path)
+    providers: dict[str, _Model] = {}
+    clients: list[TestClient] = []
+
+    def make(model: str, **_kw: Any) -> _Model:
+        return providers[model]
+
+    monkeypatch.setattr(runtime_module, "provider_from_string", make)
+
+    def serve(**scripts: tuple[list[Any], list[Any]]) -> TestClient:
+        for name, (parent, fork) in scripts.items():
+            providers[f"{name}-model"] = _Model(f"{name}-model", parent, fork)
+        path = storage.config_path(tmp_path / "home")
+        config = WebConfig(assistant=AssistantConfig(memory=False, followups=False))
+        loaded = LoadedConfig(config, path, storage.display_path(path), exists=False)
+        runtime = ConfigRuntime(
+            deployment=Deployment(workspace=str(tmp_path), home=tmp_path / "home"),
+            loaded=loaded,
+            store=ChatStore.in_memory(),
+        )
+        app = create_app({}, store=runtime.store, config_runtime=runtime, titles=False)
+        client = TestClient(app, base_url="http://localhost").__enter__()
+        clients.append(client)
+        for name in ("main", "fast"):
+            res = client.post(
+                "/api/config/models",
+                json={
+                    "name": name,
+                    "model": f"{name}-model",
+                    "base_url": "https://gw.example/v1",
+                    "api_key": "k",
+                },
+            )
+            assert res.status_code == 201, res.text
+        return client
+
+    serve.providers = providers  # type: ignore[attr-defined]
+    yield serve
+    for client in clients:
+        client.__exit__(None, None, None)
+
+
+def _settled(client: TestClient, sid: str, reports: int) -> Any:
+    """``sid``'s one task, once ``sid`` is idle with ``reports`` reports."""
+    deps = client.app.state.deps  # type: ignore[attr-defined]
+    for _ in range(250):
+        if client.portal.call(_reported, deps, sid, reports):  # type: ignore[union-attr]
+            (task,) = client.portal.call(deps.store.list_children, sid)  # type: ignore[union-attr]
+            return task
+        time.sleep(0.02)
+    raise AssertionError(f"{sid} never settled with {reports} reports")
+
+
+def test_a_fork_runs_on_the_model_its_parent_chat_picked(two_models) -> None:
+    client = two_models(
+        main=([], []),
+        fast=(
+            [call("spawn_subagent", FORK), text("spawned"), text("noted")],
+            [text("forked")],
+        ),
+    )
+    res = client.post("/api/chat", json={"message": "look into X", "model": "fast"})
+    assert res.status_code == 200, res.text
+    task = _settled(client, res.json()["session_id"], 1)
+    assert task.model == "fast"
+    assert len(two_models.providers["fast-model"].views[True]) == 1
+    assert two_models.providers["main-model"].views[True] == []
+
+
+def test_a_follow_up_stays_on_the_forks_model_after_the_parent_switches(
+    two_models,
+) -> None:
+    # The fork was spawned on the default; the parent chat moves to fast and
+    # sends a follow-up from there. The follow-up's agent is a clone on fast,
+    # which the default (no change, to on_model) would leave there.
+    client = two_models(
+        main=(
+            [call("spawn_subagent", FORK), text("spawned"), text("noted")],
+            [text("first"), text("second")],
+        ),
+        fast=(
+            [
+                call("send_to_subagent", {"id": "t1", "message": "and more"}),
+                text("asked"),
+                text("noted again"),
+            ],
+            [],
+        ),
+    )
+    res = client.post("/api/chat", json={"message": "look into X"})
+    sid = res.json()["session_id"]
+    task = _settled(client, sid, 1)
+    assert task.model is None
+    assert (
+        client.patch(f"/api/sessions/{sid}", json={"model": "fast"}).status_code == 200
+    )
+    assert (
+        client.post(
+            "/api/chat", json={"message": "more", "session_id": sid}
+        ).status_code
+        == 200
+    )
+    _settled(client, sid, 2)
+    assert len(two_models.providers["main-model"].views[True]) == 2
+    assert two_models.providers["fast-model"].views[True] == []

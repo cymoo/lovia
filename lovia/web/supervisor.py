@@ -89,6 +89,7 @@ from ..workspace.remote import RemoteWorkspace
 from ..workspace.workspace import LocalWorkspace, WorkspaceSessionBinding
 from .run_deps import RUN_CLIENT, RUN_PROJECT, RUN_SERVER
 from .store import RunRow, grant_context
+from .subagents import as_fork, is_fork_run
 from .waiting import find_interrupted, find_waiting
 from .workspaces import ChatBinding
 
@@ -154,7 +155,8 @@ def agent_grant_context(name: str, agent: "Agent[Any]") -> str:
 
 
 # What started the run this task serves: "user" | "schedule:<id>" |
-# "subagent:<session>" (a child task run) | "subagent-report:<task>" (the
+# "subagent:<session>" (a child task run; "subagent:<session>:fork" a
+# fork's) | "subagent-report:<task>" (the
 # clientless run that delivers a report) | "spawn:<session>" (a chat that
 # session's agent started). Set at the top of every supervised
 # task, so every log line emitted inside that task's context — core RunLoop
@@ -400,6 +402,9 @@ class RunController:
         # (``RunSupervisor.retune``). The chats it creates — a subagent task,
         # a spawned chat — work the same way.
         self.binding = ChatBinding(None, None)
+        # The model the chat had picked when the run started (None: the
+        # default), which the run is on: a fork it spawns goes on there.
+        self.chat_model: str | None = None
         # Whose remembered approvals answer this run's, and under which agent
         # key (``RouterDeps.grant_owner``): a task's are its chat's.
         self.grant_owner: tuple[str, str | None] = (session_id, None)
@@ -1756,6 +1761,8 @@ class RunSupervisor:
                 )
             else:
                 seed = as_new_input(input_to_entries(input)) if input else []
+            if is_fork_run(source):
+                agent = as_fork(agent)
             ctrl = RunController(
                 deps=self.deps,
                 supervisor=self,
@@ -1775,6 +1782,7 @@ class RunSupervisor:
                 chat_created_at=meta.created_at if meta else None,
             )
             ctrl.binding, ctrl.source_agent = binding, handed
+            ctrl.chat_model = meta.model if meta else None
             ctrl.grant_owner = grants
             ctrl.is_task = bool(meta and meta.parent_id)
             ctrl.history_runs = history
@@ -1874,6 +1882,10 @@ class RunSupervisor:
                 else []
             )
             self._check_slot(session_id, cap=cap)  # those awaits, as above
+            # A fork's by what started the run, not by who resumes it: every
+            # resume path hands in the agent without the fork's guardrail.
+            if is_fork_run(records[0].source if records else source):
+                agent = as_fork(agent)
             ctrl = RunController(
                 deps=self.deps,
                 supervisor=self,
@@ -1897,6 +1909,7 @@ class RunSupervisor:
             ctrl.fresh_allowance = fresh_allowance
             ctrl.is_task = bool(meta and meta.parent_id)
             ctrl.binding, ctrl.source_agent = binding, handed
+            ctrl.chat_model = meta.model if meta else None
             ctrl.grant_owner = grants
             ctrl.record_id = record_id
             ctrl.usage = _spent_before(

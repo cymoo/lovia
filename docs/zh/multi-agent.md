@@ -208,7 +208,8 @@ budget=None, max_result_chars=16_000, instructions=None, fork=False)`：
   也写在 `spawn_subagent` 的结果里，UI 可以据此从这次调用找到它保存的子任务。`ChildSpec` 有意不带 deps：一个可能比父运行
   活得更久、或者在另一个进程里运行的子任务，需要自己的 deps。由替换实现来构造，就像
   Web 层通过 [`create_app(run_deps=...)`](web-server.md#运行依赖) 所做的那样，此时 trigger 的
-  `source` 是 `"subagent:<session>"`。`ChildSpec.context` 说明这个任务是不是 fork，每一段都带；
+  `source` 是 `"subagent:<session>"`（fork 的是 `"subagent:<session>:fork"`，它的任务对话从
+  `ChildSpec.seed` 开始）。`ChildSpec.context` 说明这个任务是不是 fork，每一段都带；
   fork 的第一段还带 `ChildSpec.seed`：父对话（`entries`，作为一个 session segment 写入，
   `meta` 里放 `context_state`）、`extra_instructions` 和 `context_policy`，替换实现要把它们交给子运行。
   设了替换实现又打开 `fork`，就是承诺它会这样做。

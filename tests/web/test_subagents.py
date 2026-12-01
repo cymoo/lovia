@@ -10,8 +10,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 from lovia import Agent, RunContext, Subagents, tool  # noqa: E402
-from lovia.exceptions import UserError  # noqa: E402
-from lovia.plugins.subagents import ChildSpec, SubagentReport  # noqa: E402
+from lovia.plugins.subagents import SubagentReport  # noqa: E402
 from lovia.transcript import InputEntry, ModelDelta, TranscriptEntry  # noqa: E402
 from lovia.web import create_app, subagent_deliver, wire_subagents  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
@@ -155,19 +154,6 @@ def test_create_app_auto_wires_and_manual_wire_is_idempotent() -> None:
         wire_subagents=False,
     )
     assert plugin2.deliver is None and plugin2.run_child is None
-
-
-def test_a_fork_plugin_is_refused_until_the_web_runner_seeds_one() -> None:
-    with pytest.raises(UserError, match="fork=True"):
-        _app(Agent(name="bot", model=None, plugins=[Subagents(fork=True)]))
-
-    # One wired by hand answers for its own runner.
-    async def run_child(spec: ChildSpec) -> Any:
-        raise AssertionError("not run here")
-
-    mine = Subagents(fork=True, run_child=run_child)
-    _app(Agent(name="bot", model=None, plugins=[mine]))
-    assert mine.deliver is None
 
 
 def test_wire_subagents_for_embedding_apps() -> None:

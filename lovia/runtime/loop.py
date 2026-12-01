@@ -18,6 +18,7 @@ module owns the orchestration. All mutable run state lives in
 from __future__ import annotations
 
 import asyncio
+import copy
 import inspect
 import logging
 import time
@@ -93,7 +94,7 @@ from ..providers.base import (
     supports_vision,
 )
 from ..reliability import CancelToken, RetryPolicy, RunBudget
-from ..run_context import RunContext
+from ..run_context import ForkSeed, RunContext
 from .result import RunResult
 from ..session import (
     CALIBRATION_META_KEY,
@@ -218,6 +219,8 @@ class RunLoop:
         # already resolved this to the agent's policy. Compaction() sizes
         # itself to the provider's advertised window at call time.
         self.context_policy: ContextPolicy = context_policy or Compaction()
+        # As given (``None`` when none was): what a fork of this run inherits.
+        self._given_policy = context_policy
         # Every run has an id: the checkpoint's when there is one, else one minted
         # here. The run context, the run span and the session segment all name
         # the run by it.
@@ -561,6 +564,9 @@ class RunLoop:
                         # mark where it begins, so a resume settles it rather
                         # than asking the model again.
                         state.candidate_start = len(state.run_entries)
+                    state.turn_start = (
+                        len(state.run_entries) if assistant.tool_calls else None
+                    )
                     state.transcript.extend(turn.turn_entries)
                     state.tool_calls += len(assistant.tool_calls)
                     # The turn has contributed entries to the transcript: from
@@ -853,7 +859,8 @@ class RunLoop:
         step = snapshot.output_step if snapshot is not None else {}
         repairs, continues = step.get("repairs"), step.get("continues")
         candidate, finish = step.get("candidate"), step.get("finish")
-        return RunState(
+        turn_start = step.get("turn")
+        state = RunState(
             run_ctx=run_ctx,
             active=active,
             run_start=run_start,
@@ -879,6 +886,7 @@ class RunLoop:
             output_repair_attempts=repairs if isinstance(repairs, int) else 0,
             output_continues=continues if isinstance(continues, int) else 0,
             candidate_start=candidate if isinstance(candidate, int) else None,
+            turn_start=turn_start if isinstance(turn_start, int) else None,
             last_finish_reason=finish if isinstance(finish, str) else None,
             pending_handoff=(
                 resolve_pending_handoff(agent, snapshot)
@@ -887,6 +895,8 @@ class RunLoop:
             ),
             in_doubt=_in_doubt(snapshot) if snapshot is not None else Counter(),
         )
+        run_ctx._fork_seed = lambda: self._fork_seed(state)
+        return state
 
     async def _resolve_active(
         self, agent: Agent[Any], resources: AsyncExitStack, run_ctx: RunContext[Any]
@@ -1928,6 +1938,26 @@ class RunLoop:
         if agent.workspace.close_after_run:
             _push_cleanup(resources, session.close)
         return session, agent.workspace.tools()
+
+    def _fork_seed(self, state: RunState) -> ForkSeed | None:
+        """What a fork spawned by the running turn's tool calls starts from.
+
+        Sliced here, past the runner's own system head: only the loop knows
+        which leading ``system`` entry is its own (``system_head_len``) and
+        which one a caller supplied, and where the turn began — which no
+        shape of the transcript tells (an opening input may end in assistant
+        text, just like a turn's output).
+        """
+        if state.turn_start is None:
+            return None
+        return ForkSeed(
+            entries=state.transcript[
+                state.system_head_len : state.run_start + state.turn_start
+            ],
+            context_state=copy.deepcopy(state.context_state),
+            extra_instructions=state.extra_instructions,
+            context_policy=self._given_policy,
+        )
 
     async def _persist_session(self, state: RunState) -> None:
         # Append this run's own entries as one segment. Prior history is already

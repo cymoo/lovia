@@ -20,7 +20,7 @@ Example::
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Generic, TypeVar
 
 from .messages import Message, Usage
 from .reliability import CancelToken, RunBudget
@@ -30,10 +30,33 @@ from .transcript import InputEntry, TranscriptEntry, entries_to_messages
 
 if TYPE_CHECKING:
     from .agent import Agent
+    from .context import ContextPolicy
     from .workspace.protocol import WorkspaceSession
 
 
 TDeps = TypeVar("TDeps")
+
+
+@dataclass
+class ForkSeed:
+    """What a run needs to go on from where another run's current turn began:
+    the start of a forked subagent (``ChildSpec.seed``)."""
+
+    entries: list[TranscriptEntry]
+    """The transcript before the turn: prior history and the run's own
+    entries, without the runner's system prompt. Write it into the child's
+    session as one segment."""
+
+    context_state: dict[str, Any]
+    """The context policy's carried state as of the turn (a deep copy): the
+    segment's ``meta`` under ``lovia.session.STATE_META_KEY``, so the child
+    renders the same compacted view instead of deciding afresh."""
+
+    extra_instructions: str | None
+    """The run's ``extra_instructions``, for the child run."""
+
+    context_policy: "ContextPolicy | None"
+    """The run's context policy, for the child run."""
 
 
 @dataclass
@@ -112,6 +135,10 @@ class RunContext(Generic[TDeps]):
     # agent-as-tool sub-runs inherit the parent's tracer and their spans join
     # the same trace.
     _tracer: Tracer | None = field(default=None, repr=False)
+    # What a fork of this run starts from (the Subagents plugin's fork reads
+    # it). Set by the run loop, the only one that knows where the current turn
+    # began; it returns ``None`` before the first one. Internal, like ``_tracer``.
+    _fork_seed: "Callable[[], ForkSeed | None] | None" = field(default=None, repr=False)
 
     @property
     def messages(self) -> list[Message]:

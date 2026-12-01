@@ -37,7 +37,14 @@ from .skills import (
     Skills,
     SkillsError,
 )
-from .subagents import ChildSpec, DeliverFn, RunChildFn, SubagentReport, Subagents
+from .subagents import (
+    ChildSpec,
+    DeliverFn,
+    ForkSeed,
+    RunChildFn,
+    SubagentReport,
+    Subagents,
+)
 from .todo import (
     Todo,
     TodoItem,
@@ -74,6 +81,7 @@ __all__ = [
     "SkillsError",
     "ChildSpec",
     "DeliverFn",
+    "ForkSeed",
     "RunChildFn",
     "SubagentReport",
     "Subagents",

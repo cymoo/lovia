@@ -1,6 +1,6 @@
 # 子代理的第二种：fork
 
-> 状态：设计稿，astra 审过三轮（见文末），未实现 · 2026-12-01 · 范围：core（`plugins/subagents.py`、`runtime/loop.py`、`run_context.py`、`checkpointer.py` 各一小处）；web（`subagents.py`、`supervisor.py`、`default.py`）。
+> 状态：设计稿，astra 审过三轮、Copilot 一轮（见文末），未实现 · 2026-12-02 · 范围：core（`plugins/subagents.py`、`runtime/loop.py`、`run_context.py`、`checkpointer.py` 各一小处）；web（`subagents.py`、`supervisor.py`、`default.py`）。
 >
 > 行号指向 `main`（`f21c90bf`，v0.9.341）。
 
@@ -34,7 +34,7 @@ Claude Code、Codex、deepagents 都有这两种，并且都由模型按次选�
 
 - fork 永远是当前 agent 自己，与 agent 目录无关。`context="fork"` 时不能给 `agent`，给了就拒绝并说明；目录里有多个 agent 时，`agent` 只在白纸时必填。
 - 插件加一个字段 `fork: bool = False`。关着时参数不出现，行为与现在完全相同。
-- 这个字段同时是对 `run_child` 的声明：设了自定义 `run_child` 又把 `fork` 打开，就是承诺它会处理 `ChildSpec.history`。没有"悄悄退化成白纸"这条路。
+- 这个字段同时是对 `run_child` 的声明：设了自定义 `run_child` 又把 `fork` 打开，就是承诺它会处理 `ChildSpec.seed`（§4）。没有"悄悄退化成白纸"这条路。
 
 ### 2. fork 点
 
@@ -69,7 +69,12 @@ core 里（`_run_inline`，`plugins/subagents.py:697`）：
 
 任务消息是一条 `origin="agent"` 的用户消息，由固定的开头加模型写的任务说明组成。开头只陈述事实：以上是你和父代理共有的上下文；父代理在另一边继续，看不到你做的事，只看得到你最后一条消息；你不能创建或管理子代理，也不能转交对话。
 
-`ChildSpec` 加两个字段：`history` 和 `context_state`，白纸时都是 `None`。
+`ChildSpec` 加两个字段：
+
+- `context`：`"fresh"` 或 `"fork"`。每一段任务 run 都带，包括继续一个已结束的任务。
+- `seed`：§3 那个入口返回的整包东西（正文、压缩状态、`extra_instructions`、run 级上下文策略）。只在 fork 第一次启动时有，其余时候是 `None`。
+
+`run_child` 只拿得到 `ChildSpec`，拿不到父 run 的 `RunContext`，所以这四样必须都在 `seed` 里，由 `run_child` 原样交给子 run。web 的 supervisor 今天不给 run 传 `extra_instructions` 和上下文策略，这两项在 `lovia web` 里总是空的；自己写 `run_child` 的部署要转交。
 
 fork 的种类不另外持久化：`context="fork"` 就在那次 spawn 调用的参数里，继续一个已结束的任务时（`_recall`，`plugins/subagents.py:894`）从记录里读回来，重新得到同一个带 guardrail 的克隆。
 
@@ -83,22 +88,24 @@ fork 的工具列表必须和父代理一样，所以不能像白纸那样去掉
 | --- | --- | --- |
 | core | 插件自己的四个工具 | 不递归；fork 的记录里有父对话的 spawn 调用，`send_to_subagent` 会从记录里认出它们 |
 | core | 所有 handoff | 转交之后生效的是目标 agent 的 guardrail，限制就没了；白纸本来也去掉了 handoff |
-| web | 定时任务、记忆写入、`ask_human`、`show_chart` / `show_table` / `show_html` | 与白纸子代理没有这些工具的理由相同（`web/builder.py:509`） |
+| web | Scheduling 插件的全部工具（`schedule_run`、`list_schedules`、`cancel_schedule`、`start_session`）、记忆写入、`ask_human`、`show_chart` / `show_table` / `show_html` | 与白纸子代理没有这些工具的理由相同（`web/builder.py:509`） |
+
+`start_session` 要单独说一句：它不是定时，而是立刻用注册的 agent 开一个新对话，来源是 `spawn:`（`web/scheduling.py:423`），不带任何限制。漏掉它，fork 就能借它开出一个不受限的 agent。
 
 fork 因此不能再 spawn，深度固定为一层。其余照常可用，包括 MCP 工具、Skills、Todo，以及 web 里 Introspection 的跨对话读取。也就是说 fork 在这几项上的能力和主助手相同，比 `default_app` 的白纸子代理多。
 
-**web 里按 run 的来源加 guardrail，加在 supervisor 的入口。** web 恢复一个 run 时，有三条路会用注册的那个 agent 而不是当初的克隆：进程重启后回答审批（`web/waiting.py:161`）、继续一个被中断的 run（`web/waiting.py:287`）、以及重启后打开任务对话时页面自动接上（`web/api/chat.py:693`）。只在启动时给克隆加 guardrail 的话，fork 恢复后限制就没了。
+**web 里 guardrail 只加给 fork 的 run，按 run 的来源认，加在 supervisor 的入口。** web 恢复一个 run 时，有三条路会用注册的那个 agent 而不是当初的克隆：进程重启后回答审批（`web/waiting.py:161`）、继续一个被中断的 run（`web/waiting.py:287`）、以及重启后打开任务对话时页面自动接上（`web/api/chat.py:693`）。只在启动时给克隆加 guardrail 的话，fork 恢复后限制就没了。
 
-三条路都经过 `supervisor.start_resume`（`web/supervisor.py:1808`），新 run 都经过 `supervisor.start`。所以规则定在这两个入口：run 的来源是 `subagent:` 时，给传进来的 agent 加上这条 guardrail。`start` 看传入的来源；`start_resume` 看原来那条 run 记录的来源，它本来就读这条记录，而调用方传的来源默认是 `"user"`，不能信。不用新增持久化，调用方也不用知道这件事。
+三条路都经过 `supervisor.start_resume`（`web/supervisor.py:1808`），新 run 都经过 `supervisor.start`。fork 的 run 用一个认得出的来源：`subagent:<session>:fork`，由 `run_child` 按 `spec.context` 写。规则定在这两个入口：来源是 fork 的，就给传进来的 agent 加上这条 guardrail。`start` 看传入的来源；`start_resume` 看原来那条 run 记录的来源，它本来就读这条记录，而调用方传的来源默认是 `"user"`，不能信。来源本来就记在 run 记录里，不用新增持久化；现有两处按前缀 `subagent:` 做的判断（`web/notify.py:271`、`static/js/sessions.js:249`）照常成立。
 
-这条规则不区分白纸和 fork。白纸子代理本来就没有这些工具，多一条 guardrail 不改变它的行为。
+白纸子代理的 run 不加。配置进目录的 agent 可以有自己的 handoff，甚至自己的 Subagents 插件，web 的接线明确支持这种嵌套（`web/subagents.py:381`）。给所有 `subagent:` 的 run 都加，会让它们突然不能转交、不能再 spawn，违背 §1 "关着时行为与现在完全相同"。
 
 工具之外还有两处插件行为，guardrail 管不到：
 
 - **Memory 在 run 结束时归档这个 run 说过的话**（`plugins/memory/plugin.py:1168`）。fork 带着 Memory，所以它的 run 会被归档。不处理，见"待定"第 3 项。
 - **Todo 会从记录里恢复父对话的计划**（`plugins/todo.py:245`）。fork 看到的是父对话的计划，可以在自己的对话里改，父对话不受影响。不处理。
 
-用户直接在任务对话里发消息时，run 的来源不是 `subagent:`，跑的是注册的那个 agent，不带这些限制。白纸任务今天就是这样。
+用户直接在任务对话里发消息时，run 的来源是 `"user"`，跑的是注册的那个 agent，不带这些限制。白纸任务今天就是这样。
 
 ### 6. 缓存：尽力而为
 
@@ -125,9 +132,9 @@ fork 的第一个请求与父代理上一次请求，在这些部分通常相同
 
 ### 7. web
 
-正文在 spawn 调用里就定下来了（`ChildSpec.history`），web 只负责把它写进任务对话，不再回头去读父对话的 session。这一点要紧：`run_child` 是后台跑的，中间还要等部署方的钩子，父 run 可能在这期间结束并把发出 spawn 的那一轮写进 session；这时再去复制"父对话已完成的部分"，就会把本该排除的内容带进来。
+正文在 spawn 调用里就定下来了（`ChildSpec.seed`），web 只负责把它写进任务对话，不再回头去读父对话的 session。这一点要紧：`run_child` 是后台跑的，中间还要等部署方的钩子，父 run 可能在这期间结束并把发出 spawn 的那一轮写进 session；这时再去复制"父对话已完成的部分"，就会把本该排除的内容带进来。
 
-- `spec.history` 整体作为一个 segment 写入，`meta` 带压缩状态。
+- `seed` 里的正文整体作为一个 segment 写入，`meta` 带压缩状态。
 - 父对话的界面数据（图表、表格，`chat_ui_data`）按对话整份复制过来，继承的卡片才有内容可画。多带了 spawn 之后才产生的也无妨，没有卡片引用它们。
 - 顺序和 `store.fork` 一样（`web/store.py:1298`）：先写到一个还没人知道的新 id 下，写完再插入让对话存在的那一行；中途失败就清掉。不会出现只写了一半的任务对话。
 
@@ -159,7 +166,7 @@ fork 可以写文件，和白纸一样受继承来的工作区策略约束。并
 | 期 | 内容 | 规模（含测试） |
 | --- | --- | --- |
 | 1 | core：参数、轮次边界（含检查点）、`RunContext` 入口、seed session、guardrail、测试 | 约 200 行 |
-| 2 | web：写入继承的 segment 和界面数据、supervisor 入口按来源加 guardrail、任务对话记下模型、`default_app` 打开 | 约 200 行 |
+| 2 | web：写入继承的 segment 和界面数据、fork 的来源标记和 supervisor 入口的 guardrail、任务对话记下模型、`default_app` 打开 | 约 200 行 |
 
 第 1 期之后 `fork` 默认关着，web 不受影响。
 
@@ -191,6 +198,12 @@ fork 可以写文件，和白纸一样受继承来的工作区策略约束。并
    - 只对子任务的 run 不归档。最准确，但 Memory 看不到 run 的来源，要么给它加开关并在克隆时换掉实例，要么加一个通用的"子 run"标记。
 
 ## 评审记录
+
+**Copilot（#614，2026-12-02）。** 三条都采纳；改后的内容没有再审，留给实现 PR 的代码评审。
+
+- guardrail 加给所有 `subagent:` 的 run 会误伤配置进目录的白纸子代理，它们可以有自己的 handoff 和 Subagents 插件。改为只加给 fork，用来源 `subagent:<session>:fork` 认（§5）。这个问题出在第 2 轮之后加的"不分白纸和 fork"，astra 三轮都没有指出。
+- web 的拒绝列表写的是"定时任务"，没有点名 `start_session`，而它会立刻开出一个不受限的 agent。改为列出 Scheduling 插件的全部工具（§5）。
+- `ChildSpec` 只加了正文和压缩状态，自定义的 `run_child` 拿不到 `extra_instructions` 和上下文策略。改为一个 `seed` 字段装整包，另加 `context` 说明这段 run 是不是 fork（§4）。
 
 **astra 第 3 轮（2026-12-01）。** 一个阻断项，两处修正，都已改；改后的这三处没有再审，留给实现 PR 的代码评审。
 

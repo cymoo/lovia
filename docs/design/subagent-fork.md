@@ -74,7 +74,14 @@ core 里（`_run_inline`，`plugins/subagents.py:697`）：
 - `context`：`"fresh"` 或 `"fork"`。每一段任务 run 都带，包括继续一个已结束的任务。
 - `seed`：§3 那个入口返回的整包东西（正文、压缩状态、`extra_instructions`、run 级上下文策略）。只在 fork 第一次启动时有，其余时候是 `None`。
 
-`run_child` 只拿得到 `ChildSpec`，拿不到父 run 的 `RunContext`，所以这四样必须都在 `seed` 里，由 `run_child` 原样交给子 run。web 的 supervisor 今天不给 run 传 `extra_instructions` 和上下文策略，这两项在 `lovia web` 里总是空的；自己写 `run_child` 的部署要转交。
+`run_child` 只拿得到 `ChildSpec`，拿不到父 run 的 `RunContext`，所以这四样必须都在 `seed` 里，由 `run_child` 原样交给子 run。
+
+在 `lovia web` 里，后两样的情况不同：
+
+- `extra_instructions`：supervisor 不给 run 传，`seed` 里总是空的。
+- 上下文策略：supervisor 给每个 run 都传服务器级的那一个（`create_app(context_policy=...)`，`web/supervisor.py:1095`），所以 `seed` 里可以不为空。fork 的 run 同样经过 supervisor，自动拿到同一个，不靠 `seed` 转交。
+
+要自己转交这两样的，是不经过 supervisor 的 `run_child`。
 
 fork 的种类不另外持久化：`context="fork"` 就在那次 spawn 调用的参数里，继续一个已结束的任务时（`_recall`，`plugins/subagents.py:894`）从记录里读回来，重新得到同一个带 guardrail 的克隆。
 
@@ -198,6 +205,8 @@ fork 可以写文件，和白纸一样受继承来的工作区策略约束。并
    - 只对子任务的 run 不归档。最准确，但 Memory 看不到 run 的来源，要么给它加开关并在克隆时换掉实例，要么加一个通用的"子 run"标记。
 
 ## 评审记录
+
+**Copilot（#615，2026-12-02）。** 采纳：§4 说 web 的 supervisor 不传上下文策略，不对，它给每个 run 都传服务器级的那一个。设计不变，改正这句话。
 
 **Copilot（#614，2026-12-02）。** 三条都采纳；改后的内容没有再审，留给实现 PR 的代码评审。
 

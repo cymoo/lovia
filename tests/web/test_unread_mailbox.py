@@ -277,3 +277,68 @@ async def test_nothing_is_delivered_again_once_shutdown_begins() -> None:
     await deps.supervisor.shutdown()
     deps.supervisor._redeliver_later("s7", [Injected("r", "subagent", "x")])
     assert not deps.supervisor._redelivering
+
+
+class _Fails(ScriptedProvider):
+    async def stream(self, entries: Any, **kw: Any) -> Any:
+        self.calls.append([])
+        raise RuntimeError("boom")
+        yield  # pragma: no cover - an async generator
+
+
+async def test_a_stop_during_a_failures_write_keeps_the_report_with_it() -> None:
+    """The failed run is saving what it showed when the user stops it: the
+    stop's report follows that write, inside what a follow-up waits for."""
+    agent = Agent(name="bot", model=_Fails([]))
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    await deps.store.upsert("s10", agent="bot", title="chat")
+    append, saving, release = deps.session.append, asyncio.Event(), asyncio.Event()
+
+    async def gated(sid: str, entries: Any, **kw: Any) -> Any:
+        if not saving.is_set():
+            saving.set()
+            await release.wait()
+        return await append(sid, entries, **kw)
+
+    deps.session.append = gated
+    await _start(deps, agent, "s10", "go")
+    await asyncio.wait_for(saving.wait(), 5)
+    deps.supervisor.get("s10").inject("[subagent t1] findings", origin="subagent")
+    deps.supervisor.cancel("s10")
+    release.set()
+    await deps.supervisor.settle("s10")  # what a follow-up's start waits for
+    entries = await deps.session.load("s10")
+    assert entries[-1] == InputEntry(
+        role="user", content="[subagent t1] findings", origin="subagent"
+    )
+
+
+async def test_without_a_checkpointer_a_stops_report_comes_after_the_run() -> None:
+    """The loop may still store the stopped leg itself: the report is kept
+    once the run is over, below whatever it stored."""
+    from lovia.stores.session import InMemorySession
+
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class Gated(ScriptedProvider):
+        async def stream(self, entries: Any, **kw: Any) -> Any:
+            entered.set()
+            await release.wait()
+            async for delta in super().stream(entries, **kw):
+                yield delta
+
+    agent = Agent(name="bot", model=Gated([text("the answer")]))
+    store = ChatStore(InMemorySession(), meta_path=":memory:")
+    deps = create_app(agent, store=store, titles=False).state.deps
+    await deps.store.upsert("s11", agent="bot", title="chat")
+    await _start(deps, agent, "s11", "go")
+    await asyncio.wait_for(entered.wait(), 5)
+    deps.supervisor.get("s11").inject("[subagent t1] findings", origin="subagent")
+    deps.supervisor.cancel("s11")  # during the final answer: the run completes
+    release.set()
+    await _settled(deps, "s11")
+    entries = await deps.session.load("s11")
+    assert isinstance(entries[-2], AssistantTextEntry)  # the leg, stored by the loop
+    assert entries[-1] == InputEntry(
+        role="user", content="[subagent t1] findings", origin="subagent"
+    )

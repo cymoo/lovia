@@ -691,20 +691,28 @@ class RunController:
         it, below and on their own (the leg may be stored already, or have
         nothing to fold): their senders won't send them again, and a follow-up
         reads the chat only once this write lands (:meth:`RunSupervisor.settle`).
-        A failed run's go again, through its input guardrails, once it is over.
+        A stop during a failure's write chains them onto it. A failed run's go
+        again, through its input guardrails, once it is over; so do a stop's
+        without a checkpointer, as the loop may still store the leg after.
         """
         from .waiting import KEPT_ORIGINS
 
-        if self._frozen is not None or self.deps.session is None:
+        if self.deps.session is None:
+            return
+        notices: list[TranscriptEntry] = (
+            [
+                InputEntry(role="user", content=item.content, origin=item.origin)
+                for item in self.mailbox.pending()
+                if item.origin in KEPT_ORIGINS and self.mailbox.remove(item.token)
+            ]
+            if self._user_cancelled and self.deps.store.checkpointer is not None
+            else []
+        )
+        if (prior := self._frozen) is not None:
+            if notices:
+                self._frozen = asyncio.ensure_future(self._after(prior, notices))
             return
         run_id, entries = self._seen()
-        notices: list[TranscriptEntry] = [
-            InputEntry(role="user", content=item.content, origin=item.origin)
-            for item in self.mailbox.pending()
-            if self._user_cancelled
-            and item.origin in KEPT_ORIGINS
-            and self.mailbox.remove(item.token)
-        ]
         if (run_id is None or not entries) and not notices:
             return
         # The pointer names the current leg — past the mirror's on an
@@ -785,6 +793,13 @@ class RunController:
                 self.deps.emit(
                     "session_appended", SessionAppendedData(session_id=self.session_id)
                 )
+
+    async def _after(
+        self, prior: asyncio.Future[None], notices: list[TranscriptEntry]
+    ) -> None:
+        # Shielded: a caller giving up on this write must not cancel that one.
+        await asyncio.shield(prior)
+        await self._write_frozen(None, [], notices, time.time(), None)
 
     async def _write_seen(
         self,

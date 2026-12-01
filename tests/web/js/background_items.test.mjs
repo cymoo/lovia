@@ -116,25 +116,32 @@ test('the button shows the first that holds', () => {
     tone: 'idle',
     running: 0,
     waiting: 0,
-    asks: false,
+    waitsFor: null,
     total: 2,
   });
   assert.deepEqual(state([cmd('y'), failed], [task('a')], running).running, 2);
 });
 
-test('the button counts what waits on the user, and whether all of it asks', () => {
+test('the button counts what waits on the user, and what for when it is one thing', () => {
   const state = (live) => buttonState(buildItems([cmd('y')], [task('a'), task('b')], live), new Set());
   const approval = state(runs({ session_id: 'a', waits_on: { kind: 'approval' } }));
-  assert.deepEqual([approval.waiting, approval.asks, approval.running], [1, false, 2]);
-  const question = state(runs({ session_id: 'a', waits_on: { kind: 'question' } }));
-  assert.deepEqual([question.waiting, question.asks], [1, true]);
+  assert.deepEqual([approval.waiting, approval.waitsFor, approval.running], [1, 'approval', 2]);
+  const call = state(runs({ session_id: 'a', waits_on: { kind: 'call' } }));
+  assert.deepEqual([call.waiting, call.waitsFor], [1, 'call']);
   const both = state(
+    runs(
+      { session_id: 'a', waits_on: { kind: 'question' } },
+      { session_id: 'b', waits_on: { kind: 'question' } },
+    ),
+  );
+  assert.deepEqual([both.waiting, both.waitsFor], [2, 'question']);
+  const mixed = state(
     runs(
       { session_id: 'a', waits_on: { kind: 'question' } },
       { session_id: 'b', waits_on: { kind: 'approval' } },
     ),
   );
-  assert.deepEqual([both.waiting, both.asks], [2, false]);
+  assert.deepEqual([mixed.waiting, mixed.waitsFor], [2, null]);
 });
 
 test('only failures seen to happen are news', () => {

@@ -16,7 +16,10 @@ from lovia.plugins.subagents import _FORK_HEAD, ChildSpec
 from lovia.runtime.result import RunResult
 from lovia.stores.checkpointer import InMemoryCheckpointer
 from lovia.tools import tool
+from lovia.context.state import CompactionState
+from lovia.session import STATE_META_KEY
 from lovia.transcript import (
+    AssistantTextEntry,
     InputEntry,
     ModelDelta,
     ToolCallEntry,
@@ -256,6 +259,46 @@ async def test_the_forks_first_view_is_the_parents_last_one_plus_its_task() -> N
         role="user", content=_FORK_HEAD + "dig", origin="agent"
     )
     assert provider.tools[True][0] == provider.tools[False][1]
+
+
+async def test_a_fork_keeps_the_compaction_decisions_the_parent_had_made() -> None:
+    # A decision the policy would not make again here (the conversation is far
+    # under any threshold): only the carried state can account for it.
+    decided = CompactionState()
+    decided.cleared.add("c_old")
+    carried: dict[str, Any] = {}
+    decided.save(carried)
+    session = InMemorySession()
+    await session.append(
+        "s",
+        [
+            InputEntry(role="user", content="earlier"),
+            ToolCallEntry(call_id="c_old", name="note", arguments="{}"),
+            ToolResultEntry(call_id="c_old", output="OLD-RESULT"),
+            AssistantTextEntry(content="done"),
+        ],
+        meta={STATE_META_KEY: carried},
+    )
+    provider = Forking(
+        [
+            batch(
+                ("spawn_subagent", {"prompt": "dig", "context": "fork"}, "c_f"),
+                ("wait_subagents", {}, "c_wait"),
+            ),
+            text("final"),
+        ],
+        fork=[text("dug")],
+    )
+    parent = Agent(
+        name="main", model=provider, tools=[note], plugins=[Subagents(fork=True)]
+    )
+    await Runner.run(parent, "go", session=session, session_id="s")
+
+    spawning = provider.views[False][0]
+    first = provider.views[True][0]
+    assert "OLD-RESULT" not in _results(spawning)["c_old"]  # the parent's view
+    assert first[:-1] == spawning
+    assert "OLD-RESULT" not in _results(first)["c_old"]
 
 
 async def test_a_fork_whose_task_crosses_the_threshold_compacts_and_runs() -> None:

@@ -3896,14 +3896,25 @@ button.lv-question-option:hover {
 .lv-task-approval > .lv-approval {
   margin: 0;
 }
-.lv-task-approval-head {
+/* Whose request it is, atop the card, set off from the question under it. */
+.lv-task-approval-from {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
-  margin: 0 4px 4px;
+  margin: -3px 0 11px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--lv-border);
   font-size: 12px;
   color: var(--lv-muted);
+}
+.lv-task-approval-from > svg {
+  flex-shrink: 0;
+}
+.lv-task-approval-who {
+  flex-shrink: 0;
+  font-weight: 500;
+  color: var(--lv-ink-2);
 }
 .lv-task-approval-title {
   flex: 1;

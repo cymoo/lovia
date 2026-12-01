@@ -92,6 +92,9 @@ class RunHead:
     # index in ``entries`` where a final answer not yet judged begins. Set
     # with the model turn that gave it, cleared when it is accepted or sent
     # back: a resume that finds it settles that answer before asking again.
+    # ``turn``, its counterpart for a turn that asked for tools: the index
+    # where that turn begins, which a fork spawned by one of its calls (run
+    # by a resume, maybe) starts from.
     output_step: JsonObject = field(default_factory=dict)
     # Ids of the tool calls that may already have been running, with no
     # result, when the run stopped (an id once per such call). Exact in a head written as the run ends;

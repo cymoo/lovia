@@ -144,8 +144,9 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
 
 父 Agent 会获得四个工具；系统提示还会在每轮注明后台任务的当前状态：
 
-- `spawn_subagent(prompt, agent=...)`：用一段无需依赖父对话的完整提示词启动子 Agent；
+- `spawn_subagent(prompt, agent=..., context=...)`：用一段无需依赖父对话的完整提示词启动子 Agent；
   子 Agent 看不到父对话。正在运行的任务达到 `max_concurrent` 后，新任务会被拒绝。
+  设了 `fork=True` 时，模型也可以传 `context="fork"`（见下文）。
 - `wait_subagents(ids=None, timeout_seconds=60)`：等待指定任务完成或超时，并收取
   已完成任务的报告。如果报告已经自动进入消息队列、但还没有被模型读取，它会从
   队列中撤回并直接返回，因此同一份报告不会出现两次。
@@ -162,7 +163,7 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
 - `cancel_subagent(id)`：请求子 Agent 停止；被取消的任务不会产生报告。
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
-budget=None, max_result_chars=16_000, instructions=None)`：
+budget=None, max_result_chars=16_000, instructions=None, fork=False)`：
 
 - 使用内置 runner 时，子运行继承父运行的 `deps` 和 Tracer，Token 用量也计入父运行的
   `usage`，这一点与 `as_tool` 相同。每个子 Agent 使用独立的取消令牌；
@@ -192,6 +193,12 @@ budget=None, max_result_chars=16_000, instructions=None)`：
 - `Subagents()` 未指定 `agents` 时，会以当前 Agent 为模板，但移除 `plugins`
   和 `handoffs`。这样既不会递归派生，也不会共享插件状态；模型、指令、工具和
   Workspace 保持不变。
+- `fork=True` 增加第二种子 Agent，由模型在每次 spawn 时选：`context="fork"` 让当前 Agent
+  自己从父对话出发，记录截止到发出这次 spawn 的那一轮之前，再接上任务说明。适合依赖父对话
+  已有结论的工作，或从同一起点并行分出的几路；`"fresh"`（默认）仍是白纸子 Agent。fork 保留父
+  Agent 的工具、插件、`extra_instructions` 和上下文策略，所以第一个请求通常还能读到 provider
+  的缓存；一条工具护栏拒绝它调用本插件的四个工具和所有 handoff，fork 因此只有一层。它不能和
+  `agent` 一起用。
 - `run_child` 是面向服务层的高级扩展点，用来接管子 Agent 的执行过程。它接收
   `ChildSpec` 并返回子运行的 `RunResult`；Web 层借此把任务交给自己的运行管理器。
   启动子运行时传 `user(spec.prompt, origin="agent")`：这段提示是父模型写的，直接传字符串会被记成
@@ -201,7 +208,10 @@ budget=None, max_result_chars=16_000, instructions=None)`：
   也写在 `spawn_subagent` 的结果里，UI 可以据此从这次调用找到它保存的子任务。`ChildSpec` 有意不带 deps：一个可能比父运行
   活得更久、或者在另一个进程里运行的子任务，需要自己的 deps。由替换实现来构造，就像
   Web 层通过 [`create_app(run_deps=...)`](web-server.md#运行依赖) 所做的那样，此时 trigger 的
-  `source` 是 `"subagent:<session>"`。
+  `source` 是 `"subagent:<session>"`。`ChildSpec.context` 说明这个任务是不是 fork，每一段都带；
+  fork 的第一段还带 `ChildSpec.seed`：父对话（`entries`，作为一个 session segment 写入，
+  `meta` 里放 `context_state`）、`extra_instructions` 和 `context_policy`，替换实现要把它们交给子运行。
+  设了替换实现又打开 `fork`，就是承诺它会这样做。
 
 ## 组合更复杂的流程
 

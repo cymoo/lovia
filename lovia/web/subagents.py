@@ -31,7 +31,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from ..agent import Agent
-from ..exceptions import RunCancelled
+from ..exceptions import RunCancelled, UserError
 from ..handoff import Handoff
 from ..messages import user
 from ..plugins.subagents import (
@@ -372,6 +372,14 @@ def _wire(deps: "RouterDeps") -> int:
                 and plugin.run_child is None
                 and id(plugin) not in wired
             ):
+                if plugin.fork:
+                    # This runner starts a task chat from the prompt alone: a
+                    # fork would be told it shares a conversation it never got.
+                    raise UserError(
+                        "Subagents(fork=True) is not supported under lovia.web yet",
+                        hint="Turn fork off for served agents, or wire a "
+                        "run_child of your own that runs ChildSpec.seed.",
+                    )
                 plugin.deliver = deliver
                 plugin.run_child = run_child
                 wired.add(id(plugin))

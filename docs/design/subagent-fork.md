@@ -1,6 +1,6 @@
 # 子代理的第二种：fork
 
-> 状态：设计稿，astra 审过三轮、Copilot 一轮（见文末），未实现 · 2026-12-02 · 范围：core（`plugins/subagents.py`、`runtime/loop.py`、`run_context.py`、`checkpointer.py` 各一小处）；web（`subagents.py`、`supervisor.py`、`default.py`）。
+> 状态：设计稿，astra 审过三轮、Copilot 一轮（见文末）；第 1 期（core）已实现（v0.9.342），第 2 期（web）未实现 · 2026-12-02 · 范围：core（`plugins/subagents.py`、`runtime/loop.py`、`run_context.py`、`checkpointer.py` 各一小处）；web（`subagents.py`、`supervisor.py`、`default.py`）。
 >
 > 行号指向 `main`（`f21c90bf`，v0.9.341）。
 

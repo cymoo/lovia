@@ -159,8 +159,10 @@ result = await Runner.run(agent, "Research X and Y, then compare them.")
 
 The model gets four tools and a per-turn status reminder:
 
-- `spawn_subagent(prompt, agent=...)` — start a child on a self-contained
-  prompt (the child sees nothing else). Declines beyond `max_concurrent`.
+- `spawn_subagent(prompt, agent=..., context=...)` — start a child on a
+  self-contained prompt (the child sees nothing else). Declines beyond
+  `max_concurrent`. With `fork=True` the model can pass `context="fork"`
+  instead (below).
 - `wait_subagents(ids=None, timeout_seconds=60)` — block until a targeted
   child finishes (or the timeout passes) and collect its report. A report
   whose automatic mailbox push has not been seen yet is *withdrawn* and
@@ -184,7 +186,7 @@ The model gets four tools and a per-turn status reminder:
 - `cancel_subagent(id)` — cooperative stop, no report.
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
-budget=None, max_result_chars=16_000, instructions=None)`:
+budget=None, max_result_chars=16_000, instructions=None, fork=False)`:
 
 - With the built-in runner, children inherit the parent's `deps` and tracer,
   and their token usage folds into the parent's `usage` — like `as_tool`
@@ -225,6 +227,15 @@ budget=None, max_result_chars=16_000, instructions=None)`:
 - `Subagents()` with no catalog spawns a clone of the current agent with
   `plugins` and `handoffs` stripped — no recursive spawning, no shared
   plugin state; model, instructions, tools, and workspace carry over.
+- `fork=True` adds a second kind the model picks per spawn:
+  `context="fork"` starts the current agent itself on the conversation as it
+  stood before the spawning turn, then the prompt — for work that builds on
+  what the conversation has established, or several branches from one
+  point; `"fresh"` (the default) stays the blank child. A fork keeps the
+  parent's tools, plugins, `extra_instructions` and context policy, so its
+  first request can usually reuse the provider's prompt cache; a tool
+  guardrail refuses it this plugin's four tools and every handoff, so a fork
+  goes one level deep. It cannot be combined with `agent`.
 - `run_child` (advanced) swaps *how* a child executes: an override receives a
   `ChildSpec` and returns the child's `RunResult` — this is the seam the web
   layer uses to route children through its run supervisor. Start the child on
@@ -238,7 +249,12 @@ budget=None, max_result_chars=16_000, instructions=None)`:
   outlive its parent, or run in another process, needs its own. The override
   builds them, as the web layer does through
   [`create_app(run_deps=...)`](web-server.md#run-deps), whose trigger then
-  has `source="subagent:<session>"`.
+  has `source="subagent:<session>"`. `ChildSpec.context` says whether the
+  task is a fork, on every leg; a fork's first leg also carries
+  `ChildSpec.seed` — the conversation (`entries`, to write as one session
+  segment with `context_state` in its `meta`), `extra_instructions` and
+  `context_policy` — which the override must hand to the child run. Setting
+  `fork=True` with an override is the promise that it does.
 
 ## Compose larger patterns
 

@@ -46,15 +46,26 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Annotated, Any, Awaitable, Callable, Sequence
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Awaitable,
+    Callable,
+    Literal,
+    Sequence,
+)
 
 from .. import events
+from ..approvals import Verdict
 from ..exceptions import RunCancelled, UserError
 from ..guardrails import Continue
+from ..handoff import Handoff, build_handoff_tool
 from ..hooks import AgentHooks
-from ..messages import user
+from ..messages import ToolCall, user
 from ..reliability import DEFAULT_MAX_TURNS, CancelToken, RunBudget
-from ..run_context import RunContext
+from ..run_context import ForkSeed, RunContext
+from ..session import STATE_META_KEY
 from ..steering import Mailbox
 from ..tools import Tool, tool
 from ..transcript import (
@@ -130,9 +141,10 @@ class ChildSpec:
     """The child agent to run."""
 
     prompt: str
-    """The self-contained prompt the child was spawned with. The parent model
-    wrote it: hand it on as ``user(spec.prompt, origin="agent")``, since a
-    bare string is recorded as the user's input."""
+    """The self-contained prompt the child was spawned with (a fork's, under
+    a fixed head saying what the child is). The parent model wrote it: hand
+    it on as ``user(spec.prompt, origin="agent")``, since a bare string is
+    recorded as the user's input."""
 
     token: CancelToken
     """The child's cancel signal — ``cancel_subagent`` trips it, and (in
@@ -165,6 +177,19 @@ class ChildSpec:
     message: run it with the context that task already has (``lovia.web``:
     another run in its task chat). An override that cannot should raise; the
     parent is told the follow-up failed."""
+
+    context: Literal["fresh", "fork"] = "fresh"
+    """What the task was spawned as, on every leg of it: ``"fresh"``, a child
+    that sees only its prompt, or ``"fork"`` (:attr:`Subagents.fork`), the
+    spawning agent itself going on from the parent's conversation."""
+
+    seed: ForkSeed | None = None
+    """A fork's first leg only: the conversation it goes on from. Run the
+    child on a session holding ``seed.entries`` as one segment, with
+    ``seed.context_state`` in that segment's ``meta`` under
+    :data:`lovia.session.STATE_META_KEY`, and pass the run
+    ``seed.extra_instructions`` and ``seed.context_policy``: an override has
+    no other way to them. ``prompt`` then already says what the child is."""
 
 
 RunChildFn = Callable[[ChildSpec], Awaitable["RunResult"]]
@@ -200,6 +225,8 @@ class _Record:
     unread: list[str] = field(default_factory=list)
     # Its conversation so far, run in-process: a follow-up goes on from it.
     session: "InMemorySession | None" = None
+    fork: bool = False  # spawned with context="fork"
+    seed: ForkSeed | None = None  # a fork's, from its spawn
 
     @property
     def done(self) -> bool:
@@ -265,6 +292,60 @@ def _spawned(
                 prompt = ""
             return m[2], m[3], prompt
     return None
+
+
+def _was_fork(entries: Sequence[TranscriptEntry], spawn_id: str) -> bool:
+    """Whether spawn ``spawn_id`` in ``entries`` asked for a fork: the only
+    record of what a task an earlier run spawned was."""
+    for call, out in _spawn_results(entries):
+        if (m := _STARTED.match(out)) and m[3] == spawn_id:
+            try:
+                args = json.loads(call.arguments or "{}")
+                return bool(args.get("context") == "fork")
+            except (ValueError, AttributeError):
+                return False
+    return False
+
+
+_OWN_TOOLS = frozenset(
+    {_SPAWN, "wait_subagents", "send_to_subagent", "cancel_subagent"}
+)
+
+# What a fork is told it is, above its task: facts only.
+_FORK_HEAD = (
+    "The conversation above is context you share with the agent that started "
+    "you. It carries on separately: it sees none of your work, only your "
+    "final message. You cannot start or manage subagents, or transfer the "
+    "conversation.\n\nYour task:\n"
+)
+
+
+def _message(rec: _Record) -> str:
+    """What this leg of ``rec`` is given: the parent's follow-up, else its task."""
+    if rec.follow_up:
+        return rec.follow_up
+    return _FORK_HEAD + rec.prompt if rec.fork else rec.prompt
+
+
+def _forked(agent: "Agent[Any]") -> "Agent[Any]":
+    """``agent`` as its fork runs: the same agent, tools and all, with a tool
+    guardrail refusing this plugin's tools and every handoff. Refused, not
+    removed: a fork's tool list must stay the parent's (prompt cache)."""
+    handoffs = {
+        build_handoff_tool(h if isinstance(h, Handoff) else Handoff(target=h)).name
+        for h in agent.handoffs
+    }
+
+    def fork_limits(
+        call: ToolCall, args: dict[str, Any], ctx: RunContext[Any]
+    ) -> Verdict | None:
+        if call.name in _OWN_TOOLS:
+            return Verdict("deny", "a fork cannot start or manage subagents")
+        if call.name in handoffs:
+            return Verdict("deny", "a fork cannot transfer the conversation")
+        return None
+
+    return agent.clone(tool_guardrails=[*agent.tool_guardrails, fork_limits])
 
 
 class _Registry:
@@ -501,6 +582,13 @@ class Subagents:
 
     name: str = "subagents"
 
+    fork: bool = False
+    """Offer ``spawn_subagent(context="fork")`` as well: a child that is the
+    current agent itself, going on from the conversation as it stood before
+    the spawning turn, then its task. It has the parent's tools, but may not
+    use this plugin's or hand off. With a ``run_child`` override, setting it
+    promises the override runs a fork from :attr:`ChildSpec.seed`."""
+
     # Strong refs to detached children so they survive run teardown: the event
     # loop holds tasks only weakly. Object-level on purpose:
     # the per-run registry dies with the run, detached work must not.
@@ -678,7 +766,7 @@ class Subagents:
                         id=rec.id,
                         spawn_id=rec.spawn_id,
                         agent=child,
-                        prompt=rec.follow_up or rec.prompt,
+                        prompt=_message(rec),
                         token=rec.token,
                         parent_session_id=ctx.session_id,
                         max_turns=self.max_turns,
@@ -687,6 +775,8 @@ class Subagents:
                         else None,
                         mailbox=rec.mailbox,
                         continues=continues,
+                        context="fork" if rec.fork else "fresh",
+                        seed=None if continues else rec.seed,
                     )
                 )
             else:
@@ -705,14 +795,25 @@ class Subagents:
         # The child's own conversation: a completed leg is kept in it (the
         # runner saves only those), and a follow-up goes on from there. It is
         # the record's once a leg has completed: before, there is nothing to
-        # go on from — not even the task.
-        session = rec.session or InMemorySession()
+        # go on from — not even the task. A fork's starts with what it forks.
+        session = rec.session
+        if session is None:
+            session = InMemorySession()
+            if rec.seed is not None:
+                await session.append(
+                    rec.spawn_id,
+                    rec.seed.entries,
+                    meta={STATE_META_KEY: rec.seed.context_state},
+                )
+        seed = rec.seed
         result = await Runner.run(
             child,
-            [user(rec.follow_up or rec.prompt, origin="agent")],
+            [user(_message(rec), origin="agent")],
             session=session,
             session_id=rec.spawn_id,
             deps=ctx.deps,
+            extra_instructions=seed.extra_instructions if seed else None,
+            context_policy=seed.context_policy if seed else None,
             max_turns=DEFAULT_MAX_TURNS if self.max_turns is None else self.max_turns,
             budget=replace(self.budget) if self.budget is not None else None,
             cancel_token=rec.token,
@@ -747,30 +848,62 @@ class Subagents:
             rec.mailbox_token = ctx.mailbox.push(rec.text, origin="subagent")
 
     def _spawn_tool(self, registry: _Registry) -> Tool:
+        if self.fork:
+            prompt_help = (
+                "The task for the subagent. A fresh one sees nothing else — "
+                "include every fact and constraint it needs; a fork already "
+                "has this conversation. Say what its final report should "
+                "contain."
+            )
+        else:
+            prompt_help = (
+                "The full, self-contained task for the subagent. It sees "
+                "nothing else — include every fact and constraint it needs, "
+                "and say what its final report should contain."
+            )
         properties: JsonObject = {
-            "prompt": {
-                "type": "string",
-                "description": (
-                    "The full, self-contained task for the subagent. It sees "
-                    "nothing else — include every fact and constraint it needs, "
-                    "and say what its final report should contain."
-                ),
-            }
+            "prompt": {"type": "string", "description": prompt_help}
         }
         required = ["prompt"]
         if self._catalog:
             properties["agent"] = {
                 "type": "string",
                 "enum": sorted(self._catalog),
-                "description": "Which subagent to spawn.",
+                "description": "Which subagent to spawn."
+                + (" Fresh only." if self.fork else ""),
             }
-            if len(self._catalog) > 1:
+            # A fork is always this agent: agent is required of fresh ones
+            # only, which the schema cannot say.
+            if len(self._catalog) > 1 and not self.fork:
                 required = ["agent", "prompt"]
+        if self.fork:
+            properties["context"] = {
+                "type": "string",
+                "enum": ["fresh", "fork"],
+                "description": (
+                    '"fresh" (default): a new subagent that sees only your '
+                    "prompt — for independent work, and for work that needs "
+                    "an independent judgment (reviews, checks). "
+                    '"fork": you yourself, going on from this conversation as '
+                    "it stood before your current turn, then your prompt — "
+                    "for work that builds on what is established here, or "
+                    "several branches from the same point. Not for a second "
+                    "opinion: a fork shares your assumptions."
+                ),
+            }
 
         async def invoke(args: dict[str, Any], ctx: RunContext[Any]) -> str:
             prompt = str(args.get("prompt") or "").strip()
             if not prompt:
                 return "Nothing spawned: the prompt was empty."
+            kind = (args.get("context") or "fresh") if self.fork else "fresh"
+            if kind not in ("fresh", "fork"):
+                return 'Nothing spawned: context must be "fresh" or "fork".'
+            if kind == "fork" and args.get("agent") is not None:
+                return (
+                    "Nothing spawned: a fork is always you; name an agent "
+                    'only with context "fresh".'
+                )
             live = registry.live()
             if len(live) >= self.max_concurrent:
                 return (
@@ -778,10 +911,20 @@ class Subagents:
                     f"{_running_summary(live)}). wait_subagents for one to "
                     "finish, or cancel one, then spawn again."
                 )
-            try:
-                child = self._resolve_child(args.get("agent"), ctx)
-            except UserError as exc:
-                return str(exc)
+            seed: ForkSeed | None = None
+            if kind == "fork":
+                seed = ctx._fork_seed() if ctx._fork_seed is not None else None
+                if seed is None:
+                    return (
+                        "Nothing spawned: there is no conversation here to "
+                        'fork. Use context "fresh".'
+                    )
+                child = _forked(ctx.agent)
+            else:
+                try:
+                    child = self._resolve_child(args.get("agent"), ctx)
+                except UserError as exc:
+                    return str(exc)
             rec = _Record(
                 id=registry.next_id(ctx.entries),
                 spawn_id=uuid.uuid4().hex[:12],
@@ -791,6 +934,8 @@ class Subagents:
                 mailbox=Mailbox(),
                 started=time.monotonic(),
                 child=child,
+                fork=seed is not None,
+                seed=seed,
             )
             self._start(rec, ctx, registry)
             # The web chat finds the task of a card by the spawn id in this
@@ -857,6 +1002,15 @@ class Subagents:
                 f"{_running_summary(live)}). wait_subagents for one to "
                 f"finish, or cancel one, then send to {rec.id} again."
             )
+        if rec.child is None and rec.fork:
+            # Its kind came back from the spawn call: a fork of whoever is
+            # asking, if that is the agent it forked.
+            if rec.agent_name != ctx.agent.name:
+                return (
+                    f"Subagent {rec.id} was a fork of {rec.agent_name}, which "
+                    "this agent cannot run again. Spawn a new subagent instead."
+                )
+            rec.child = _forked(ctx.agent)
         if rec.child is None and not self._catalog:
             # A clone of whoever is asking: only the same agent's clone is the
             # child that task had.
@@ -910,6 +1064,8 @@ class Subagents:
             started=time.monotonic(),
             ended=True,
             collected=True,  # its report was delivered back then
+            # With fork off the argument was ignored: a fresh child ran.
+            fork=self.fork and _was_fork(ctx.entries, spawn_id),
         )
 
     # -- wait / cancel ---------------------------------------------------- #
@@ -1101,4 +1257,11 @@ class Subagents:
         return inject
 
 
-__all__ = ["ChildSpec", "DeliverFn", "RunChildFn", "SubagentReport", "Subagents"]
+__all__ = [
+    "ChildSpec",
+    "DeliverFn",
+    "ForkSeed",
+    "RunChildFn",
+    "SubagentReport",
+    "Subagents",
+]

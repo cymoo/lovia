@@ -145,6 +145,12 @@ class RunState:
     output_repair_attempts: int = 0
     output_continues: int = 0
     candidate_start: int | None = None
+    # Where in ``run_entries`` the turn whose tool calls are running begins:
+    # past what the mailbox delivered for it, before the model's output (set
+    # with that output, ``None`` for an answer — ``candidate_start`` then).
+    # A fork spawned by one of those calls gets the transcript up to here.
+    # Persisted in ``output_step``: a resume may run them, a fork among them.
+    turn_start: int | None = None
     # Whether the run has input that passed the input guardrails. Until it
     # has, nothing of it is saved: a snapshot would be resumed with no check,
     # handing the model an input that was refused, or never judged. Not
@@ -223,6 +229,8 @@ class RunState:
             step["continues"] = self.output_continues
         if self.candidate_start is not None:
             step["candidate"] = self.candidate_start
+        if self.turn_start is not None:
+            step["turn"] = self.turn_start
         if self.last_finish_reason is not None:
             step["finish"] = self.last_finish_reason
         return step

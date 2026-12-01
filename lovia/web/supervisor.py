@@ -71,6 +71,7 @@ from .sse import (
     RunFinishedData,
     RunStartedData,
     RunStatusData,
+    SessionAppendedData,
     SessionData,
     LegFrame,
     LegTiming,
@@ -685,16 +686,45 @@ class RunController:
         model turn) can neither store its version first nor add a second copy.
         Without a checkpointer the loop would mint its own id, so nothing is
         folded.
+
+        On a stop, the reports and exit notices still queued are saved with
+        it, below and on their own (the leg may be stored already, or have
+        nothing to fold): their senders won't send them again, and a follow-up
+        reads the chat only once this write lands (:meth:`RunSupervisor.settle`).
+        A stop during a failure's write chains them onto it. A failed run's go
+        again, through its input guardrails, once it is over; so do a stop's
+        without a checkpointer, as the loop may still store the leg after.
         """
-        if self._frozen is not None or self.deps.session is None:
+        from .waiting import KEPT_ORIGINS
+
+        if self.deps.session is None:
+            return
+        notices: list[TranscriptEntry] = (
+            [
+                InputEntry(role="user", content=item.content, origin=item.origin)
+                for item in self.mailbox.pending()
+                if item.origin in KEPT_ORIGINS and self.mailbox.remove(item.token)
+            ]
+            if self._user_cancelled and self.deps.store.checkpointer is not None
+            else []
+        )
+        if (prior := self._frozen) is not None:
+            if notices:
+                self._frozen = asyncio.ensure_future(self._after(prior, notices))
             return
         run_id, entries = self._seen()
-        if run_id is None or not entries:
+        if (run_id is None or not entries) and not notices:
             return
         # The pointer names the current leg — past the mirror's on an
         # auto-chain hop, the leg the stop kept from starting.
         self._frozen = asyncio.ensure_future(
-            self._write_frozen(run_id, entries, time.time(), self.run_id)
+            self._write_frozen(
+                run_id if entries else None,
+                entries,
+                notices,
+                time.time(),
+                self.run_id,
+            )
         )
 
     def _seen(self) -> tuple[str | None, list[TranscriptEntry]]:
@@ -740,6 +770,38 @@ class RunController:
         return run_id, normalize_replayed_entries(entries)
 
     async def _write_frozen(
+        self,
+        run_id: str | None,
+        entries: list[TranscriptEntry],
+        notices: list[TranscriptEntry],
+        stopped_at: float,
+        pointer: str | None,
+    ) -> None:
+        if run_id is not None:
+            await self._write_seen(run_id, entries, stopped_at, pointer)
+        if notices:
+            assert self.deps.session is not None  # freeze() checked
+            try:
+                await self.deps.session.append(self.session_id, notices)
+            except Exception as exc:  # noqa: BLE001 — logged, like the leg's
+                log.warning(
+                    "could not keep session %s's unread notices: %s",
+                    self.session_id,
+                    exc,
+                )
+            else:
+                self.deps.emit(
+                    "session_appended", SessionAppendedData(session_id=self.session_id)
+                )
+
+    async def _after(
+        self, prior: asyncio.Future[None], notices: list[TranscriptEntry]
+    ) -> None:
+        # Shielded: a caller giving up on this write must not cancel that one.
+        await asyncio.shield(prior)
+        await self._write_frozen(None, [], notices, time.time(), None)
+
+    async def _write_seen(
         self,
         run_id: str,
         entries: list[TranscriptEntry],
@@ -1147,6 +1209,11 @@ class RunController:
                         # the agent from the registry by this string.
                         self.agent_name,
                     )
+                if succeeded and store.checkpointer is not None:
+                    # Before the check below, not after: from that check to
+                    # the eviction nothing may yield, or a message injected
+                    # in between is accepted and read by no run.
+                    await store.clear_active_run_id(sid, expected=self.run_id)
                 # Auto-chain: what is still queued stays queued (tokens and
                 # all), and the next run starts with empty input, so the loop
                 # takes it as user turns — past its input guardrails.
@@ -1157,7 +1224,13 @@ class RunController:
                 ckpt = await self.supervisor._checkpoint_for(
                     sid, uuid.uuid4().hex, self.client, record_id=record_id
                 )
-            if succeeded and store.checkpointer is not None:
+            if (
+                succeeded
+                and self.cancel.is_cancelled
+                and store.checkpointer is not None
+            ):
+                # Stopped on an auto-chain hop: the pointer names the leg
+                # the stop kept from starting.
                 await store.clear_active_run_id(sid, expected=self.run_id)
         except RunSuspended as exc:
             # Suspended on a card nobody answered, or by a tool that put its
@@ -1243,6 +1316,10 @@ class RunController:
                     await self._frozen
                 await store.checkpointer.delete(rid)
                 await store.clear_active_run_id(sid, expected=rid)
+            if self._frozen is not None:
+                # With no checkpoint too: a stop's unread notices are written
+                # before the run leaves ``_draining`` (``settle`` waits there).
+                await self._frozen
             if waiting_for is not None and self._user_cancelled:
                 waiting_for = None  # a stop landed meanwhile: it wins
             if waiting_for is not None:
@@ -1283,6 +1360,10 @@ class RunController:
             await deps.approvals.release(sid)
             self.hub.close()
             self.supervisor._evict(sid, self)
+            # Nothing reaches this mailbox from here on (``get`` no longer
+            # finds the run): what is still in it was accepted and read by no
+            # run. A waiting run took its own, and keeps the mailbox.
+            unread = self._unread() if waiting_for is None else []
             if title_args is not None:
                 deps.schedule_title(*title_args)
             if self._user_cancelled or (not succeeded and final_error is None):
@@ -1335,6 +1416,11 @@ class RunController:
                     )
             except Exception as exc:  # pragma: no cover - defensive
                 log.warning("run record write failed for %s: %s", sid, exc)
+            finally:
+                # Only once the record says "cancelled": until then
+                # ``stopping`` says it, or a report arriving meanwhile would
+                # find the chat idle and wake the run the user just stopped.
+                self.supervisor._drained(sid, self)
             log.info(
                 "run finished: session=%s status=%s%s",
                 sid,
@@ -1351,6 +1437,33 @@ class RunController:
                     source=self.source,
                 ),
             )
+            if unread:
+                self.supervisor._redeliver_later(sid, unread)
+
+    def _unread(self) -> list[Injected]:
+        """Take what this run leaves unread that goes again, once its record
+        is written (:func:`~lovia.web.notify.redeliver`): a report or an exit
+        notice. A person's or a schedule's message is dropped, as on a stop
+        of a waiting run: no guardrail saw it, and the page shows it unsent.
+        Nothing goes on a shutdown, nor out of a chat being deleted."""
+        from .waiting import KEPT_ORIGINS
+
+        unread = self.mailbox.drain()
+        shutdown = self.supervisor._closing or (
+            self.cancel.is_cancelled and not self._user_cancelled
+        )
+        kept = (
+            []
+            if shutdown or self._discard_partial
+            else [i for i in unread if i.origin in KEPT_ORIGINS]
+        )
+        if len(kept) < len(unread):
+            log.info(
+                "dropped %d unread message(s) of session %s's run",
+                len(unread) - len(kept),
+                self.session_id,
+            )
+        return kept
 
 
 # --------------------------------------------------------------------------- #
@@ -1432,6 +1545,9 @@ class RunSupervisor:
         # Set when a controller registers for a session, so a caller following
         # that session's run across suspensions (see :meth:`follow`) wakes.
         self._registered: dict[str, asyncio.Event] = {}
+        # Deliveries of what ended runs left unread; shutdown closes the path.
+        self._redelivering: set[asyncio.Task[None]] = set()
+        self._closing = False
 
     @property
     def max_background_runs(self) -> int:
@@ -1935,15 +2051,32 @@ class RunSupervisor:
     def _evict(self, session_id: str, ctrl: RunController) -> None:
         if self._controllers.get(session_id) is ctrl:
             self._controllers.pop(session_id, None)
+
+    def _drained(self, session_id: str, ctrl: RunController) -> None:
+        """A stopped run's record is written: it no longer winds down."""
         draining = self._draining.get(session_id)
         if draining is not None:
             draining.discard(ctrl)
             if not draining:
                 self._draining.pop(session_id, None)
 
+    def _redeliver_later(self, session_id: str, unread: list[Injected]) -> None:
+        from .notify import redeliver
+
+        if self._closing:
+            return
+        task = asyncio.create_task(redeliver(self.deps, session_id, unread))
+        self._redelivering.add(task)
+        task.add_done_callback(self._redelivering.discard)
+
     async def shutdown(self, *, grace: float = 10.0) -> None:
         from .waiting import find_waiting, stop_waiting
 
+        # Before the snapshot below: a delivery would start a run past it.
+        self._closing = True
+        for task in list(self._redelivering):
+            task.cancel()
+        await asyncio.gather(*list(self._redelivering), return_exceptions=True)
         ctrls = list(self._controllers.values())
         for c in ctrls:
             if c.pending_approval is not None and not c.is_task:

@@ -19,6 +19,9 @@ run, a stopped one, one suspended on a card, one cut off, or an idle one.
   task's own): nobody is there to read that run, so the message is kept;
 * the concurrency cap (or a lost start race) → retry with backoff, then drop
   with a warning. Delivery is best effort.
+
+A message a run ended with still queued (:func:`redeliver`) is delivered
+again, as if it arrived just then.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..messages import user
+from ..steering import Injected
 from ..transcript import InputEntry, entry_to_dict
 from .errors import WebError
 from .run_deps import RunTrigger, build_run_deps
@@ -37,9 +41,15 @@ from .waiting import find_interrupted, find_waiting, resume_interrupted
 if TYPE_CHECKING:
     from .api.deps import RouterDeps
 
-__all__ = ["notify_chat"]
+__all__ = ["notify_chat", "redeliver"]
 
 log = logging.getLogger(__name__)
+
+# The source a redelivered message's run is recorded under: what the sender
+# named it is gone with the mailbox, but not the kind of sender.
+_SOURCES = {"subagent": "subagent-report:unread", "process": "process:unread"}
+# Marks the mailbox token of a message delivered a second time.
+_AGAIN = "again:"
 
 # Backoff between delivery attempts when the supervisor is at its concurrency
 # cap (or a start race was lost). Long enough for a slot to free up, short
@@ -48,17 +58,23 @@ _RETRY_DELAYS = (0.0, 2.0, 5.0, 15.0, 30.0)
 
 
 async def notify_chat(
-    deps: "RouterDeps", sid: str, text: str, *, origin: str, source: str
+    deps: "RouterDeps",
+    sid: str,
+    text: str,
+    *,
+    origin: str,
+    source: str,
+    token: str | None = None,
 ) -> None:
     """Deliver ``text`` (produced by ``origin``) to chat ``sid``; a run it
     starts or continues is recorded under ``source``, which also names the
-    message in the logs."""
+    message in the logs. ``token`` names it in the mailbox it may go to."""
     for delay in _RETRY_DELAYS:
         if delay:
             await asyncio.sleep(delay)
         live = deps.supervisor.get(sid)
         if live is not None:
-            live.inject(text, origin=origin)
+            live.inject(text, origin=origin, token=token)
             log.info(
                 "%s: injected into session %s's live run (visible at its next turn)",
                 source,
@@ -70,7 +86,7 @@ async def notify_chat(
             log.info("%s: session %s is gone; dropped", source, sid)
             return
         if await _stopped(deps, sid):
-            await _hold(deps, sid, text, origin=origin, source=source)
+            await _hold(deps, sid, text, origin=origin, source=source, token=token)
             return
         if (waiting := await find_waiting(deps, sid)) is not None:
             # The chat's run is suspended on a card: the message waits with
@@ -78,6 +94,8 @@ async def notify_chat(
             # take the suspended one's place, and a resume would only
             # suspend again: the card is the user's to answer.
             entry = entry_to_dict(InputEntry(role="user", content=text, origin=origin))
+            if token is not None:  # kept, as a suspended run keeps its mailbox's
+                entry["token"] = token
             if await deps.store.queue_for_waiting(waiting.record.id, entry):
                 log.info("%s: queued for session %s's waiting run", source, sid)
                 return
@@ -95,7 +113,13 @@ async def notify_chat(
                 continue
             try:
                 resumed = await resume_interrupted(
-                    deps, sid, interrupted, message=text, origin=origin, source=source
+                    deps,
+                    sid,
+                    interrupted,
+                    message=text,
+                    origin=origin,
+                    source=source,
+                    token=token,
                 )
             except WebError as exc:
                 # Taken by another run meanwhile (the next attempt injects
@@ -122,7 +146,7 @@ async def notify_chat(
                 return
             continue  # resumed or cleared meanwhile: try again
         if await _task_over(deps, sid):
-            await _hold(deps, sid, text, origin=origin, source=source)
+            await _hold(deps, sid, text, origin=origin, source=source, token=token)
             return
         try:
             agent = deps.pick(deps.agent_of(row))
@@ -176,7 +200,7 @@ async def notify_chat(
                         run_deps=run_deps,
                     )
             if held:  # outside the block: _hold takes the chat itself
-                await _hold(deps, sid, text, origin=origin, source=source)
+                await _hold(deps, sid, text, origin=origin, source=source, token=token)
                 return
             log.info("%s: delivered to idle session %s via a new run", source, sid)
             return
@@ -198,6 +222,38 @@ async def notify_chat(
     )
 
 
+async def redeliver(deps: "RouterDeps", sid: str, unread: list[Injected]) -> None:
+    """Deliver again, in order, the reports and exit notices a run of chat
+    ``sid`` ended with unread. One left unread a second time is only kept in
+    the chat: a run that cannot read it (cut off again and again, its
+    provider down) is not handed it forever."""
+    for item in unread:
+        if not isinstance(item.content, str):  # pragma: no cover - text only
+            continue
+        source = _SOURCES.get(item.origin, item.origin)
+        try:
+            if item.token.startswith(_AGAIN):
+                await _hold(
+                    deps,
+                    sid,
+                    item.content,
+                    origin=item.origin,
+                    source=source,
+                    token=item.token,
+                )
+            else:
+                await notify_chat(
+                    deps,
+                    sid,
+                    item.content,
+                    origin=item.origin,
+                    source=source,
+                    token=_AGAIN + item.token,
+                )
+        except Exception:  # noqa: BLE001 — best effort, like the first try
+            log.warning("%s: delivery to %s failed", source, sid, exc_info=True)
+
+
 async def _stopped(deps: "RouterDeps", sid: str) -> bool:
     """Whether the chat's last run was stopped: one still winding down (its
     record reads "cancelled" only once it has), or the newest record says so."""
@@ -216,7 +272,13 @@ async def _task_over(deps: "RouterDeps", sid: str) -> bool:
 
 
 async def _hold(
-    deps: "RouterDeps", sid: str, text: str, *, origin: str, source: str
+    deps: "RouterDeps",
+    sid: str,
+    text: str,
+    *,
+    origin: str,
+    source: str,
+    token: str | None = None,
 ) -> None:
     """Keep the message in the chat without starting a run: shown now, read
     by the model with the next message someone sends there."""
@@ -229,7 +291,7 @@ async def _hold(
             return
         if (live := deps.supervisor.get(sid)) is not None:
             # Someone spoke again in the meantime: that run reads it.
-            live.inject(text, origin=origin)
+            live.inject(text, origin=origin, token=token)
             return
         entry = InputEntry(role="user", content=text, origin=origin)
         await deps.session.append(sid, [entry])

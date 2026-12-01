@@ -77,10 +77,13 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
     return deliver
 
 
-# Why a follow-up could not go on in a task's chat.
+# Why a follow-up could not go on in a task's chat. That work is settled in
+# the task chat, which the parent can't see: waiting and sending again is a
+# guess, so the text names what it can do instead.
 _TASK_CHAT_BUSY = (
     "its chat has unfinished work (a run going, one waiting on an approval, or "
-    "one cut off); that run goes on there first — try again once it is done"
+    "one cut off), settled in that chat. Don't send again: spawn a new "
+    "subagent with everything it needs, or tell the user"
 )
 
 

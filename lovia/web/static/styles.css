@@ -1625,6 +1625,24 @@ body.lv-view-open #files-btn {
   left: 0;
   margin: 0;
 }
+/* Any other reply's action row (shown on hover) is most of the room before
+   the next turn, a user bubble or a notice: with the turn's whole margin on
+   top of it the reply ended twice as far from the next turn as a bubble
+   does. */
+.lv-transcript > .lv-turn.lv-assistant:has(+ .lv-turn):has(> .lv-bubble > .lv-turn-footer):has(> .lv-bubble > :not(.lv-activity, .lv-turn-footer)) {
+  margin-bottom: 8px;
+}
+/* A step line that opens or ends a reply: its own padding is the room to the
+   turn above, or to the action row. */
+.lv-turn .lv-bubble > .lv-activity:first-child {
+  margin-top: 0;
+}
+.lv-turn .lv-bubble > .lv-activity:has(+ .lv-turn-footer) {
+  margin-bottom: 0;
+}
+.lv-turn .lv-bubble > .lv-activity + .lv-turn-footer {
+  margin-top: 0;
+}
 
 /* ---- Empty state --------------------------------------------------------- */
 .lv-empty-state {
@@ -3396,18 +3414,13 @@ button.lv-question-option:hover {
   width: 100%;
   max-width: 100%;
   padding: 0;
+  gap: 8px; /* several commands' exits told at once */
   background: none;
   border: 0;
   box-shadow: none;
 }
 .lv-turn.lv-user.lv-report .lv-turn-footer {
   display: none;
-}
-/* The reply above a notice keeps its row of actions (shown on hover) as the
-   space between them: with the turn's own margin on top of it the notice
-   hung twice as far below that reply as above the next. */
-.lv-turn.lv-assistant:has(+ .lv-turn.lv-user.lv-report) {
-  margin-bottom: 0;
 }
 .lv-report-card {
   margin: 0;
@@ -3424,6 +3437,14 @@ button.lv-question-option:hover {
 }
 .lv-report-card.lv-report-empty > summary {
   cursor: default;
+}
+/* The ring goes round the card, not the head inside it. */
+.lv-report-card > summary:focus-visible {
+  outline: none;
+}
+.lv-report-card:has(> summary:focus-visible) {
+  outline: 2px solid var(--lv-accent);
+  outline-offset: 2px;
 }
 .lv-report-chevron {
   display: inline-flex;

@@ -790,7 +790,11 @@ class RouterDeps:
         models to pick from). What a fork is pinned to: the default may
         change while it works."""
         runtime = self.config_runtime
-        return model or (runtime.config.roles.chat if runtime is not None else None)
+        if runtime is None:
+            return model
+        # A pick that is gone runs on the default too (``on_chat_model``).
+        known = model if runtime.config.profile(model) is not None else None
+        return known or runtime.config.roles.chat
 
     def on_chat_model(self, agent: Agent[Any], model: str | None) -> Agent[Any]:
         """``agent`` on the model a chat picked; unchanged for a chat that

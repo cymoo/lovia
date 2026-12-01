@@ -44,7 +44,8 @@ from lovia.web.config import (  # noqa: E402
     storage,
 )
 from lovia.web.config import runtime as runtime_module  # noqa: E402
-from lovia.web.store import ChatStore, RunRow  # noqa: E402
+from lovia.web.schemas import MessageOut  # noqa: E402
+from lovia.web.store import ChatStore, LatestRun, RunRow  # noqa: E402
 from lovia.web.subagents import _FORK_DENIED  # noqa: E402
 
 from ..plugins.test_subagents_fork import Forking  # noqa: E402
@@ -153,6 +154,27 @@ async def test_a_forks_chat_opens_on_the_parents_conversation() -> None:
     view = segments_to_out([seeded, own], created_at=0.0, updated_at=0.0)
     summary = session_summary(view, live=False, step=None, last_run=last)
     assert (summary.prompt, summary.report) == ("dig into X", "found X")
+
+
+def test_a_forks_summary_is_of_its_own_task_and_work() -> None:
+    def summary(*said: tuple[str, str]) -> tuple[str, str | None]:
+        view = [MessageOut(role=role, content=content) for role, content in said]
+        last = LatestRun("completed", 1.0, 5.0, None)
+        s = session_summary(view, live=False, step=None, last_run=last)
+        return s.prompt, s.report
+
+    inherited = [("user", "hello"), ("assistant", "hi there")]
+    # A fork that ended without a word reports nothing, not an inherited reply.
+    assert summary(*inherited, ("user", _FORK_HEAD + "dig")) == ("dig", None)
+    # A chat forked from a fork's holds that fork's task above its own.
+    assert summary(
+        *inherited,
+        ("user", _FORK_HEAD + "dig"),
+        ("assistant", "dug"),
+        ("user", _FORK_HEAD + "dig deeper"),
+        ("assistant", "deeper"),
+    ) == ("dig deeper", "deeper")
+    assert summary(*inherited) == ("hello", "hi there")  # no fork: as before
 
 
 async def test_a_parent_that_finishes_first_leaks_nothing_into_the_fork() -> None:

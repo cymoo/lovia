@@ -97,19 +97,24 @@ def session_summary(
 ) -> SessionSummary:
     """``view`` (:func:`segments_to_out`) in short; ``live``: a run is under
     way or waiting, at ``step``."""
-    texts = {
-        role: [_text_of(m.content) for m in view if m.role == role]
-        for role in ("user", "assistant")
-    }
-    over = None if live or last_run is None else last_run.status
-    asked = texts["user"]
-    return SessionSummary(
-        # A fork's chat opens on the conversation it inherited: its task is
-        # the message under the fork's head, not the first one.
-        prompt=next(
-            (t.removeprefix(_FORK_HEAD) for t in asked if t.startswith(_FORK_HEAD)),
-            next(iter(asked), ""),
+    said = [(m.role, _text_of(m.content)) for m in view]
+    # A fork's chat opens on the conversation it inherited, which may hold an
+    # earlier fork's task too: its own is the last message under the fork's
+    # head, and only what follows is its work.
+    task = next(
+        (
+            i
+            for i in range(len(said) - 1, -1, -1)
+            if said[i][0] == "user" and said[i][1].startswith(_FORK_HEAD)
         ),
+        None,
+    )
+    if task is not None:
+        said = [("user", said[task][1].removeprefix(_FORK_HEAD)), *said[task + 1 :]]
+    texts = {role: [t for r, t in said if r == role] for role in ("user", "assistant")}
+    over = None if live or last_run is None else last_run.status
+    return SessionSummary(
+        prompt=next(iter(texts["user"]), ""),
         step=step if live else None,
         # A stopped run's last words are no report.
         report=next((t for t in reversed(texts["assistant"]) if t.strip()), None)

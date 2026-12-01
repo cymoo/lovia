@@ -50,7 +50,7 @@ def _client(root: Path, **kw) -> TestClient:
 @pytest.fixture()
 def repo(tmp_path: Path) -> Path:
     """A committed tree, then: one edit, one delete, a new file, a new
-    directory, a denied file changed and a scratch file changed."""
+    directory, a denied file changed and a file under tmp/ changed."""
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "tmp").mkdir()
@@ -100,8 +100,10 @@ def test_changes_marks_the_chats_files_and_folds_in_the_rest(repo: Path) -> None
     assert rows["b.txt"]["status"] == "deleted" and rows["b.txt"]["removed"] == 2
     assert rows["new.txt"]["status"] == "untracked"
     assert rows["pic.bin"]["status"] == "modified" and rows["pic.bin"]["added"] is None
-    # Hidden by the agent's denial, and the scratch dir: never listed.
-    assert "secrets.env" not in rows and "tmp/x.txt" not in rows
+    # Hidden by the agent's denial: never listed. tmp/ is a folder like any
+    # other — only .gitignore keeps a path out.
+    assert "secrets.env" not in rows
+    assert rows["tmp/x.txt"]["status"] == "modified"
     # The chat's own lead; git's others follow in path order.
     others = [f["path"] for f in res["files"] if not f["touched"]]
     assert others == sorted(others)
@@ -275,6 +277,22 @@ def test_a_repository_without_a_commit_has_only_new_files(tmp_path: Path) -> Non
     assert res["git"] is True
     assert [(f["path"], f["status"]) for f in res["files"]] == [("x.txt", "untracked")]
     assert c.get("/api/workspace/diff", params={"path": "x.txt"}).status_code == 404
+
+
+@needs_git
+def test_the_chats_write_under_tmp_lists_like_any_other(tmp_path: Path) -> None:
+    """The agent's scratch dir is no special case: a file the chat wrote in
+    a new tmp/ lists as its own, unfolded out of git's untracked row."""
+    (tmp_path / "a.txt").write_text("a\n")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "init")
+    (tmp_path / "tmp").mkdir()
+    (tmp_path / "tmp" / "hello.md").write_text("hi\n")
+    res = _changes(_client(tmp_path), ["tmp/hello.md"])
+    assert [(f["path"], f["touched"], f["status"]) for f in res["files"]] == [
+        ("tmp/hello.md", True, "untracked")
+    ]
 
 
 def test_outside_git_there_is_no_diff(tmp_path: Path) -> None:

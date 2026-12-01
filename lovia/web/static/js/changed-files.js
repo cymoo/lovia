@@ -88,13 +88,7 @@ function draw(bubble, paths, focus) {
   title.className = 'lv-changed-title';
   title.innerHTML = icon('square-pen', { size: 14 });
   title.append(label);
-  const all = document.createElement('button');
-  all.type = 'button';
-  all.className = 'lv-changed-all';
-  all.dataset.focus = 'all';
-  all.textContent = t('changed.viewAll');
-  all.addEventListener('click', () => store.emit('show-workspace-changes'));
-  head.append(title, all);
+  head.append(title);
 
   const list = document.createElement('ul');
   list.className = 'lv-changed-list';

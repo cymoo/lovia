@@ -553,8 +553,7 @@ narrow for it), the Background tab how many things run.
 
 A reply that wrote files ends with a quiet card naming them — what its
 `write_file` and `edit_file` calls changed, in order (a change made by a shell
-command isn't counted); a path opens the file here, *View changes* opens this
-tab.
+command isn't counted); a path opens the file here.
 
 **Changes** lists the files this chat wrote, plus the Workspace files attached
 to its messages, newest first. In a
@@ -583,14 +582,12 @@ the text editor instead. Editing is macOS and Windows only, and neither shows
 for a chat on a remote host.
 
 The panel is read-only: it has no upload. To put a file in the project, copy it
-into the folder yourself, or attach it and ask the Agent to save it. The change
-list leaves out the agent's scratch dir `tmp/`, and the "new files" badge
-counts only writes the list would show; that is presentation only — browsing
-shows every directory, and any path the agent references (an inline image
-under `tmp/`, a tool card's *open in Files*) opens as long as the agent itself
-could read it. Chats from before 0.9.239 kept their attachments in the
-Workspace's `uploads/`; those messages still show them, and nothing moves or
-deletes that directory.
+into the folder yourself, or attach it and ask the Agent to save it. The
+agent's scratch dir `tmp/` is a folder like any other here: what this chat
+wrote there lists under Changes, and the rest stays out of the other
+uncommitted changes only when `.gitignore` says so. Chats from before 0.9.239
+kept their attachments in the Workspace's `uploads/`; those messages still
+show them, and nothing moves or deletes that directory.
 
 ### Background work
 

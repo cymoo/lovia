@@ -387,9 +387,6 @@ export const api = {
     }).then(_json),
 
   // ---- workspace (Files panel; read-only) ----
-  /** @param {{ agent?: string }} [opts] */
-  workspaceInfo: ({ agent } = {}) =>
-    request(`/api/workspace${qs({ agent, ..._scope() })}`).then(_json),
   // One directory level, dirs first: { files, truncated } — `truncated` when
   // the workspace's listing cap left entries out. `path` is workspace-relative.
   /** @param {{ agent?: string, path?: string }} [opts] */

@@ -48,7 +48,6 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
 from ...exceptions import UserError
 from ...workspace import (
-    SCRATCH_DIR,
     FileTooLargeError,
     LocalWorkspace,
     PermissionDeniedError,
@@ -314,7 +313,7 @@ def build_workspace_router(deps: RouterDeps) -> APIRouter:
         root: str | None = Query(None, max_length=4096),
     ) -> WorkspaceInfo:
         cfg = await require_cfg(agent, chat, root)
-        return WorkspaceInfo(name=_root_name(cfg), scratch_dir=SCRATCH_DIR)
+        return WorkspaceInfo(name=_root_name(cfg))
 
     @router.get("/api/workspace/files", response_model=WorkspaceListing)
     async def list_dir(

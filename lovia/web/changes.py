@@ -23,7 +23,6 @@ import subprocess
 from dataclasses import dataclass
 
 from ..workspace import (
-    SCRATCH_DIR,
     PermissionDeniedError,
     WorkspaceDisconnectedError,
     WorkspaceError,
@@ -139,10 +138,6 @@ async def _readable(session: WorkspaceSession, path: str) -> bool:
     return verdict.action == "allow"
 
 
-def _is_scratch(path: str) -> bool:
-    return path == SCRATCH_DIR or path.startswith(f"{SCRATCH_DIR}/")
-
-
 async def _stat_touched(
     session: WorkspaceSession, paths: list[str]
 ) -> dict[str, ChangedFile]:
@@ -155,7 +150,7 @@ async def _stat_touched(
             entry = await session.stat(path)
         except (OSError, PermissionDeniedError):
             return None  # gone, or never the panel's to show
-        if entry.is_dir or _is_scratch(entry.path):
+        if entry.is_dir:
             return None
         return ChangedFile(
             path=entry.path,
@@ -169,9 +164,9 @@ async def _stat_touched(
 
 
 async def _shown(session: WorkspaceSession, entries: list[GitEntry]) -> list[GitEntry]:
-    """The entries the list may show: readable unasked, outside the scratch dir."""
+    """The entries the list may show: those readable unasked."""
     ok = await asyncio.gather(*(_readable(session, e.path) for e in entries))
-    return [e for e, yes in zip(entries, ok) if yes and not _is_scratch(e.path)]
+    return [e for e, yes in zip(entries, ok) if yes]
 
 
 async def _unfold(

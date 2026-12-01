@@ -3246,20 +3246,6 @@ button.lv-question-option:hover {
   flex-shrink: 0;
   color: var(--lv-muted-2);
 }
-.lv-changed-all {
-  margin-left: auto;
-  padding: 1px 4px;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--lv-muted);
-  cursor: pointer;
-  border-radius: var(--lv-radius-xs);
-}
-.lv-changed-all:hover {
-  color: var(--lv-ink);
-  text-decoration: underline;
-}
 .lv-changed-list {
   margin: 5px 0 0;
   padding: 0;

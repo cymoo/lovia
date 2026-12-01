@@ -130,10 +130,13 @@ export function buildItems(procs, tasks, runs) {
  * a failure nobody has seen, a task at work, only commands at work, all over.
  * @param {{ live: BackgroundItem[], ended: BackgroundItem[] }} items
  * @param {Set<string>} unseen Keys of failures not seen yet.
- * @returns {{ tone: 'approval' | 'failed' | 'running' | 'steady' | 'idle', running: number, total: number }}
+ * @returns {{ tone: 'approval' | 'failed' | 'running' | 'steady' | 'idle', running: number, waiting: number, waitsFor: string | null, total: number }}
+ *   `waiting`: how many wait on the user; `waitsFor`: what they all wait
+ *   for (`approval`, `question`, `call`), or `null` when they differ.
  */
 export function buttonState({ live, ended }, unseen) {
-  const tone = live.some((i) => i.state === 'approval')
+  const waits = live.filter((i) => i.state === 'approval');
+  const tone = waits.length
     ? 'approval'
     : ended.some((i) => unseen.has(i.key))
       ? 'failed'
@@ -142,7 +145,13 @@ export function buttonState({ live, ended }, unseen) {
         : live.length
           ? 'steady'
           : 'idle';
-  return { tone, running: live.length, total: live.length + ended.length };
+  return {
+    tone,
+    running: live.length,
+    waiting: waits.length,
+    waitsFor: new Set(waits.map((i) => i.waitsFor)).size === 1 ? waits[0].waitsFor : null,
+    total: live.length + ended.length,
+  };
 }
 
 /**

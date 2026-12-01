@@ -1354,7 +1354,10 @@ function renderTaskApprovals() {
         renderTaskApprovals();
       },
     });
-    item.append(taskApprovalHead(task), card);
+    // Whose it is leads the card: otherwise it reads as this chat's own.
+    card.prepend(taskApprovalFrom(task));
+    card.setAttribute('aria-label', `${t('task.approvalFrom')} ${taskName(task)}: ${card.getAttribute('aria-label')}`);
+    item.append(card);
     _trayItems.set(key, item);
     taskTray.append(item);
     // Said, not focused: whoever is typing in the composer keeps the keyboard.
@@ -1364,19 +1367,25 @@ function renderTaskApprovals() {
 }
 
 
-/** "dig into … · Open task" over a task's card. */
-function taskApprovalHead(task) {
+/** "🤖 Subtask · dig into …   Open task" atop a task's card: the report
+ * card's glyph, so the request and the report it leads to read as one. */
+function taskApprovalFrom(task) {
   const head = document.createElement('div');
-  head.className = 'lv-task-approval-head';
+  head.className = 'lv-task-approval-from';
+  head.innerHTML = icon('bot', { size: 13 });
+  const who = document.createElement('span');
+  who.className = 'lv-task-approval-who';
+  who.textContent = t('task.approvalFrom');
   const title = document.createElement('span');
   title.className = 'lv-task-approval-title';
   title.textContent = taskName(task);
+  title.title = taskName(task);
   const open = document.createElement('button');
   open.type = 'button';
   open.className = 'lv-task-approval-open';
   open.textContent = t('task.open');
   open.addEventListener('click', () => void switchSession(task.id));
-  head.append(title, open);
+  head.append(who, title, open);
   return head;
 }
 

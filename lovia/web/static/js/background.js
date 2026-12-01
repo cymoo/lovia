@@ -184,14 +184,24 @@ function renderButton() {
   delete btn.dataset.parent;
   btn.setAttribute('aria-controls', 'files-panel');
   btn.setAttribute('aria-expanded', String(inView()));
-  const { tone, running } = buttonState(list, _failures.unseen);
+  const { tone, running, waiting, waitsFor } = buttonState(list, _failures.unseen);
   btn.dataset.tone = tone;
   const dot = document.createElement('span');
   dot.className = 'lv-bg-dot';
   const label = document.createElement('span');
-  label.textContent = running
-    ? t('bg.running', { n: running })
-    : t('bg.total', { n: total });
+  // What waits on the user is what the button is for, even among others at
+  // work: named when it is all one thing, in general words when not.
+  const waitKey =
+    waitsFor === 'approval'
+      ? 'bg.waitingApproval'
+      : waitsFor === 'question'
+        ? 'bg.waitingAnswer'
+        : 'bg.waitingYou';
+  label.textContent = waiting
+    ? t(waitKey, { n: waiting })
+    : running
+      ? t('bg.running', { n: running })
+      : t('bg.total', { n: total });
   const failed = tone === 'failed' ? t('bg.unseenFailure') : '';
   btn.title = failed;
   btn.replaceChildren(dot, label);

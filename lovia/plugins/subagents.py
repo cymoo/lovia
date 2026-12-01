@@ -156,7 +156,8 @@ class ChildSpec:
     """The child's inbound steering channel — ``send_to_subagent`` pushes
     into it and the child drains it at each turn start. An override must
     hand it to however it runs the child (``Runner.run(mailbox=...)`` or its
-    serving-layer equivalent), or sends silently never arrive."""
+    serving-layer equivalent), or sends silently never arrive. What the child
+    ends without reading must stay in it: the report names it."""
 
     continues: bool = False
     """``True``: not a new child, but the finished task ``spawn_id`` names,
@@ -195,6 +196,8 @@ class _Record:
     refused: bool = False  # an input guardrail dropped the report
     child: "Agent[Any] | None" = None  # what runs it; a follow-up runs it again
     follow_up: str | None = None  # the parent's message this leg answers
+    # What the parent sent that it ended before reading: its report says so.
+    unread: list[str] = field(default_factory=list)
     # Its conversation so far, run in-process: a follow-up goes on from it.
     session: "InMemorySession | None" = None
 
@@ -376,6 +379,9 @@ def _truncate(s: str, limit: int | None) -> str:
     return f"{s[:head]}\n… [{dropped} chars truncated] …\n{s[-tail:]}"
 
 
+_UNREAD_CHARS = 300  # each unread message, as the report quotes it
+
+
 def _render(rec: _Record, *, max_chars: int | None) -> str:
     # The web chat recognises this exact head to draw the report as a card
     # (web/static/js/subagent-report.js); tests/web pins the two together.
@@ -385,9 +391,20 @@ def _render(rec: _Record, *, max_chars: int | None) -> str:
             _stringify(rec.result.output if rec.result is not None else None),
             max_chars,
         )
-        return f"[subagent {rec.id}: done] {tag}\n{body}"
-    reason = f"{rec.error.__class__.__name__}: {rec.error}"
-    return f"[subagent {rec.id}: failed] {tag}\n{reason}"
+        text = f"[subagent {rec.id}: done] {tag}\n{body}"
+    else:
+        reason = f"{rec.error.__class__.__name__}: {rec.error}"
+        text = f"[subagent {rec.id}: failed] {tag}\n{reason}"
+    if rec.unread:
+        quoted = "\n".join(
+            f"- {json.dumps(_truncate(m, _UNREAD_CHARS), ensure_ascii=False)}"
+            for m in rec.unread
+        )
+        text += (
+            f"\n\nIt ended before reading {len(rec.unread)} message(s) you "
+            f"sent it:\n{quoted}\nsend_to_subagent again for an answer."
+        )
+    return text
 
 
 def _running_summary(records: Sequence[_Record]) -> str:
@@ -633,8 +650,16 @@ class Subagents:
             await self._execute(rec, child, ctx, continues=continues)
         finally:
             # Done executing: from here on it neither takes a slot nor reads
-            # a message, though delivering its report may take a while.
+            # a message, though delivering its report may take a while. What
+            # the parent sent and it never read is taken in the same step, as
+            # a send now finds it ended: the report names it. (The run leaves
+            # it queued: core, and lovia.web's ``RunController._unread``.)
             rec.ended = True
+            rec.unread = [
+                _stringify(item.content)
+                for item in rec.mailbox.drain()
+                if item.origin == "agent"
+            ]
             stop_running()
         await self._finish(rec, ctx)
 
@@ -855,6 +880,7 @@ class Subagents:
         rec.result = rec.error = None
         rec.text = ""
         rec.mailbox_token = None
+        rec.unread = []
         rec.ended = rec.collected = rec.refused = False
         self._start(rec, ctx, registry, continues=True)
         # The web chat leads from this card to the task by the spawn id
@@ -1022,7 +1048,10 @@ class Subagents:
             if rec.token.is_cancelled:
                 return f"Subagent {rec.id} is stopping; the message would be lost."
             rec.mailbox.push(body, origin="agent")
-            return f"Delivered to {rec.id}; it sees the message at its next turn start."
+            return (
+                f"Queued for {rec.id}: it reads the message at its next turn "
+                "start. If it finishes first, its report says so."
+            )
 
         return send_to_subagent
 

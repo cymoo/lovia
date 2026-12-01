@@ -150,9 +150,10 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
   已完成任务的报告。如果报告已经自动进入消息队列、但还没有被模型读取，它会从
   队列中撤回并直接返回，因此同一份报告不会出现两次。
 - `send_to_subagent(id, message)`：给运行中的子 Agent 发消息——在其下一个回合开始时
-  作为用户消息注入（补一条遗漏的约束、收窄范围），无需重启任务。每次 spawn 都有自己的
+  作为用户消息注入（补一条遗漏的约束、收窄范围），无需重启任务。子 Agent 没读到就完成或失败了，
+  它的报告会说明并引用这条消息。每次 spawn 都有自己的
   [steering 邮箱](cancellation.md#在运行中追加指令)；`run_child` 覆盖实现会通过 `ChildSpec.mailbox` 拿到它，
-  并必须把它接入实际运行子 Agent 的方式。
+  并必须把它接入实际运行子 Agent 的方式，子 Agent 没读到的留在里面。
   发给**已结束**的子 Agent 时，这条消息会让它接着做：同一个任务 id 再跑一段，带着之前做过、读过的
   全部内容，跑完照常送来新的报告（也计入 `max_concurrent`）。进程内运行时，子 Agent 的对话只在持有它的
   那个 Run 里保留；`run_child` 覆盖实现收到的是 `ChildSpec(continues=True)`，带着任务的 `spawn_id`，

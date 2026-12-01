@@ -743,7 +743,7 @@ async def test_send_reaches_the_child_at_its_next_turn_start() -> None:
     result = await Runner.run(parent, "go")
     assert result.output == "final"
     send_out = _tool_result(result.entries, "c_send")
-    assert "Delivered to t1" in send_out
+    assert "Queued for t1" in send_out
 
     # The steer opened the child's SECOND turn as a user message.
     second_call = child_provider.calls[1]
@@ -751,6 +751,77 @@ async def test_send_reaches_the_child_at_its_next_turn_start() -> None:
         m.content for m in second_call if m.role == "user" and m.content is not None
     ]
     assert any("keep it under one page" in str(c) for c in injected)
+    # Read, so the report does not name it.
+    assert "ended before reading" not in _tool_result(result.entries, "c_wait")
+
+
+class _HeldProvider:
+    """Says when its one call starts, then holds it until ``release``."""
+
+    name = "held"
+    model = None
+    supports_json_schema = False
+
+    def __init__(self, inner: ScriptedProvider) -> None:
+        self.inner = inner
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def stream(
+        self, entries: list[TranscriptEntry], **kwargs: Any
+    ) -> AsyncIterator[ModelDelta]:
+        self.entered.set()
+        await self.release.wait()
+        async for delta in self.inner.stream(entries, **kwargs):
+            yield delta
+
+
+async def test_a_message_sent_during_the_childs_last_call_is_in_its_report() -> None:
+    # Sent while the child is in the model call that ends it: no turn start
+    # reads it, so the report names it instead of it vanishing.
+    held = _HeldProvider(ScriptedProvider([text("the plan")]))
+
+    @tool
+    async def in_its_call(ctx: RunContext[Any]) -> str:
+        """Wait until the child is in its model call."""
+        await asyncio.wait_for(held.entered.wait(), timeout=5)
+        return "ok"
+
+    @tool
+    async def let_go(ctx: RunContext[Any]) -> str:
+        """End the child's model call."""
+        held.release.set()
+        return "ok"
+
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                call("spawn_subagent", {"prompt": "draft a plan"}, call_id="c_spawn"),
+                call("in_its_call", {}, call_id="c_in"),
+                call(
+                    "send_to_subagent",
+                    {"id": "t1", "message": "also cover the budget"},
+                    call_id="c_send",
+                ),
+                call("let_go", {}, call_id="c_go"),
+                call("wait_subagents", {}, call_id="c_wait"),
+                text("final"),
+            ]
+        ),
+        tools=[in_its_call, let_go],
+        plugins=[Subagents(Agent(name="worker", model=held))],
+    )
+    result = await Runner.run(parent, "go")
+    assert result.output == "final"
+    assert "If it finishes first, its report says so" in _tool_result(
+        result.entries, "c_send"
+    )
+    report = _tool_result(result.entries, "c_wait")
+    assert report.startswith("[subagent t1: done] agent=worker ")
+    assert "the plan" in report
+    assert "ended before reading 1 message(s)" in report
+    assert '- "also cover the budget"' in report
 
 
 async def test_send_errors_are_soft_and_actionable() -> None:
@@ -792,8 +863,10 @@ async def test_childspec_carries_the_spawn_mailbox() -> None:
         limit = spec.max_turns or DEFAULT_MAX_TURNS
         return await Runner.run(spec.agent, spec.prompt, max_turns=limit)
 
-    async def deliver(report) -> None:  # detached mode: reports via callback
-        return None
+    reports: list[SubagentReport] = []
+
+    async def deliver(report: SubagentReport) -> None:  # detached mode
+        reports.append(report)
 
     # The child parks on `nap` until the parent's `release` tool opens the
     # gate — deterministically after send_to_subagent ran.
@@ -822,14 +895,16 @@ async def test_childspec_carries_the_spawn_mailbox() -> None:
     )
     result = await Runner.run(parent, "go")
     assert result.output == "final"
-    assert "Delivered to t1" in _tool_result(result.entries, "c_send")
+    assert "Queued for t1" in _tool_result(result.entries, "c_send")
     (spec,) = specs
     from lovia.steering import Mailbox
 
     assert isinstance(spec.mailbox, Mailbox)
-    (sent,) = spec.mailbox.drain()
-    # The parent model wrote it, not the user.
-    assert (sent.content, sent.origin) == ("extra constraint", "agent")
+    # It stayed queued in exactly this channel, under the parent model's name
+    # (not the user's): the task's report names it as unread.
+    assert not spec.mailbox
+    (report,) = reports
+    assert '- "extra constraint"' in report.text
 
 
 # --------------------------------------------------------------------------- #
@@ -968,7 +1043,7 @@ async def test_a_later_run_lists_and_steers_a_child_an_earlier_one_spawned() -> 
         call("send_to_subagent", {"id": "t1", "message": "be brief"}, call_id="m"),
     )
     result = await Runner.run(later, "status?", session=session, session_id="s1")
-    assert "Delivered to t1" in _tool_result(result.entries, "m")
+    assert "Queued for t1" in _tool_result(result.entries, "m")
     rec = plugin._running["s1"]["t1"]
     assert [item.content for item in rec.mailbox.pending()] == ["be brief"]
     # Its status reminder lists the child it did not spawn.

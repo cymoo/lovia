@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from lovia import Agent, Subagents  # noqa: E402
+from lovia import Agent, RunContext, Subagents, tool  # noqa: E402
 from lovia.plugins.subagents import SubagentReport  # noqa: E402
 from lovia.transcript import InputEntry, ModelDelta, TranscriptEntry  # noqa: E402
 from lovia.web import create_app, subagent_deliver, wire_subagents  # noqa: E402
@@ -1194,6 +1194,94 @@ async def test_failed_child_delivers_failure_report() -> None:
         if isinstance(e, InputEntry) and isinstance(e.content, str)
     ]
     assert any("[subagent t1: failed]" in t for t in texts)
+
+
+class _FailingCall:
+    """Says when its call starts, holds it until ``release``, then fails."""
+
+    name = "failing"
+    model = None
+    supports_json_schema = False
+
+    def __init__(self) -> None:
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def stream(
+        self, entries: list[TranscriptEntry], **kwargs: Any
+    ) -> AsyncIterator[ModelDelta]:
+        self.entered.set()
+        await self.release.wait()
+        raise ValueError("model went away")
+        yield  # pragma: no cover - makes this an async generator
+
+
+async def test_a_failed_tasks_report_names_what_it_never_read() -> None:
+    """The parent's message queued in a task that fails before reading it:
+    the task run's wind-down leaves it for the plugin, and the failure report
+    the parent gets names it — not dropped after "Queued"."""
+    held = _FailingCall()
+
+    @tool
+    async def in_its_call(ctx: RunContext[Any]) -> str:
+        """Wait until the task is in its model call."""
+        await asyncio.wait_for(held.entered.wait(), timeout=5)
+        return "ok"
+
+    @tool
+    async def let_go(ctx: RunContext[Any]) -> str:
+        """End the task's model call."""
+        held.release.set()
+        return "ok"
+
+    provider = ScriptedProvider(
+        [
+            call("spawn_subagent", {"prompt": "dig"}),
+            call("in_its_call", {}),
+            call("send_to_subagent", {"id": "t1", "message": "check the logs too"}),
+            call("let_go", {}),
+            text("bye"),
+            text("noted"),  # the reaction to the report
+        ]
+    )
+    child = Agent(name="researcher", model=held)
+    agent = Agent(
+        name="bot",
+        model=provider,
+        tools=[in_its_call, let_go],
+        plugins=[Subagents(child)],
+    )
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s6", agent="bot", title="chat")
+    await deps.supervisor.start(
+        session_id="s6",
+        agent=agent,
+        input="go",
+        is_new=False,
+        title_message=None,
+        autostart=True,
+        source="user",
+    )
+
+    async def reported() -> bool:
+        return any(
+            isinstance(e, InputEntry)
+            and isinstance(e.content, str)
+            and e.content.startswith("[subagent t1: failed]")
+            for e in await deps.session.load("s6")
+        )
+
+    await _poll(reported)
+    (report,) = [
+        e.content
+        for e in await deps.session.load("s6")
+        if isinstance(e, InputEntry)
+        and isinstance(e.content, str)
+        and e.content.startswith("[subagent t1:")
+    ]
+    assert "model went away" in report
+    assert "ended before reading 1 message(s)" in report
+    assert '- "check the logs too"' in report
 
 
 def test_sessions_api_exposes_parent_id() -> None:

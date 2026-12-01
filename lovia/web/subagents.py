@@ -212,7 +212,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         if spawner is not None:
             picked = spawner.chat_model
         else:
-            picked = row.model if row is not None else None
+            picked = deps.run_model(row.model if row is not None else None)
         if fork:
             # The served agent, as a fork's resumes run it, its chat's model
             # put on by the supervisor: that leaves an agent as it is for the
@@ -251,11 +251,16 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             if spec.parent_session_id
             else None
         )
+        shown = deps.at_root(child, binding)
+        if fork:
+            # On the task's model, as the supervisor will run it: the hook
+            # sees the agent a run is on (a chat's, in ``api/chat.py``).
+            shown = deps.on_chat_model(shown, task.model if task else picked)
         run_deps = await build_run_deps(
             deps.run_deps,
             RunTrigger(
                 session_id=child_sid,
-                agent=deps.at_root(child, binding),
+                agent=shown,
                 source=source,
                 client_context=client or {},
             ),

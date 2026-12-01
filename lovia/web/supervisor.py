@@ -402,8 +402,9 @@ class RunController:
         # (``RunSupervisor.retune``). The chats it creates — a subagent task,
         # a spawned chat — work the same way.
         self.binding = ChatBinding(None, None)
-        # The model the chat had picked when the run started (None: the
-        # default), which the run is on: a fork it spawns goes on there.
+        # The model the run is on, by id (``RouterDeps.run_model``: the
+        # default's own id for a chat that picked none), read when it
+        # started: a fork it spawns stays there though the default changes.
         self.chat_model: str | None = None
         # Whose remembered approvals answer this run's, and under which agent
         # key (``RouterDeps.grant_owner``): a task's are its chat's.
@@ -1782,7 +1783,7 @@ class RunSupervisor:
                 chat_created_at=meta.created_at if meta else None,
             )
             ctrl.binding, ctrl.source_agent = binding, handed
-            ctrl.chat_model = meta.model if meta else None
+            ctrl.chat_model = self.deps.run_model(meta.model if meta else None)
             ctrl.grant_owner = grants
             ctrl.is_task = bool(meta and meta.parent_id)
             ctrl.history_runs = history
@@ -1909,7 +1910,7 @@ class RunSupervisor:
             ctrl.fresh_allowance = fresh_allowance
             ctrl.is_task = bool(meta and meta.parent_id)
             ctrl.binding, ctrl.source_agent = binding, handed
-            ctrl.chat_model = meta.model if meta else None
+            ctrl.chat_model = self.deps.run_model(meta.model if meta else None)
             ctrl.grant_owner = grants
             ctrl.record_id = record_id
             ctrl.usage = _spent_before(

@@ -611,7 +611,8 @@ def test_a_follow_up_stays_on_the_forks_model_after_the_parent_switches(
     res = client.post("/api/chat", json={"message": "look into X"})
     sid = res.json()["session_id"]
     task = _settled(client, sid, 1)
-    assert task.model is None
+    # Pinned to the default by its own id: the default may change meanwhile.
+    assert task.model == "main"
     assert (
         client.patch(f"/api/sessions/{sid}", json={"model": "fast"}).status_code == 200
     )
@@ -621,6 +622,33 @@ def test_a_follow_up_stays_on_the_forks_model_after_the_parent_switches(
         ).status_code
         == 200
     )
+    _settled(client, sid, 2)
+    assert len(two_models.providers["main-model"].views[True]) == 2
+    assert two_models.providers["fast-model"].views[True] == []
+
+
+def test_a_fork_stays_on_its_model_when_the_default_changes(two_models) -> None:
+    # Neither chat picked a model: the parent follows the default to fast,
+    # the fork stays on the one it was spawned on.
+    client = two_models(
+        main=(
+            [call("spawn_subagent", FORK), text("spawned"), text("noted")],
+            [text("first"), text("second")],
+        ),
+        fast=(
+            [
+                call("send_to_subagent", {"id": "t1", "message": "and more"}),
+                text("asked"),
+                text("noted again"),
+            ],
+            [],
+        ),
+    )
+    sid = client.post("/api/chat", json={"message": "look into X"}).json()["session_id"]
+    _settled(client, sid, 1)
+    assert client.put("/api/config/roles", json={"chat": "fast"}).status_code == 200
+    res = client.post("/api/chat", json={"message": "more", "session_id": sid})
+    assert res.status_code == 200, res.text
     _settled(client, sid, 2)
     assert len(two_models.providers["main-model"].views[True]) == 2
     assert two_models.providers["fast-model"].views[True] == []

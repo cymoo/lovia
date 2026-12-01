@@ -12,8 +12,8 @@
 // without one. The viewer takes guests besides files (`openGuest`): a
 // command's log (process-view.js).
 //
-// Wiring: chat.js emits `workspace-file-touched` for successful
-// write_file/edit_file calls and for a sent message's attachments (live and
+// Wiring: chat.js emits `workspace-file-touched` for write_file/edit_file
+// calls that changed a file and for a sent message's attachments (live and
 // replayed history), and `workspace-maybe-stale` after a shell run; this
 // module owns everything else.
 import { t } from './i18n.js';
@@ -303,34 +303,12 @@ function touchKey(path) {
   return path.startsWith('/') ? path : normalizeRel(path);
 }
 
-/** True for a path under the agent's scratch dir (root-relative, like the
- * server's change list). `null` scratch dir means nothing is scratch. */
-function isScratch(key, dir) {
-  return !!dir && (key === dir || key.startsWith(`${dir}/`));
-}
-
-// The scratch dir comes from /api/workspace, per agent. Classification awaits
-// this promise rather than reading a field, so a write that lands before the
-// answer does is still judged by it — a failed request settles to null.
-let _info = null; // { agent, promise: Promise<string | null> }
-function scratchDirFor(agent) {
-  if (_info?.agent !== agent) {
-    const promise = api.workspaceInfo({ agent }).then(
-      (info) => info.scratch_dir || null,
-      () => null,
-    );
-    _info = { agent, promise };
-  }
-  return _info.promise;
-}
-
 function updateVisibility() {
   const agent = store.agents.find((a) => a.name === store.agent);
   state.available = !!agent?.workspace;
   els.btn?.classList.toggle('lv-hidden', !state.available);
   els.tabChanges.classList.toggle('lv-hidden', !state.available);
   els.tabBrowse.classList.toggle('lv-hidden', !state.available);
-  if (state.available) scratchDirFor(store.agent); // warm it for the first write
   const phone = window.matchMedia('(max-width: 720px)').matches;
   if (!state.available) {
     if (filesShown()) setOpen(false, { persist: false });
@@ -2449,7 +2427,7 @@ export function initFiles() {
   };
   store.on('session-switched', chatChanged);
   store.on('reset-chat-view', chatChanged);
-  store.on('workspace-file-touched', async ({ path, attached = false }) => {
+  store.on('workspace-file-touched', ({ path, attached = false }) => {
     const key = touchKey(path);
     state.touched.delete(key); // re-added last: the set stays in touch order
     state.touched.add(key);
@@ -2457,13 +2435,8 @@ export function initFiles() {
     if (attached) return; // listed, but nothing about the file changed
     state.revs.set(key, (state.revs.get(key) || 0) + 1);
     maybeReloadViewing(key);
-    // Badge only live-run writes of deliverables: replayed history re-emits
-    // old touches, and a scratch write never reaches the change list the
-    // badge invites the user to open. Decided once the scratch dir is known.
+    // Badge only live-run writes: replayed history re-emits old touches.
     if (filesShown() || !store.streaming) return;
-    const agent = store.agent;
-    const scratch = await scratchDirFor(agent);
-    if (store.agent !== agent || filesShown() || isScratch(key, scratch)) return;
     state.unseen.add(key);
     renderBadge();
   });
@@ -2471,19 +2444,10 @@ export function initFiles() {
     state.stale = true;
     if (filesShown()) els.refresh.classList.add('lv-stale');
   });
-  // A tool card's "open in Files panel" action (chat.js) — open the panel and
-  // jump straight to the file the tool touched.
   // A message's uploaded file (chat.js): a preview over the chat.
   store.on('preview-upload', (file) => void previewUpload(file));
-  // A reply's files-changed card: the chat's changes, with their diffs.
-  store.on('show-workspace-changes', () => {
-    if (!state.available) {
-      toast(t('files.noWorkspace'));
-      return;
-    }
-    void setMode('changes');
-    if (!state.open) setOpen(true);
-  });
+  // A tool card's "open in Files panel" action or a files-changed card's
+  // path (chat.js) — open the panel and jump straight to the file.
   store.on('open-workspace-file', async ({ path }) => {
     if (!state.available) {
       toast(t('files.noWorkspace'));

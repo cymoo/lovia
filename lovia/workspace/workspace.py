@@ -44,8 +44,6 @@ __all__ = ["LocalWorkspace", "Workspace", "SCRATCH_DIR"]
 
 # The one fixed name in the workspace layout the prompt fragment teaches:
 # scratch and intermediates go under it, so it is disposable by convention.
-# The web Files panel keys its "not a deliverable" treatment off the same
-# name — one source, so the prompt and the panel can't drift.
 SCRATCH_DIR = "tmp"
 
 

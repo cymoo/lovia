@@ -22,7 +22,7 @@ import { processExitsOf } from './process-notice.js';
 import { taskName } from './background-items.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from './diagrams.js';
-import { noteChanged } from './changed-files.js';
+import { changedFile, noteChanged } from './changed-files.js';
 import { icon } from './icons.js';
 import { enterToSend, openSettings } from './settings.js';
 import { readFollowups, writeFollowups, dropFollowups } from './followup-cache.js';
@@ -49,7 +49,6 @@ import {
   setToolResult,
   setToolStatus,
   toolKey,
-  toolPath,
 } from './tools.js';
 import {
   approvalHeading,
@@ -109,8 +108,10 @@ export function highlightCode(container, opts = {}) {
 }
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
-function emitWorkspaceTouch(name, path) {
-  if (name !== 'write_file' && name !== 'edit_file') return;
+// The same test as the files-changed card, so the two never disagree: a call
+// that returned without changing anything (old == new) touches nothing.
+function emitWorkspaceTouch(name, result) {
+  const path = changedFile(name, result);
   if (path) store.emit('workspace-file-touched', { path });
 }
 
@@ -2839,17 +2840,21 @@ export function renderHistory(entries, tail = null) {
  * @param {any[]} entries
  */
 function emitHistoryTouches(entries) {
-  const landed = new Set(
-    entries.filter((e) => e.role === 'tool' && !e.is_error).map((e) => e.tool_call_id),
-  );
+  // A result answers the oldest unanswered call with its id (ids can repeat).
+  /** @type {Map<string, string[]>} */
+  const waiting = new Map();
   for (const it of entries) {
     if (it.role === 'user') {
       emitAttachmentTouches(
         splitAttachmentNote(contentText(it.content), it.origin).attachments,
       );
     }
-    for (const call of it.tool_calls || []) {
-      if (landed.has(call.id)) emitWorkspaceTouch(call.name, toolPath(call.arguments));
+    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
+      waiting.set(call.id, [...(waiting.get(call.id) ?? []), call.name]);
+    }
+    if (it.role === 'tool' && it.tool_call_id) {
+      const name = waiting.get(it.tool_call_id)?.shift();
+      if (name && !it.is_error) emitWorkspaceTouch(name, contentText(it.content));
     }
   }
 }
@@ -3585,7 +3590,7 @@ async function applyEvent({ event, data }) {
       // a denied approval or a failing tool may never turn into a file.
       if (!data.is_error) {
         const node = store.toolNodes.get(data.id);
-        emitWorkspaceTouch(data.name, node?.dataset.toolPath);
+        emitWorkspaceTouch(data.name, data.result);
         noteChanged(node?.closest('.lv-bubble'), data.name, data.result);
         scrollDown(); // the card may have grown: keep a reader at the bottom there
       }

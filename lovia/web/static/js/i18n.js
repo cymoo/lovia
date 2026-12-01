@@ -405,7 +405,6 @@ const MESSAGES = {
     'files.showList': '显示文件列表',
     'files.noWorkspace': '当前 Agent 没有工作区',
     'changed.title': '改了 {n} 个文件',
-    'changed.viewAll': '查看变更',
     'changed.more': '还有 {n} 个',
     'files.openFailed': '无法在面板中打开该文件',
 
@@ -1479,7 +1478,6 @@ const EN = {
   'log.trimmed': 'Showing the newest {n} lines; download for all that is kept',
   'files.noWorkspace': 'This agent has no workspace',
   'changed.title': 'Files changed: {n}',
-  'changed.viewAll': 'View changes',
   'changed.more': '{n} more',
   'files.openFailed': 'Couldn’t open that file in the panel',
   'lightbox.close': 'Close',

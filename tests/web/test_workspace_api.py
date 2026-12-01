@@ -46,21 +46,16 @@ def _seed(root: Path) -> None:
     (root / "node_modules" / "pkg").mkdir(parents=True)
     (root / "node_modules" / "pkg" / "index.js").write_text("module.exports = 1\n")
     # The instructed scratch dir (workspace instructions send intermediates
-    # here) — out of the change list, but browsable and readable: the agent
-    # references what it writes there.
+    # here): an ordinary folder to the panel.
     (root / "tmp").mkdir()
     (root / "tmp" / "scratch.txt").write_text("half-done work\n")
     (root / "tmp" / "chart.png").write_bytes(PNG_BYTES)
-    # A nested directory that merely shares the name is not the scratch dir.
-    (root / "reports" / "tmp").mkdir(parents=True)
-    (root / "reports" / "tmp" / "nested.txt").write_text("a deliverable\n")
     # Deterministic recency order: report.csv is the newest deliverable. The
     # junk is made newer still, so a list that walked the tree would show it.
     now = time.time()
     for i, name in enumerate(
         [
             "notes/plan.md",
-            "reports/tmp/nested.txt",
             "big.txt",
             "pic.png",
             "blob.bin",
@@ -109,7 +104,6 @@ def test_workspace_info_and_no_workspace_agent(client: TestClient) -> None:
     info = client.get("/api/workspace", params={"agent": "bot"}).json()
     assert info["name"]  # the root's directory name, never the full path
     assert "/" not in info["name"]
-    assert info["scratch_dir"] == "tmp"  # the layout name the prompt teaches
     for ep in ("", "/files"):
         assert (
             client.get(f"/api/workspace{ep}", params={"agent": "plain"}).status_code
@@ -186,14 +180,13 @@ def test_changes_lists_the_chats_files_that_are_still_there(
     client: TestClient, tmp_path: Path
 ) -> None:
     """Only the paths sent, each stat-ed — never a walk: gone, denied,
-    outside, scratch and directories drop out, and two spellings of one
-    file list once. The seeded junk is newer than all of them and absent."""
+    outside and directories drop out, and two spellings of one file list
+    once. The seeded junk is newer than all of them and absent."""
     paths = [
         "notes/plan.md",
         "./report.csv",
         str(tmp_path / "report.csv"),
-        "reports/tmp/nested.txt",  # only the root's tmp/ is scratch
-        "tmp/scratch.txt",
+        "tmp/scratch.txt",  # the agent's scratch dir: the chat wrote it all the same
         "secrets.env",
         "/etc/hosts",
         "gone.md",
@@ -204,8 +197,8 @@ def test_changes_lists_the_chats_files_that_are_still_there(
     ).json()
     assert res["git"] is False  # tmp_path is no repository
     assert [e["path"] for e in res["files"]] == [
+        "tmp/scratch.txt",
         "report.csv",
-        "reports/tmp/nested.txt",
         "notes/plan.md",
     ]  # newest first
     assert all(e["touched"] and e["status"] is None for e in res["files"])
@@ -220,8 +213,9 @@ def test_changes_lists_the_chats_files_that_are_still_there(
 
 
 def test_browse_shows_what_changes_leaves_out(client: TestClient) -> None:
-    """The change list's scratch rule is presentation only: a directory
-    listing is one level and can't be crowded, so it tells the truth."""
+    """The change list never walks the tree, so environment junk never
+    reaches it; a directory listing is one level and can't be crowded, so
+    it tells the truth."""
     entries = client.get("/api/workspace/files", params={"agent": "bot"}).json()
     paths = {e["path"] for e in entries["files"]}
     assert {"__pycache__", "venv", "node_modules", "orphan.pyc", "tmp"} <= paths

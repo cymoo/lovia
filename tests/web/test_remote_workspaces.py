@@ -230,7 +230,10 @@ def test_the_files_panel_reads_a_remote_chats_directory(remote_chat, places) -> 
     paths = ["docs/note.md", "tmp/scratch.txt", ".env", "local-only.txt"]
     changes = c.post("/api/workspace/changes", params=at, json={"paths": paths})
     assert changes.json()["git"] is False
-    assert [e["path"] for e in changes.json()["files"]] == ["docs/note.md"]
+    assert {e["path"] for e in changes.json()["files"]} == {
+        "docs/note.md",
+        "tmp/scratch.txt",
+    }
 
     page = c.get("/api/workspace/file", params={**at, "path": "docs/note.md"}).json()
     assert (page["content"], page["total_lines"]) == ("# hi\nthere\n", 2)

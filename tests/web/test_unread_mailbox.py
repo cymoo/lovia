@@ -120,6 +120,37 @@ async def test_a_run_cut_off_with_a_report_unread_goes_on_with_it() -> None:
     assert any("findings" in str(m.content) for m in provider.calls[-1])
 
 
+async def test_a_failed_runs_unread_report_starts_a_checked_run() -> None:
+    """Not saved unchecked with the failed run's transcript: delivered again
+    as one arriving now, a run's input its guardrails see."""
+    deps: Any = None
+
+    class Failing(ScriptedProvider):
+        """Its first call fails terminally, a report arriving meanwhile."""
+
+        async def stream(self, entries: Any, **kw: Any) -> Any:
+            if not self.calls:
+                self.calls.append([])
+                deps.supervisor.get("s9").inject(
+                    "[subagent t1] findings", origin="subagent"
+                )
+                raise RuntimeError("boom")
+            async for delta in super().stream(entries, **kw):
+                yield delta
+
+    agent = Agent(name="bot", model=Failing([text("noted")]))
+    deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
+    await deps.store.upsert("s9", agent="bot", title="chat")
+    await _start(deps, agent, "s9", "go")
+
+    async def woken() -> bool:
+        return await deps.store.latest_run_for("subagent-report:unread") is not None
+
+    await _poll(woken)
+    first = (await deps.store.list_runs())[-1]
+    assert first.source == "user" and first.status == "failed"
+
+
 async def test_a_message_injected_as_the_run_finishes_is_read() -> None:
     """Accepted while the finished run clears its pointer: the run goes on
     with it rather than leave it unread."""

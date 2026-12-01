@@ -687,10 +687,11 @@ class RunController:
         Without a checkpointer the loop would mint its own id, so nothing is
         folded.
 
-        The reports and exit notices still queued are saved with it, below
-        and on their own (the leg may be stored already, or have nothing to
-        fold): their senders won't send them again, and a follow-up reads the
-        chat only once this write lands (:meth:`RunSupervisor.settle`).
+        On a stop, the reports and exit notices still queued are saved with
+        it, below and on their own (the leg may be stored already, or have
+        nothing to fold): their senders won't send them again, and a follow-up
+        reads the chat only once this write lands (:meth:`RunSupervisor.settle`).
+        A failed run's go again, through its input guardrails, once it is over.
         """
         from .waiting import KEPT_ORIGINS
 
@@ -700,7 +701,9 @@ class RunController:
         notices: list[TranscriptEntry] = [
             InputEntry(role="user", content=item.content, origin=item.origin)
             for item in self.mailbox.pending()
-            if item.origin in KEPT_ORIGINS and self.mailbox.remove(item.token)
+            if self._user_cancelled
+            and item.origin in KEPT_ORIGINS
+            and self.mailbox.remove(item.token)
         ]
         if (run_id is None or not entries) and not notices:
             return
@@ -1298,6 +1301,10 @@ class RunController:
                     await self._frozen
                 await store.checkpointer.delete(rid)
                 await store.clear_active_run_id(sid, expected=rid)
+            if self._frozen is not None:
+                # With no checkpoint too: a stop's unread notices are written
+                # before the run leaves ``_draining`` (``settle`` waits there).
+                await self._frozen
             if waiting_for is not None and self._user_cancelled:
                 waiting_for = None  # a stop landed meanwhile: it wins
             if waiting_for is not None:

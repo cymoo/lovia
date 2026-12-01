@@ -31,6 +31,10 @@ from lovia.transcript import (  # noqa: E402
     entry_to_dict,
 )
 from lovia.web import create_app  # noqa: E402
+from lovia.web.api.serialization import (  # noqa: E402
+    segments_to_out,
+    session_summary,
+)
 from lovia.web.builder import Deployment  # noqa: E402
 from lovia.web.config import (  # noqa: E402
     AssistantConfig,
@@ -145,6 +149,10 @@ async def test_a_forks_chat_opens_on_the_parents_conversation() -> None:
     assert last.source == f"subagent:{task.id}:fork" and last.status == "completed"
     assert await deps.store.get_ui_data(task.id, ref) == b'{"rows": [1]}'
     assert "found X" in str(parent[-2].content)  # the report reached the parent
+    # The task's summary names its task, not the first message it inherited.
+    view = segments_to_out([seeded, own], created_at=0.0, updated_at=0.0)
+    summary = session_summary(view, live=False, step=None, last_run=last)
+    assert (summary.prompt, summary.report) == ("dig into X", "found X")
 
 
 async def test_a_parent_that_finishes_first_leaks_nothing_into_the_fork() -> None:

@@ -19,6 +19,7 @@ from typing import Any, Literal, NamedTuple, cast
 
 from ...messages import Message
 from ...parts import ImagePart
+from ...plugins.subagents import _FORK_HEAD
 from ...session import NOTICE_META_KEY, TIMING_META_KEY, Segment
 from ...transcript import (
     InputEntry,
@@ -101,8 +102,14 @@ def session_summary(
         for role in ("user", "assistant")
     }
     over = None if live or last_run is None else last_run.status
+    asked = texts["user"]
     return SessionSummary(
-        prompt=next(iter(texts["user"]), ""),
+        # A fork's chat opens on the conversation it inherited: its task is
+        # the message under the fork's head, not the first one.
+        prompt=next(
+            (t.removeprefix(_FORK_HEAD) for t in asked if t.startswith(_FORK_HEAD)),
+            next(iter(asked), ""),
+        ),
         step=step if live else None,
         # A stopped run's last words are no report.
         report=next((t for t in reversed(texts["assistant"]) if t.strip()), None)

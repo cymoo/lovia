@@ -12,8 +12,8 @@
 // without one. The viewer takes guests besides files (`openGuest`): a
 // command's log (process-view.js).
 //
-// Wiring: chat.js emits `workspace-file-touched` for successful
-// write_file/edit_file calls and for a sent message's attachments (live and
+// Wiring: chat.js emits `workspace-file-touched` for write_file/edit_file
+// calls that changed a file and for a sent message's attachments (live and
 // replayed history), and `workspace-maybe-stale` after a shell run; this
 // module owns everything else.
 import { t } from './i18n.js';

@@ -685,12 +685,23 @@ class RunController:
         model turn) can neither store its version first nor add a second copy.
         Without a checkpointer the loop would mint its own id, so nothing is
         folded.
+
+        The reports and exit notices still queued go in too, below: their
+        senders won't send them again, and a follow-up reads the chat only
+        once this write lands (:meth:`RunSupervisor.settle`).
         """
+        from .waiting import KEPT_ORIGINS
+
         if self._frozen is not None or self.deps.session is None:
             return
         run_id, entries = self._seen()
         if run_id is None or not entries:
             return
+        for item in self.mailbox.pending():
+            if item.origin in KEPT_ORIGINS and self.mailbox.remove(item.token):
+                entries.append(
+                    InputEntry(role="user", content=item.content, origin=item.origin)
+                )
         # The pointer names the current leg — past the mirror's on an
         # auto-chain hop, the leg the stop kept from starting.
         self._frozen = asyncio.ensure_future(
@@ -1348,13 +1359,6 @@ class RunController:
                         if self.usage.total_tokens
                         else None,
                     )
-                if unread and status == "cancelled":
-                    # Kept in the chat within the stop's wind-down, so what
-                    # waits for it (``drain``: a whole-chat fork) sees it.
-                    from .notify import redeliver
-
-                    await redeliver(deps, sid, unread)
-                    unread = []
             except Exception as exc:  # pragma: no cover - defensive
                 log.warning("run record write failed for %s: %s", sid, exc)
             finally:

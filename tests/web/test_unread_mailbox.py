@@ -63,8 +63,9 @@ async def _idle(deps: Any, sid: str) -> bool:
 
 async def test_a_stop_keeps_the_reports_it_left_unread() -> None:
     """A report queued during the stopped turn stays in the chat, below the
-    turns the stop saved, by the time the stop has drained (what a whole-chat
-    fork waits for); the user's queued message goes, and nothing runs."""
+    turns the stop saved, with the stop's own write: a follow-up sent while
+    the stopped tool still runs reads it. The user's queued message goes,
+    and nothing runs."""
     wait, entered, release = _gated_tool()
     provider = ScriptedProvider([call("wait", {})])
     agent = Agent(name="bot", model=provider, tools=[wait])
@@ -76,13 +77,22 @@ async def test_a_stop_keeps_the_reports_it_left_unread() -> None:
     live.inject("[subagent t1] findings", origin="subagent")
     live.inject("one more thing")
     deps.supervisor.cancel("s1")
-    release.set()
-    assert await deps.supervisor.drain("s1")
+    await deps.supervisor.settle("s1")  # what a follow-up's start waits for
+
+    def kept(entries: list[Any]) -> list[Any]:
+        return [
+            e for e in entries if isinstance(e, InputEntry) and e.origin == "subagent"
+        ]
 
     entries = await deps.session.load("s1")
-    report = entries[-1]
-    assert isinstance(report, InputEntry) and report.origin == "subagent"
-    assert report.content == "[subagent t1] findings"
+    assert kept(entries) == [entries[-1]]
+    assert entries[-1].content == "[subagent t1] findings"
+    release.set()
+    assert await deps.supervisor.drain("s1")
+    await asyncio.gather(*list(deps.supervisor._redelivering))
+
+    entries = await deps.session.load("s1")
+    assert len(kept(entries)) == 1
     assert not any("one more thing" in str(getattr(e, "content", "")) for e in entries)
     assert [r.status for r in await deps.store.list_runs()] == ["cancelled"]
 

@@ -94,6 +94,8 @@ async def notify_chat(
             # take the suspended one's place, and a resume would only
             # suspend again: the card is the user's to answer.
             entry = entry_to_dict(InputEntry(role="user", content=text, origin=origin))
+            if token is not None:  # kept, as a suspended run keeps its mailbox's
+                entry["token"] = token
             if await deps.store.queue_for_waiting(waiting.record.id, entry):
                 log.info("%s: queued for session %s's waiting run", source, sid)
                 return

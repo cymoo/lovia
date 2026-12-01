@@ -233,7 +233,14 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         runtime = deps.config_runtime
         # One of the configured models, by profile id (default_app's list).
         chosen = spec.model is not None and runtime is not None
-        if chosen:
+        if spec.model is not None and runtime is not None:
+            if task is None and runtime.config.profile(spec.model) is None:
+                # Offered when the spawning run began, removed since: not a
+                # choice to make up for with the default.
+                raise RuntimeError(
+                    f"model {spec.model!r} is no longer configured; spawn "
+                    "again on another, or with none"
+                )
             picked = deps.run_model(spec.model)
         elif spawner is not None:
             picked = spawner.chat_model
@@ -244,12 +251,13 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         # a fork's model always, a fresh task's when the spawn chose one.
         pinned = picked if fork or chosen else None
         model = task.model if task is not None else pinned
-        if fork or model is not None:
+        if fork or chosen or model is not None:
             # The supervisor puts that model on the served agent a fork is,
             # or the catalog child a fresh task was cloned from, as on a
             # resume: a pick of the default leaves an agent as it is, and
             # the clone may be on the parent chat's model, or carry a
-            # profile id as its model.
+            # profile id as its model (still, when the task chat's own pick
+            # was cleared since).
             child = _served(deps, agent_key, spec) or child
             if runtime is None and spec.model is not None:
                 # No configured models to pick from: the chosen one, as the

@@ -92,6 +92,10 @@ async def test_no_models_leaves_the_spawn_tool_as_it_was() -> None:
         assert (instructions, description) == offered[1:]
 
 
+def test_one_model_given_as_a_string_is_one_model() -> None:
+    assert Subagents(models="sub:fast").models == ("sub:fast",)
+
+
 async def test_models_are_offered_as_an_enum_independent_of_context() -> None:
     plain = (await _spawn_tool(Subagents(models=[SLOW, FAST]))).parameters
     assert plain["properties"]["model"] == {

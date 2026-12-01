@@ -622,6 +622,8 @@ class Subagents:
     def __post_init__(self) -> None:
         from ..agent import Agent
 
+        if isinstance(self.models, str):  # one name, not its characters
+            self.models = (self.models,)
         agents = (self.agents,) if isinstance(self.agents, Agent) else self.agents
         catalog: dict[str, Agent[Any]] = {}
         for agent in agents:

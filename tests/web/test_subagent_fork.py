@@ -767,6 +767,59 @@ def test_a_follow_up_stays_on_the_model_the_spawn_chose(
     assert two_models.providers["fast-model"].views[True] == []
 
 
+def test_a_task_whose_own_pick_was_cleared_goes_on_on_the_default(two_models) -> None:
+    client = two_models(
+        main=(
+            [
+                call("spawn_subagent", _spawn("fresh", "fast")),
+                text("ok"),
+                text("n"),
+                call("send_to_subagent", {"id": "t1", "message": "and more"}),
+                text("asked"),
+                text("noted again"),
+            ],
+            [text("second")],
+        ),
+        fast=([], [text("first")]),
+    )
+    sid = client.post("/api/chat", json={"message": "look into X"}).json()["session_id"]
+    task = _settled(client, sid, 1)
+    # Someone sets the task chat back to the default. The parent's follow-up
+    # still comes with a clone carrying the profile id as its model.
+    res = client.patch(f"/api/sessions/{task.id}", json={"model": None})
+    assert res.status_code == 200, res.text
+    res = client.post("/api/chat", json={"message": "more", "session_id": sid})
+    assert res.status_code == 200, res.text
+    _settled(client, sid, 2)
+    assert len(two_models.providers["fast-model"].views[True]) == 1
+    assert len(two_models.providers["main-model"].views[True]) == 1
+
+
+def test_a_model_removed_before_the_spawn_is_refused_not_replaced(two_models) -> None:
+    client = two_models(
+        main=(
+            [call("spawn_subagent", _spawn("fresh", "gone")), text("ok"), text("n")],
+            [],
+        ),
+        fast=([], []),
+    )
+    # A run still offering a model Settings has dropped since it began.
+    _offered(client).append("gone")
+    sid = client.post("/api/chat", json={"message": "look into X"}).json()["session_id"]
+    deps = client.app.state.deps  # type: ignore[attr-defined]
+    for _ in range(250):
+        if client.portal.call(_reported, deps, sid, 1):  # type: ignore[union-attr]
+            break
+        time.sleep(0.02)
+    said = client.portal.call(deps.session.load, sid)  # type: ignore[union-attr]
+    assert "no longer configured" in str(
+        [e.content for e in said if hasattr(e, "content")]
+    )
+    assert client.portal.call(deps.store.list_children, sid) == []  # type: ignore[union-attr]
+    for provider in two_models.providers.values():
+        assert provider.views[True] == []
+
+
 def test_the_models_on_offer_follow_settings(two_models) -> None:
     client = two_models(main=([], []), fast=([], []))
     assert list(_offered(client)) == ["main", "fast"]

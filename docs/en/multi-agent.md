@@ -249,7 +249,8 @@ budget=None, max_result_chars=16_000, instructions=None, fork=False)`:
   outlive its parent, or run in another process, needs its own. The override
   builds them, as the web layer does through
   [`create_app(run_deps=...)`](web-server.md#run-deps), whose trigger then
-  has `source="subagent:<session>"`. `ChildSpec.context` says whether the
+  has `source="subagent:<session>"` (`"subagent:<session>:fork"` for a fork,
+  whose task chat opens on `ChildSpec.seed`). `ChildSpec.context` says whether the
   task is a fork, on every leg; a fork's first leg also carries
   `ChildSpec.seed` — the conversation (`entries`, to write as one session
   segment with `context_state` in its `meta`), `extra_instructions` and

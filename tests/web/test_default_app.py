@@ -123,6 +123,25 @@ def test_customize_has_the_last_word_on_the_assistant_and_its_child(
         assert "lookup" in {t.name for t in moved.tools}
 
 
+async def test_the_assistant_can_fork_itself(
+    tmp_path: Path, write_config: Callable[..., Path]
+) -> None:
+    from lovia import RunContext
+
+    home = tmp_path / "home"
+    write_config(home=home)
+    app = default_app(home=home, workspace=tmp_path)
+    agent = app.state.deps.agents["lovia"]
+    (subagents,) = [p for p in agent.plugins if isinstance(p, Subagents)]
+    # Fresh spawns still get the one stripped child; a fork is the assistant.
+    assert subagents.fork and [a.name for a in subagents.agents] == ["lovia.sub"]
+    ctx: RunContext[Any] = RunContext(deps=None, entries=[], agent=agent)
+    spawn = next(
+        t for t in (await subagents.setup(ctx)).tools if t.name == "spawn_subagent"
+    )
+    assert spawn.parameters["properties"]["context"]["enum"] == ["fresh", "fork"]
+
+
 def test_customize_must_return_the_agent_it_was_given(
     tmp_path: Path, write_config: Callable[..., Path]
 ) -> None:

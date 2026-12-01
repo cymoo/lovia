@@ -19,6 +19,7 @@ from typing import Any, Literal, NamedTuple, cast
 
 from ...messages import Message
 from ...parts import ImagePart
+from ...plugins.subagents import _FORK_HEAD
 from ...session import NOTICE_META_KEY, TIMING_META_KEY, Segment
 from ...transcript import (
     InputEntry,
@@ -96,10 +97,21 @@ def session_summary(
 ) -> SessionSummary:
     """``view`` (:func:`segments_to_out`) in short; ``live``: a run is under
     way or waiting, at ``step``."""
-    texts = {
-        role: [_text_of(m.content) for m in view if m.role == role]
-        for role in ("user", "assistant")
-    }
+    said = [(m.role, _text_of(m.content)) for m in view]
+    # A fork's chat opens on the conversation it inherited, which may hold an
+    # earlier fork's task too: its own is the last message under the fork's
+    # head, and only what follows is its work.
+    task = next(
+        (
+            i
+            for i in range(len(said) - 1, -1, -1)
+            if said[i][0] == "user" and said[i][1].startswith(_FORK_HEAD)
+        ),
+        None,
+    )
+    if task is not None:
+        said = [("user", said[task][1].removeprefix(_FORK_HEAD)), *said[task + 1 :]]
+    texts = {role: [t for r, t in said if r == role] for role in ("user", "assistant")}
     over = None if live or last_run is None else last_run.status
     return SessionSummary(
         prompt=next(iter(texts["user"]), ""),

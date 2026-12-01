@@ -10,7 +10,7 @@ through :func:`~lovia.web.notify.notify_chat`: injected into a live run,
 kept in a stopped chat, queued with a suspended one, continuing a cut-off one,
 or starting a run in an idle one (recorded under source
 ``subagent-report:<task id>``, distinct from the child task run's
-``subagent:<session>``).
+``subagent:<session>``, or ``subagent:<session>:fork`` for a fork's).
 
 Attaching the plugin stays the user's explicit choice; *adapting* an
 attached plugin to the serving context is automatic — ``create_app`` wires
@@ -31,16 +31,21 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from ..agent import Agent
-from ..exceptions import RunCancelled, UserError
+from ..approvals import Verdict
+from ..exceptions import RunCancelled
 from ..handoff import Handoff
-from ..messages import user
+from ..messages import ToolCall, user
 from ..plugins.subagents import (
     ChildSpec,
     DeliverFn,
     RunChildFn,
     SubagentReport,
     Subagents,
+    _FORK_HEAD,
+    _forked,
 )
+from ..run_context import RunContext
+from ..session import STATE_META_KEY
 from .errors import WebError
 from ..workspace.remote import RemoteWorkspace
 from ..workspace.workspace import WorkspaceSessionBinding
@@ -108,6 +113,44 @@ async def _task_chat(deps: "RouterDeps", spec: ChildSpec) -> "ChatMeta":
     raise RuntimeError("its task chat is gone; spawn a new subagent")
 
 
+# What a fork may not call on top of what the core refuses it (the Subagents
+# tools, every handoff): what default_app's fresh child is built without.
+# start_session above all: it would open a chat with no limits at all.
+_FORK_DENIED = frozenset(
+    {
+        "schedule_run",
+        "list_schedules",
+        "cancel_schedule",
+        "start_session",
+        "remember",
+        "forget",
+        "ask_human",
+        "show_chart",
+        "show_table",
+        "show_html",
+    }
+)
+
+
+def is_fork_run(source: str) -> bool:
+    """Whether a run recorded under ``source`` is a fork's task run."""
+    return source.startswith("subagent:") and source.endswith(":fork")
+
+
+def as_fork(agent: "Agent[Any]") -> "Agent[Any]":
+    """``agent`` as a fork's run uses it: the core's guardrail and this one."""
+
+    def web_limits(
+        call: ToolCall, args: dict[str, Any], ctx: RunContext[Any]
+    ) -> Verdict | None:
+        if call.name in _FORK_DENIED:
+            return Verdict("deny", f"a fork cannot call {call.name}")
+        return None
+
+    forked = _forked(agent)
+    return forked.clone(tool_guardrails=[*forked.tool_guardrails, web_limits])
+
+
 def subagent_runner(deps: "RouterDeps") -> RunChildFn:
     """Build the supervised :data:`~lovia.plugins.RunChildFn` for ``deps``.
 
@@ -133,10 +176,22 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         # The spawning run's permissions, read before anything awaits: a stop
         # in the meantime would take the run — and its snapshot — away.
         spawned_by = deps.run_snapshot(spec.parent_session_id)
+        # And the model the chat picked for that run: a fork goes on there.
+        spawner = (
+            deps.supervisor.get(spec.parent_session_id)
+            if spec.parent_session_id is not None
+            else None
+        )
+        fork = spec.context == "fork"
 
         # A follow-up goes on in the task's own chat, with all it has in it.
         task = await _task_chat(deps, spec) if spec.continues else None
         child_sid = task.id if task is not None else uuid.uuid4().hex
+        # What every leg of a fork runs under: the supervisor recognizes it,
+        # on a resume too, and adds the fork's guardrail.
+        source = f"subagent:{child_sid}:fork" if fork else f"subagent:{child_sid}"
+        # Named by its task, not by the head saying what a fork is.
+        title = provisional_title(spec.prompt.removeprefix(_FORK_HEAD))
         # The registry key the task chat speaks afterwards. The child agent
         # itself is unregistered (often a clone), so record the parent chat's
         # agent — a follow-up message in the finished task then runs the
@@ -154,6 +209,17 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             agent_key = row.agent
         inherited = deps.inherited(spawned_by, row)
         child = spec.agent
+        if spawner is not None:
+            picked = spawner.chat_model
+        else:
+            picked = deps.run_model(row.model if row is not None else None)
+        if fork:
+            # The served agent, as a fork's resumes run it, its chat's model
+            # put on by the supervisor: that leaves an agent as it is for the
+            # default model, and a clone may be on the parent chat's own.
+            served = deps.agents.get(agent_key or "")
+            if served is not None and served.name == spec.agent.name:
+                child = served
         if deps.workspace_switch is not None:
             # A self-cloned child carries the parent chat's session
             # binding. With per-chat modes that session's policy changes
@@ -185,12 +251,17 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             if spec.parent_session_id
             else None
         )
+        shown = deps.at_root(child, binding)
+        if fork:
+            # On the task's model, as the supervisor will run it: the hook
+            # sees the agent a run is on (a chat's, in ``api/chat.py``).
+            shown = deps.on_chat_model(shown, task.model if task else picked)
         run_deps = await build_run_deps(
             deps.run_deps,
             RunTrigger(
                 session_id=child_sid,
-                agent=deps.at_root(child, binding),
-                source=f"subagent:{child_sid}",
+                agent=shown,
+                source=source,
                 client_context=client or {},
             ),
         )
@@ -203,19 +274,38 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             if not alive:
                 raise RunCancelled("the chat that spawned this task was deleted")
             if task is None:
-                await deps.store.upsert(
-                    child_sid,
-                    agent=agent_key,
-                    # Not its task id (t1): the user never names a task so.
-                    title=provisional_title(spec.prompt),
-                    parent_id=parent,
-                    spawn_id=spec.spawn_id,
-                    workspace_root=binding.root,
-                    workspace_mode=binding.mode,
-                    # The plugin's own limits, for every leg the task runs.
-                    max_turns=spec.max_turns,
-                    budget=spec.budget,
-                )
+                try:
+                    if spec.seed is not None:
+                        # A fork's chat opens on the conversation it goes on
+                        # from, as frozen at the spawn: the parent's session
+                        # may hold the spawning turn by now. With the parent's
+                        # cards' data, for the cards in it.
+                        await deps.session.append(
+                            child_sid,
+                            spec.seed.entries,
+                            meta={STATE_META_KEY: spec.seed.context_state},
+                        )
+                        if parent is not None:
+                            await deps.store.copy_ui_data(parent, child_sid)
+                    await deps.store.upsert(
+                        child_sid,
+                        agent=agent_key,
+                        # Not its task id (t1): the user never names a task so.
+                        title=title,
+                        parent_id=parent,
+                        spawn_id=spec.spawn_id,
+                        workspace_root=binding.root,
+                        workspace_mode=binding.mode,
+                        model=picked if fork else None,
+                        # The plugin's own limits, for every leg the task runs.
+                        max_turns=spec.max_turns,
+                        budget=spec.budget,
+                    )
+                except Exception:
+                    # The row is what makes the chat exist: nothing written
+                    # before it stays behind a failure.
+                    await deps.store.delete(child_sid)
+                    raise
             # A follow-up: the task's own chat may be gone or going (deleted by
             # itself — the gate covers the parent's tree, under the same lock).
             elif child_sid in deps._deleting or await deps.store.get(child_sid) is None:
@@ -257,7 +347,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                     is_new=False,  # no title generation for task sessions
                     title_message=None,
                     autostart=True,
-                    source=f"subagent:{child_sid}",
+                    source=source,
                     # The parent's send_to_subagent pushes into this same
                     # channel, joining whatever the task chat's own /inject sends.
                     mailbox=spec.mailbox,
@@ -300,7 +390,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                 SessionCreatedData(
                     session_id=child_sid,
                     agent=agent_key,
-                    title=provisional_title(spec.prompt),
+                    title=title,
                 ),
             )
 
@@ -372,14 +462,6 @@ def _wire(deps: "RouterDeps") -> int:
                 and plugin.run_child is None
                 and id(plugin) not in wired
             ):
-                if plugin.fork:
-                    # This runner starts a task chat from the prompt alone: a
-                    # fork would be told it shares a conversation it never got.
-                    raise UserError(
-                        "Subagents(fork=True) is not supported under lovia.web yet",
-                        hint="Turn fork off for served agents, or wire a "
-                        "run_child of your own that runs ChildSpec.seed.",
-                    )
                 plugin.deliver = deliver
                 plugin.run_child = run_child
                 wired.add(id(plugin))

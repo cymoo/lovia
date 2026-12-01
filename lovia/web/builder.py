@@ -512,7 +512,9 @@ def build_agent(
         # nothing), and Memory (a task transcript is not user memory) —
         # Skills and Todo are basic capabilities a delegated task needs.
         # ask_human is likewise parent-only (added below): a delegated
-        # background task has no operator watching to answer it.
+        # background task has no operator watching to answer it. A fork is
+        # this assistant itself, refused those same tools by name
+        # (web/subagents.py: _FORK_DENIED).
         child: Agent[Any] = Agent(
             name=f"{DEFAULT_AGENT_ID}{SUBAGENT_SUFFIX}",
             instructions=instructions,
@@ -526,7 +528,9 @@ def build_agent(
         child.instruction(current_date())
         # Cap below max_background_runs (8): parent + children + scheduler
         # fires must all fit without starving each other.
-        plugins.append(Subagents([_customized(child, customize)], max_concurrent=3))
+        plugins.append(
+            Subagents([_customized(child, customize)], max_concurrent=3, fork=True)
+        )
     if question_channel is not None:
         tools = [*tools, ask_human(question_channel)]
     # Parent-only too: a background child's transcript has no one watching.

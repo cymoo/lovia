@@ -1235,7 +1235,7 @@ carries:
 | --- | --- |
 | `client_context` | The page's context (`provideContext`'s keys): UI state. **The browser controls it — never derive identity or permissions from it.** Not `request.client`, which is the client's network address |
 | `request` | The request that started the run, after `auth=` ran: identity lives here (`request.state`). `None` when nobody requested the run |
-| `source` | Why the run started: `user` (a message, or a reconnect resuming a run), `schedule:<id>`, `subagent:<session>`, `subagent-report:<task>` |
+| `source` | Why the run started: `user` (a message, or a reconnect resuming a run), `schedule:<id>`, `subagent:<session>` (`subagent:<session>:fork` for a fork's), `subagent-report:<task>` |
 | `resumed` | A reconnect is resuming the run from its checkpoint |
 | `session_id`, `agent` | The chat, and the agent about to run |
 

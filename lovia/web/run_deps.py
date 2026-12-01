@@ -76,8 +76,9 @@ class RunTrigger:
     agent: Agent[Any]
     source: str
     """``"user"`` (a chat message, or a reconnect resuming a run),
-    ``"schedule:<id>"``, ``"subagent:<session>"``, ``"subagent-report:<id>"``
-    or ``"spawn:<session>"`` (a chat another chat's agent started)."""
+    ``"schedule:<id>"``, ``"subagent:<session>"`` (``"subagent:<session>:fork"``
+    for a fork's), ``"subagent-report:<id>"`` or ``"spawn:<session>"`` (a chat
+    another chat's agent started)."""
     request: Request | None = None
     """The request that started the run; ``None`` when nobody requested it."""
     client_context: Mapping[str, JsonValue] = field(default_factory=dict)

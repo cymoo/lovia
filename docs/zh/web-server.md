@@ -1064,7 +1064,7 @@ window.lovia.provideContext('kb', () => kb.value);
 | --- | --- |
 | `client_context` | 页面提供的上下文（`provideContext` 的各个 key）：UI 状态。**它由浏览器控制，绝不要据此判断身份或权限。** 注意不是 `request.client`，后者是客户端的网络地址 |
 | `request` | 发起这次运行的请求，`auth=` 已经执行过：身份在这里（`request.state`）。没有人发起的运行为 `None` |
-| `source` | 运行的来源：`user`（一条消息，或重连时恢复的运行）、`schedule:<id>`、`subagent:<session>`、`subagent-report:<task>` |
+| `source` | 运行的来源：`user`（一条消息，或重连时恢复的运行）、`schedule:<id>`、`subagent:<session>`（fork 的是 `subagent:<session>:fork`）、`subagent-report:<task>` |
 | `resumed` | 是否是重连时从 checkpoint 恢复的运行 |
 | `session_id`、`agent` | 所属对话，以及即将运行的 agent |
 

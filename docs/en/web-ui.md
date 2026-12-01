@@ -119,7 +119,8 @@ mid-chat is allowed because the transcript is provider-neutral, but the
 provider's prompt cache starts over. Settings → Models (**Make default**) sets
 the model a chat uses until it picks one: new chats, chats that never picked,
 and chats whose model has since been deleted. Background subagents and chats a
-schedule opens run on the default. Vision and auxiliary
+schedule opens run on the default; a fork runs on the model of the run that
+spawned it. Vision and auxiliary
 work such as titles and follow-up suggestions can be assigned to separate
 profiles.
 
@@ -1125,6 +1126,19 @@ by default; turn them off in **Settings → Assistant**. A default child keeps S
 Todo, Tools, and Workspace, but omits Scheduling, Introspection, Memory, and
 Subagents, so it cannot spawn recursively.
 
+The assistant can also **fork** itself: a spawn with `context="fork"` starts
+the assistant on the chat's conversation as it stood before the spawning turn,
+then the task. The task's chat holds a copy of that conversation, shown as
+ordinary messages (charts and tables included), with the task below it. A
+fork runs on the model of the run that spawned it and keeps every tool, but is
+refused the Subagents tools, handoffs, the Scheduling tools (`start_session`
+too), memory writes, `ask_human` and `show_chart` / `show_table` /
+`show_html` — on every leg of the task, follow-ups and resumes included.
+Its runs are recorded under source `subagent:<session>:fork`. A message you
+send in its chat yourself runs the assistant as in any chat. The fork's Files
+panel lists what the parent chat changed too, and a task card it inherited
+finds no task there.
+
 A custom Agent must attach the `Subagents` Plugin. `create_app()` wires a
 Plugin using its default execution mode into Web supervision; disable that with
 `create_app(..., wire_subagents=False)`. An app mounting `build_api_router`
@@ -1142,7 +1156,8 @@ A task is not owned by the parent Run, so stopping the parent does not stop the
 task — the stop notice says which tasks still run and offers **Stop them too**,
 and so does editing or regenerating a reply (a stopped task sends no report);
 deleting the parent chat stops its tasks and deletes them with it. A task's approval pauses it like any other run: the chat that spawned it keeps waiting on it, and answering the card (in the task's chat or the parent's tray) lets it finish. A server shutdown stops tasks rather than pausing them, and unfinished tasks are not
-resumed after a server restart.
+resumed after a server restart (opening a fork's chat carries its cut-off run
+on there, but no report reaches the parent).
 
 A task's approval card shows in the chat that spawned it too, above the
 composer, under the task's name with a link to open it; answering either copy

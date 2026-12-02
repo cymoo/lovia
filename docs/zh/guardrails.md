@@ -185,6 +185,9 @@ async def short_enough(output, ctx):
 ```python
 from pydantic import BaseModel
 
+from lovia import Agent, Continue
+from lovia.workspace import Workspace
+
 GOAL = "tests/ 下的测试全部通过，并且答案里引用了测试输出。"
 
 

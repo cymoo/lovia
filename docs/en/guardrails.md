@@ -219,6 +219,9 @@ and sends the run back with what is missing:
 ```python
 from pydantic import BaseModel
 
+from lovia import Agent, Continue
+from lovia.workspace import Workspace
+
 GOAL = "Every test under tests/ passes, and the answer quotes the test output."
 
 

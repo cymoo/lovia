@@ -362,6 +362,11 @@ def test_a_limit_someone_chose_is_kept(tmp_path: Path) -> None:
         WebConfig.model_validate({"assistant": {"max_turns": 200}}).assistant.max_turns
         == 200
     )
+    # A limit that is no number is still named as the file's error.
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps({"version": 3, "assistant": {"max_turns": [200]}}))
+    with pytest.raises(UserError, match="assistant.max_turns"):
+        storage.load_config(path)
 
 
 def test_load_config_roundtrip(tmp_path: Path) -> None:

@@ -458,12 +458,13 @@ class WebConfig(BaseModel):
         if not isinstance(data, dict):
             return data
         version, assistant = data.get("version"), data.get("assistant")
-        if (
-            isinstance(version, int)
-            and version < 4
-            and isinstance(assistant, dict)
-            and assistant.get("max_turns") in _PINNED_MAX_TURNS
-        ):
+        if not (isinstance(version, int) and version < 4):
+            return data
+        if not isinstance(assistant, dict):
+            return data
+        # Anything but one of those numbers goes on to the field's own check.
+        limit = assistant.get("max_turns")
+        if isinstance(limit, int) and limit in _PINNED_MAX_TURNS:
             rest = {k: v for k, v in assistant.items() if k != "max_turns"}
             return {**data, "assistant": rest}
         return data

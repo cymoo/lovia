@@ -118,9 +118,10 @@ message**; a reply in progress finishes on the model it started with. Switching
 mid-chat is allowed because the transcript is provider-neutral, but the
 provider's prompt cache starts over. Settings → Models (**Make default**) sets
 the model a chat uses until it picks one: new chats, chats that never picked,
-and chats whose model has since been deleted. Background subagents and chats a
-schedule opens run on the default; a fork runs on the model of the run that
-spawned it. Vision and auxiliary
+and chats whose model has since been deleted. Chats a schedule opens run on the
+default, and so does a background subagent unless its spawn picked a model; a
+fork runs on the model of the run that spawned it, or the one its spawn
+picked. Vision and auxiliary
 work such as titles and follow-up suggestions can be assigned to separate
 profiles.
 

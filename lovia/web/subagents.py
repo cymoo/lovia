@@ -254,14 +254,14 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         if fork or chosen or model is not None:
             # The supervisor puts that model on the served agent a fork is,
             # or the catalog child a fresh task was cloned from, as on a
-            # resume: a pick of the default leaves an agent as it is, and
-            # the clone may be on the parent chat's model, or carry a
-            # profile id as its model (still, when the task chat's own pick
-            # was cleared since).
+            # resume: the clone may be on the parent chat's model, or carry
+            # a profile id as its model (still, when the task chat's own
+            # pick was cleared since).
             child = _served(deps, agent_key, spec) or child
             if runtime is None and spec.model is not None:
                 # No configured models to pick from: the chosen one, as the
-                # core puts it on.
+                # core puts it on. Nothing records it: a resume of the task
+                # runs the registered agent's own model.
                 child = child.clone(model=spec.model)
         if deps.workspace_switch is not None:
             # A self-cloned child carries the parent chat's session

@@ -168,13 +168,17 @@ async def resume_waiting(
                 f"agent {name!r} is no longer served",
                 hint="serve it again to resume this run, or stop the run",
             )
-        binding = deps.chat_binding(agent, await store.get(sid))
+        meta = await store.get(sid)
+        binding = deps.chat_binding(agent, meta)
         client = await store.get_active_context(sid) or {}
         run_deps = await build_run_deps(
             deps.run_deps,
             RunTrigger(
                 session_id=sid,
-                agent=deps.at_root(agent, binding),
+                # On the chat's model, as the run will be (``api/chat.py``).
+                agent=deps.on_chat_model(
+                    deps.at_root(agent, binding), meta.model if meta else None
+                ),
                 source="user",
                 request=request,
                 client_context=client,
@@ -287,14 +291,17 @@ async def resume_interrupted(
     agent = deps.agents[interrupted.agent]
     # Checked like a fresh turn: a chat whose directory this server no longer
     # allows is refused, not resumed elsewhere.
-    binding = deps.chat_binding(agent, await store.get(sid))
+    meta = await store.get(sid)
+    binding = deps.chat_binding(agent, meta)
     # The run's own client context (a checkpoint keeps none).
     client = await store.get_active_context(sid) or {}
     run_deps = await build_run_deps(
         deps.run_deps,
         RunTrigger(
             session_id=sid,
-            agent=deps.at_root(agent, binding),
+            agent=deps.on_chat_model(
+                deps.at_root(agent, binding), meta.model if meta else None
+            ),
             source=source,
             request=request,
             client_context=client,

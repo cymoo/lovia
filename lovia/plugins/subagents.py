@@ -53,6 +53,7 @@ from typing import (
     Awaitable,
     Callable,
     Literal,
+    Mapping,
     Sequence,
 )
 
@@ -606,11 +607,14 @@ class Subagents:
     override, setting it promises the override runs a fork from
     :attr:`ChildSpec.seed`."""
 
-    models: Sequence[str] = ()
+    models: Sequence[str] | Mapping[str, str] = ()
     """The models a spawn may run its child on: ``spawn_subagent`` then takes
     ``model``, one of these, with either ``context``. Each is what
     ``Agent.model`` accepts (``"vendor:model"``): the child, and each
-    follow-up of it, is a clone on that model. Empty: no ``model`` parameter."""
+    follow-up of it, is a clone on that model. Empty: no ``model`` parameter.
+    A mapping gives each a short note on what it is or is good for, listed
+    in the parameter's description (an empty note lists nothing; whitespace,
+    line breaks included, folds to single spaces)."""
 
     # Strong refs to detached children so they survive run teardown: the event
     # loop holds tasks only weakly. Object-level on purpose:
@@ -633,6 +637,8 @@ class Subagents:
 
         if isinstance(self.models, str):  # one name, not its characters
             self.models = (self.models,)
+        elif isinstance(self.models, Mapping):  # one line per model
+            self.models = {k: " ".join(v.split()) for k, v in self.models.items()}
         agents = (self.agents,) if isinstance(self.agents, Agent) else self.agents
         catalog: dict[str, Agent[Any]] = {}
         for agent in agents:
@@ -932,6 +938,10 @@ class Subagents:
                 )
             else:
                 model_help += "."
+            notes = self.models if isinstance(self.models, Mapping) else {}
+            model_help += "".join(
+                f"\n- {name}: {note}" for name, note in notes.items() if note
+            )
             properties["model"] = {
                 "type": "string",
                 "enum": list(self.models),

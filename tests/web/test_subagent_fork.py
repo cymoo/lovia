@@ -54,7 +54,7 @@ from lovia.web.store import ChatStore, LatestRun, RunRow  # noqa: E402
 from lovia.web.subagents import _FORK_DENIED  # noqa: E402
 from lovia.web.vision import DESCRIBE_IMAGE  # noqa: E402
 
-from ..plugins.test_subagents_fork import Forking  # noqa: E402
+from ..plugins.test_subagents_fork import Forking, _spawn_tool  # noqa: E402
 from ..scripted_provider import ScriptedProvider, batch, call, text  # noqa: E402
 from .test_interrupted_runs import _Flaky, _gateway_down, _stream  # noqa: E402
 from .test_subagents import GatedProvider, _app, _none, _poll, _task_of  # noqa: E402
@@ -823,7 +823,7 @@ def test_a_model_removed_before_the_spawn_is_refused_not_replaced(two_models) ->
         fast=([], []),
     )
     # A run still offering a model Settings has dropped since it began.
-    _offered(client).append("gone")
+    _offered(client)["gone"] = ""
     sid = client.post("/api/chat", json={"message": "look into X"}).json()["session_id"]
     deps = client.app.state.deps  # type: ignore[attr-defined]
     for _ in range(250):
@@ -855,6 +855,75 @@ def test_the_models_on_offer_follow_settings(two_models) -> None:
     )
     assert res.status_code == 201, res.text
     assert list(_offered(client)) == ["main", "fast"]
+
+
+def _spawn_params(client: TestClient) -> Any:
+    """The served assistant's spawn_subagent parameters, as a run gets them."""
+    (agent,) = client.app.state.deps.agents.values()  # type: ignore[attr-defined]
+    (plugin,) = [p for p in agent.plugins if isinstance(p, Subagents)]
+    return client.portal.call(_spawn_tool, plugin).parameters  # type: ignore[union-attr]
+
+
+def test_each_model_on_offer_is_described(two_models) -> None:
+    client = two_models(main=([], []), fast=([], []))
+    assert _offered(client) == {
+        "main": "main-model; the default",
+        "fast": "fast-model",
+    }
+    res = client.put(
+        "/api/config/models/fast",
+        json={
+            "name": "Fast lane",
+            "model": "fast-model",
+            "base_url": "https://gw.example/v1",
+            "note": "fast and cheap; good for searches and summaries",
+        },
+    )
+    assert res.status_code == 200, res.text
+    # The list follows Settings: the agent is rebuilt with the note.
+    assert _spawn_params(client)["properties"]["model"]["description"].endswith(
+        "\n- main: main-model; the default"
+        "\n- fast: fast-model (Fast lane); fast and cheap; good for searches"
+        " and summaries"
+    )
+    assert client.put("/api/config/roles", json={"chat": "fast"}).status_code == 200
+    assert _offered(client) == {
+        "main": "main-model",
+        "fast": (
+            "fast-model (Fast lane); the default; "
+            "fast and cheap; good for searches and summaries"
+        ),
+    }
+
+
+def test_a_display_name_is_said_only_when_it_says_more(two_models) -> None:
+    # The fixture names each profile after its id: "main", "fast".
+    client = two_models(main=([], []), fast=([], []))
+    for name, said in [
+        ("Fast-Model", "fast-model"),
+        ("快速", "fast-model (快速)"),
+        ("Flash", "fast-model (Flash)"),
+    ]:
+        res = client.put(
+            "/api/config/models/fast",
+            json={"name": name, "model": "fast-model", "base_url": "https://x/v1"},
+        )
+        assert res.status_code == 200, res.text
+        assert _offered(client)["fast"] == said
+
+
+def test_one_model_offers_none_and_no_note(two_models) -> None:
+    client = two_models(main=([], []), fast=([], []))
+    res = client.put(
+        "/api/config/models/main",
+        json={"model": "main-model", "base_url": "https://x/v1", "note": "deep"},
+    )
+    assert res.status_code == 200, res.text
+    assert client.delete("/api/config/models/fast").status_code == 200
+    assert _offered(client) == ()
+    params = _spawn_params(client)
+    assert "model" not in params["properties"]
+    assert "deep" not in str(params)
 
 
 @KINDS

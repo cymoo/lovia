@@ -32,6 +32,7 @@ from ..config.runtime import ConfigRuntime
 from ..config.schema import (
     ANTHROPIC_FLAVOR,
     GLOBAL_SKILLS_HINT,
+    NOTE_MAX_CHARS,
     OPENAI_FLAVOR,
     USER_SKILLS_DIR,
     AutoAllowBundle,
@@ -90,6 +91,7 @@ class ProfileIn(BaseModel):
     vision: VisionMode = "auto"
     extra_body: dict[str, Any] = Field(default_factory=dict)
     trust_env: bool | None = None
+    note: str | None = Field(default=None, max_length=NOTE_MAX_CHARS)
 
     def to_profile(self, *, profile_id: str, stored_key: str | None) -> ModelProfile:
         if self.api_key is None:
@@ -108,6 +110,7 @@ class ProfileIn(BaseModel):
             vision=self.vision,
             extra_body=self.extra_body,
             trust_env=self.trust_env,
+            note=self.note,
         )
 
 
@@ -424,6 +427,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
                     "sees_images": _sees_images(p),
                     "extra_body": p.extra_body,
                     "trust_env": p.trust_env,
+                    "note": p.note,
                 }
                 for p in cfg.models
             ],

@@ -531,13 +531,12 @@ def build_agent(
         # model a spawn may pick, by profile id as a chat picks one: the
         # task runner puts it on (web/subagents.py). A Settings change
         # rebuilds this agent, and the list with it.
-        ids = [p.id for p in config.models]
         plugins.append(
             Subagents(
                 [_customized(child, customize)],
                 max_concurrent=3,
                 allow_fork=True,
-                models=ids if len(ids) > 1 else (),
+                models=_model_notes(config) if len(config.models) > 1 else (),
             )
         )
     if question_channel is not None:
@@ -563,6 +562,29 @@ def build_agent(
     # within a prompt-cache window; precise time stays the `now` tool's job.
     agent.instruction(current_date())
     return _customized(agent, customize)
+
+
+def _model_notes(config: WebConfig) -> dict[str, str]:
+    """What the assistant is told of each model a spawn may pick, by profile
+    id: its model string, its display name when that says more, whether it
+    is the default, and the profile's own note."""
+
+    def squash(text: str) -> str:
+        return "".join(c for c in text.casefold() if c.isalnum())
+
+    notes: dict[str, str] = {}
+    for p in config.models:
+        what = p.model
+        name = squash(p.name or "")
+        if name and name not in squash(p.id) and name not in squash(p.model):
+            what += f" ({p.name})"
+        parts = [what]
+        if p.id == config.roles.chat:
+            parts.append("the default")
+        if p.note:
+            parts.append(p.note)
+        notes[p.id] = "; ".join(parts)
+    return notes
 
 
 def on_model(

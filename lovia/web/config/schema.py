@@ -75,6 +75,9 @@ VISION_OVERRIDES: dict[str, bool | None] = {"auto": None, "on": True, "off": Fal
 # Everything else — ``max_tokens`` included — is the user's call.
 RESERVED_BODY_FIELDS = frozenset({"model", "messages", "system", "stream", "tools"})
 
+# A model profile's note: one line in the spawn tool's description.
+NOTE_MAX_CHARS = 200
+
 _SLUG = re.compile(r"[^a-z0-9._-]+")
 # Ids are at most 64 characters; the base keeps room for a "-NNN" suffix.
 _SLUG_BASE_MAX = 56
@@ -116,6 +119,9 @@ class ModelProfile(BaseModel):
     extra_body: dict[str, Any] = Field(default_factory=dict)
     # Through the system proxy or not; None: as Settings → General says.
     trust_env: bool | None = None
+    # A line for the assistant on what this model is good for, shown where
+    # it picks a subagent's model (builder.py: _model_notes).
+    note: str | None = Field(default=None, max_length=NOTE_MAX_CHARS)
 
     @model_validator(mode="after")
     def _normalise(self) -> "ModelProfile":
@@ -135,6 +141,7 @@ class ModelProfile(BaseModel):
         # Assign via __dict__: plain assignment would re-enter validation.
         self.__dict__["flavor"] = flavor
         self.__dict__["base_url"] = base_url
+        self.__dict__["note"] = " ".join((self.note or "").split()) or None
         return self
 
     @property

@@ -599,17 +599,19 @@ host that holds the files, limited to `git rev-parse`, `git status` and
 
 **Earlier versions.** Before a message's first `write_file` or `edit_file` of a
 file — the chat's own or one of its tasks' — lovia web keeps what the file
-held. Such a file gets a **Now** button in the viewer's header, listing its
-versions. At *Now* the viewer is as before, except that outside git the Diff
-tab shows what the latest message changed (in a git work tree it stays the
-diff against the last commit), and a text file from the change list opens on
-it. Pick a version and a bar under the header says so: *File* shows that
-version as the file itself would show, *Diff* that version against the file
-now (in git too), and the bar offers **Back to now**, a download and
-**Restore this version**, which writes it back after one confirmation,
-keeping what the file held as a version first: the notice's **Undo**, or
-picking that version, puts it back. A file only a task wrote is listed under
-Changes with a *Task* mark. Only the file tools are covered: a shell command's
+held. Outside git, the Diff tab of such a file shows what the latest message
+changed (a text file from the change list opens on it), and **Undo changes**
+beside the tabs puts the file back as it was before that message — at once:
+what it held is kept first, so the notice's **Redo** brings it back. (In a git
+work tree the Diff tab stays the diff against the last commit, and there is no
+Undo changes.) The clock icon in the viewer's header is the **version
+history**: the original version, the file before each message, before the
+last restore. Pick one and a bar under the header names it: *File* shows it as
+the file itself would show, *Diff* it against the file now (in git too), and
+the bar offers a download, **Restore** (undoable from its notice) and × to go
+back to now. Only a file kept for another folder of the chat asks before it
+is written back. A file only a task wrote is listed under Changes with a
+*Task* mark. Only the file tools are covered: a shell command's
 changes have no versions, and a file the assistant created says so but isn't
 deleted by a restore. Copies — of files outside the workspace too — are kept
 gzipped beside the chat database, in `<db>.originals/` (by default

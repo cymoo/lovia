@@ -163,16 +163,39 @@ export function canCompare(o, kind, git) {
   return kind !== 'image' && kind !== 'pdf' && !!ver?.kept && (ver.size ?? 0) <= DIFF_MAX_BYTES;
 }
 
-/** @param {Version} ver */
-export function versionName(ver) {
+/**
+ * A version's name in the user's words: the chat's first is "Original
+ * version", a later one "Before “<message>”", a task's by its title, a
+ * restore's "Before the last restore".
+ * @param {Item[]} items
+ * @param {Version} ver
+ */
+export function versionName(items, ver) {
   if (ver.kind === 'before_restore') return t('originals.beforeRestore');
+  if (ver.task) return t('originals.beforeTask', { label: ver.label });
+  if (items[0]?.version.id === ver.id) return t('originals.first');
   if (!ver.label) return t('originals.beforeMessage');
-  return t(ver.task ? 'originals.beforeTask' : 'originals.beforeTurn', { label: ver.label });
+  return t('originals.beforeTurn', { label: ver.label });
 }
 
-/** @param {Version} ver */
-function versionLabel(ver) {
-  const parts = [formatTimeSmart(ver.at), versionName(ver)];
+/**
+ * The versions the history lists, newest first: every message's, and of
+ * the restores only the newest — not even that when it holds what a listed
+ * version holds (an undo keeps a copy of the version just restored).
+ * @param {Item[]} items
+ * @returns {Version[]}
+ */
+export function menuVersions(items) {
+  const turns = items.filter((i) => i.turn).map((i) => i.version);
+  const last = [...items].reverse().find((i) => !i.turn)?.version;
+  const shas = new Set(turns.filter((v) => v.kept).map((v) => v.sha));
+  const rows = last && !(last.kept && shas.has(last.sha)) ? [...turns, last] : turns;
+  return rows.sort((a, b) => b.at - a.at);
+}
+
+/** @param {Item[]} items @param {Version} ver */
+function versionLabel(items, ver) {
+  const parts = [formatTimeSmart(ver.at), versionName(items, ver)];
   if (ver.task) parts.push(t('files.byTask'));
   if (!ver.existed) parts.push(t('originals.absent'));
   else if (!ver.kept) parts.push(t('originals.unkept'));
@@ -275,7 +298,23 @@ export function originalMedia(v) {
   return img;
 }
 
-// ---- The header's button and the bar under it ---------------------------------
+/**
+ * What "Undo changes" puts back: at "Now", outside git, the version before
+ * the latest message — when it holds content, and the diff it is the
+ * baseline of is not known to be empty. In git the diff at "Now" is
+ * HEAD's, and the button only ever undoes what the diff shows.
+ * @param {Orig} o
+ * @param {boolean} git
+ */
+export function undoTarget(o, git) {
+  const id = o.vid || git ? null : diffAgainst(o, git);
+  if (!id) return null;
+  const d = o.diff?.vid === id ? o.diff.value : null;
+  if (d && !d.binary && !d.truncated && !d.diff.trim()) return null;
+  return o.items.find((i) => i.version.id === id)?.version ?? null;
+}
+
+// ---- The history button, "Undo changes" and the bar ---------------------------
 
 /**
  * @typedef {{ actions: HTMLElement, viewer: HTMLElement, views: HTMLElement }} ViewerEls
@@ -284,7 +323,7 @@ export function originalMedia(v) {
  *   is written back.
  */
 
-/** @type {{ hooks: Hooks, button: HTMLButtonElement, bar: HTMLElement } | null} */
+/** @type {{ hooks: Hooks, button: HTMLButtonElement, undo: HTMLButtonElement, bar: HTMLElement } | null} */
 let ui = null;
 /** @type {() => any} */
 let viewing = () => null;
@@ -295,51 +334,58 @@ export function setViewingSource(fn) {
 }
 
 /**
- * Show the file's versions: the header button when it has any, and the bar
- * while one is picked. A file without — and every file while the feature
- * has never shown one — is left as files.js drew it.
+ * Show the file's versions: the history button when it has any, "Undo
+ * changes" beside the tabs when there is something to undo, and the bar
+ * while a version is picked. A file without — and every file while the
+ * feature has never shown one — is left as files.js drew it.
  * @param {any} v The viewer's file.
  * @param {ViewerEls} els
  * @param {Hooks} hooks
+ * @param {boolean} git
  */
-export function syncOriginals(v, els, hooks) {
+export function syncOriginals(v, els, hooks, git) {
   const o = /** @type {Orig | undefined} */ (v?.orig);
   if (!o && !ui) return;
   if (!ui) ui = mount(els, hooks);
-  const { button, bar } = ui;
+  const { button, undo, bar } = ui;
   button.classList.toggle('lv-hidden', !o);
-  const ver = o ? pickedVersion(o) : null;
-  if (!o || !ver) {
-    bar.remove();
-    if (o) setButton(button, t('originals.now'), t('originals.now'));
-    return;
+  const target = o ? undoTarget(o, git) : null;
+  // On the File tab too, "Undo changes" shows only when there is a change:
+  // its diff is asked for here, and an empty one takes the button away.
+  if (o && target && o.diff?.vid !== target.id) {
+    fetched(o, true, target.id, () => !o.vid, () => viewing()?.orig === o && hooks.changed());
   }
-  setButton(button, formatTimeSmart(ver.at), versionLabel(ver));
+  undo.classList.toggle('lv-hidden', !target);
+  undo.onclick = target && o ? () => void writeBack(v.path, o, target, true) : null;
+  const ver = o ? pickedVersion(o) : null;
+  button.classList.toggle('lv-active', !!ver);
+  /** @type {HTMLElement} */ (button.lastElementChild).textContent = ver ? formatTimeSmart(ver.at) : '';
+  if (!o || !ver) return void bar.remove();
   fillBar(bar, v.path, o, ver);
   if (bar.parentElement !== els.viewer) els.viewer.insertBefore(bar, els.views);
-}
-
-/** @param {HTMLButtonElement} b @param {string} text @param {string} title */
-function setButton(b, text, title) {
-  /** @type {HTMLElement} */ (b.firstElementChild).textContent = text;
-  b.title = title;
-  b.setAttribute('aria-label', `${t('originals.pick')}: ${title}`);
 }
 
 /** @param {ViewerEls} els @param {Hooks} hooks */
 function mount(els, hooks) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'lv-files-version';
+  button.className = 'lv-btn-icon lv-files-history';
   button.setAttribute('aria-haspopup', 'menu');
+  button.title = t('originals.history');
+  button.setAttribute('aria-label', button.title);
+  button.innerHTML = icon('history', { size: 15 });
   button.append(document.createElement('span'));
-  button.insertAdjacentHTML('beforeend', icon('chevron-down', { size: 13 }));
   button.addEventListener('click', openPicker);
   els.actions.prepend(button);
+  const undo = document.createElement('button');
+  undo.type = 'button';
+  undo.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-files-undo';
+  undo.textContent = t('originals.undoChanges');
+  els.views.append(undo);
   const bar = document.createElement('div');
   bar.className = 'lv-files-version-bar';
   bar.setAttribute('role', 'status');
-  return { hooks, button, bar };
+  return { hooks, button, undo, bar };
 }
 
 function openPicker() {
@@ -358,11 +404,10 @@ function openPicker() {
     [
       { label: t('originals.now'), checked: !o.vid, onSelect: pick(null) },
       null,
-      // Newest first, as a history reads.
-      ...[...o.items].reverse().map((i) => ({
-        label: versionLabel(i.version),
-        checked: i.version.id === o.vid,
-        onSelect: pick(i.version.id),
+      ...menuVersions(o.items).map((version) => ({
+        label: versionLabel(o.items, version),
+        checked: version.id === o.vid,
+        onSelect: pick(version.id),
       })),
     ],
   );
@@ -379,19 +424,19 @@ function openPicker() {
 function fillBar(bar, path, o, ver) {
   const text = document.createElement('span');
   text.className = 'lv-files-version-text';
+  // The time is the header button's; the bar names the version.
+  const name = versionName(o.items, ver);
   text.textContent = !ver.existed
-    ? t('originals.notExisted')
+    ? `${name} · ${t('originals.absent')}`
     : !ver.kept
-      ? t('originals.notKept', { why: t(`originals.reason.${ver.reason || 'read_error'}`) })
-      : t('originals.viewing', { name: versionLabel(ver) });
+      ? `${name} · ${t('originals.unkeptWhy', { why: t(`originals.reason.${ver.reason || 'read_error'}`) })}`
+      : name;
   text.title = text.textContent;
-  const button = (/** @type {string} */ label, /** @type {() => void} */ run) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    b.textContent = label;
-    b.addEventListener('click', run);
-    return b;
+  /** @param {HTMLElement} el @param {string} label */
+  const named = (el, label) => {
+    el.title = label;
+    el.setAttribute('aria-label', label);
+    return el;
   };
   const parts = [text];
   if (ver.kept) {
@@ -399,59 +444,70 @@ function fillBar(bar, path, o, ver) {
     dl.className = 'lv-btn-icon';
     dl.href = contentUrl(o, ver.id, true);
     dl.setAttribute('download', '');
-    dl.title = t('files.download');
-    dl.setAttribute('aria-label', dl.title);
     dl.innerHTML = icon('download', { size: 14 });
-    parts.push(dl);
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'lv-btn lv-btn-ghost lv-btn-sm';
+    back.textContent = t('originals.restore');
+    back.addEventListener('click', () => void writeBack(path, o, ver, false));
+    parts.push(named(dl, t('files.download')), back);
   }
-  parts.push(button(t('originals.backToNow'), () => ui?.hooks.now()));
-  if (ver.kept) parts.push(button(t('originals.restore'), () => void restore(path, o, ver)));
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'lv-btn-icon';
+  close.innerHTML = icon('x', { size: 14 });
+  close.addEventListener('click', () => ui?.hooks.now());
+  parts.push(named(close, t('originals.backToNow')));
   bar.replaceChildren(...parts);
 }
 
 /**
- * Write `ver` back over the file at `path`, once the user agrees; then the
- * viewer is back at "Now" on the restored file, and a notice offers to undo.
+ * Write `ver` back over the file at `path` — at once: it can be undone, as
+ * what the file held is kept first. Only a file kept for another folder of
+ * the chat asks first, naming where it is. Then the viewer is back at "Now"
+ * on the written file, and a notice offers the way back. `latest`: this is
+ * "Undo changes" (its notice offers "Redo"), else a picked version's
+ * "Restore" (its notice offers "Undo").
  * @param {string} path
  * @param {Orig} o
  * @param {Version} ver
+ * @param {boolean} latest
  */
-async function restore(path, o, ver) {
+async function writeBack(path, o, ver, latest) {
   const session = store.sessionId;
   const hooks = ui?.hooks;
   if (!session || !hooks) return;
+  const file = path.split('/').pop() || path;
   const root = scopeRoot();
-  let ask = t('originals.confirm', { name: versionName(ver) });
-  // Kept for another folder of the chat: say which file this is.
   if (root != null && o.entry.workspace !== root) {
-    ask += ` ${t('originals.where', { where: o.entry.workspace })}`;
+    const ask = t('originals.confirmWhere', { file, where: o.entry.workspace });
+    if (!(await confirmDialog(ask))) return;
   }
-  if (!(await confirmDialog(ask))) return;
   const key = o.entry.key;
-  let undo;
-  try {
-    ({ undo } = await api.restoreOriginal({ session, key, version: ver.id }));
-  } catch (err) {
-    toast(err?.message || t('originals.restoreFailed'), { type: 'error' });
-    return;
-  }
-  forgetEntries();
-  hooks.restored(path);
-  toast(t('originals.restored', { name: versionName(ver) }), {
+  /** @param {string} version @returns {Promise<string | null | undefined>} undefined: refused */
+  const write = async (version) => {
+    try {
+      const { undo } = await api.restoreOriginal({ session, key, version });
+      forgetEntries();
+      hooks.restored(path);
+      return undo;
+    } catch (err) {
+      toast(err?.message || t('originals.restoreFailed'), { type: 'error' });
+      return undefined;
+    }
+  };
+  const undo = await write(ver.id);
+  if (undo === undefined) return;
+  const [done, back, backDone] = latest
+    ? ['originals.undid', 'originals.redo', 'originals.redid']
+    : ['originals.restored', 'originals.undo', 'originals.unrestored'];
+  toast(t(done, { file }), {
     timeout: 10_000,
     action: undo
       ? {
-          label: t('originals.undo'),
+          label: t(back),
           run: async () => {
-            try {
-              await api.restoreOriginal({ session, key, version: undo });
-            } catch (err) {
-              toast(err?.message || t('originals.restoreFailed'), { type: 'error' });
-              return;
-            }
-            forgetEntries();
-            hooks.restored(path);
-            toast(t('originals.undone'));
+            if ((await write(undo)) !== undefined) toast(t(backDone, { file }));
           },
         }
       : undefined,

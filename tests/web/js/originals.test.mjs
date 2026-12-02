@@ -24,10 +24,19 @@ const context = {
   isRemote: (root) => /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || ''),
 };
 runInNewContext(
-  `${source}\nglobalThis.api = { collapseVersions, diffAgainst, findEntry, taskPaths, originalState };`,
+  `${source}\nglobalThis.api = { collapseVersions, diffAgainst, findEntry, taskPaths, originalState, menuVersions, versionName, undoTarget };`,
   context,
 );
-const { collapseVersions, diffAgainst, findEntry, taskPaths, originalState } = context.api;
+const {
+  collapseVersions,
+  diffAgainst,
+  findEntry,
+  taskPaths,
+  originalState,
+  menuVersions,
+  versionName,
+  undoTarget,
+} = context.api;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 let n = 0;
@@ -102,6 +111,54 @@ test('a file opens at "Now"; a picked version stays picked across a reload, even
   assert.equal(next.vid, a2.id);
   // Gone (trimmed away): back to "Now".
   assert.equal(originalState({ ...entry, versions: [b] }, prev).vid, null);
+});
+
+const restored = (over) => ver({ kind: 'before_restore', label: '', turn: null, ...over });
+
+test('the history lists every message and only the newest restore, newest first', () => {
+  const a = ver({ sha: 'a', at: 100 });
+  const b = ver({ sha: 'b', at: 200 });
+  const r1 = restored({ sha: 'c', at: 300 });
+  const r2 = restored({ sha: 'd', at: 310 });
+  const ids = (rows) => plain(rows.map((v) => v.id));
+  assert.deepEqual(ids(menuVersions(collapseVersions([a, b, r1, r2]))), [r2.id, b.id, a.id]);
+  // Restore then undo: the undo's copy is what a listed version holds — gone.
+  const undo = restored({ sha: 'a', at: 320 });
+  assert.deepEqual(ids(menuVersions(collapseVersions([a, b, r1, undo]))), [b.id, a.id]);
+});
+
+test('messages that brought earlier content back keep their rows', () => {
+  const a = ver({ sha: 'a' });
+  const b = ver({ sha: 'b' });
+  const a2 = ver({ sha: 'a' });
+  assert.equal(menuVersions(collapseVersions([a, b, a2])).length, 3);
+});
+
+test('names: the first is the original, later ones name their message', () => {
+  const a = ver({ label: 'one' });
+  const b = ver({ label: 'two', sha: 'b' });
+  const task = ver({ label: 'job', sha: 'c', task: true });
+  const r = restored({ sha: 'd' });
+  const items = collapseVersions([a, b, task, r]);
+  const names = [a, b, task, r].map((v) => versionName(items, v));
+  assert.deepEqual(plain(names), [
+    'originals.first',
+    'originals.beforeTurn',
+    'originals.beforeTask',
+    'originals.beforeRestore',
+  ]);
+});
+
+test('"Undo changes": outside git at "Now", unless there is nothing to undo', () => {
+  const a = ver({ sha: 'a' });
+  const o = { items: collapseVersions([a]), vid: null };
+  assert.equal(undoTarget(o, false).id, a.id);
+  assert.equal(undoTarget(o, true), null); // git: the diff at "Now" is HEAD's
+  assert.equal(undoTarget({ ...o, vid: a.id }, false), null); // a version is picked
+  const same = { vid: a.id, value: { diff: '', binary: false, truncated: false } };
+  assert.equal(undoTarget({ ...o, diff: same }, false), null); // the diff is empty
+  const made = { items: collapseVersions([ver({ existed: false, kept: false, sha: null })]), vid: null };
+  assert.equal(undoTarget(made, false), null); // a new file: nothing to go back to
 });
 
 const entries = [

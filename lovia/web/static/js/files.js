@@ -1714,7 +1714,7 @@ function syncViewerViews() {
   els.viewerViews.classList.toggle('lv-hidden', !c && !vd);
   // "Since last commit" is git's; a version's diff is named by its button.
   els.viewerViews.querySelector('.lv-files-viewer-base')?.classList.toggle('lv-hidden', !!vd);
-  originals.syncOriginals(v, viewerEls(), viewHooks);
+  originals.syncOriginals(v, viewerEls(), viewHooks, state.git);
   if (!v) return;
   if (!c && v.view === 'diff' && !vd) {
     void openFile(v.path, { silent: true, view: 'file' }); // committed meanwhile
@@ -1785,7 +1785,9 @@ function renderVersion(v, vid, diff) {
   const shows = (/** @type {string} */ id) =>
     state.viewing?.orig === o && (diff ? versionDiff(state.viewing) : o.vid) === id;
   const again = () => {
-    if (state.viewing?.orig === o) renderViewerContent();
+    if (state.viewing?.orig !== o) return;
+    syncViewerViews(); // an empty diff takes "Undo changes" away
+    renderViewerContent();
   };
   els.mdToggle.classList.add('lv-hidden');
   els.wrapToggle.classList.add('lv-hidden');
@@ -1838,19 +1840,34 @@ function shownText(v) {
   return v.view === 'diff' ? v.diff?.diff : v.content;
 }
 
+/**
+ * What the viewer shows now, as a token: the chat, the file on screen (by
+ * identity), its tab and what that tab is drawn from (a version id, git, or
+ * the live file). An answer is drawn only while the token it was asked
+ * under still holds — the "same file and same version" rule of the design.
+ * @returns {string | null}
+ */
+function shownKey(v) {
+  if (!v || state.viewing !== v) return null;
+  const from = v.view === 'diff' ? versionDiff(v) ?? 'git' : v.orig?.vid ?? 'live';
+  return `${store.sessionId}|${v.view}|${from}`;
+}
+const stillShown = (v, key) => key !== null && shownKey(v) === key;
+
 async function loadDiff(v) {
+  const key = shownKey(v);
   let diff;
   try {
     // A rename diffs against its old path, or git sees only a new file.
     const old = state.changes.get(v.path)?.old_path || undefined;
     diff = await api.workspaceDiff({ agent: store.agent, path: v.path, old });
   } catch (err) {
-    if (state.viewing === v) {
+    if (stillShown(v, key)) {
       els.viewerBody.replaceChildren(viewerNote(err?.message || t('files.diffFailed')));
     }
     return;
   }
-  if (state.viewing !== v) return; // another file (or view) took the viewer
+  if (!stillShown(v, key)) return; // another file, tab or version took the viewer
   v.diff = diff;
   renderViewerContent();
 }
@@ -1988,14 +2005,22 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   let orig = null;
   if (originals.originalsOn()) {
     const seq = ++_openSeq;
+    const chat = store.sessionId;
     const entry = originals.findEntry(await originals.loadEntries(), path, scopeRoot());
     if (seq !== _openSeq) return true; // opened again meanwhile
+    // Asked in the chat just left: ask again, in this one.
+    if (chat !== store.sessionId) return openFile(path, { silent, view });
     same = silent && state.viewing?.path === path ? state.viewing : null;
     orig = entry ? originals.originalState(entry, same?.orig) : null;
   }
   const change = diffOf(path);
+  // A file git sees deleted has only its diff — unless a version is on screen.
   let shown =
-    change?.status === 'deleted' ? 'diff' : change ? (view ?? same?.view ?? 'file') : 'file';
+    change?.status === 'deleted' && !orig?.vid
+      ? 'diff'
+      : change
+        ? (view ?? same?.view ?? 'file')
+        : 'file';
   const vd = orig ? originals.diffAgainst(orig, state.git) : null;
   // A diff from a version: outside git, from the change list, a text file
   // opens on what the latest message changed; a picked version keeps it.
@@ -2008,13 +2033,14 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   if (!silent) renderList();
   if (!silent && state.mode !== 'changes') void refreshChangeMap();
   syncViewerViews();
+  const v = state.viewing;
+  const key = shownKey(v); // the live file's answers are drawn under it only
   // A version on screen: nothing of the live file is read.
   if ((shown === 'diff' && vd) || (shown !== 'diff' && orig?.vid)) {
     renderViewerContent();
     return true;
   }
   if (shown === 'diff') {
-    const v = state.viewing;
     if (diff) renderViewerContent();
     else els.viewerBody.replaceChildren();
     await loadDiff(v);
@@ -2057,11 +2083,11 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
       if (!res.ok) throw await apiError(res);
       text = await res.text();
     } catch (err) {
-      els.viewerBody.replaceChildren(viewerNote(viewerErrorText(err)));
+      if (stillShown(v, key)) els.viewerBody.replaceChildren(viewerNote(viewerErrorText(err)));
       return false;
     }
-    if (state.viewing?.path !== path) return true;
-    state.viewing.content = text;
+    if (!stillShown(v, key)) return true;
+    v.content = text;
     renderViewerContent();
     return true;
   }
@@ -2070,10 +2096,10 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   try {
     data = await api.workspaceFile({ agent: store.agent, path });
   } catch (err) {
-    els.viewerBody.replaceChildren(viewerNote(viewerErrorText(err)));
+    if (stillShown(v, key)) els.viewerBody.replaceChildren(viewerNote(viewerErrorText(err)));
     return false;
   }
-  if (state.viewing?.path !== path) return true; // user opened something else meanwhile
+  if (!stillShown(v, key)) return true; // something else is on screen meanwhile
 
   if (data.binary) {
     const dl = document.createElement('a');
@@ -2626,16 +2652,12 @@ export function initFiles() {
   });
   // A run ended — a task's, say, whose writes announce nothing here: the
   // open file picks up versions it kept.
-  store.on('runs-changed', async () => {
+  store.on('runs-changed', () => {
     if (!originals.originalsOn()) return;
     originals.forgetEntries();
-    const v = state.viewing;
-    if (!v?.path) return;
-    const entry = originals.findEntry(await originals.loadEntries(), v.path, scopeRoot());
-    const ids = (e) => (e ? e.versions.map((x) => x.id).join() : '');
-    if (state.viewing === v && ids(entry) !== ids(v.orig?.entry)) {
-      void openFile(v.path, { silent: true });
-    }
+    queueRefresh(); // the list: a task's files, too
+    // The open file, both sides: a task may have written it again.
+    if (state.viewing?.path) void openFile(state.viewing.path, { silent: true });
   });
   store.on('workspace-maybe-stale', () => {
     state.stale = true;

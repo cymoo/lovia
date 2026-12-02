@@ -1714,6 +1714,9 @@ class RunSupervisor:
             binding = self.deps.chat_binding(agent, meta)
             handed = agent
             agent = self.deps.effective_agent(agent, binding)
+            # Named and put on in one step, with no await between: Settings
+            # may change the default while what follows awaits.
+            chat_model = self.deps.run_model(meta.model if meta else None)
             agent = self.deps.on_chat_model(agent, meta.model if meta else None)
             # Every run of one web session shares that session's workspace session
             # (lazily opened here), so background processes survive across runs —
@@ -1772,7 +1775,7 @@ class RunSupervisor:
                 chat_created_at=meta.created_at if meta else None,
             )
             ctrl.binding, ctrl.source_agent = binding, handed
-            ctrl.chat_model = self.deps.run_model(meta.model if meta else None)
+            ctrl.chat_model = chat_model
             ctrl.grant_owner = grants
             ctrl.is_task = bool(meta and meta.parent_id)
             ctrl.history_runs = history
@@ -1843,6 +1846,9 @@ class RunSupervisor:
             binding = self.deps.chat_binding(agent, meta)
             handed = agent
             agent = self.deps.effective_agent(agent, binding)
+            # Named and put on in one step, with no await between: Settings
+            # may change the default while what follows awaits.
+            chat_model = self.deps.run_model(meta.model if meta else None)
             agent = self.deps.on_chat_model(agent, meta.model if meta else None)
             # Same chat-scoped workspace binding as start(): the resumed leg's
             # background processes are gone (they never survive a restart), but
@@ -1899,7 +1905,7 @@ class RunSupervisor:
             ctrl.fresh_allowance = fresh_allowance
             ctrl.is_task = bool(meta and meta.parent_id)
             ctrl.binding, ctrl.source_agent = binding, handed
-            ctrl.chat_model = self.deps.run_model(meta.model if meta else None)
+            ctrl.chat_model = chat_model
             ctrl.grant_owner = grants
             ctrl.record_id = record_id
             ctrl.usage = _spent_before(

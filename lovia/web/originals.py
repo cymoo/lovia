@@ -199,13 +199,15 @@ class Originals:
         path: str,
         version: Version,
         data: bytes | None = None,
+        limits: bool = True,
     ) -> Version | None:
         """Append ``version`` of ``path`` in ``workspace``, holding ``data``
         (``None``: a record without content). ``None`` back when the chat
         names no folder, or when ``version`` is a ``before_turn`` of a turn
         that already has one for this file.
 
-        Then the limits: :data:`MAX_VERSIONS` per file (the first stays),
+        Then, unless ``limits`` is off (:meth:`limit` later, or the next
+        add), the limits: :data:`MAX_VERSIONS` per file (the first stays),
         :data:`MAX_CHAT_BYTES` of content per chat (oldest first, each
         file's first version last; ``version``'s own content never)."""
         d = self._dir(chat)
@@ -221,12 +223,24 @@ class Originals:
         key = file_key(workspace, path)
         async with self._lock(chat):
             added = await asyncio.to_thread(
-                self._add, d, key, Entry(workspace=workspace, path=path), version, blob
+                self._add,
+                d,
+                key,
+                Entry(workspace=workspace, path=path),
+                version,
+                blob,
+                limits,
             )
         return version if added else None
 
     def _add(
-        self, d: Path, key: str, new: Entry, version: Version, blob: bytes | None
+        self,
+        d: Path,
+        key: str,
+        new: Entry,
+        version: Version,
+        blob: bytes | None,
+        limits: bool,
     ) -> bool:
         entry = _read_entry(d, key) or new
         if version.kind == "before_turn" and version.turn is not None:
@@ -244,12 +258,27 @@ class Originals:
         if blob is not None and not (d / f"{version.sha}.gz").exists():
             _write(d / f"{version.sha}.gz", blob)
         entry.versions.append(version)
-        excess = len(entry.versions) - MAX_VERSIONS
-        if excess > 0:
-            del entry.versions[1 : 1 + excess]
+        if limits:
+            _cut(entry)
         _write(d / f"{key}.json", entry.model_dump_json().encode())
-        _trim(d, keep=version.sha)
+        if limits:
+            _trim(d, keep=version.sha)
         return True
+
+    async def limit(self, chat: str, key: str, keep: str | None) -> None:
+        """The limits :meth:`add` left out, for file ``key`` and its chat,
+        ``keep`` (a SHA-256) spared."""
+        d = self._dir(chat)
+        if d is None:
+            return
+        async with self._lock(chat):
+            await asyncio.to_thread(self._limit, d, key, keep)
+
+    def _limit(self, d: Path, key: str, keep: str | None) -> None:
+        entry = _read_entry(d, key)
+        if entry is not None and _cut(entry):
+            _write(d / f"{key}.json", entry.model_dump_json().encode())
+        _trim(d, keep=keep)
 
     async def drop(self, chat: str, key: str, vid: str) -> None:
         """Remove version ``vid`` of file ``key`` (the entry, if it was the
@@ -269,7 +298,7 @@ class Originals:
             _write(d / f"{key}.json", entry.model_dump_json().encode())
         else:
             (d / f"{key}.json").unlink(missing_ok=True)
-        _trim(d, keep=None)
+        _trim(d, keep=None, quota=False)
 
     async def sweep(
         self,
@@ -295,6 +324,14 @@ class Originals:
             if at is None or now - at > EXPIRE_AFTER:
                 async with self._lock(chat):
                     await asyncio.to_thread(shutil.rmtree, d, True)
+
+
+def _cut(entry: Entry) -> bool:
+    """Down to :data:`MAX_VERSIONS`, the first kept; whether any went."""
+    excess = len(entry.versions) - MAX_VERSIONS
+    if excess > 0:
+        del entry.versions[1 : 1 + excess]
+    return excess > 0
 
 
 def _has_turn(entry: Entry, turn: str) -> bool:
@@ -331,10 +368,11 @@ def _entries(d: Path) -> dict[str, Entry]:
     return out
 
 
-def _trim(d: Path, keep: str | None) -> None:
-    """Delete content no kept version names, then empty the oldest versions
-    until the chat's content fits :data:`MAX_CHAT_BYTES` — a blob at a time,
-    every version holding it marked ``cleaned``; never ``keep``."""
+def _trim(d: Path, keep: str | None, quota: bool = True) -> None:
+    """Delete content no kept version names, then (``quota``) empty the
+    oldest versions until the chat's content fits :data:`MAX_CHAT_BYTES` —
+    a blob at a time, every version holding it marked ``cleaned``; never
+    ``keep``."""
     entries = _entries(d)
     holders: dict[str, list[tuple[str, int]]] = {}
     for key, entry in entries.items():
@@ -348,7 +386,7 @@ def _trim(d: Path, keep: str | None) -> None:
         else:
             sizes[p.stem] = p.stat().st_size
     total = sum(sizes.values())
-    if total <= MAX_CHAT_BYTES:
+    if not quota or total <= MAX_CHAT_BYTES:
         return
 
     def rank(sha: str) -> tuple[bool, float]:
@@ -538,8 +576,10 @@ class FileOriginals:
                 if read.path != st.path:
                     continue
                 version = template.model_copy(update={"id": uuid.uuid4().hex})
+                # Not yet known to be a change: it must not push out real
+                # history before the prune decides (:meth:`_prune`).
                 added = await self.store.add(
-                    run.chat, run.workspace, read.path, version, read.data
+                    run.chat, run.workspace, read.path, version, read.data, limits=False
                 )
             except FileNotFoundError:
                 continue
@@ -555,27 +595,39 @@ class FileOriginals:
         self, session: WorkspaceSession, run: RunFacts, kept: list[_Kept]
     ) -> None:
         """Once a command has ended, however: drop each of its versions whose
-        file holds the same bytes — a command naming a file mostly reads it.
-        A file gone or changed keeps its version; so does any doubt."""
+        file holds the same bytes — a command naming a file mostly reads it —
+        and put the rest under the limits their adds left out. A file gone
+        or changed keeps its version; so does any doubt. All drops come
+        before any limit, so no copy about to go counts against the quota."""
+        changed: list[_Kept] = []
         for k in kept:
+            same = False
             try:
                 now = await session.stat(k.before.path)
-                if (now.path, now.size, now.mtime) != (
-                    k.before.path,
-                    k.before.size,
-                    k.before.mtime,
-                ):
-                    continue
-                # Same size and time can still be a new content: a coarse
-                # clock, or an edit in place.
-                read = await session.read_bytes(k.before.path, max_bytes=MAX_FILE_BYTES)
-                if read.path != k.before.path:
-                    continue
-                if hashlib.sha256(read.data).hexdigest() == k.version.sha:
-                    await self.store.drop(run.chat, k.key, k.version.id)
+                # Not the time: a `touch` or a rewrite of the same bytes
+                # moves it, and an edit within one coarse tick doesn't.
+                if (now.path, now.size) == (k.before.path, k.before.size):
+                    read = await session.read_bytes(
+                        k.before.path, max_bytes=MAX_FILE_BYTES
+                    )
+                    same = read.path == k.before.path and (
+                        hashlib.sha256(read.data).hexdigest() == k.version.sha
+                    )
             except Exception as exc:  # noqa: BLE001 — a kept version is today's state
                 if not isinstance(exc, FileNotFoundError):
                     log.warning("could not check %s after a command: %s", k.key, exc)
+            if not same:
+                changed.append(k)
+                continue
+            try:
+                await self.store.drop(run.chat, k.key, k.version.id)
+            except Exception as exc:  # noqa: BLE001 — the copy stays: today's state
+                log.warning("could not drop a copy of %s: %s", k.key, exc)
+        for k in changed:
+            try:
+                await self.store.limit(run.chat, k.key, k.version.sha)
+            except Exception as exc:  # noqa: BLE001 — the next add applies them
+                log.warning("could not apply the limits to %s: %s", k.key, exc)
 
 
 @dataclass(frozen=True)

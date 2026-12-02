@@ -70,9 +70,7 @@ async def _run(
         await plugin._prune(session, RUN, kept)
     finally:
         await session.close()
-    entries = await store.entries(CHAT)
-    assert all(v.source == "shell" for e in entries.values() for v in e.versions)
-    return before, {e.path for e in entries.values()}
+    return before, {e.path for e in (await store.entries(CHAT)).values()}
 
 
 # --------------------------------------------------------------------------- #
@@ -343,7 +341,7 @@ def test_a_background_command_keeps_nothing() -> None:
 
 
 @pytest.mark.parametrize(("written", "kept"), [("bbb", True), ("aaa", False)])
-async def test_an_edit_that_keeps_size_and_time_is_told_by_its_bytes(
+async def test_a_same_size_edit_is_told_by_its_bytes_whatever_the_time(
     tmp_path: Path, written: str, kept: bool
 ) -> None:
     root = tmp_path / "ws"
@@ -358,6 +356,46 @@ async def test_an_edit_that_keeps_size_and_time_is_told_by_its_bytes(
 
     _, after = await _run(root, "python fix.py a.txt", ran=edit)
     assert after == ({"a.txt"} if kept else set())
+
+
+async def test_a_touched_file_keeps_no_copy(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    f = root / "a.txt"
+    f.write_text("a")
+    os.utime(f, ns=(0, 0))
+    _, after = await _run(root, "touch a.txt", ran=f.touch)
+    assert after == set()
+
+
+@pytest.mark.parametrize("changes", [False, True])
+async def test_a_copy_pushes_out_no_version_unless_it_stays(
+    tmp_path: Path, changes: bool
+) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    f = root / "a.txt"
+    f.write_text("now")
+    store = Originals(tmp_path / "ws.originals")  # the one _run uses
+    full = originals_module.MAX_VERSIONS
+    for i in range(full):
+        await store.add(CHAT, "/ws", "a.txt", Version(turn=f"old:{i}"), b"v%d" % i)
+    (entry,) = (await store.entries(CHAT)).values()
+    ids = [v.id for v in entry.versions]
+
+    await _run(
+        root, "cat a.txt", ran=(lambda: f.write_text("new")) if changes else None
+    )
+    (entry,) = (await store.entries(CHAT)).values()
+    if changes:
+        # The command's version stays, and the oldest after the first goes.
+        assert [v.id for v in entry.versions][:-1] == [ids[0], *ids[2:]]
+        assert entry.versions[-1].source == "shell"
+    else:
+        assert [v.id for v in entry.versions] == ids
+    assert {p.stem for p in (tmp_path / "ws.originals" / CHAT).glob("*.gz")} == {
+        v.sha for v in entry.versions
+    }
 
 
 async def test_a_file_the_command_deleted_keeps_its_version(tmp_path: Path) -> None:

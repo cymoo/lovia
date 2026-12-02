@@ -238,8 +238,8 @@ async def goal_met(output, ctx):
                         required=False)
 
 
-agent = Agent(name="coder", model="<model>", output_guardrails=[goal_met],
-              output_continue_limit=10)
+agent = Agent(name="coder", model="<model>", workspace=Workspace.local("."),
+              output_guardrails=[goal_met], output_continue_limit=10)
 ```
 
 The judge reads the answer and nothing else, so put the evidence you want in
@@ -248,7 +248,8 @@ by running something, run it instead, as `tests_pass` does
 [above](#send-the-run-back): a check beats a judgment. `required=False` lets
 the last answer stand when the rounds run out, rather than failing the run;
 raise `output_continue_limit` for a longer leash — `max_turns` and the budget
-still bound it.
+still bound it. The judge's calls are runs of their own: they spend outside
+the coder's budget.
 
 **Redact instead of reject?** Guardrails are pass/fail — they cannot rewrite
 values. Redaction belongs where the data flows:

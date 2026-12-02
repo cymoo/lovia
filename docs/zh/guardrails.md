@@ -202,14 +202,15 @@ async def goal_met(output, ctx):
         return Continue(f"目标还没有达成：{judged.missing}", required=False)
 
 
-agent = Agent(name="coder", model="<model>", output_guardrails=[goal_met],
-              output_continue_limit=10)
+agent = Agent(name="coder", model="<model>", workspace=Workspace.local("."),
+              output_guardrails=[goal_met], output_continue_limit=10)
 ```
 
 裁判只看答案，别的都看不到，所以想要什么证据就写进条件里（“引用了测试输出”）。条件能靠运行
 什么东西来检查时，就直接运行，像[上面](#把-run-送回去)的 `tests_pass` 那样：检查比判断可靠。
 `required=False` 让轮次用完时最后的答案算通过，而不是让 Run 失败；想放得更长就调大
-`output_continue_limit`，`max_turns` 和预算仍然管着它。
+`output_continue_limit`，`max_turns` 和预算仍然管着它。裁判的调用是它自己的 Run，花费不算在
+coder 的预算里。
 
 **想脱敏而不是拒绝？** 护栏只有通过/失败，不能改写值。脱敏应该放在数据流经的位置：
 工具参数/结果用[工具策略](tools.md#工具策略)，输入用你自己的预处理。

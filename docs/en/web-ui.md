@@ -233,8 +233,9 @@ composer (the folder and the permission mode).
   Assistant page shows the current values and the file's path. An edit made
   while the server runs is safe from Settings: the next save there takes the
   file in first and keeps it (a file that no longer parses refuses the save). A file saved
-  from Settings before 0.9.289 names the old default, `150`, and keeps it
-  until you change it.
+  from Settings names the default of its day — `150` before 0.9.289, `200`
+  before 0.9.353 — and keeps it: delete the `max_turns` line and restart to
+  get today's.
 - Memory is split by project (see
   [Memory scopes](memory.md#scopes)): notes about you are one list, carried
   into chats in every project; notes about a project, and recall over its

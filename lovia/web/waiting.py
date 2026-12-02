@@ -255,13 +255,20 @@ async def find_interrupted(deps: RouterDeps, session_id: str) -> Interrupted | N
     snapshot = await store.checkpointer.load(run_id)
     if snapshot is None or snapshot.status not in RESUMABLE:
         return None
-    # The snapshot names the agent by its own name, which may differ from the
-    # key it is served under; the run's record keeps the registry key it
-    # started on.
-    record_id = await store.get_active_record_id(session_id, run_id)
-    records = await store.list_runs(run_id=record_id, limit=1)
-    name = (records[0].agent if records else None) or snapshot.agent_name
+    name = await run_agent(deps, session_id, snapshot)
     return Interrupted(snapshot, name) if name in deps.agents else None
+
+
+async def run_agent(deps: RouterDeps, session_id: str, snapshot: RunSnapshot) -> str:
+    """The registry key of the agent the chat's checkpointed run started on.
+
+    The snapshot names the agent by its own name, which may differ from the
+    key it is served under (and be another served agent's key); the run's
+    record keeps the key. A checkpoint with no record goes by its name."""
+    store = deps.store
+    record_id = await store.get_active_record_id(session_id, snapshot.run_id)
+    records = await store.list_runs(run_id=record_id, limit=1)
+    return (records[0].agent if records else None) or snapshot.agent_name
 
 
 async def resume_interrupted(

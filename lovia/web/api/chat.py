@@ -51,6 +51,7 @@ from ..waiting import (
     interrupted_by,
     resume_interrupted,
     resume_waiting,
+    run_agent,
     stop_waiting,
 )
 from ..workspaces import ChatBinding, own_root
@@ -690,15 +691,16 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
                 "this chat's run stopped and waits for a message",
                 hint="send a message to the chat to continue it",
             )
-        if snapshot.agent_name not in deps.agents:
+        name = await run_agent(deps, session_id, snapshot)
+        if name not in deps.agents:
             await store.checkpointer.delete(run_id)
             await store.clear_active_run_id(session_id)
             raise WebError(
                 409,
                 "agent_unregistered",
-                f"agent {snapshot.agent_name!r} is no longer registered",
+                f"agent {name!r} is no longer registered",
             )
-        agent = deps.agents[snapshot.agent_name]
+        agent = deps.agents[name]
         # Checked before the hook, like a fresh turn: a chat whose directory
         # this server no longer allows is refused, not resumed elsewhere.
         meta = await store.get(session_id)

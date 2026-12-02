@@ -231,15 +231,10 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         inherited = deps.inherited(spawned_by, row)
         child = spec.agent
         runtime = deps.config_runtime
-        # One of the configured models, by profile id (default_app's list),
-        # else one of a deployer's own list, as ``Agent.model`` takes it.
-        chosen = spec.model is not None
-        if spec.model is not None:
-            if (
-                task is None
-                and runtime is not None
-                and runtime.config.profile(spec.model) is None
-            ):
+        # One of the configured models, by profile id (default_app's list).
+        chosen = spec.model is not None and runtime is not None
+        if spec.model is not None and runtime is not None:
+            if task is None and runtime.config.profile(spec.model) is None:
                 # Offered when the spawning run began, removed since: not a
                 # choice to make up for with the default.
                 raise RuntimeError(
@@ -256,9 +251,6 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         # a fork's model always, a fresh task's when the spawn chose one.
         pinned = picked if fork or chosen else None
         model = task.model if task is not None else pinned
-        if model is None and runtime is None:
-            # A task spawned before its chat recorded a deployer's pick.
-            model = spec.model
         if fork or chosen or model is not None:
             # The supervisor puts that model on the served agent a fork is,
             # or the catalog child a fresh task was cloned from, as on a
@@ -266,6 +258,11 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             # a profile id as its model (still, when the task chat's own
             # pick was cleared since).
             child = _served(deps, agent_key, spec) or child
+            if runtime is None and spec.model is not None:
+                # No configured models to pick from: the chosen one, as the
+                # core puts it on. Nothing records it: a resume of the task
+                # runs the registered agent's own model.
+                child = child.clone(model=spec.model)
         if deps.workspace_switch is not None:
             # A self-cloned child carries the parent chat's session
             # binding. With per-chat modes that session's policy changes
@@ -301,7 +298,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         if model is not None:
             # On the task's model, as the supervisor will run it: the hook
             # sees the agent a run is on (a chat's, in ``api/chat.py``).
-            shown = deps.on_chat_model(shown, model, task=True)
+            shown = deps.on_chat_model(shown, model)
         run_deps = await build_run_deps(
             deps.run_deps,
             RunTrigger(

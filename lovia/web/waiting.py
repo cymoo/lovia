@@ -177,9 +177,7 @@ async def resume_waiting(
                 session_id=sid,
                 # On the chat's model, as the run will be (``api/chat.py``).
                 agent=deps.on_chat_model(
-                    deps.at_root(agent, binding),
-                    meta.model if meta else None,
-                    task=bool(meta and meta.parent_id),
+                    deps.at_root(agent, binding), meta.model if meta else None
                 ),
                 source="user",
                 request=request,
@@ -302,9 +300,7 @@ async def resume_interrupted(
         RunTrigger(
             session_id=sid,
             agent=deps.on_chat_model(
-                deps.at_root(agent, binding),
-                meta.model if meta else None,
-                task=bool(meta and meta.parent_id),
+                deps.at_root(agent, binding), meta.model if meta else None
             ),
             source=source,
             request=request,

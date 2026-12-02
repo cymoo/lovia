@@ -155,11 +155,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         attached image is sent as pixels — and what a ``run_deps`` hook is
         shown."""
         model = meta.model if meta is not None else req.model
-        return deps.on_chat_model(
-            deps.at_root(agent, binding),
-            model,
-            task=bool(meta and meta.parent_id),
-        )
+        return deps.on_chat_model(deps.at_root(agent, binding), model)
 
     def resolve_agent(meta: ChatMeta | None, requested: str | None) -> Agent[Any]:
         """The agent that runs this turn, given the session's metadata (if any).
@@ -715,9 +711,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             RunTrigger(
                 session_id=session_id,
                 agent=deps.on_chat_model(
-                    deps.at_root(agent, binding),
-                    meta.model if meta else None,
-                    task=bool(meta and meta.parent_id),
+                    deps.at_root(agent, binding), meta.model if meta else None
                 ),
                 source="user",
                 request=request,

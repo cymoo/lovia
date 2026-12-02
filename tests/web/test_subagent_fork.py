@@ -861,8 +861,8 @@ def test_the_models_on_offer_follow_settings(two_models) -> None:
 async def test_a_deployers_own_models_put_the_first_leg_on_its_model(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    # Plain create_app, no configured models: the task chat records the
-    # chosen model as the core's clone carries it.
+    # Plain create_app, no configured models: the core's clone carries the
+    # chosen model, and nothing is recorded on the task chat.
     from lovia.providers import _REGISTRY
 
     fast = _Model("fast", [], [text("done on fast")])
@@ -884,154 +884,7 @@ async def test_a_deployers_own_models_put_the_first_leg_on_its_model(
     assert len(fast.views[True]) == 1
     assert provider.views[True] == []
     (task,) = await deps.store.list_children("p")
-    assert task.model == "sub:fast"  # what every later leg runs on
-
-
-def _deployers(
-    monkeypatch: pytest.MonkeyPatch, parent: list[Any], task: list[Any]
-) -> tuple[Agent[Any], _Model, _Model]:
-    """Plain create_app's agent on ``main``, offering its tasks ``sub:fast``:
-    ``task`` is fast's script for them (it may hold an exception)."""
-    from lovia.providers import _REGISTRY
-
-    fast = _Model("fast", [], [])
-    fast.fork = _Flaky(task)
-    monkeypatch.setitem(_REGISTRY, "sub", lambda model, **_: fast)
-    main = _Model("main", parent, [])
-
-    @tool
-    async def note() -> str:
-        """Take a note."""
-        return "noted"
-
-    agent = Agent(
-        name="bot",
-        model=main,
-        tools=[_push, note],
-        plugins=[Subagents(allow_fork=True, models=["sub:fast"])],
-    )
-    return agent, main, fast
-
-
-# A fork: its runs are recorded under the served agent, which a resume finds
-# again once the supervisor has let go (a fresh self-clone's are not).
-_ON_FAST = call("spawn_subagent", _spawn("fork", "sub:fast"))
-
-
-async def test_an_answer_resumes_a_deployers_task_on_its_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    agent, main, fast = _deployers(
-        monkeypatch,
-        [_ON_FAST, text("ok"), text("noted")],
-        [call("push", {}, call_id="c1"), text("done on fast")],
-    )
-    resumed_on: list[Any] = []
-
-    def run_deps(trigger: Any) -> None:
-        if trigger.resumed:
-            resumed_on.append(trigger.agent.model)
-
-    app = create_app(
-        agent,
-        store=ChatStore.in_memory(),
-        titles=False,
-        suspend_after=0.2,
-        run_deps=run_deps,
-    )
-    deps = app.state.deps
-    async with _client(app) as ac:
-        await deps.store.upsert("p", agent="bot", title="chat")
-        await _say(deps, "p", agent, "look into X")
-        task = await _task_of(deps, "p")
-        assert task.model == "sub:fast"
-        await _wait_run(ac, task.id, status="waiting")
-        # Answered after the supervisor let go of the agent it suspended with.
-        deps.supervisor.forget(task.id)
-        res = await ac.post(
-            "/api/chat/approve",
-            json={"session_id": task.id, "call_id": "c1", "decision": "approve"},
-        )
-        assert res.json().get("resumed") is True, res.text
-        await _wait_run(ac, task.id, gone=True)
-    assert len(fast.views[True]) == 2
-    assert main.views[True] == []
-    assert resumed_on == ["sub:fast"]  # the hook saw the model the resume ran on
-
-
-async def test_a_message_continues_a_deployers_cut_off_task_on_its_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    agent, main, fast = _deployers(
-        monkeypatch,
-        [_ON_FAST, text("ok"), text("noted")],
-        [call("note", {}), _gateway_down(), text("done on fast")],
-    )
-    app = create_app(
-        agent,
-        store=ChatStore.in_memory(),
-        titles=False,
-        retry=RetryPolicy(max_attempts=1),
-    )
-    deps = app.state.deps
-    async with _client(app) as ac:
-        await deps.store.upsert("p", agent="bot", title="chat")
-        await _say(deps, "p", agent, "look into X")
-        await _poll(lambda: _reported(deps, "p", 1))  # that it failed
-        (task,) = await deps.store.list_children("p")
-        detail = (await ac.get(f"/api/sessions/{task.id}")).json()
-        assert detail["waiting"]["kind"] == "message"
-        evs = await _stream(
-            ac, "/api/chat/stream", json={"message": "go on", "session_id": task.id}
-        )
-        assert [e for e, _ in evs][-1] == "done"
-    assert len(fast.views[True]) == 3
-    assert main.views[True] == []
-
-
-async def test_a_page_reattaching_resumes_a_deployers_task_on_its_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    agent, main, fast = _deployers(monkeypatch, [], [text("done on fast")])
-    store = ChatStore.in_memory()
-    await _cut_off(store, "subagent:t1", model="sub:fast")
-    hook_saw: list[Any] = []
-    app = create_app(
-        agent,
-        store=store,
-        titles=False,
-        run_deps=lambda trigger: hook_saw.append(trigger.agent.model),
-    )
-    async with _client(app) as ac:
-        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "t1"})
-        assert [e for e, _ in evs][-1] == "done"
-        assert hook_saw == ["sub:fast"]  # the model the resume runs on
-        # The task's model is in its payload, but nobody picks one here.
-        assert (await ac.get("/api/sessions/t1")).json()["model"] == "sub:fast"
-        info = (await ac.get("/api/info")).json()
-        assert info["features"]["chat_model"] is False
-        res = await ac.patch("/api/sessions/t1", json={"model": "sub:fast"})
-        assert res.status_code == 404
-        res = await ac.post("/api/chat", json={"message": "hi", "model": "sub:fast"})
-        assert res.status_code == 404
-    assert len(fast.views[True]) == 1
-    assert main.views[True] == []
-
-
-async def test_a_profile_id_kept_from_another_server_is_no_model_here(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # A database a default_app server wrote, served by plain create_app: the
-    # pick a chat kept is a profile id, which names no model without
-    # profiles. (Only a task chat's is a model here: its spawn's choice.)
-    agent, main, fast = _deployers(monkeypatch, [text("hi from main")], [])
-    store = ChatStore.in_memory()
-    await store.upsert("c1", agent="bot", title="chat", model="fast")
-    deps = create_app(agent, store=store, titles=False).state.deps
-    await _say(deps, "c1", agent, "hi")
-    await _poll(lambda: _none(deps.supervisor.get("c1")))
-    assert len(main.views[False]) == 1
-    assert fast.views[False] == [] and fast.views[True] == []
+    assert task.model is None  # no chat models here to record it as
 
 
 # --------------------------------------------------------------------------- #

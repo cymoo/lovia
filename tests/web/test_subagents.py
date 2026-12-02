@@ -1351,3 +1351,59 @@ async def test_store_parent_id_roundtrip_and_legacy_migration(tmp_path) -> None:
     # The global list is chats-only; children come from list_children.
     assert [r.id for r in await store.list()] == ["old"]
     assert [r.id for r in await store.list_children("old")] == ["kid"]
+
+
+async def test_a_self_clone_goes_through_the_project_hook_once(tmp_path) -> None:
+    """A self-clone is made from the spawning run's agent, which ``agent_for``
+    has been through; the task's own run applies the hook too. A hook that
+    adds a tool then gave the task two of that name, and its run failed."""
+    from lovia.web import WorkspaceSwitch
+    from lovia.workspace import Workspace
+
+    @tool
+    def project_info() -> str:
+        """Facts about this project."""
+        return "x"
+
+    def agent_for(agent: Agent[Any], root: Any) -> Agent[Any]:
+        return agent.clone(tools=[*agent.tools, project_info])
+
+    provider = ScriptedProvider(
+        [call("spawn_subagent", {"prompt": "dig"}), *[text("ok")] * 3]
+    )
+    agent = Agent(
+        name="bot",
+        model=provider,
+        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Subagents()],
+    )
+    app = create_app(
+        agent,
+        store=ChatStore.in_memory(),
+        titles=False,
+        workspaces=WorkspaceSwitch(agent_for=agent_for),
+    )
+    deps = app.state.deps
+    await deps.store.upsert(
+        "p", agent="bot", title="chat", workspace_root=str(tmp_path.resolve())
+    )
+    await deps.supervisor.start(
+        session_id="p",
+        agent=agent,
+        input="go",
+        is_new=False,
+        title_message=None,
+        autostart=True,
+        source="user",
+    )
+    task = await _task_of(deps, "p")
+
+    async def over() -> bool:
+        run = await deps.store.latest_run_for(f"subagent:{task.id}")
+        return run is not None and run.status != "running"
+
+    await _poll(over)
+    run = await deps.store.latest_run_for(f"subagent:{task.id}")
+    assert (run.agent, run.status, run.error) == ("bot-sub", "completed", None)
+    await _poll(lambda: _none(deps.supervisor.get("p")))
+    await deps.workspaces.aclose()

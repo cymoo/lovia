@@ -795,7 +795,9 @@ app = create_app(
   `env`、`limits`、`executor`、`inherit_env` 和 shell 超时，但不带自定义 policy 的规则；要在切换后保留它们，就传入 `build`。
   `agent` 用来区分各个 Agent 自己的规则。
 - `agent_for(agent, root)` 返回在 `root` 里工作时的 Agent，负责项目相关的其余部分，比如读该目录的 `AGENTS.md`
-  作为指令、加载它的技能。每次运行都调用，在设置工作区之前（它设置的工作区会被替换），不做缓存。
+  作为指令、加载它的技能。每次运行都调用，在设置工作区之前（它设置的工作区会被替换），不做缓存。子代理任务的
+  运行也会经过它，用的是子代理自己的名字：自克隆（不带目录的 `Subagents()`）是去掉插件的注册 Agent，名字是
+  `<name>-sub`，所以按 `agent.name` 分支的钩子要单独为它做决定。
 - `general` 是不属于任何项目的对话用的通用目录：始终在列表里、始终允许，第一次用到时才创建。`lovia web` 用的是
   `~/.lovia/workspace`。
 - `remotes` 让对话可以在[另一台机器](workspace.md#远程工作区)上工作，和 `roots` 对应：`None`（默认）表示不行；

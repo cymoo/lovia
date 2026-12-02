@@ -694,6 +694,37 @@ def test_a_fork_stays_on_its_model_when_the_default_changes(two_models) -> None:
     assert two_models.providers["fast-model"].views[True] == []
 
 
+def test_a_self_clone_stays_on_the_model_its_parent_chat_picked(two_models) -> None:
+    # Under a switch a self-clone is made again from the served agent (the
+    # project hook then applies once), which is on the default: the chat's
+    # own pick is recorded on the task, as a fork's is.
+    from lovia.web import WorkspaceSwitch
+
+    def customize(agent: Agent[Any]) -> Agent[Any]:
+        rest = [p for p in agent.plugins if not isinstance(p, Subagents)]
+        return agent.clone(plugins=[*rest, Subagents()])
+
+    client = two_models(
+        customize=customize,
+        main=([], []),
+        fast=(
+            [call("spawn_subagent", {"prompt": "dig"}), text("ok"), text("noted")],
+            [text("dug")],
+        ),
+    )
+    deps = client.app.state.deps  # type: ignore[attr-defined]
+    runtime = deps.config_runtime
+    deps.workspace_switch = WorkspaceSwitch(
+        roots=None, build=runtime.workspace_for, agent_for=runtime.agent_for
+    )
+    res = client.post("/api/chat", json={"message": "look into X", "model": "fast"})
+    assert res.status_code == 200, res.text
+    task = _settled(client, res.json()["session_id"], 1)
+    assert task.model == "fast"
+    assert len(two_models.providers["fast-model"].views[True]) == 1
+    assert two_models.providers["main-model"].views[True] == []
+
+
 # --------------------------------------------------------------------------- #
 # a model per spawn
 # --------------------------------------------------------------------------- #

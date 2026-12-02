@@ -1,5 +1,5 @@
 // The "files changed" card at the end of a reply (#362): the paths its
-// write_file / edit_file calls changed, in first-touch order, each opening in
+// write_file / edit_file / restore_file calls changed, in first-touch order, each opening in
 // the Files panel. Derived from the reply's own calls — the live stream and a
 // reloaded history both have them — so nothing new is stored. A change made
 // by a shell command isn't seen: the card says what the reply wrote.
@@ -19,8 +19,10 @@ const _changed = new WeakMap();
  * none. A call can return normally and change nothing (old text not found,
  * old == new, a create_only that found the file): only these renderings say
  * it did — `_render_file_change` and `_render_edit_result` in
- * workspace/tools.py — and the path they carry is the one the workspace
- * resolved, so "./a.md", "a.md" and its absolute spelling are one file.
+ * workspace/tools.py, `restore_file`'s two in web/originals.py (not its
+ * listing, nor "already held …") — and the path they carry is the one the
+ * workspace resolved, so "./a.md", "a.md" and its absolute spelling are one
+ * file.
  * @param {string | undefined} name
  * @param {unknown} result the call's result as text
  * @returns {string | null}
@@ -32,8 +34,10 @@ export function changedFile(name, result) {
       ? /^(?:created|updated) (.+) \(\d+ bytes\)$/.exec(text)
       : name === 'edit_file'
         ? /^edited (.+) \(\d+ replacements?\)$/.exec(text)
-        : null;
-  return found ? found[1] : null;
+        : name === 'restore_file'
+          ? /^(?:Restored (.+?) to|(.+?) was missing; made again as) the version from /.exec(text)
+          : null;
+  return found ? (found[1] ?? found[2]) : null;
 }
 
 /**

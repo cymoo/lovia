@@ -26,6 +26,8 @@ const TOOLS = {
   read_file: ['toolview.readFile', (a) => str(a.path)],
   write_file: ['toolview.writeFile', (a) => str(a.path)],
   edit_file: ['toolview.editFile', (a) => str(a.path)],
+  // A listing (list_versions) restores nothing: the default line.
+  restore_file: ['toolview.restoreFile', (a) => (a.list_versions ? null : str(a.path))],
   view_image: ['toolview.viewImage', (a) => str(a.path)],
   // `.` is the workspace root, as an omitted path is: the bare label for both.
   list_files: ['toolview.listFiles', (a) => str(a.path)?.replace(/^\.\/?$/, '') ?? ''],

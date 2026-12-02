@@ -272,10 +272,11 @@ Word、PPT、表格由脚本生成或修改，不经过文件工具，只有命�
 - **默认版本**与查看器的"撤销改动"相同：这个文件最新的 `before_turn`。它是"最近一条改了这个文件的消息之前"，不管那条消息是上一条还是工具调用所在的这一条：这一轮先写过，版本就是这一轮第一次写之前的；这一轮没写过，就是上一个写过它的轮的。`restore_file` 本身不在 `WRITE_TOOLS` 里，不留 `before_turn`，它的记录是 `before_restore`。默认版本没有内容（原本不存在、未保留）时报错并说明原因，不往更早的找。
 - **更早的版本**：`list_versions=true` 列出这个文件的版本，新的在前，每行是 id 前 8 位、时间、名字（"before “消息开头”"、"before task “标题”"、"before a restore"）、有没有内容，默认的那个注明；再用 `version=<id>` 还原。选的是参数而不是另一个工具：多一个只读工具要多一份描述和一处接线，参数只多一个分支。列出只要读权限，还原和 `edit_file` 一样要读和写。
 - **审批**：工具的 `permission` 就是 `edit_file` 的 `path_permission("read", "write")`，同一个 verdict、同样的授权范围，"询问"照常走审批，"拒绝"照常拒绝。不需要改引擎。
-- **共用的核心** `put_back`：stat、读当前内容存成 `before_restore`、再 stat、写，三次不一致就放弃。界面的接口先按条目开一个只能读写这个文件的 session 再调它；工具直接用 run 的 session。
+- **共用的核心** `put_back`：stat、读当前内容存成 `before_restore`、再 stat、写，三次不一致就放弃。当前内容已经和要写的相同时什么都不存、不写（返回 `"unchanged"`，接口的 `undo` 为 null），重复还原不占版本数。界面的接口先按条目开一个只能读写这个文件的 session 再调它；工具直接用 run 的 session。
 - **stale 基线**：写回走 session 的 `write_bytes`，它写完把基线设成写入后的状态，助手之后的 `edit_file` 与它自己写过之后一样。反过来，`write_bytes` 写之前也做 stale 检查：助手读过这个文件、之后它又被别人（用户、shell 命令）改过时，还原会被拒绝，提示先重读。这时当前内容已经存成了 `before_restore`，重读后再还原不会丢东西，只是多一条内容相同的记录。
 - **返回**：`Restored a.txt to the version from 2026-12-03 14:02:11 (before “make it formal”). What it held just before is kept as version 3f2a9c1b.` 文件不在时写成"made again"；内容本来就是那个版本时说"nothing changed"。错误带提示：文件没有版本时列出本对话有版本的文件；版本没有内容时说明原因并提示 `list_versions`。
-- 查看器不用改：工具留下的 `before_restore` 和界面留下的一样出现在历史里。
+- 页面：工具留下的 `before_restore` 和界面留下的一样出现在历史里。成功的还原（"Restored …"、"… made again …"；不含列出、出错和"nothing changed"）在 `changed-files.js` 的 `changedFile` 里算作对这个路径的一次写入，所以打开的查看器和变更列表会刷新，"改了 N 个文件"卡片列出它；卡片行显示"还原文件 a.txt"。
+- 没有工作区的 run（`--no-workspace`）不给工具和说明。
 
 ## 不做
 

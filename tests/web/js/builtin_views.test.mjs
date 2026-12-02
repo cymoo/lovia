@@ -16,6 +16,9 @@ import {
 
 test('a call reads as what it did and to what', () => {
   assert.equal(builtinSummary('read_file', { path: 'src/a.py' }), 'Read file src/a.py');
+  assert.equal(builtinSummary('restore_file', { path: 'a.md' }), 'Restore file a.md');
+  // A listing restores nothing: the default line.
+  assert.equal(builtinSummary('restore_file', { path: 'a.md', list_versions: true }), null);
   assert.equal(builtinSummary('shell', { command: 'ls -la\n  | wc -l' }), '$ ls -la | wc -l');
   // A described command reads as its description; tools.js keeps the command beneath.
   assert.equal(

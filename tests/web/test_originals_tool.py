@@ -2,6 +2,8 @@
 through its own session and approvals, while its run is active, on the top
 chat's versions from a task too — with the UI restore's core."""
 
+# ruff: noqa: E402 — every import below waits for pytest.importorskip("fastapi")
+
 from __future__ import annotations
 
 import re
@@ -14,26 +16,26 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from lovia import Agent, Runner  # noqa: E402
-from lovia.run_context import RunContext  # noqa: E402
-from lovia.testing import ScriptedProvider  # noqa: E402
-from lovia.transcript import ToolResultEntry  # noqa: E402
-from lovia.web import originals as originals_module  # noqa: E402
-from lovia.web.originals import (  # noqa: E402
+from lovia import Agent, Runner
+from lovia.run_context import RunContext
+from lovia.testing import ScriptedProvider
+from lovia.transcript import ToolResultEntry
+from lovia.web import originals as originals_module
+from lovia.web.originals import (
     FileOriginals,
     Originals,
     RunFacts,
     file_key,
     run_facts,
 )
-from lovia.workspace import PathRule, Workspace  # noqa: E402
-from lovia.workspace.tools import edit_file  # noqa: E402
+from lovia.workspace import PathRule, Workspace
+from lovia.workspace.tools import edit_file
 
-from ..scripted_provider import call, text  # noqa: E402
-from .test_interrupted_runs import _stream  # noqa: E402
-from .test_originals import _contents, _write  # noqa: E402
-from .test_supervisor import _client  # noqa: E402
-from .test_web import _app  # noqa: E402
+from ..scripted_provider import call, text
+from .test_interrupted_runs import _stream
+from .test_originals import _contents, _write
+from .test_supervisor import _client
+from .test_web import _app
 
 
 def _restore(**args: Any) -> Any:
@@ -48,7 +50,9 @@ class _Model(ScriptedProvider):
         return turn(input) if callable(turn) else turn
 
 
-def _bot(tmp_path: Path, script: list[Any]) -> tuple[Any, Originals, Path]:
+def _bot(
+    tmp_path: Path, script: list[Any], mode: Any = "coding"
+) -> tuple[Any, Originals, Path]:
     """A create_app bot keeping originals in ``tmp_path/ws``, which holds
     ``a.txt``: "old"."""
     ws = tmp_path / "ws"
@@ -62,7 +66,7 @@ def _bot(tmp_path: Path, script: list[Any]) -> tuple[Any, Originals, Path]:
     agent = Agent(
         name="bot",
         model=_Model(script),
-        workspace=Workspace.local(str(ws), mode="coding"),
+        workspace=Workspace.local(str(ws), mode=mode),
         plugins=[plugin],
     )
     app = _app(agent)
@@ -142,14 +146,50 @@ async def test_an_edit_earlier_in_the_same_turn_is_undone(tmp_path: Path) -> Non
     ]
 
 
-async def test_a_second_restore_says_nothing_changed(tmp_path: Path) -> None:
-    app, _, ws = _bot(
-        tmp_path, [_write("a.txt", "new"), _restore(), _restore(), text("x")]
+async def test_a_second_restore_changes_nothing(tmp_path: Path) -> None:
+    def touched_later(entries: Any) -> Any:
+        mtimes.append((ws / "a.txt").stat().st_mtime_ns)
+        return _restore()
+
+    mtimes: list[int] = []
+    app, store, ws = _bot(
+        tmp_path, [_write("a.txt", "new"), _restore(), touched_later, text("x")]
     )
-    _, results = await _chat(app, "go")
+    sid, results = await _chat(app, "go")
     assert results[-1]["result"].startswith("a.txt already held the version from")
     assert results[-1]["result"].endswith("; nothing changed.")
     assert (ws / "a.txt").read_text() == "old"
+    # Neither kept nor written: no record, the same mtime.
+    assert (ws / "a.txt").stat().st_mtime_ns == mtimes[0]
+    entry = await store.entry(sid, _key(ws))
+    assert entry is not None
+    assert [v.kind for v in entry.versions] == ["before_turn", "before_restore"]
+
+
+async def test_a_file_gone_is_made_again(tmp_path: Path) -> None:
+    def deleted(entries: Any) -> Any:
+        (ws / "a.txt").unlink()
+        return _restore()
+
+    # Changed by a command, so the session holds no baseline a delete trips.
+    app, _, ws = _bot(
+        tmp_path,
+        [call("shell", {"command": "printf new > a.txt"}), deleted, text("x")],
+        mode="trusted",
+    )
+    _, results = await _chat(app, "go")
+    # changed-files.js reads this form (and "Restored …") as a write.
+    assert results[-1]["result"].startswith(
+        "a.txt was missing; made again as the version from "
+    )
+    assert (ws / "a.txt").read_text() == "old"
+
+
+async def test_no_workspace_no_tool(tmp_path: Path) -> None:
+    plugin = FileOriginals(Originals(tmp_path / "o"), run_facts(lambda: None))
+    ctx = RunContext(deps=None, entries=[], agent=Agent(name="a"))
+    instance = await plugin.setup(ctx)
+    assert instance.tools == [] and instance.instructions is None
 
 
 async def test_a_file_changed_after_a_read_is_read_again_first(
@@ -304,12 +344,16 @@ async def test_the_approval_is_the_one_an_edit_would_get(tmp_path: Path) -> None
             verdicts[path] = tool.decide({"path": path}, ctx)
             assert verdicts[path] == edit_file.decide({"path": path}, ctx)
         # A listing reads, which the rule leaves alone.
-        listing = tool.decide({"path": "held.txt", "list_versions": True}, ctx)
+        # The flag read as the tool reads it; a bad one judged as a restore.
+        listings = [
+            tool.decide({"path": "held.txt", "list_versions": flag}, ctx)
+            for flag in (True, "true", 1, "maybe")
+        ]
     finally:
         await session.close()
     actions = [v.action for v in verdicts.values()]  # type: ignore[union-attr]
     assert actions == ["allow", "deny", "ask"]
-    assert listing.action == "allow"  # type: ignore[union-attr]
+    assert [v.action for v in listings] == ["allow"] * 3 + ["ask"]  # type: ignore[union-attr]
     # The person was asked, for the scopes an edit's verdict names, and said
     # no: nothing written.
     scopes = verdicts["held.txt"].scopes  # type: ignore[union-attr]

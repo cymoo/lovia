@@ -48,7 +48,7 @@ import { cloneTemplate, escapeHtml, highlightIn } from './util.js';
 // Tools whose `path` argument points into the agent's workspace — their cards
 // offer "open in the Files panel", and read_file results highlight by
 // extension.
-const PATH_TOOLS = new Set(['read_file', 'write_file', 'edit_file']);
+const PATH_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'restore_file']);
 // Tools whose completion means workspace files may have changed since the
 // Files panel last looked. shell covers its own (foreground) run; the
 // background tools are the observation points of a process that keeps

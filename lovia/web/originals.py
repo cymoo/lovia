@@ -521,6 +521,8 @@ class FileOriginals:
                 raise ToolError("this chat keeps no versions of files")
             return await self._restore_tool(session, run, path, version, list_versions)
 
+        if ctx.workspace is None:  # nothing to restore into
+            return PluginInstance(hooks=hooks)
         return PluginInstance(
             hooks=hooks, tools=[restore_file], instructions=_RESTORE_INSTRUCTIONS
         )
@@ -595,9 +597,9 @@ class FileOriginals:
                 f"{path} was not restored: {detail['message']}", hint=detail.get("hint")
             ) from None
         name = f"the version from {_when(chosen)} ({_name(chosen)})"
-        if kept is None:
+        if kept == "created":
             return f"{path} was missing; made again as {name}."
-        if kept.sha == chosen.sha:
+        if kept == "unchanged":
             return f"{path} already held {name}; nothing changed."
         return (
             f"Restored {path} to {name}. What it held just before is kept "
@@ -783,8 +785,13 @@ def _restore_permission(
     args: dict[str, Any], ctx: RunContext[Any]
 ) -> "Decision | Verdict | Awaitable[Decision | Verdict]":
     """``edit_file``'s verdict for the path; a listing needs only a read."""
+    try:
+        # Read as the tool's own ``bool`` argument reads it ("true" too).
+        listing = TypeAdapter(bool).validate_python(args.get("list_versions", False))
+    except ValidationError:
+        listing = False  # judged as a restore; the call then fails validation
     ops: tuple[Literal["read", "write"], ...] = (
-        ("read",) if args.get("list_versions") is True else ("read", "write")
+        ("read",) if listing else ("read", "write")
     )
     return path_permission(*ops)(args, ctx)
 
@@ -1060,14 +1067,15 @@ async def put_back(
     chat: str,
     entry: Entry,
     data: bytes,
-) -> Version | None:
+) -> Version | Literal["created", "unchanged"]:
     """Write ``data`` (a version's content) back to ``entry``'s file through
     ``files`` (design §5), for the UI's restore and ``restore_file`` alike:
     what the file holds now is kept first as a ``before_restore`` version,
-    and returned — None when the file was gone and is made again. A file
-    saved between the read and the write starts it over, up to
-    :data:`RESTORE_TRIES` times. Raises :class:`WebError`, and what ``files``
-    raises."""
+    and returned. ``"created"``: the file was gone and is made again;
+    ``"unchanged"``: it already holds ``data``, and nothing is kept or
+    written. A file saved between the read and the write starts it over, up
+    to :data:`RESTORE_TRIES` times. Raises :class:`WebError`, and what
+    ``files`` raises."""
     path = entry.path
     for _ in range(RESTORE_TRIES):
         try:
@@ -1083,7 +1091,7 @@ async def put_back(
             # the next try.
             made = await files.write_bytes(path, data, create_only=True)
             if made.ok:
-                return None
+                return "created"
             continue
         if before.is_dir or before.path != path:
             raise _moved(before.path)
@@ -1093,6 +1101,8 @@ async def put_back(
             continue  # deleted meanwhile: the next try recreates it
         if now.path != path:
             raise _moved(now.path)
+        if now.data == data:
+            return "unchanged"
         kept = Version(kind="before_restore")
         try:
             added = await store.add(chat, entry.workspace, path, kept, now.data)
@@ -1305,6 +1315,6 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
                 raise WebError(403, "path_denied", why)
         async with _view(cfg, policy=restore_policy(cfg.policy, target)) as files:
             kept = await put_back(store, files, chat, entry, data)
-        return Restored(path=path, undo=kept.id if kept else None)
+        return Restored(path=path, undo=kept.id if isinstance(kept, Version) else None)
 
     return router

@@ -506,33 +506,3 @@ async def test_a_custom_backend_binds_a_session_across_runs(tmp_path) -> None:
         assert (await session.read_text("one.txt")).content == "one"
     finally:
         await session.close()
-
-
-@pytest.mark.asyncio
-async def test_handoff_swaps_workspace_session(tmp_path) -> None:
-    root_a = tmp_path / "a"
-    root_b = tmp_path / "b"
-    root_a.mkdir()
-    root_b.mkdir()
-    (root_a / "who.txt").write_text("agent A", encoding="utf-8")
-    (root_b / "who.txt").write_text("agent B", encoding="utf-8")
-
-    second = Agent(
-        name="second",
-        model=ScriptedProvider(
-            [call("read_file", {"path": "who.txt"}, call_id="r2"), text("done")]
-        ),
-        workspace=Workspace.local(str(root_b), mode="trusted"),
-    )
-    first = Agent(
-        name="first",
-        model=ScriptedProvider([call("transfer_to_second", {}, call_id="t")]),
-        workspace=Workspace.local(str(root_a), mode="trusted"),
-        handoffs=[second],
-    )
-
-    result = await Runner.run(first, "go")
-
-    tool_outputs = [m.content for m in result.messages if m.role == "tool"]
-    assert any("agent B" in out for out in tool_outputs)
-    assert not any("agent A" in out for out in tool_outputs)

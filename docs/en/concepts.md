@@ -35,8 +35,7 @@ mutation is registering dynamic instruction fragments with
 lives inside the loop, created at start and gone at the end.
 
 **`RunResult`** is what you get back: `output` (text, or your validated
-`output_type`), `usage`, `turns`, `finish_reason`, `final_agent` (who was
-active at the end — relevant after handoffs), and `entries` — the run's
+`output_type`), `usage`, `turns`, `finish_reason`, and `entries` — the run's
 **own** transcript contribution, not the whole conversation.
 
 ## Run vs turn
@@ -44,8 +43,8 @@ active at the end — relevant after handoffs), and `entries` — the run's
 A **run** takes one input through the agent loop to a final result or failure.
 A call to `Runner.run()` or `Runner.stream()` starts it; if interrupted, a
 later call may resume the same run from a checkpoint. The input, accumulated
-usage, limits, active agent, and transcript segment all belong to that run. A
-handoff changes the active agent but does not start a new run.
+usage, limits, agent, and transcript segment all belong to that run; a run
+has one agent from start to end.
 
 A **turn** is one logical pass through the run loop: obtain one model response,
 then execute any tools it requested. Tool execution is still part of that
@@ -65,9 +64,9 @@ result. The steps below show the actual order.
 
 ### Setup, once per run
 
-1. Resolve the active agent: providers, structured output, workspace
-   session, plugin `setup()` (once per plugin), and the merged tool set —
-   agent tools, plugin tools, workspace tools, and handoff tools.
+1. Resolve the agent: providers, structured output, workspace session,
+   plugin `setup()` (once per plugin), and the merged tool set — agent
+   tools, plugin tools, and workspace tools.
 2. Build the transcript: `[system prompt] + prior session history + your
    input`. The system prompt concatenates the agent's instructions (plus
    dynamic fragments and any per-run `extra_instructions`), workspace
@@ -99,8 +98,7 @@ result. The steps below show the actual order.
 7. If the model answered without tool calls: parse the final output. A
    structured-output parse failure arms one **repair** turn instead of
    failing (configurable).
-8. `TurnEnded` fires. A pending **handoff** swaps the active agent (new
-   system prompt, same conversation body) and the loop continues.
+8. `TurnEnded` fires and the loop continues.
 
 ### On completion
 
@@ -123,9 +121,8 @@ model actually saw, and resumed runs diverge.
 lovia separates the in-memory transcript, persisted Run entries, and one
 model call's view:
 
-- The **full transcript** is “the active Agent's rendered system head + Session
-  history + this Run's entries.” A Handoff replaces the system head with the
-  target Agent's version; it does not rewrite the conversation body.
+- The **full transcript** is “the Agent's rendered system head + Session
+  history + this Run's entries.”
 - **This Run's entries** contain input, assistant text, reasoning, Tool calls,
   and Tool results. They append only and form the body persisted in
   `RunResult.entries`, Session Segments, and Checkpoint Snapshots. Oversized
@@ -183,7 +180,7 @@ agent = Agent(name="support", model="<model>", tools=[lookup_order])
 When the model requests one or more tools, those calls and their results remain
 part of the current turn. The following model call starts the next turn, where
 the model can use the results to continue or answer. Tools may also come from
-plugins, workspaces, and handoffs; names must be unique across the merged set.
+plugins and workspaces; names must be unique across the merged set.
 See [Tools](tools.md) for schemas, concurrency, retries, approvals, and result
 handling.
 
@@ -224,7 +221,7 @@ prompt text, per-turn view injectors, hooks, and guardrails. The runner
 activates it once per run (`await plugin.setup(ctx)`), tears it down at run end,
 and merges its contributions into the fixed loop slots above. A Plugin does
 not own control flow: it can affect a Run through Tools, Guardrails, and Hooks,
-while the loop still executes aborts, retries, and handoffs.
+while the loop still executes aborts and retries.
 
 Skills, MCP, the todo list, and long-term memory are all plugins built on
 exactly this seam, which is the proof it suffices. See [Plugins](plugins.md).
@@ -249,8 +246,8 @@ out as invariants you can build against:
 
 - **Agents are configuration.** No conversation state on the `Agent`; safe
   to share, cheap to clone.
-- **Compaction never rewrites the conversation body.** Handoff replaces only
-  the system head; persistence maintenance is separate and explicit.
+- **Compaction never rewrites the conversation body.** It shapes each
+  call's view only; persistence maintenance is separate and explicit.
 - **Plugins contribute; the loop controls.** A Guardrail or Hook may request an
   abort, but only through extension points executed by the loop.
 - **Everything correlates by id, not position.** Tool events pair by

@@ -20,7 +20,7 @@ How a call flows:
    clamped EMA *multiplier*). Counting the schemas separately keeps that
    fixed additive payload out of the multiplier: the ratio's only job is
    tokenizer error — genuinely multiplicative — so it stays valid as the
-   transcript grows and across handoffs that swap the tool set. Per-turn
+   transcript grows and when the tool set changes. Per-turn
    injected view entries stay unmodeled (small by contract; the ratio
    absorbs them), as does provider request framing.
 """

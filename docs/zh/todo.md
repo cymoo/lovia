@@ -51,7 +51,7 @@ Todo(
 
 ## 恢复与观察
 
-Todo Store 本身属于 Run，但列表可以跨中断和 Handoff 恢复：插件激活时，会从 Transcript
+Todo Store 本身属于 Run，但列表可以跨中断恢复：插件激活时，会从 Transcript
 中最新的有效 `todo_write` 调用重建状态。
 
 宿主应用可以观察 `event.call.name == "todo_write"` 的 `ToolCallCompleted` 事件；

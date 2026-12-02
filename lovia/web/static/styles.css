@@ -3180,22 +3180,6 @@ button.lv-question-option:hover {
 }
 
 /* ---- Banners --------------------------------------------------------------------- */
-.lv-handoff-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  padding: 6px 14px;
-  margin: 12px 0;
-  background: var(--lv-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--lv-accent) 24%, transparent);
-  border-radius: 999px;
-  font-size: 12.5px;
-  color: var(--lv-accent-text);
-  font-weight: 500;
-  font-family: var(--lv-mono);
-}
-
 .lv-context-notice {
   display: flex;
   flex-direction: column;

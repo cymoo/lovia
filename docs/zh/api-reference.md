@@ -36,18 +36,17 @@
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `name` | 必填 | 人类可读的标识，也用于生成 Handoff Tool 名称 |
+| `name` | 必填 | 人类可读的标识，也用于生成 `as_tool` 的 Tool 名称 |
 | `instructions` | `""` | 静态系统文本，或接收 `RunContext` 的同步/异步 callable |
 | `model` | `None` | `"vendor:model"`、无前缀 OpenAI-compatible 模型名或 `Provider`；运行前必须设置 |
 | `tools` | `[]` | Agent 可直接使用的 Tool |
 | `output_type` | `str` | 最终输出类型：Pydantic Model、dataclass、TypedDict 或内置类型 |
 | `output_repair` | `True` | 修复一次无效结构化输出、关闭修复或传入自定义策略 |
-| `handoffs` | `[]` | 模型可以转移到的 Agent 或 `Handoff` 定义 |
 | `settings` | `ModelSettings()` | 采样和模型请求设置 |
 | `retry` | `RetryPolicy()` | Provider 重试姿态；`None` 表示关闭 |
 | `context_policy` | `Compaction()` | 每次调用的 Transcript View 生成方式 |
 | `workspace` | `None` | 可选的文件与 Shell 能力提供方 |
-| `plugins` | `[]` | 每次 Run、每个 Handoff 目标激活一次的 Plugin |
+| `plugins` | `[]` | 每次 Run 激活一次的 Plugin |
 | `hooks` | `None` | `AgentHooks` 事件订阅器 |
 | `approval_handler` | `None` | 带门禁 Tool 的程序化 allow/deny/ask 策略 |
 | `input_guardrails` | `[]` | 每条新的用户消息进入 Run 之前执行的检查 |
@@ -69,7 +68,6 @@
 | `output` | 最终字符串，或经过校验的 `output_type` 实例 |
 | `entries` | 本次 Run 新增的 Transcript，不包含既有 Session 历史 |
 | `messages` | 从 `entries` 派生的有损聊天格式视图 |
-| `final_agent` | Run 完成时处于活跃状态的 Agent |
 | `usage` | 累计输入、输出、缓存和总 Token 用量 |
 | `turns` | 逻辑模型 Turn 数量 |
 | `finish_reason` | Provider 返回的最终停止原因，如有 |
@@ -93,7 +91,7 @@ Handle 只能迭代一次。如果在终止事件前放弃迭代，`result()` �
 | `deps` | 通过 `Runner.run(..., deps=...)` 传入的对象 |
 | `entries` | 实时权威 Transcript；应按只读数据处理 |
 | `messages` | 每次访问时重新生成的聊天格式视图 |
-| `agent` | 当前活跃 Agent；Handoff 后会变化 |
+| `agent` | 本次 Run 运行的 Agent |
 | `usage` | 当前累计用量 |
 | `turn` | 当前 Turn，从 1 开始；第一轮前为 `0` |
 | `session_id` | 对话的键；一次性运行时为 `None` |

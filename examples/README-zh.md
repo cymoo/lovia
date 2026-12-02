@@ -40,7 +40,7 @@ OpenAI-compatible 服务
 
 | 文件 | 展示内容 |
 | --- | --- |
-| `07_handoff.py` | 移交控制权给专家 Agent（可用 `Handoff` 定制） |
+| `07_routing.py` | 在应用代码里把每条消息路由给专家 Agent，共用一个 Session |
 | `08_agent_as_tool.py` | 把有边界的子任务委派给子 Agent |
 
 ### 模型与 provider

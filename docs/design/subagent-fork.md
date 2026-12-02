@@ -69,7 +69,7 @@ core 里（`_run_inline`，`plugins/subagents.py:697`）：
 1. 新建一个 `InMemorySession`，把正文作为一个 segment 写进去，`meta` 里带压缩状态。
 2. `Runner.run(ctx.agent 加上 guardrail 的克隆, [任务消息], session=…)`，带上入口给的 `extra_instructions` 和上下文策略。run 循环照常从 session 读历史、取最新 segment 的压缩状态（`loop.py:841`），不需要改。
 
-任务消息是一条 `origin="agent"` 的用户消息，由固定的开头加模型写的任务说明组成。开头只陈述事实：以上是你和父代理共有的上下文；父代理在另一边继续，看不到你做的事，只看得到你最后一条消息；你不能创建或管理子代理，也不能转交对话。
+任务消息是一条 `origin="agent"` 的用户消息，由固定的开头加模型写的任务说明组成。开头只陈述事实：以上是你和父代理共有的上下文；父代理在另一边继续，看不到你做的事，只看得到你最后一条消息；你不能创建或管理子代理。
 
 `ChildSpec` 加两个字段：
 
@@ -96,7 +96,6 @@ fork 的工具列表必须和父代理一样，所以不能像白纸那样去掉
 | 谁加 | 拒绝的工具 | 原因 |
 | --- | --- | --- |
 | core | 插件自己的四个工具 | 不递归；fork 的记录里有父对话的 spawn 调用，`send_to_subagent` 会从记录里认出它们 |
-| core | 所有 handoff | 转交之后生效的是目标 agent 的 guardrail，限制就没了；白纸本来也去掉了 handoff |
 | web | Scheduling 插件的全部工具（`schedule_run`、`list_schedules`、`cancel_schedule`、`start_session`）、记忆写入、`ask_human`、`show_chart` / `show_table` / `show_html` | 与白纸子代理没有这些工具的理由相同（`web/builder.py:509`） |
 
 `start_session` 要单独说一句：它不是定时，而是立刻用注册的 agent 开一个新对话，来源是 `spawn:`（`web/scheduling.py:423`），不带任何限制。漏掉它，fork 就能借它开出一个不受限的 agent。
@@ -107,7 +106,7 @@ fork 因此不能再 spawn，深度固定为一层。其余照常可用，包括
 
 三条路都经过 `supervisor.start_resume`（`web/supervisor.py:1808`），新 run 都经过 `supervisor.start`。fork 的 run 用一个认得出的来源：`subagent:<session>:fork`，由 `run_child` 按 `spec.context` 写。规则定在这两个入口：来源是 fork 的，就给传进来的 agent 加上这条 guardrail。`start` 看传入的来源；`start_resume` 看原来那条 run 记录的来源，它本来就读这条记录，而调用方传的来源默认是 `"user"`，不能信。来源本来就记在 run 记录里，不用新增持久化；现有两处按前缀 `subagent:` 做的判断（`web/notify.py:271`、`static/js/sessions.js:249`）照常成立。
 
-白纸子代理的 run 不加。配置进目录的 agent 可以有自己的 handoff，甚至自己的 Subagents 插件，web 的接线明确支持这种嵌套（`web/subagents.py:381`）。给所有 `subagent:` 的 run 都加，会让它们突然不能转交、不能再 spawn，违背 §1 "关着时行为与现在完全相同"。
+白纸子代理的 run 不加。配置进目录的 agent 可以有自己的 Subagents 插件，web 的接线明确支持这种嵌套（`web/subagents.py:381`）。给所有 `subagent:` 的 run 都加，会让它们突然不能再 spawn，违背 §1 "关着时行为与现在完全相同"。
 
 工具之外还有两处插件行为，guardrail 管不到：
 
@@ -241,6 +240,8 @@ fork 不要求模型相同。相同只是读得到缓存的条件（§6），不
    - 只对子任务的 run 不归档。最准确，但 Memory 看不到 run 的来源，要么给它加开关并在克隆时换掉实例，要么加一个通用的"子 run"标记。
 
 ## 评审记录
+
+**移除 handoff（2026-12-02，v0.9.348）。** handoff 从 lovia 移除后，§5 的 guardrail 只剩拒绝插件自己的四个工具；`_FORK_HEAD` 不再说 fork 不能转交对话。下面各轮记录里提到 handoff 的地方保留原样。
 
 **给可选的模型加说明（2026-12-02，v0.9.347）。** 只有一串名字（web 下是 `main`、`fast` 这样的配置 id）时，模型只能从名字猜每个是什么、哪个是默认。`models` 也接受名字 → 说明的映射：枚举和顺序取它的键，有说明的模型在 `model` 参数说明的末尾各占一行；纯列表的 schema 一字不变。说明里的换行和连续空白折成一个空格，不截断也不拒绝；core 不限长度（是部署方自己写的字，和 `instructions` 一样），web 的模型档案在服务端限 200 字符。`default_app` 给每个配置写上模型名、是否默认，以及档案新增的可选字段"给助手的说明"。显示名称不写进去：设置页说它只用于展示，初版带上了它，评审指出这等于把用户以为留在本地的名字发给了模型。没有标出"你现在用的是哪个"：web 下 agent 的 `model` 是 provider 对象，插件在 `setup` 时对不上配置 id，同一个插件实例又被各对话的模型共用；要做得由 web 在每次 run 告诉插件当前的配置 id。
 

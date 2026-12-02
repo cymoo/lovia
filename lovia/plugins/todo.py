@@ -122,9 +122,8 @@ class TodoList:
     def rehydrate_from(self, entries: list[TranscriptEntry], *, tool_name: str) -> None:
         """Rebuild from the newest valid ``todo_write`` call in ``entries``.
 
-        Used after a resume (fresh empty store) or a handoff (the new agent's
-        store starts empty but the prior agent's writes are in the transcript).
-        A call whose arguments don't parse, or whose result is an error, never
+        Used after a resume (fresh empty store, while the earlier writes are
+        in the transcript). A call whose arguments don't parse, or whose result is an error, never
         mutated the store, so the scan skips it and keeps looking.
         """
         found = _newest_write(entries, tool_name)
@@ -205,8 +204,8 @@ def _newest_write(
     pending counts: the tool may have run). The transcript has no turn
     markers: a call's output is a run of reasoning, then text, then tool-call
     entries, so a new call starts after any other entry or where that order
-    steps back. Derived from the transcript alone, the count spans runs,
-    resumes and handoffs, and an overflow retry of the same call gets the
+    steps back. Derived from the transcript alone, the count spans runs and
+    resumes, and an overflow retry of the same call gets the
     same answer. One blind spot: a text-only reply followed by a run started
     with no new input whose reply opens with text — a call can itself carry
     several text entries, so those two count as one.

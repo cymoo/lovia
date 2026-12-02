@@ -46,9 +46,8 @@ The model may still call tools on the way; the contract applies to the
 result = await Runner.run(agent, "Return a launch checklist.", output_type=list[str])
 ```
 
-The override is run-wide: after a [handoff](multi-agent.md), the target
-agent inherits it too (without an override, each agent uses its own
-declared `output_type`).
+The override applies to this run only; without one, the agent's declared
+`output_type` is used.
 
 ## How the schema reaches the model
 

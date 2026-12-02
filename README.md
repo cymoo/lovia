@@ -58,7 +58,7 @@ What the loop gives you, each a few lines away:
 - [**Tools**](https://cymoo.github.io/lovia/tools/) from typed functions, run
   concurrently, and [**structured output**](https://cymoo.github.io/lovia/structured-output/)
   validated into Pydantic models.
-- [**Multi-agent**](https://cymoo.github.io/lovia/multi-agent/) by handoff,
+- [**Multi-agent**](https://cymoo.github.io/lovia/multi-agent/) by
   agent-as-tool, or background subagents that report back and take
   follow-ups — fresh, or forked from the conversation so far, on a model
   picked per task.

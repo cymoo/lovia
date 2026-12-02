@@ -157,10 +157,6 @@ class Tool:
     # running is run again only when this is true; otherwise its result says
     # the outcome is unknown. False, as the MCP ``idempotentHint`` defaults.
     idempotent: bool = False
-    # Set by build_handoff_tool: lets the runner recognise a handoff tool
-    # *before* invoking it, so a second handoff in the same turn is rejected
-    # without firing its on_handoff side effects.
-    _handoff: bool = field(default=False, repr=False)
     # Set by a tool that only forwards to another (the MCP plugin's
     # ``call_mcp_tool``): given this call's arguments, the name and arguments
     # of the call it will make, or ``None`` when it names no such tool. Tool

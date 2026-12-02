@@ -23,8 +23,7 @@ result = await Runner.run(agent, "Analyze these logs.")
 ```
 
 `Agent.retry` is posture: every run inherits it. Pass `retry=` to a Runner
-entry point only when one request needs a different policy. The initial
-Agent's policy governs the whole run, including handoffs.
+entry point only when one request needs a different policy.
 
 ## Retry policy
 

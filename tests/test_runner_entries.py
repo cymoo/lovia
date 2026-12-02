@@ -7,7 +7,7 @@ Invariant the runner now maintains:
 
 These tests cover every transcript-mutation site (initial input, assistant
 turn, tool call, tool error, denied approval, repair-attempt user prompt,
-handoff transcript reset, resume from snapshot).
+resume from snapshot).
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ import pytest
 from lovia import (
     Agent,
     CheckpointOptions,
-    Handoff,
     Runner,
     tool,
 )
@@ -134,31 +133,6 @@ async def test_entries_mirror_reasoning() -> None:
     assert _normalize(entries_to_messages(result.entries)) == _normalize(
         result.messages
     )
-
-
-async def test_entries_mirror_handoff_transcript_reset() -> None:
-    specialist_provider = ScriptedProvider([text("specialist here")])
-    specialist = Agent(
-        name="Specialist", instructions="be specialist", model=specialist_provider
-    )
-
-    triage_provider = ScriptedProvider(
-        [call("transfer_to_specialist", {})]  # handoff tool
-    )
-    triage = Agent(
-        name="Triage",
-        instructions="route",
-        model=triage_provider,
-        handoffs=[Handoff(specialist)],
-    )
-
-    result = await Runner.run(triage, "help me")
-    # After a handoff, ``transcript`` is rewritten by ``_reset_for_handoff``;
-    # the entries_log mirror must follow.
-    assert _normalize(entries_to_messages(result.entries)) == _normalize(
-        result.messages
-    )
-    assert result.final_agent.name == "Specialist"
 
 
 async def test_entries_mirror_repair_prompt(monkeypatch: pytest.MonkeyPatch) -> None:

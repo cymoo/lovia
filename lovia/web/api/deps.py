@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from ...agent import Agent
-from ...handoff import Handoff
 from ...context import ContextPolicy
 from ...providers import Provider
 from ...reliability import DEFAULT_MAX_TURNS, RetryPolicy, RunBudget
@@ -336,7 +335,7 @@ class RouterDeps:
     def fresh_budget(self) -> RunBudget | None:
         """A per-run copy of ``budget`` (``None`` when unset), so a ``RunBudget``'s
         wall-clock/tool-call state never bleeds between runs — the same reason
-        :func:`~lovia.handoff.agent_as_tool` copies its budget per invocation."""
+        :func:`~lovia.agent_tool.agent_as_tool` copies its budget per invocation."""
         return replace(self.budget) if self.budget is not None else None
 
     # ------------------------------------------------- workspace binding -
@@ -418,9 +417,8 @@ class RouterDeps:
         except UserError as exc:
             raise WebError.from_exc(400, "invalid_request", exc) from exc
         try:
-            # The workspaces a run there is given — the entry agent's and
-            # every handoff target's, in this mode — built and thrown away.
-            # Whatever cannot be built (a sandboxing executor that would be
+            # The workspace a run there is given, in this mode, built and
+            # thrown away. Whatever cannot be built (a sandboxing executor that would be
             # left behind) is refused here, by the same code the run uses,
             # so the two cannot come to disagree.
             self.effective_agent(agent, ChatBinding(ref.key, mode), hooks=False)
@@ -525,39 +523,24 @@ class RouterDeps:
     ) -> Agent[Any]:
         """``agent`` as a run of a chat with ``binding`` uses it.
 
-        Each agent the run can reach — the entry agent and every handoff
-        target, which opens its own workspace — gets ``agent_for`` for the
-        chat's directory, then its workspace rebuilt there in the chat's
-        mode (capped to what this server offers). Unchanged without a
-        switch; an agent whose workspace isn't a plain ``LocalWorkspace``
+        The agent gets ``agent_for`` for the chat's directory, then its
+        workspace rebuilt there in the chat's mode (capped to what this
+        server offers). Unchanged without a switch; an agent whose workspace isn't a plain ``LocalWorkspace``
         (a custom backend) keeps its own. The original is never touched.
 
         A chat at a remote location gets ``agent_for_remote`` instead of
         ``agent_for`` (which reads the project's files on this machine), and
         the same policy on a ``RemoteWorkspace`` there.
 
-        ``hooks=False`` leaves the two project hooks out: the same workspaces
-        get built, for a caller that only wants to know they can be (the
-        hooks read disk on every call, and belong to the run).
+        ``hooks=False`` leaves the two project hooks out: the same workspace
+        gets built, for a caller that only wants to know it can be (the hooks
+        read disk on every call, and belong to the run).
         """
-        if self.workspace_switch is None:
+        switch = self.workspace_switch
+        if switch is None:
             return agent
         ref = WorkspaceRef.parse(binding.root) if binding.root is not None else None
         mode = cast("WorkspaceMode | None", self.effective_mode(binding.mode))
-        return self._rebind(agent, ref, mode, {}, hooks)
-
-    def _rebind(
-        self,
-        agent: Agent[Any],
-        ref: WorkspaceRef | None,
-        mode: WorkspaceMode | None,
-        done: dict[int, Agent[Any]],
-        hooks: bool = True,
-    ) -> Agent[Any]:
-        if id(agent) in done:  # handoffs may form a cycle
-            return done[id(agent)]
-        switch = self.workspace_switch
-        assert switch is not None
         source = agent
         # A session binding (a self-cloned subagent's) → its config: the
         # rebuilt workspace opens a session of its own.
@@ -574,18 +557,7 @@ class RouterDeps:
             if hooks and switch.agent_for is not None:
                 agent = switch.agent_for(agent, where)
             workspace = switch.workspace(source, where, mode)
-        # A fresh handoffs list, filled after registering the copy so a cycle
-        # resolves to it.
-        copy = agent.clone(workspace=workspace, handoffs=[])
-        done[id(source)] = copy
-        for h in agent.handoffs:
-            if isinstance(h, Handoff):
-                copy.handoffs.append(
-                    replace(h, target=self._rebind(h.target, ref, mode, done, hooks))
-                )
-            else:
-                copy.handoffs.append(self._rebind(h, ref, mode, done, hooks))
-        return copy
+        return agent.clone(workspace=workspace)
 
     def at_root(self, agent: Agent[Any], binding: ChatBinding) -> Agent[Any]:
         """``agent`` with its workspace moved to the chat's directory, and
@@ -819,7 +791,7 @@ class RouterDeps:
         ``create_app({"alpha": Agent(name="bot")})`` serves the agent as
         "alpha": that key is what ``pick``/AgentInfo/session metadata all speak,
         so anything persisted or displayed must use it, never ``agent.name``
-        (which is only the agent's internal self-identity, e.g. for handoffs).
+        (which is only the agent's internal self-identity).
         """
         for name, a in self.agents.items():
             if a is agent:

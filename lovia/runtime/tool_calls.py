@@ -4,7 +4,7 @@ One requested call flows through two stages, split so the loop can overlap
 the slow part across calls:
 
 * :meth:`ToolCallProcessor.preflight` — the serial gates (cancel/budget,
-  tool lookup, handoff dedup, argument parsing, the approval flow). Runs on
+  tool lookup, argument parsing, the approval flow). Runs on
   the loop's generator body, one call at a time, in request order.
 * :meth:`ToolCallProcessor.execute` — the invocation itself (span, retries,
   rendering, truncation, the transcript append). May run concurrently with
@@ -12,7 +12,7 @@ the slow part across calls:
   orchestration and barrier semantics.
 
 Between the two, every call that reaches a terminal outcome (missing tool,
-duplicate handoff, malformed arguments, denial, error, success) appends
+malformed arguments, denial, error, success) appends
 exactly one :class:`ToolResultEntry` — such calls never dangle. Calls
 interrupted by an abort are the deliberate exception: ``RunCancelled``, a
 checkpoint store failure, or the consumer abandoning the stream cancels the
@@ -41,7 +41,6 @@ from ..approvals import (
     merge_verdicts,
 )
 from ..guardrails import tool_verdict
-from ..handoff import _HandoffSignal
 from ..messages import ToolCall
 from ..exceptions import RunCancelled, RunSuspended
 from ..reliability import CancelToken, RunBudget
@@ -183,13 +182,10 @@ class ToolCallProcessor:
 
         Serial, in request order: cancel/budget checks, a call a resume
         found in doubt (not rerun unless its tool is idempotent), tool
-        lookup, handoff dedup, argument parsing, and the approval flow. Every rejection
+        lookup, argument parsing, and the approval flow. Every rejection
         appends its error :class:`ToolResultEntry` (via :meth:`_rejected`)
         and yields the matching ``ToolCallCompleted(is_error=True)``; only a
-        call that passes every gate fills ``outcome`` for execution. A
-        handoff already pending for this turn rejects later handoffs unrun —
-        the first handoff of a turn wins, and the loser's ``on_handoff``
-        side effects never fire. May raise :class:`RunCancelled` (cancel
+        call that passes every gate fills ``outcome`` for execution. May raise :class:`RunCancelled` (cancel
         check), :class:`BudgetExceeded` (per-call cap) or
         :class:`RunSuspended` (a suspended approval) — the only exceptions
         that escape rather than becoming rejections.
@@ -231,27 +227,6 @@ class ToolCallProcessor:
         if tool is None:
             err = f"Tool {call.name!r} is not available."
             logger.warning("tool.unknown: %s call_id=%s", call.name, call.id)
-            yield self._rejected(state, call, err)
-            return
-
-        if tool._handoff and state.pending_handoff is not None:
-            # First handoff of the turn wins. Rejecting *before* invoke means
-            # the loser's ``on_handoff`` side effects never fire and the
-            # transcript never claims a transfer that won't happen. Sound
-            # under parallel execution because handoff tools only ever run as
-            # execution barriers: a winning handoff has fully executed (and
-            # set ``pending_handoff``) before any later call is preflighted.
-            target = state.pending_handoff.handoff.target.name
-            err = (
-                f"Handoff not performed: this turn already transferred to "
-                f"{target!r}. Only the first handoff in a turn takes effect."
-            )
-            logger.warning(
-                "tool.handoff_ignored: %s call_id=%s (already pending -> %r)",
-                call.name,
-                call.id,
-                target,
-            )
             yield self._rejected(state, call, err)
             return
 
@@ -421,7 +396,7 @@ class ToolCallProcessor:
         """Run one preflighted call to its terminal outcome.
 
         ``ToolCallStarted``, the invocation inside a ``tool_call_span``,
-        handoff-signal capture, rendering, truncation, the transcript append,
+        rendering, truncation, the transcript append,
         and ``ToolCallCompleted``. Every terminal outcome (success, tool
         error, render failure) appends exactly one :class:`ToolResultEntry`;
         only a call whose task is canceled mid-flight (sibling cancellation
@@ -433,9 +408,7 @@ class ToolCallProcessor:
 
         May run concurrently with other ``execute`` calls of the same turn:
         it only appends to ``state.transcript`` (order-insensitive — results
-        are ``call_id``-keyed) and, for handoff tools, writes
-        ``state.pending_handoff`` (never racy: the loop runs handoffs as
-        execution barriers, alone).
+        are ``call_id``-keyed).
         """
 
         yield events.ToolCallStarted(call=call)
@@ -506,12 +479,7 @@ class ToolCallProcessor:
             yield events.ToolCallFailed(error=exc, call=call)
 
         parts: list[ContentPart] | None = None
-        if isinstance(result, _HandoffSignal):
-            state.pending_handoff = result
-            result_text = f"Transferred to {result.handoff.target.name}" + (
-                f" ({result.reason})" if result.reason else ""
-            )
-        elif is_error:
+        if is_error:
             # The "Tool error: ..." string built above is runner-produced and
             # final. Renderers format a tool's *return value*; routing error
             # strings through them forced every renderer to special-case
@@ -606,8 +574,7 @@ class ToolCallProcessor:
     ) -> events.ToolCallCompleted:
         """Record a pre-execution rejection and return the event to yield.
 
-        The one place every rejected call (unknown tool, duplicate handoff,
-        malformed arguments, failed approval check, denial) writes its error
+        The one place every rejected call (unknown tool, malformed arguments, failed approval check, denial) writes its error
         :class:`ToolResultEntry` and builds the matching ``ToolCallCompleted``
         — so the transcript and event shape can't drift between outcomes. Also
         the one place a malformed call is normalized for re-serialization: any

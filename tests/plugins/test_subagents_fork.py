@@ -362,8 +362,7 @@ async def test_a_fork_whose_task_crosses_the_threshold_compacts_and_runs() -> No
 # --------------------------------------------------------------------------- #
 
 
-async def test_a_fork_is_refused_subagent_tools_and_handoffs_and_goes_on() -> None:
-    other = Agent(name="other", model=ScriptedProvider([]))
+async def test_a_fork_is_refused_subagent_tools_and_goes_on() -> None:
     provider = Forking(
         [
             batch(
@@ -378,7 +377,6 @@ async def test_a_fork_is_refused_subagent_tools_and_handoffs_and_goes_on() -> No
                 ("wait_subagents", {}, "f2"),
                 ("send_to_subagent", {"id": "t1", "message": "hi"}, "f3"),
                 ("cancel_subagent", {"id": "t1"}, "f4"),
-                ("transfer_to_other", {}, "f5"),
             ),
             text("still here"),
         ],
@@ -386,7 +384,6 @@ async def test_a_fork_is_refused_subagent_tools_and_handoffs_and_goes_on() -> No
     parent = Agent(
         name="main",
         model=provider,
-        handoffs=[other],
         plugins=[Subagents(allow_fork=True)],
     )
     result = await Runner.run(parent, "go")
@@ -395,7 +392,6 @@ async def test_a_fork_is_refused_subagent_tools_and_handoffs_and_goes_on() -> No
     refused = _results(provider.views[True][1])
     for call_id in ("f1", "f2", "f3", "f4"):
         assert "cannot start or manage subagents" in refused[call_id]
-    assert "cannot transfer the conversation" in refused["f5"]
 
 
 async def test_a_fork_cannot_name_an_agent() -> None:

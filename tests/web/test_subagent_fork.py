@@ -254,7 +254,7 @@ async def test_a_failed_seeding_leaves_no_task_chat(monkeypatch) -> None:
 
 async def test_a_fork_is_refused_the_parents_own_tools_and_goes_on() -> None:
     ran: list[str] = []
-    refused = [*sorted(_FORK_DENIED), "spawn_subagent", "transfer_to_other"]
+    refused = [*sorted(_FORK_DENIED), "spawn_subagent"]
     provider = Forking(
         [call("spawn_subagent", FORK), text("spawned"), text("noted")],
         fork=[
@@ -267,12 +267,10 @@ async def test_a_fork_is_refused_the_parents_own_tools_and_goes_on() -> None:
             text("done anyway"),
         ],
     )
-    other = Agent(name="other", model=ScriptedProvider([]))
     agent = Agent(
         name="bot",
         model=provider,
         tools=_stand_ins(ran),
-        handoffs=[other],
         plugins=[Subagents(allow_fork=True)],
     )
     deps = _app(agent).state.deps
@@ -293,14 +291,13 @@ async def test_a_fork_is_refused_the_parents_own_tools_and_goes_on() -> None:
     assert "done anyway" in str(report.content)
 
 
-async def test_a_fresh_child_keeps_its_handoffs_and_its_own_subagents() -> None:
+async def test_a_fresh_child_keeps_its_tools_and_its_own_subagents() -> None:
     # A catalog child is not a fork: what it was built with, it may use.
     ran: list[str] = []
     gate = asyncio.Event()  # never set: the grandchild only has to start
     grandchild = Agent(
         name="deep", model=GatedProvider(ScriptedProvider([text("deeper")]), gate)
     )
-    helper = Agent(name="helper", model=ScriptedProvider([text("helped")]))
     child = Agent(
         name="researcher",
         model=ScriptedProvider(
@@ -309,11 +306,10 @@ async def test_a_fresh_child_keeps_its_handoffs_and_its_own_subagents() -> None:
                     ("start_session", {}, "c1"),
                     ("spawn_subagent", {"prompt": "go"}, "c2"),
                 ),
-                call("transfer_to_helper", {}, call_id="c3"),
+                text("researched"),
             ]
         ),
         tools=_stand_ins(ran, {"start_session"}),
-        handoffs=[helper],
         plugins=[Subagents(grandchild)],
     )
     provider = ScriptedProvider(
@@ -332,7 +328,7 @@ async def test_a_fresh_child_keeps_its_handoffs_and_its_own_subagents() -> None:
     results = _results(entries)
     assert ran == ["start_session"]
     assert results["c2"].startswith("Subagent t1 (deep) started")
-    assert "helped" in _said(entries)
+    assert "researched" in _said(entries)
     last = (await deps.store.latest_runs([task.id]))[task.id]
     assert last.source == f"subagent:{task.id}"
     deeper = await _task_of(deps, task.id, live=True)

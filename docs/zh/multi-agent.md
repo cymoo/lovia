@@ -1,94 +1,19 @@
 # 多 Agent
 
-lovia 提供 Handoff、Agent-as-tool 和 Subagents 三种组合方式，不引入编排 DSL。
+lovia 提供 Agent-as-tool 和 Subagents 两种组合方式，不引入编排 DSL。
+由哪个 Agent 回答一条消息，交给应用代码决定即可。
 
 ## 按任务选择方式
 
 | 你的任务 | 使用 | 目标 Agent 看到什么 | 结果如何返回 |
 | --- | --- | --- | --- |
-| 让专家接手后续对话 | Handoff | 完整对话历史 | 专家在同一次 Run 中继续回答 |
 | 主 Agent 需要先拿到子任务结果 | Agent-as-tool | 本次委派的提示词 | 作为 Tool 结果返回 |
-| 独立任务可以在后台完成 | Subagents | 本次委派的提示词 | 稍后送回父对话，也可主动等待 |
-
-## Handoff
-
-```python
-from lovia import Agent, Runner
-
-billing = Agent(name="billing", instructions="处理账单问题。", model="<model>")
-support = Agent(name="support", instructions="处理技术问题。", model="<model>")
-
-triage = Agent(
-    name="triage",
-    instructions="把用户转给合适的专家。",
-    model="<model>",
-    handoffs=[billing, support],
-)
-
-result = await Runner.run(triage, "我被重复扣款了。")
-print(result.final_agent.name)   # "billing"
-```
-
-`handoffs` 中的每个条目都会注册为 `transfer_to_<name>` 工具。工具名会被规范成
-Provider 接受的格式：仅使用 ASCII，最长 64 个字符，必要时附加稳定的摘要后缀。
-模型调用这个工具后，运行循环会切换到目标 Agent 并继续。
-
-**目标 Agent 可以看到哪些内容。** Handoff 会把对话历史一并移交，包括此前的消息、
-工具调用和工具结果。只有开头的系统提示会按目标 Agent 重新生成，其中包含它自己的
-instructions、Workspace、插件和结构化输出约束。运行级 `extra_instructions` 也会
-重新应用到 Handoff 到达的每个 Agent。
-
-**还会改变什么。** 系统会重新解析目标 Agent 的 Provider、工具、插件和 Workspace，
-并执行各插件的 `setup()`；同时触发 `HandoffOccurred` 事件，交给移交双方的 hooks。
-运行本身则保持不变：`max_turns`、预算、取消令牌、Mailbox、Session、Checkpoint，
-以及初始 Agent 配置的重试策略和上下文策略都会沿用。
-
-### 自定义 Handoff
-
-需要自定义移交工具时，可以用 `Handoff` 包装目标 Agent：
-
-```python
-from lovia import Agent, Handoff
-
-triage = Agent(
-    name="triage",
-    model="<model>",
-    handoffs=[
-        Handoff(
-            target=billing,
-            description="账单：退款、重复扣款、发票、支付方式。",
-            on_handoff=lambda args, ctx: audit_log(ctx.session_id, args.get("reason")),
-        ),
-        support,   # 也可以直接传入 Agent
-    ],
-)
-```
-
-| 字段 | 默认值 | 用途 |
-| --- | --- | --- |
-| `target` | 必填 | 要转交给哪个 Agent |
-| `name` | `transfer_to_<slug>` | 覆盖工具名 |
-| `description` | 通用移交说明 | **路由依据**。父 Agent 需要在相似专家间选择时，应写清目标专长 |
-| `on_handoff` | `None` | Handoff 发生时调用的同步或异步回调 `(args, ctx)`；`args` 包含模型可选填的 `reason` |
-
-默认 `description` 只有 Agent 名称，信息很少。需要可靠路由时，应明确填写目标 Agent
-擅长处理的问题。
-
-### Handoff 语义
-
-- **只执行第一个 Handoff。** Handoff 工具始终作为[屏障](tools.md#并发执行与屏障)执行，
-  不会与其他工具调用并发；同一轮里的第二个 Handoff 会在触发 `on_handoff` 之前
-  被拒绝。
-- **切换发生在当前轮次结束时。** 系统会先处理本轮剩余的工具结果，下一次模型调用
-  才交给目标 Agent。
-- **Handoff 后仍可恢复。** [Checkpoint](sessions-and-checkpoints.md) 会按名称记录
-  当前 Agent；恢复时会从入口 Agent 的 Handoff 关系中找到它并继续运行。
-- **Handoff 不会创建嵌套运行。** 无论连续移交多少次，始终只有一个 Run、
-  一份 Transcript 和一套预算。
+| 独立任务可以在后台完成 | Subagents | 本次委派的提示词，或整段对话（fork） | 稍后送回父对话，也可主动等待 |
+| 把每条消息交给合适的专家 | [在应用代码里路由](#在应用代码里路由) | 整段对话，来自 Session | 由专家的这次运行回答 |
 
 ## Agent-as-tool
 
-这是委派，不是移交：子 Agent 在独立的运行循环中处理任务，只能看到交给它的提示词，
+子 Agent 在独立的运行循环中处理任务，只能看到交给它的提示词，
 无法访问父 Agent 的对话历史。完成后，结果会作为工具结果返回。
 
 ```python
@@ -137,7 +62,7 @@ agent = Agent(
     name="assistant",
     model="<model>",
     plugins=[Subagents([researcher])],   # 或用 Subagents() 克隆当前 Agent
-                                         # （不包含 plugins 和 handoffs）
+                                         # （不包含 plugins）
 )
 result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
 ```
@@ -159,7 +84,7 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
   全部内容，跑完照常送来新的报告（也计入 `max_concurrent`）。进程内运行时，子 Agent 的对话只在持有它的
   那个 Run 里保留；`run_child` 覆盖实现收到的是 `ChildSpec(continues=True)`，带着任务的 `spawn_id`，
   `prompt` 就是这条消息——Web 应用会在任务自己的对话里接着跑。之前的 Run 派出的任务，按子 Agent 的
-  `Agent.name` 在发问的 Agent 的目录里找回；会互相 handoff 的 Agent，给它们的子 Agent 起不同的名字。
+  `Agent.name` 在发问的 Agent 的目录里找回；在同一个 session 上轮流回答的 Agent，给它们的子 Agent 起不同的名字。
 - `cancel_subagent(id)`：请求子 Agent 停止；被取消的任务不会产生报告。
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
@@ -197,14 +122,13 @@ models=())`：
 - 默认模式下，子 Agent 无人值守运行。没有人处理的工具审批会被**自动拒绝**，
   因此应只给它配置无需人工审批的工具。在 Web UI 中，后台任务是可查看的独立会话，
   可以直接处理其中的审批。
-- `Subagents()` 未指定 `agents` 时，会以当前 Agent 为模板，但移除 `plugins`
-  和 `handoffs`。这样既不会递归派生，也不会共享插件状态；模型、指令、工具和
-  Workspace 保持不变。
+- `Subagents()` 未指定 `agents` 时，会以当前 Agent 为模板，但移除 `plugins`。
+  这样既不会递归派生，也不会共享插件状态；模型、指令、工具和 Workspace 保持不变。
 - `allow_fork=True` 让模型在每次 spawn 时可以选第二种子 Agent：`context="fork"` 让当前 Agent
   自己从父对话出发，记录截止到发出这次 spawn 的那一轮之前，再接上任务说明。适合依赖父对话
   已有结论的工作，或从同一起点并行分出的几路；`"fresh"`（默认）仍是白纸子 Agent。fork 保留父
   Agent 的工具、插件、`extra_instructions` 和上下文策略，所以第一个请求通常还能读到 provider
-  的缓存；一条工具护栏拒绝它调用本插件的四个工具和所有 handoff，fork 因此只有一层。它不能和
+  的缓存；一条工具护栏拒绝它调用本插件的四个工具，fork 因此只有一层。它不能和
   `agent` 一起用。fork 仍要读整段对话，所以 `context` 参数的说明告诉模型：几段背景就够时，
   用白纸并把背景写进任务说明。
 - `models=["vendor:model", ...]` 让模型在每次 spawn 时从这个列表里给子 Agent 选一个模型：
@@ -233,6 +157,36 @@ models=())`：
   `ChildSpec.model` 是这次 spawn 选的模型，每一段都带（没选就是 `None`）；`spec.agent` 已经在这个模型上，
   自己保存任务的替换实现按自己的方式落实它（Web 应用：记成任务对话的模型）。
 
+## 在应用代码里路由
+
+想让某个专家接手对话，就在自己的代码里选出它，再把它放到这段对话的 Session 上运行。
+用一个带[结构化输出](structured-output.md)的小分类 Agent 来做选择：
+
+```python
+from typing import Literal
+
+from pydantic import BaseModel
+
+from lovia import Agent, Runner
+
+
+class Route(BaseModel):
+    specialist: Literal["billing", "support"]
+
+
+classifier = Agent(name="classifier", instructions="为这条消息选出合适的专家。",
+                   model="<model>", output_type=Route)
+specialists = {"billing": billing, "support": support}
+
+choice = (await Runner.run(classifier, message)).output.specialist
+result = await Runner.run(specialists[choice], message, session=session, session_id=chat_id)
+```
+
+分类 Agent 只看到这条消息；专家能看到整段对话，因为对话保存在
+[Session](sessions-and-checkpoints.md) 里——不论之前的轮次是哪个 Agent 回答的。
+每条消息都是某一个 Agent 的一次普通运行，用的是它自己的指令、工具、Checkpoint 和预算。
+只在部分场景才需要的指令，适合放进 [Skills](skills.md)，按需加载。
+
 ## 组合更复杂的流程
 
 链式调用、路由、并行处理、编排者—执行者和评估循环等更复杂的流程，都不需要额外的
@@ -240,25 +194,30 @@ models=())`：
 [`examples/workflows/`](../../examples/workflows/) 目录用一页代码实现了 Anthropic
 *Building effective agents* 里的每个模式。
 
+## Handoff 已移除
+
+Handoff（在运行中途通过一次工具调用切换当前 Agent）已在 0.9.348 移除：
+`Agent.handoffs`、`Handoff`、`HandoffOccurred` 事件、`RunResult` 上记录 Agent 的属性和
+`lovia.handoff` 模块都不再存在（`agent_as_tool` 现在位于 `lovia.agent_tool`；
+`Agent.as_tool` 不变）。想让专家接手对话，用[在应用代码里路由](#在应用代码里路由)；
+想让它完成一项工作再汇报，用 Agent-as-tool 或 Subagents；只是指令不同，用
+[Skills](skills.md)。
+
 ## 使用建议
 
-- **为 Handoff 目标写清 `description`。** 如果两个专家都使用默认说明，路由 Agent
-  几乎无法区分它们。遇到错误路由时，应先检查提示词和说明，再排查框架行为。
-- **运行级 `output_type` 覆盖跟随 Run，而不是 Agent。**
-  `Runner.run(..., output_type=...)` 指定的输出类型会应用到 Handoff 到达的每个 Agent。
-  未指定时，各 Agent 使用自己的 `output_type`；如果分流 Agent 和专家的类型不同，
-  输出约束会在移交后发生变化。
+- **为委派的 Agent 写清 `description`。** 如果两个 `as_tool` 专家都使用默认说明，
+  父 Agent 几乎无法区分它们；用 `description=` 写明各自的专长。
 - **非 ASCII 的 Agent 名称会生成带摘要的工具名。**
-  `transfer_to_agent_a1b2c3d4` 可以正常路由，但日志不易阅读。需要可读名称时，
-  请设置 `Handoff(name=...)` 或 `as_tool(name=...)`。
+  `ask_agent_a1b2c3d4` 可以正常使用，但日志不易阅读。需要可读名称时，
+  请设置 `as_tool(name=...)`。
 - **Agent-as-tool 嵌套越深，成本越高。** 用量会逐层向上汇总，因此
   `result.usage` 表示整棵调用树的总用量；根 Run 的预算应按这个总量设置。
 
 ## 延伸阅读
 
-- [工具](tools.md)：三种机制如何通过普通工具工作
-- [Session 与 Checkpoint](sessions-and-checkpoints.md)：Handoff 后恢复运行
-- 示例：[`07_handoff.py`](../../examples/07_handoff.py)，
+- [工具](tools.md)：Agent-as-tool 和 Subagents 的工具都是普通工具
+- [Session 与 Checkpoint](sessions-and-checkpoints.md)：路由后的各次运行共用的对话
+- 示例：[`07_routing.py`](../../examples/07_routing.py)，
   [`08_agent_as_tool.py`](../../examples/08_agent_as_tool.py)，
   [`30_subagents.py`](../../examples/30_subagents.py)，
   [`workflows/`](../../examples/workflows/)

@@ -163,7 +163,6 @@ def _every_chat_event() -> list[events.Event | LegFrame]:
         ApprovalAsked(request=events.ApprovalRequired(call=call), expires_at=1.0),
         ApprovalResolved(call_id="c1", approved=False, cause="cancel"),
         Suspended(call_id="c1"),
-        events.HandoffOccurred(from_agent=agent, to_agent=agent),
         events.TurnStarted(agent=agent, turn=1),
         events.ModelRetrying(
             error=ProviderError("x"), attempt=1, max_attempts=3, delay=1.0
@@ -187,9 +186,7 @@ def _every_chat_event() -> list[events.Event | LegFrame]:
             granted=True,
         ),
         events.RunCompleted(
-            result=RunResult(
-                output="x", entries=[], final_agent=agent, usage=Usage(), turns=1
-            )
+            result=RunResult(output="x", entries=[], usage=Usage(), turns=1)
         ),
     ]
 

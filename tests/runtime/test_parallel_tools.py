@@ -2,8 +2,8 @@
 
 One turn's tool calls run concurrently by default (``Tool.parallel=True``);
 these tests pin down the concurrency itself plus every serial-era contract
-the parallel ``_tool_phase`` must preserve: approval backpressure, handoff
-first-wins, per-result checkpoint cadence, budget grace, cancellation, and
+the parallel ``_tool_phase`` must preserve: approval backpressure,
+per-result checkpoint cadence, budget grace, cancellation, and
 ``call_id``-keyed pairing under completion-order results.
 """
 
@@ -25,7 +25,6 @@ from lovia import (
 )
 from lovia import events
 from lovia.checkpointer import CheckpointOptions, RunHead
-from lovia.handoff import Handoff
 from lovia.runtime.loop import pending_tool_calls
 from lovia.stores import InMemoryCheckpointer
 from lovia.transcript import ToolResultEntry, TranscriptEntry
@@ -99,77 +98,6 @@ async def test_sequential_tool_is_an_execution_barrier() -> None:
     result = await Runner.run(agent, "go")
     assert result.output == "done"
     assert ticks == ["a:start", "a:end", "b:start", "b:end", "c:start", "c:end"]
-
-
-async def test_handoff_is_a_barrier_and_slow_sibling_still_lands() -> None:
-    # A handoff requested alongside a slow tool waits for it (barrier), so the
-    # slow tool's result is in the transcript before the agent switches.
-    alpha = Agent(name="alpha", model=ScriptedProvider([text("from alpha")]))
-
-    @tool
-    async def slow() -> str:
-        await asyncio.sleep(0.02)
-        return "slow done"
-
-    triage = Agent(
-        name="triage",
-        model=ScriptedProvider(
-            [batch(("slow", {}, "c1"), ("transfer_to_alpha", {}, "h1"))]
-        ),
-        tools=[slow],
-        handoffs=[alpha],
-    )
-    seen: list[str] = []
-    handle = Runner.stream(triage, "route me")
-    async for ev in handle:
-        if isinstance(ev, events.ToolCallCompleted):
-            seen.append(ev.call.id)
-    result = await handle.result()
-    assert result.final_agent.name == "alpha"
-    assert result.output == "from alpha"
-    results = _tool_results(result.entries)
-    assert results["c1"].output == "slow done" and not results["c1"].is_error
-    # Barrier ordering: the slow sibling completed before the handoff ran.
-    assert seen == ["c1", "h1"]
-
-
-async def test_first_handoff_wins_and_plain_tool_still_runs() -> None:
-    # The parallel extension of the serial first-wins contract: the loser is
-    # rejected unrun (its on_handoff never fires) and a non-handoff call after
-    # both still executes.
-    fired: list[str] = []
-    alpha = Agent(name="alpha", model=ScriptedProvider([text("from alpha")]))
-    beta = Agent(name="beta", model=ScriptedProvider([text("from beta")]))
-
-    @tool
-    async def plain() -> str:
-        return "plain ran"
-
-    triage = Agent(
-        name="triage",
-        model=ScriptedProvider(
-            [
-                batch(
-                    ("transfer_to_alpha", {}, "h1"),
-                    ("transfer_to_beta", {}, "h2"),
-                    ("plain", {}, "c3"),
-                )
-            ]
-        ),
-        tools=[plain],
-        handoffs=[
-            Handoff(target=alpha, on_handoff=lambda a, c: fired.append("alpha")),
-            Handoff(target=beta, on_handoff=lambda a, c: fired.append("beta")),
-        ],
-    )
-    result = await Runner.run(triage, "route me")
-    assert result.final_agent.name == "alpha"
-    assert fired == ["alpha"]
-    results = _tool_results(result.entries)
-    assert "Transferred to alpha" in results["h1"].output
-    assert results["h2"].is_error
-    assert "already transferred to 'alpha'" in results["h2"].output
-    assert results["c3"].output == "plain ran"
 
 
 async def test_approval_mid_batch_keeps_backpressure() -> None:

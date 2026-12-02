@@ -1323,8 +1323,8 @@ async def test_overflow_without_a_stated_window_teaches_nothing() -> None:
 
 @pytest.mark.asyncio
 async def test_two_providers_for_one_endpoint_probe_it_once() -> None:
-    """A string model spec is rebuilt into a fresh provider on every run and
-    every handoff. Without a per-endpoint memo each one would re-probe."""
+    """A string model spec is rebuilt into a fresh provider on every run.
+    Without a per-endpoint memo each one would re-probe."""
     seen: list[httpx.Request] = []
     payload = {"data": [{"id": "qwen2.5", "max_model_len": 32_768}]}
 

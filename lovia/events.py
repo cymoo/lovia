@@ -55,11 +55,6 @@ class ToolEvent(Event):
 
 
 @dataclass
-class TransitionEvent(Event):
-    """Base class for agent-transition events."""
-
-
-@dataclass
 class ErrorEvent(Event):
     """Base class for error events."""
 
@@ -215,12 +210,6 @@ class ToolCallCompleted(ToolEvent):
     output: str = ""
     """The rendered result string the model received — the live twin of
     ``ToolResultEntry.output``."""
-
-
-@dataclass
-class HandoffOccurred(TransitionEvent):
-    from_agent: "Agent[Any]"
-    to_agent: "Agent[Any]"
 
 
 @dataclass

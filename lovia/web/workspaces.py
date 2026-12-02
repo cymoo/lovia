@@ -30,7 +30,6 @@ from typing import Any, Literal, cast, get_args
 
 from ..agent import Agent
 from ..exceptions import UserError
-from ..handoff import Handoff
 from ..workspace import (
     CommandRule,
     LocalWorkspace,
@@ -132,35 +131,15 @@ def guard_workspace(ws: Any, folder: AttachmentFolder) -> Any:
     return replace(ws, policy=attachment_policy(ws.policy, where))
 
 
-def with_attachments(
-    agent: Agent[Any],
-    folder: AttachmentFolder,
-    done: dict[int, Agent[Any]] | None = None,
-) -> Agent[Any]:
-    """``agent`` and every handoff target it reaches, each workspace's policy
-    reading ``folder`` and never writing it (:func:`guard_workspace`). The
-    original is never touched; an agent with nothing to change comes back
-    as is."""
-    done = {} if done is None else done
-    if id(agent) in done:  # handoffs may form a cycle
-        return done[id(agent)]
+def with_attachments(agent: Agent[Any], folder: AttachmentFolder) -> Agent[Any]:
+    """``agent`` with its workspace's policy reading ``folder`` and never
+    writing it (:func:`guard_workspace`). The original is never touched; an
+    agent with nothing to change comes back as is."""
     ws = agent.workspace
     guarded = guard_workspace(ws, folder)
-    if guarded is ws and not agent.handoffs:
-        done[id(agent)] = agent
+    if guarded is ws:
         return agent
-    # A fresh handoffs list, filled after registering the copy so a cycle
-    # resolves to it.
-    copy = agent.clone(workspace=guarded, handoffs=[])
-    done[id(agent)] = copy
-    for h in agent.handoffs:
-        if isinstance(h, Handoff):
-            copy.handoffs.append(
-                replace(h, target=with_attachments(h.target, folder, done))
-            )
-        else:
-            copy.handoffs.append(with_attachments(h, folder, done))
-    return copy
+    return agent.clone(workspace=guarded)
 
 
 # The git reads behind the Files panel's change list and diff. The page
@@ -317,9 +296,8 @@ class WorkspaceSwitch:
       the ``Workspace.local`` preset for the mode, keeping the agent
       workspace's env, limits, executor, ``inherit_env`` and shell timeout —
       but not a custom policy's rules. Pass ``build`` to carry those across
-      modes; ``agent`` is the served agent the workspace is for (a handoff
-      target gets its own call), so agents with rules of their own each
-      keep theirs.
+      modes; ``agent`` is the served agent the workspace is for, so agents
+      with rules of their own each keep theirs.
     * ``agent_for`` — ``(agent, root) -> agent``: the project-specific rest
       (instructions, plugins — say, the directory's ``AGENTS.md`` and
       skills). Called on every run, before the workspace is set; whatever
@@ -592,9 +570,7 @@ class WorkspaceSessions:
 
         ``attachments`` is the chat's attachment folder — on this machine, or
         the host's copy of it for a remote chat: the workspace's policy reads
-        it and never writes it, the handoff targets' too, which open sessions
-        of their own past this registry. A custom backend has no policy to
-        extend.
+        it and never writes it. A custom backend has no policy to extend.
         """
         if attachments is not None:
             self._folders[session_id] = attachments

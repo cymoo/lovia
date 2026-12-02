@@ -1,7 +1,7 @@
 """Use one agent as a tool inside another.
 
-Unlike ``handoffs`` (which transfers control), ``as_tool`` runs the sub-agent
-as a self-contained call and returns its final output as the tool result.
+``as_tool`` runs the sub-agent as a self-contained call and returns its final
+output as the tool result.
 The child runs its own sub-loop and does not see the parent's history.
 
 Run::

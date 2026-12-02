@@ -252,7 +252,7 @@ async def test_resolver_knows_nothing_until_the_endpoint_answers() -> None:
 
 
 async def test_the_advertised_memo_outlives_the_provider_that_probed() -> None:
-    """A string model spec builds a fresh provider every run and every handoff.
+    """A string model spec builds a fresh provider every run.
 
     Without a per-endpoint memo every run would re-probe ``/models``.
     """

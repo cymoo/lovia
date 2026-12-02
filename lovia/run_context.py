@@ -81,7 +81,7 @@ class RunContext(Generic[TDeps]):
     ``input`` instead."""
 
     agent: "Agent[Any]"
-    """The currently active agent (changes across handoffs)."""
+    """The agent this run is running."""
 
     usage: Usage = field(default_factory=Usage)
     """Cumulative token usage for this run."""
@@ -111,9 +111,9 @@ class RunContext(Generic[TDeps]):
     independently between turns."""
 
     workspace: "WorkspaceSession | None" = None
-    """The active agent's live workspace session, when the agent has
+    """The agent's live workspace session, when the agent has
     ``workspace=`` configured. The built-in file/shell tools read it here;
-    custom tools may too. Swapped on handoff."""
+    custom tools may too."""
 
     cancel_token: CancelToken = field(default_factory=CancelToken)
     """The run's cooperative cancellation signal. Always present (the runner
@@ -130,7 +130,7 @@ class RunContext(Generic[TDeps]):
     (and, for a runner-created mailbox, by nobody — only a caller-supplied
     instance can be drained after the run). Agent-as-tool sub-runs get their
     own mailbox rather than inheriting this one; see
-    :func:`~lovia.handoff.agent_as_tool`."""
+    :func:`~lovia.agent_tool.agent_as_tool`."""
     # The run's tracer (``None`` when untraced). Internal plumbing, not public
     # API — the same convention as ``ApprovalRequired._channel``: it exists so
     # agent-as-tool sub-runs inherit the parent's tracer and their spans join

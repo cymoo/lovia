@@ -19,8 +19,8 @@ unknown one, because the unknown case already has a working fallback (reactive
 overflow handling) while a wrong one silently mis-sizes every prompt.
 
 :class:`WindowResolver` memoizes the advertised window per process — a
-``"vendor:model"`` string is resolved into a fresh provider on every run and
-every handoff. Budgets live elsewhere: the one user-facing window knob is
+``"vendor:model"`` string is resolved into a fresh provider on every run.
+Budgets live elsewhere: the one user-facing window knob is
 ``Compaction(context_window=...)``.
 """
 
@@ -259,7 +259,7 @@ async def _get_json(
 
 # A window belongs to the endpoint, not to the provider object that happened to
 # ask. A string model spec ("deepseek-v4-pro") is resolved into a *fresh*
-# provider on every run and on every handoff, so a memo living on the instance
+# provider on every run, so a memo living on the instance
 # would re-probe ``/models`` forever. ``_ADVERTISED`` is what a listing claims.
 # The window an endpoint names while *refusing* a prompt is not recorded here
 # at all — the context policy learns it from

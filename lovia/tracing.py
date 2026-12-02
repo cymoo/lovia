@@ -1,4 +1,4 @@
-"""Lightweight tracing for runs, turns, tool calls, and handoffs.
+"""Lightweight tracing for runs, model calls, and tool calls.
 
 The :class:`Tracer` Protocol is intentionally tiny: a single ``span`` context
 manager that returns a :class:`Span` handle. Anything fancier (sampling,
@@ -44,7 +44,6 @@ class SpanName(str, Enum):
     RUN = "run"
     MODEL_CALL = "model_call"
     TOOL_CALL = "tool_call"
-    HANDOFF = "handoff"
 
     def __str__(self) -> str:
         return self.value
@@ -215,12 +214,6 @@ def model_call_span(
 
 def tool_call_span(tracer: Tracer, *, name: str, call_id: str) -> ContextManager[Span]:
     return tracer.span(SpanName.TOOL_CALL, name=name, call_id=call_id)
-
-
-def handoff_span(
-    tracer: Tracer, *, from_agent: str, to_agent: str
-) -> ContextManager[Span]:
-    return tracer.span(SpanName.HANDOFF, from_agent=from_agent, to_agent=to_agent)
 
 
 def record_run_end(span: Span, *, turns: int, total_tokens: int) -> None:

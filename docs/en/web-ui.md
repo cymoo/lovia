@@ -669,8 +669,8 @@ Building on `lovia web` (`create_app`, a multi-user app):
   every chat. An agent without a workspace takes images, inline, when its
   model sees them — `/api/agents` reports `vision`, and a `"vendor:model"`
   string is resolved for it.
-- **Every run gets the folder's two rules** — readable, never writable — its
-  handoff targets too. Your `denied_paths` still win: deny the data
+- **Every run gets the folder's two rules** — readable, never writable.
+  Your `denied_paths` still win: deny the data
   directory and the tools can't read attachments (images still go inline).
   A custom workspace backend has no policy for them to join.
 - **Limits are process-wide** (`LOVIA_MAX_UPLOAD_MB`,
@@ -1137,7 +1137,7 @@ the assistant on the chat's conversation as it stood before the spawning turn,
 then the task. The task's chat holds a copy of that conversation, shown as
 ordinary messages (charts and tables included), with the task below it. A
 fork runs on the model of the run that spawned it and keeps every tool, but is
-refused the Subagents tools, handoffs, the Scheduling tools (`start_session`
+refused the Subagents tools, the Scheduling tools (`start_session`
 too), memory writes, `ask_human` and `show_chart` / `show_table` /
 `show_html` — on every leg of the task, follow-ups and resumes included.
 Its runs are recorded under source `subagent:<session>:fork`. A message you

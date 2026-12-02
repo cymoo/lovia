@@ -142,8 +142,7 @@ TranscriptEntry = Union[
 ]
 """Discriminated union of every entry kind that can appear in a transcript.
 
-Handoffs reuse :class:`ToolCallEntry` / :class:`ToolResultEntry`; we
-add specialised types only when a provider exposes a structurally
+We add specialised types only when a provider exposes a structurally
 distinct concept that we cannot lossily flatten.
 """
 
@@ -590,14 +589,12 @@ def split_system(
     """Split off the leading *run* of system messages; the rest is the *body*.
 
     Returns every consecutive leading ``system`` entry, not just the first. A
-    caller may pass a ``system()`` input under a systemless agent, so after a
-    handoff the transcript can briefly lead with two systems (the new agent's
-    head + the caller's). Collapsing the whole leading run keeps the body — and
-    thus the body-relative summary coverage — invariant when a handoff changes
-    *how many* leading system entries there are, so the running summary survives
-    instead of being reset. (Provider adapters merge all system messages into
-    one ``system`` param regardless of count.) Both halves are fresh slices, so
-    callers never alias ``entries``.
+    caller may pass a ``system()`` input, so the transcript can lead with two
+    systems (the agent's head + the caller's). Collapsing the whole leading run
+    keeps such a caller-supplied system out of the body that summaries cover.
+    (Provider adapters merge all system messages into one ``system`` param
+    regardless of count.) Both halves are fresh slices, so callers never alias
+    ``entries``.
     """
     n = leading_system_count(entries)
     return entries[:n], entries[n:]

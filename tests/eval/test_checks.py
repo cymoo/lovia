@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from lovia import Agent, RunResult, Usage
+from lovia import RunResult, Usage
 from lovia.eval import (
     CheckResult,
     all_of,
@@ -37,7 +37,6 @@ def make_result(
     return RunResult(
         output=output,
         entries=entries or [],
-        final_agent=Agent(name="t"),
         usage=usage or Usage(),
         turns=turns,
     )

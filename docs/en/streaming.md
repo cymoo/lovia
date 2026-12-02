@@ -30,8 +30,7 @@ result = await handle.result()
 Events are plain dataclasses in `lovia.events`. Filter with `isinstance` or
 `match` — every event derives from a small base-class family
 (`RunEvent`, `TurnEvent`, `DeltaEvent`, `MessageEvent`, `ToolEvent`,
-`TransitionEvent`, `ErrorEvent`, `ContextEvent`) when you want a whole
-category.
+`ErrorEvent`, `ContextEvent`) when you want a whole category.
 
 ## The contract
 
@@ -104,11 +103,10 @@ The fine print that UIs get wrong:
   calls of the same turn keep executing while the stream sits at this
   event. Full decision flow in [Tool approval](tools.md#tool-approval).
 
-### Transitions and context
+### Context
 
 | Event | Fields | When |
 | --- | --- | --- |
-| `HandoffOccurred` | `from_agent`, `to_agent` | control [transferred](multi-agent.md) to another agent |
 | `ContextCompacting` | `active` | the [context policy](context.md) announced slow work (a summary call) and is still at it (`True`), then finished or failed (`False`) |
 | `ContextCompacted` | `session_id`, `entries_before`, `entries_after`, `notice` | the [context policy](context.md) produced a compacted view for this turn |
 

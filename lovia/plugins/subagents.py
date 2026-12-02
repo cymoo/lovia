@@ -1,8 +1,7 @@
 """Subagents plugin: background sub-agents that run while the parent keeps working.
 
-The third piece of the multi-agent toolkit — **handoff** transfers the
-conversation, **agent-as-tool** delegates and *waits*, ``Subagents`` delegates
-*without* waiting: ``spawn_subagent`` returns immediately and the child runs
+The second piece of the multi-agent toolkit — **agent-as-tool** delegates and
+*waits*, ``Subagents`` delegates *without* waiting: ``spawn_subagent`` returns immediately and the child runs
 concurrently on the event loop while the parent continues its own turns.
 
 Results re-enter the conversation through existing seams only — never as a
@@ -61,7 +60,6 @@ from .. import events
 from ..approvals import Verdict
 from ..exceptions import RunCancelled, UserError
 from ..guardrails import Continue
-from ..handoff import Handoff, build_handoff_tool
 from ..hooks import AgentHooks
 from ..messages import ToolCall, user
 from ..reliability import DEFAULT_MAX_TURNS, CancelToken, RunBudget
@@ -324,8 +322,7 @@ _OWN_TOOLS = frozenset(
 _FORK_HEAD = (
     "The conversation above is context you share with the agent that started "
     "you. It carries on separately: it sees none of your work, only your "
-    "final message. You cannot start or manage subagents, or transfer the "
-    "conversation.\n\nYour task:\n"
+    "final message. You cannot start or manage subagents.\n\nYour task:\n"
 )
 
 
@@ -338,20 +335,14 @@ def _message(rec: _Record) -> str:
 
 def _forked(agent: "Agent[Any]") -> "Agent[Any]":
     """``agent`` as its fork runs: the same agent, tools and all, with a tool
-    guardrail refusing this plugin's tools and every handoff. Refused, not
-    removed: a fork's tool list must stay the parent's (prompt cache)."""
-    handoffs = {
-        build_handoff_tool(h if isinstance(h, Handoff) else Handoff(target=h)).name
-        for h in agent.handoffs
-    }
+    guardrail refusing this plugin's tools. Refused, not removed: a fork's
+    tool list must stay the parent's (prompt cache)."""
 
     def fork_limits(
         call: ToolCall, args: dict[str, Any], ctx: RunContext[Any]
     ) -> Verdict | None:
         if call.name in _OWN_TOOLS:
             return Verdict("deny", "a fork cannot start or manage subagents")
-        if call.name in handoffs:
-            return Verdict("deny", "a fork cannot transfer the conversation")
         return None
 
     return agent.clone(tool_guardrails=[*agent.tool_guardrails, fork_limits])
@@ -363,8 +354,7 @@ class _Registry:
     ``records`` holds what this run has seen: its outcomes stay here for
     ``wait_subagents``. ``running`` holds the children still executing. In
     detached mode it is the plugin's dict for the session, shared by every
-    run of that conversation (and by an agent handed back to), so a later
-    run sees, steers, cancels and counts children an earlier one spawned.
+    run of that conversation, so a later run sees, steers, cancels and counts children an earlier one spawned.
     """
 
     def __init__(
@@ -407,8 +397,8 @@ class _Registry:
     def next_id(self, entries: Sequence[TranscriptEntry]) -> str:
         """The next task id. Numbering goes on from the transcript's last
         one, so an id names one task for as long as the conversation lasts:
-        a session's later runs, a resumed run's fresh registry and an agent
-        handed back to never give out a ``t1`` the transcript already has.
+        a session's later runs and a resumed run's fresh registry never give
+        out a ``t1`` the transcript already has.
         The count kept here covers spawns whose results are not in it yet
         (several in one turn), and so do the ones this run knows of that
         another run of the conversation spawned (running, or since ended)."""
@@ -551,8 +541,8 @@ class Subagents:
 
     ``Subagents([researcher, coder])`` offers a catalog the model picks from
     by ``Agent.name``; bare ``Subagents()`` spawns a clone of the *current*
-    agent with ``plugins`` and ``handoffs`` stripped (no recursive spawning,
-    no shared plugin state) — everything else (model, instructions, tools,
+    agent with ``plugins`` stripped (no recursive spawning, no shared plugin
+    state) — everything else (model, instructions, tools,
     workspace, hooks, guardrails) carries over.
 
     See the module docstring for the bounded/detached lifecycle split.
@@ -752,9 +742,8 @@ class Subagents:
                 )
             return child
         # Self-clone mode: the current agent minus plugins (no recursive
-        # spawning, no shared plugin state) and handoffs (a child must answer,
-        # not transfer a conversation nobody is having with it).
-        return ctx.agent.clone(name=f"{ctx.agent.name}-sub", plugins=[], handoffs=[])
+        # spawning, no shared plugin state).
+        return ctx.agent.clone(name=f"{ctx.agent.name}-sub", plugins=[])
 
     async def _drive(
         self,

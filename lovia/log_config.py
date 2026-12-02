@@ -25,7 +25,7 @@ from typing import TextIO
 logging.getLogger("lovia").addHandler(logging.NullHandler())
 
 # Name of the agent running in the current task context. Set by the runtime
-# loop for the duration of a run (updated on handoff, restored on exit) so a
+# loop for the duration of a run (restored on exit) so a
 # log filter can attribute every line to the agent that emitted it — see
 # ``lovia web``'s run-source filter.
 CURRENT_AGENT: contextvars.ContextVar[str | None] = contextvars.ContextVar(

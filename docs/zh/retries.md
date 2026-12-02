@@ -22,7 +22,7 @@ result = await Runner.run(agent, "分析这些日志。")
 ```
 
 `Agent.retry` 属于 Agent 的运行姿态，每次运行都会继承。只有某一次请求需要不同策略时，
-才在 Runner 入口传入 `retry=`。初始 Agent 的策略控制整次 Run，包括 Handoff 后的 Turn。
+才在 Runner 入口传入 `retry=`。
 
 ## 重试策略
 

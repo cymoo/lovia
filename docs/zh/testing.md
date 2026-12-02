@@ -69,8 +69,8 @@ assert "回答要简短。" in first_prompt[0].content
 
 - **Tool 的业务逻辑**：将实现保留为独立函数，用普通 pytest 测试；Tool Schema 和运行接线使用
   `ScriptedProvider`。
-- **循环行为**（路由、工具选择、修复、护栏、handoff）：用上面的 `ScriptedProvider`。
-  handoff 和 [agent-as-tool](multi-agent.md) 子运行各自从自己的 agent provider 消费脚本；
+- **循环行为**（路由、工具选择、修复、护栏）：用上面的 `ScriptedProvider`。
+  [agent-as-tool](multi-agent.md) 子运行从自己的 agent provider 消费脚本；
   请给每个 agent 自己的 script。
 - **事件消费者 / UI**：脚本化一次运行并迭代 `Runner.stream(...)`；delta 按字符流出，消费者会看到实际的碎片化输出。
 - **行为质量**（“答得好吗？”）：用 [eval](eval.md)。eval 的离线模式也使用同一个

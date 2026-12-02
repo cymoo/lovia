@@ -755,24 +755,16 @@ def test_glob_characters_in_the_data_directory_match_themselves(
     assert guarded.decide_path(rel=None, abs_posix=other, op="write").action == "allow"
 
 
-def test_handoff_targets_read_the_folder_and_never_write_it(tmp_path: Path) -> None:
-    from lovia.handoff import Handoff
+def test_the_agent_reads_the_folder_and_never_writes_it(tmp_path: Path) -> None:
     from lovia.web.workspaces import with_attachments
 
     folder = tmp_path / "attachments" / _sid()
     ws = Workspace.local(str(tmp_path / "ws"), mode="trusted")
-    helper = Agent(name="helper", model=None, workspace=ws)
-    writer = Agent(name="writer", model=None, workspace=ws, handoffs=[helper])
-    helper.handoffs.append(Handoff(target=writer))  # a cycle
+    writer = Agent(name="writer", model=None, workspace=ws)
     guarded = with_attachments(writer, folder)
     target = (folder / "a.txt").resolve().as_posix()
-    reached = guarded.handoffs[0]
-    for agent in (guarded, reached, reached.handoffs[0].target):
-        policy = agent.workspace.policy  # type: ignore[union-attr]
-        assert policy.decide_path(rel=None, abs_posix=target, op="write").action == (
-            "deny"
-        )
-    assert reached.handoffs[0].target is guarded  # the cycle resolves to the copy
+    policy = guarded.workspace.policy  # type: ignore[union-attr]
+    assert policy.decide_path(rel=None, abs_posix=target, op="write").action == "deny"
     assert writer.workspace is ws  # the original is untouched
 
 

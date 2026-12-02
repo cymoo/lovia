@@ -25,13 +25,12 @@ off, inherit, or auto-created.
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `name` | required | human-readable name; also derives handoff tool names (`transfer_to_<name>`) |
+| `name` | required | human-readable name; also derives the [`as_tool`](multi-agent.md#agent-as-tool) tool name (`ask_<name>`) |
 | `instructions` | `""` | base system prompt: a string, or a callable receiving the run's `RunContext` |
 | `model` | `None` | `"vendor:model"` string or a `Provider` instance; running without one raises `UserError` |
 | `tools` | `[]` | the [tools](tools.md) the model may call |
 | `output_type` | `str` | typed final output; see [Structured output](structured-output.md) |
 | `output_repair` | `True` | one repair prompt on a failed output parse; `False` fails fast; an `OutputRepairStrategy` customizes it |
-| `handoffs` | `[]` | agents (or `Handoff` wrappers) the model may [transfer control to](multi-agent.md) |
 | `settings` | `ModelSettings()` | sampling parameters forwarded to the provider |
 | `retry` | `RetryPolicy()` | provider retry posture (4 retries, jittered backoff); `None` disables |
 | `context_policy` | `Compaction()` | how the per-call view is shaped; see [Context management](context.md) |

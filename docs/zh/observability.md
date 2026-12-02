@@ -60,14 +60,13 @@ agent = Agent(..., hooks=hooks)
 
 hooks 告诉你**发生了什么**；span 告诉你**什么花了多久，处在哪个嵌套范围里**。`Tracer` protocol
 只有一个方法：`span(name, **attributes)`，返回 context manager。向运行传入 tracer 时，runner
-会发出四类 span：
+会发出三类 span：
 
 | Span | 属性 |
 | --- | --- |
 | `run` | `agent`, `run_id`（结束时再加 `turns`, `total_tokens`, `resumed`） |
 | `model_call` | `model`, `turn` |
 | `tool_call` | `name`, `call_id` |
-| `handoff` | `from_agent`, `to_agent` |
 
 ```python
 from lovia import Runner
@@ -81,14 +80,14 @@ result = await Runner.run(agent, "...", tracer=ConsoleTracer(min_duration_ms=5))
 生产中请接入自己的后端，如 OpenTelemetry、Logfire：实现这个小 protocol 即可
 （`span()` 返回有 `set_attribute` / `record_exception` 的对象）。
 
-tracer 是**运行级**开关，不是 agent 字段：它会跨 handoff 作用到当前活跃 agent；
+tracer 是**运行级**开关，不是 agent 字段：
 [agent-as-tool](multi-agent.md#agent-as-tool) 子运行会继承它，所以子 span 会接入父 trace。
 
 ## 运行日志
 
 lovia 在 `lovia` logger 下记录结构化过程日志：`run.start`、
 `model.done: turn=2 tokens=1841(in=1520 out=321) …`、`tool.start`/`tool.error`、
-`run.handoff`、`context.overflow`、`run.done`。默认挂 `NullHandler`，库在你要求前保持安静。
+`context.overflow`、`run.done`。默认挂 `NullHandler`，库在你要求前保持安静。
 脚本和 notebook 可以这样开启：
 
 ```python

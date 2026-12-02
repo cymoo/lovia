@@ -20,7 +20,6 @@ def make_result(output: str, question: str = "What is the capital?") -> RunResul
     return RunResult(
         output=output,
         entries=[InputEntry(role="user", content=question)],
-        final_agent=Agent(name="t"),
         usage=Usage(),
         turns=1,
     )
@@ -82,7 +81,6 @@ async def test_judge_input_joins_all_user_messages() -> None:
             InputEntry(role="user", content="first question"),
             InputEntry(role="user", content="second question"),
         ],
-        final_agent=Agent(name="t"),
         usage=Usage(),
         turns=1,
     )

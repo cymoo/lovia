@@ -121,10 +121,8 @@ serial loop exactly.
 
 The details that matter in practice:
 
-- [Handoff](multi-agent.md) tools are always barriers, whatever their flag —
-  that's what keeps "the first handoff of a turn wins" race-free. The
-  built-in workspace mutators (`write_file`, `edit_file`, `shell`) default
-  to `parallel=False`; read-only tools stay parallel.
+- The built-in workspace mutators (`write_file`, `edit_file`, `shell`)
+  default to `parallel=False`; read-only tools stay parallel.
 - Preflight — budget checks, approval, argument validation — always runs
   serially in request order, so approval prompts and budget accounting are
   deterministic even while execution is concurrent.
@@ -441,7 +439,7 @@ or lifecycle.
 ## Sharp edges
 
 - **Tool names must be unique per agent** across every source — agent
-  tools, plugins, workspace, handoffs. A conflict raises `UserError` at run
+  tools, plugins, workspace. A conflict raises `UserError` at run
   start (MCP servers prefix their tools for exactly this reason).
 - **A cancelled sync tool finishes anyway.** Cancellation cannot interrupt
   a worker thread; the call's effects may still happen after the run ends.

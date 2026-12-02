@@ -667,7 +667,6 @@ async def test_run_child_override_replaces_execution() -> None:
         return RunResult(
             output="from override",
             entries=[],
-            final_agent=spec.agent,
             usage=Usage(),
             turns=1,
         )
@@ -1288,7 +1287,6 @@ async def test_a_run_child_is_asked_to_continue_an_earlier_runs_task() -> None:
         return RunResult(
             output=f"answer to {spec.prompt}",
             entries=[],
-            final_agent=spec.agent,
             usage=Usage(),
             turns=1,
         )
@@ -1380,9 +1378,7 @@ async def test_another_agents_clone_is_not_continued() -> None:
 
     async def run_child(spec: ChildSpec) -> RunResult:
         specs.append(spec)
-        return RunResult(
-            output="ok", entries=[], final_agent=spec.agent, usage=Usage(), turns=1
-        )
+        return RunResult(output="ok", entries=[], usage=Usage(), turns=1)
 
     async def deliver(report: SubagentReport) -> None:
         pass

@@ -46,7 +46,7 @@ class RunBudget:
 
     An instance carries single-run state (the wall-clock start, the tool-call
     count): create a fresh budget per run rather than reusing one across runs,
-    or its clock and counters carry over. :func:`~lovia.handoff.agent_as_tool`
+    or its clock and counters carry over. :func:`~lovia.agent_tool.agent_as_tool`
     copies the budget it was given per invocation for exactly this reason.
     """
 

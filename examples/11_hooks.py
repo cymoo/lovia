@@ -1,6 +1,6 @@
 """Observe the run via ``AgentHooks``.
 
-Hooks see every event (text deltas, tool calls, handoffs, ...) so you can
+Hooks see every event (text deltas, tool calls, approvals, ...) so you can
 plug into Logfire, OpenTelemetry, or your own logger without changing the
 agent definition.
 

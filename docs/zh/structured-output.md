@@ -43,8 +43,7 @@ agent 上的 `output_type` 是默认值；某次运行也可以覆盖：
 result = await Runner.run(agent, "返回一份发布 checklist。", output_type=list[str])
 ```
 
-覆盖项作用于整次运行。经过 [handoff](multi-agent.md) 后，目标 agent 也继承这个覆盖；
-如果没有覆盖，每个 agent 使用自己声明的 `output_type`。
+覆盖项只作用于本次运行；如果没有覆盖，使用 agent 自己声明的 `output_type`。
 
 ## 如何向模型提供 Schema
 

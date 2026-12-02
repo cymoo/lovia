@@ -377,7 +377,7 @@ def test_one_default_turn_limit_everywhere() -> None:
 
     from lovia import Subagents
     from lovia.eval import Case
-    from lovia.handoff import agent_as_tool
+    from lovia.agent_tool import agent_as_tool
     from lovia.reliability import DEFAULT_MAX_TURNS
 
     def default(fn: Any) -> Any:

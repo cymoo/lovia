@@ -33,7 +33,6 @@ from typing import TYPE_CHECKING, Any
 from ..agent import Agent
 from ..approvals import Verdict
 from ..exceptions import RunCancelled
-from ..handoff import Handoff
 from ..messages import ToolCall, user
 from ..plugins.subagents import (
     ChildSpec,
@@ -114,7 +113,7 @@ async def _task_chat(deps: "RouterDeps", spec: ChildSpec) -> "ChatMeta":
 
 
 # What a fork may not call on top of what the core refuses it (the Subagents
-# tools, every handoff): what default_app's fresh child is built without.
+# tools): what default_app's fresh child is built without.
 # start_session above all: it would open a chat with no limits at all.
 _FORK_DENIED = frozenset(
     {
@@ -475,7 +474,6 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             return RunResult(
                 output=ctrl.final_output,
                 entries=[],
-                final_agent=spec.agent,
                 usage=ctrl.usage,
                 turns=ctrl.turns,
             )
@@ -512,8 +510,8 @@ def _wire(deps: "RouterDeps") -> int:
 
 
 def _reachable(roots: "Iterable[Agent[Any]]") -> list["Agent[Any]"]:
-    """Every agent a served agent's run can reach: itself, its handoff
-    targets, and its Subagents' children — transitively.
+    """Every agent a served agent's run can reach: itself and its
+    Subagents' children — transitively.
 
     A Subagents plugin on any of them would otherwise spawn through the
     core's in-process path, outside this app: its tasks would neither show
@@ -526,8 +524,6 @@ def _reachable(roots: "Iterable[Agent[Any]]") -> list["Agent[Any]"]:
         if id(agent) in seen:
             continue
         seen[id(agent)] = agent
-        for h in agent.handoffs:
-            stack.append(h.target if isinstance(h, Handoff) else h)
         for plugin in agent.plugins:
             if isinstance(plugin, Subagents):
                 stack.extend(plugin._catalog.values())

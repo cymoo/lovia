@@ -9,10 +9,9 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from lovia import Agent, CheckpointOptions, Handoff, Runner, tool
-from lovia.exceptions import BudgetExceeded, ContextOverflowError, UserError
-from lovia.plugins.mcp import MCP
-from lovia.messages import AssistantTurn, ToolCall, Usage, system, user
+from lovia import Agent, CheckpointOptions, Runner, tool
+from lovia.exceptions import BudgetExceeded, ContextOverflowError
+from lovia.messages import AssistantTurn, ToolCall, Usage
 from lovia.reliability import RunBudget
 from lovia.stores import InMemoryCheckpointer, InMemorySession
 from lovia.context import CompactionRequest, ContextResult
@@ -26,7 +25,7 @@ from lovia.transcript import (
     entries_to_messages,
 )
 
-from ..scripted_provider import ScriptedProvider, batch, call, text
+from ..scripted_provider import ScriptedProvider, call, text
 
 
 @tool
@@ -39,96 +38,6 @@ async def add(a: int, b: int) -> int:
 async def ping() -> str:
     """Reply with pong."""
     return "pong"
-
-
-# ---------------------------------------------------------------------------
-# Handoff connects the target agent's MCP servers
-# ---------------------------------------------------------------------------
-
-
-class _FakeMCPServer:
-    """Minimal MCPServerLike: acts as its own connection."""
-
-    close_after_run = True
-    defer = False
-
-    def __init__(self, *tools: Any) -> None:
-        self._tools = list(tools)
-        self.opened = 0
-        self.closed = 0
-
-    async def open(self) -> "_FakeMCPServer":
-        self.opened += 1
-        return self
-
-    def tools(self) -> list[Any]:
-        return list(self._tools)
-
-    async def close(self) -> None:
-        self.closed += 1
-
-
-async def test_handoff_connects_target_agent_mcp_tools() -> None:
-    server = _FakeMCPServer(ping)
-    spanish = Agent(
-        name="Spanish",
-        model=ScriptedProvider(
-            [call("ping", {}, call_id="p1"), text("¡pong recibido!")]
-        ),
-        plugins=[MCP(server)],
-    )
-    english = Agent(
-        name="English",
-        model=ScriptedProvider([call("transfer_to_spanish", {"reason": "idioma"})]),
-        handoffs=[spanish],
-    )
-
-    result = await Runner.run(english, "Hola")
-
-    assert result.output == "¡pong recibido!"
-    assert server.opened == 1
-    tool_outputs = [m.content for m in result.messages if m.role == "tool"]
-    assert "pong" in tool_outputs
-    # Run-scoped connections are closed when the run ends.
-    assert server.closed == 1
-
-
-# ---------------------------------------------------------------------------
-# Handoff + caller-supplied system input: both systems reach the new agent
-# (the adapter merges them into one ``system`` param — no provider rejection)
-# ---------------------------------------------------------------------------
-
-
-async def test_handoff_surfaces_both_caller_and_target_system_to_model() -> None:
-    # A systemless agent carrying a caller-supplied leading system() input hands
-    # off to an agent that DOES render a system prompt. The handoff preserves the
-    # caller's system (it is run content, not the runner's head), so the new
-    # agent's view leads with TWO system entries: the target's head, then the
-    # caller's. That is exactly the shape ``_to_anthropic_messages`` collapses
-    # into a single ``system`` param (see
-    # tests/providers/test_anthropic.py::test_message_translation_extracts_system_and_tool_blocks),
-    # and OpenAI merges adjacent same-role messages — so no provider rejects it.
-    specialist = Agent(
-        name="specialist",
-        instructions="B-SYS",
-        model=ScriptedProvider([text("final")]),
-    )
-    triage = Agent(
-        name="triage",  # systemless: no runner head of its own
-        model=ScriptedProvider(
-            [call("transfer_to_specialist", {"reason": "x"}, call_id="c1")]
-        ),
-        handoffs=[Handoff(target=specialist)],
-    )
-
-    result = await Runner.run(triage, [system("USER-SYS"), user("hi")])
-    assert result.output == "final"
-
-    # The specialist's first model call sees both systems — target head first,
-    # the caller's preserved next — then the user turn.
-    inbox = specialist.model.calls[0]  # type: ignore[attr-defined]
-    assert [m.content for m in inbox if m.role == "system"] == ["B-SYS", "USER-SYS"]
-    assert [m.role for m in inbox[:3]] == ["system", "system", "user"]
 
 
 # ---------------------------------------------------------------------------
@@ -350,8 +259,8 @@ async def test_a_resumed_run_gives_calibration_nothing_first() -> None:
 
 async def test_a_call_without_a_token_count_gives_calibration_nothing() -> None:
     """The policy pairs the real count with the estimate of the view just
-    sent: after a call that reports none, an older call's count (another
-    model's, after a handoff) must not reach it. The run's last *reported*
+    sent: after a call that reports none, an older call's count must not
+    reach it. The run's last *reported*
     figure — what the web's context ring shows — is kept."""
     seen: list[int | None] = []
 
@@ -946,333 +855,6 @@ async def test_cancelled_run_persists_interrupted_snapshot() -> None:
     assert snap.status == "interrupted"
 
 
-# ---------------------------------------------------------------------------
-# A run that handed off resumes as the *target* agent (handoff-graph resolution)
-# ---------------------------------------------------------------------------
-
-
-@tool
-async def specialist_only(x: int) -> int:
-    """A tool only the specialist agent registers."""
-    return x * 10
-
-
-def _triage_to_specialist() -> tuple[Agent, Agent]:
-    """Triage that immediately transfers to a specialist with its own tool."""
-    specialist = Agent(
-        name="Specialist",
-        instructions="SPECIALIST-BASE",
-        model=ScriptedProvider(
-            [
-                call("specialist_only", {"x": 2}, call_id="s1"),
-                text("done by specialist"),
-            ]
-        ),
-        tools=[specialist_only],
-    )
-    triage = Agent(
-        name="Triage",
-        instructions="TRIAGE-BASE",
-        model=ScriptedProvider(
-            [call("transfer_to_specialist", {"reason": "needs help"}, call_id="t1")]
-        ),
-        handoffs=[specialist],
-    )
-    return triage, specialist
-
-
-async def test_resume_after_handoff_continues_as_target_agent() -> None:
-    triage, specialist = _triage_to_specialist()
-    cp = InMemoryCheckpointer()
-
-    # max_tool_calls=1: the transfer consumes the budget, so the specialist's
-    # own tool call trips it — interrupting *after* the handoff, with a snapshot
-    # whose active agent is the specialist.
-    with pytest.raises(BudgetExceeded):
-        await Runner.run(
-            triage,
-            "go",
-            checkpoint=CheckpointOptions(cp, "h1"),
-            budget=RunBudget(max_tool_calls=1),
-        )
-
-    snap = await cp.load("h1")
-    assert snap is not None
-    assert snap.status == "interrupted"
-    # The snapshot records the *target* agent — the case that used to make
-    # resume impossible.
-    assert snap.agent_name == "Specialist"
-
-    # Resume with the entry agent: the loop resolves the active agent from the
-    # handoff graph, drains the pending specialist tool call against the
-    # specialist's tools, and completes as the specialist.
-    result = await Runner.run(
-        triage,
-        [],
-        checkpoint=CheckpointOptions(cp, "h1", if_run_exists="resume_only"),
-    )
-    assert result.output == "done by specialist"
-    assert result.final_agent.name == "Specialist"
-
-
-async def test_resume_with_unreachable_entry_agent_raises() -> None:
-    triage, _ = _triage_to_specialist()
-    cp = InMemoryCheckpointer()
-    with pytest.raises(BudgetExceeded):
-        await Runner.run(
-            triage,
-            "go",
-            checkpoint=CheckpointOptions(cp, "h2"),
-            budget=RunBudget(max_tool_calls=1),
-        )
-
-    # An unrelated entry agent cannot reach "Specialist" through its handoffs,
-    # so resume fails fast with a clear error instead of silently mis-running.
-    other = Agent(name="Other", model=ScriptedProvider([text("noop")]))
-    with pytest.raises(UserError, match="not reachable"):
-        await Runner.run(
-            other,
-            [],
-            checkpoint=CheckpointOptions(cp, "h2", if_run_exists="resume_only"),
-        )
-
-
-async def test_resume_applies_a_handoff_that_fired_before_the_interrupt() -> None:
-    # The transfer executed (its result is in the transcript) but the loop
-    # applies handoffs only at the end of the turn, and the remaining tool
-    # tripped the budget first. The snapshot must carry the pending transfer,
-    # or the resume continues as the wrong agent with "Transferred to b" in
-    # its own history.
-    fired: list[str] = []
-
-    async def on_handoff(args: dict[str, Any], ctx: Any) -> None:
-        fired.append(args.get("reason", ""))
-
-    b = Agent(name="b", model=ScriptedProvider([text("from b")]))
-    a = Agent(
-        name="a",
-        model=ScriptedProvider(
-            [batch(("transfer_to_b", {"reason": "r"}), ("ping", {}))]
-        ),
-        tools=[ping],
-        handoffs=[Handoff(target=b, on_handoff=on_handoff)],
-    )
-    cp = InMemoryCheckpointer()
-    with pytest.raises(BudgetExceeded):
-        await Runner.run(
-            a,
-            "go",
-            checkpoint=CheckpointOptions(cp, "h3"),
-            budget=RunBudget(max_tool_calls=1),
-        )
-    snap = await cp.load("h3")
-    assert snap is not None and snap.status == "interrupted"
-    assert snap.agent_name == "a"  # not yet switched...
-    assert snap.pending_handoff == "b"  # ...but the switch is on record
-
-    result = await Runner.run(
-        a, [], checkpoint=CheckpointOptions(cp, "h3", if_run_exists="resume_only")
-    )
-    assert result.output == "from b"
-    assert result.final_agent.name == "b"
-    # ``ping`` was drained by ``a`` before the switch; the transfer itself
-    # (and its side effect) ran exactly once, in the original process.
-    tool_msgs = [m for m in result.messages if m.role == "tool"]
-    assert [m.content for m in tool_msgs] == ["Transferred to b (r)", "pong"]
-    assert fired == ["r"]
-
-
-async def test_resume_retries_a_handoff_whose_target_failed_to_activate() -> None:
-    # The transfer fired, then the target's plugin setup failed while the
-    # loop was switching agents. The pending transfer must survive that
-    # failure so a resume (after the cause is fixed) completes the switch.
-    from lovia.plugins.base import PluginInstance
-
-    class _FlakyPlugin:
-        name = "flaky"
-        failures = 1
-
-        async def setup(self, ctx: Any) -> PluginInstance:
-            if self.failures:
-                self.failures -= 1
-                raise ValueError("plugin down")
-            return PluginInstance()
-
-    b = Agent(
-        name="b", model=ScriptedProvider([text("from b")]), plugins=[_FlakyPlugin()]
-    )
-    a = Agent(
-        name="a",
-        model=ScriptedProvider([call("transfer_to_b", {})]),
-        handoffs=[b],
-    )
-    cp = InMemoryCheckpointer()
-    with pytest.raises(ValueError, match="plugin down"):
-        await Runner.run(a, "go", checkpoint=CheckpointOptions(cp, "h4"))
-    snap = await cp.load("h4")
-    assert snap is not None and snap.agent_name == "a" and snap.pending_handoff == "b"
-
-    result = await Runner.run(
-        a, [], checkpoint=CheckpointOptions(cp, "h4", if_run_exists="resume_only")
-    )
-    assert result.output == "from b"
-    assert result.final_agent.name == "b"
-
-
-async def test_resume_retries_a_handoff_whose_target_prompt_failed_to_render() -> None:
-    # Later failure point: the target activated, then its dynamic instructions
-    # raised while the switch rendered the new system prompt. The activation
-    # is rolled back so the snapshot still says "a, transfer to b pending".
-    attempts = 0
-
-    def instructions(ctx: Any) -> str:
-        nonlocal attempts
-        attempts += 1
-        if attempts == 1:
-            raise ValueError("prompt down")
-        return "B-BASE"
-
-    b = Agent(
-        name="b", instructions=instructions, model=ScriptedProvider([text("from b")])
-    )
-    a = Agent(
-        name="a", model=ScriptedProvider([call("transfer_to_b", {})]), handoffs=[b]
-    )
-    cp = InMemoryCheckpointer()
-    with pytest.raises(ValueError, match="prompt down"):
-        await Runner.run(a, "go", checkpoint=CheckpointOptions(cp, "h4b"))
-    snap = await cp.load("h4b")
-    assert snap is not None and snap.agent_name == "a" and snap.pending_handoff == "b"
-
-    result = await Runner.run(
-        a, [], checkpoint=CheckpointOptions(cp, "h4b", if_run_exists="resume_only")
-    )
-    assert result.output == "from b"
-    assert result.final_agent.name == "b"
-
-
-async def test_resume_rejects_a_pending_handoff_target_outside_the_graph() -> None:
-    from lovia.checkpointer import RunHead
-
-    cp = InMemoryCheckpointer()
-    await cp.append(
-        "h5",
-        [InputEntry(role="user", content="go")],
-        RunHead(
-            agent_name="a",
-            usage=Usage(),
-            turns=1,
-            status="interrupted",
-            pending_handoff="ghost",
-        ),
-    )
-    a = Agent(name="a", model=ScriptedProvider([]))
-    with pytest.raises(UserError, match="ghost"):
-        await Runner.run(
-            a, [], checkpoint=CheckpointOptions(cp, "h5", if_run_exists="resume_only")
-        )
-
-
-async def test_resume_rejects_distinct_agents_sharing_a_name() -> None:
-    # Two branches each end in a different agent called "worker": the
-    # snapshot's name alone can't say which one to continue as.
-    from lovia.checkpointer import RunHead
-
-    left = Agent(
-        name="sales", handoffs=[Agent(name="worker", model=ScriptedProvider([]))]
-    )
-    right = Agent(
-        name="support", handoffs=[Agent(name="worker", model=ScriptedProvider([]))]
-    )
-    entry = Agent(name="triage", model=ScriptedProvider([]), handoffs=[left, right])
-    cp = InMemoryCheckpointer()
-    await cp.append(
-        "h6",
-        [InputEntry(role="user", content="go")],
-        RunHead(agent_name="worker", usage=Usage(), turns=1, status="interrupted"),
-    )
-    with pytest.raises(UserError, match="'worker'"):
-        await Runner.run(
-            entry,
-            [],
-            checkpoint=CheckpointOptions(cp, "h6", if_run_exists="resume_only"),
-        )
-
-
-# ---------------------------------------------------------------------------
-# extra_instructions is run-scoped and carries across a handoff
-# ---------------------------------------------------------------------------
-
-
-async def test_extra_instructions_persist_across_handoff() -> None:
-    specialist = Agent(
-        name="Specialist",
-        instructions="SPECIALIST-BASE",
-        model=ScriptedProvider([text("ok")]),
-    )
-    triage = Agent(
-        name="Triage",
-        instructions="TRIAGE-BASE",
-        model=ScriptedProvider(
-            [call("transfer_to_specialist", {"reason": "x"}, call_id="t1")]
-        ),
-        handoffs=[specialist],
-    )
-
-    await Runner.run(triage, "go", extra_instructions="RUN-ADDENDUM")
-
-    # The specialist's first model call must see a system prompt carrying both
-    # its own instructions and the run-level addendum (not just the triage's).
-    system_msg = specialist.model.calls[0][0]  # type: ignore[attr-defined]
-    assert system_msg.role == "system"
-    assert "SPECIALIST-BASE" in system_msg.content
-    assert "RUN-ADDENDUM" in system_msg.content
-
-
-# ---------------------------------------------------------------------------
-# A completed multi-hop handoff run replays as the deepest agent
-# ---------------------------------------------------------------------------
-
-
-async def test_completed_multi_hop_handoff_replays_as_deepest_agent() -> None:
-    third = Agent(name="Third", model=ScriptedProvider([text("done by third")]))
-    second = Agent(
-        name="Second",
-        model=ScriptedProvider(
-            [call("transfer_to_third", {"reason": "x"}, call_id="h2")]
-        ),
-        handoffs=[third],
-    )
-    first = Agent(
-        name="First",
-        model=ScriptedProvider(
-            [call("transfer_to_second", {"reason": "x"}, call_id="h1")]
-        ),
-        handoffs=[second],
-    )
-    cp = InMemoryCheckpointer()
-
-    result = await Runner.run(first, "go", checkpoint=CheckpointOptions(cp, "multi"))
-    assert result.output == "done by third"
-    assert result.final_agent.name == "Third"
-
-    snap = await cp.load("multi")
-    assert snap is not None
-    assert snap.status == "completed"
-    assert snap.agent_name == "Third"
-
-    # Replaying the completed run resolves the deepest agent (First→Second→Third)
-    # from the entry agent's handoff graph for final_agent and output coercion —
-    # without touching the (already-exhausted) providers.
-    replay = await Runner.run(
-        first,
-        "ignored",
-        checkpoint=CheckpointOptions(cp, "multi", if_run_exists="resume"),
-    )
-    assert replay.output == "done by third"
-    assert replay.final_agent.name == "Third"
-
-
 async def test_non_object_tool_arguments_rejected_and_normalized() -> None:
     """Valid JSON that is not an object ("[1,2]") must be rejected before
     execution and its stored entry normalized — replayed verbatim it 400s
@@ -1338,96 +920,29 @@ async def test_resume_normalizes_malformed_args_persisted_before_rejection() -> 
     assert json.loads(sent.tool_calls[0].arguments) == {"_raw": '{"a": 1, '}
 
 
-async def test_handoff_reuses_activation_for_a_previously_active_agent() -> None:
-    """A -> B -> A must not re-run A's plugin setup (or re-open its
-    connections): activation is once per agent per run."""
-    from lovia.plugins import PluginInstance
-
-    setups: list[str] = []
-
-    class CountingPlugin:
-        def __init__(self, tag: str) -> None:
-            self.name = f"counter-{tag}"
-            self.tag = tag
-
-        async def setup(self, ctx: Any) -> PluginInstance:
-            setups.append(self.tag)
-            return PluginInstance()
-
-    provider_b = ScriptedProvider([call("transfer_to_a", {})])
-    provider_a = ScriptedProvider([call("transfer_to_b", {}), text("done")])
-    b = Agent(name="b", model=provider_b, plugins=[CountingPlugin("b")])
-    a = Agent(name="a", model=provider_a, plugins=[CountingPlugin("a")], handoffs=[b])
-    b.handoffs = [a]
-
-    result = await Runner.run(a, "go")
-    assert result.output == "done"
-    assert sorted(setups) == ["a", "b"]  # one activation per agent, not per hop
-
-
-async def test_plugin_setup_sees_the_agent_being_activated() -> None:
-    """setup(ctx) gets the live run context with the activating agent already
-    mirrored in — on a handoff too, before RunState.activate swaps it in."""
+async def test_plugin_setup_sees_the_run_agent_and_session() -> None:
+    """setup(ctx) gets the live run context: the run's agent and session."""
     from lovia import InMemorySession
     from lovia.plugins import PluginInstance
 
     seen: list[tuple[str, str | None]] = []
 
     class Recorder:
-        def __init__(self, tag: str) -> None:
-            self.name = f"rec-{tag}"
+        name = "rec"
 
         async def setup(self, ctx: Any) -> PluginInstance:
             seen.append((ctx.agent.name, ctx.session_id))
             return PluginInstance()
 
-    b = Agent(name="b", model=ScriptedProvider([text("done")]), plugins=[Recorder("b")])
-    a = Agent(
-        name="a",
-        model=ScriptedProvider([call("transfer_to_b", {})]),
-        plugins=[Recorder("a")],
-        handoffs=[b],
-    )
+    a = Agent(name="a", model=ScriptedProvider([text("done")]), plugins=[Recorder()])
     await Runner.run(a, "go", session=InMemorySession(), session_id="s1")
-    assert seen == [("a", "s1"), ("b", "s1")]
-
-
-async def test_failed_handoff_activation_restores_the_context_agent() -> None:
-    # The target's setup saw itself mirrored onto the context; the rollback
-    # must put the handing-off agent back before terminal hooks observe it.
-    from lovia import AgentHooks, events
-    from lovia.plugins import PluginInstance
-
-    observed: list[str] = []
-    hooks = AgentHooks()
-
-    @hooks.on(events.RunFailed)
-    async def _failed(ev: events.RunFailed, ctx: Any) -> None:
-        observed.append(ctx.agent.name)
-
-    class _Broken:
-        name = "broken"
-
-        async def setup(self, ctx: Any) -> PluginInstance:
-            assert ctx.agent.name == "b"
-            raise ValueError("plugin down")
-
-    b = Agent(name="b", model=ScriptedProvider([]), plugins=[_Broken()])
-    a = Agent(
-        name="a",
-        model=ScriptedProvider([call("transfer_to_b", {})]),
-        handoffs=[b],
-        hooks=hooks,
-    )
-    with pytest.raises(ValueError, match="plugin down"):
-        await Runner.run(a, "go")
-    assert observed == ["a"]
+    assert seen == [("a", "s1")]
 
 
 async def test_failed_subrun_usage_folds_into_parent() -> None:
     """A sub-run that trips its own budget still spent real tokens; the
     parent's books must include them."""
-    from lovia.handoff import agent_as_tool
+    from lovia.agent_tool import agent_as_tool
     from lovia.reliability import RunBudget
 
     sub_provider = ScriptedProvider(
@@ -1516,33 +1031,6 @@ async def test_bootstrap_failure_ends_the_stream_with_run_failed() -> None:
     assert isinstance(seen[0].error, ValueError)
     with pytest.raises(ValueError, match="setup exploded"):
         await handle.result()
-
-
-async def test_resume_drains_pending_handoff_call() -> None:
-    """A snapshot interrupted between persisting a handoff call and executing
-    it: the resume drain must execute the transfer and continue as the target."""
-    from lovia.checkpointer import RunHead
-    from lovia.stores import InMemoryCheckpointer
-    from lovia.transcript import InputEntry
-
-    target_provider = ScriptedProvider([text("from-target")])
-    target = Agent(name="target", model=target_provider)
-    entry_provider = ScriptedProvider([])  # never called on resume
-    entry = Agent(name="entry", model=entry_provider, handoffs=[target])
-
-    cp = InMemoryCheckpointer()
-    await cp.append(
-        "r1",
-        [
-            InputEntry(role="user", content="go"),
-            ToolCallEntry(call_id="h1", name="transfer_to_target", arguments="{}"),
-        ],
-        RunHead(agent_name="entry", usage=Usage(), turns=1, status="interrupted"),
-    )
-
-    result = await Runner.run(entry, "ignored", checkpoint=CheckpointOptions(cp, "r1"))
-    assert result.output == "from-target"
-    assert result.final_agent.name == "target"
 
 
 async def test_explicit_tool_shadows_context_policy_recall() -> None:

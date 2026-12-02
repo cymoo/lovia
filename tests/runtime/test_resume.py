@@ -1,5 +1,5 @@
-"""Unit tests for ``lovia.runtime.resume`` — handoff-graph walk and the
-rebuild of a completed snapshot's :class:`RunResult`.
+"""Unit tests for ``lovia.runtime.resume`` — the rebuild of a completed
+snapshot's :class:`RunResult` and the normalization of replayed entries.
 """
 
 from __future__ import annotations
@@ -11,13 +11,8 @@ import pytest
 from lovia import Agent
 from lovia.checkpointer import RunSnapshot
 from lovia.exceptions import UserError
-from lovia.handoff import Handoff
 from lovia.messages import Usage
-from lovia.runtime.resume import (
-    reachable_agents,
-    resolve_resume_agent,
-    result_from_completed_snapshot,
-)
+from lovia.runtime.resume import result_from_completed_snapshot
 
 
 def _snapshot(agent_name: str, **kw) -> RunSnapshot:
@@ -31,69 +26,6 @@ def _snapshot(agent_name: str, **kw) -> RunSnapshot:
     )
 
 
-# --------------------------------------------------------- reachable_agents
-
-
-def test_reachable_includes_entry_alone() -> None:
-    a = Agent(name="solo")
-    assert reachable_agents(a) == {"solo": a}
-
-
-def test_reachable_follows_handoffs_transitively() -> None:
-    c = Agent(name="c")
-    b = Agent(name="b", handoffs=[c])
-    a = Agent(name="a", handoffs=[b])
-    assert set(reachable_agents(a)) == {"a", "b", "c"}
-
-
-def test_reachable_handles_cycles() -> None:
-    # a <-> b mutual handoff must not loop forever (the in-``found`` guard).
-    a = Agent(name="a")
-    b = Agent(name="b", handoffs=[a])
-    a.handoffs = [b]
-    assert set(reachable_agents(a)) == {"a", "b"}
-
-
-def test_reachable_unwraps_handoff_objects() -> None:
-    b = Agent(name="b")
-    a = Agent(name="a", handoffs=[Handoff(target=b, description="go to b")])
-    assert set(reachable_agents(a)) == {"a", "b"}
-
-
-def test_reachable_rejects_distinct_agents_sharing_a_name() -> None:
-    # A name resolves a snapshot to one agent; two candidates would make the
-    # choice depend on traversal order.
-    left = Agent(name="left", handoffs=[Agent(name="worker")])
-    right = Agent(name="right", handoffs=[Agent(name="worker")])
-    a = Agent(name="a", handoffs=[left, right])
-    with pytest.raises(UserError, match="'worker'") as info:
-        reachable_agents(a)
-    assert info.value.hint
-
-
-def test_reachable_allows_the_same_agent_via_two_paths() -> None:
-    worker = Agent(name="worker")
-    left = Agent(name="left", handoffs=[worker])
-    right = Agent(name="right", handoffs=[worker])
-    a = Agent(name="a", handoffs=[left, right])
-    assert reachable_agents(a)["worker"] is worker
-
-
-# ------------------------------------------------------ resolve_resume_agent
-
-
-def test_resolve_returns_the_recorded_active_agent() -> None:
-    b = Agent(name="b")
-    a = Agent(name="a", handoffs=[b])
-    assert resolve_resume_agent(a, _snapshot("b")) is b
-
-
-def test_resolve_raises_when_active_agent_unreachable() -> None:
-    a = Agent(name="a")
-    with pytest.raises(UserError, match="not reachable"):
-        resolve_resume_agent(a, _snapshot("ghost"))
-
-
 # ------------------------------------------------ result_from_completed_snapshot
 
 
@@ -103,7 +35,6 @@ def test_rebuild_str_output_passthrough() -> None:
         a, _snapshot("a", output="hello"), output_type=str
     )
     assert res.output == "hello"
-    assert res.final_agent is a
 
 
 def test_rebuild_str_output_defaults_none_to_empty() -> None:

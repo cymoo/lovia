@@ -33,16 +33,15 @@ result = await Runner.run(agent, "写一段发布说明。")
 结束后随即释放。
 
 **`RunResult`** 是一次运行的返回结果，包含 `output`（文本，或经过 `output_type`
-校验的对象）、`usage`、`turns`、`finish_reason`、`final_agent`（运行结束时处于活跃状态的
-Agent，在发生 Handoff 时尤其有用）以及 `entries`。其中，`entries` 只包含**本次运行新增的**
-记录，而不是整段对话历史。
+校验的对象）、`usage`、`turns`、`finish_reason` 以及 `entries`。其中，`entries`
+只包含**本次运行新增的**记录，而不是整段对话历史。
 
 ## Run 与 Turn
 
 一次 **Run** 负责让一项输入经过 Agent 循环，直至得到最终结果或运行失败。调用
 `Runner.run()` 或 `Runner.stream()` 会启动 Run；如果运行中断，后续调用可以从 Checkpoint
-恢复同一个 Run。输入、累计用量、资源限制、当前 Agent 和新增运行记录都归属于这个 Run。
-Handoff 虽然会切换当前 Agent，但不会开启新的 Run。
+恢复同一个 Run。输入、累计用量、资源限制、Agent 和新增运行记录都归属于这个 Run；
+一个 Run 从头到尾只有一个 Agent。
 
 一个 **Turn** 是运行循环中一次完整的逻辑迭代：取得一份模型回复，再执行模型请求的所有工具。
 工具执行仍属于当前 Turn；携带工具结果再次调用模型时，才会进入下一个 Turn。Provider 的内部
@@ -59,8 +58,8 @@ Agent 循环通常会逐渐堆积各种特殊逻辑：审批、重试和持久�
 
 ### 运行前的准备
 
-1. 解析当前活跃的 Agent，包括 Provider、结构化输出配置、工作区 Session、每个插件的
-   `setup()`，以及合并后的工具集。工具可能来自 Agent、插件、工作区和 Handoff。
+1. 解析 Agent，包括 Provider、结构化输出配置、工作区 Session、每个插件的
+   `setup()`，以及合并后的工具集。工具可能来自 Agent、插件和工作区。
 2. 按照“系统提示词 + 既有 Session 历史 + 本次输入”的顺序构建运行记录。系统提示词由
    Agent 指令（包括动态片段和本次运行的 `extra_instructions`）、工作区指令和插件指令组成；
    如果 Provider 不支持原生 JSON Schema，还会追加结构化输出契约。
@@ -82,8 +81,7 @@ Agent 循环通常会逐渐堆积各种特殊逻辑：审批、重试和持久�
    允许并发的工具会并行运行，其余工具则依次运行。每个工具完成后立即追加结果并保存 Checkpoint。
 7. 如果模型没有请求工具，而是直接给出答案，则解析最终输出。如果结构化输出解析失败，
    可以再执行一轮**修复**，而不是立即结束运行。此行为可以配置。
-8. 触发 `TurnEnded`。如果存在待处理的 **Handoff**，则切换当前活跃的 Agent，使用新的
-   系统提示词继续处理同一段对话。
+8. 触发 `TurnEnded`，循环继续。
 
 ### 运行结束
 
@@ -102,8 +100,7 @@ Agent 循环通常会逐渐堆积各种特殊逻辑：审批、重试和持久�
 
 lovia 将内存中的完整 Transcript、需要持久化的运行记录和模型实际接收的内容分开处理：
 
-- **完整 Transcript** 由“当前 Agent 渲染的 system head + Session 历史 + 本次 Run 的 entries”组成。
-  Handoff 时，system head 会替换为目标 Agent 的版本；对话主体不会被改写。
+- **完整 Transcript** 由“Agent 渲染的 system head + Session 历史 + 本次 Run 的 entries”组成。
 - **本次 Run 的 entries** 包括用户输入、模型文本、推理内容、Tool 调用和结果。它们只追加，
   也是 `RunResult.entries`、Session Segment 和 Checkpoint Snapshot 持久化的主体。超大 Tool 输出
   仍可能在进入记录前按配置上限截断。
@@ -155,7 +152,7 @@ agent = Agent(name="support", model="<model>", tools=[lookup_order])
 ```
 
 模型在一轮中请求的工具调用及其结果都属于当前 Turn。携带工具结果再次调用模型时，才会
-进入下一个 Turn，模型可以据此继续处理或给出答案。工具也可能来自插件、工作区和 Handoff；
+进入下一个 Turn，模型可以据此继续处理或给出答案。工具也可能来自插件和工作区；
 合并后的工具集中，名称必须唯一。参数 Schema、并发、重试、审批和结果处理等细节，详见
 [工具](tools.md)。
 
@@ -192,7 +189,7 @@ async def lookup(ctx: RunContext[Deps], user_id: int) -> str:
 **插件（plugin）**对象统一提供这些内容。
 Runner 会在每次运行中激活一次插件（`await plugin.setup(ctx)`），并在运行结束后清理；
 插件提供的各项能力会合并到前述运行流程的固定阶段。Plugin 不拥有控制流；它只能通过
-Tool、Guardrail、Hook 等扩展点影响运行，最终的中止、重试和 Handoff 仍由运行循环执行。
+Tool、Guardrail、Hook 等扩展点影响运行，最终的中止和重试仍由运行循环执行。
 
 Skills、MCP、待办事项和长期记忆都基于这套机制实现。详见[插件](plugins.md)。
 
@@ -211,7 +208,7 @@ Skills、MCP、待办事项和长期记忆都基于这套机制实现。详见[�
 “简洁、轻量、可扩展、通用”不仅是设计理念，也落实为以下可以依赖的约束：
 
 - **Agent 只保存配置。** `Agent` 不包含对话状态，可以安全共享，也可以轻松派生不同配置。
-- **压缩不重写对话主体。** Handoff 只替换 system head；持久化维护是单独、显式的操作。
+- **压缩不重写对话主体。** 它只影响每次调用的 view；持久化维护是单独、显式的操作。
 - **插件提供能力，循环控制流程。** Plugin 可以通过 Guardrail 或 Hook 请求中止，
   但只能在运行循环规定的扩展点生效。
 - **所有关联都通过 ID 建立，而不依赖位置。** 工具事件通过 `call.id` 配对；Segment 和

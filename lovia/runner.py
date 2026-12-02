@@ -108,8 +108,6 @@ class Runner:
             cancel_token=cancel_token,
             mailbox=mailbox,
             # Posture resolution: explicit per-run override, else the agent's.
-            # (The initial agent's posture governs the whole run, handoffs
-            # included — a transfer changes who speaks, not the run's spine.)
             retry=retry if retry is not None else agent.retry,
             context_policy=(
                 context_policy if context_policy is not None else agent.context_policy

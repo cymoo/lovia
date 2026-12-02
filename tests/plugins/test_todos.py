@@ -382,50 +382,6 @@ async def test_system_prompt_carries_todo_instructions() -> None:
 
 
 @pytest.mark.asyncio
-async def test_todos_carry_across_handoff() -> None:
-    # Agent A writes todos, then hands off to B (also has the plugin). B's
-    # injector rehydrates A's todos from the transcript, so B's model call sees
-    # the reminder even though B's store started empty. (``remind_every=1``:
-    # B's first call is one call after A's write.)
-    args = {
-        "todos": [
-            {
-                "content": "shared task",
-                "status": "in_progress",
-                "active_form": "Doing shared task",
-            }
-        ]
-    }
-    b = Agent(
-        name="B",
-        model=ScriptedProvider([text("done by B")]),
-        plugins=[Todo(remind_every=1)],
-    )
-    a = Agent(
-        name="A",
-        model=ScriptedProvider(
-            [
-                call("todo_write", args, call_id="c1"),
-                call("transfer_to_b", {"reason": "continue"}, call_id="h1"),
-            ]
-        ),
-        plugins=[Todo()],
-        handoffs=[b],
-    )
-    await Runner.run(a, "go")
-
-    b_calls = b.model.calls  # type: ignore[attr-defined]
-    assert b_calls, "B never ran"
-    assert any(
-        m.role == "user"
-        and "system-reminder" in (m.content or "")
-        and "Doing shared task" in (m.content or "")
-        for turn in b_calls
-        for m in turn
-    )
-
-
-@pytest.mark.asyncio
 async def test_remind_every_none_omits_reminder() -> None:
     args = {"todos": [{"content": "x"}]}
     provider = ScriptedProvider(

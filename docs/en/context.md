@@ -102,7 +102,7 @@ Three guarantees shape the design:
   exceeds the window; its hint says what to do.
 
 Each compaction emits a
-[`ContextCompacted` event](streaming.md#transitions-and-context) with a
+[`ContextCompacted` event](streaming.md#context) with a
 `CompactionNotice` (reason, token before/after, human-readable detail) —
 the web UI renders these live and replays the last one on reload. While a
 summary is being written the stream carries a `ContextCompacting` pair, and

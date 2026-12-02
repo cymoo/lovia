@@ -1166,6 +1166,24 @@ def test_max_tokens_round_trips_through_a_profile(served) -> None:
     assert app.state.deps.agents["lovia"].model._max_tokens == 4096
 
 
+def test_a_note_round_trips_on_one_line_and_is_capped(served) -> None:
+    client, runtime, _app = served
+    out = _add_model(client, note="  fast and cheap;\n good for summaries ")
+    (model,) = out["config"]["models"]
+    assert model["note"] == "fast and cheap; good for summaries"
+    assert runtime.config.models[0].note == model["note"]
+    # Blank: no note.
+    url = f"/api/config/models/{model['id']}"
+    res = client.put(url, json={"model": "deepseek-v4-pro", "note": " "})
+    assert res.status_code == 200, res.text
+    assert res.json()["config"]["models"][0]["note"] is None
+    res = client.put(url, json={"model": "deepseek-v4-pro", "note": "x" * 201})
+    assert res.status_code == 422
+    assert runtime.config.models[0].note is None
+    res = client.put(url, json={"model": "deepseek-v4-pro", "note": "x" * 200})
+    assert res.json()["config"]["models"][0]["note"] == "x" * 200
+
+
 @pytest.mark.parametrize(
     ("deployment", "lock"),
     [

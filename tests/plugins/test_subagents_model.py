@@ -93,6 +93,78 @@ async def test_models_are_offered_as_an_enum_independent_of_context() -> None:
     assert '"fresh"' in forking["properties"]["context"]["description"]
 
 
+async def test_a_plain_list_keeps_the_schema_exactly() -> None:
+    # Pinned verbatim: notes add to the description, a list never does.
+    fresh = (await _spawn_tool(Subagents(models=[FAST]))).parameters
+    assert fresh["properties"]["model"]["description"] == (
+        "Which model the subagent runs on; omit it to keep its own."
+    )
+    forking = (await _spawn_tool(Subagents(allow_fork=True, models=[FAST]))).parameters
+    assert forking["properties"]["model"]["description"] == (
+        "Which model the subagent runs on; omit it to keep its own (a fork's "
+        "is yours). Either context takes any model, but a fork on a model "
+        "other than yours cannot reuse your prompt cache."
+    )
+    # A mapping with no notes is the list.
+    for allow_fork in (False, True):
+        plain = await _surface(Subagents(allow_fork=allow_fork, models=[SLOW, FAST]))
+        bare = await _surface(
+            Subagents(allow_fork=allow_fork, models={SLOW: "", FAST: " "})
+        )
+        assert bare == plain
+
+
+async def test_notes_list_each_model_on_a_line_in_the_mapping_order() -> None:
+    plugin = Subagents(models={SLOW: "deep reasoning", FAST: "fast and cheap"})
+    model = (await _spawn_tool(plugin)).parameters["properties"]["model"]
+    assert model == {
+        "type": "string",
+        "enum": [SLOW, FAST],
+        "description": (
+            "Which model the subagent runs on; omit it to keep its own.\n"
+            f"- {SLOW}: deep reasoning\n"
+            f"- {FAST}: fast and cheap"
+        ),
+    }
+    forking = Subagents(allow_fork=True, models={FAST: "fast and cheap"})
+    help = (await _spawn_tool(forking)).parameters["properties"]["model"]["description"]
+    assert help.endswith(f"your prompt cache.\n- {FAST}: fast and cheap")
+
+
+async def test_a_model_without_a_note_is_offered_not_listed() -> None:
+    plugin = Subagents(models={SLOW: "", FAST: "fast and cheap"})
+    model = (await _spawn_tool(plugin)).parameters["properties"]["model"]
+    assert model["enum"] == [SLOW, FAST]
+    assert model["description"] == (
+        "Which model the subagent runs on; omit it to keep its own.\n"
+        f"- {FAST}: fast and cheap"
+    )
+
+
+def test_a_note_is_kept_to_one_line() -> None:
+    # Folded, not cut: every word the deployer wrote stays, on one line.
+    plugin = Subagents(models={FAST: "  fast\nand   cheap;\n\tgood for summaries "})
+    assert plugin.models == {FAST: "fast and cheap; good for summaries"}
+    assert Subagents(models={FAST: "x" * 1000}).models == {FAST: "x" * 1000}
+
+
+async def test_a_mapping_refuses_a_model_not_on_offer(models) -> None:
+    run_child = Captured()
+    parent = Agent(
+        name="main",
+        model=ScriptedProvider(
+            [call("spawn_subagent", {"prompt": "dig", "model": "sub:huge"}), text("ok")]
+        ),
+        plugins=[Subagents(models={FAST: "fast", SLOW: ""}, run_child=run_child)],
+    )
+    result = await Runner.run(parent, "go")
+    (out,) = _results(result.entries).values()
+    assert out == (
+        "Nothing spawned: unknown model 'sub:huge' (available: sub:fast, sub:slow)."
+    )
+    assert run_child.specs == []
+
+
 # --------------------------------------------------------------------------- #
 # the child runs on the chosen model
 # --------------------------------------------------------------------------- #
@@ -182,6 +254,20 @@ async def test_a_model_not_on_offer_spawns_nothing_and_names_the_offer(
         "Nothing spawned: unknown model 'sub:huge' (available: sub:fast, sub:slow)."
     )
     assert run_child.specs == []
+
+
+async def test_a_model_that_is_no_string_is_refused_like_any_other(models) -> None:
+    # A list is unhashable: asking a mapping whether it holds one would raise.
+    parent = Agent(
+        name="main",
+        model=ScriptedProvider(
+            [call("spawn_subagent", {"prompt": "dig", "model": [FAST]}), text("ok")]
+        ),
+        plugins=[Subagents(models={FAST: "fast and cheap"})],
+    )
+    result = await Runner.run(parent, "go")
+    (out,) = _results(result.entries).values()
+    assert out.startswith("Nothing spawned: unknown model")
 
 
 async def test_the_model_reaches_run_child_on_every_kind(models) -> None:
@@ -287,6 +373,20 @@ async def test_a_recalled_model_no_longer_on_offer_is_not_honoured() -> None:
     _, follow_up = run_child.specs
     assert follow_up.continues
     assert (follow_up.model, follow_up.agent.model) == (None, parent.model)
+
+
+@pytest.mark.parametrize("kept", [True, False])
+async def test_a_mapping_filters_a_recalled_model_by_its_names(kept: bool) -> None:
+    run_child = Captured()
+    parent, session = _two_runs(Subagents(models={FAST: "f"}, run_child=run_child))
+    await Runner.run(parent, "go", session=session, session_id="s")
+    offer = {FAST: "fast", SLOW: "slow"} if kept else {SLOW: "slow"}
+    again = Subagents(models=offer, run_child=run_child)
+    await Runner.run(
+        parent.clone(plugins=[again]), "again", session=session, session_id="s"
+    )
+    _, follow_up = run_child.specs
+    assert follow_up.continues and follow_up.model == (FAST if kept else None)
 
 
 async def test_a_fork_recalled_with_its_model_is_still_guarded() -> None:

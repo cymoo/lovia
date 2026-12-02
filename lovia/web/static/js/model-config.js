@@ -616,8 +616,12 @@ export function buildModelsPane() {
 
     const modelIn = input(stored?.model || '', { mono: true, placeholder: 'deepseek-v4-pro' });
     form.appendChild(field(t('cfg.modelId'), modelIn));
-    // Last: optional, and only how the model is named here.
+    // Last: optional — how the model is named here, and a line for the
+    // assistant when it picks a subagent's model.
     form.appendChild(field(t('cfg.name'), nameIn, t('cfg.nameHint')));
+    const noteIn = input(stored?.note || '', { placeholder: t('cfg.notePlaceholder') });
+    noteIn.maxLength = 200; // the server's cap (NOTE_MAX_CHARS)
+    form.appendChild(field(t('cfg.note'), noteIn, t('cfg.noteHint')));
 
     // Advanced: folded, its row saying what is set in it.
     const adv = fold(t('cfg.advanced'));
@@ -802,6 +806,7 @@ export function buildModelsPane() {
         vision,
         extra_body: extraBody,
         trust_env: trustEnv,
+        note: noteIn.value.trim() || null,
       };
       if (keyMode === 'clear') body.api_key = '';
       else if (keyMode === 'edit' && keyIn.value) body.api_key = keyIn.value;

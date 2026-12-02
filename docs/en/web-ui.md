@@ -125,6 +125,11 @@ picked. Vision and auxiliary
 work such as titles and follow-up suggestions can be assigned to separate
 profiles.
 
+**Note for the assistant** (optional, one line, at most 200 characters) says
+what a model is good for: "fast and cheap; good for searches and summaries".
+With more than one model configured, the assistant reads it where it picks a
+[background subagent's](#background-subagents) model; it has no other effect.
+
 **System proxy** (Advanced) decides whether requests to that model go
 through the proxy configured on the machine: **Default** follows Settings →
 General → System proxy, **Direct** ignores it, **Use proxy** goes through it —
@@ -1141,8 +1146,11 @@ panel lists what the parent chat changed too, and a task card it inherited
 finds no task there.
 
 With more than one model configured, a spawn can also pick the task's model
-(fresh or fork) from those in **Settings → Models**; the choice follows as
-models are added or removed. The pick is recorded on the task's chat, like a
+(fresh or fork) from those in **Settings → Models**. The assistant sees each
+by its ID, with its model string, which is the default, and its note. Its
+display name is not sent, but mind the ID: Settings makes a new model's ID
+from its name. The choice follows as models are added, edited
+or removed. The pick is recorded on the task's chat, like a
 model you pick for a chat: every leg of the task, follow-ups and resumes
 included, runs on it, whatever the parent chat or the default switches to.
 

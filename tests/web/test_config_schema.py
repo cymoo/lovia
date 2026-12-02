@@ -95,6 +95,18 @@ def test_profile_display_name_and_vision_override() -> None:
     assert ModelProfile(id="e", model="m", vision="off").vision_override() is False
 
 
+def test_profile_note_is_optional_one_line_and_capped(tmp_path: Path) -> None:
+    # A file written before notes loads unchanged.
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"version": 3, "models": [_profile("a")]}))
+    loaded = storage.load_config(path)
+    assert loaded is not None and loaded.models[0].note is None
+    assert ModelProfile(id="a", model="m", note=" a\n b ").note == "a b"
+    assert ModelProfile(id="a", model="m", note=" \n").note is None
+    with pytest.raises(ValidationError):
+        ModelProfile(id="a", model="m", note="x" * 201)
+
+
 def test_slugify() -> None:
     assert slugify("DeepSeek V4 Pro!") == "deepseek-v4-pro"
     assert slugify("anthropic:claude-x") == "anthropic-claude-x"

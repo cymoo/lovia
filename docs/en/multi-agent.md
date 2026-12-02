@@ -260,7 +260,11 @@ models=())`:
   conversation at full price, which the parameter's description tells the
   model. Follow-ups stay on it, a task an earlier run spawned too (read back
   from its spawn call, while the model is still in the list). Left empty,
-  there is no `model` parameter. With a context policy that fixes
+  there is no `model` parameter. A mapping of name → note
+  (`models={"vendor:big": "slow, for hard reasoning", "vendor:small": "fast
+  and cheap"}`) offers the same names, in its order, and lists each model
+  with a note under the parameter's description, one line each (line breaks
+  in a note fold to spaces; an empty note lists nothing). With a context policy that fixes
   `context_window`, list no model with a smaller window: a fork keeps the
   parent's policy.
 - `run_child` (advanced) swaps *how* a child executes: an override receives a

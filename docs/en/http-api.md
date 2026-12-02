@@ -72,12 +72,24 @@ lovia_app = create_app(agent)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with lovia_app.state.deps.lifespan():
+    async with lovia_app.router.lifespan_context(lovia_app):
         yield
 
 app = FastAPI(lifespan=lifespan)
 app.mount("/lovia", lovia_app)            # page at /lovia/, API at /lovia/api/...
 ```
+
+That is the mounted app's whole lifespan: lovia's own machinery and the
+`lifespan=` you built it with, and for a `default_app()` what keeps the
+machine awake during a run. `lovia_app.state.deps.lifespan()` is only the
+first of those.
+
+An app built with neither `token` nor `auth` is taken for this machine's own:
+to a request whose `Host` and `Origin` are local it offers the file manager
+and editor actions (`/api/info`'s `desktop`), which act on the server's
+desktop. When your outer app is what signs people in, pass `auth=` to the
+mounted one as well — the same dependency, or one that only returns — so it
+is served as a guarded app.
 
 ## Authentication
 

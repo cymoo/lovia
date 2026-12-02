@@ -41,6 +41,7 @@ from .storage import LoadedConfig, config_writable, load_config, save_config
 if TYPE_CHECKING:
     from ..api.deps import RouterDeps
     from ..builder import Customize, Deployment
+    from ..originals import FileOriginals
     from ..store import ChatStore
 
 log = logging.getLogger("lovia.web.config")
@@ -118,6 +119,15 @@ class ConfigRuntime:
         from ..project_mcp import ProjectMCP
 
         self.mcp = MCPBook(unavailable=self._mcp_unavailable)
+        # The files' earlier versions, when the deployment keeps them: one
+        # plugin across ``apply``, as its store's locks must be one.
+        self.originals: FileOriginals | None = None
+        if self.deployment.originals is not None:
+            from ..originals import FileOriginals, Originals, run_facts
+
+            self.originals = FileOriginals(
+                Originals(self.deployment.originals), run_facts(lambda: self._deps)
+            )
         # Which of a project's own servers (its ``.mcp.json``) are on.
         self.project_mcp = ProjectMCP(self.deployment.home)
         # What a chat on a model other than the default runs on, by model
@@ -241,6 +251,7 @@ class ConfigRuntime:
             mcp=self.mcp,
             project_mcp=self.project_mcp,
             customize=self.customize,
+            originals=self.originals,
         )
         return {agent.name: agent}, resolve_aux_model(config.aux_profile())
 

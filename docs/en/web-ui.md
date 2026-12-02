@@ -22,6 +22,7 @@ directory the server was started in, which only decides where new chats work:
 | --- | --- |
 | `config.json` | Models, web search, global skill directories, MCP servers, and the [assistant's settings](#the-assistant) |
 | `lovia.db` | Chat history (`--db FILE` puts it elsewhere) |
+| `lovia.db.originals/` | Beside the chat history: what each file held before the assistant first wrote it in a message — copies, files outside the workspace included. A chat's go after 30 days without activity; no agent tool may open them |
 | `memory/` | Long-term memory: notes about you, and per-project notes and history under `scopes/` |
 | `workspace/` | Where chats that belong to no project work |
 

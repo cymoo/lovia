@@ -50,6 +50,7 @@ from ..workspace.remote import RemoteWorkspace
 from ..workspace.workspace import WorkspaceSessionBinding
 from .workspaces import workspace_config
 from .notify import notify_chat
+from .originals import FileOriginals
 from .run_deps import RunTrigger, build_run_deps
 from .sse import SessionCreatedData
 from .waiting import RESUMABLE, find_waiting, stop_waiting
@@ -162,7 +163,10 @@ def _own_clone(
         or not any(isinstance(p, Subagents) and not p._catalog for p in served.plugins)
     ):
         return None
-    child = served.clone(name=spec.agent.name, plugins=[])
+    # The core's self-clone drops every plugin; a task's writes keep their
+    # originals all the same.
+    kept = [p for p in served.plugins if isinstance(p, FileOriginals)]
+    child = served.clone(name=spec.agent.name, plugins=kept)
     if spec.model is not None and deps.config_runtime is None:
         child = child.clone(model=spec.model)
     return child

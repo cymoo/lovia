@@ -1,0 +1,513 @@
+"""File originals: what a file held before the assistant first wrote it in a turn.
+
+The :class:`FileOriginals` plugin stores a **version** of a file the first
+time a turn's ``write_file`` / ``edit_file`` reaches it; :class:`Originals`
+keeps them on disk, one directory per top-level chat (a chat and its tasks
+share one). ``default_app`` mounts the plugin; nothing else knows of it.
+Design: ``docs/design/web-file-originals.md``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import gzip
+import hashlib
+import inspect
+import json
+import logging
+import os
+import shutil
+import time
+import uuid
+import weakref
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, Field, ValidationError
+
+from ..events import ToolCallStarted
+from ..hooks import AgentHooks
+from ..parts import text_of
+from ..plugins.base import PluginInstance
+from ..run_context import RunContext
+from ..transcript import InputEntry, TranscriptEntry
+from ..workspace.errors import FileTooLargeError
+from ..workspace.protocol import WorkspaceSession
+from ..workspace.types import WorkspaceLimits
+from .goal import _REPORTS
+from .store import ATTACHMENTS_ID
+from .titles import provisional_title
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+    from .api.deps import RouterDeps
+    from .app import Lifespan
+    from .store import ChatStore
+
+log = logging.getLogger("lovia.web.originals")
+
+WRITE_TOOLS = frozenset({"write_file", "edit_file"})
+MAX_VERSIONS = 20
+MAX_CHAT_BYTES = 100 * 1024 * 1024
+EXPIRE_AFTER = 30 * 24 * 3600.0
+SWEEP_EVERY = 3600.0
+MAX_FILE_BYTES = WorkspaceLimits().max_file_read_bytes
+
+# Why a version holds no content.
+Reason = Literal["too_large", "not_allowed", "read_error", "store_error", "cleaned"]
+
+
+class Version(BaseModel):
+    """One version of a file. Never changed once written, except that the
+    quota marks it ``kept=False`` / ``reason="cleaned"`` (its record stays)."""
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
+    # ``<run_id>:<n>``, the ref of the user message the turn began with
+    # (``api/serialization.py``'s ``user_turn_refs``); None outside a turn.
+    turn: str | None = None
+    at: float = Field(default_factory=time.time)
+    label: str = ""
+    task: bool = False
+    source: Literal["tool", "shell"] = "tool"
+    kind: Literal["before_turn", "before_restore"] = "before_turn"
+    existed: bool = True
+    kept: bool = False
+    reason: Reason | None = None
+    sha: str | None = None
+    size: int | None = None
+
+
+class Entry(BaseModel):
+    """One file's versions, oldest first, in the workspace that held it."""
+
+    workspace: str
+    path: str
+    versions: list[Version] = []
+
+
+def file_key(workspace: str, path: str) -> str:
+    """The file key: ``path`` (as the workspace engine resolved it) in the
+    workspace ``workspace`` (a ``WorkspaceRef.key``)."""
+    return hashlib.sha256(f"{workspace}\0{path}".encode()).hexdigest()[:32]
+
+
+class Originals:
+    """The versions on disk, under ``root`` (``<db file>.originals``).
+
+    Per top chat: ``<file key>.json`` (an :class:`Entry`) and ``<sha>.gz``
+    (gzipped content, named by the SHA-256 of the content). Every mutation
+    of a chat's directory runs under that chat's lock: the quota rewrites
+    other files' entries.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
+
+    def _dir(self, chat: str) -> Path | None:
+        # A chat id an API client chose (not 32 hex) names no folder, as for
+        # attachments.
+        return self.root / chat if ATTACHMENTS_ID.fullmatch(chat) else None
+
+    def _lock(self, chat: str) -> asyncio.Lock:
+        lock = self._locks.get(chat)
+        if lock is None:
+            lock = self._locks[chat] = asyncio.Lock()
+        return lock
+
+    async def entries(self, chat: str) -> dict[str, Entry]:
+        """Chat ``chat``'s entries by file key (none for an id that names no
+        folder)."""
+        d = self._dir(chat)
+        if d is None:
+            return {}
+        return await asyncio.to_thread(_entries, d)
+
+    async def entry(self, chat: str, key: str) -> Entry | None:
+        d = self._dir(chat)
+        if d is None or not ATTACHMENTS_ID.fullmatch(key):
+            return None
+        return await asyncio.to_thread(_read_entry, d, key)
+
+    async def captured(self, chat: str, key: str, turn: str) -> bool:
+        """Whether turn ``turn`` stored a ``before_turn`` version of the file
+        — kept or not: a record the quota emptied still counts."""
+        entry = await self.entry(chat, key)
+        return entry is not None and _has_turn(entry, turn)
+
+    async def content(self, chat: str, version: Version) -> bytes:
+        """``version``'s content, checked against its SHA-256. Raises
+        ``FileNotFoundError`` when it has none (not kept, or gone) and
+        ``ValueError`` when the content is not what the record says."""
+        d = self._dir(chat)
+        if d is None or not version.kept or version.sha is None:
+            raise FileNotFoundError("this version has no content")
+        sha = version.sha
+        data = await asyncio.to_thread(
+            lambda: gzip.decompress((d / f"{sha}.gz").read_bytes())
+        )
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise ValueError("the stored content does not match its record")
+        return data
+
+    async def add(
+        self,
+        chat: str,
+        workspace: str,
+        path: str,
+        version: Version,
+        data: bytes | None = None,
+    ) -> Version | None:
+        """Append ``version`` of ``path`` in ``workspace``, holding ``data``
+        (``None``: a record without content). ``None`` back when the chat
+        names no folder, or when ``version`` is a ``before_turn`` of a turn
+        that already has one for this file.
+
+        Then the limits: :data:`MAX_VERSIONS` per file (the first stays),
+        :data:`MAX_CHAT_BYTES` of content per chat (oldest first, each
+        file's first version last; ``version``'s own content never)."""
+        d = self._dir(chat)
+        if d is None:
+            return None
+        blob: bytes | None = None
+        if data is not None:
+            version.sha = hashlib.sha256(data).hexdigest()
+            version.size = len(data)
+            version.kept = True
+            version.reason = None
+            blob = await asyncio.to_thread(gzip.compress, data)
+        key = file_key(workspace, path)
+        async with self._lock(chat):
+            added = await asyncio.to_thread(
+                self._add, d, key, Entry(workspace=workspace, path=path), version, blob
+            )
+        return version if added else None
+
+    def _add(
+        self, d: Path, key: str, new: Entry, version: Version, blob: bytes | None
+    ) -> bool:
+        entry = _read_entry(d, key) or new
+        if version.kind == "before_turn" and version.turn is not None:
+            if _has_turn(entry, version.turn):
+                return False
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        d.mkdir(mode=0o700, exist_ok=True)
+        # Content first, then the record that names it.
+        if blob is not None and not (d / f"{version.sha}.gz").exists():
+            _write(d / f"{version.sha}.gz", blob)
+        entry.versions.append(version)
+        excess = len(entry.versions) - MAX_VERSIONS
+        if excess > 0:
+            del entry.versions[1 : 1 + excess]
+        _write(d / f"{key}.json", entry.model_dump_json().encode())
+        _trim(d, keep=version.sha)
+        return True
+
+    async def sweep(
+        self,
+        last_active: Callable[[str], Awaitable[float | None]],
+        now: float | None = None,
+    ) -> None:
+        """Delete the directories of top chats that are gone
+        (``last_active`` gives ``None``) or idle for :data:`EXPIRE_AFTER`."""
+        now = time.time() if now is None else now
+        names = await asyncio.to_thread(
+            lambda: [p.name for p in self.root.iterdir()] if self.root.is_dir() else []
+        )
+        for chat in names:
+            d = self._dir(chat)
+            if d is None:
+                continue
+            at = await last_active(chat)
+            if at is None or now - at > EXPIRE_AFTER:
+                async with self._lock(chat):
+                    await asyncio.to_thread(shutil.rmtree, d, True)
+
+
+def _has_turn(entry: Entry, turn: str) -> bool:
+    return any(v.turn == turn and v.kind == "before_turn" for v in entry.versions)
+
+
+def _write(path: Path, data: bytes) -> None:
+    """``data`` at ``path``, all or nothing."""
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        with suppress(FileNotFoundError):
+            tmp.unlink()
+
+
+def _read_entry(d: Path, key: str) -> Entry | None:
+    try:
+        return Entry.model_validate_json((d / f"{key}.json").read_bytes())
+    except FileNotFoundError:
+        return None
+
+
+def _entries(d: Path) -> dict[str, Entry]:
+    out: dict[str, Entry] = {}
+    if not d.is_dir():
+        return out
+    for p in d.glob("*.json"):
+        try:
+            out[p.stem] = Entry.model_validate_json(p.read_bytes())
+        except (OSError, ValueError, ValidationError) as exc:
+            log.warning("skipping unreadable originals entry %s: %s", p, exc)
+    return out
+
+
+def _trim(d: Path, keep: str | None) -> None:
+    """Delete content no kept version names, then empty the oldest versions
+    until the chat's content fits :data:`MAX_CHAT_BYTES` — a blob at a time,
+    every version holding it marked ``cleaned``; never ``keep``."""
+    entries = _entries(d)
+    holders: dict[str, list[tuple[str, int]]] = {}
+    for key, entry in entries.items():
+        for i, v in enumerate(entry.versions):
+            if v.kept and v.sha is not None:
+                holders.setdefault(v.sha, []).append((key, i))
+    sizes: dict[str, int] = {}
+    for p in d.glob("*.gz"):
+        if p.stem not in holders:
+            p.unlink(missing_ok=True)
+        else:
+            sizes[p.stem] = p.stat().st_size
+    total = sum(sizes.values())
+    if total <= MAX_CHAT_BYTES:
+        return
+
+    def rank(sha: str) -> tuple[bool, float]:
+        held = holders[sha]
+        first = any(i == 0 for _, i in held)
+        return first, max(entries[k].versions[i].at for k, i in held)
+
+    for sha in sorted((s for s in sizes if s != keep), key=rank):
+        if total <= MAX_CHAT_BYTES:
+            break
+        dirty = set()
+        for key, i in holders[sha]:
+            v = entries[key].versions[i]
+            v.kept, v.reason = False, "cleaned"
+            dirty.add(key)
+        # The records first: none may name content that is gone.
+        for key in dirty:
+            _write(d / f"{key}.json", entries[key].model_dump_json().encode())
+        (d / f"{sha}.gz").unlink(missing_ok=True)
+        total -= sizes[sha]
+
+
+# --------------------------------------------------------------------------- #
+# the plugin
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class RunFacts:
+    """What the web layer knows of a run that the plugin needs."""
+
+    chat: str
+    """The top chat: whose directory the versions go in."""
+    workspace: str
+    """The key of the workspace the run works in."""
+    history: int
+    """How many ``user`` inputs precede the run in ``ctx.entries``, which
+    holds the whole chat: the rest are this run's."""
+    task: str | None = None
+    """A task run's title (its versions' name); None for a chat's own run."""
+
+
+FactsFn = Callable[[RunContext[Any]], Awaitable["RunFacts | None"]]
+
+
+@dataclass
+class FileOriginals:
+    """Plugin: before a turn's first ``write_file`` / ``edit_file`` of a
+    file, store what the file holds — when the run's policy plainly allows
+    reading it. ``facts`` says where (``None``: the run stores nothing)."""
+
+    store: Originals
+    facts: FactsFn
+    name: str = "file_originals"
+
+    async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
+        hooks = AgentHooks()
+        facts: list[RunFacts | None] = []
+        # (turn, path argument) seen this run: a second write spares the
+        # round trips. The records on disk stay the answer across resumes.
+        seen: set[tuple[str, str]] = set()
+
+        @hooks.on(ToolCallStarted)
+        async def before_write(ev: ToolCallStarted, ctx: RunContext[Any]) -> None:
+            session = ctx.workspace
+            if ev.call.name not in WRITE_TOOLS or session is None or not ctx.run_id:
+                return
+            path = _path_argument(ev.call.arguments)
+            if path is None:
+                return
+            if not facts:
+                facts.append(await self.facts(ctx))
+            run = facts[0]
+            turn = _turn(ctx.entries, run.history) if run is not None else None
+            if run is None or turn is None:
+                return
+            n, opening = turn
+            ref = f"{ctx.run_id}:{n}"
+            if (ref, path) in seen:
+                return
+            seen.add((ref, path))
+            label = run.task
+            if label is None:
+                label = provisional_title(text_of(opening.content))
+            version = Version(turn=ref, label=label, task=run.task is not None)
+            await self._capture(session, run, path, version)
+
+        return PluginInstance(hooks=hooks)
+
+    async def _capture(
+        self, session: WorkspaceSession, run: RunFacts, arg: str, version: Version
+    ) -> None:
+        # Until the engine resolves it, the file is known by the argument:
+        # a record without content is never restored, so that is enough.
+        path, data = arg, None
+        try:
+            verdict = session.decide_path(arg)
+            if inspect.isawaitable(verdict):
+                verdict = await verdict
+            if verdict.action != "allow":
+                # ``read_bytes`` lets an "ask" path through: no copy of what
+                # the person never agreed to show.
+                version.reason = "not_allowed"
+            else:
+                try:
+                    st = await session.stat(arg)
+                except FileNotFoundError:
+                    version.existed = False
+                else:
+                    if st.is_dir:
+                        return
+                    path = st.path
+                    key = file_key(run.workspace, path)
+                    assert version.turn is not None
+                    if await self.store.captured(run.chat, key, version.turn):
+                        return
+                    version.size = st.size
+                    if st.size is not None and st.size > MAX_FILE_BYTES:
+                        version.reason = "too_large"
+                    else:
+                        read = await session.read_bytes(arg, max_bytes=MAX_FILE_BYTES)
+                        data = read.data
+        except FileTooLargeError:
+            version.reason = "too_large"
+        except Exception as exc:  # noqa: BLE001 — recorded; the write goes on
+            log.warning("could not read %s before writing it: %s", arg, exc)
+            version.reason = "read_error"
+        try:
+            await self.store.add(run.chat, run.workspace, path, version, data)
+        except Exception as exc:  # noqa: BLE001 — recorded as unkept if possible
+            if data is None:
+                raise
+            log.warning("could not store the original of %s: %s", path, exc)
+            version.kept, version.reason = False, "store_error"
+            await self.store.add(run.chat, run.workspace, path, version)
+
+
+def _path_argument(arguments: str) -> str | None:
+    try:
+        path = json.loads(arguments).get("path")
+    except (ValueError, AttributeError):
+        return None
+    return path if isinstance(path, str) and path else None
+
+
+def _turn(
+    entries: list[TranscriptEntry], history: int
+) -> tuple[int, InputEntry] | None:
+    """The turn a write belongs to: the run's newest ``user`` input that a
+    person (or a requesting agent) wrote — a report the system made (a
+    task's, a process's, the runtime's) starts none — as its index among the
+    run's ``user`` inputs (what ``user_turn_refs`` numbers) and itself. A run
+    holding only reports belongs to its first input."""
+    own = [e for e in entries if isinstance(e, InputEntry) and e.role == "user"]
+    own = own[history:]
+    for n in range(len(own) - 1, -1, -1):
+        if own[n].origin not in _REPORTS:
+            return n, own[n]
+    return (0, own[0]) if own else None
+
+
+# --------------------------------------------------------------------------- #
+# wiring (default_app)
+# --------------------------------------------------------------------------- #
+
+
+def originals_root(store: "ChatStore") -> Path | None:
+    """Where ``store``'s versions live: beside its database file, under the
+    file's full name plus ``.originals``; None for an in-memory store."""
+    if store.path is None:
+        return None
+    path = store.path.expanduser().absolute()
+    return path.with_name(f"{path.name}.originals")
+
+
+def run_facts(deps: Callable[[], "RouterDeps | None"]) -> FactsFn:
+    """:data:`FactsFn` from the run's supervisor entry: its top chat
+    (``RouterDeps.grant_owner``, which the controller resolved at start), its
+    workspace binding, and the history it was started on."""
+
+    async def facts(ctx: RunContext[Any]) -> RunFacts | None:
+        d, sid = deps(), ctx.session_id
+        ctrl = d.supervisor.get(sid) if d is not None and sid else None
+        if d is None or sid is None or ctrl is None or ctrl.binding.root is None:
+            return None
+        chat = ctrl.grant_owner[0]
+        # The controller's own copy of the history this leg was started on:
+        # read inside the run, which is the task that owns it.
+        history = sum(
+            1
+            for r in ctrl.history_runs
+            for e in r.entries
+            if isinstance(e, InputEntry) and e.role == "user"
+        )
+        task = None
+        if chat != sid:
+            meta = await d.store.get(sid)
+            task = meta.title if meta is not None else ""
+        return RunFacts(chat, ctrl.binding.root, history, task)
+
+    return facts
+
+
+def sweeping(originals: Originals, store: "ChatStore") -> "Lifespan":
+    """A lifespan sweeping ``originals`` now and every :data:`SWEEP_EVERY`."""
+
+    async def last_active(chat: str) -> float | None:
+        meta = await store.get(chat)
+        return meta.updated_at if meta is not None else None
+
+    async def loop() -> None:
+        while True:
+            try:
+                await originals.sweep(last_active)
+            except Exception as exc:  # noqa: BLE001 — try again next hour
+                log.warning("originals sweep failed: %s", exc)
+            await asyncio.sleep(SWEEP_EVERY)
+
+    @asynccontextmanager
+    async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
+        task = asyncio.create_task(loop())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    return lifespan

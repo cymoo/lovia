@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -31,7 +32,7 @@ from lovia.web.config import runtime as runtime_module  # noqa: E402
 from lovia.web.default import default_app  # noqa: E402
 from lovia.web.originals import Originals, Version, restore_policy  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
-from lovia.workspace import PermissionDeniedError, Workspace  # noqa: E402
+from lovia.workspace import PathRule, PermissionDeniedError, Workspace  # noqa: E402
 
 from .test_auth import TOKEN, _statuses_unread  # noqa: E402
 from .test_subagent_fork import _Model  # noqa: E402
@@ -272,6 +273,23 @@ def test_diff_against_the_file_now(served: Any) -> None:
     assert "-two\n+three" in body["diff"]
 
 
+@pytest.mark.parametrize(
+    "old, new, lines",
+    [
+        (b"a\nb\n", b"a\nb", [" a", "-b", "+b", "\\ No newline at end of file"]),
+        (b"a\r\nb\r\n", b"a\nb\n", ["-a\r", "-b\r", "+a", "+b"]),
+    ],
+)
+def test_diff_shows_a_change_of_line_endings_alone(
+    served: Any, old: bytes, new: bytes, lines: list[str]
+) -> None:
+    s = served()
+    v = s.keep("a.txt", old)
+    (s.ws / "a.txt").write_bytes(new)
+    diff = s.get("diff", "a.txt", v).json()["diff"]
+    assert diff.split("\n")[3:] == lines, diff
+
+
 def test_diff_says_binary_and_too_large_instead(served: Any) -> None:
     s = served()
     v = s.keep("a.txt", b"\xff\xfe")
@@ -301,6 +319,16 @@ def test_a_tampered_copy_is_refused(served: Any) -> None:
     assert _code(s.get("content", "a.txt", v, download=True)) == "version_damaged"
     assert _code(s.restore("a.txt", v.id)) == "version_damaged"
     assert (s.ws / "a.txt").read_text() == "old"
+
+
+def test_a_blob_cut_short_is_damaged_not_a_failure(served: Any) -> None:
+    s = served()
+    v = s.keep("a.txt", b"before" * 100)
+    blob = s.store.root / s.chat / f"{v.sha}.gz"
+    blob.write_bytes(blob.read_bytes()[:10])
+    assert _code(s.get("content", "a.txt", v, download=True)) == "version_damaged"
+    blob.write_bytes(b"not gzip at all")
+    assert _code(s.get("content", "a.txt", v, download=True)) == "version_damaged"
 
 
 # --------------------------------------------------------------------------- #
@@ -428,6 +456,21 @@ def test_a_read_only_deployment_refuses(served: Any, switch: bool) -> None:
     assert res.status_code == 403 and _code(res) == "path_denied"
     assert "download" in res.json()["detail"]["hint"]
     assert (s.ws / "a.txt").read_text() == "old"
+
+
+def test_a_path_the_agent_may_not_read_is_not_restored(served: Any) -> None:
+    s = served()
+    v = s.keep("a.txt", b"before")
+    (agent,) = s.deps.agents.values()
+    ws = agent.workspace
+    hidden = PathRule("a.txt", "deny", ops=frozenset({"read"}))
+    policy = replace(ws.policy, path_rules=(hidden, *ws.policy.path_rules))
+    s.deps.agents["lovia"] = agent.clone(workspace=replace(ws, policy=policy))
+    res = s.restore("a.txt", v.id)
+    assert res.status_code == 403 and _code(res) == "path_denied"
+    assert (s.ws / "a.txt").read_text() == "old"
+    entry = s.client.portal.call(s.store.entry, s.chat, s.key("a.txt"))
+    assert [x.kind for x in entry.versions] == ["before_turn"]
 
 
 def test_restores_of_one_file_go_one_at_a_time(served: Any) -> None:

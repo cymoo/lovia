@@ -24,6 +24,7 @@ import shutil
 import time
 import uuid
 import weakref
+import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -167,9 +168,11 @@ class Originals:
         if d is None or not version.kept or version.sha is None:
             raise FileNotFoundError("this version has no content")
         sha = version.sha
-        data = await asyncio.to_thread(
-            lambda: gzip.decompress((d / f"{sha}.gz").read_bytes())
-        )
+        blob = await asyncio.to_thread((d / f"{sha}.gz").read_bytes)
+        try:
+            data = await asyncio.to_thread(gzip.decompress, blob)
+        except (OSError, EOFError, zlib.error) as exc:  # cut short, or not gzip
+            raise ValueError("the stored content is damaged") from exc
         if hashlib.sha256(data).hexdigest() != sha:
             raise ValueError("the stored content does not match its record")
         return data
@@ -607,13 +610,25 @@ def _unified(path: str, old: bytes, new: bytes) -> WorkspaceDiff:
     if max(len(old), len(new)) > MAX_DIFF_BYTES:
         return WorkspaceDiff(path=path, diff="", truncated=True)
     try:
-        a, b = old.decode().splitlines(), new.decode().splitlines()
+        a, b = _lines(old.decode()), _lines(new.decode())
     except UnicodeDecodeError:
         return WorkspaceDiff(path=path, diff="", binary=True)
     if max(len(a), len(b)) > MAX_DIFF_LINES:
         return WorkspaceDiff(path=path, diff="", truncated=True)
-    lines = difflib.unified_diff(a, b, f"a/{path}", f"b/{path}", lineterm="")
-    return WorkspaceDiff(path=path, diff="\n".join(lines))
+    out = []
+    # Endings kept, so a change of only "\r\n" or the last newline shows; a
+    # last line without one gets git's marker.
+    for line in difflib.unified_diff(a, b, f"a/{path}", f"b/{path}"):
+        out.append(line.removesuffix("\n"))
+        if not line.endswith("\n"):
+            out.append("\\ No newline at end of file")
+    return WorkspaceDiff(path=path, diff="\n".join(out))
+
+
+def _lines(text: str) -> list[str]:
+    """``text``'s lines, split at ``\\n`` alone, each keeping its ending."""
+    *full, last = text.split("\n")
+    return [f"{line}\n" for line in full] + ([last] if last else [])
 
 
 def _with_download(exc: WebError, own: bool = True) -> WebError:
@@ -772,10 +787,10 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         """Write a version back (design §5): what the file holds now is kept
         first as a ``before_restore`` version, whose id comes back."""
         chat, agent_key = await top(body.session)
-        name = f"{chat}/{body.key}"
-        queue = queues.get(name)
+        # By file alone: two chats can hold versions of one file.
+        queue = queues.get(body.key)
         if queue is None:
-            queue = queues[name] = asyncio.Lock()
+            queue = queues[body.key] = asyncio.Lock()
         async with queue:
             busy(await deps.store.task_tree(chat))
             entry, v = await version_of(chat, body.key, body.version)
@@ -799,13 +814,15 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         path = entry.path
         inside = not (path.startswith("/") or PureWindowsPath(path).is_absolute())
         target = f"{root.rstrip('/')}/{path}" if inside else path
-        verdict = cfg.policy.decide_path(
-            rel=path if inside else None, abs_posix=target, op="write"
-        )
-        if verdict.action == "deny":
-            raise WebError(
-                403, "path_denied", verdict.reason or "this file may not be written"
+        # Both ops: the narrowed policy's allow would undo a deny in its rules.
+        ops: tuple[Literal["read", "write"], ...] = ("read", "write")
+        for op in ops:
+            verdict = cfg.policy.decide_path(
+                rel=path if inside else None, abs_posix=target, op=op
             )
+            if verdict.action == "deny":
+                why = verdict.reason or "this file may not be read or written"
+                raise WebError(403, "path_denied", why)
         async with _view(cfg, policy=restore_policy(cfg.policy, target)) as files:
             for _ in range(RESTORE_TRIES):
                 try:
@@ -825,7 +842,10 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
                     continue
                 if before.is_dir or before.path != path:
                     raise _moved(before.path)
-                now = await files.read_bytes(path, max_bytes=MAX_FILE_BYTES)
+                try:
+                    now = await files.read_bytes(path, max_bytes=MAX_FILE_BYTES)
+                except FileNotFoundError:
+                    continue  # deleted meanwhile: the next try recreates it
                 if now.path != path:
                     raise _moved(now.path)
                 kept = Version(kind="before_restore")
@@ -840,7 +860,10 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
                         "workspace_io_error",
                         "what the file holds now could not be kept",
                     )
-                after = await files.stat(path)
+                try:
+                    after = await files.stat(path)
+                except FileNotFoundError:
+                    continue
                 if (after.path, after.size, after.mtime) != (
                     before.path,
                     before.size,

@@ -238,15 +238,18 @@ def _make_tool(store: ChatStore) -> Tool:
                 meta.workspace_mode if meta else None,
             )
         )
-        # The key this chat's agent is served under, which a fire looks up:
+        # The key this run's agent is served under, which a fire looks up:
         # its own name may be another key's too (two clones of one agent).
-        # Any other agent (a subagent's child, a run outside the app) goes
-        # by its name, and the scheduler resolves a missing one at fire time.
-        agent_name = ctx.agent.name if ctx.agent is not None else None
-        key = server.agent_of(meta) if server and meta else None
-        if key is not None and server is not None:
-            if server.agents[key].name == agent_name:
-                agent_name = key
+        # Outside the app's runs it goes by its name, and the scheduler
+        # resolves a missing one at fire time.
+        live = (
+            server.supervisor.get(ctx.session_id) if server and ctx.session_id else None
+        )
+        agent_name = (
+            live.agent_name
+            if live is not None
+            else (ctx.agent.name if ctx.agent is not None else None)
+        )
         now = time.time()
         row = ScheduleRow(
             id=uuid.uuid4().hex,

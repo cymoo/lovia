@@ -146,7 +146,7 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
 
 - `spawn_subagent(prompt, agent=..., context=..., model=...)`：用一段无需依赖父对话的完整提示词启动子 Agent；
   子 Agent 看不到父对话。正在运行的任务达到 `max_concurrent` 后，新任务会被拒绝。
-  设了 `fork=True` 时，模型也可以传 `context="fork"`；设了 `models` 时，还可以给子 Agent 选模型（见下文）。
+  设了 `allow_fork=True` 时，模型也可以传 `context="fork"`；设了 `models` 时，还可以给子 Agent 选模型（见下文）。
 - `wait_subagents(ids=None, timeout_seconds=60)`：等待指定任务完成或超时，并收取
   已完成任务的报告。如果报告已经自动进入消息队列、但还没有被模型读取，它会从
   队列中撤回并直接返回，因此同一份报告不会出现两次。
@@ -163,9 +163,13 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
 - `cancel_subagent(id)`：请求子 Agent 停止；被取消的任务不会产生报告。
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
-budget=None, max_result_chars=16_000, instructions=None, fork=False,
+budget=None, max_result_chars=16_000, instructions=None, allow_fork=False,
 models=())`：
 
+- `instructions=None` 按生命周期模式（见下文）加上内置提示：独立且有分量的工作、能并行的几路、
+  需要独立视角的核对，交给子 Agent；几次工具调用或一次知道去哪查的查找就能完成的、和正在改的东西
+  紧密相关的、需要和用户来回沟通的，自己做——拿不准就自己做。任务说明该写什么（目标、怎样算完成、
+  哪些别碰、最终报告要包含什么）写在 `prompt` 参数的说明里。传 `""` 不加这段提示，其他字符串则替换它。
 - 使用内置 runner 时，子运行继承父运行的 `deps` 和 Tracer，Token 用量也计入父运行的
   `usage`，这一点与 `as_tool` 相同。每个子 Agent 使用独立的取消令牌；
   `budget` 则在每次启动任务时复制一份。替换了 `run_child` 时，子运行的 deps 由替换实现自己决定（见下文）。
@@ -181,7 +185,9 @@ models=())`：
   执意收尾的模型仍会丢掉那部分工作，和以前一样）。这只管本来会正常完成的 Run；被挂起或中断的
   Run 仍会清理它的子任务。传入 `deliver` 回调后，报告全部交给
   回调处理，子 Agent 也可以在父 Run 结束后继续运行。这种方式主要供 Web 服务等
-  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。同一会话（`session_id`）里、
+  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。这种模式的内置提示告诉模型：子任务还在跑时
+  可以结束回复——没有别的事可做时就结束，并说明启动了什么；只有本次回复的后续步骤需要结果时才调用
+  `wait_subagents`。同一会话（`session_id`）里、
   用同一个 `Subagents` 实例的后续 Run，能看到前面的 Run 派出、仍在运行的子 Agent：状态提醒会列出它们，
   `send_to_subagent`、`cancel_subagent`、`wait_subagents` 对它们同样有效，
   `max_concurrent` 也按整个会话计数。此时如果用的是内置 runner，
@@ -194,12 +200,13 @@ models=())`：
 - `Subagents()` 未指定 `agents` 时，会以当前 Agent 为模板，但移除 `plugins`
   和 `handoffs`。这样既不会递归派生，也不会共享插件状态；模型、指令、工具和
   Workspace 保持不变。
-- `fork=True` 增加第二种子 Agent，由模型在每次 spawn 时选：`context="fork"` 让当前 Agent
+- `allow_fork=True` 让模型在每次 spawn 时可以选第二种子 Agent：`context="fork"` 让当前 Agent
   自己从父对话出发，记录截止到发出这次 spawn 的那一轮之前，再接上任务说明。适合依赖父对话
   已有结论的工作，或从同一起点并行分出的几路；`"fresh"`（默认）仍是白纸子 Agent。fork 保留父
   Agent 的工具、插件、`extra_instructions` 和上下文策略，所以第一个请求通常还能读到 provider
   的缓存；一条工具护栏拒绝它调用本插件的四个工具和所有 handoff，fork 因此只有一层。它不能和
-  `agent` 一起用。
+  `agent` 一起用。fork 仍要读整段对话，所以 `context` 参数的说明告诉模型：几段背景就够时，
+  用白纸并把背景写进任务说明。
 - `models=["vendor:model", ...]` 让模型在每次 spawn 时从这个列表里给子 Agent 选一个模型：
   `spawn_subagent` 多一个参数 `model`，在 schema 里是这个列表的枚举（不在列表里的值不会派出任务，
   回复里列出可选的）。它对每一种子 Agent 都成立：白纸的自克隆、目录里的 `agent`、fork；子 Agent
@@ -220,7 +227,7 @@ models=())`：
   `ChildSpec.seed` 开始）。`ChildSpec.context` 说明这个任务是不是 fork，每一段都带；
   fork 的第一段还带 `ChildSpec.seed`：父对话（`entries`，作为一个 session segment 写入，
   `meta` 里放 `context_state`）、`extra_instructions` 和 `context_policy`，替换实现要把它们交给子运行。
-  设了替换实现又打开 `fork`，就是承诺它会这样做。
+  设了替换实现又打开 `allow_fork`，就是承诺它会这样做。
   `ChildSpec.model` 是这次 spawn 选的模型，每一段都带（没选就是 `None`）；`spec.agent` 已经在这个模型上，
   自己保存任务的替换实现按自己的方式落实它（Web 应用：记成任务对话的模型）。
 

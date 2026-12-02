@@ -44,25 +44,6 @@ def _said(provider: ScriptedProvider) -> list[str]:
 # schema
 # --------------------------------------------------------------------------- #
 
-_FORK_PROMPT = (
-    "The task for the subagent. A fresh one sees nothing else — include every "
-    "fact and constraint it needs; a fork already has this conversation. Say "
-    "what its final report should contain."
-)
-_CONTEXT = {
-    "type": "string",
-    "enum": ["fresh", "fork"],
-    "description": (
-        '"fresh" (default): a new subagent that sees only your prompt — for '
-        "independent work, and for work that needs an independent judgment "
-        '(reviews, checks). "fork": you yourself, going on from this '
-        "conversation as it stood before your current turn, then your prompt "
-        "— for work that builds on what is established here, or several "
-        "branches from the same point. Not for a second opinion: a fork "
-        "shares your assumptions."
-    ),
-}
-
 
 async def _surface(plugin: Subagents) -> tuple[Any, str | None, str]:
     ctx: RunContext[Any] = RunContext(deps=None, entries=[], agent=Agent(name="a"))
@@ -72,24 +53,23 @@ async def _surface(plugin: Subagents) -> tuple[Any, str | None, str]:
 
 
 async def test_no_models_leaves_the_spawn_tool_as_it_was() -> None:
-    def schema(**props: Any) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "properties": props,
-            "required": ["prompt"],
-            "additionalProperties": False,
-        }
-
-    off, on = await _surface(Subagents()), await _surface(Subagents(fork=True))
-    assert off[0] == schema(prompt={"type": "string", "description": _FRESH_PROMPT})
-    assert on[0] == schema(
-        prompt={"type": "string", "description": _FORK_PROMPT}, context=_CONTEXT
-    )
-    # Instructions and description never depend on the models.
-    for fork in (False, True):
-        _, instructions, description = await _surface(Subagents(fork=fork))
-        offered = await _surface(Subagents(fork=fork, models=[FAST]))
+    off = await _surface(Subagents())
+    assert off[0] == {
+        "type": "object",
+        "properties": {"prompt": {"type": "string", "description": _FRESH_PROMPT}},
+        "required": ["prompt"],
+        "additionalProperties": False,
+    }
+    # Models add their parameter and change nothing else.
+    for allow_fork in (False, True):
+        params, instructions, description = await _surface(
+            Subagents(allow_fork=allow_fork)
+        )
+        offered = await _surface(Subagents(allow_fork=allow_fork, models=[FAST]))
         assert (instructions, description) == offered[1:]
+        props = dict(offered[0]["properties"])
+        assert props.pop("model")["enum"] == [FAST]
+        assert {**offered[0], "properties": props} == params
 
 
 def test_one_model_given_as_a_string_is_one_model() -> None:
@@ -104,11 +84,13 @@ async def test_models_are_offered_as_an_enum_independent_of_context() -> None:
         "description": "Which model the subagent runs on; omit it to keep its own.",
     }
     assert plain["required"] == ["prompt"]
-    forking = (await _spawn_tool(Subagents(fork=True, models=[FAST]))).parameters
+    forking = (await _spawn_tool(Subagents(allow_fork=True, models=[FAST]))).parameters
     help = forking["properties"]["model"]["description"]
-    assert "Either context takes any model" in help
-    assert "full price" in help and "use a fresh subagent" in help
-    assert forking["properties"]["context"] == _CONTEXT
+    assert "Either context takes any model" in help and "prompt cache" in help
+    # The way out, a fresh subagent with the background in its prompt, is
+    # told once: in the context parameter.
+    assert '"fresh"' not in help
+    assert '"fresh"' in forking["properties"]["context"]["description"]
 
 
 # --------------------------------------------------------------------------- #
@@ -167,7 +149,9 @@ async def test_a_fork_on_another_model_is_still_a_guarded_fork(models) -> None:
         ]
     )
     parent = Agent(
-        name="main", model=parent_model, plugins=[Subagents(fork=True, models=[FAST])]
+        name="main",
+        model=parent_model,
+        plugins=[Subagents(allow_fork=True, models=[FAST])],
     )
     session = InMemorySession()
     await Runner.run(parent, "hello", session=session, session_id="s")
@@ -218,7 +202,7 @@ async def test_the_model_reaches_run_child_on_every_kind(models) -> None:
                 text("final"),
             ]
         ),
-        plugins=[Subagents(fork=True, models=[FAST, SLOW], run_child=run_child)],
+        plugins=[Subagents(allow_fork=True, models=[FAST, SLOW], run_child=run_child)],
     )
     await Runner.run(parent, "go")
     fresh, fork, fork_slow = sorted(run_child.specs, key=lambda s: s.prompt[-1])
@@ -326,7 +310,7 @@ async def test_a_fork_recalled_with_its_model_is_still_guarded() -> None:
                 text("second run"),
             ]
         ),
-        plugins=[Subagents(fork=True, models=[SLOW], run_child=run_child)],
+        plugins=[Subagents(allow_fork=True, models=[SLOW], run_child=run_child)],
     )
     session = InMemorySession()
     await Runner.run(parent, "go", session=session, session_id="s")

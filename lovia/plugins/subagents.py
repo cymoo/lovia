@@ -180,7 +180,7 @@ class ChildSpec:
 
     context: Literal["fresh", "fork"] = "fresh"
     """What the task was spawned as, on every leg of it: ``"fresh"``, a child
-    that sees only its prompt, or ``"fork"`` (:attr:`Subagents.fork`), the
+    that sees only its prompt, or ``"fork"`` (:attr:`Subagents.allow_fork`), the
     spawning agent itself going on from the parent's conversation."""
 
     seed: ForkSeed | None = None
@@ -508,13 +508,19 @@ def _running_summary(records: Sequence[_Record]) -> str:
 # instructions
 # --------------------------------------------------------------------------- #
 
+# When to delegate, and the run's facts. How to write a brief lives in the
+# spawn tool's ``prompt`` description; what a fork costs, in ``context``'s.
 _INSTRUCTIONS_COMMON = (
     "## Background subagents\n"
-    "You can delegate self-contained tasks to background subagents with "
-    "`spawn_subagent`: spawn early, then keep doing your own work while they "
-    "run; each report arrives as a `[subagent …]` message. A subagent may not "
-    "get approval for tools that need it, so delegate only work its tools "
-    "can do unattended."
+    "`spawn_subagent` starts a subagent in the background; its report "
+    "arrives as a `[subagent …]` message. Delegate work that is independent "
+    "and substantial, strands that can run side by side, a check that needs "
+    "an independent view, or work for another agent or model on offer. Do "
+    "it yourself for what a few tool calls finish, a lookup whose place you "
+    "know, a check you can run, work bound up with your edits, or anything "
+    "that needs back-and-forth with the user. When in doubt, do it yourself. "
+    "A subagent's tool calls that need approval may be refused or left "
+    "waiting, so prefer work it can do without approval."
 )
 
 _INSTRUCTIONS_BOUNDED = (
@@ -526,8 +532,10 @@ _INSTRUCTIONS_BOUNDED = (
 
 _INSTRUCTIONS_DETACHED = (
     _INSTRUCTIONS_COMMON
-    + "\nYou may finish your reply while subagents are still running; their "
-    "reports will arrive as later messages."
+    + "\nYou may end your reply while subagents run. With nothing else to "
+    "do, end it, say what you started, and take each report up when it "
+    "arrives. Call `wait_subagents` only when a later step of this reply "
+    "needs a result."
 )
 
 
@@ -590,12 +598,13 @@ class Subagents:
 
     name: str = "subagents"
 
-    fork: bool = False
-    """Offer ``spawn_subagent(context="fork")`` as well: a child that is the
-    current agent itself, going on from the conversation as it stood before
-    the spawning turn, then its task. It has the parent's tools, but may not
-    use this plugin's or hand off. With a ``run_child`` override, setting it
-    promises the override runs a fork from :attr:`ChildSpec.seed`."""
+    allow_fork: bool = False
+    """Let the model choose ``spawn_subagent(context="fork")`` as well as a
+    fresh child: the current agent itself, going on from the conversation as
+    it stood before the spawning turn, then its task. It has the parent's
+    tools, but may not use this plugin's or hand off. With a ``run_child``
+    override, setting it promises the override runs a fork from
+    :attr:`ChildSpec.seed`."""
 
     models: Sequence[str] = ()
     """The models a spawn may run its child on: ``spawn_subagent`` then takes
@@ -865,18 +874,20 @@ class Subagents:
             rec.mailbox_token = ctx.mailbox.push(rec.text, origin="subagent")
 
     def _spawn_tool(self, registry: _Registry) -> Tool:
-        if self.fork:
+        brief = (
+            "the goal, what done looks like, what to leave alone, and what "
+            "its final report must contain."
+        )
+        if self.allow_fork:
             prompt_help = (
-                "The task for the subagent. A fresh one sees nothing else — "
-                "include every fact and constraint it needs; a fork already "
-                "has this conversation. Say what its final report should "
-                "contain."
+                f"The task for the subagent: {brief} A fresh one sees nothing "
+                "else — include every fact and constraint it needs; a fork "
+                "already has this conversation."
             )
         else:
             prompt_help = (
-                "The full, self-contained task for the subagent. It sees "
-                "nothing else — include every fact and constraint it needs, "
-                "and say what its final report should contain."
+                f"The full, self-contained task for the subagent: {brief} It "
+                "sees nothing else — include every fact and constraint it needs."
             )
         properties: JsonObject = {
             "prompt": {"type": "string", "description": prompt_help}
@@ -887,13 +898,13 @@ class Subagents:
                 "type": "string",
                 "enum": sorted(self._catalog),
                 "description": "Which subagent to spawn."
-                + (" Fresh only." if self.fork else ""),
+                + (" Fresh only." if self.allow_fork else ""),
             }
             # A fork is always this agent: agent is required of fresh ones
             # only, which the schema cannot say.
-            if len(self._catalog) > 1 and not self.fork:
+            if len(self._catalog) > 1 and not self.allow_fork:
                 required = ["agent", "prompt"]
-        if self.fork:
+        if self.allow_fork:
             properties["context"] = {
                 "type": "string",
                 "enum": ["fresh", "fork"],
@@ -905,18 +916,19 @@ class Subagents:
                     "it stood before your current turn, then your prompt — "
                     "for work that builds on what is established here, or "
                     "several branches from the same point. Not for a second "
-                    "opinion: a fork shares your assumptions."
+                    "opinion: a fork shares your assumptions. A fork reads "
+                    "this whole conversation, so its cost grows with the "
+                    "conversation: when a few paragraphs of background are "
+                    'enough, use "fresh" and put them in your prompt.'
                 ),
             }
         if self.models:
             model_help = "Which model the subagent runs on; omit it to keep its own"
-            if self.fork:
+            if self.allow_fork:
                 model_help += (
                     " (a fork's is yours). Either context takes any model, but "
-                    "a fork on a model other than yours reads this whole "
-                    "conversation again at full price: for a little "
-                    "background, use a fresh subagent and put the background "
-                    "in your prompt."
+                    "a fork on a model other than yours cannot reuse your "
+                    "prompt cache."
                 )
             else:
                 model_help += "."
@@ -930,7 +942,7 @@ class Subagents:
             prompt = str(args.get("prompt") or "").strip()
             if not prompt:
                 return "Nothing spawned: the prompt was empty."
-            kind = (args.get("context") or "fresh") if self.fork else "fresh"
+            kind = (args.get("context") or "fresh") if self.allow_fork else "fresh"
             if kind not in ("fresh", "fork"):
                 return 'Nothing spawned: context must be "fresh" or "fork".'
             if kind == "fork" and args.get("agent") is not None:
@@ -1113,9 +1125,9 @@ class Subagents:
             started=time.monotonic(),
             ended=True,
             collected=True,  # its report was delivered back then
-            # With fork off the argument was ignored: a fresh child ran. Its
-            # model, likewise, only while it is still on offer.
-            fork=self.fork and args.get("context") == "fork",
+            # With allow_fork off the argument was ignored: a fresh child ran.
+            # Its model, likewise, only while it is still on offer.
+            fork=self.allow_fork and args.get("context") == "fork",
             model=model if model in self.models else None,
         )
 

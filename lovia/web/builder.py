@@ -536,7 +536,7 @@ def build_agent(
             Subagents(
                 [_customized(child, customize)],
                 max_concurrent=3,
-                fork=True,
+                allow_fork=True,
                 models=ids if len(ids) > 1 else (),
             )
         )

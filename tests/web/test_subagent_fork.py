@@ -123,7 +123,7 @@ async def test_a_forks_chat_opens_on_the_parents_conversation() -> None:
         ],
         fork=[text("found X")],
     )
-    agent = Agent(name="bot", model=provider, plugins=[Subagents(fork=True)])
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(allow_fork=True)])
     deps = _app(agent).state.deps
     await deps.store.upsert("p", agent="bot", title="chat")
     ref = await deps.store.put_ui_data("p", b'{"rows": [1]}')
@@ -193,7 +193,7 @@ async def test_a_parent_that_finishes_first_leaks_nothing_into_the_fork() -> Non
         [call("spawn_subagent", FORK), text("spawned"), text("noted")],
         fork=[text("found X")],
     )
-    agent = Agent(name="bot", model=provider, plugins=[Subagents(fork=True)])
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(allow_fork=True)])
     app = create_app(
         agent, store=ChatStore.in_memory(), titles=False, run_deps=run_deps
     )
@@ -217,7 +217,7 @@ async def test_a_failed_seeding_leaves_no_task_chat(monkeypatch) -> None:
         [call("spawn_subagent", FORK), text("spawned"), text("noted")],
         fork=[text("never")],
     )
-    agent = Agent(name="bot", model=provider, plugins=[Subagents(fork=True)])
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(allow_fork=True)])
     deps = _app(agent).state.deps
     await deps.store.upsert("p", agent="bot", title="chat")
     written: list[str] = []
@@ -269,7 +269,7 @@ async def test_a_fork_is_refused_the_parents_own_tools_and_goes_on() -> None:
         model=provider,
         tools=_stand_ins(ran),
         handoffs=[other],
-        plugins=[Subagents(fork=True)],
+        plugins=[Subagents(allow_fork=True)],
     )
     deps = _app(agent).state.deps
     await deps.store.upsert("p", agent="bot", title="chat")
@@ -315,7 +315,9 @@ async def test_a_fresh_child_keeps_its_handoffs_and_its_own_subagents() -> None:
     provider = ScriptedProvider(
         [call("spawn_subagent", {"prompt": "dig"}), text("spawned"), text("noted")]
     )
-    agent = Agent(name="bot", model=provider, plugins=[Subagents(child, fork=True)])
+    agent = Agent(
+        name="bot", model=provider, plugins=[Subagents(child, allow_fork=True)]
+    )
     deps = _app(agent).state.deps
     await deps.store.upsert("p", agent="bot", title="chat")
     await _say(deps, "p", agent, "look into X")
@@ -351,7 +353,7 @@ async def test_a_follow_up_to_a_fork_is_still_a_guarded_fork() -> None:
         name="bot",
         model=provider,
         tools=_stand_ins(ran),
-        plugins=[Subagents(fork=True)],
+        plugins=[Subagents(allow_fork=True)],
     )
     deps = _app(agent).state.deps
     await deps.store.upsert("p", agent="bot", title="chat")
@@ -392,7 +394,7 @@ def _resumable(provider: ScriptedProvider, ran: list[str]) -> Agent[Any]:
         name="bot",
         model=provider,
         tools=[push, note, *_stand_ins(ran, {"start_session"})],
-        plugins=[Subagents(fork=True)],
+        plugins=[Subagents(allow_fork=True)],
     )
 
 
@@ -854,7 +856,9 @@ async def test_a_deployers_own_models_put_the_first_leg_on_its_model(
         [],
     )
     agent = Agent(
-        name="bot", model=provider, plugins=[Subagents(fork=True, models=["sub:fast"])]
+        name="bot",
+        model=provider,
+        plugins=[Subagents(allow_fork=True, models=["sub:fast"])],
     )
     deps = _app(agent).state.deps
     await deps.store.upsert("p", agent="bot", title="chat")

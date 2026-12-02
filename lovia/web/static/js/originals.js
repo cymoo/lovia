@@ -101,7 +101,8 @@ export function findEntry(entries, path, root) {
 }
 
 /**
- * The paths of the folder `root` that a task wrote with a file tool: rows
+ * The paths of the folder `root` that a task wrote, with a file tool or a
+ * command (a command's version stays only when it changed the file): rows
  * the change list adds, as the chat's own calls never named them.
  * @param {Entry[]} entries
  * @param {string | null | undefined} root
@@ -109,7 +110,7 @@ export function findEntry(entries, path, root) {
 export function taskPaths(entries, root) {
   return entries
     .filter((e) => root == null || e.workspace === root)
-    .filter((e) => e.versions.some((v) => v.task && v.source === 'tool'))
+    .filter((e) => e.versions.some((v) => v.task))
     .map((e) => e.path);
 }
 

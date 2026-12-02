@@ -597,8 +597,8 @@ Outside git there is only the chat's own group, and no diff against a commit
 host that holds the files, limited to `git rev-parse`, `git status` and
 `git diff`, and a path the agent could not read unasked never shows.
 
-**Earlier versions.** Before a message's first `write_file` or `edit_file` of a
-file — the chat's own or one of its tasks' — lovia web keeps what the file
+**Earlier versions.** Before a message's first `write_file`, `edit_file` or
+shell command (below) of a file — the chat's own or one of its tasks' — lovia web keeps what the file
 held. Outside git, the Diff tab of such a file shows what the latest message
 changed (a text file from the change list opens on it), and **Undo changes**
 beside the tabs puts the file back as it was before that message — at once:
@@ -611,9 +611,13 @@ the file itself would show, *Diff* it against the file now (in git too), and
 the bar offers a download, **Restore** (undoable from its notice) and × to go
 back to now. Only a file kept for another folder of the chat asks before it
 is written back. A file only a task wrote is listed under Changes with a
-*Task* mark. Only the file tools are covered: a shell command's
-changes have no versions, and a file the assistant created says so but isn't
-deleted by a restore. Copies — of files outside the workspace too — are kept
+*Task* mark. A shell command keeps, before it runs, the existing files
+its text names (`python fix.py report.docx`, `sed -i … notes.md`, `> out.txt`;
+up to 8 files and 20 MB a command), and once it has ended drops the copies of
+those it left unchanged; a
+file a command reaches by a name it doesn't spell out (a path inside the
+script, a glob, a `cd` before it, a background process) has no version. A
+file the assistant created says so but isn't deleted by a restore. Copies — of files outside the workspace too — are kept
 gzipped beside the chat database, in `<db>.originals/` (by default
 `~/.lovia/lovia.db.originals/`): 20 versions a file, 100 MB a chat (the oldest
 emptied first), nothing over 10 MB, and a chat's are deleted after 30 days

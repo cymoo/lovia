@@ -1,7 +1,9 @@
 """File originals: what a file held before the assistant first wrote it in a turn.
 
 The :class:`FileOriginals` plugin stores a **version** of a file the first
-time a turn's ``write_file`` / ``edit_file`` reaches it; :class:`Originals`
+time a turn's ``write_file`` / ``edit_file`` reaches it, or a ``shell``
+command names it (a trial; dropped again when the command left it as it
+was); :class:`Originals`
 keeps them on disk, one directory per top-level chat (a chat and its tasks
 share one); :func:`build_originals_router` lists, serves, diffs and
 restores them. ``default_app`` mounts the plugin, and ``build_api_router``
@@ -31,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 try:
     from fastapi import APIRouter, Query, Request
@@ -41,16 +43,17 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
     raise_missing_web_extra(exc)
 
-from ..events import ToolCallStarted
+from ..events import ToolCallCompleted, ToolCallStarted
 from ..hooks import AgentHooks
 from ..parts import text_of
 from ..plugins.base import PluginInstance
 from ..run_context import RunContext
 from ..transcript import InputEntry, TranscriptEntry
+from ..workspace.command_guard import extract_path_claims
 from ..workspace.errors import FileTooLargeError, WorkspaceError
 from ..workspace.policy import PathRule, WorkspacePolicy
 from ..workspace.protocol import WorkspaceSession
-from ..workspace.types import WorkspaceLimits
+from ..workspace.types import DirEntry, WorkspaceLimits
 from .errors import WebError
 from .goal import REPORT_ORIGINS
 from .schemas import WorkspaceDiff
@@ -68,6 +71,16 @@ if TYPE_CHECKING:
 log = logging.getLogger("lovia.web.originals")
 
 WRITE_TOOLS = frozenset({"write_file", "edit_file"})
+SHELL_TOOL = "shell"
+# A command that edits documents names a few; past this it is a glob, a build
+# or a cleanup, and a copy of each named file is not worth its room.
+MAX_SHELL_FILES = 8
+# What one command may add to its chat's MAX_CHAT_BYTES, so it can't push
+# the chat's other versions out.
+MAX_SHELL_BYTES = 20 * 1024 * 1024
+# Names one command may cost a look at (each a round trip or more on a remote
+# workspace), kept or not, before it runs.
+MAX_SHELL_CLAIMS = 16
 MAX_VERSIONS = 20
 MAX_CHAT_BYTES = 100 * 1024 * 1024
 EXPIRE_AFTER = 30 * 24 * 3600.0
@@ -81,8 +94,10 @@ Reason = Literal["too_large", "not_allowed", "read_error", "store_error", "clean
 
 
 class Version(BaseModel):
-    """One version of a file. Never changed once written, except that the
-    quota marks it ``kept=False`` / ``reason="cleaned"`` (its record stays)."""
+    """One version of a file. Never changed once written, with two exceptions:
+    the quota marks it ``kept=False`` / ``reason="cleaned"`` (its record
+    stays), and a ``shell`` version is removed once its command has ended
+    without changing the file (:meth:`Originals.drop`)."""
 
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     # ``<run_id>:<n>``, the ref of the user message the turn began with
@@ -184,13 +199,15 @@ class Originals:
         path: str,
         version: Version,
         data: bytes | None = None,
+        limits: bool = True,
     ) -> Version | None:
         """Append ``version`` of ``path`` in ``workspace``, holding ``data``
         (``None``: a record without content). ``None`` back when the chat
         names no folder, or when ``version`` is a ``before_turn`` of a turn
         that already has one for this file.
 
-        Then the limits: :data:`MAX_VERSIONS` per file (the first stays),
+        Then, unless ``limits`` is off (:meth:`limit` later, or the next
+        add), the limits: :data:`MAX_VERSIONS` per file (the first stays),
         :data:`MAX_CHAT_BYTES` of content per chat (oldest first, each
         file's first version last; ``version``'s own content never)."""
         d = self._dir(chat)
@@ -206,12 +223,24 @@ class Originals:
         key = file_key(workspace, path)
         async with self._lock(chat):
             added = await asyncio.to_thread(
-                self._add, d, key, Entry(workspace=workspace, path=path), version, blob
+                self._add,
+                d,
+                key,
+                Entry(workspace=workspace, path=path),
+                version,
+                blob,
+                limits,
             )
         return version if added else None
 
     def _add(
-        self, d: Path, key: str, new: Entry, version: Version, blob: bytes | None
+        self,
+        d: Path,
+        key: str,
+        new: Entry,
+        version: Version,
+        blob: bytes | None,
+        limits: bool,
     ) -> bool:
         entry = _read_entry(d, key) or new
         if version.kind == "before_turn" and version.turn is not None:
@@ -229,12 +258,47 @@ class Originals:
         if blob is not None and not (d / f"{version.sha}.gz").exists():
             _write(d / f"{version.sha}.gz", blob)
         entry.versions.append(version)
-        excess = len(entry.versions) - MAX_VERSIONS
-        if excess > 0:
-            del entry.versions[1 : 1 + excess]
+        if limits:
+            _cut(entry)
         _write(d / f"{key}.json", entry.model_dump_json().encode())
-        _trim(d, keep=version.sha)
+        if limits:
+            _trim(d, keep=version.sha)
         return True
+
+    async def limit(self, chat: str, key: str, keep: str | None) -> None:
+        """The limits :meth:`add` left out, for file ``key`` and its chat,
+        ``keep`` (a SHA-256) spared."""
+        d = self._dir(chat)
+        if d is None:
+            return
+        async with self._lock(chat):
+            await asyncio.to_thread(self._limit, d, key, keep)
+
+    def _limit(self, d: Path, key: str, keep: str | None) -> None:
+        entry = _read_entry(d, key)
+        if entry is not None and _cut(entry):
+            _write(d / f"{key}.json", entry.model_dump_json().encode())
+        _trim(d, keep=keep)
+
+    async def drop(self, chat: str, key: str, vid: str) -> None:
+        """Remove version ``vid`` of file ``key`` (the entry, if it was the
+        last), and the content no version names any more."""
+        d = self._dir(chat)
+        if d is None:
+            return
+        async with self._lock(chat):
+            await asyncio.to_thread(self._drop, d, key, vid)
+
+    def _drop(self, d: Path, key: str, vid: str) -> None:
+        entry = _read_entry(d, key)
+        if entry is None:
+            return
+        entry.versions = [v for v in entry.versions if v.id != vid]
+        if entry.versions:
+            _write(d / f"{key}.json", entry.model_dump_json().encode())
+        else:
+            (d / f"{key}.json").unlink(missing_ok=True)
+        _trim(d, keep=None, quota=False)
 
     async def sweep(
         self,
@@ -260,6 +324,14 @@ class Originals:
             if at is None or now - at > EXPIRE_AFTER:
                 async with self._lock(chat):
                     await asyncio.to_thread(shutil.rmtree, d, True)
+
+
+def _cut(entry: Entry) -> bool:
+    """Down to :data:`MAX_VERSIONS`, the first kept; whether any went."""
+    excess = len(entry.versions) - MAX_VERSIONS
+    if excess > 0:
+        del entry.versions[1 : 1 + excess]
+    return excess > 0
 
 
 def _has_turn(entry: Entry, turn: str) -> bool:
@@ -296,10 +368,11 @@ def _entries(d: Path) -> dict[str, Entry]:
     return out
 
 
-def _trim(d: Path, keep: str | None) -> None:
-    """Delete content no kept version names, then empty the oldest versions
-    until the chat's content fits :data:`MAX_CHAT_BYTES` — a blob at a time,
-    every version holding it marked ``cleaned``; never ``keep``."""
+def _trim(d: Path, keep: str | None, quota: bool = True) -> None:
+    """Delete content no kept version names, then (``quota``) empty the
+    oldest versions until the chat's content fits :data:`MAX_CHAT_BYTES` —
+    a blob at a time, every version holding it marked ``cleaned``; never
+    ``keep``."""
     entries = _entries(d)
     holders: dict[str, list[tuple[str, int]]] = {}
     for key, entry in entries.items():
@@ -313,7 +386,7 @@ def _trim(d: Path, keep: str | None) -> None:
         else:
             sizes[p.stem] = p.stat().st_size
     total = sum(sizes.values())
-    if total <= MAX_CHAT_BYTES:
+    if not quota or total <= MAX_CHAT_BYTES:
         return
 
     def rank(sha: str) -> tuple[bool, float]:
@@ -362,8 +435,9 @@ FactsFn = Callable[[RunContext[Any]], Awaitable["RunFacts | None"]]
 @dataclass
 class FileOriginals:
     """Plugin: before a turn's first ``write_file`` / ``edit_file`` of a
-    file, store what the file holds — when the run's policy plainly allows
-    reading it. ``facts`` says where (``None``: the run stores nothing)."""
+    file, or ``shell`` command naming it, store what the file holds — when
+    the run's policy plainly allows reading it. ``facts`` says where
+    (``None``: the run stores nothing)."""
 
     store: Originals
     facts: FactsFn
@@ -372,14 +446,29 @@ class FileOriginals:
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         hooks = AgentHooks()
         facts: list[RunFacts | None] = []
+        # A shell call's versions, by call id, until the command has ended.
+        commands: dict[str, tuple[RunFacts, list[_Kept]]] = {}
+
+        @hooks.on(ToolCallCompleted)
+        async def after_command(ev: ToolCallCompleted, ctx: RunContext[Any]) -> None:
+            pending = commands.pop(ev.call.id, None)
+            if pending is not None and ctx.workspace is not None:
+                await self._prune(ctx.workspace, *pending)
 
         @hooks.on(ToolCallStarted)
         async def before_write(ev: ToolCallStarted, ctx: RunContext[Any]) -> None:
             session = ctx.workspace
-            if ev.call.name not in WRITE_TOOLS or session is None or not ctx.run_id:
+            name = ev.call.name
+            if session is None or not ctx.run_id:
                 return
-            path = _path_argument(ev.call.arguments)
-            if path is None:
+            if name in WRITE_TOOLS:
+                path = _arguments(ev.call.arguments).get("path")
+                paths = [path] if isinstance(path, str) and path else []
+            elif name == SHELL_TOOL:
+                paths = _shell_paths(_arguments(ev.call.arguments))
+            else:
+                return
+            if not paths:
                 return
             if not facts:
                 facts.append(await self.facts(ctx))
@@ -393,7 +482,13 @@ class FileOriginals:
             if label is None:
                 label = provisional_title(text_of(opening.content))
             version = Version(turn=ref, label=label, task=run.task is not None)
-            await self._capture(session, run, path, version)
+            if name == SHELL_TOOL:
+                version.source = "shell"
+                kept = await self._capture_shell(session, run, paths, version)
+                if kept:
+                    commands[ev.call.id] = (run, kept)
+            else:
+                await self._capture(session, run, paths[0], version)
 
         return PluginInstance(hooks=hooks)
 
@@ -404,12 +499,7 @@ class FileOriginals:
         # a record without content is never restored, so that is enough.
         path, data = arg, None
         try:
-            verdict = session.decide_path(arg)
-            if inspect.isawaitable(verdict):
-                verdict = await verdict
-            if verdict.action != "allow":
-                # ``read_bytes`` lets an "ask" path through: no copy of what
-                # the person never agreed to show.
+            if not await _readable(session, arg):
                 version.reason = "not_allowed"
             else:
                 try:
@@ -452,13 +542,142 @@ class FileOriginals:
             version.kept, version.reason = False, "store_error"
             await self.store.add(run.chat, run.workspace, path, version)
 
+    async def _capture_shell(
+        self,
+        session: WorkspaceSession,
+        run: RunFacts,
+        paths: list[str],
+        template: Version,
+    ) -> list[_Kept]:
+        """A copy of each file in ``paths`` (a command's, see
+        :func:`_shell_paths`) this turn has none of, up to
+        :data:`MAX_SHELL_FILES` / :data:`MAX_SHELL_BYTES`, looking at
+        :data:`MAX_SHELL_CLAIMS` at most. Naming a file is no sign the
+        command writes it: what can't be copied leaves no record, and what
+        is kept goes again once the command leaves it as it was
+        (:meth:`_prune`)."""
+        assert template.turn is not None
+        kept: list[_Kept] = []
+        files, room = MAX_SHELL_FILES, MAX_SHELL_BYTES
+        for arg in paths[:MAX_SHELL_CLAIMS]:
+            if files == 0:
+                break
+            cap = min(MAX_FILE_BYTES, room)
+            try:
+                if not await _readable(session, arg):
+                    continue
+                st = await session.stat(arg)
+                if st.is_dir or st.size is None or st.size > cap:
+                    continue
+                key = file_key(run.workspace, st.path)
+                if await self.store.captured(run.chat, key, template.turn):
+                    continue
+                read = await session.read_bytes(arg, max_bytes=cap)
+                if read.path != st.path:
+                    continue
+                version = template.model_copy(update={"id": uuid.uuid4().hex})
+                # Not yet known to be a change: it must not push out real
+                # history before the prune decides (:meth:`_prune`).
+                added = await self.store.add(
+                    run.chat, run.workspace, read.path, version, read.data, limits=False
+                )
+            except FileNotFoundError:
+                continue
+            except Exception as exc:  # noqa: BLE001 — a candidate; the command goes on
+                log.warning("could not keep %s before a command: %s", arg, exc)
+                continue
+            if added is not None:
+                files, room = files - 1, room - len(read.data)
+                kept.append(_Kept(key, st, added))
+        return kept
 
-def _path_argument(arguments: str) -> str | None:
+    async def _prune(
+        self, session: WorkspaceSession, run: RunFacts, kept: list[_Kept]
+    ) -> None:
+        """Once a command has ended, however: drop each of its versions whose
+        file holds the same bytes — a command naming a file mostly reads it —
+        and put the rest under the limits their adds left out. A file gone
+        or changed keeps its version; so does any doubt. All drops come
+        before any limit, so no copy about to go counts against the quota."""
+        changed: list[_Kept] = []
+        for k in kept:
+            same = False
+            try:
+                now = await session.stat(k.before.path)
+                # Not the time: a `touch` or a rewrite of the same bytes
+                # moves it, and an edit within one coarse tick doesn't.
+                if (now.path, now.size) == (k.before.path, k.before.size):
+                    read = await session.read_bytes(
+                        k.before.path, max_bytes=MAX_FILE_BYTES
+                    )
+                    same = read.path == k.before.path and (
+                        hashlib.sha256(read.data).hexdigest() == k.version.sha
+                    )
+            except Exception as exc:  # noqa: BLE001 — a kept version is today's state
+                if not isinstance(exc, FileNotFoundError):
+                    log.warning("could not check %s after a command: %s", k.key, exc)
+            if not same:
+                changed.append(k)
+                continue
+            try:
+                await self.store.drop(run.chat, k.key, k.version.id)
+            except Exception as exc:  # noqa: BLE001 — the copy stays: today's state
+                log.warning("could not drop a copy of %s: %s", k.key, exc)
+        for k in changed:
+            try:
+                await self.store.limit(run.chat, k.key, k.version.sha)
+            except Exception as exc:  # noqa: BLE001 — the next add applies them
+                log.warning("could not apply the limits to %s: %s", k.key, exc)
+
+
+@dataclass(frozen=True)
+class _Kept:
+    """A version a command's capture stored, and its file's stat then."""
+
+    key: str
+    before: DirEntry
+    version: Version
+
+
+async def _readable(session: WorkspaceSession, path: str) -> bool:
+    """Whether the run's policy plainly allows reading ``path``:
+    ``read_bytes`` lets an "ask" path through, and no copy is made of what
+    the person never agreed to show."""
+    verdict = session.decide_path(path)
+    if inspect.isawaitable(verdict):
+        verdict = await verdict
+    return verdict.action == "allow"
+
+
+def _arguments(arguments: str) -> dict[str, Any]:
     try:
-        path = json.loads(arguments).get("path")
-    except (ValueError, AttributeError):
-        return None
-    return path if isinstance(path, str) and path else None
+        args = json.loads(arguments)
+    except ValueError:
+        return {}
+    return args if isinstance(args, dict) else {}
+
+
+def _shell_paths(args: dict[str, Any]) -> list[str]:
+    """The files a foreground ``shell`` command names (``extract_path_claims``),
+    each relative one put under the command's ``cwd`` for the engine to
+    resolve — links and ``..`` as the shell will."""
+    command, cwd = args.get("command"), args.get("cwd", ".")
+    if not isinstance(command, str) or not isinstance(cwd, str):
+        return []
+    try:
+        # Read as the tool's own ``bool`` argument reads it ("false" too).
+        if TypeAdapter(bool).validate_python(args.get("background", False)):
+            return []
+    except ValidationError:
+        return []  # the tool refuses it too
+    base = "" if cwd in ("", ".") else cwd.rstrip("/\\") + "/"
+    out: list[str] = []
+    for _, token in extract_path_claims(command):
+        rooted = token.startswith(("/", "~")) or PureWindowsPath(token).is_absolute()
+        path = token if rooted else base + token
+        if path not in out:
+            out.append(path)
+    return out
 
 
 def _turn(

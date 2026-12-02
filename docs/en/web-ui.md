@@ -622,7 +622,10 @@ gzipped beside the chat database, in `<db>.originals/` (by default
 `~/.lovia/lovia.db.originals/`): 20 versions a file, 100 MB a chat (the oldest
 emptied first), nothing over 10 MB, and a chat's are deleted after 30 days
 without activity or within the hour after the chat is. A restore is refused
-while a run in the chat or its tasks is going. `default_app(originals=False)`
+while a run in the chat or its tasks is going. You can also just ask the
+assistant to put a file back: its `restore_file` tool writes the stored
+version back instead of rewriting the file from memory, and keeps what it
+overwrites as a version too. `default_app(originals=False)`
 turns this off; an in-memory database (`--db :memory:`) keeps none.
 
 **Files** is the folder tree: a folder opens in place, a folder holding

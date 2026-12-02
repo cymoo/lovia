@@ -1,6 +1,6 @@
 # 文件面板：改动前的版本、对比、一键还原
 
-> 状态：第 1 步已实现（#635–#637），第 2 步作为试验实现（#639） · 2026-12-02 重写（取代同日的第一版），之后并入了一轮评审和存储上限，变化见文末"修订记录" · 范围：只改 `lovia/web`：新增 `originals.py`（插件、存储、自己的路由），改 `static/js/files.js` 的查看器，`builder.py`、`default.py`、`/api/info` 各一处接线。core、workspace 引擎、`changes.py`、`store.py`、数据库都不改。
+> 状态：三步都已实现：第 1 步（#635–#637），第 2 步作为试验（#639），第 3 步（#PR） · 2026-12-02 重写（取代同日的第一版），之后并入了一轮评审和存储上限，变化见文末"修订记录" · 范围：只改 `lovia/web`：新增 `originals.py`（插件、存储、自己的路由），改 `static/js/files.js` 的查看器，`builder.py`、`default.py`、`/api/info` 各一处接线。core、workspace 引擎、`changes.py`、`store.py`、数据库都不改。
 >
 > 代码引用指向 `main`（`30af086b`，v0.9.354）。相关：#146、[web-files-changes.md](web-files-changes.md)。
 
@@ -35,7 +35,7 @@
 | 聊了五轮，只不满意最后一轮 | 只撤掉最后一轮，前四轮留着 | 每条消息留一个版本，"撤销改动"回到最近一条之前 |
 | 撤销后又后悔 | 再换回来 | 写回前的内容也是一个版本，提示上有"恢复"/"撤销" |
 | 文件是 Word、PPT | 同样有后悔药 | 第 2 步，只能覆盖一部分（见"覆盖范围"） |
-| 直接对助手说"改回去" | 助手真的改回原样，而不是凭记忆重写 | 第 3 步：给助手一个还原工具 |
+| 直接对助手说"改回去" | 助手真的改回原样，而不是凭记忆重写 | 第 3 步：助手的 `restore_file` 工具，与界面的还原共用同一段逻辑 |
 
 ## 现状
 
@@ -201,7 +201,7 @@ core 里不经过 web 的子代理不在范围内：这个功能只在 web 层�
 
 | 接触点 | 内容 |
 | --- | --- |
-| `lovia/web/originals.py` | 全部内容：存储、插件、四个接口、清理 |
+| `lovia/web/originals.py` | 全部内容：存储、插件（含 `restore_file` 工具）、四个接口、清理 |
 | `builder.py` | 给父 agent 和 `lovia.sub` 挂上插件；把版本目录列为每个本机工作区的拒绝路径 |
 | `web/subagents.py` | 空目录的自克隆补挂插件（§6） |
 | `default.py` | 把路由挂进现有的 API 守卫。一个参数可以关掉整个功能 |
@@ -265,6 +265,17 @@ Word、PPT、表格由脚本生成或修改，不经过文件工具，只有命�
 - 工具是 `restore_file(path)`，默认还原到最近一个版本；助手拿不到也不需要版本 id，需要更早的版本时由工具列出可选项。
 - 走 run 自己的 session（`ctx.workspace`）和正常的读写审批，不借用界面那条路径的权限，也不受"有 run 在跑就拒绝"的限制。
 - 与界面的还原共用"先存当前内容、再写回"的那段逻辑，返回实际改了哪个文件、哪个版本。
+
+**第 3 步做成的样子**（#PR，v0.9.359）：
+
+- 同一个插件多给一个工具 `restore_file(path, version?, list_versions?)` 和一段说明，所以它只出现在留底的地方：web 助手和它的子任务，功能开着时。子任务还原的是顶层对话的版本。
+- **默认版本**与查看器的"撤销改动"相同：这个文件最新的 `before_turn`。它是"最近一条改了这个文件的消息之前"，不管那条消息是上一条还是工具调用所在的这一条：这一轮先写过，版本就是这一轮第一次写之前的；这一轮没写过，就是上一个写过它的轮的。`restore_file` 本身不在 `WRITE_TOOLS` 里，不留 `before_turn`，它的记录是 `before_restore`。默认版本没有内容（原本不存在、未保留）时报错并说明原因，不往更早的找。
+- **更早的版本**：`list_versions=true` 列出这个文件的版本，新的在前，每行是 id 前 8 位、时间、名字（"before “消息开头”"、"before task “标题”"、"before a restore"）、有没有内容，默认的那个注明；再用 `version=<id>` 还原。选的是参数而不是另一个工具：多一个只读工具要多一份描述和一处接线，参数只多一个分支。列出只要读权限，还原和 `edit_file` 一样要读和写。
+- **审批**：工具的 `permission` 就是 `edit_file` 的 `path_permission("read", "write")`，同一个 verdict、同样的授权范围，"询问"照常走审批，"拒绝"照常拒绝。不需要改引擎。
+- **共用的核心** `put_back`：stat、读当前内容存成 `before_restore`、再 stat、写，三次不一致就放弃。界面的接口先按条目开一个只能读写这个文件的 session 再调它；工具直接用 run 的 session。
+- **stale 基线**：写回走 session 的 `write_bytes`，它写完把基线设成写入后的状态，助手之后的 `edit_file` 与它自己写过之后一样。反过来，`write_bytes` 写之前也做 stale 检查：助手读过这个文件、之后它又被别人（用户、shell 命令）改过时，还原会被拒绝，提示先重读。这时当前内容已经存成了 `before_restore`，重读后再还原不会丢东西，只是多一条内容相同的记录。
+- **返回**：`Restored a.txt to the version from 2026-12-03 14:02:11 (before “make it formal”). What it held just before is kept as version 3f2a9c1b.` 文件不在时写成"made again"；内容本来就是那个版本时说"nothing changed"。错误带提示：文件没有版本时列出本对话有版本的文件；版本没有内容时说明原因并提示 `list_versions`。
+- 查看器不用改：工具留下的 `before_restore` 和界面留下的一样出现在历史里。
 
 ## 不做
 

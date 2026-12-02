@@ -3,10 +3,10 @@
 The :class:`FileOriginals` plugin stores a **version** of a file the first
 time a turn's ``write_file`` / ``edit_file`` reaches it, or a ``shell``
 command names it (a trial; dropped again when the command left it as it
-was); :class:`Originals`
-keeps them on disk, one directory per top-level chat (a chat and its tasks
-share one); :func:`build_originals_router` lists, serves, diffs and
-restores them. ``default_app`` mounts the plugin, and ``build_api_router``
+was), and gives the assistant ``restore_file`` to put one back;
+:class:`Originals` keeps them on disk, one directory per top-level chat (a
+chat and its tasks share one); :func:`build_originals_router` lists, serves,
+diffs and restores them. ``default_app`` mounts the plugin, and ``build_api_router``
 the routes when its runtime carries one; nothing else knows of either.
 Design: ``docs/design/web-file-originals.md``.
 """
@@ -31,7 +31,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
@@ -43,16 +43,20 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
     raise_missing_web_extra(exc)
 
+from ..approvals import Decision, Verdict
 from ..events import ToolCallCompleted, ToolCallStarted
+from ..exceptions import ToolError
 from ..hooks import AgentHooks
 from ..parts import text_of
 from ..plugins.base import PluginInstance
 from ..run_context import RunContext
+from ..tools import tool
 from ..transcript import InputEntry, TranscriptEntry
 from ..workspace.command_guard import extract_path_claims
 from ..workspace.errors import FileTooLargeError, WorkspaceError
 from ..workspace.policy import PathRule, WorkspacePolicy
 from ..workspace.protocol import WorkspaceSession
+from ..workspace.tools import path_permission, require_workspace
 from ..workspace.types import DirEntry, WorkspaceLimits
 from .errors import WebError
 from .goal import REPORT_ORIGINS
@@ -455,8 +459,14 @@ class FileOriginals:
             if pending is not None and ctx.workspace is not None:
                 await self._prune(ctx.workspace, *pending)
 
+        async def run_facts(ctx: RunContext[Any]) -> RunFacts | None:
+            if not facts:
+                facts.append(await self.facts(ctx))
+            return facts[0]
+
         @hooks.on(ToolCallStarted)
         async def before_write(ev: ToolCallStarted, ctx: RunContext[Any]) -> None:
+            # Not restore_file: its ``before_restore`` version is its record.
             session = ctx.workspace
             name = ev.call.name
             if session is None or not ctx.run_id:
@@ -470,9 +480,7 @@ class FileOriginals:
                 return
             if not paths:
                 return
-            if not facts:
-                facts.append(await self.facts(ctx))
-            run = facts[0]
+            run = await run_facts(ctx)
             turn = _turn(ctx.entries, run.history) if run is not None else None
             if run is None or turn is None:
                 return
@@ -490,7 +498,111 @@ class FileOriginals:
             else:
                 await self._capture(session, run, paths[0], version)
 
-        return PluginInstance(hooks=hooks)
+        @tool(
+            name="restore_file",
+            description=_RESTORE_DESCRIPTION,
+            permission=_restore_permission,
+            parallel=False,
+            retries=0,
+        )
+        async def restore_file(
+            ctx: RunContext[Any],
+            path: Annotated[str, "Workspace-relative or absolute file path."],
+            version: Annotated[
+                str | None, "A version's id from list_versions; omit for the default."
+            ] = None,
+            list_versions: Annotated[
+                bool, "List the file's versions instead; changes nothing."
+            ] = False,
+        ) -> str:
+            session = require_workspace(ctx)
+            run = await run_facts(ctx)
+            if run is None:
+                raise ToolError("this chat keeps no versions of files")
+            return await self._restore_tool(session, run, path, version, list_versions)
+
+        return PluginInstance(
+            hooks=hooks, tools=[restore_file], instructions=_RESTORE_INSTRUCTIONS
+        )
+
+    async def _restore_tool(
+        self,
+        session: WorkspaceSession,
+        run: RunFacts,
+        arg: str,
+        vid: str | None,
+        listing: bool,
+    ) -> str:
+        """``restore_file``: through the run's own session, so its policy and
+        approvals hold, and never refused for a run being active — it is the
+        run."""
+        try:
+            path = (await session.stat(arg)).path
+        except FileNotFoundError as exc:
+            text = str(exc)
+            if not text.startswith(_MISSING):
+                raise
+            path = text.removeprefix(_MISSING)
+        entries = await self.store.entries(run.chat)
+        key = file_key(run.workspace, path)
+        entry = entries.get(key)
+        if entry is None:
+            others = sorted(
+                e.path for e in entries.values() if e.workspace == run.workspace
+            )
+            raise ToolError(
+                f"no versions of {path} are kept",
+                hint=(
+                    "files with versions: " + ", ".join(others[:20])
+                    if others
+                    else "no file in this chat has any"
+                ),
+            )
+        latest = next(
+            (v for v in reversed(entry.versions) if v.kind == "before_turn"), None
+        )
+        if listing:
+            return _listing(path, entry, latest)
+        if vid is None:
+            chosen = latest
+        else:
+            found = [v for v in entry.versions if v.id.startswith(vid)] if vid else []
+            chosen = found[0] if len(found) == 1 else None
+        if chosen is None or not chosen.kept:
+            why = (
+                f"there is no version {vid!r}"
+                if chosen is None
+                else _holds_nothing(chosen)
+            )
+            raise ToolError(
+                f"{path} was not restored: {why}",
+                hint="list_versions=true lists its versions",
+            )
+        try:
+            data = await self.store.content(run.chat, chosen)
+        except (FileNotFoundError, ValueError) as exc:
+            raise ToolError(f"{path} was not restored: {exc}") from None
+        try:
+            kept = await put_back(self.store, session, run.chat, entry, data)
+        except FileTooLargeError as exc:
+            raise ToolError(
+                f"{path} was not restored: what it holds now is too large to keep",
+                hint=str(exc),
+            ) from None
+        except WebError as exc:
+            detail = cast("dict[str, str]", exc.detail)
+            raise ToolError(
+                f"{path} was not restored: {detail['message']}", hint=detail.get("hint")
+            ) from None
+        name = f"the version from {_when(chosen)} ({_name(chosen)})"
+        if kept is None:
+            return f"{path} was missing; made again as {name}."
+        if kept.sha == chosen.sha:
+            return f"{path} already held {name}; nothing changed."
+        return (
+            f"Restored {path} to {name}. What it held just before is kept "
+            f"as version {kept.id[:8]}."
+        )
 
     async def _capture(
         self, session: WorkspaceSession, run: RunFacts, arg: str, version: Version
@@ -637,6 +749,76 @@ class _Kept:
     key: str
     before: DirEntry
     version: Version
+
+
+_RESTORE_INSTRUCTIONS = (
+    "## Restoring files\n"
+    "When the user asks to undo or go back on a change to a file, use "
+    "`restore_file` rather than rewriting the file from memory. Versions are "
+    "kept of files changed with the file tools or by a shell command that "
+    "names them; a file with no version can't be restored."
+)
+
+_RESTORE_DESCRIPTION = (
+    "Put a file back to a stored version: by default what it held before the "
+    "latest message that changed it.\n"
+    "- What the file holds now is kept as a version first, so a restore can "
+    "be undone by restoring that one.\n"
+    "- list_versions=true lists the file's versions, newest first, with their "
+    "ids; pass one as version to restore it.\n"
+    "- A file that did not exist before is not deleted."
+)
+
+# What a version without content says about itself.
+_REASONS: dict[str, str] = {
+    "too_large": "it was too large to keep",
+    "not_allowed": "reading it was not allowed",
+    "read_error": "it could not be read",
+    "store_error": "it could not be stored",
+    "cleaned": "it was removed to make room",
+}
+
+
+def _restore_permission(
+    args: dict[str, Any], ctx: RunContext[Any]
+) -> "Decision | Verdict | Awaitable[Decision | Verdict]":
+    """``edit_file``'s verdict for the path; a listing needs only a read."""
+    ops: tuple[Literal["read", "write"], ...] = (
+        ("read",) if args.get("list_versions") is True else ("read", "write")
+    )
+    return path_permission(*ops)(args, ctx)
+
+
+def _when(v: Version) -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(v.at))
+
+
+def _name(v: Version) -> str:
+    if v.kind == "before_restore":
+        return "before a restore"
+    if v.task:
+        return f"before task “{v.label}”"
+    return f"before “{v.label}”" if v.label else "before a message"
+
+
+def _holds_nothing(v: Version) -> str:
+    if not v.existed:
+        return f"it did not exist {_name(v)}, and restoring never deletes a file"
+    return f"that version holds no content: {_REASONS.get(v.reason or '', 'not kept')}"
+
+
+def _listing(path: str, entry: Entry, latest: Version | None) -> str:
+    lines = [f"Versions of {path}, newest first:"]
+    for v in reversed(entry.versions):
+        parts = [v.id[:8], _when(v), _name(v)]
+        if not v.existed:
+            parts.append("did not exist")
+        elif not v.kept:
+            parts.append(f"no content: {_REASONS.get(v.reason or '', 'not kept')}")
+        if v is latest:
+            parts.append("the default")
+        lines.append("- " + " · ".join(parts))
+    return "\n".join(lines)
 
 
 async def _readable(session: WorkspaceSession, path: str) -> bool:
@@ -851,12 +1033,95 @@ def _lines(text: str) -> list[str]:
 
 
 def _with_download(exc: WebError, own: bool = True) -> WebError:
-    """``exc`` with a hint saying what still works — the download — unless
-    it has one (``own``) of its own."""
+    """``exc`` with a hint saying what still works — the download — after
+    its own (``own``), if it has one."""
     detail = cast("dict[str, str]", exc.detail)
     hint = detail.get("hint") if own else None
     return WebError(
-        exc.status_code, exc.code, detail["message"], hint=hint or _DOWNLOAD
+        exc.status_code,
+        exc.code,
+        detail["message"],
+        hint=f"{hint}; {_DOWNLOAD}" if hint else _DOWNLOAD,
+    )
+
+
+def _moved(where: str) -> WebError:
+    return WebError(
+        409,
+        "file_moved",
+        f"the file's path now leads to {where}",
+        hint="a link changed where it points",
+    )
+
+
+async def put_back(
+    store: Originals,
+    files: WorkspaceSession,
+    chat: str,
+    entry: Entry,
+    data: bytes,
+) -> Version | None:
+    """Write ``data`` (a version's content) back to ``entry``'s file through
+    ``files`` (design §5), for the UI's restore and ``restore_file`` alike:
+    what the file holds now is kept first as a ``before_restore`` version,
+    and returned — None when the file was gone and is made again. A file
+    saved between the read and the write starts it over, up to
+    :data:`RESTORE_TRIES` times. Raises :class:`WebError`, and what ``files``
+    raises."""
+    path = entry.path
+    for _ in range(RESTORE_TRIES):
+        try:
+            before = await files.stat(path)
+        except FileNotFoundError as exc:
+            text = str(exc)
+            if not text.startswith(_MISSING):
+                raise
+            if text.removeprefix(_MISSING) != path:
+                raise _moved(text.removeprefix(_MISSING)) from exc
+            # Recreated; no undo, which would be a delete. Created only if
+            # still absent, so a file saved meanwhile is kept and found on
+            # the next try.
+            made = await files.write_bytes(path, data, create_only=True)
+            if made.ok:
+                return None
+            continue
+        if before.is_dir or before.path != path:
+            raise _moved(before.path)
+        try:
+            now = await files.read_bytes(path, max_bytes=MAX_FILE_BYTES)
+        except FileNotFoundError:
+            continue  # deleted meanwhile: the next try recreates it
+        if now.path != path:
+            raise _moved(now.path)
+        kept = Version(kind="before_restore")
+        try:
+            added = await store.add(chat, entry.workspace, path, kept, now.data)
+        except OSError as exc:
+            added = None
+            log.warning("could not keep %s before restoring it: %s", path, exc)
+        if added is None:
+            raise WebError(
+                500,
+                "workspace_io_error",
+                "what the file holds now could not be kept",
+            )
+        try:
+            after = await files.stat(path)
+        except FileNotFoundError:
+            continue
+        if (after.path, after.size, after.mtime) != (
+            before.path,
+            before.size,
+            before.mtime,
+        ):
+            continue  # saved again meanwhile: keep that, too
+        await files.write_bytes(path, data)
+        return added
+    raise WebError(
+        409,
+        "file_changing",
+        "the file kept changing while it was being restored",
+        hint="try again once nothing is saving it",
     )
 
 
@@ -992,18 +1257,10 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
             except FileTooLargeError:
                 return WorkspaceDiff(path=entry.path, diff="", truncated=True)
         if now.path != entry.path:
-            raise _moved(now.path)
+            raise _with_download(_moved(now.path))
         if now.data == old:  # binary or not: nothing changed
             return WorkspaceDiff(path=entry.path, diff="")
         return await asyncio.to_thread(_unified, entry.path, old, now.data)
-
-    def _moved(where: str) -> WebError:
-        return WebError(
-            409,
-            "file_moved",
-            f"the file's path now leads to {where}",
-            hint="a link changed where it points; " + _DOWNLOAD,
-        )
 
     @router.post("/api/originals/restore", response_model=Restored)
     async def restore(body: RestoreRequest) -> Restored:
@@ -1047,59 +1304,7 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
                 why = verdict.reason or "this file may not be read or written"
                 raise WebError(403, "path_denied", why)
         async with _view(cfg, policy=restore_policy(cfg.policy, target)) as files:
-            for _ in range(RESTORE_TRIES):
-                try:
-                    before = await files.stat(path)
-                except FileNotFoundError as exc:
-                    text = str(exc)
-                    if not text.startswith(_MISSING):
-                        raise
-                    if text.removeprefix(_MISSING) != path:
-                        raise _moved(text.removeprefix(_MISSING)) from exc
-                    # Recreated; no undo, which would be a delete. Created
-                    # only if still absent, so a file saved meanwhile is
-                    # kept and found on the next try.
-                    made = await files.write_bytes(path, data, create_only=True)
-                    if made.ok:
-                        return Restored(path=path, undo=None)
-                    continue
-                if before.is_dir or before.path != path:
-                    raise _moved(before.path)
-                try:
-                    now = await files.read_bytes(path, max_bytes=MAX_FILE_BYTES)
-                except FileNotFoundError:
-                    continue  # deleted meanwhile: the next try recreates it
-                if now.path != path:
-                    raise _moved(now.path)
-                kept = Version(kind="before_restore")
-                try:
-                    added = await store.add(chat, entry.workspace, path, kept, now.data)
-                except OSError as exc:
-                    added = None
-                    log.warning("could not keep %s before restoring it: %s", path, exc)
-                if added is None:
-                    raise WebError(
-                        500,
-                        "workspace_io_error",
-                        "what the file holds now could not be kept",
-                    )
-                try:
-                    after = await files.stat(path)
-                except FileNotFoundError:
-                    continue
-                if (after.path, after.size, after.mtime) != (
-                    before.path,
-                    before.size,
-                    before.mtime,
-                ):
-                    continue  # saved again meanwhile: keep that, too
-                await files.write_bytes(path, data)
-                return Restored(path=path, undo=added.id)
-        raise WebError(
-            409,
-            "file_changing",
-            "the file kept changing while it was being restored",
-            hint="try again once nothing is saving it",
-        )
+            kept = await put_back(store, files, chat, entry, data)
+        return Restored(path=path, undo=kept.id if kept else None)
 
     return router

@@ -1379,10 +1379,10 @@ the app's store holds: add it only where those chats all belong to one person.
 ## Goal
 
 `Goal()` is what the page's [`/goal`](web-ui.md#goals) stands on: an
-`update_goal(objective, status)` tool, and an
-[output guardrail](guardrails.md#send-the-run-back) that sends an answer back
-while the goal the tool recorded is `active` (`complete`, `blocked` and
-`cancelled` settle it).
+`update_goal(objective, status)` tool, a `get_goal()` that reads the goal
+back, and an [output guardrail](guardrails.md#send-the-run-back) that sends
+an answer back while the goal recorded is `active` (`complete`, `blocked`
+and `cancelled` settle it).
 
 ```python
 from lovia.web import Goal
@@ -1397,9 +1397,10 @@ agent = Agent(name="coder", model="<model>", plugins=[Goal()],
 - **Raise `output_continue_limit`.** The default allows three rounds a run;
   `lovia web` gives its assistant 15. Out of rounds, the answer stands — the
   guardrail never fails a run — and the next run is held to the goal again.
-- **Only a run the user instructs is held to it**: one whose newest
-  instruction has origin `user`, not `agent` (a fork's task) or `scheduler`.
-  Reports (`subagent`, a process's exit) change nothing.
+- **Only a run the user instructs is held to it, or may change it**: one
+  whose newest instruction has origin `user`, not `agent` (a fork's task) or
+  `scheduler`. Such a run can still read the goal. Reports (`subagent`, a
+  process's exit) change nothing.
 - **The model judges completion.** For a judge of your own, or a check that
   runs something, write the guardrail yourself:
   [Work until a goal is met](guardrails.md#recipes).

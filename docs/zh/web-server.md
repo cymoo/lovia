@@ -1180,7 +1180,8 @@ lovia 的数据库：
 ## 目标
 
 页面上的 [`/goal`](web-ui.md#目标) 靠的是 `Goal()`：一个 `update_goal(objective, status)` 工具，
-加一个[输出护栏](guardrails.md#把-run-送回去)。工具记下的目标还是 `active` 时，护栏把答案送回去
+一个把目标读回来的 `get_goal()`，加一个[输出护栏](guardrails.md#把-run-送回去)。记下的目标还是
+`active` 时，护栏把答案送回去
 （`complete`、`blocked`、`cancelled` 都算了结）。
 
 ```python
@@ -1194,8 +1195,9 @@ agent = Agent(name="coder", model="<model>", plugins=[Goal()],
   在，它就在；对话的分支也带着它。
 - **调大 `output_continue_limit`。** 默认每次 Run 只允许三轮；`lovia web` 给助手的是 15。轮次用完时
   答案算通过（这个护栏不会让 Run 失败），下一次 Run 仍然受目标约束。
-- **只约束用户发起的 Run**：最新一条指令的 origin 是 `user` 才算，`agent`（fork 的任务）和
-  `scheduler` 不算。报告（`subagent`、进程退出）不影响判断。
+- **只约束用户发起的 Run，也只有它能改目标**：最新一条指令的 origin 是 `user` 才算，`agent`
+  （fork 的任务）和 `scheduler` 不算；这样的 Run 仍然可以读目标。报告（`subagent`、进程退出）
+  不影响判断。
 - **是否完成由模型判断。** 想用自己的裁判，或者靠运行什么来检查，就自己写护栏：
   [做到目标达成为止](guardrails.md#常见写法)。
 

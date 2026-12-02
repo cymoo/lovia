@@ -82,17 +82,35 @@ async def test_a_run_someone_else_instructed_is_not_held_to_it(origin: str) -> N
     agent = _agent([_goal(), text("one"), text("two")], output_continue_limit=0)
     await Runner.run(agent, "go", session=session, session_id="s")
 
-    # A fork's task or a scheduled instruction, on the chat's transcript.
-    agent = agent.clone(
-        model=ScriptedProvider([text("the one file")]), output_continue_limit=3
-    )
+    # A fork's task or a scheduled instruction, on the chat's transcript: it
+    # can read the goal, not change it, and its answer is not sent back.
+    script = [_goal("complete"), call("get_goal", {}, call_id="r"), text("one file")]
+    agent = agent.clone(model=ScriptedProvider(script), output_continue_limit=3)
     result = await Runner.run(
         agent,
         [user("look at one file", origin=origin)],
         session=session,
         session_id="s",
     )
-    assert result.turns == 1
+    refused, read = [m.text for m in result.messages if m.role == "tool"]
+    assert "only a run they started changes it" in refused
+    assert read == f"Goal (active): {OBJECTIVE}"
+    assert result.turns == 3
+
+    # The user's next run is still held to the goal they set.
+    agent = agent.clone(
+        model=ScriptedProvider([text("so?"), text("still on it")]),
+        output_continue_limit=1,
+    )
+    result = await Runner.run(agent, "and?", session=session, session_id="s")
+    assert result.output == "still on it"
+
+
+async def test_get_goal_with_none_set() -> None:
+    agent = _agent([call("get_goal", {}, call_id="r"), text("none")])
+    result = await Runner.run(agent, "what is the goal?")
+    (read,) = [m.text for m in result.messages if m.role == "tool"]
+    assert read == "No goal has been set in this chat."
 
 
 def test_a_report_does_not_change_whose_run_it_is() -> None:

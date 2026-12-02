@@ -53,7 +53,8 @@ _INSTRUCTIONS = (
     "evidence you have seen in this conversation (the passing run, the "
     "output), and say what it is; `blocked` when only the user can get you "
     "further, and say what you need; `cancelled` when the user withdraws it. "
-    "A blocked goal the user unblocks is `active` again."
+    "A blocked goal the user unblocks is `active` again. `get_goal` reads "
+    "the goal back when you no longer have it in view."
 )
 
 _TOOL_DESCRIPTION = (
@@ -79,9 +80,24 @@ async def update_goal(
 ) -> str:
     if not objective.strip():
         raise ToolError("a goal needs an objective")
+    if not _user_directed(ctx.entries):
+        # A fork or a scheduled run works on the chat's transcript: a write
+        # of its own would replace the goal the user set.
+        raise ToolError("the goal is the user's: only a run they started changes it")
     if status == "active":
         return f"Goal set: {objective}"
     return f"Goal {status}: {objective}"
+
+
+@tool(idempotent=True)
+async def get_goal(ctx: RunContext[Any]) -> str:
+    """Read this chat's goal and its status, as last recorded."""
+    # From the transcript, not from what the model still sees: compaction
+    # may have taken the write out of its view.
+    goal = goal_from_entries(ctx.entries)
+    if goal is None:
+        return "No goal has been set in this chat."
+    return f"Goal ({goal.status}): {goal.objective}"
 
 
 def goal_from_entries(entries: list[TranscriptEntry]) -> GoalState | None:
@@ -165,7 +181,7 @@ class Goal:
 
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         return PluginInstance(
-            tools=[update_goal],
+            tools=[update_goal, get_goal],
             instructions=self.instructions,
             output_guardrails=[_goal_settled],
         )

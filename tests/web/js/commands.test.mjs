@@ -64,7 +64,7 @@ test('built-ins offer review in a workspace and branch in a branchable chat', as
   await commands.runCommand('goal', '', chat.id);
   assert.match(sent[0], /^Goal: every test passes\n\nRecord this goal with update_goal/);
   assert.match(sent[1], /mark it cancelled with update_goal/);
-  assert.match(sent[2], /^What is the current goal/);
+  assert.match(sent[2], /^Read the current goal with get_goal/);
 });
 
 test('a name is typed after a slash: lower-case, digits and dashes', () => {

@@ -31,7 +31,7 @@ function hasWorkspace() {
  * @param {string} args
  */
 function goalPrompt(args) {
-  if (!args) return 'What is the current goal, and where does it stand?';
+  if (!args) return 'Read the current goal with get_goal, and say where it stands.';
   if (args.toLowerCase() === 'clear') {
     return 'Drop the current goal: mark it cancelled with update_goal.';
   }

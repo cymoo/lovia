@@ -1,7 +1,8 @@
 """File originals: what a file held before the assistant first wrote it in a turn.
 
 The :class:`FileOriginals` plugin stores a **version** of a file the first
-time a turn's ``write_file`` / ``edit_file`` reaches it; :class:`Originals`
+time a turn's ``write_file`` / ``edit_file`` reaches it, or a ``shell``
+command names it (a trial: naming is no sign of writing); :class:`Originals`
 keeps them on disk, one directory per top-level chat (a chat and its tasks
 share one); :func:`build_originals_router` lists, serves, diffs and
 restores them. ``default_app`` mounts the plugin, and ``build_api_router``
@@ -47,6 +48,7 @@ from ..parts import text_of
 from ..plugins.base import PluginInstance
 from ..run_context import RunContext
 from ..transcript import InputEntry, TranscriptEntry
+from ..workspace.command_guard import extract_path_claims
 from ..workspace.errors import FileTooLargeError, WorkspaceError
 from ..workspace.policy import PathRule, WorkspacePolicy
 from ..workspace.protocol import WorkspaceSession
@@ -68,6 +70,13 @@ if TYPE_CHECKING:
 log = logging.getLogger("lovia.web.originals")
 
 WRITE_TOOLS = frozenset({"write_file", "edit_file"})
+SHELL_TOOL = "shell"
+# A command that edits documents names a few; past this it is a glob, a build
+# or a cleanup, and a copy of each named file is not worth its room.
+MAX_SHELL_FILES = 8
+# What one command may add to its chat's MAX_CHAT_BYTES, so it can't push
+# the chat's other versions out.
+MAX_SHELL_BYTES = 20 * 1024 * 1024
 MAX_VERSIONS = 20
 MAX_CHAT_BYTES = 100 * 1024 * 1024
 EXPIRE_AFTER = 30 * 24 * 3600.0
@@ -362,8 +371,9 @@ FactsFn = Callable[[RunContext[Any]], Awaitable["RunFacts | None"]]
 @dataclass
 class FileOriginals:
     """Plugin: before a turn's first ``write_file`` / ``edit_file`` of a
-    file, store what the file holds — when the run's policy plainly allows
-    reading it. ``facts`` says where (``None``: the run stores nothing)."""
+    file, or ``shell`` command naming it, store what the file holds — when
+    the run's policy plainly allows reading it. ``facts`` says where
+    (``None``: the run stores nothing)."""
 
     store: Originals
     facts: FactsFn
@@ -376,10 +386,17 @@ class FileOriginals:
         @hooks.on(ToolCallStarted)
         async def before_write(ev: ToolCallStarted, ctx: RunContext[Any]) -> None:
             session = ctx.workspace
-            if ev.call.name not in WRITE_TOOLS or session is None or not ctx.run_id:
+            name = ev.call.name
+            if session is None or not ctx.run_id:
                 return
-            path = _path_argument(ev.call.arguments)
-            if path is None:
+            if name in WRITE_TOOLS:
+                path = _arguments(ev.call.arguments).get("path")
+                paths = [path] if isinstance(path, str) and path else []
+            elif name == SHELL_TOOL:
+                paths = _shell_paths(_arguments(ev.call.arguments))
+            else:
+                return
+            if not paths:
                 return
             if not facts:
                 facts.append(await self.facts(ctx))
@@ -393,7 +410,11 @@ class FileOriginals:
             if label is None:
                 label = provisional_title(text_of(opening.content))
             version = Version(turn=ref, label=label, task=run.task is not None)
-            await self._capture(session, run, path, version)
+            if name == SHELL_TOOL:
+                version.source = "shell"
+                await self._capture_shell(session, run, paths, version)
+            else:
+                await self._capture(session, run, paths[0], version)
 
         return PluginInstance(hooks=hooks)
 
@@ -404,12 +425,7 @@ class FileOriginals:
         # a record without content is never restored, so that is enough.
         path, data = arg, None
         try:
-            verdict = session.decide_path(arg)
-            if inspect.isawaitable(verdict):
-                verdict = await verdict
-            if verdict.action != "allow":
-                # ``read_bytes`` lets an "ask" path through: no copy of what
-                # the person never agreed to show.
+            if not await _readable(session, arg):
                 version.reason = "not_allowed"
             else:
                 try:
@@ -452,13 +468,83 @@ class FileOriginals:
             version.kept, version.reason = False, "store_error"
             await self.store.add(run.chat, run.workspace, path, version)
 
+    async def _capture_shell(
+        self,
+        session: WorkspaceSession,
+        run: RunFacts,
+        paths: list[str],
+        template: Version,
+    ) -> None:
+        """A copy of each file in ``paths`` (a command's, see
+        :func:`_shell_paths`) this turn has none of, up to
+        :data:`MAX_SHELL_FILES` / :data:`MAX_SHELL_BYTES`. Naming a file is no
+        sign the command writes it: what can't be copied leaves no record."""
+        assert template.turn is not None
+        files, room = MAX_SHELL_FILES, MAX_SHELL_BYTES
+        for arg in paths:
+            if files == 0:
+                break
+            cap = min(MAX_FILE_BYTES, room)
+            try:
+                if not await _readable(session, arg):
+                    continue
+                st = await session.stat(arg)
+                if st.is_dir or st.size is None or st.size > cap:
+                    continue
+                key = file_key(run.workspace, st.path)
+                if await self.store.captured(run.chat, key, template.turn):
+                    continue
+                read = await session.read_bytes(arg, max_bytes=cap)
+                if read.path != st.path:
+                    continue
+                version = template.model_copy(update={"id": uuid.uuid4().hex})
+                added = await self.store.add(
+                    run.chat, run.workspace, read.path, version, read.data
+                )
+            except FileNotFoundError:
+                continue
+            except Exception as exc:  # noqa: BLE001 — a candidate; the command goes on
+                log.warning("could not keep %s before a command: %s", arg, exc)
+                continue
+            if added is not None:
+                files, room = files - 1, room - len(read.data)
 
-def _path_argument(arguments: str) -> str | None:
+
+async def _readable(session: WorkspaceSession, path: str) -> bool:
+    """Whether the run's policy plainly allows reading ``path``:
+    ``read_bytes`` lets an "ask" path through, and no copy is made of what
+    the person never agreed to show."""
+    verdict = session.decide_path(path)
+    if inspect.isawaitable(verdict):
+        verdict = await verdict
+    return verdict.action == "allow"
+
+
+def _arguments(arguments: str) -> dict[str, Any]:
     try:
-        path = json.loads(arguments).get("path")
-    except (ValueError, AttributeError):
-        return None
-    return path if isinstance(path, str) and path else None
+        args = json.loads(arguments)
+    except ValueError:
+        return {}
+    return args if isinstance(args, dict) else {}
+
+
+def _shell_paths(args: dict[str, Any]) -> list[str]:
+    """The files a foreground ``shell`` command names (``extract_path_claims``),
+    each relative one put under the command's ``cwd`` for the engine to
+    resolve — links and ``..`` as the shell will."""
+    command, cwd = args.get("command"), args.get("cwd", ".")
+    if not isinstance(command, str) or not isinstance(cwd, str):
+        return []
+    if args.get("background"):
+        return []
+    base = "" if cwd in ("", ".") else cwd.rstrip("/\\") + "/"
+    out: list[str] = []
+    for _, token in extract_path_claims(command):
+        rooted = token.startswith(("/", "~")) or PureWindowsPath(token).is_absolute()
+        path = token if rooted else base + token
+        if path not in out:
+            out.append(path)
+    return out
 
 
 def _turn(

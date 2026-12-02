@@ -65,9 +65,11 @@ async def _contents(store: Originals, chat: str, key: str) -> list[bytes | None]
     return [await store.content(chat, v) if v.kept else None for v in entry.versions]
 
 
-def _served_bot(tmp_path: Path, script: list[Any], **kw: Any) -> tuple[Any, Originals]:
+def _served_bot(
+    tmp_path: Path, script: list[Any], mode: Any = "coding", **kw: Any
+) -> tuple[Any, Originals]:
     """A create_app bot whose writes keep originals, in ``tmp_path/ws`` (which
-    holds ``a.txt``: "old")."""
+    holds ``a.txt``: "old") in workspace mode ``mode``."""
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "a.txt").write_text("old")
@@ -79,7 +81,7 @@ def _served_bot(tmp_path: Path, script: list[Any], **kw: Any) -> tuple[Any, Orig
     agent = Agent(
         name="bot",
         model=_Flaky(script),
-        workspace=Workspace.local(str(ws)),
+        workspace=Workspace.local(str(ws), mode=mode),
         plugins=[plugin],
     )
     app = _app(agent, **kw)
@@ -355,10 +357,14 @@ def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
         runtime_module, "provider_from_string", lambda m, **_: models[m]
     )
 
-    def serve(parent: list[Any], task: list[Any], customize: Any = None) -> Any:
+    def serve(
+        parent: list[Any], task: list[Any], customize: Any = None, **assistant: Any
+    ) -> Any:
         models["main-model"] = _Model("main-model", parent, task)
         path = storage.config_path(tmp_path / "home")
-        config = WebConfig(assistant=AssistantConfig(memory=False, followups=False))
+        config = WebConfig(
+            assistant=AssistantConfig(memory=False, followups=False, **assistant)
+        )
         loaded = LoadedConfig(config, path, storage.display_path(path), exists=False)
         runtime = ConfigRuntime(
             deployment=Deployment(
@@ -440,6 +446,23 @@ def test_each_kind_of_task_keeps_one_version_per_run_under_the_top_chat(
     key = file_key(tmp_path.resolve().as_posix(), "a.txt")
     assert client.portal.call(_contents, store, sid, key) == [b"old", b"v1b"]
     # Nothing under the task's own id.
+    assert not (tmp_path / "db.originals" / task.id).exists()
+
+
+def test_a_tasks_command_keeps_under_the_top_chat(served: Any, tmp_path: Path) -> None:
+    client = served(
+        [call("spawn_subagent", {"prompt": "count"}), text("spawned"), text("noted")],
+        [call("shell", {"command": "wc -c a.txt"}), text("done")],
+        mode="trusted",
+    )
+    sid = client.post("/api/chat", json={"message": "count it"}).json()["session_id"]
+    task = _settled(client, sid, 1)
+    store = client.app.state.deps.config_runtime.originals.store
+    (entry,) = client.portal.call(store.entries, sid).values()
+    (version,) = entry.versions
+    assert (version.source, version.task, version.label) == ("shell", True, "count")
+    key = file_key(tmp_path.resolve().as_posix(), "a.txt")
+    assert client.portal.call(_contents, store, sid, key) == [b"old"]
     assert not (tmp_path / "db.originals" / task.id).exists()
 
 

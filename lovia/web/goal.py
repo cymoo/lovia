@@ -66,8 +66,9 @@ _TOOL_DESCRIPTION = (
 )
 
 # Origins that report on work under way. Any other input is an instruction —
-# the user's, another agent's, a schedule's, a plugin's own.
-_REPORTS = frozenset({"subagent", "process", "runtime"})
+# the user's, another agent's, a schedule's, a plugin's own. The web layer's
+# one list of them (originals.py starts no turn at one either).
+REPORT_ORIGINS = frozenset({"subagent", "process", "runtime"})
 
 
 # The name is fixed: the instructions above and the page's ``/goal`` prompts
@@ -164,7 +165,7 @@ def _user_directed(entries: list[TranscriptEntry]) -> bool:
         if (
             isinstance(entry, InputEntry)
             and entry.role == "user"
-            and entry.origin not in _REPORTS
+            and entry.origin not in REPORT_ORIGINS
         ):
             return entry.origin == "user"
     return False

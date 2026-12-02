@@ -142,6 +142,30 @@ async def test_a_new_file_is_recorded_as_not_there_before(tmp_path: Path) -> Non
     assert (version.existed, version.kept, version.sha) == (False, False, None)
 
 
+async def test_a_new_file_is_one_file_however_the_turn_spells_it(
+    tmp_path: Path,
+) -> None:
+    # Created as ./c.txt, then written as c.txt and by its absolute path: the
+    # draft the assistant wrote first is no "before" of this turn.
+    absolute = (tmp_path / "ws" / "c.txt").as_posix()
+    app, store = _served_bot(
+        tmp_path,
+        [
+            _write("./c.txt", "draft"),
+            _write("c.txt", "second"),
+            _write(absolute, "third"),
+            text("ok"),
+        ],
+    )
+    sid = uuid.uuid4().hex
+    async with _client(app) as ac:
+        await _stream(ac, "/api/chat/stream", json={"message": "go", "session_id": sid})
+    (entry,) = (await store.entries(sid)).values()
+    assert entry.path == "c.txt"
+    (version,) = entry.versions
+    assert (version.existed, version.kept, version.sha) == (False, False, None)
+
+
 async def test_a_message_continuing_an_interrupted_run_gets_its_own_version(
     tmp_path: Path,
 ) -> None:
@@ -214,8 +238,16 @@ def test_a_turn_is_the_runs_newest_message_a_report_starts_none() -> None:
 class _Session:
     """A workspace session whose verdict and file a test sets."""
 
-    def __init__(self, action: str, *, size: int = 3, deferred: bool = False):
+    def __init__(
+        self,
+        action: str,
+        *,
+        size: int = 3,
+        deferred: bool = False,
+        read_path: str = "dir/a.txt",
+    ):
         self.action, self.size, self.deferred = action, size, deferred
+        self.read_path = read_path
         self.reads = 0
 
     def decide_path(self, path: str, *, write: bool = False) -> Any:
@@ -233,7 +265,7 @@ class _Session:
 
     async def read_bytes(self, path: str, **_kw: Any) -> FileBytes:
         self.reads += 1
-        return FileBytes(path="dir/a.txt", data=b"old")
+        return FileBytes(path=self.read_path, data=b"old")
 
 
 CHAT = "c" * 32
@@ -269,6 +301,38 @@ async def test_a_file_over_the_read_limit_is_named_not_kept(tmp_path: Path) -> N
     _, entries = await _capture(tmp_path, session)
     (version,) = entries[file_key("/ws", "dir/a.txt")].versions
     assert (version.kept, version.reason, session.reads) == (False, "too_large", 0)
+
+
+async def test_a_file_that_moved_between_stat_and_read_is_not_kept(
+    tmp_path: Path,
+) -> None:
+    session = _Session("allow", read_path="elsewhere.txt")
+    _, entries = await _capture(tmp_path, session)
+    (version,) = entries[file_key("/ws", "dir/a.txt")].versions
+    assert (version.kept, version.reason) == (False, "read_error")
+
+
+class _Ctrl:
+    def __init__(self, root: str) -> None:
+        self.binding = type("Binding", (), {"root": root})()
+        self.grant_owner = (CHAT, None)
+        self.history_runs: list[Any] = []
+
+
+async def test_a_remote_workspace_is_named_with_its_host(tmp_path: Path) -> None:
+    from lovia.run_context import RunContext
+
+    async def facts_for(root: str) -> RunFacts | None:
+        ctrl = _Ctrl(root)
+        deps = type("Deps", (), {"supervisor": {CHAT: ctrl}})()
+        ctx = RunContext(deps=None, entries=[], agent=Agent(name="a"), session_id=CHAT)
+        return await run_facts(lambda: deps)(ctx)  # type: ignore[arg-type,return-value]
+
+    remote = await facts_for("ssh://box//srv/app")
+    local = await facts_for("/srv/app")
+    assert remote is not None and local is not None
+    assert remote.workspace == "ssh://box/srv/app" and local.workspace == "/srv/app"
+    assert file_key(remote.workspace, "x") != file_key(local.workspace, "x")
 
 
 # --------------------------------------------------------------------------- #
@@ -466,7 +530,14 @@ async def test_the_sweep_drops_gone_and_idle_chats(tmp_path: Path) -> None:
         return active.get(chat)
 
     await store.sweep(last_active, now=now)
-    assert sorted(p.name for p in (tmp_path / "o").iterdir()) == [live, "not-a-chat"]
+    names = sorted(p.name for p in (tmp_path / "o").iterdir())
+    assert names == [".gitignore", live, "not-a-chat"]
+
+
+async def test_the_root_is_never_committed(tmp_path: Path) -> None:
+    store = Originals(tmp_path / "o")
+    await store.add(CHAT, "/ws", "a", Version(turn="r:0"), b"old")
+    assert "*" in (tmp_path / "o" / ".gitignore").read_text().splitlines()
 
 
 # --------------------------------------------------------------------------- #
@@ -480,7 +551,9 @@ async def test_the_originals_directory_is_denied_wherever_it_is(
 ) -> None:
     inside = tmp_path / "lovia.db.originals"  # a database in the workspace
     outside = tmp_path.parent / f"{tmp_path.name}-elsewhere.originals"
-    for root in (inside, outside):
+    # A path the deny rule's glob would read as a pattern, not as itself.
+    globby = tmp_path / "Work [2026]*?" / "lovia.db.originals"
+    for root in (inside, outside, globby):
         deployment = Deployment(
             workspace=str(tmp_path), home=tmp_path / "h", originals=root
         )
@@ -503,3 +576,17 @@ def test_default_app_keeps_originals_beside_its_database(tmp_path: Path) -> None
     root = (tmp_path / "x.db.originals").absolute()
     assert runtime.deployment.originals == root
     assert runtime.originals is not None and runtime.originals.store.root == root
+
+
+def test_default_app_can_keep_no_originals(tmp_path: Path) -> None:
+    app = default_app(
+        home=tmp_path / "home",
+        workspace=tmp_path,
+        db_path=tmp_path / "x.db",
+        originals=False,
+    )
+    runtime = app.state.deps.config_runtime
+    assert runtime.originals is None and runtime.deployment.originals is None
+    workspace = resolve_workspace(runtime.deployment)
+    assert workspace is not None
+    assert not any("originals" in p for p in workspace.policy.denied_paths)

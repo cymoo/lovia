@@ -34,12 +34,13 @@ from ..parts import text_of
 from ..plugins.base import PluginInstance
 from ..run_context import RunContext
 from ..transcript import InputEntry, TranscriptEntry
-from ..workspace.errors import FileTooLargeError
+from ..workspace.errors import FileTooLargeError, WorkspaceError
 from ..workspace.protocol import WorkspaceSession
 from ..workspace.types import WorkspaceLimits
-from .goal import _REPORTS
+from .goal import REPORT_ORIGINS
 from .store import ATTACHMENTS_ID
 from .titles import provisional_title
+from .workspaces import WorkspaceRef
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -56,6 +57,8 @@ MAX_CHAT_BYTES = 100 * 1024 * 1024
 EXPIRE_AFTER = 30 * 24 * 3600.0
 SWEEP_EVERY = 3600.0
 MAX_FILE_BYTES = WorkspaceLimits().max_file_read_bytes
+# How the workspace engine's ``stat`` says a path isn't there (local.py).
+_MISSING = "No such file or directory: "
 
 # Why a version holds no content.
 Reason = Literal["too_large", "not_allowed", "read_error", "store_error", "cleaned"]
@@ -197,6 +200,12 @@ class Originals:
             if _has_turn(entry, version.turn):
                 return False
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # A database in a repository must not get copies of files committed.
+        gitignore = self.root / ".gitignore"
+        if not gitignore.exists():
+            gitignore.write_text(
+                "# lovia data — copies of files; never commit.\n*\n", encoding="utf-8"
+            )
         d.mkdir(mode=0o700, exist_ok=True)
         # Content first, then the record that names it.
         if blob is not None and not (d / f"{version.sha}.gz").exists():
@@ -388,8 +397,14 @@ class FileOriginals:
             else:
                 try:
                     st = await session.stat(arg)
-                except FileNotFoundError:
+                except FileNotFoundError as exc:
+                    # Keyed as the file will be once written: the engine
+                    # names the path it resolved, in the error's text (a
+                    # remote one's too) — not in any field.
                     version.existed = False
+                    text = str(exc)
+                    if text.startswith(_MISSING):
+                        path = text.removeprefix(_MISSING)
                 else:
                     if st.is_dir:
                         return
@@ -403,6 +418,8 @@ class FileOriginals:
                         version.reason = "too_large"
                     else:
                         read = await session.read_bytes(arg, max_bytes=MAX_FILE_BYTES)
+                        if read.path != path:  # a link moved since the stat
+                            raise WorkspaceError(f"{arg} now leads to {read.path}")
                         data = read.data
         except FileTooLargeError:
             version.reason = "too_large"
@@ -438,7 +455,7 @@ def _turn(
     own = [e for e in entries if isinstance(e, InputEntry) and e.role == "user"]
     own = own[history:]
     for n in range(len(own) - 1, -1, -1):
-        if own[n].origin not in _REPORTS:
+        if own[n].origin not in REPORT_ORIGINS:
             return n, own[n]
     return (0, own[0]) if own else None
 
@@ -453,7 +470,7 @@ def originals_root(store: "ChatStore") -> Path | None:
     file's full name plus ``.originals``; None for an in-memory store."""
     if store.path is None:
         return None
-    path = store.path.expanduser().absolute()
+    path = store.path.absolute()
     return path.with_name(f"{path.name}.originals")
 
 
@@ -480,7 +497,10 @@ def run_facts(deps: Callable[[], "RouterDeps | None"]) -> FactsFn:
         if chat != sid:
             meta = await d.store.get(sid)
             task = meta.title if meta is not None else ""
-        return RunFacts(chat, ctrl.binding.root, history, task)
+        # A remote root is stored as its ref's key already; parsed, so the
+        # entry names host and container however the root was spelled.
+        workspace = WorkspaceRef.parse(ctrl.binding.root).key
+        return RunFacts(chat, workspace, history, task)
 
     return facts
 

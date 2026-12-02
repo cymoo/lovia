@@ -8,6 +8,7 @@ boot and runtime reconfiguration, so both build agents through one path.
 
 from __future__ import annotations
 
+import glob
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -448,7 +449,8 @@ def _home_secrets(deployment: Deployment) -> tuple[str, ...]:
     home = deployment.home.expanduser()
     own = [(home / DECISIONS_FILE).resolve().as_posix()]
     if deployment.originals is not None:
-        own.append(deployment.originals.resolve().as_posix())
+        # A pattern: a ``[``, ``*`` or ``?`` in the path must match itself.
+        own.append(glob.escape(deployment.originals.resolve().as_posix()))
     if home == DEFAULT_HOME.expanduser():
         return tuple(own)
     return (config_path(home).resolve().with_suffix(".*").as_posix(), *own)

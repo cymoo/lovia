@@ -75,6 +75,7 @@ def default_app(
     readonly: bool = False,
     lock_workspace: bool = False,
     db_path: str | Path | None = None,
+    originals: bool = True,
     customize: Customize | None = None,
     title: str = "lovia",
     token: str | None = None,
@@ -100,6 +101,9 @@ def default_app(
       (``--lock-workspace``).
     * ``db_path`` — the chat history file (``--db``); default
       ``<home>/lovia.db``.
+
+    ``originals`` keeps what a file held before the assistant first wrote
+    it in a message, in ``<db_path>.originals/``; ``False`` keeps nothing.
 
     ``customize`` is the seam for the rest: it is handed each agent the
     configuration builds — the assistant, ``lovia``, and its background
@@ -128,7 +132,7 @@ def default_app(
         readonly=readonly,
         lock_workspace=lock_workspace,
         home=home,
-        originals=originals_root(store),
+        originals=originals_root(store) if originals else None,
     )
     question_channel = HumanChannel()
     runtime = webconfig.ConfigRuntime(

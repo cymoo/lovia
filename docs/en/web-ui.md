@@ -212,11 +212,31 @@ permission mode) has no command.
 | --- | --- |
 | `/review` | Asks the assistant to review staged and unstaged changes and relevant untracked files, report prioritized findings, and leave files untouched |
 | `/branch` | Branches a new chat off this one |
+| `/goal <goal>` | Sets a goal the assistant keeps working on until it is met. `/goal clear` drops it; `/goal` alone asks where it stands |
 
 A command shows only where it applies (`/review` when the assistant has a
 workspace, `/branch` in a chat that can be branched). Picking one runs it.
 A command wins over a skill of the same name. Your own page can
 [add commands](web-server.md#commands).
+
+#### Goals
+
+`/goal every test under tests/ passes` asks the assistant to record the goal
+and work until it holds. From then on, each time it tries to finish with the
+goal still open, its answer is sent back to it — you see the reminder in the
+chat — until it marks the goal **complete** (saying on what evidence),
+**blocked** (saying what it needs from you) or **cancelled**.
+
+- **Write a goal that can be checked**: "the build is green and `ruff check`
+  is clean", not "tidy things up". The assistant judges completion itself.
+- **The goal belongs to the chat.** It holds across your later messages, a
+  run you continue after a stop or a limit, a restart, and a branch of the
+  chat. A side question gets its answer, then the work goes on.
+- **It is bounded.** An answer is sent back at most 15 times a run; after
+  that it stands and the goal waits for your next message. The turn limit
+  ([`assistant.max_turns`](#the-assistant)) and your Stop button apply as ever.
+- **Only your messages drive it.** A scheduled run in the chat, and a
+  background task the chat forks, are not held to the goal.
 
 ## The assistant
 

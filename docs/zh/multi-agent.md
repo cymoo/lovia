@@ -89,7 +89,7 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
 budget=None, max_result_chars=16_000, instructions=None, allow_fork=False,
-models=())`：
+models=(), current_model=None)`：
 
 - `instructions=None` 按生命周期模式（见下文）加上内置提示：独立且有分量的工作、能并行的几路、
   需要独立视角的核对，交给子 Agent；几次工具调用或一次知道去哪查的查找就能完成的、和正在改的东西
@@ -138,7 +138,11 @@ models=())`：
   重读整段对话，参数说明里会告诉模型这一点。后续消息留在同一个模型上，之前的 Run 派出的任务也是
   （从那次 spawn 调用的参数读回，只要这个模型还在列表里）。留空就没有 `model` 参数。也可以传一个
   名字 → 说明的映射（`models={"vendor:big": "慢，适合难的推理", "vendor:small": "快而便宜"}`）：
-  可选的名字和顺序不变，带说明的模型在参数说明下面各占一行（说明里的换行折成空格，空说明不列）。上下文策略
+  可选的名字和顺序不变，带说明的模型在参数说明下面各占一行（说明里的换行折成空格，空说明不列）。
+  `current_model` 是一个接收本次运行 `RunContext` 的 callable，返回其中哪一个是本次运行所用的模型：
+  那一行标上 "(yours)"，没有说明的模型为此单独加一行。它是唯一的来源，不会从 `Agent.model` 推断；
+  Agent 的模型本身就是列表里的名字时，可以传 `lambda ctx: ctx.agent.model`。调用抛错或返回不在列表里的名字时，
+  什么都不标。上下文策略
   写死了 `context_window` 时，不要往列表里放窗口更小的模型：fork 沿用父运行的策略。
 - `run_child` 是面向服务层的高级扩展点，用来接管子 Agent 的执行过程。它接收
   `ChildSpec` 并返回子运行的 `RunResult`；Web 层借此把任务交给自己的运行管理器。

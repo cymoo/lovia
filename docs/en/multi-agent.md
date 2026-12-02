@@ -104,7 +104,7 @@ The model gets four tools and a per-turn status reminder:
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
 budget=None, max_result_chars=16_000, instructions=None, allow_fork=False,
-models=())`:
+models=(), current_model=None)`:
 
 - `instructions=None` adds built-in text for the lifecycle mode (below): it
   tells the model to delegate independent, substantial work, strands that
@@ -181,7 +181,12 @@ models=())`:
   (`models={"vendor:big": "slow, for hard reasoning", "vendor:small": "fast
   and cheap"}`) offers the same names, in its order, and lists each model
   with a note under the parameter's description, one line each (line breaks
-  in a note fold to spaces; an empty note lists nothing). With a context policy that fixes
+  in a note fold to spaces; an empty note lists nothing). `current_model`, a
+  callable given the run's `RunContext`, names the one of them the run is on:
+  its line is marked "(yours)", added for a model with no note. It is the only
+  source — nothing is read from `Agent.model`; `lambda ctx: ctx.agent.model`
+  fits an agent whose model is one of the names — and a call that raises or a
+  name not on offer marks none. With a context policy that fixes
   `context_window`, list no model with a smaller window: a fork keeps the
   parent's policy.
 - `run_child` (advanced) swaps *how* a child executes: an override receives a

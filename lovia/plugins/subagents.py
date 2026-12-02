@@ -606,6 +606,15 @@ class Subagents:
     in the parameter's description (an empty note lists nothing; whitespace,
     line breaks included, folds to single spaces)."""
 
+    current_model: Callable[[RunContext[Any]], str | None] | None = None
+    """Which of :attr:`models` the run is on: called with its context when
+    the run sets the plugin up, and that model is marked "(yours)" in the
+    ``model`` parameter's description. ``None``, a name not on offer, or a
+    call that raises marks none. The only source: nothing is read from
+    ``Agent.model`` (pass ``lambda ctx: ctx.agent.model`` where that is one
+    of the names). ``lovia.web``'s ``default_app`` sets it to the chat's
+    model."""
+
     # Strong refs to detached children so they survive run teardown: the event
     # loop holds tasks only weakly. Object-level on purpose:
     # the per-run registry dies with the run, detached work must not.
@@ -716,7 +725,7 @@ class Subagents:
 
         return PluginInstance(
             tools=[
-                self._spawn_tool(registry),
+                self._spawn_tool(registry, self._yours(ctx)),
                 self._wait_tool(registry),
                 self._send_tool(registry),
                 self._cancel_tool(registry),
@@ -868,7 +877,21 @@ class Subagents:
         else:
             rec.mailbox_token = ctx.mailbox.push(rec.text, origin="subagent")
 
-    def _spawn_tool(self, registry: _Registry) -> Tool:
+    def _yours(self, ctx: RunContext[Any]) -> str | None:
+        """The model on offer this run is on, by :attr:`current_model`."""
+        if self.current_model is None or not self.models:
+            return None
+        try:
+            name = self.current_model(ctx)
+        except Exception:
+            log.debug("subagents: current_model failed", exc_info=True)
+            return None
+        if name is None or (isinstance(name, str) and name in self.models):
+            return name
+        log.debug("subagents: current_model %r is not on offer", name)
+        return None
+
+    def _spawn_tool(self, registry: _Registry, yours: str | None) -> Tool:
         brief = (
             "the goal, what done looks like, what to leave alone, and what "
             "its final report must contain."
@@ -928,9 +951,11 @@ class Subagents:
             else:
                 model_help += "."
             notes = self.models if isinstance(self.models, Mapping) else {}
-            model_help += "".join(
-                f"\n- {name}: {note}" for name, note in notes.items() if note
-            )
+            for name in self.models:
+                note = notes.get(name, "")
+                if note or name == yours:
+                    mark = " (yours)" if name == yours else ""
+                    model_help += f"\n- {name}{mark}" + (f": {note}" if note else "")
             properties["model"] = {
                 "type": "string",
                 "enum": list(self.models),

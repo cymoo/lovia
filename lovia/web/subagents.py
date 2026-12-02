@@ -27,7 +27,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 from ..agent import Agent
@@ -490,10 +490,13 @@ def _wire(deps: "RouterDeps") -> int:
     A plugin still entirely on core defaults (``deliver`` **and**
     ``run_child`` both ``None``) gets the pair set together: supervised
     children + inject-or-start delivery. A plugin with either seam already
-    set is considered hand-wired and left untouched.
+    set is considered hand-wired and left untouched. Under ``default_app``
+    (a config runtime: the models on offer are its profile ids) the pair
+    comes with ``current_model``, unless one is set already.
     """
     deliver = subagent_deliver(deps)
     run_child = subagent_runner(deps)
+    current = _run_model(deps) if deps.config_runtime is not None else None
     wired: set[int] = set()
     for agent in _reachable(deps.agents.values()):
         for plugin in agent.plugins:
@@ -505,8 +508,22 @@ def _wire(deps: "RouterDeps") -> int:
             ):
                 plugin.deliver = deliver
                 plugin.run_child = run_child
+                if plugin.current_model is None:
+                    plugin.current_model = current
                 wired.add(id(plugin))
     return len(wired)
+
+
+def _run_model(deps: "RouterDeps") -> Callable[[RunContext[Any]], str | None]:
+    """The profile id a run is on: its controller's, which ``start`` and
+    ``start_resume`` set before they register it, and the run begins only
+    after that."""
+
+    def current_model(ctx: RunContext[Any]) -> str | None:
+        ctrl = deps.supervisor.get(ctx.session_id) if ctx.session_id else None
+        return ctrl.chat_model if ctrl is not None else None
+
+    return current_model
 
 
 def _reachable(roots: "Iterable[Agent[Any]]") -> list["Agent[Any]"]:

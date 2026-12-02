@@ -166,6 +166,108 @@ async def test_a_mapping_refuses_a_model_not_on_offer(models) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# the model the run is on
+# --------------------------------------------------------------------------- #
+
+
+async def _model_help(plugin: Subagents) -> str:
+    return (await _spawn_tool(plugin)).parameters["properties"]["model"]["description"]
+
+
+async def test_the_runs_own_model_is_marked_on_its_note_line() -> None:
+    plugin = Subagents(
+        models={SLOW: "deep reasoning", FAST: "fast and cheap"},
+        current_model=lambda _: FAST,
+    )
+    assert await _model_help(plugin) == (
+        "Which model the subagent runs on; omit it to keep its own.\n"
+        f"- {SLOW}: deep reasoning\n"
+        f"- {FAST} (yours): fast and cheap"
+    )
+
+
+async def test_the_runs_own_model_without_a_note_gets_a_line_in_its_place() -> None:
+    plugin = Subagents(
+        models={SLOW: "", FAST: "fast and cheap"}, current_model=lambda _: SLOW
+    )
+    assert await _model_help(plugin) == (
+        "Which model the subagent runs on; omit it to keep its own.\n"
+        f"- {SLOW} (yours)\n"
+        f"- {FAST}: fast and cheap"
+    )
+    # No notes at all: its line is the only one.
+    plain = Subagents(
+        allow_fork=True, models=[SLOW, FAST], current_model=lambda _: FAST
+    )
+    assert await _model_help(plain) == (
+        "Which model the subagent runs on; omit it to keep its own (a fork's "
+        "is yours). Either context takes any model, but a fork on a model "
+        "other than yours cannot reuse your prompt cache.\n"
+        f"- {FAST} (yours)"
+    )
+    assert (await _spawn_tool(plain)).parameters["properties"]["model"]["enum"] == [
+        SLOW,
+        FAST,
+    ]
+
+
+def _raises(_: RunContext[Any]) -> str:
+    raise RuntimeError("no idea")
+
+
+@pytest.mark.parametrize(
+    "current", [_raises, lambda _: "sub:huge", lambda _: None, lambda _: object()]
+)
+async def test_no_model_on_offer_marks_none_and_the_run_goes_on(current) -> None:
+    for offered in ([SLOW, FAST], {SLOW: "deep reasoning", FAST: ""}):
+        unset = await _surface(Subagents(allow_fork=True, models=offered))
+        got = await _surface(
+            Subagents(allow_fork=True, models=offered, current_model=current)
+        )
+        assert got == unset
+    parent = Agent(
+        name="main",
+        model=ScriptedProvider([text("ok")]),
+        plugins=[Subagents(models=[FAST], current_model=current)],
+    )
+    assert (await Runner.run(parent, "go")).output == "ok"
+
+
+class _Seeing(ScriptedProvider):
+    """Records the ``model`` parameter's description each call is offered."""
+
+    def __init__(self, script: list[Any]) -> None:
+        super().__init__(script)
+        self.helps: list[str] = []
+
+    async def stream(self, entries: list[TranscriptEntry], **kwargs: Any) -> Any:
+        (spawn,) = [
+            t for t in kwargs["tools"] if t["function"]["name"] == "spawn_subagent"
+        ]
+        self.helps.append(
+            spawn["function"]["parameters"]["properties"]["model"]["description"]
+        )
+        async for delta in super().stream(entries, **kwargs):
+            yield delta
+
+
+async def test_current_model_is_asked_with_the_runs_context(models) -> None:
+    # The recipe for an agent whose model is one of the names.
+    models["fast"] = seeing = _Seeing([text("ok")])
+    parent = Agent(
+        name="main",
+        model=FAST,
+        plugins=[
+            Subagents(models=[SLOW, FAST], current_model=lambda ctx: ctx.agent.model)
+        ],
+    )
+    assert (await Runner.run(parent, "go")).output == "ok"
+    assert seeing.helps == [
+        f"Which model the subagent runs on; omit it to keep its own.\n- {FAST} (yours)"
+    ]
+
+
+# --------------------------------------------------------------------------- #
 # the child runs on the chosen model
 # --------------------------------------------------------------------------- #
 

@@ -1147,7 +1147,8 @@ finds no task there.
 
 With more than one model configured, a spawn can also pick the task's model
 (fresh or fork) from those in **Settings → Models**. The assistant sees each
-by its ID, with its model string, which is the default, and its note. Its
+by its ID, with its model string, which is the default, and its note, and
+which one its own run is on. Its
 display name is not sent, but mind the ID: Settings makes a new model's ID
 from its name. The choice follows as models are added, edited
 or removed. The pick is recorded on the task's chat, like a

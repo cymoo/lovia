@@ -527,12 +527,22 @@ class _Model(Forking):
         self.model = model  # type: ignore[misc]
         self.supports_vision = False
         self.max_tokens: int | None = None
+        # Per call, the spawn tool's ``model`` description (None: not offered).
+        self.helps: dict[bool, list[str | None]] = {False: [], True: []}
 
     async def stream(
         self, entries: list[TranscriptEntry], **kwargs: Any
     ) -> AsyncIterator[ModelDelta]:
         side = any(isinstance(e, InputEntry) and e.origin == "agent" for e in entries)
         self.views[side].append(list(entries))
+        spawn = [
+            t["function"]["parameters"]["properties"]
+            for t in kwargs.get("tools") or []
+            if t["function"]["name"] == "spawn_subagent"
+        ]
+        self.helps[side].append(
+            spawn[0]["model"]["description"] if spawn and "model" in spawn[0] else None
+        )
         script = self.fork if side else self.parent
         async for delta in script.stream(entries, **kwargs):
             yield delta
@@ -904,6 +914,76 @@ def test_one_model_offers_none_and_no_note(two_models) -> None:
     params = _spawn_params(client)
     assert "model" not in params["properties"]
     assert "deep" not in str(params)
+
+
+def _yours(provider: _Model, side: bool = False) -> list[str | None]:
+    """Per call on ``side``, the model its spawn tool marks as the run's."""
+    marked: list[str | None] = []
+    for help in provider.helps[side]:
+        lines = [ln for ln in (help or "").splitlines() if " (yours)" in ln]
+        marked.append(lines[0][2:].split(" (yours)")[0] if lines else None)
+    return marked
+
+
+def _idle(client: TestClient, sid: str) -> None:
+    deps = client.app.state.deps  # type: ignore[attr-defined]
+    _until(lambda: client.portal.call(_reported, deps, sid, 0), f"{sid} idle")  # type: ignore[union-attr]
+
+
+def test_a_chat_sees_the_model_it_runs_on_marked(two_models) -> None:
+    client = two_models(main=([text("on main")], []), fast=([text("on fast")], []))
+    _idle(client, client.post("/api/chat", json={"message": "hi"}).json()["session_id"])
+    res = client.post("/api/chat", json={"message": "hi", "model": "fast"})
+    _idle(client, res.json()["session_id"])
+    main, fast = two_models.providers["main-model"], two_models.providers["fast-model"]
+    assert main.helps[False] == [
+        "Which model the subagent runs on; omit it to keep its own (a fork's is "
+        "yours). Either context takes any model, but a fork on a model other than "
+        "yours cannot reuse your prompt cache.\n"
+        "- main (yours): main-model; the default\n"
+        "- fast: fast-model"
+    ]
+    assert _yours(fast) == ["fast"]
+
+
+def test_a_chat_on_the_default_follows_it_to_the_next_run(two_models) -> None:
+    client = two_models(main=([text("on main")], []), fast=([text("on fast")], []))
+    sid = client.post("/api/chat", json={"message": "hi"}).json()["session_id"]
+    _idle(client, sid)
+    assert client.put("/api/config/roles", json={"chat": "fast"}).status_code == 200
+    res = client.post("/api/chat", json={"message": "again", "session_id": sid})
+    assert res.status_code == 200, res.text
+    _idle(client, sid)
+    assert _yours(two_models.providers["main-model"]) == ["main"]
+    fast = two_models.providers["fast-model"]
+    assert fast.helps[False][0].endswith(  # type: ignore[union-attr]
+        "\n- main: main-model\n- fast (yours): fast-model; the default"
+    )
+
+
+def _child_spawns(agent: Agent[Any]) -> Agent[Any]:
+    """Give the catalog child a Subagents of its own, on the same models."""
+    if agent.name == DEFAULT_AGENT_ID:
+        return agent
+    return agent.clone(plugins=[*agent.plugins, Subagents(models=["main", "fast"])])
+
+
+@KINDS
+def test_a_tasks_own_run_is_marked_with_its_model(two_models, kind: str) -> None:
+    # A fork has the parent's spawn tool (refused to it); under default_app a
+    # fresh child has none, so this one is given its own.
+    client = two_models(
+        customize=_child_spawns if kind == "fresh" else None,
+        main=(
+            [call("spawn_subagent", _spawn(kind, "fast")), text("ok"), text("n")],
+            [],
+        ),
+        fast=([], [text("done on fast")]),
+    )
+    sid = client.post("/api/chat", json={"message": "look into X"}).json()["session_id"]
+    _settled(client, sid, 1)
+    assert _yours(two_models.providers["main-model"]) == ["main"] * 3
+    assert _yours(two_models.providers["fast-model"], side=True) == ["fast"]
 
 
 @KINDS

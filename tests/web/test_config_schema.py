@@ -235,12 +235,12 @@ def test_skills_relative_entry_in_a_file_says_why(tmp_path: Path) -> None:
         storage.load_config(path)
 
 
-def test_web_runs_have_cores_turn_limit_and_their_own_retries() -> None:
+def test_web_runs_have_their_own_turn_limit_and_retries() -> None:
     from lovia.reliability import DEFAULT_MAX_TURNS
 
-    # The turn limit is core's one default; the retry count is the web's own.
+    # Both are the web's own; core's turn limit stays what it was.
     assistant = WebConfig().assistant
-    assert (assistant.max_turns, assistant.max_retries) == (DEFAULT_MAX_TURNS, 5)
+    assert (assistant.max_turns, assistant.max_retries) == (500, 5)
     assert DEFAULT_MAX_TURNS == 200
 
 
@@ -445,7 +445,7 @@ def test_earlier_versions_settings_are_ignored_not_converted() -> None:
     assistant = cfg.assistant
     assert (assistant.instructions, assistant.max_turns, assistant.mode) == (
         "",
-        200,
+        500,
         "coding",
     )
     assert "agents" not in cfg.model_dump()

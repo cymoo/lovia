@@ -212,6 +212,44 @@ async def short_enough(output, ctx):
         return "Answer exceeds the 2,000-character limit."
 ```
 
+**Work until a goal is met** — what a coding CLI calls `/goal`: each time the
+model tries to finish, a small model judges the answer against a condition,
+and sends the run back with what is missing:
+
+```python
+from pydantic import BaseModel
+
+GOAL = "Every test under tests/ passes, and the answer quotes the test output."
+
+
+class Judged(BaseModel):
+    met: bool
+    missing: str
+
+
+judge = Agent(name="judge", model="<small model>", output_type=Judged,
+              instructions="Decide whether the answer shows the goal is met. "
+                           "Count only evidence the answer itself quotes.")
+
+async def goal_met(output, ctx):
+    judged = (await judge.run(f"Goal: {GOAL}\n\nAnswer:\n{output}")).output
+    if not judged.met:
+        return Continue(f"The goal is not met yet: {judged.missing}",
+                        required=False)
+
+
+agent = Agent(name="coder", model="<model>", output_guardrails=[goal_met],
+              output_continue_limit=10)
+```
+
+The judge reads the answer and nothing else, so put the evidence you want in
+the condition ("quotes the test output"). Where the condition can be checked
+by running something, run it instead, as `tests_pass` does
+[above](#send-the-run-back): a check beats a judgment. `required=False` lets
+the last answer stand when the rounds run out, rather than failing the run;
+raise `output_continue_limit` for a longer leash — `max_turns` and the budget
+still bound it.
+
 **Redact instead of reject?** Guardrails are pass/fail — they cannot rewrite
 values. Redaction belongs where the data flows:
 [tool policies](tools.md#tool-policies) for tool arguments/results, your own

@@ -51,7 +51,7 @@ serve(default_app(workspace=".", customize=customize))
 | Settings (models, assistant, skills, MCP, web search), the model chip, first-run setup | Yes | No — you configure in code |
 | The project's `AGENTS.md` and `.agents/skills`, per chat | Yes | With `WorkspaceSwitch(agent_for=)` |
 | Permission-mode chip | Every mode the launch allows | With `workspaces=WorkspaceSwitch()` |
-| Max turns / follow-ups / approval timeout | `200` / on / 600 s | `200` / off / none |
+| Max turns / follow-ups / approval timeout | `500` / on / 600 s | `200` / off / none |
 | Chat history | `<home>/lovia.db` | `./.lovia/<agent>.db` |
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False,

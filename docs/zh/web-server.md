@@ -48,7 +48,7 @@ serve(default_app(workspace=".", customize=customize))
 | 设置页（模型、助手、技能、MCP、联网搜索）、模型按钮、首次配置引导 | 有 | 没有，在代码里配置 |
 | 项目的 `AGENTS.md` 和 `.agents/skills`，按对话加载 | 有 | 用 `WorkspaceSwitch(agent_for=)` |
 | 权限模式按钮 | 启动参数允许的每一种 | 传 `workspaces=WorkspaceSwitch()` |
-| 最大轮数 / 追问建议 / 审批超时 | `200` / 开 / 600 秒 | `200` / 关 / 不超时 |
+| 最大轮数 / 追问建议 / 审批超时 | `500` / 开 / 600 秒 | `200` / 关 / 不超时 |
 | 聊天记录 | `<home>/lovia.db` | `./.lovia/<agent>.db` |
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False, lock_workspace=False, db_path=None,

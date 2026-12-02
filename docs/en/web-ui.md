@@ -229,7 +229,7 @@ and `.agents/skills` — and what differs between chats is picked in the
 composer (the folder and the permission mode).
 
 - The turn and retry limits are not in Settings: set `assistant.max_turns`
-  (200) and `assistant.max_retries` (5) in `config.json` and restart. The
+  (500) and `assistant.max_retries` (5) in `config.json` and restart. The
   Assistant page shows the current values and the file's path. An edit made
   while the server runs is safe from Settings: the next save there takes the
   file in first and keeps it (a file that no longer parses refuses the save). A file saved
@@ -256,7 +256,7 @@ In `config.json` a missing field takes its default ([below](#settings-that-apply
   "assistant": {
     "instructions": "Lead with the answer.",
     "mode": "coding",
-    "max_turns": 300
+    "max_turns": 1000
   }
 }
 ```
@@ -783,7 +783,7 @@ finishes with what it started with.
 | **Voice input** | `voice` (`connection` or `base_url` + `api_key`, `model`, `language`) | Off — see [Voice input](#voice-input) |
 | **General** → System proxy | `trust_env` | As lovia was started: through the machine's proxy, its bypass list and this machine direct, unless `LOVIA_HTTP_TRUST_ENV=0`. Covers every request whose own setting (a model's, an MCP server's, web search's) is Default — `web_fetch` included |
 | **General** → Keep awake while working (macOS, Windows) | `keep_awake` | Off. On: the computer won't sleep on its own while a task is running, except one waiting on you; closing the lid still puts it to sleep |
-| — (the file only; restart to apply) | `assistant.max_turns` / `assistant.max_retries` | `200` / `5` |
+| — (the file only; restart to apply) | `assistant.max_turns` / `assistant.max_retries` | `500` / `5` |
 
 When `config.json` isn't writable (a read-only mount, say), the server still
 starts and Settings shows these as view-only.

@@ -157,7 +157,7 @@ API Key 只写不读：服务端只返回是否已设置及脱敏提示，不会
 免确认命令，以及四个开关（网页搜索、长期记忆、后台子任务、追问建议）。项目之间的差别来自项目自己——它的
 [`AGENTS.md`](#项目指令)和 `.agents/skills`；对话之间的差别在输入框下方选（目录和权限模式）。
 
-- 最大轮数和重试次数不在设置页里：在 `config.json` 里改 `assistant.max_turns`（200）和
+- 最大轮数和重试次数不在设置页里：在 `config.json` 里改 `assistant.max_turns`（500）和
   `assistant.max_retries`（5），重启后生效。助手页会显示当前的值和文件路径。服务运行期间
   手改的内容不会被设置页覆盖：下一次在设置页保存时会先载入文件再保存（文件解析不了时拒绝保存）。0.9.289
   之前在设置页保存过的文件写的是旧默认值 `150`，你改之前一直按它来。
@@ -177,7 +177,7 @@ API Key 只写不读：服务端只返回是否已设置及脱敏提示，不会
   "assistant": {
     "instructions": "先给结论。",
     "mode": "coding",
-    "max_turns": 300
+    "max_turns": 1000
   }
 }
 ```
@@ -541,7 +541,7 @@ option 的 `dataset`），先用 `validate_chart_option(option)` 检查：它抛
 | **语音输入** | `voice`（`connection`，或 `base_url` 加 `api_key`；`model`；`language`） | 关闭，见[语音输入](#语音输入) |
 | **通用** → 系统代理 | `trust_env` | 按启动时：经本机代理，绕过列表里的主机和本机地址直连；`LOVIA_HTTP_TRUST_ENV=0` 时直连。管所有自身设置（模型、MCP 服务器、联网搜索）为“跟随全局”的请求，包括 `web_fetch` |
 | **通用** → 运行时保持唤醒（macOS、Windows） | `keep_awake` | 关闭。开启后，任务进行中电脑不会自动休眠，等你批准或回答时除外；合上盖子仍会休眠 |
-| —（只在文件里，重启后生效） | `assistant.max_turns` / `assistant.max_retries` | `200` / `5` |
+| —（只在文件里，重启后生效） | `assistant.max_turns` / `assistant.max_retries` | `500` / `5` |
 
 `config.json` 不可写时（比如只读挂载），服务照常启动，设置页里这些设置只能查看。
 

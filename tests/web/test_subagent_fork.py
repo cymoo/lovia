@@ -1187,3 +1187,42 @@ def test_a_pick_of_the_default_leaves_the_served_assistant_as_it_is(
     assert agent.context_policy is served.context_policy
     assert [id(t) for t in agent.tools] == [id(t) for t in served.tools]
     assert len(two_models.providers["main-model"].views[False]) == 1
+
+
+def test_an_unattended_run_shows_its_hook_the_chats_model(two_models) -> None:
+    # A run nobody sent: a process's exit notice, a schedule bound to the chat.
+    from functools import partial
+
+    from lovia.web.notify import notify_chat
+    from lovia.web.scheduler import Scheduler
+
+    from .test_scheduler import _row
+
+    client = two_models(
+        main=([], []), fast=([text("hi"), text("noted"), text("on time")], [])
+    )
+    deps = client.app.state.deps  # type: ignore[attr-defined]
+    shown: list[tuple[str, Any]] = []
+
+    def run_deps(trigger: Any) -> None:
+        shown.append((trigger.source.split(":")[0], trigger.agent.model))
+
+    deps.run_deps = run_deps
+    res = client.post("/api/chat", json={"message": "hi", "model": "fast"})
+    sid = res.json()["session_id"]
+    _idle(client, sid)
+    notice = partial(
+        notify_chat, deps, sid, "build done", origin="process", source="process:x"
+    )
+    client.portal.call(notice)  # type: ignore[union-attr]
+    _idle(client, sid)
+
+    async def fire() -> None:
+        row = _row(id="s", agent=DEFAULT_AGENT_ID, session_id=sid)
+        await deps.store.add_schedule(row)
+        await Scheduler(deps).run_due()
+
+    client.portal.call(fire)  # type: ignore[union-attr]
+    _idle(client, sid)
+    fast = two_models.providers["fast-model"]
+    assert shown == [("user", fast), ("process", fast), ("schedule", fast)]

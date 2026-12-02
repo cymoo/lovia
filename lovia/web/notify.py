@@ -171,7 +171,10 @@ async def notify_chat(
                 deps.run_deps,
                 RunTrigger(
                     session_id=sid,
-                    agent=deps.at_root(agent, binding),
+                    # On the chat's model, as the run will be (``api/chat.py``).
+                    agent=deps.on_chat_model(
+                        deps.at_root(agent, binding), row.model if row else None
+                    ),
                     source=source,
                     client_context=client or {},
                 ),

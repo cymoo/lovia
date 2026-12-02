@@ -314,7 +314,12 @@ class Scheduler:
                 self.deps.run_deps,
                 RunTrigger(
                     session_id=target,
-                    agent=self.deps.at_root(agent, binding),
+                    # On the chat's model, as the run will be: a schedule
+                    # bound to a chat fires in it, on what it picked.
+                    agent=self.deps.on_chat_model(
+                        self.deps.at_root(agent, binding),
+                        meta.model if meta else None,
+                    ),
                     source=f"schedule:{sched.id}",
                     client_context=sched.context or {},
                 ),

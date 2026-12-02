@@ -267,8 +267,15 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             picked = deps.run_model(row.model if row is not None else None)
         # What the task chat records, by id even for the default (which may
         # change meanwhile), so every leg and resume of the task runs there:
-        # a fork's model always, a fresh task's when the spawn chose one.
-        pinned = picked if fork or chosen else None
+        # a fork's model always, a fresh task's when the spawn chose one —
+        # and a remade self-clone's, which no longer carries its chat's.
+        remade = (
+            _own_clone(deps, agent_key, spec)
+            if deps.workspace_switch is not None
+            else None
+        )
+        inherits = remade is not None and runtime is not None
+        pinned = picked if fork or chosen or inherits else None
         model = task.model if task is not None else pinned
         if fork or chosen or model is not None:
             # The supervisor puts that model on the served agent a fork is,
@@ -286,7 +293,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             # A self-clone was made from the spawning run's agent, which the
             # switch's project hook had already been through; the task's run
             # goes through it too. Made from the served agent, it is once.
-            child = _own_clone(deps, agent_key, spec) or child
+            child = remade or child
             # A self-cloned child carries the parent chat's session
             # binding. With per-chat modes that session's policy changes
             # when the parent switches, so the task gets a session of its

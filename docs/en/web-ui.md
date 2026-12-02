@@ -232,10 +232,12 @@ composer (the folder and the permission mode).
   (500) and `assistant.max_retries` (5) in `config.json` and restart. The
   Assistant page shows the current values and the file's path. An edit made
   while the server runs is safe from Settings: the next save there takes the
-  file in first and keeps it (a file that no longer parses refuses the save). A file saved
-  from Settings names the default of its day — `150` before 0.9.289, `200`
-  before 0.9.353 — and keeps it: delete the `max_turns` line and restart to
-  get today's.
+  file in first and keeps it (a file that no longer parses refuses the save). A save
+  writes a limit only where it differs from the default, so a file that
+  names none follows the default as it changes. Before 0.9.353 every save
+  wrote the default of its day: in such a file (`"version": 3` or lower) a
+  `max_turns` of `150` or `200` reads as unset. To keep one of those two,
+  set it again once the file says `"version": 4`.
 - Memory is split by project (see
   [Memory scopes](memory.md#scopes)): notes about you are one list, carried
   into chats in every project; notes about a project, and recall over its
@@ -253,7 +255,7 @@ In `config.json` a missing field takes its default ([below](#settings-that-apply
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "assistant": {
     "instructions": "Lead with the answer.",
     "mode": "coding",
@@ -267,7 +269,7 @@ In `config.json` a missing field takes its default ([below](#settings-that-apply
     Earlier versions kept these settings elsewhere: version 1 in `agent`,
     `run` and `workspace` sections, version 2 in an `agents` list (several
     agents, each with its own). Neither is converted: the assistant starts
-    from the defaults, and the next save writes version 3. Models, roles,
+    from the defaults, and the next save writes version 4. Models, roles,
     search, skills and MCP servers carry over. A chat stored under another
     agent carries on with `lovia`; a schedule stored under another fails,
     naming it, until it is recreated.

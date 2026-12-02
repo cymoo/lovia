@@ -322,7 +322,46 @@ def test_save_config_omits_null_fields(tmp_path: Path) -> None:
     payload = json.loads(path.read_text())
     assert "api_key" not in payload["models"][0]
     assert "base_url" not in payload["models"][0]
-    assert payload["version"] == 3
+    assert payload["version"] == 4
+
+
+def _saved_assistant(tmp_path: Path, doc: dict) -> tuple[WebConfig, dict]:
+    """Load ``doc`` as a config file, save it back; the config and what the
+    file's ``assistant`` section then holds."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(doc))
+    cfg = storage.load_config(path)
+    assert cfg is not None
+    storage.save_config(cfg, path)
+    return cfg, json.loads(path.read_text())["assistant"]
+
+
+@pytest.mark.parametrize("pinned", [150, 200])
+def test_a_limit_an_old_save_pinned_reads_as_unset(tmp_path: Path, pinned: int) -> None:
+    # Version 3 wrote the default of its day into every file it saved.
+    doc = {"version": 3, "assistant": {"max_turns": pinned, "max_retries": 5}}
+    cfg, saved = _saved_assistant(tmp_path, doc)
+    assert cfg.assistant.max_turns == 500
+    # The next save names neither limit: the file follows the default.
+    assert "max_turns" not in saved and "max_retries" not in saved
+
+
+def test_a_limit_someone_chose_is_kept(tmp_path: Path) -> None:
+    # Not a default version 3 ever wrote: a choice.
+    doc = {"version": 3, "assistant": {"max_turns": 300, "max_retries": 2}}
+    cfg, saved = _saved_assistant(tmp_path, doc)
+    assert (cfg.assistant.max_turns, cfg.assistant.max_retries) == (300, 2)
+    assert (saved["max_turns"], saved["max_retries"]) == (300, 2)
+    # From version 4 a file names a limit only by choice, 200 included.
+    cfg, saved = _saved_assistant(
+        tmp_path, {"version": 4, "assistant": {"max_turns": 200}}
+    )
+    assert cfg.assistant.max_turns == saved["max_turns"] == 200
+    # A file with no version is a hand-written one: taken at its word.
+    assert (
+        WebConfig.model_validate({"assistant": {"max_turns": 200}}).assistant.max_turns
+        == 200
+    )
 
 
 def test_load_config_roundtrip(tmp_path: Path) -> None:
@@ -440,7 +479,7 @@ def test_earlier_versions_settings_are_ignored_not_converted() -> None:
             ],
         }
     )
-    assert cfg.version == 3
+    assert cfg.version == 4
     assert cfg.roles.chat == "m"  # the unchanged sections still read
     assistant = cfg.assistant
     assert (assistant.instructions, assistant.max_turns, assistant.mode) == (

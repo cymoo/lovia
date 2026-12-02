@@ -1279,7 +1279,7 @@ def test_settings_save_before_any_model_and_apply_when_one_arrives(served) -> No
     res = client.put(ASSISTANT, json={"mode": "readonly"})
     assert res.status_code == 200, res.text
     saved = json.loads(runtime.loaded.path.read_text())
-    assert saved["version"] == 3
+    assert saved["version"] == 4
     assert saved["assistant"]["mode"] == "readonly"
     _add_model(client)
     assert app.state.deps.agents["lovia"].workspace.policy.write == "deny"

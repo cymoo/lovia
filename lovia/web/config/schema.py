@@ -326,9 +326,12 @@ DEFAULT_AUTO_ALLOW: tuple[AutoAllowBundle, ...] = ("read-only", "dev-tools")
 # (RetryPolicy keeps its own).
 DEFAULT_MAX_TURNS = 500
 DEFAULT_MAX_RETRIES = 5
+# The turn limits a file older than version 4 names without anyone having
+# chosen them: every save wrote the default of its day (see WebConfig).
+_PINNED_MAX_TURNS = frozenset({150, 200})
 # The served agent's name — what every chat stores as its agent.
 DEFAULT_AGENT_ID = "lovia"
-CONFIG_VERSION = 3
+CONFIG_VERSION = 4
 
 
 class AssistantConfig(BaseModel):
@@ -423,8 +426,11 @@ class WebConfig(BaseModel):
 
     Earlier versions kept these settings elsewhere (version 1 in ``agent``,
     ``run`` and ``workspace`` sections, version 2 in an ``agents`` list);
-    those are ignored (not converted) and the file is rewritten as version
-    3 on the next save.
+    those are ignored (not converted). Version 3 wrote the turn limit's
+    default into every file it saved, so a limit of 150 or 200 there is
+    nobody's choice and reads as unset; from version 4 a file names a limit
+    only when it differs from the default (``storage.save_config``). The
+    file is rewritten as version 4 on the next save.
     """
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True)
@@ -445,6 +451,22 @@ class WebConfig(BaseModel):
     # Settings → General's Keep awake: no idle sleep while a run is working
     # (:mod:`lovia.web.awake`).
     keep_awake: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _unpin_old_turn_limit(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        version, assistant = data.get("version"), data.get("assistant")
+        if (
+            isinstance(version, int)
+            and version < 4
+            and isinstance(assistant, dict)
+            and assistant.get("max_turns") in _PINNED_MAX_TURNS
+        ):
+            rest = {k: v for k, v in assistant.items() if k != "max_turns"}
+            return {**data, "assistant": rest}
+        return data
 
     @model_validator(mode="after")
     def _check_references(self) -> "WebConfig":

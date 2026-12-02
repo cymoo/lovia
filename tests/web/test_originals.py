@@ -452,7 +452,7 @@ def test_each_kind_of_task_keeps_one_version_per_run_under_the_top_chat(
 def test_a_tasks_command_keeps_under_the_top_chat(served: Any, tmp_path: Path) -> None:
     client = served(
         [call("spawn_subagent", {"prompt": "count"}), text("spawned"), text("noted")],
-        [call("shell", {"command": "wc -c a.txt"}), text("done")],
+        [call("shell", {"command": "printf v1 > a.txt"}), text("done")],
         mode="trusted",
     )
     sid = client.post("/api/chat", json={"message": "count it"}).json()["session_id"]

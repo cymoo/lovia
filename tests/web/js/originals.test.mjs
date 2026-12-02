@@ -199,6 +199,10 @@ test('without folders to tell apart, the path alone matches', () => {
 test("the change list adds the folder's files a task wrote", () => {
   assert.deepEqual(plain(taskPaths(entries, '/w/b')), ['report.html']);
   assert.deepEqual(plain(taskPaths(entries, '/w/a')), []);
-  const shell = [{ key: 'e', workspace: '/w/b', path: 'x', versions: [ver({ task: true, source: 'shell' })] }];
-  assert.deepEqual(plain(taskPaths(shell, '/w/b')), []);
+  // A command's version stays only when it changed the file: a row too.
+  const shell = [
+    { key: 'e', workspace: '/w/b', path: 'x', versions: [ver({ task: true, source: 'shell' })] },
+    { key: 'f', workspace: '/w/b', path: 'y', versions: [ver({ source: 'shell' })] },
+  ];
+  assert.deepEqual(plain(taskPaths(shell, '/w/b')), ['x']);
 });

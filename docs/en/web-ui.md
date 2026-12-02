@@ -613,7 +613,8 @@ back to now. Only a file kept for another folder of the chat asks before it
 is written back. A file only a task wrote is listed under Changes with a
 *Task* mark. A shell command keeps, before it runs, the existing files
 its text names (`python fix.py report.docx`, `sed -i … notes.md`, `> out.txt`;
-up to 8 files and 20 MB a command), without listing them under Changes; a
+up to 8 files and 20 MB a command), and once it has ended drops the copies of
+those it left unchanged; a
 file a command reaches by a name it doesn't spell out (a path inside the
 script, a glob, a `cd` before it, a background process) has no version. A
 file the assistant created says so but isn't deleted by a restore. Copies — of files outside the workspace too — are kept

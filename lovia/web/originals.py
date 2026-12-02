@@ -2,7 +2,8 @@
 
 The :class:`FileOriginals` plugin stores a **version** of a file the first
 time a turn's ``write_file`` / ``edit_file`` reaches it, or a ``shell``
-command names it (a trial: naming is no sign of writing); :class:`Originals`
+command names it (a trial; dropped again when the command left it as it
+was); :class:`Originals`
 keeps them on disk, one directory per top-level chat (a chat and its tasks
 share one); :func:`build_originals_router` lists, serves, diffs and
 restores them. ``default_app`` mounts the plugin, and ``build_api_router``
@@ -32,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 try:
     from fastapi import APIRouter, Query, Request
@@ -42,7 +43,7 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
     raise_missing_web_extra(exc)
 
-from ..events import ToolCallStarted
+from ..events import ToolCallCompleted, ToolCallStarted
 from ..hooks import AgentHooks
 from ..parts import text_of
 from ..plugins.base import PluginInstance
@@ -52,7 +53,7 @@ from ..workspace.command_guard import extract_path_claims
 from ..workspace.errors import FileTooLargeError, WorkspaceError
 from ..workspace.policy import PathRule, WorkspacePolicy
 from ..workspace.protocol import WorkspaceSession
-from ..workspace.types import WorkspaceLimits
+from ..workspace.types import DirEntry, WorkspaceLimits
 from .errors import WebError
 from .goal import REPORT_ORIGINS
 from .schemas import WorkspaceDiff
@@ -77,6 +78,9 @@ MAX_SHELL_FILES = 8
 # What one command may add to its chat's MAX_CHAT_BYTES, so it can't push
 # the chat's other versions out.
 MAX_SHELL_BYTES = 20 * 1024 * 1024
+# Names one command may cost a look at (each a round trip or more on a remote
+# workspace), kept or not, before it runs.
+MAX_SHELL_CLAIMS = 16
 MAX_VERSIONS = 20
 MAX_CHAT_BYTES = 100 * 1024 * 1024
 EXPIRE_AFTER = 30 * 24 * 3600.0
@@ -90,8 +94,10 @@ Reason = Literal["too_large", "not_allowed", "read_error", "store_error", "clean
 
 
 class Version(BaseModel):
-    """One version of a file. Never changed once written, except that the
-    quota marks it ``kept=False`` / ``reason="cleaned"`` (its record stays)."""
+    """One version of a file. Never changed once written, with two exceptions:
+    the quota marks it ``kept=False`` / ``reason="cleaned"`` (its record
+    stays), and a ``shell`` version is removed once its command has ended
+    without changing the file (:meth:`Originals.drop`)."""
 
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     # ``<run_id>:<n>``, the ref of the user message the turn began with
@@ -245,6 +251,26 @@ class Originals:
         _trim(d, keep=version.sha)
         return True
 
+    async def drop(self, chat: str, key: str, vid: str) -> None:
+        """Remove version ``vid`` of file ``key`` (the entry, if it was the
+        last), and the content no version names any more."""
+        d = self._dir(chat)
+        if d is None:
+            return
+        async with self._lock(chat):
+            await asyncio.to_thread(self._drop, d, key, vid)
+
+    def _drop(self, d: Path, key: str, vid: str) -> None:
+        entry = _read_entry(d, key)
+        if entry is None:
+            return
+        entry.versions = [v for v in entry.versions if v.id != vid]
+        if entry.versions:
+            _write(d / f"{key}.json", entry.model_dump_json().encode())
+        else:
+            (d / f"{key}.json").unlink(missing_ok=True)
+        _trim(d, keep=None)
+
     async def sweep(
         self,
         last_active: Callable[[str], Awaitable[float | None]],
@@ -382,6 +408,14 @@ class FileOriginals:
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         hooks = AgentHooks()
         facts: list[RunFacts | None] = []
+        # A shell call's versions, by call id, until the command has ended.
+        commands: dict[str, tuple[RunFacts, list[_Kept]]] = {}
+
+        @hooks.on(ToolCallCompleted)
+        async def after_command(ev: ToolCallCompleted, ctx: RunContext[Any]) -> None:
+            pending = commands.pop(ev.call.id, None)
+            if pending is not None and ctx.workspace is not None:
+                await self._prune(ctx.workspace, *pending)
 
         @hooks.on(ToolCallStarted)
         async def before_write(ev: ToolCallStarted, ctx: RunContext[Any]) -> None:
@@ -412,7 +446,9 @@ class FileOriginals:
             version = Version(turn=ref, label=label, task=run.task is not None)
             if name == SHELL_TOOL:
                 version.source = "shell"
-                await self._capture_shell(session, run, paths, version)
+                kept = await self._capture_shell(session, run, paths, version)
+                if kept:
+                    commands[ev.call.id] = (run, kept)
             else:
                 await self._capture(session, run, paths[0], version)
 
@@ -474,14 +510,18 @@ class FileOriginals:
         run: RunFacts,
         paths: list[str],
         template: Version,
-    ) -> None:
+    ) -> list[_Kept]:
         """A copy of each file in ``paths`` (a command's, see
         :func:`_shell_paths`) this turn has none of, up to
-        :data:`MAX_SHELL_FILES` / :data:`MAX_SHELL_BYTES`. Naming a file is no
-        sign the command writes it: what can't be copied leaves no record."""
+        :data:`MAX_SHELL_FILES` / :data:`MAX_SHELL_BYTES`, looking at
+        :data:`MAX_SHELL_CLAIMS` at most. Naming a file is no sign the
+        command writes it: what can't be copied leaves no record, and what
+        is kept goes again once the command leaves it as it was
+        (:meth:`_prune`)."""
         assert template.turn is not None
+        kept: list[_Kept] = []
         files, room = MAX_SHELL_FILES, MAX_SHELL_BYTES
-        for arg in paths:
+        for arg in paths[:MAX_SHELL_CLAIMS]:
             if files == 0:
                 break
             cap = min(MAX_FILE_BYTES, room)
@@ -508,6 +548,43 @@ class FileOriginals:
                 continue
             if added is not None:
                 files, room = files - 1, room - len(read.data)
+                kept.append(_Kept(key, st, added))
+        return kept
+
+    async def _prune(
+        self, session: WorkspaceSession, run: RunFacts, kept: list[_Kept]
+    ) -> None:
+        """Once a command has ended, however: drop each of its versions whose
+        file holds the same bytes — a command naming a file mostly reads it.
+        A file gone or changed keeps its version; so does any doubt."""
+        for k in kept:
+            try:
+                now = await session.stat(k.before.path)
+                if (now.path, now.size, now.mtime) != (
+                    k.before.path,
+                    k.before.size,
+                    k.before.mtime,
+                ):
+                    continue
+                # Same size and time can still be a new content: a coarse
+                # clock, or an edit in place.
+                read = await session.read_bytes(k.before.path, max_bytes=MAX_FILE_BYTES)
+                if read.path != k.before.path:
+                    continue
+                if hashlib.sha256(read.data).hexdigest() == k.version.sha:
+                    await self.store.drop(run.chat, k.key, k.version.id)
+            except Exception as exc:  # noqa: BLE001 — a kept version is today's state
+                if not isinstance(exc, FileNotFoundError):
+                    log.warning("could not check %s after a command: %s", k.key, exc)
+
+
+@dataclass(frozen=True)
+class _Kept:
+    """A version a command's capture stored, and its file's stat then."""
+
+    key: str
+    before: DirEntry
+    version: Version
 
 
 async def _readable(session: WorkspaceSession, path: str) -> bool:
@@ -535,8 +612,12 @@ def _shell_paths(args: dict[str, Any]) -> list[str]:
     command, cwd = args.get("command"), args.get("cwd", ".")
     if not isinstance(command, str) or not isinstance(cwd, str):
         return []
-    if args.get("background"):
-        return []
+    try:
+        # Read as the tool's own ``bool`` argument reads it ("false" too).
+        if TypeAdapter(bool).validate_python(args.get("background", False)):
+            return []
+    except ValidationError:
+        return []  # the tool refuses it too
     base = "" if cwd in ("", ".") else cwd.rstrip("/\\") + "/"
     out: list[str] = []
     for _, token in extract_path_claims(command):

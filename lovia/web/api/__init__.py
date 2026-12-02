@@ -61,6 +61,11 @@ def _workspace_modes(deps: RouterDeps) -> WorkspaceModesInfo | None:
 def build_api_router(deps: RouterDeps) -> APIRouter:
     """Assemble the complete JSON + SSE API (no HTML UI)."""
     router = APIRouter(route_class=GuardedRoute)
+    # default_app(originals=True) on an on-disk database: the files' earlier
+    # versions (lovia/web/originals.py).
+    runtime = deps.config_runtime
+    kept = runtime.originals if runtime is not None else None
+    originals = kept.store if kept is not None else None
 
     @router.get("/api/info", response_model=ServerInfo)
     async def info() -> ServerInfo:
@@ -104,6 +109,9 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
                 # from GET /api/workspaces (whose can_add says if any beyond
                 # the agent's own may be added).
                 "workspace_switch": deps.workspace_switch is not None,
+                # /api/originals: the earlier versions of the files a chat's
+                # file tools wrote, with a diff and a restore.
+                "originals": originals is not None,
             },
             workspace_modes=_workspace_modes(deps),
             desktop=(
@@ -127,4 +135,8 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
     router.include_router(build_workspaces_router(deps))
     router.include_router(build_memory_router(deps))
     router.include_router(build_transcribe_router(deps))
+    if originals is not None:
+        from ..originals import build_originals_router
+
+        router.include_router(build_originals_router(originals, deps))
     return router

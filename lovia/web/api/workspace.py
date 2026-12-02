@@ -54,6 +54,7 @@ from ...workspace import (
     RemoteWorkspace,
     WorkspaceDisconnectedError,
     WorkspaceError,
+    WorkspacePolicy,
 )
 from ...workspace.paths import resolve_path
 from ...workspace.protocol import WorkspaceSession
@@ -93,14 +94,19 @@ def _io_error(exc: OSError) -> WebError:
 
 @asynccontextmanager
 async def _view(
-    cfg: FilesConfig, *, git: bool = False
+    cfg: FilesConfig, *, git: bool = False, policy: WorkspacePolicy | None = None
 ) -> AsyncIterator[WorkspaceSession]:
     """A per-request :func:`~lovia.web.workspaces.open_view` session, with
     what goes wrong in it said as an HTTP error. Only the change list and
-    diff pass ``git``.
+    diff pass ``git``; ``policy`` opens ``cfg`` under it instead of the
+    view's (a restore's, :mod:`lovia.web.originals`).
     """
+    session: WorkspaceSession
     try:
-        session = await open_view(cfg, git=git)
+        if policy is not None:
+            session = await replace(cfg, policy=policy).open()
+        else:
+            session = await open_view(cfg, git=git)
     except UserError as exc:  # the root is gone (moved, deleted)
         raise WebError.from_exc(404, "file_not_found", exc) from exc
     except WorkspaceError as exc:  # no way through to the host

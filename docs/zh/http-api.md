@@ -66,12 +66,21 @@ lovia_app = create_app(agent)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with lovia_app.state.deps.lifespan():
+    async with lovia_app.router.lifespan_context(lovia_app):
         yield
 
 app = FastAPI(lifespan=lifespan)
 app.mount("/lovia", lovia_app)            # 页面位于 /lovia/，API 位于 /lovia/api/...
 ```
+
+这样进入的是被挂载应用的完整 lifespan：lovia 自己的后台机制、构建它时传的 `lifespan=`，
+以及 `default_app()` 在 run 进行时保持机器不休眠的那一层。`lovia_app.state.deps.lifespan()`
+只有其中第一项。
+
+既没有 `token` 也没有 `auth` 的应用会被当作本机自用：对 `Host` 和 `Origin` 都是本机的请求，
+它提供在文件管理器中显示、用编辑器打开这两个操作（`/api/info` 的 `desktop`），作用在服务器
+自己的桌面上。登录由外层应用负责时，也要给被挂载的应用传 `auth=`（同一个依赖，或一个直接
+返回的依赖），让它按有鉴权的应用提供服务。
 
 ## 认证
 

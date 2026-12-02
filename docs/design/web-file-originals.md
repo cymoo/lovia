@@ -1,6 +1,6 @@
 # 文件面板：改动前的版本、对比、一键还原
 
-> 状态：第 1 步已实现（#635–#637），第 2 步作为试验实现（#638） · 2026-12-02 重写（取代同日的第一版），之后并入了一轮评审和存储上限，变化见文末"修订记录" · 范围：只改 `lovia/web`：新增 `originals.py`（插件、存储、自己的路由），改 `static/js/files.js` 的查看器，`builder.py`、`default.py`、`/api/info` 各一处接线。core、workspace 引擎、`changes.py`、`store.py`、数据库都不改。
+> 状态：第 1 步已实现（#635–#637），第 2 步作为试验实现（#639） · 2026-12-02 重写（取代同日的第一版），之后并入了一轮评审和存储上限，变化见文末"修订记录" · 范围：只改 `lovia/web`：新增 `originals.py`（插件、存储、自己的路由），改 `static/js/files.js` 的查看器，`builder.py`、`default.py`、`/api/info` 各一处接线。core、workspace 引擎、`changes.py`、`store.py`、数据库都不改。
 >
 > 代码引用指向 `main`（`30af086b`，v0.9.354）。相关：#146、[web-files-changes.md](web-files-changes.md)。
 
@@ -219,7 +219,7 @@ core 里不经过 web 的子代理不在范围内：这个功能只在 web 层�
 | 情况 | 版本、对比、还原 |
 | --- | --- |
 | `write_file`、`edit_file`，主对话或子任务 | 有 |
-| shell 命令里写了文件名的（`python fix.py 报告.docx`、`sed -i … notes.md`、`> out.txt`） | 有，第 2 步的试验（#638）。不往变更列表补行 |
+| shell 命令里写了文件名的（`python fix.py 报告.docx`、`sed -i … notes.md`、`> out.txt`） | 有，第 2 步的试验（#639）。不往变更列表补行 |
 | shell 里看不出文件名的（路径写死在脚本里、heredoc、`python -c`、通配符、前面先 `cd`、`--convert-to` 这类自己定输出名的）、后台进程 | 没有。git 仓库里仍能从 `git diff HEAD` 看到 |
 | 同一个文件先被 shell 改、后被文件工具改 | 版本是文件工具写入前的内容，已含 shell 的改动 |
 | 两个并行的子任务改同一个文件 | 各自的版本可能是同一份内容，先写的那个任务的结果没有版本（§6） |
@@ -247,7 +247,7 @@ Word、PPT、表格由脚本生成或修改，不经过文件工具，只有命�
 - 这样留下的版本来源记为 shell。它们只在打开那个文件时出现，不往变更列表里补行：命令里提到的文件未必被改了（脚本本身、只读的输入）。
 - 要测的是真实的改文档命令能不能留到该留的文件：带引号的文件名、输入输出各一个文件、命令里根本没有文件名的脚本。
 
-**第 2 步做成的样子**（#638，v0.9.358）：
+**第 2 步做成的样子**（#639，v0.9.358）：
 
 - 同一个插件、同一个钩子。web agent 只有一个 shell 工具 `shell`（`workspace/tools.py`），和两个写工具一样是 `parallel=False`：它的 `ToolCallStarted` 等钩子跑完才执行命令（`runtime/loop.py` 的 barrier 分支，`_emit` 先 `dispatch` 再交出事件）。`background=true` 的不留。
 - 每个路径声明：相对的接在命令的 `cwd` 后面交给 session，`..` 和符号链接由引擎解析（与 `decide_command` 判路径的方式一致）；先 `decide_path`，明确允许读才 `stat`、读；条目的路径取自引擎解析后的结果。

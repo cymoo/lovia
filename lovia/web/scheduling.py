@@ -229,6 +229,18 @@ def _make_tool(store: ChatStore) -> Tool:
         server = RUN_SERVER.get()
         # The run's snapshot before any await (a stop would take it away).
         made_by = server.run_snapshot(ctx.session_id) if server else None
+        # And the key this run's agent is served under, which a fire looks
+        # up: its own name may be another key's too (two clones of one
+        # agent). Outside the app's runs it goes by its name, and the
+        # scheduler resolves a missing one at fire time.
+        live = (
+            server.supervisor.get(ctx.session_id) if server and ctx.session_id else None
+        )
+        agent_name = (
+            live.agent_name
+            if live is not None
+            else (ctx.agent.name if ctx.agent is not None else None)
+        )
         meta = await store.get(ctx.session_id) if ctx.session_id else None
         binding = (
             server.inherited(made_by, meta)
@@ -237,18 +249,6 @@ def _make_tool(store: ChatStore) -> Tool:
                 meta.workspace_root if meta else None,
                 meta.workspace_mode if meta else None,
             )
-        )
-        # The key this run's agent is served under, which a fire looks up:
-        # its own name may be another key's too (two clones of one agent).
-        # Outside the app's runs it goes by its name, and the scheduler
-        # resolves a missing one at fire time.
-        live = (
-            server.supervisor.get(ctx.session_id) if server and ctx.session_id else None
-        )
-        agent_name = (
-            live.agent_name
-            if live is not None
-            else (ctx.agent.name if ctx.agent is not None else None)
         )
         now = time.time()
         row = ScheduleRow(

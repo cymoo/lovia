@@ -926,8 +926,18 @@ async def test_an_answer_resumes_a_deployers_task_on_its_model(
         [_ON_FAST, text("ok"), text("noted")],
         [call("push", {}, call_id="c1"), text("done on fast")],
     )
+    resumed_on: list[Any] = []
+
+    def run_deps(trigger: Any) -> None:
+        if trigger.resumed:
+            resumed_on.append(trigger.agent.model)
+
     app = create_app(
-        agent, store=ChatStore.in_memory(), titles=False, suspend_after=0.2
+        agent,
+        store=ChatStore.in_memory(),
+        titles=False,
+        suspend_after=0.2,
+        run_deps=run_deps,
     )
     deps = app.state.deps
     async with _client(app) as ac:
@@ -946,6 +956,7 @@ async def test_an_answer_resumes_a_deployers_task_on_its_model(
         await _wait_run(ac, task.id, gone=True)
     assert len(fast.views[True]) == 2
     assert main.views[True] == []
+    assert resumed_on == ["sub:fast"]  # the hook saw the model the resume ran on
 
 
 async def test_a_message_continues_a_deployers_cut_off_task_on_its_model(
@@ -998,6 +1009,23 @@ async def test_a_page_reattaching_resumes_a_deployers_task_on_its_model(
         assert res.status_code == 404
     assert len(fast.views[True]) == 1
     assert main.views[True] == []
+
+
+async def test_a_profile_id_kept_from_another_server_is_no_model_here(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A database a default_app server wrote, served by plain create_app: the
+    # pick it kept is a profile id, which names no model without profiles.
+    agent, main, fast = _deployers(monkeypatch, [], [])
+    main.fork = _Flaky([text("done on main")])
+    store = ChatStore.in_memory()
+    await _cut_off(store, "subagent:t1", model="fast")
+    app = create_app(agent, store=store, titles=False)
+    async with _client(app) as ac:
+        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "t1"})
+        assert [e for e, _ in evs][-1] == "done"
+    assert len(main.views[True]) == 1
+    assert fast.views[True] == []
 
 
 # --------------------------------------------------------------------------- #

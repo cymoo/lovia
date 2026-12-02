@@ -322,7 +322,9 @@ class ConfigRuntime:
                 provider, resolve_workspace(self.deployment), config.vision_profile()
             )
             built = self._chat_models[profile.id] = (provider, vision)
-        if agent.model is built[0]:
+        # Only the default is left alone when already there: any other pick
+        # brings settings of its own (its window, its vision tool).
+        if profile.id == config.roles.chat and agent.model is built[0]:
             return agent
         return on_model(agent, built[0], profile, built[1])
 

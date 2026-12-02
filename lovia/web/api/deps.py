@@ -807,7 +807,9 @@ class RouterDeps:
         if model is None:
             return agent
         if runtime is None:
-            return agent.clone(model=model)
+            # A profile id kept from a server that had models to pick from
+            # is no model here: an id has no ":" in it, a model spec does.
+            return agent.clone(model=model) if ":" in model else agent
         try:
             return runtime.on_model(agent, model)
         except UserError as exc:

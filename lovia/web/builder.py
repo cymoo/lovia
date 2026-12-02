@@ -566,19 +566,11 @@ def build_agent(
 
 def _model_notes(config: WebConfig) -> dict[str, str]:
     """What the assistant is told of each model a spawn may pick, by profile
-    id: its model string, its display name when that says more, whether it
-    is the default, and the profile's own note."""
-
-    def squash(text: str) -> str:
-        return "".join(c for c in text.casefold() if c.isalnum())
-
+    id: its model string, whether it is the default, and the profile's own
+    note. Not its display name: Settings says that one is for show only."""
     notes: dict[str, str] = {}
     for p in config.models:
-        what = p.model
-        name = squash(p.name or "")
-        if name and name not in squash(p.id) and name not in squash(p.model):
-            what += f" ({p.name})"
-        parts = [what]
+        parts = [p.model]
         if p.id == config.roles.chat:
             parts.append("the default")
         if p.note:

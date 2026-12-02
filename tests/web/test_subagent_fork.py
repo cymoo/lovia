@@ -883,33 +883,17 @@ def test_each_model_on_offer_is_described(two_models) -> None:
     # The list follows Settings: the agent is rebuilt with the note.
     assert _spawn_params(client)["properties"]["model"]["description"].endswith(
         "\n- main: main-model; the default"
-        "\n- fast: fast-model (Fast lane); fast and cheap; good for searches"
-        " and summaries"
+        "\n- fast: fast-model; fast and cheap; good for searches and summaries"
     )
+    # The display name is for show only, as Settings says: not sent along.
+    assert "Fast lane" not in str(_spawn_params(client))
     assert client.put("/api/config/roles", json={"chat": "fast"}).status_code == 200
     assert _offered(client) == {
         "main": "main-model",
         "fast": (
-            "fast-model (Fast lane); the default; "
-            "fast and cheap; good for searches and summaries"
+            "fast-model; the default; fast and cheap; good for searches and summaries"
         ),
     }
-
-
-def test_a_display_name_is_said_only_when_it_says_more(two_models) -> None:
-    # The fixture names each profile after its id: "main", "fast".
-    client = two_models(main=([], []), fast=([], []))
-    for name, said in [
-        ("Fast-Model", "fast-model"),
-        ("快速", "fast-model (快速)"),
-        ("Flash", "fast-model (Flash)"),
-    ]:
-        res = client.put(
-            "/api/config/models/fast",
-            json={"name": name, "model": "fast-model", "base_url": "https://x/v1"},
-        )
-        assert res.status_code == 200, res.text
-        assert _offered(client)["fast"] == said
 
 
 def test_one_model_offers_none_and_no_note(two_models) -> None:

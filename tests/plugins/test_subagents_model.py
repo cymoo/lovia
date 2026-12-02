@@ -256,6 +256,20 @@ async def test_a_model_not_on_offer_spawns_nothing_and_names_the_offer(
     assert run_child.specs == []
 
 
+async def test_a_model_that_is_no_string_is_refused_like_any_other(models) -> None:
+    # A list is unhashable: asking a mapping whether it holds one would raise.
+    parent = Agent(
+        name="main",
+        model=ScriptedProvider(
+            [call("spawn_subagent", {"prompt": "dig", "model": [FAST]}), text("ok")]
+        ),
+        plugins=[Subagents(models={FAST: "fast and cheap"})],
+    )
+    result = await Runner.run(parent, "go")
+    (out,) = _results(result.entries).values()
+    assert out.startswith("Nothing spawned: unknown model")
+
+
 async def test_the_model_reaches_run_child_on_every_kind(models) -> None:
     run_child = Captured()
     parent = Agent(

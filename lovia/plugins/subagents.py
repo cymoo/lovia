@@ -962,7 +962,9 @@ class Subagents:
                 )
             # Not checked against the schema before this call: checked here.
             model = args.get("model") if self.models else None
-            if model is not None and model not in self.models:
+            if model is not None and not (
+                isinstance(model, str) and model in self.models
+            ):
                 return (
                     f"Nothing spawned: unknown model {model!r} (available: "
                     f"{', '.join(self.models)})."
@@ -1137,7 +1139,7 @@ class Subagents:
             # With allow_fork off the argument was ignored: a fresh child ran.
             # Its model, likewise, only while it is still on offer.
             fork=self.allow_fork and args.get("context") == "fork",
-            model=model if model in self.models else None,
+            model=model if isinstance(model, str) and model in self.models else None,
         )
 
     # -- wait / cancel ---------------------------------------------------- #

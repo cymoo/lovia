@@ -786,9 +786,9 @@ class RouterDeps:
 
     def run_model(self, model: str | None) -> str | None:
         """The model a run of a chat that picked ``model`` is on, by id: the
-        default's for a chat that picked none (None on a server with no
-        models to pick from). What a fork is pinned to: the default may
-        change while it works."""
+        default's for a chat that picked none (on a server with no models
+        to pick from, ``model`` as it is). What a fork is pinned to: the
+        default may change while it works."""
         runtime = self.config_runtime
         if runtime is None:
             return model
@@ -797,12 +797,17 @@ class RouterDeps:
         return known or runtime.config.roles.chat
 
     def on_chat_model(self, agent: Agent[Any], model: str | None) -> Agent[Any]:
-        """``agent`` on the model a chat picked; unchanged for a chat that
-        picked none, or whose pick is gone or is the default. A pick that
-        can't be run on (its key cleared since) is refused, saying why."""
+        """``agent`` on the model a chat picked (``ConfigRuntime.on_model``);
+        unchanged for a chat that picked none. A pick that can't be run on
+        (its key cleared since) is refused, saying why. With no models to
+        pick from, only a task chat (or a branch of one) has one: what its
+        spawn chose from a deployer's ``Subagents(models=...)``, as
+        ``Agent.model`` takes it."""
         runtime = self.config_runtime
-        if runtime is None or model is None:
+        if model is None:
             return agent
+        if runtime is None:
+            return agent.clone(model=model)
         try:
             return runtime.on_model(agent, model)
         except UserError as exc:

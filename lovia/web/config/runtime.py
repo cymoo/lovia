@@ -35,7 +35,7 @@ from ..followups import FollowupRequest, generate_followups
 from ..sse import ConfigChangedData
 from ..transcribe import TranscribeFn, openai_transcriber
 from .check import mask_key
-from .schema import Connection, WebConfig
+from .schema import DEFAULT_AGENT_ID, Connection, WebConfig
 from .storage import LoadedConfig, config_writable, load_config, save_config
 
 if TYPE_CHECKING:
@@ -281,16 +281,22 @@ class ConfigRuntime:
 
     def on_model(self, agent: Agent[Any], model_id: str) -> Agent[Any]:
         """``agent`` on the configured model ``model_id`` — a chat's own
-        pick. A pick that is the default, or is gone, runs on the default:
-        the agent as it is. Raises :class:`UserError` for a model that can't
+        pick; one that is gone is the default. An agent already on that
+        model's provider is returned as it is. The default's provider is
+        the one the served assistant runs on now (as a ``customize`` hook
+        left it), so a pick of it changes nothing on that assistant, and
+        moves an agent built before a Settings change, or put elsewhere by
+        the hook, onto it. Raises :class:`UserError` for a model that can't
         be run on (no API key, an unknown vendor prefix)."""
         from ..builder import on_model, resolve_vision_tool, resolve_workspace
 
         config = self.config
-        profile = config.profile(model_id)
-        if profile is None or profile.id == config.roles.chat:
+        profile = config.profile(model_id) or config.default_profile()
+        if profile is None:
             return agent
-        built = self._chat_models.get(profile.id)
+        built = self._served() if profile.id == config.roles.chat else None
+        if built is None:
+            built = self._chat_models.get(profile.id)
         if built is None:
             conn = Connection.from_profile(profile)
             gaps = conn.missing()
@@ -316,7 +322,20 @@ class ConfigRuntime:
                 provider, resolve_workspace(self.deployment), config.vision_profile()
             )
             built = self._chat_models[profile.id] = (provider, vision)
+        if agent.model is built[0]:
+            return agent
         return on_model(agent, built[0], profile, built[1])
+
+    def _served(self) -> tuple[Provider | str, Tool | None] | None:
+        """The served assistant's model and vision tool; None before one
+        is served."""
+        from ..vision import DESCRIBE_IMAGE
+
+        served = self._deps.agents.get(DEFAULT_AGENT_ID) if self._deps else None
+        if served is None or served.model is None:
+            return None
+        vision = next((t for t in served.tools if t.name == DESCRIBE_IMAGE), None)
+        return served.model, vision
 
     async def followups(self, request: FollowupRequest) -> Sequence[str]:
         """``create_app(followups=)`` for the CLI: the built-in suggester,

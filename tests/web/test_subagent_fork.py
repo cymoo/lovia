@@ -6,6 +6,7 @@ per spawn: a task, fresh or fork, on the configured model the spawn chose."""
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Iterator
@@ -37,8 +38,10 @@ from lovia.web.api.serialization import (  # noqa: E402
     segments_to_out,
     session_summary,
 )
-from lovia.web.builder import Deployment  # noqa: E402
+from lovia.web import builder as builder_module  # noqa: E402
+from lovia.web.builder import SUBAGENT_SUFFIX, Deployment  # noqa: E402
 from lovia.web.config import (  # noqa: E402
+    DEFAULT_AGENT_ID,
     AssistantConfig,
     ConfigRuntime,
     LoadedConfig,
@@ -49,6 +52,7 @@ from lovia.web.config import runtime as runtime_module  # noqa: E402
 from lovia.web.schemas import MessageOut  # noqa: E402
 from lovia.web.store import ChatStore, LatestRun, RunRow  # noqa: E402
 from lovia.web.subagents import _FORK_DENIED  # noqa: E402
+from lovia.web.vision import DESCRIBE_IMAGE  # noqa: E402
 
 from ..plugins.test_subagents_fork import Forking  # noqa: E402
 from ..scripted_provider import ScriptedProvider, batch, call, text  # noqa: E402
@@ -464,10 +468,11 @@ async def test_a_message_continues_a_cut_off_fork_under_its_guardrail() -> None:
     await _still_refused(store, ran)
 
 
-async def test_a_page_reattaching_after_a_restart_resumes_a_fork_guarded() -> None:
-    store = ChatStore.in_memory()
+async def _cut_off(store: ChatStore, source: str, model: str | None = None) -> None:
+    """Task chat ``t1`` (parent ``p1``) with a run a shutdown cut off, as
+    a restart finds it: started under ``source``."""
     await store.upsert("p1", agent="bot", title="parent")
-    await store.upsert("t1", agent="bot", title="task", parent_id="p1")
+    await store.upsert("t1", agent="bot", title="task", parent_id="p1", model=model)
     assert store.checkpointer is not None
     await store.checkpointer.append(
         "run-1",
@@ -486,7 +491,7 @@ async def test_a_page_reattaching_after_a_restart_resumes_a_fork_guarded() -> No
             id="run-1",
             session_id="t1",
             agent="bot",
-            source="subagent:t1:fork",
+            source=source,
             status="interrupted",
             error=None,
             started_at=time.time(),
@@ -494,6 +499,11 @@ async def test_a_page_reattaching_after_a_restart_resumes_a_fork_guarded() -> No
             usage=None,
         )
     )
+
+
+async def test_a_page_reattaching_after_a_restart_resumes_a_fork_guarded() -> None:
+    store = ChatStore.in_memory()
+    await _cut_off(store, "subagent:t1:fork")
     ran: list[str] = []
     app = create_app(
         _resumable(ScriptedProvider([_REFUSED, text("done")]), ran),
@@ -535,7 +545,9 @@ class _Model(Forking):
 @pytest.fixture
 def two_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
     """Serve the default assistant on ``main`` (the default) and ``fast``,
-    each one provider whose scripts a test sets: ``serve(main=…, fast=…)``."""
+    each one provider whose scripts a test sets: ``serve(main=…, fast=…)``.
+    A script under another name makes a provider no model is configured on
+    (``serve.providers["side-model"]``), for a ``customize`` hook to use."""
     monkeypatch.chdir(tmp_path)
     providers: dict[str, _Model] = {}
     clients: list[TestClient] = []
@@ -544,8 +556,12 @@ def two_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]
         return providers[model]
 
     monkeypatch.setattr(runtime_module, "provider_from_string", make)
+    # The vision tool's provider, for a test that assigns the vision role.
+    monkeypatch.setattr(builder_module, "provider_from_string", make)
 
-    def serve(**scripts: tuple[list[Any], list[Any]]) -> TestClient:
+    def serve(
+        customize: Any = None, **scripts: tuple[list[Any], list[Any]]
+    ) -> TestClient:
         for name, (parent, fork) in scripts.items():
             providers[f"{name}-model"] = _Model(f"{name}-model", parent, fork)
         path = storage.config_path(tmp_path / "home")
@@ -555,6 +571,7 @@ def two_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]
             deployment=Deployment(workspace=str(tmp_path), home=tmp_path / "home"),
             loaded=loaded,
             store=ChatStore.in_memory(),
+            customize=customize,
         )
         app = create_app({}, store=runtime.store, config_runtime=runtime, titles=False)
         client = TestClient(app, base_url="http://localhost").__enter__()
@@ -609,8 +626,8 @@ def test_a_follow_up_stays_on_the_forks_model_after_the_parent_switches(
     two_models,
 ) -> None:
     # The fork was spawned on the default; the parent chat moves to fast and
-    # sends a follow-up from there. The follow-up's agent is a clone on fast,
-    # which the default (no change, to on_model) would leave there.
+    # sends a follow-up from there. The follow-up's agent is a clone on fast:
+    # the task chat's model, the default, must take it back.
     client = two_models(
         main=(
             [call("spawn_subagent", FORK), text("spawned"), text("noted")],
@@ -719,8 +736,8 @@ def test_a_spawn_runs_on_the_model_it_chose(two_models, kind: str) -> None:
 def test_a_spawn_on_the_default_leaves_a_parent_on_another_model(
     two_models, kind: str
 ) -> None:
-    # The parent chat runs on fast; the spawn picks main, the default, which
-    # puts nothing on an agent: the task starts from the served one.
+    # The parent chat runs on fast; the spawn picks main, the default: the
+    # task runs there, not on the parent's model.
     client = two_models(
         main=([], [text("done on main")]),
         fast=(
@@ -844,8 +861,8 @@ def test_the_models_on_offer_follow_settings(two_models) -> None:
 async def test_a_deployers_own_models_put_the_first_leg_on_its_model(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    # Plain create_app, no configured models: the core's clone carries the
-    # chosen model, and the task runner must leave it there.
+    # Plain create_app, no configured models: the task chat records the
+    # chosen model as the core's clone carries it.
     from lovia.providers import _REGISTRY
 
     fast = _Model("fast", [], [text("done on fast")])
@@ -867,4 +884,290 @@ async def test_a_deployers_own_models_put_the_first_leg_on_its_model(
     assert len(fast.views[True]) == 1
     assert provider.views[True] == []
     (task,) = await deps.store.list_children("p")
-    assert task.model is None  # no chat models here to record it as
+    assert task.model == "sub:fast"  # what every later leg runs on
+
+
+def _deployers(
+    monkeypatch: pytest.MonkeyPatch, parent: list[Any], task: list[Any]
+) -> tuple[Agent[Any], _Model, _Model]:
+    """Plain create_app's agent on ``main``, offering its tasks ``sub:fast``:
+    ``task`` is fast's script for them (it may hold an exception)."""
+    from lovia.providers import _REGISTRY
+
+    fast = _Model("fast", [], [])
+    fast.fork = _Flaky(task)
+    monkeypatch.setitem(_REGISTRY, "sub", lambda model, **_: fast)
+    main = _Model("main", parent, [])
+
+    @tool
+    async def note() -> str:
+        """Take a note."""
+        return "noted"
+
+    agent = Agent(
+        name="bot",
+        model=main,
+        tools=[_push, note],
+        plugins=[Subagents(allow_fork=True, models=["sub:fast"])],
+    )
+    return agent, main, fast
+
+
+# A fork: its runs are recorded under the served agent, which a resume finds
+# again once the supervisor has let go (a fresh self-clone's are not).
+_ON_FAST = call("spawn_subagent", _spawn("fork", "sub:fast"))
+
+
+async def test_an_answer_resumes_a_deployers_task_on_its_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent, main, fast = _deployers(
+        monkeypatch,
+        [_ON_FAST, text("ok"), text("noted")],
+        [call("push", {}, call_id="c1"), text("done on fast")],
+    )
+    app = create_app(
+        agent, store=ChatStore.in_memory(), titles=False, suspend_after=0.2
+    )
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await deps.store.upsert("p", agent="bot", title="chat")
+        await _say(deps, "p", agent, "look into X")
+        task = await _task_of(deps, "p")
+        assert task.model == "sub:fast"
+        await _wait_run(ac, task.id, status="waiting")
+        # Answered after the supervisor let go of the agent it suspended with.
+        deps.supervisor.forget(task.id)
+        res = await ac.post(
+            "/api/chat/approve",
+            json={"session_id": task.id, "call_id": "c1", "decision": "approve"},
+        )
+        assert res.json().get("resumed") is True, res.text
+        await _wait_run(ac, task.id, gone=True)
+    assert len(fast.views[True]) == 2
+    assert main.views[True] == []
+
+
+async def test_a_message_continues_a_deployers_cut_off_task_on_its_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent, main, fast = _deployers(
+        monkeypatch,
+        [_ON_FAST, text("ok"), text("noted")],
+        [call("note", {}), _gateway_down(), text("done on fast")],
+    )
+    app = create_app(
+        agent,
+        store=ChatStore.in_memory(),
+        titles=False,
+        retry=RetryPolicy(max_attempts=1),
+    )
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await deps.store.upsert("p", agent="bot", title="chat")
+        await _say(deps, "p", agent, "look into X")
+        await _poll(lambda: _reported(deps, "p", 1))  # that it failed
+        (task,) = await deps.store.list_children("p")
+        detail = (await ac.get(f"/api/sessions/{task.id}")).json()
+        assert detail["waiting"]["kind"] == "message"
+        evs = await _stream(
+            ac, "/api/chat/stream", json={"message": "go on", "session_id": task.id}
+        )
+        assert [e for e, _ in evs][-1] == "done"
+    assert len(fast.views[True]) == 3
+    assert main.views[True] == []
+
+
+async def test_a_page_reattaching_resumes_a_deployers_task_on_its_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent, main, fast = _deployers(monkeypatch, [], [text("done on fast")])
+    store = ChatStore.in_memory()
+    await _cut_off(store, "subagent:t1", model="sub:fast")
+    app = create_app(agent, store=store, titles=False)
+    async with _client(app) as ac:
+        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "t1"})
+        assert [e for e, _ in evs][-1] == "done"
+        # The task's model is in its payload, but nobody picks one here.
+        assert (await ac.get("/api/sessions/t1")).json()["model"] == "sub:fast"
+        info = (await ac.get("/api/info")).json()
+        assert info["features"]["chat_model"] is False
+        res = await ac.patch("/api/sessions/t1", json={"model": "sub:fast"})
+        assert res.status_code == 404
+        res = await ac.post("/api/chat", json={"message": "hi", "model": "sub:fast"})
+        assert res.status_code == 404
+    assert len(fast.views[True]) == 1
+    assert main.views[True] == []
+
+
+# --------------------------------------------------------------------------- #
+# a pick of the default: on the provider the served assistant runs on now
+# --------------------------------------------------------------------------- #
+
+
+@tool(name="push", permission="ask")
+async def _push() -> str:
+    """Push to the remote."""
+    return "pushed"
+
+
+def _with_push(agent: Agent[Any]) -> Agent[Any]:
+    return agent.clone(tools=[*agent.tools, _push])
+
+
+def _until(check: Any, what: str) -> Any:
+    for _ in range(250):
+        if got := check():
+            return got
+        time.sleep(0.02)
+    raise AssertionError(f"never {what}")
+
+
+def _status(client: TestClient, sid: str) -> str | None:
+    runs = client.get("/api/runs").json()
+    return next((r["status"] for r in runs if r["session_id"] == sid), None)
+
+
+async def _open(deps: Any, sid: str, model: str) -> None:
+    await deps.store.upsert(sid, agent=DEFAULT_AGENT_ID, title="chat", model=model)
+    await _say(deps, sid, deps.agents[DEFAULT_AGENT_ID], "go")
+
+
+@pytest.mark.parametrize("kind", ["fresh", "fork", "chat"])
+def test_a_waiting_run_resumes_on_its_pick_now_the_default(
+    two_models, kind: str
+) -> None:
+    # A run on fast suspends on an approval, kept with the agent it was
+    # handed, built on main; Settings make fast the default meanwhile.
+    asks = [call("push", {}, call_id="c1"), text("done")]
+    if kind == "chat":
+        client = two_models(customize=_with_push, main=([], []), fast=(asks, []))
+    else:
+        client = two_models(
+            customize=_with_push,
+            main=([call("spawn_subagent", _spawn(kind, "fast")), text("ok")], []),
+            fast=([text("noted")], asks),
+        )
+    deps = client.app.state.deps  # type: ignore[attr-defined]
+    deps.suspend_after = 0.2
+    portal = client.portal
+    assert portal is not None
+    if kind == "chat":
+        sid = waiting = "c"
+        portal.call(_open, deps, sid, "fast")
+    else:
+        res = client.post("/api/chat", json={"message": "look into X"})
+        sid = res.json()["session_id"]
+        (task,) = _until(lambda: portal.call(deps.store.list_children, sid), "spawned")
+        waiting = task.id
+    _until(lambda: _status(client, waiting) == "waiting", "suspended")
+    assert client.put("/api/config/roles", json={"chat": "fast"}).status_code == 200
+    res = client.post(
+        "/api/chat/approve",
+        json={"session_id": waiting, "call_id": "c1", "decision": "approve"},
+    )
+    assert res.json()["resumed"] is True
+    if kind == "chat":
+        _until(lambda: _status(client, sid) is None, "finished")
+    else:
+        _settled(client, sid, 1)
+    side = kind != "chat"
+    assert len(two_models.providers["fast-model"].views[side]) == 2
+    assert two_models.providers["main-model"].views[side] == []
+
+
+@KINDS
+def test_a_spawn_held_by_run_deps_runs_on_its_pick_now_the_default(
+    two_models, kind: str
+) -> None:
+    client = two_models(
+        main=([call("spawn_subagent", _spawn(kind, "fast")), text("ok")], []),
+        fast=([text("noted")], [text("done on fast")]),
+    )
+    entered, release = threading.Event(), asyncio.Event()
+
+    async def run_deps(trigger: Any) -> None:
+        if trigger.source.startswith("subagent:"):
+            entered.set()
+            await release.wait()
+
+    client.app.state.deps.run_deps = run_deps  # type: ignore[attr-defined]
+    sid = client.post("/api/chat", json={"message": "look into X"}).json()["session_id"]
+    assert entered.wait(5)
+    assert client.put("/api/config/roles", json={"chat": "fast"}).status_code == 200
+    client.portal.call(release.set)  # type: ignore[union-attr]
+    task = _settled(client, sid, 1)
+    assert task.model == "fast"
+    assert len(two_models.providers["fast-model"].views[True]) == 1
+    assert two_models.providers["main-model"].views[True] == []
+
+
+def test_a_spawn_on_the_default_moves_a_customized_child_onto_it(two_models) -> None:
+    # A customize hook put the catalog child on a provider of its own; a
+    # spawn that picks the default runs there instead.
+    def customize(agent: Agent[Any]) -> Agent[Any]:
+        if agent.name.endswith(SUBAGENT_SUFFIX):
+            return agent.clone(model=two_models.providers["side-model"])
+        return agent
+
+    client = two_models(
+        customize=customize,
+        main=(
+            [call("spawn_subagent", _spawn("fresh", "main")), text("ok"), text("n")],
+            [text("done on main")],
+        ),
+        fast=([], []),
+        side=([], []),
+    )
+    sid = client.post("/api/chat", json={"message": "look into X"}).json()["session_id"]
+    task = _settled(client, sid, 1)
+    assert task.model == "main"
+    assert len(two_models.providers["main-model"].views[True]) == 1
+    assert two_models.providers["side-model"].views[True] == []
+
+
+def test_a_chat_and_its_fork_stay_on_a_customized_assistants_provider(
+    two_models,
+) -> None:
+    # The hook put the assistant itself elsewhere. A chat that picked nothing
+    # runs there; its fork, pinned to the default by id, runs where it did.
+    def customize(agent: Agent[Any]) -> Agent[Any]:
+        if agent.name == DEFAULT_AGENT_ID:
+            return agent.clone(model=two_models.providers["side-model"])
+        return agent
+
+    client = two_models(
+        customize=customize,
+        main=([], []),
+        fast=([], []),
+        side=(
+            [call("spawn_subagent", FORK), text("spawned"), text("noted")],
+            [text("forked")],
+        ),
+    )
+    sid = client.post("/api/chat", json={"message": "look into X"}).json()["session_id"]
+    task = _settled(client, sid, 1)
+    assert task.model == "main"
+    side = two_models.providers["side-model"]
+    assert (len(side.views[False]), len(side.views[True])) == (3, 1)
+    assert two_models.providers["main-model"].views == {False: [], True: []}
+
+
+def test_a_pick_of_the_default_leaves_the_served_assistant_as_it_is(
+    two_models,
+) -> None:
+    client = two_models(main=([text("hi")], []), fast=([], []))
+    # With a vision model the assistant has a describe_image tool to keep.
+    assert client.put("/api/config/roles", json={"vision": "fast"}).status_code == 200
+    deps = client.app.state.deps  # type: ignore[attr-defined]
+    served = deps.agents[DEFAULT_AGENT_ID]
+    assert DESCRIBE_IMAGE in [t.name for t in served.tools]
+    shown: list[Agent[Any]] = []
+    deps.run_deps = lambda trigger: shown.append(trigger.agent)
+    res = client.post("/api/chat", json={"message": "hi", "model": "main"})
+    assert res.status_code == 200, res.text
+    (agent,) = shown
+    assert agent.model is served.model
+    assert agent.context_policy is served.context_policy
+    assert [id(t) for t in agent.tools] == [id(t) for t in served.tools]
+    assert len(two_models.providers["main-model"].views[False]) == 1

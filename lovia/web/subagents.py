@@ -231,10 +231,15 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         inherited = deps.inherited(spawned_by, row)
         child = spec.agent
         runtime = deps.config_runtime
-        # One of the configured models, by profile id (default_app's list).
-        chosen = spec.model is not None and runtime is not None
-        if spec.model is not None and runtime is not None:
-            if task is None and runtime.config.profile(spec.model) is None:
+        # One of the configured models, by profile id (default_app's list),
+        # else one of a deployer's own list, as ``Agent.model`` takes it.
+        chosen = spec.model is not None
+        if spec.model is not None:
+            if (
+                task is None
+                and runtime is not None
+                and runtime.config.profile(spec.model) is None
+            ):
                 # Offered when the spawning run began, removed since: not a
                 # choice to make up for with the default.
                 raise RuntimeError(
@@ -254,15 +259,10 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         if fork or chosen or model is not None:
             # The supervisor puts that model on the served agent a fork is,
             # or the catalog child a fresh task was cloned from, as on a
-            # resume: a pick of the default leaves an agent as it is, and
-            # the clone may be on the parent chat's model, or carry a
-            # profile id as its model (still, when the task chat's own pick
-            # was cleared since).
+            # resume: the clone may be on the parent chat's model, or carry
+            # a profile id as its model (still, when the task chat's own
+            # pick was cleared since).
             child = _served(deps, agent_key, spec) or child
-            if runtime is None and spec.model is not None:
-                # No configured models to pick from: the chosen one, as the
-                # core puts it on.
-                child = child.clone(model=spec.model)
         if deps.workspace_switch is not None:
             # A self-cloned child carries the parent chat's session
             # binding. With per-chat modes that session's policy changes

@@ -567,7 +567,7 @@ def build_agent(
 
 def on_model(
     agent: Agent[Any],
-    provider: Provider,
+    provider: Provider | str,
     profile: ModelProfile,
     vision_tool: Tool | None,
 ) -> Agent[Any]:

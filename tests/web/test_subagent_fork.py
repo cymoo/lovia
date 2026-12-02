@@ -995,10 +995,17 @@ async def test_a_page_reattaching_resumes_a_deployers_task_on_its_model(
     agent, main, fast = _deployers(monkeypatch, [], [text("done on fast")])
     store = ChatStore.in_memory()
     await _cut_off(store, "subagent:t1", model="sub:fast")
-    app = create_app(agent, store=store, titles=False)
+    hook_saw: list[Any] = []
+    app = create_app(
+        agent,
+        store=store,
+        titles=False,
+        run_deps=lambda trigger: hook_saw.append(trigger.agent.model),
+    )
     async with _client(app) as ac:
         evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "t1"})
         assert [e for e, _ in evs][-1] == "done"
+        assert hook_saw == ["sub:fast"]  # the model the resume runs on
         # The task's model is in its payload, but nobody picks one here.
         assert (await ac.get("/api/sessions/t1")).json()["model"] == "sub:fast"
         info = (await ac.get("/api/info")).json()
@@ -1015,17 +1022,16 @@ async def test_a_profile_id_kept_from_another_server_is_no_model_here(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # A database a default_app server wrote, served by plain create_app: the
-    # pick it kept is a profile id, which names no model without profiles.
-    agent, main, fast = _deployers(monkeypatch, [], [])
-    main.fork = _Flaky([text("done on main")])
+    # pick a chat kept is a profile id, which names no model without
+    # profiles. (Only a task chat's is a model here: its spawn's choice.)
+    agent, main, fast = _deployers(monkeypatch, [text("hi from main")], [])
     store = ChatStore.in_memory()
-    await _cut_off(store, "subagent:t1", model="fast")
-    app = create_app(agent, store=store, titles=False)
-    async with _client(app) as ac:
-        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "t1"})
-        assert [e for e, _ in evs][-1] == "done"
-    assert len(main.views[True]) == 1
-    assert fast.views[True] == []
+    await store.upsert("c1", agent="bot", title="chat", model="fast")
+    deps = create_app(agent, store=store, titles=False).state.deps
+    await _say(deps, "c1", agent, "hi")
+    await _poll(lambda: _none(deps.supervisor.get("c1")))
+    assert len(main.views[False]) == 1
+    assert fast.views[False] == [] and fast.views[True] == []
 
 
 # --------------------------------------------------------------------------- #

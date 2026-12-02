@@ -1725,7 +1725,11 @@ class RunSupervisor:
             binding = self.deps.chat_binding(agent, meta)
             handed = agent
             agent = self.deps.effective_agent(agent, binding)
-            agent = self.deps.on_chat_model(agent, meta.model if meta else None)
+            agent = self.deps.on_chat_model(
+                agent,
+                meta.model if meta else None,
+                task=bool(meta and meta.parent_id),
+            )
             # Every run of one web session shares that session's workspace session
             # (lazily opened here), so background processes survive across runs —
             # they die with the *chat* (deletion/shutdown), not with the turn.
@@ -1854,7 +1858,11 @@ class RunSupervisor:
             binding = self.deps.chat_binding(agent, meta)
             handed = agent
             agent = self.deps.effective_agent(agent, binding)
-            agent = self.deps.on_chat_model(agent, meta.model if meta else None)
+            agent = self.deps.on_chat_model(
+                agent,
+                meta.model if meta else None,
+                task=bool(meta and meta.parent_id),
+            )
             # Same chat-scoped workspace binding as start(): the resumed leg's
             # background processes are gone (they never survive a restart), but
             # its shell/file tools must land on the chat's one live session.

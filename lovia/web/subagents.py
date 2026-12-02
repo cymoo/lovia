@@ -256,6 +256,9 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         # a fork's model always, a fresh task's when the spawn chose one.
         pinned = picked if fork or chosen else None
         model = task.model if task is not None else pinned
+        if model is None and runtime is None:
+            # A task spawned before its chat recorded a deployer's pick.
+            model = spec.model
         if fork or chosen or model is not None:
             # The supervisor puts that model on the served agent a fork is,
             # or the catalog child a fresh task was cloned from, as on a
@@ -298,7 +301,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         if model is not None:
             # On the task's model, as the supervisor will run it: the hook
             # sees the agent a run is on (a chat's, in ``api/chat.py``).
-            shown = deps.on_chat_model(shown, model)
+            shown = deps.on_chat_model(shown, model, task=True)
         run_deps = await build_run_deps(
             deps.run_deps,
             RunTrigger(

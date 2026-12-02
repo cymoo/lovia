@@ -155,7 +155,11 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         attached image is sent as pixels — and what a ``run_deps`` hook is
         shown."""
         model = meta.model if meta is not None else req.model
-        return deps.on_chat_model(deps.at_root(agent, binding), model)
+        return deps.on_chat_model(
+            deps.at_root(agent, binding),
+            model,
+            task=bool(meta and meta.parent_id),
+        )
 
     def resolve_agent(meta: ChatMeta | None, requested: str | None) -> Agent[Any]:
         """The agent that runs this turn, given the session's metadata (if any).
@@ -701,7 +705,8 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         agent = deps.agents[snapshot.agent_name]
         # Checked before the hook, like a fresh turn: a chat whose directory
         # this server no longer allows is refused, not resumed elsewhere.
-        binding = deps.chat_binding(agent, await store.get(session_id))
+        meta = await store.get(session_id)
+        binding = deps.chat_binding(agent, meta)
         # The run's own client context (a checkpoint keeps none), with the
         # reconnecting request for identity.
         client = await store.get_active_context(session_id) or {}
@@ -709,7 +714,11 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             deps.run_deps,
             RunTrigger(
                 session_id=session_id,
-                agent=deps.at_root(agent, binding),
+                agent=deps.on_chat_model(
+                    deps.at_root(agent, binding),
+                    meta.model if meta else None,
+                    task=bool(meta and meta.parent_id),
+                ),
                 source="user",
                 request=request,
                 client_context=client,

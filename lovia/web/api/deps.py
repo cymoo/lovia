@@ -796,20 +796,21 @@ class RouterDeps:
         known = model if runtime.config.profile(model) is not None else None
         return known or runtime.config.roles.chat
 
-    def on_chat_model(self, agent: Agent[Any], model: str | None) -> Agent[Any]:
+    def on_chat_model(
+        self, agent: Agent[Any], model: str | None, *, task: bool = False
+    ) -> Agent[Any]:
         """``agent`` on the model a chat picked (``ConfigRuntime.on_model``);
         unchanged for a chat that picked none. A pick that can't be run on
         (its key cleared since) is refused, saying why. With no models to
-        pick from, only a task chat (or a branch of one) has one: what its
-        spawn chose from a deployer's ``Subagents(models=...)``, as
-        ``Agent.model`` takes it."""
+        pick from, only a ``task`` chat's is put on: what its spawn chose
+        from a deployer's ``Subagents(models=...)``, as ``Agent.model``
+        takes it. Any other chat's is a profile id kept from a server that
+        had profiles, and names no model here."""
         runtime = self.config_runtime
         if model is None:
             return agent
         if runtime is None:
-            # A profile id kept from a server that had models to pick from
-            # is no model here: an id has no ":" in it, a model spec does.
-            return agent.clone(model=model) if ":" in model else agent
+            return agent.clone(model=model) if task else agent
         try:
             return runtime.on_model(agent, model)
         except UserError as exc:

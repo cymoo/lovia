@@ -693,6 +693,10 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             )
         name = await run_agent(deps, session_id, snapshot)
         if name not in deps.agents:
+            # Its key is served no more: by its own name, as before keys
+            # were looked at (an agent now served under that name).
+            name = snapshot.agent_name
+        if name not in deps.agents:
             await store.checkpointer.delete(run_id)
             await store.clear_active_run_id(session_id)
             raise WebError(

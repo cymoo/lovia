@@ -592,9 +592,34 @@ git work tree a folded second group lists the other uncommitted changes
 `git status` sees under the folder, and each row carries its line counts
 (`+12 −3`) or a *new* mark. A changed tracked file opens on its diff against
 the last commit, with a *File* tab beside it; a new file opens as itself.
-Outside git there is only the chat's own group, and no diff. Git runs on the
+Outside git there is only the chat's own group, and no diff against a commit
+(the earlier versions below give one of their own). Git runs on the
 host that holds the files, limited to `git rev-parse`, `git status` and
 `git diff`, and a path the agent could not read unasked never shows.
+
+**Earlier versions.** Before a message's first `write_file` or `edit_file` of a
+file — the chat's own or one of its tasks' — lovia web keeps what the file
+held. Outside git, the Diff tab of such a file shows what the latest message
+changed (a text file from the change list opens on it), and **Undo changes**
+beside the tabs puts the file back as it was before that message — at once:
+what it held is kept first, so the notice's **Redo** brings it back. (In a git
+work tree the Diff tab stays the diff against the last commit, and there is no
+Undo changes.) The clock icon in the viewer's header is the **version
+history**: the original version, the file before each message, before the
+last restore. Pick one and a bar under the header names it: *File* shows it as
+the file itself would show, *Diff* it against the file now (in git too), and
+the bar offers a download, **Restore** (undoable from its notice) and × to go
+back to now. Only a file kept for another folder of the chat asks before it
+is written back. A file only a task wrote is listed under Changes with a
+*Task* mark. Only the file tools are covered: a shell command's
+changes have no versions, and a file the assistant created says so but isn't
+deleted by a restore. Copies — of files outside the workspace too — are kept
+gzipped beside the chat database, in `<db>.originals/` (by default
+`~/.lovia/lovia.db.originals/`): 20 versions a file, 100 MB a chat (the oldest
+emptied first), nothing over 10 MB, and a chat's are deleted after 30 days
+without activity or within the hour after the chat is. A restore is refused
+while a run in the chat or its tasks is going. `default_app(originals=False)`
+turns this off; an in-memory database (`--db :memory:`) keeps none.
 
 **Files** is the folder tree: a folder opens in place, a folder holding
 nothing but another folder shows the chain as one row (`src/app/core`), and an

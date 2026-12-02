@@ -311,6 +311,19 @@ def test_diff_says_binary_and_too_large_instead(served: Any) -> None:
     }
 
 
+def test_an_identical_copy_has_no_diff_binary_or_large(served: Any) -> None:
+    s = served()
+    for data in (b"\x89PNG\x00\xff", b"x" * (originals_module.MAX_DIFF_BYTES + 1)):
+        (s.ws / "a.txt").write_bytes(data)
+        v = s.keep("a.txt", data)
+        assert s.get("diff", "a.txt", v).json() == {
+            "path": "a.txt",
+            "diff": "",
+            "binary": False,
+            "truncated": False,
+        }
+
+
 def test_a_tampered_copy_is_refused(served: Any) -> None:
     s = served()
     v = s.keep("a.txt", b"before")

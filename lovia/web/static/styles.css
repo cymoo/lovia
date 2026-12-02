@@ -7692,6 +7692,64 @@ body.lv-files-resizing {
   font-size: 11.5px;
   color: var(--lv-muted-2);
 }
+/* A file's earlier versions (originals.js): the header's history icon (with
+   the picked version's time), "Undo changes" at the tab row's end, and while
+   a version is picked, a bar under the header. */
+.lv-files-viewer-actions .lv-files-history {
+  width: auto;
+  min-width: 28px;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.lv-files-history > span:not(:empty) {
+  padding-right: 4px;
+}
+.lv-files-history.lv-active {
+  background: var(--lv-surface-2);
+  color: var(--lv-ink);
+}
+/* Quiet but a button: an outline on the surface, as the log's "jump" has. */
+.lv-files-undo {
+  margin-left: auto;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--lv-border);
+  background: var(--lv-surface);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.lv-files-version-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 10px 3px 14px;
+  border-bottom: 1px solid var(--lv-border);
+  background: var(--lv-surface-2);
+  font-size: 12px;
+  color: var(--lv-muted);
+  flex-shrink: 0;
+}
+.lv-files-version-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-files-version-bar .lv-btn {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.lv-files-version-bar .lv-btn-icon {
+  width: 28px;
+  height: 28px;
+}
+.lv-file-change.lv-file-task {
+  font-family: inherit;
+  color: var(--lv-muted);
+}
 /* Unified: old and new line numbers, then the line with its +/− sign. */
 .lv-files-diff {
   font-family: var(--lv-mono);

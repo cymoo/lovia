@@ -229,12 +229,15 @@ and `.agents/skills` — and what differs between chats is picked in the
 composer (the folder and the permission mode).
 
 - The turn and retry limits are not in Settings: set `assistant.max_turns`
-  (200) and `assistant.max_retries` (5) in `config.json` and restart. The
+  (500) and `assistant.max_retries` (5) in `config.json` and restart. The
   Assistant page shows the current values and the file's path. An edit made
   while the server runs is safe from Settings: the next save there takes the
-  file in first and keeps it (a file that no longer parses refuses the save). A file saved
-  from Settings before 0.9.289 names the old default, `150`, and keeps it
-  until you change it.
+  file in first and keeps it (a file that no longer parses refuses the save). A save
+  writes a limit only where it differs from the default, so a file that
+  names none follows the default as it changes. Before 0.9.353 every save
+  wrote the default of its day: in such a file (`"version": 3` or lower) a
+  `max_turns` of `150` or `200` reads as unset. To keep one of those two,
+  set it again once the file says `"version": 4`.
 - Memory is split by project (see
   [Memory scopes](memory.md#scopes)): notes about you are one list, carried
   into chats in every project; notes about a project, and recall over its
@@ -252,11 +255,11 @@ In `config.json` a missing field takes its default ([below](#settings-that-apply
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "assistant": {
     "instructions": "Lead with the answer.",
     "mode": "coding",
-    "max_turns": 300
+    "max_turns": 1000
   }
 }
 ```
@@ -266,7 +269,7 @@ In `config.json` a missing field takes its default ([below](#settings-that-apply
     Earlier versions kept these settings elsewhere: version 1 in `agent`,
     `run` and `workspace` sections, version 2 in an `agents` list (several
     agents, each with its own). Neither is converted: the assistant starts
-    from the defaults, and the next save writes version 3. Models, roles,
+    from the defaults, and the next save writes version 4. Models, roles,
     search, skills and MCP servers carry over. A chat stored under another
     agent carries on with `lovia`; a schedule stored under another fails,
     naming it, until it is recreated.
@@ -783,7 +786,7 @@ finishes with what it started with.
 | **Voice input** | `voice` (`connection` or `base_url` + `api_key`, `model`, `language`) | Off — see [Voice input](#voice-input) |
 | **General** → System proxy | `trust_env` | As lovia was started: through the machine's proxy, its bypass list and this machine direct, unless `LOVIA_HTTP_TRUST_ENV=0`. Covers every request whose own setting (a model's, an MCP server's, web search's) is Default — `web_fetch` included |
 | **General** → Keep awake while working (macOS, Windows) | `keep_awake` | Off. On: the computer won't sleep on its own while a task is running, except one waiting on you; closing the lid still puts it to sleep |
-| — (the file only; restart to apply) | `assistant.max_turns` / `assistant.max_retries` | `200` / `5` |
+| — (the file only; restart to apply) | `assistant.max_turns` / `assistant.max_retries` | `500` / `5` |
 
 When `config.json` isn't writable (a read-only mount, say), the server still
 starts and Settings shows these as view-only.

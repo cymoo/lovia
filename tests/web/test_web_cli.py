@@ -1773,7 +1773,7 @@ def test_main_passes_followups_to_serve(
     # The runtime's suggester: the Settings switch decides.
     assert seen["followups"] == seen["config_runtime"].followups  # type: ignore[union-attr]
     assert seen["followup_model"] is None
-    assert seen["max_turns"] == 200
+    assert seen["max_turns"] == 500
 
     seen.clear()
     write_config(assistant={"max_turns": 7})

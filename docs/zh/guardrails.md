@@ -179,6 +179,42 @@ async def short_enough(output, ctx):
         return "回答超过 2,000 字符限制。"
 ```
 
+**做到目标达成为止**：也就是编程 CLI 里的 `/goal`。模型每次想收尾时，由一个小模型对照条件
+判断答案，没达成就带着缺的东西把 Run 送回去：
+
+```python
+from pydantic import BaseModel
+
+from lovia import Agent, Continue
+from lovia.workspace import Workspace
+
+GOAL = "tests/ 下的测试全部通过，并且答案里引用了测试输出。"
+
+
+class Judged(BaseModel):
+    met: bool
+    missing: str
+
+
+judge = Agent(name="judge", model="<small model>", output_type=Judged,
+              instructions="判断答案是否表明目标已经达成。只认答案里引用出来的证据。")
+
+async def goal_met(output, ctx):
+    judged = (await judge.run(f"目标：{GOAL}\n\n答案：\n{output}")).output
+    if not judged.met:
+        return Continue(f"目标还没有达成：{judged.missing}", required=False)
+
+
+agent = Agent(name="coder", model="<model>", workspace=Workspace.local("."),
+              output_guardrails=[goal_met], output_continue_limit=10)
+```
+
+裁判只看答案，别的都看不到，所以想要什么证据就写进条件里（“引用了测试输出”）。条件能靠运行
+什么东西来检查时，就直接运行，像[上面](#把-run-送回去)的 `tests_pass` 那样：检查比判断可靠。
+`required=False` 让轮次用完时最后的答案算通过，而不是让 Run 失败；想放得更长就调大
+`output_continue_limit`，`max_turns` 和预算仍然管着它。裁判的调用是它自己的 Run，花费不算在
+coder 的预算里。
+
 **想脱敏而不是拒绝？** 护栏只有通过/失败，不能改写值。脱敏应该放在数据流经的位置：
 工具参数/结果用[工具策略](tools.md#工具策略)，输入用你自己的预处理。
 

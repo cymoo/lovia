@@ -20,9 +20,15 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ...exceptions import UserError
-from .schema import WebConfig
+from .schema import DEFAULT_MAX_RETRIES, DEFAULT_MAX_TURNS, WebConfig
 
 log = logging.getLogger("lovia.web.config")
+
+# The assistant's limits that only the file sets (Settings shows no field).
+_FILE_ONLY_DEFAULTS = {
+    "max_turns": DEFAULT_MAX_TURNS,
+    "max_retries": DEFAULT_MAX_RETRIES,
+}
 
 # How to get configured — pointed at whenever the model is missing.
 CONFIG_HINT = (
@@ -119,10 +125,17 @@ def config_writable(path: Path) -> bool:
 
 
 def save_config(config: WebConfig, path: Path | None = None) -> Path:
-    """Write the whole document atomically, owner-only (``0600``)."""
+    """Write the whole document atomically, owner-only (``0600``).
+
+    The turn and retry limits are written only where they differ from the
+    default: a file that names none follows the default as it changes.
+    """
     path = path or config_path()
     protect_home(path.parent)
     payload = config.model_dump(mode="json", exclude_none=True)
+    for key, default in _FILE_ONLY_DEFAULTS.items():
+        if payload["assistant"].get(key) == default:
+            del payload["assistant"][key]
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     fd, tmp = tempfile.mkstemp(
         dir=path.parent, prefix=f".{CONFIG_NAME}.", suffix=".tmp"

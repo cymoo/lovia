@@ -861,8 +861,8 @@ async def test_run_settings_apply_to_the_next_run(served) -> None:
     client, runtime, app = served
     _add_model(client)
     deps = app.state.deps
-    # Core's turn limit and the web's retries, where the file sets none.
-    assert deps.max_turns_for("lovia") == 200
+    # The web's turn limit and retries, where the file sets none.
+    assert deps.max_turns_for("lovia") == 500
     assert deps.agents["lovia"].retry.max_attempts == 6
     res = client.put(ASSISTANT, json={"followups": False})
     assert res.status_code == 200, res.text
@@ -876,7 +876,7 @@ async def test_the_limits_are_the_files_to_set(served) -> None:
     _add_model(client)
     # Settings never writes them: naming one in a save is refused.
     assert client.put(ASSISTANT, json={"max_turns": 5}).status_code == 422
-    assert runtime.config.assistant.max_turns == 200
+    assert runtime.config.assistant.max_turns == 500
     assistant = runtime.config.assistant.model_copy(
         update={"max_turns": 7, "max_retries": 2}
     )
@@ -1138,7 +1138,7 @@ def test_a_background_child_runs_on_the_same_turn_limit(served) -> None:
     # whatever its name (deps.name_of finds no registry key for it).
     assert plugin.max_turns is None and plugin.budget is None
     assert deps.name_of(child) == child.name == "lovia.sub"
-    assert deps.max_turns_for(child.name) == 200
+    assert deps.max_turns_for(child.name) == 500
 
 
 def test_the_build_hooks_use_the_current_settings(
@@ -1279,7 +1279,7 @@ def test_settings_save_before_any_model_and_apply_when_one_arrives(served) -> No
     res = client.put(ASSISTANT, json={"mode": "readonly"})
     assert res.status_code == 200, res.text
     saved = json.loads(runtime.loaded.path.read_text())
-    assert saved["version"] == 3
+    assert saved["version"] == 4
     assert saved["assistant"]["mode"] == "readonly"
     _add_model(client)
     assert app.state.deps.agents["lovia"].workspace.policy.write == "deny"

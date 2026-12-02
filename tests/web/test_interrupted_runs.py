@@ -529,3 +529,69 @@ async def test_a_message_for_a_run_that_stops_meanwhile_continues_it(
         await _wait_run(ac, "s1", gone=True)
     assert "snapshot" in [e for e, _ in evs]  # resumed
     assert _saw(provider.calls[-1], "c1")  # with the run's work
+
+
+async def _cut_off_by_shutdown(store: ChatStore, *, key: str, name: str) -> None:
+    """Chat ``s1``'s run of the agent served as ``key`` (``Agent.name``
+    ``name``), as a shutdown leaves it: a record, a checkpoint, a pointer."""
+    from lovia.checkpointer import RunHead
+    from lovia.transcript import InputEntry
+    from lovia.web.store import RunRow
+
+    await store.upsert("s1", agent=key)
+    await store.start_run(
+        RunRow(
+            id="run-1",
+            session_id="s1",
+            agent=key,
+            source="user",
+            status="interrupted",
+            error="cancelled",
+            started_at=time.time(),
+            finished_at=None,
+            usage=None,
+        )
+    )
+    await store.checkpointer.append(
+        "run-1",
+        [InputEntry(role="user", content="q")],
+        RunHead(
+            agent_name=name,
+            usage=Usage(),
+            turns=1,
+            status="interrupted",
+            error={"type": "RunCancelled", "message": "server shutting down"},
+        ),
+    )
+    await store.set_active_run_id("s1", "run-1")
+
+
+async def test_a_reconnect_finds_the_agent_by_the_key_it_is_served_under() -> None:
+    """A checkpoint names the agent by ``Agent.name``; served under another
+    key, the run was refused as unregistered and its checkpoint deleted."""
+    store = ChatStore.in_memory()
+    await _cut_off_by_shutdown(store, key="alpha", name="bot")
+    provider = ScriptedProvider([text("resumed")])
+    app = _app({"alpha": Agent(name="bot", model=provider)}, store=store)
+    async with _client(app) as ac:
+        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "s1"})
+    assert [e for e, _ in evs][-1] == "done"
+    assert len(provider.calls) == 1
+
+
+async def test_a_reconnect_resumes_on_the_chats_agent_not_its_namesake() -> None:
+    """Two served agents cloned from one share its name, which is also the
+    first one's key: the second's run must not resume on the first."""
+    store = ChatStore.in_memory()
+    await _cut_off_by_shutdown(store, key="smart", name="assistant")
+    base = Agent(name="assistant")
+    first = ScriptedProvider([text("wrong agent")])
+    smart = ScriptedProvider([text("resumed")])
+    app = _app(
+        {"assistant": base.clone(model=first), "smart": base.clone(model=smart)},
+        store=store,
+    )
+    async with _client(app) as ac:
+        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "s1"})
+    assert [e for e, _ in evs][-1] == "done"
+    assert (len(first.calls), len(smart.calls)) == (0, 1)

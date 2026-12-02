@@ -7709,9 +7709,13 @@ body.lv-files-resizing {
   background: var(--lv-surface-2);
   color: var(--lv-ink);
 }
+/* Quiet but a button: an outline on the surface, as the log's "jump" has. */
 .lv-files-undo {
   margin-left: auto;
+  gap: 5px;
   padding: 4px 10px;
+  border: 1px solid var(--lv-border);
+  background: var(--lv-surface);
   font-size: 12px;
   white-space: nowrap;
 }

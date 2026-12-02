@@ -179,15 +179,19 @@ export function versionName(items, ver) {
 }
 
 /**
- * The versions the history lists, newest first: every message's, and of
- * the restores only the newest — not even that when it holds what a listed
- * version holds (an undo keeps a copy of the version just restored).
+ * The versions the history lists, newest first: every message's, and the
+ * newest restore — picked from the records before folding: when it folded
+ * into a message's row, or holds what a listed version holds (an undo
+ * keeps a copy of the version just restored), there is no restore row.
  * @param {Item[]} items
+ * @param {Version[]} versions The records `items` were folded from.
  * @returns {Version[]}
  */
-export function menuVersions(items) {
+export function menuVersions(items, versions) {
   const turns = items.filter((i) => i.turn).map((i) => i.version);
-  const last = [...items].reverse().find((i) => !i.turn)?.version;
+  const newest = [...versions].reverse().find((v) => v.kind === 'before_restore');
+  const row = newest ? items.find((i) => i.ids.includes(newest.id)) : null;
+  const last = row && !row.turn ? row.version : null;
   const shas = new Set(turns.filter((v) => v.kept).map((v) => v.sha));
   const rows = last && !(last.kept && shas.has(last.sha)) ? [...turns, last] : turns;
   return rows.sort((a, b) => b.at - a.at);
@@ -234,17 +238,16 @@ export function forgetEntries() {
 
 /**
  * Version `vid`'s text (`diff`: its diff against the file now) as far as it
- * has come: undefined while on its way — `done` runs when it lands, if `o`
- * still wants that version there — else `{ value }` (text: null when it is
- * not text) or `{ error }`.
+ * has come: undefined while on its way — `done` runs when it lands (the
+ * caller checks it is still what is shown) — else `{ value }` (text: null
+ * when it is not text) or `{ error }`.
  * @param {Orig} o
  * @param {boolean} diff
  * @param {string} vid
- * @param {(vid: string) => boolean} wanted Whether `vid` is still the one to show.
  * @param {() => void} done
  * @returns {Got | undefined}
  */
-export function fetched(o, diff, vid, wanted, done) {
+export function fetched(o, diff, vid, done) {
   const slot = diff ? 'diff' : 'text';
   if (o[slot]?.vid === vid) return o[slot];
   o.asked ??= {};
@@ -255,9 +258,8 @@ export function fetched(o, diff, vid, wanted, done) {
   ask
     .then((value) => ({ vid, value }), (error) => ({ vid, error }))
     .then((got) => {
-      // Settled, shown or not: wanted again later, it is asked again.
+      // Settled: kept by its version id, which is what a reader checks.
       if (o.asked?.[slot] === vid) delete o.asked[slot];
-      if (!wanted(vid)) return; // another version was picked meanwhile
       o[slot] = got;
       done();
     });
@@ -299,18 +301,24 @@ export function originalMedia(v) {
 }
 
 /**
- * What "Undo changes" puts back: at "Now", outside git, the version before
- * the latest message — when it holds content, and the diff it is the
- * baseline of is not known to be empty. In git the diff at "Now" is
- * HEAD's, and the button only ever undoes what the diff shows.
+ * The version "Undo changes" would put back: at "Now", outside git, the one
+ * before the latest message, when it holds content. In git the diff at
+ * "Now" is HEAD's, and the button only ever undoes what the diff shows.
+ * @param {Orig} o
+ * @param {boolean} git
+ */
+const undoBase = (o, git) => (o.vid || git ? null : diffAgainst(o, git));
+
+/**
+ * What "Undo changes" puts back — once its diff is known to hold a change:
+ * not before it lands (just after an undo there is none), never when empty.
  * @param {Orig} o
  * @param {boolean} git
  */
 export function undoTarget(o, git) {
-  const id = o.vid || git ? null : diffAgainst(o, git);
-  if (!id) return null;
-  const d = o.diff?.vid === id ? o.diff.value : null;
-  if (d && !d.binary && !d.truncated && !d.diff.trim()) return null;
+  const id = undoBase(o, git);
+  const d = id && o.diff?.vid === id ? o.diff.value : null;
+  if (!d || (!d.binary && !d.truncated && !d.diff.trim())) return null;
   return o.items.find((i) => i.version.id === id)?.version ?? null;
 }
 
@@ -318,12 +326,14 @@ export function undoTarget(o, git) {
 
 /**
  * @typedef {{ actions: HTMLElement, viewer: HTMLElement, views: HTMLElement }} ViewerEls
- * @typedef {{ changed: () => void, now: () => void, restored: (path: string) => void }}
- *   Hooks What files.js does when a version is picked, "Now" is, a file
- *   is written back.
+ * @typedef {{ changed: () => void, now: () => void, restored: (path: string) => void,
+ *   diffLanded: (vid: string) => void }} Hooks What files.js does when a
+ *   version is picked, "Now" is, a file is written back, the diff from
+ *   `vid` has come.
  */
 
-/** @type {{ hooks: Hooks, button: HTMLButtonElement, undo: HTMLButtonElement, bar: HTMLElement } | null} */
+/** @type {{ hooks: Hooks, button: HTMLButtonElement, undo: HTMLButtonElement, bar: HTMLElement,
+ *   menu?: { o: Orig, close: () => void } } | null} */
 let ui = null;
 /** @type {() => any} */
 let viewing = () => null;
@@ -348,13 +358,17 @@ export function syncOriginals(v, els, hooks, git) {
   if (!o && !ui) return;
   if (!ui) ui = mount(els, hooks);
   const { button, undo, bar } = ui;
+  // A history menu of the file this viewer no longer holds acts on nothing.
+  if (ui.menu && ui.menu.o !== o) ui.menu.close();
   button.classList.toggle('lv-hidden', !o);
-  const target = o ? undoTarget(o, git) : null;
-  // On the File tab too, "Undo changes" shows only when there is a change:
-  // its diff is asked for here, and an empty one takes the button away.
-  if (o && target && o.diff?.vid !== target.id) {
-    fetched(o, true, target.id, () => !o.vid, () => viewing()?.orig === o && hooks.changed());
+  // On the File tab too, "Undo changes" waits for its diff: asked for here,
+  // and when it lands only the button (and that diff, if it is on screen)
+  // is drawn again.
+  const base = o ? undoBase(o, git) : null;
+  if (o && base && o.diff?.vid !== base) {
+    fetched(o, true, base, () => viewing()?.orig === o && hooks.diffLanded(base));
   }
+  const target = o ? undoTarget(o, git) : null;
   undo.classList.toggle('lv-hidden', !target);
   undo.onclick = target && o ? () => void writeBack(v.path, o, target, true) : null;
   const ver = o ? pickedVersion(o) : null;
@@ -380,7 +394,8 @@ function mount(els, hooks) {
   const undo = document.createElement('button');
   undo.type = 'button';
   undo.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-files-undo';
-  undo.textContent = t('originals.undoChanges');
+  undo.innerHTML = icon('rotate-ccw', { size: 13 });
+  undo.append(t('originals.undoChanges'));
   els.views.append(undo);
   const bar = document.createElement('div');
   bar.className = 'lv-files-version-bar';
@@ -399,18 +414,19 @@ function openPicker() {
     if (vid) hooks.changed();
     else hooks.now();
   };
-  openMenu(
+  const close = openMenu(
     ui.button,
     [
       { label: t('originals.now'), checked: !o.vid, onSelect: pick(null) },
       null,
-      ...menuVersions(o.items).map((version) => ({
+      ...menuVersions(o.items, o.entry.versions).map((version) => ({
         label: versionLabel(o.items, version),
         checked: version.id === o.vid,
         onSelect: pick(version.id),
       })),
     ],
   );
+  ui.menu = { o, close };
 }
 
 /**
@@ -488,6 +504,8 @@ async function writeBack(path, o, ver, latest) {
   const write = async (version) => {
     try {
       const { undo } = await api.restoreOriginal({ session, key, version });
+      // What it undid is gone: so is the button, until a new diff says otherwise.
+      ui?.undo.classList.add('lv-hidden');
       forgetEntries();
       hooks.restored(path);
       return undo;

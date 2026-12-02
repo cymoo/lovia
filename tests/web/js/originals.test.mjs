@@ -121,17 +121,24 @@ test('the history lists every message and only the newest restore, newest first'
   const r1 = restored({ sha: 'c', at: 300 });
   const r2 = restored({ sha: 'd', at: 310 });
   const ids = (rows) => plain(rows.map((v) => v.id));
-  assert.deepEqual(ids(menuVersions(collapseVersions([a, b, r1, r2]))), [r2.id, b.id, a.id]);
+  const menu = (vs) => ids(menuVersions(collapseVersions(vs), vs));
+  assert.deepEqual(menu([a, b, r1, r2]), [r2.id, b.id, a.id]);
   // Restore then undo: the undo's copy is what a listed version holds — gone.
   const undo = restored({ sha: 'a', at: 320 });
-  assert.deepEqual(ids(menuVersions(collapseVersions([a, b, r1, undo]))), [b.id, a.id]);
+  assert.deepEqual(menu([a, b, r1, undo]), [b.id, a.id]);
+  // The newest restore folded into a message's row: no restore row — an
+  // older, unrelated one never takes the name.
+  const c = ver({ sha: 'c2', at: 400 });
+  const folded = restored({ sha: 'c2', at: 410 });
+  assert.deepEqual(menu([a, r1, c, folded]), [c.id, a.id]);
 });
 
 test('messages that brought earlier content back keep their rows', () => {
   const a = ver({ sha: 'a' });
   const b = ver({ sha: 'b' });
   const a2 = ver({ sha: 'a' });
-  assert.equal(menuVersions(collapseVersions([a, b, a2])).length, 3);
+  const vs = [a, b, a2];
+  assert.equal(menuVersions(collapseVersions(vs), vs).length, 3);
 });
 
 test('names: the first is the original, later ones name their message', () => {
@@ -149,10 +156,13 @@ test('names: the first is the original, later ones name their message', () => {
   ]);
 });
 
-test('"Undo changes": outside git at "Now", unless there is nothing to undo', () => {
+test('"Undo changes": outside git at "Now", once its diff shows a change', () => {
   const a = ver({ sha: 'a' });
-  const o = { items: collapseVersions([a]), vid: null };
+  const changed = { vid: a.id, value: { diff: '-x\n+y', binary: false, truncated: false } };
+  const o = { items: collapseVersions([a]), vid: null, diff: changed };
   assert.equal(undoTarget(o, false).id, a.id);
+  // Not before its diff is known — just after an undo there is none.
+  assert.equal(undoTarget({ ...o, diff: undefined }, false), null);
   assert.equal(undoTarget(o, true), null); // git: the diff at "Now" is HEAD's
   assert.equal(undoTarget({ ...o, vid: a.id }, false), null); // a version is picked
   const same = { vid: a.id, value: { diff: '', binary: false, truncated: false } };

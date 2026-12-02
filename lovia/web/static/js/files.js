@@ -1770,6 +1770,13 @@ const viewHooks = {
     if (state.mode !== 'changes') void refreshChangeMap();
     backToNow(path);
   },
+  // The diff "Undo changes" waits for: the button, and that diff only if
+  // it is what is on screen — a file's live preview stays as drawn.
+  diffLanded: (vid) => {
+    syncViewerViews();
+    const v = state.viewing;
+    if (v?.view === 'diff' && versionDiff(v) === vid) renderViewerContent();
+  },
 };
 
 /**
@@ -1782,10 +1789,9 @@ const viewHooks = {
 function renderVersion(v, vid, diff) {
   const o = v.orig;
   const ver = o.items.find((i) => i.version.id === vid)?.version;
-  const shows = (/** @type {string} */ id) =>
-    state.viewing?.orig === o && (diff ? versionDiff(state.viewing) : o.vid) === id;
+  const key = shownKey(v);
   const again = () => {
-    if (state.viewing?.orig !== o) return;
+    if (!stillShown(v, key)) return;
     syncViewerViews(); // an empty diff takes "Undo changes" away
     renderViewerContent();
   };
@@ -1802,7 +1808,7 @@ function renderVersion(v, vid, diff) {
     els.viewerBody.appendChild(viewerNote(t('originals.tooBig')));
     return;
   }
-  const got = originals.fetched(o, diff, vid, shows, again);
+  const got = originals.fetched(o, diff, vid, again);
   if (!got) return; // on its way
   if (got.error) {
     els.viewerBody.appendChild(viewerNote(got.error.message || t('files.readFailed')));
@@ -2623,8 +2629,17 @@ export function initFiles() {
   const chatChanged = () => {
     if (viewedGuest()) closeViewer();
     originals.forgetEntries();
-    // The file stays; its versions are the other chat's.
-    if (state.viewing?.orig) void openFile(state.viewing.path, { silent: true });
+    // The file stays; its history is the chat just left's: gone at once,
+    // then looked up for this one.
+    const open = state.viewing;
+    if (open?.path && originals.originalsOn()) {
+      if (open.orig) {
+        open.orig = null;
+        els.viewerBody.replaceChildren();
+        syncViewerViews();
+      }
+      void openFile(open.path, { silent: true });
+    }
     parked.background = null; // the last chat's log or task
     state.touched.clear();
     state.revs.clear();

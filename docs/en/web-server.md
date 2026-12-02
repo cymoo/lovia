@@ -69,6 +69,12 @@ in Settings. Add tools, plugins, hooks or instruction fragments; the base
 `AGENTS.md`, so replacing that text doesn't stick. To give only one of the two
 something, branch on `agent.name`.
 
+Don't change an agent's `model` here. Models belong to **Settings → Models**:
+a chat's own pick, a subagent's model and the compaction window are all worked
+out from the profiles there, and none of them knows about a model the hook
+swapped in. To fix the model in code, build the agent yourself and serve it
+with `create_app`.
+
 `lovia web --app mymodule:app` serves an app built either way, so a customized
 `default_app` keeps the command line's `--host`, `--port` and logging flags.
 

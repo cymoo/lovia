@@ -47,6 +47,14 @@ test('a result that says the file changed names it; others name none', () => {
   assert.equal(changedFile('edit_file', 'old text not found; read the file again'), null);
   assert.equal(changedFile('read_file', 'created x (1 bytes)'), null);
   assert.equal(changedFile('write_file', undefined), null);
+  // restore_file (web/originals.py, pinned in tests/web/test_originals_tool.py):
+  // a restore and a file made again change it; a no-op, a listing, an error don't.
+  const v = 'the version from 2026-12-03 14:02:11 (before “to the version from”)';
+  assert.equal(changedFile('restore_file', `Restored a b.md to ${v}. What it…`), 'a b.md');
+  assert.equal(changedFile('restore_file', `src/a.md was missing; made again as ${v}.`), 'src/a.md');
+  assert.equal(changedFile('restore_file', `a.md already held ${v}; nothing changed.`), null);
+  assert.equal(changedFile('restore_file', 'Versions of a.md, newest first:\n- …'), null);
+  assert.equal(changedFile('restore_file', 'no versions of a.md are kept'), null);
 });
 
 test('a path splits into its folder and its name', () => {

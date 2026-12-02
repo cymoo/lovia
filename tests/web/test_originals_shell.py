@@ -431,9 +431,9 @@ async def test_only_the_commands_own_end_drops_its_versions(
     async def facts(_ctx: Any) -> RunFacts:
         return RUN
 
-    instance = await FileOriginals(store, facts).setup(None)  # type: ignore[arg-type]
     session = await Workspace.local(str(root)).open()
     ctx = _Ctx(session).ctx
+    instance = await FileOriginals(store, facts).setup(ctx)
     cmd = ToolCall(id="c1", name="shell", arguments='{"command": "cat a.txt"}')
     try:
         await dispatch(instance.hooks, ToolCallStarted(call=cmd), ctx)

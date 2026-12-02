@@ -112,7 +112,8 @@ still running in the background: two tasks and two commands.*
   access. By default, irreversible commands ask first and say why; dangerous
   ones are refused in every mode. A file the assistant edits keeps what it
   held before each message: the Files panel shows that version, compares it
-  with the file now, and restores it in one click, undoably.
+  with the file now, and restores it in one click, undoably — or ask the
+  assistant to put it back.
 - **A complete chat.** Streaming, branching, steering a run while it works,
   attachments, scheduled runs, and long-term memory you can edit. A run keeps
   going when you close the tab.

@@ -369,6 +369,19 @@ def test_a_restore_keeps_what_it_overwrites_and_undoes(
     assert (s.ws / "a.txt").read_text() == "after"
 
 
+def test_a_restore_to_what_the_file_holds_keeps_and_writes_nothing(
+    served: Any,
+) -> None:
+    s = served()
+    v = s.keep("a.txt", b"old")
+    before = (s.ws / "a.txt").stat().st_mtime_ns
+    res = s.restore("a.txt", v.id)
+    assert res.json() == {"path": "a.txt", "undo": None}
+    assert (s.ws / "a.txt").stat().st_mtime_ns == before
+    entry = s.client.portal.call(s.store.entry, s.chat, s.key("a.txt"))
+    assert [x.kind for x in entry.versions] == ["before_turn"]
+
+
 def test_a_missing_file_is_made_again_with_no_undo(served: Any) -> None:
     s = served()
     v = s.keep("sub/b.txt", b"was here")
@@ -510,8 +523,9 @@ def test_restores_of_one_file_go_one_at_a_time(served: Any) -> None:
         for x in entry.versions
         if x.kind == "before_restore"
     ]
-    # The second kept what the first wrote: neither read under the other.
-    assert kept == [b"old", b"before"]
+    # The second read what the first wrote — neither read under the other —
+    # so it had nothing to keep or write.
+    assert kept == [b"old"]
 
 
 async def test_the_restore_session_reaches_the_one_file_alone(tmp_path: Path) -> None:

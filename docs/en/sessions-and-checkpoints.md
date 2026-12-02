@@ -182,7 +182,9 @@ lovia 0.9.331 records none of this, and resumes as it used to: every pending
 call runs again.
 
 A run resumes on the agent you pass in, so pass the one it started with: the
-snapshot records its name (`agent_name`), but the runner does not check it.
+snapshot records its name (`agent_name`), and an unfinished run refuses to go
+on as an agent of another name. A completed one only replays its stored
+output, whoever asks.
 
 ## How the two stores relate
 

@@ -593,7 +593,7 @@ class Subagents:
     """Let the model choose ``spawn_subagent(context="fork")`` as well as a
     fresh child: the current agent itself, going on from the conversation as
     it stood before the spawning turn, then its task. It has the parent's
-    tools, but may not use this plugin's or hand off. With a ``run_child``
+    tools, but may not use this plugin's. With a ``run_child``
     override, setting it promises the override runs a fork from
     :attr:`ChildSpec.seed`."""
 

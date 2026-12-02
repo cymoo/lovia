@@ -26,6 +26,7 @@ from lovia import (
     tool,
 )
 from lovia.checkpointer import RunHead, RunSnapshot
+from lovia.exceptions import UserError
 from lovia.transcript import (
     FinishDelta,
     InputEntry,
@@ -795,6 +796,32 @@ async def test_replay_completed_run_survives_a_renamed_agent() -> None:
     )
 
     assert result.output == "done"
+
+
+@pytest.mark.asyncio
+async def test_an_unfinished_run_does_not_go_on_as_another_agent() -> None:
+    # Replaying a stored answer is one thing; running another agent's tools
+    # and prompt over this one's transcript is another.
+    cp = InMemoryCheckpointer()
+    await _seed(
+        cp,
+        RunSnapshot(
+            run_id="legacy-running",
+            agent_name="renamed-away",
+            entries=[InputEntry(role="user", content="hi")],
+            usage=Usage(),
+            turns=1,
+            status="running",
+        ),
+    )
+    agent = Agent(name="a", model=ScriptedProvider([]))
+
+    with pytest.raises(UserError, match="made by agent 'renamed-away', not 'a'"):
+        await Runner.run(
+            agent,
+            [],
+            checkpoint=ckpt(cp, "legacy-running", if_run_exists="resume_only"),
+        )
 
 
 @pytest.mark.asyncio

@@ -253,7 +253,7 @@ of Anthropic's *Building effective agents* patterns in a page of code.
 
 Handoffs — a tool call that swapped the active agent mid-run — were removed
 in 0.9.348: `Agent.handoffs`, `Handoff`, the `HandoffOccurred` event,
-the agent attribute of `RunResult` and the `lovia.handoff` module are gone
+`RunResult.final_agent` and the `lovia.handoff` module are gone
 (`agent_as_tool` now lives in `lovia.agent_tool`; `Agent.as_tool` is
 unchanged). Use [routing in application code](#routing-in-application-code)
 when a specialist should take the conversation, agent-as-tool or Subagents

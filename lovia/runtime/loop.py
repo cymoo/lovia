@@ -703,7 +703,15 @@ class RunLoop:
             )
 
         if snapshot.status == "completed":
-            return snapshot
+            return snapshot  # replay only: the stored output, whoever asks
+        if snapshot.agent_name != self.initial_agent.name:
+            # Going on as another agent would run its tools and prompt over
+            # a transcript made with this one's.
+            raise UserError(
+                f"Snapshot {snapshot.run_id!r} was made by agent "
+                f"{snapshot.agent_name!r}, not {self.initial_agent.name!r}.",
+                hint="Resume this run_id with the agent it was started with.",
+            )
         self.resume_from = snapshot
         return None
 

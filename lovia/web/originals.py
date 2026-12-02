@@ -224,7 +224,9 @@ class Originals:
         now: float | None = None,
     ) -> None:
         """Delete the directories of top chats that are gone
-        (``last_active`` gives ``None``) or idle for :data:`EXPIRE_AFTER`."""
+        (``last_active`` gives ``None``) or idle for :data:`EXPIRE_AFTER`:
+        neither the chat nor its directory (written by every add, a task's
+        too) touched since."""
         now = time.time() if now is None else now
         names = await asyncio.to_thread(
             lambda: [p.name for p in self.root.iterdir()] if self.root.is_dir() else []
@@ -234,6 +236,9 @@ class Originals:
             if d is None:
                 continue
             at = await last_active(chat)
+            if at is not None:
+                with suppress(OSError):
+                    at = max(at, d.stat().st_mtime)
             if at is None or now - at > EXPIRE_AFTER:
                 async with self._lock(chat):
                     await asyncio.to_thread(shutil.rmtree, d, True)
@@ -349,9 +354,6 @@ class FileOriginals:
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         hooks = AgentHooks()
         facts: list[RunFacts | None] = []
-        # (turn, path argument) seen this run: a second write spares the
-        # round trips. The records on disk stay the answer across resumes.
-        seen: set[tuple[str, str]] = set()
 
         @hooks.on(ToolCallStarted)
         async def before_write(ev: ToolCallStarted, ctx: RunContext[Any]) -> None:
@@ -369,9 +371,6 @@ class FileOriginals:
                 return
             n, opening = turn
             ref = f"{ctx.run_id}:{n}"
-            if (ref, path) in seen:
-                return
-            seen.add((ref, path))
             label = run.task
             if label is None:
                 label = provisional_title(text_of(opening.content))

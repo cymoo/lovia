@@ -275,7 +275,9 @@ async def _capture(tmp_path: Path, session: _Session) -> tuple[Originals, Any]:
     store = Originals(tmp_path / "o")
     plugin = FileOriginals(store, run_facts(lambda: None))
     run = RunFacts(CHAT, "/ws", 0)
-    await plugin._capture(session, run, "a.txt", Version(turn="r:0"))  # type: ignore[arg-type]
+    # Twice in one turn: whatever the first stored, the second adds nothing.
+    for _ in range(2):
+        await plugin._capture(session, run, "a.txt", Version(turn="r:0"))  # type: ignore[arg-type]
     return store, await store.entries(CHAT)
 
 
@@ -289,7 +291,8 @@ async def test_a_file_is_read_only_when_reading_it_is_plainly_allowed(
     assert session.reads == 0
     # Known by the argument: the engine never resolved it.
     assert entry.path == "a.txt"
-    assert (entry.versions[0].kept, entry.versions[0].reason) == (False, "not_allowed")
+    (version,) = entry.versions
+    assert (version.kept, version.reason) == (False, "not_allowed")
     # A remote session answers later; the read waits for it.
     session = _Session("allow", deferred=deferred)
     store, entries = await _capture(tmp_path / "2", session)
@@ -524,7 +527,10 @@ async def test_the_sweep_drops_gone_and_idle_chats(tmp_path: Path) -> None:
         await store.add(chat, "/ws", "x", Version(turn="r:0"), b"x")
     (tmp_path / "o" / "not-a-chat").mkdir()
     now = time.time()
-    active = {idle: now - originals_module.EXPIRE_AFTER - 1, live: now - 60}
+    old = now - originals_module.EXPIRE_AFTER - 1
+    active = {idle: old, live: now - 60}
+    for chat in (gone, idle):
+        os.utime(tmp_path / "o" / chat, (old, old))
 
     async def last_active(chat: str) -> float | None:
         return active.get(chat)
@@ -532,6 +538,22 @@ async def test_the_sweep_drops_gone_and_idle_chats(tmp_path: Path) -> None:
     await store.sweep(last_active, now=now)
     names = sorted(p.name for p in (tmp_path / "o").iterdir())
     assert names == [".gitignore", live, "not-a-chat"]
+
+
+async def test_a_directory_written_lately_outlives_an_idle_chat_row(
+    tmp_path: Path,
+) -> None:
+    # Work went on in a task, or an approval was answered after a long wait:
+    # the top chat's row is old, its directory was just written.
+    store = Originals(tmp_path / "o")
+    await store.add(CHAT, "/ws", "x", Version(turn="r:0"), b"x")
+    now = time.time()
+
+    async def last_active(chat: str) -> float | None:
+        return now - originals_module.EXPIRE_AFTER - 1
+
+    await store.sweep(last_active, now=now)
+    assert (tmp_path / "o" / CHAT).is_dir()
 
 
 async def test_the_root_is_never_committed(tmp_path: Path) -> None:

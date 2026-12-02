@@ -23,10 +23,10 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel
 
 from ..exceptions import ToolError
-from ..guardrails import Continue, OutputGuardrail
+from ..guardrails import Continue
 from ..plugins.base import PluginInstance
 from ..run_context import RunContext
-from ..tools import Tool, tool
+from ..tools import tool
 from ..transcript import InputEntry, ToolCallEntry, ToolResultEntry, TranscriptEntry
 
 GoalStatus = Literal["active", "complete", "blocked", "cancelled"]
@@ -66,46 +66,45 @@ _TOOL_DESCRIPTION = (
 _INSTRUCTS = frozenset({"user", "agent", "scheduler", None})
 
 
-def _make_tool(tool_name: str) -> Tool:
-    @tool(name=tool_name, description=_TOOL_DESCRIPTION, idempotent=True)
-    async def update_goal(
-        ctx: RunContext[Any],
-        objective: Annotated[
-            str, "What must be true for the goal to be met, checkable."
-        ],
-        status: Annotated[
-            GoalStatus,
-            "active while working; complete, blocked or cancelled to settle it.",
-        ] = "active",
-    ) -> str:
-        if not objective.strip():
-            raise ToolError("a goal needs an objective")
-        if status == "active":
-            return f"Goal set: {objective}"
-        return f"Goal {status}: {objective}"
-
-    return update_goal
+# The name is fixed: the instructions above and the page's ``/goal`` prompts
+# (static/js/builtin-commands.js) call the tool by it.
+@tool(description=_TOOL_DESCRIPTION, idempotent=True)
+async def update_goal(
+    ctx: RunContext[Any],
+    objective: Annotated[str, "What must be true for the goal to be met, checkable."],
+    status: Annotated[
+        GoalStatus,
+        "active while working; complete, blocked or cancelled to settle it.",
+    ] = "active",
+) -> str:
+    if not objective.strip():
+        raise ToolError("a goal needs an objective")
+    if status == "active":
+        return f"Goal set: {objective}"
+    return f"Goal {status}: {objective}"
 
 
-def goal_from_entries(
-    entries: list[TranscriptEntry], *, tool_name: str = "update_goal"
-) -> GoalState | None:
-    """The goal a transcript holds: its newest ``tool_name`` call whose
+def goal_from_entries(entries: list[TranscriptEntry]) -> GoalState | None:
+    """The goal a transcript holds: its newest ``update_goal`` call whose
     arguments parse and whose result came back without an error. ``None``
     when there is none.
 
     A call with no result yet does not count — the goal is what the tool
     accepted, not what the model asked for.
     """
-    # Scanning backward, each id's nearest result after the current position
-    # (a provider may reuse call ids).
-    failed: dict[str, bool] = {}
+    # Scanning backward, the results not yet matched to a call, by id. A
+    # provider may reuse an id, even within one turn (calls, then results, in
+    # the same order): a call takes the latest unmatched result of its id.
+    unmatched: dict[str, list[bool]] = {}
     for entry in reversed(entries):
         if isinstance(entry, ToolResultEntry):
-            failed[entry.call_id] = entry.is_error
-        elif isinstance(entry, ToolCallEntry) and entry.name == tool_name:
-            if failed.pop(entry.call_id, True):
-                continue
+            unmatched.setdefault(entry.call_id, []).append(entry.is_error)
+            continue
+        if not isinstance(entry, ToolCallEntry):
+            continue
+        results = unmatched.get(entry.call_id)
+        failed = results.pop(0) if results else True
+        if entry.name == update_goal.name and not failed:
             try:
                 goal = GoalState.model_validate(json.loads(entry.arguments))
             except ValueError:  # bad JSON, or not a goal
@@ -113,6 +112,24 @@ def goal_from_entries(
             if goal.objective.strip():
                 return goal
     return None
+
+
+def _goal_settled(_: object, ctx: RunContext[Any]) -> Continue | None:
+    """The output guardrail: send the answer back while the goal is active."""
+    goal = goal_from_entries(ctx.entries)
+    if goal is None or goal.status != "active":
+        return None
+    if not _user_directed(ctx.entries):
+        return None
+    return Continue(
+        f"The goal is still active: {goal.objective}\n"
+        "Keep working toward it. To stop, settle it with update_goal: "
+        "complete (say what shows it is met), blocked (say what you need "
+        "from the user), or cancelled if the user has withdrawn it.",
+        # Never what fails a run: out of rounds, the answer stands and the
+        # goal waits for the next message.
+        required=False,
+    )
 
 
 def _user_directed(entries: list[TranscriptEntry]) -> bool:
@@ -132,27 +149,6 @@ def _user_directed(entries: list[TranscriptEntry]) -> bool:
     return False
 
 
-def _make_guardrail(tool_name: str) -> OutputGuardrail:
-    def goal_settled(_: object, ctx: RunContext[Any]) -> Continue | None:
-        goal = goal_from_entries(ctx.entries, tool_name=tool_name)
-        if goal is None or goal.status != "active":
-            return None
-        if not _user_directed(ctx.entries):
-            return None
-        return Continue(
-            f"The goal is still active: {goal.objective}\n"
-            "Keep working toward it. To stop, settle it with "
-            f"{tool_name}: complete (say what shows it is met), blocked (say "
-            "what you need from the user), or cancelled if the user has "
-            "withdrawn it.",
-            # Never what fails a run: out of rounds, the answer stands and
-            # the goal waits for the next message.
-            required=False,
-        )
-
-    return goal_settled
-
-
 @dataclass
 class Goal:
     """Plugin: an ``update_goal`` tool, and answers sent back while the goal
@@ -164,15 +160,14 @@ class Goal:
     uses), since the default allows three rounds a run.
     """
 
-    tool_name: str = "update_goal"
     instructions: str | None = _INSTRUCTIONS
     name: str = "goal"
 
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         return PluginInstance(
-            tools=[_make_tool(self.tool_name)],
+            tools=[update_goal],
             instructions=self.instructions,
-            output_guardrails=[_make_guardrail(self.tool_name)],
+            output_guardrails=[_goal_settled],
         )
 
 

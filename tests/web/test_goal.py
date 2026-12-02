@@ -140,6 +140,15 @@ def test_the_goal_is_the_newest_write_that_succeeded() -> None:
     assert goal_from_entries(reused).status == "active"  # type: ignore[union-attr]
     done = [*active, *_write("c2", "complete", result=True)]
     assert goal_from_entries(done).status == "complete"  # type: ignore[union-attr]
+    # Within one turn too: both calls, then both results, in the same order.
+    (set_call, set_ok) = _write("c1", "active", result=True)
+    (end_call, end_failed) = _write("c1", "complete", result=False)
+    same_turn = [set_call, end_call, set_ok, end_failed]
+    assert goal_from_entries(same_turn).status == "active"  # type: ignore[union-attr]
+    # Another tool's call under that id takes its own result with it.
+    other = ToolCallEntry(call_id="c1", name="shell", arguments="{}")
+    mixed = [set_call, other, set_ok, end_failed]
+    assert goal_from_entries(mixed).status == "active"  # type: ignore[union-attr]
 
 
 async def test_an_empty_objective_is_refused() -> None:

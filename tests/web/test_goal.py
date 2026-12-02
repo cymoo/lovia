@@ -118,9 +118,10 @@ def test_a_report_does_not_change_whose_run_it_is() -> None:
     report = InputEntry(role="user", content="child done", origin="subagent")
     nudge = InputEntry(role="user", content="keep going", origin="runtime")
     assert _user_directed([asked, report, nudge])
-    assert not _user_directed(
-        [asked, InputEntry(role="user", content="task", origin="agent"), report]
-    )
+    # Any other origin instructs — a plugin's own name, or none on record.
+    for origin in ("agent", "automation", None):
+        task = InputEntry(role="user", content="task", origin=origin)
+        assert not _user_directed([asked, task, report])
     assert not _user_directed([])
 
 

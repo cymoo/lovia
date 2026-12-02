@@ -54,7 +54,10 @@ _INSTRUCTIONS = (
     "output), and say what it is; `blocked` when only the user can get you "
     "further, and say what you need; `cancelled` when the user withdraws it. "
     "A blocked goal the user unblocks is `active` again. `get_goal` reads "
-    "the goal back when you no longer have it in view."
+    "the goal back when you no longer have it in view. The goal goes with "
+    "the user's own messages: on a task another agent or a schedule gave "
+    "you, a goal in the conversation is background — do the task, and "
+    "leave the goal as it is."
 )
 
 _TOOL_DESCRIPTION = (
@@ -62,9 +65,9 @@ _TOOL_DESCRIPTION = (
     "full: the call replaces the goal."
 )
 
-# Who gives a run its instructions; every other origin reports on work
-# (a subagent, a process, the runner itself).
-_INSTRUCTS = frozenset({"user", "agent", "scheduler", None})
+# Origins that report on work under way. Any other input is an instruction —
+# the user's, another agent's, a schedule's, a plugin's own.
+_REPORTS = frozenset({"subagent", "process", "runtime"})
 
 
 # The name is fixed: the instructions above and the page's ``/goal`` prompts
@@ -154,14 +157,16 @@ def _user_directed(entries: list[TranscriptEntry]) -> bool:
     A goal is the user's, pursued on the user's word: a run a schedule
     started, or a fork handed one piece of the work, carries the chat's
     transcript and with it the goal, and must not take that as its task.
+    An instruction of unknown origin (history from before origins) is not
+    taken for the user's: the next message they send is.
     """
     for entry in reversed(entries):
         if (
             isinstance(entry, InputEntry)
             and entry.role == "user"
-            and entry.origin in _INSTRUCTS
+            and entry.origin not in _REPORTS
         ):
-            return entry.origin in ("user", None)
+            return entry.origin == "user"
     return False
 
 

@@ -161,7 +161,7 @@ The model gets four tools and a per-turn status reminder:
 
 - `spawn_subagent(prompt, agent=..., context=..., model=...)` — start a child on a
   self-contained prompt (the child sees nothing else). Declines beyond
-  `max_concurrent`. With `fork=True` the model can pass `context="fork"`
+  `max_concurrent`. With `allow_fork=True` the model can pass `context="fork"`
   instead, and with `models` set it can pick the child's model (below).
 - `wait_subagents(ids=None, timeout_seconds=60)` — block until a targeted
   child finishes (or the timeout passes) and collect its report. A report
@@ -186,9 +186,17 @@ The model gets four tools and a per-turn status reminder:
 - `cancel_subagent(id)` — cooperative stop, no report.
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
-budget=None, max_result_chars=16_000, instructions=None, fork=False,
+budget=None, max_result_chars=16_000, instructions=None, allow_fork=False,
 models=())`:
 
+- `instructions=None` adds built-in text for the lifecycle mode (below): it
+  tells the model to delegate independent, substantial work, strands that
+  can run side by side, and checks that need an independent view, and to do
+  the work itself when a few tool calls or a known lookup will do, when the
+  work is bound up with what it is editing, or when it needs the user — when
+  in doubt, itself. What a brief holds (goal, what done looks like, what to
+  leave alone, what the report must contain) is in the `prompt` parameter's
+  description. `""` omits the text; any other string replaces it.
 - With the built-in runner, children inherit the parent's `deps` and tracer,
   and their token usage folds into the parent's `usage` — like `as_tool`
   sub-runs. Each child gets its **own** cancel token (that is what
@@ -212,7 +220,10 @@ models=())`:
   run that would complete; one that is suspended or interrupted still tears
   its children down. With a callback (*detached*), every report goes through it
   instead and children may outlive the run — that is the serving-layer mode
-  ([web delivery](web-ui.md)). A later run of the same session (`session_id`)
+  ([web delivery](web-ui.md)). Its built-in instructions tell the model it
+  may end its reply while children run — with nothing else to do, end it and
+  say what it started — and to `wait_subagents` only when a later step of the
+  same reply needs a result. A later run of the same session (`session_id`)
   through the same `Subagents` instance sees the children an earlier one
   spawned that are still running: the status
   reminder lists them, `send_to_subagent`, `cancel_subagent` and
@@ -228,7 +239,7 @@ models=())`:
 - `Subagents()` with no catalog spawns a clone of the current agent with
   `plugins` and `handoffs` stripped — no recursive spawning, no shared
   plugin state; model, instructions, tools, and workspace carry over.
-- `fork=True` adds a second kind the model picks per spawn:
+- `allow_fork=True` lets the model pick a second kind per spawn:
   `context="fork"` starts the current agent itself on the conversation as it
   stood before the spawning turn, then the prompt — for work that builds on
   what the conversation has established, or several branches from one
@@ -236,7 +247,10 @@ models=())`:
   parent's tools, plugins, `extra_instructions` and context policy, so its
   first request can usually reuse the provider's prompt cache; a tool
   guardrail refuses it this plugin's four tools and every handoff, so a fork
-  goes one level deep. It cannot be combined with `agent`.
+  goes one level deep. It cannot be combined with `agent`. A fork still
+  reads the whole conversation, so the `context` description tells the model
+  to go fresh, with the background in its prompt, when a few paragraphs are
+  enough.
 - `models=["vendor:model", ...]` lets the model put a child on one of these
   models, per spawn: `spawn_subagent` takes `model`, an enum of the list
   (a value outside it spawns nothing and names the list). It goes with
@@ -268,7 +282,7 @@ models=())`:
   `ChildSpec.seed` — the conversation (`entries`, to write as one session
   segment with `context_state` in its `meta`), `extra_instructions` and
   `context_policy` — which the override must hand to the child run. Setting
-  `fork=True` with an override is the promise that it does.
+  `allow_fork=True` with an override is the promise that it does.
   `ChildSpec.model` is the model the spawn chose, on every leg (`None` for
   none); `spec.agent` already runs on it, and an override that keeps tasks
   of its own applies it its own way (the web app: as the task chat's model).

@@ -111,10 +111,17 @@ async def _spawn_tool(plugin: Subagents) -> Any:
 
 
 _FRESH_PROMPT = (
-    "The full, self-contained task for the subagent. It sees nothing else — "
-    "include every fact and constraint it needs, and say what its final "
-    "report should contain."
+    "The full, self-contained task for the subagent: the goal, what done "
+    "looks like, what to leave alone, and what its final report must "
+    "contain. It sees nothing else — include every fact and constraint it "
+    "needs."
 )
+
+
+def test_the_old_fork_keyword_is_gone() -> None:
+    with pytest.raises(TypeError):
+        Subagents(fork=True)  # type: ignore[call-arg]
+    assert Subagents(allow_fork=True).allow_fork
 
 
 async def test_fork_off_leaves_the_spawn_schema_as_it_was() -> None:
@@ -136,12 +143,14 @@ async def test_fork_off_leaves_the_spawn_schema_as_it_was() -> None:
 
 async def test_fork_on_offers_the_context_parameter() -> None:
     two = [Agent(name="a"), Agent(name="b")]
-    spawn = await _spawn_tool(Subagents(two, fork=True))
+    spawn = await _spawn_tool(Subagents(two, allow_fork=True))
     props = spawn.parameters["properties"]
     assert props["context"]["enum"] == ["fresh", "fork"]
     # agent is required of fresh spawns only, which the schema cannot say.
     assert spawn.parameters["required"] == ["prompt"]
     assert "a fork already has this conversation" in props["prompt"]["description"]
+    # What a fork costs is told where the model picks one.
+    assert "whole conversation" in props["context"]["description"]
 
 
 # --------------------------------------------------------------------------- #
@@ -169,7 +178,7 @@ async def test_forks_of_one_turn_get_the_body_before_it() -> None:
         instructions="Be brief.",
         model=provider,
         tools=[note],
-        plugins=[Subagents(fork=True, run_child=run_child)],
+        plugins=[Subagents(allow_fork=True, run_child=run_child)],
     )
     session = InMemorySession()
     await Runner.run(parent, "hello", session=session, session_id="s")
@@ -218,7 +227,7 @@ async def test_a_caller_supplied_opening_is_kept_whole() -> None:
             ]
         ),
         # No instructions anywhere: the runner adds no system head of its own.
-        plugins=[Subagents(fork=True, run_child=run_child, instructions="")],
+        plugins=[Subagents(allow_fork=True, run_child=run_child, instructions="")],
     )
     opening = [system("House rules."), user("q"), assistant("an earlier answer")]
     result = await Runner.run(parent, opening)
@@ -246,7 +255,7 @@ async def test_the_forks_first_view_is_the_parents_last_one_plus_its_task() -> N
         instructions="Be brief.",
         model=provider,
         tools=[note],
-        plugins=[Subagents(fork=True)],
+        plugins=[Subagents(allow_fork=True)],
     )
     result = await Runner.run(parent, "go", extra_instructions="Extra.")
     assert result.output == "final"
@@ -290,7 +299,7 @@ async def test_a_fork_keeps_the_compaction_decisions_the_parent_had_made() -> No
         fork=[text("dug")],
     )
     parent = Agent(
-        name="main", model=provider, tools=[note], plugins=[Subagents(fork=True)]
+        name="main", model=provider, tools=[note], plugins=[Subagents(allow_fork=True)]
     )
     await Runner.run(parent, "go", session=session, session_id="s")
 
@@ -337,7 +346,7 @@ async def test_a_fork_whose_task_crosses_the_threshold_compacts_and_runs() -> No
         instructions="Be brief.",
         model=provider,
         tools=[fetch],
-        plugins=[Subagents(fork=True)],
+        plugins=[Subagents(allow_fork=True)],
     )
     result = await Runner.run(parent, "go", context_policy=policy)
     assert result.output == "final"
@@ -378,7 +387,7 @@ async def test_a_fork_is_refused_subagent_tools_and_handoffs_and_goes_on() -> No
         name="main",
         model=provider,
         handoffs=[other],
-        plugins=[Subagents(fork=True)],
+        plugins=[Subagents(allow_fork=True)],
     )
     result = await Runner.run(parent, "go")
     assert result.output == "final"
@@ -403,7 +412,7 @@ async def test_a_fork_cannot_name_an_agent() -> None:
                 text("final"),
             ]
         ),
-        plugins=[Subagents([researcher], fork=True)],
+        plugins=[Subagents([researcher], allow_fork=True)],
     )
     result = await Runner.run(parent, "go")
     out = _results(result.entries)["c_f"]
@@ -429,7 +438,7 @@ async def test_a_follow_up_to_a_fork_is_still_a_guarded_fork() -> None:
             text("second"),
         ],
     )
-    parent = Agent(name="main", model=provider, plugins=[Subagents(fork=True)])
+    parent = Agent(name="main", model=provider, plugins=[Subagents(allow_fork=True)])
     result = await Runner.run(parent, "go")
     assert result.output == "final"
     assert "second" in _results(result.entries)["c_w2"]
@@ -455,7 +464,7 @@ async def test_a_fork_an_earlier_run_spawned_is_continued_as_one() -> None:
                 text("second run"),
             ]
         ),
-        plugins=[Subagents(fork=True, run_child=run_child)],
+        plugins=[Subagents(allow_fork=True, run_child=run_child)],
     )
     session = InMemorySession()
     await Runner.run(parent, "go", session=session, session_id="s")
@@ -499,7 +508,7 @@ async def test_a_fork_spawn_left_pending_runs_on_resume_from_the_same_point() ->
         instructions="Be brief.",
         model=provider,
         tools=[note, halt],
-        plugins=[Subagents(fork=True)],
+        plugins=[Subagents(allow_fork=True)],
     )
     cp = InMemoryCheckpointer()
     with pytest.raises(RunCancelled):

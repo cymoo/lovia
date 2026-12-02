@@ -582,6 +582,33 @@ async def test_injector_shows_running_children_in_bounded_mode() -> None:
     assert "Do not finish your reply" in reminders[0]
 
 
+async def test_instructions_by_mode() -> None:
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    async def setup(plugin: Subagents) -> tuple[str, str]:
+        ctx: RunContext[Any] = RunContext(deps=None, entries=[], agent=Agent(name="a"))
+        inst = await plugin.setup(ctx)
+        spawn = next(t for t in inst.tools if t.name == "spawn_subagent")
+        prompt = spawn.parameters["properties"]["prompt"]
+        return inst.instructions or "", prompt["description"]
+
+    bounded, brief = await setup(Subagents())
+    detached, _ = await setup(Subagents(deliver=deliver))
+    # Bounded children die with the run: wait or cancel before finishing.
+    # Detached ones outlive it: waiting is only for what this reply needs.
+    assert "never finish your reply" in bounded
+    assert "wait_subagents` only when" not in bounded
+    assert "never finish" not in detached and "IMPORTANT" not in detached
+    assert "wait_subagents` only when" in detached
+    for text_ in (bounded, detached):
+        assert "When in doubt, do it yourself." in text_
+        assert "spawn early" not in text_
+        # How to write a brief has one home: the prompt parameter.
+        assert "what done looks like" not in text_
+    assert "what done looks like" in brief
+
+
 # --------------------------------------------------------------------------- #
 # detached mode
 # --------------------------------------------------------------------------- #
@@ -621,11 +648,11 @@ async def test_detached_child_outlives_run_and_delivers() -> None:
     assert "late news" in report.text
     await asyncio.sleep(0)
     assert not plugin._detached  # done-callback dropped the strong ref
-    # Detached instructions allow finishing while children run.
+    # Detached instructions allow ending the reply while children run.
     provider = parent.model
     assert isinstance(provider, ScriptedProvider)
     system = provider.calls[0][0].content or ""
-    assert "may finish your reply" in system
+    assert "may end your reply while subagents run" in system
 
 
 async def test_run_child_override_replaces_execution() -> None:

@@ -1177,6 +1177,33 @@ lovia 的数据库：
 `Agent(..., plugins=[Introspection()])` 加上即可；它从 Run 上读取所在的应用，所以不需要参数。
 这些工具能看到应用存储里的所有对话：只在这些对话都属于同一个人时才加。
 
+## 目标
+
+页面上的 [`/goal`](web-ui.md#目标) 靠的是 `Goal()`：一个 `update_goal(objective, status)` 工具，
+一个把目标读回来的 `get_goal()`，加一个[输出护栏](guardrails.md#把-run-送回去)。记下的目标还是
+`active` 时，护栏把答案送回去
+（`complete`、`blocked`、`cancelled` 都算了结）。
+
+```python
+from lovia.web import Goal
+
+agent = Agent(name="coder", model="<model>", plugins=[Goal()],
+              output_continue_limit=15)
+```
+
+- **它不保存状态。** 目标就是 transcript 里最新一次成功的 `update_goal` 调用，所以 Session 的历史
+  在，它就在；对话的分支也带着它。
+- **调大 `output_continue_limit`。** 默认每次 Run 只允许三轮；`lovia web` 给助手的是 15。轮次用完时
+  答案算通过（这个护栏不会让 Run 失败），下一次 Run 仍然受目标约束。
+- **只约束用户发起的 Run，也只有它能改目标**：最新一条指令的 origin 是 `user` 才算，`agent`
+  （fork 的任务）和 `scheduler` 不算；这样的 Run 仍然可以读目标。报告（`subagent`、进程退出）
+  不影响判断。
+- **是否完成由模型判断。** 想用自己的裁判，或者靠运行什么来检查，就自己写护栏：
+  [做到目标达成为止](guardrails.md#常见写法)。
+
+`lovia web` 的助手默认带着它（后台子 Agent 不带）；Agent 带着它，页面就提供 `/goal`
+（`AgentInfo.goal`）。
+
 ## 安全检查
 
 - 个人使用时保持 `host="127.0.0.1"`。`serve()` 在非回环地址上从不匿名开放 API；

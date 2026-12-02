@@ -54,6 +54,7 @@ from .config import (
     resolve_skills_dirs,
 )
 from .html import show_html
+from .goal import GOAL_ROUNDS, Goal
 from .introspection import Introspection
 from .mcp import MCPBook, SettingsMCP
 from .search import search_tool
@@ -490,6 +491,7 @@ def build_agent(
     # over the app's store so it writes the rows the scheduler polls.
     plugins.append(Scheduling(store))
     plugins.append(Introspection())
+    plugins.append(Goal())
     if spec.memory:
         if memory is None:
             memory = resolve_memory(True, deployment.home / "memory")
@@ -552,6 +554,7 @@ def build_agent(
         plugins=plugins,
         tools=tools,
         workspace=workspace,
+        output_continue_limit=GOAL_ROUNDS,
     )
     # This agent only ever runs in the bundled UI, so declare what it renders —
     # untold, models assume plain text and refuse to embed images. Static, so

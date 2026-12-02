@@ -103,7 +103,8 @@ still running in the background: two tasks and two commands.*
 - **It works in your folders.** It reads and edits files, runs commands,
   searches the web, keeps a plan, and hands independent work to background
   subagents. When a subagent reports or a background command exits, the chat
-  picks the work up again on its own.
+  picks the work up again on its own. `/goal` holds it to a goal until that
+  is met.
 - **Many projects at once.** Chats are grouped by workspace. Each has its own
   folder, model and permission mode — on this machine, an SSH host, or in a
   container.

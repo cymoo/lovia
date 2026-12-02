@@ -17,6 +17,7 @@ from ...workspace import RemoteWorkspace
 from ...providers.base import context_window as provider_context_window
 from ..attachments import sees_images
 from ..errors import WebError
+from ..goal import Goal
 from ..schemas import AgentInfo, SkillInfo
 from .deps import RouterDeps
 from .memory import memory_plugin, splits_by_project
@@ -69,6 +70,7 @@ def agent_info(
         vision=sees_images(agent),
         memory=memory is not None,
         memory_projects=memory is not None and splits_by_project(memory),
+        goal=any(isinstance(p, Goal) for p in agent.plugins or []),
         context_window=context_window,
         model=model_name(agent),
     )

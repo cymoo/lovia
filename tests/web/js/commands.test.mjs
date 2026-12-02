@@ -54,6 +54,17 @@ test('built-ins offer review in a workspace and branch in a branchable chat', as
   assert.deepEqual(offered(), ['review', 'branch']);
   await commands.runCommand('branch', '', chat.id);
   assert.deepEqual(branches, ['session']);
+
+  // `/goal` where the agent carries the Goal plugin: every form is a prompt.
+  store.agents[1].goal = true;
+  assert.deepEqual(offered(), ['review', 'branch', 'goal']);
+  sent.length = 0;
+  await commands.runCommand('goal', 'every test passes', chat.id);
+  await commands.runCommand('goal', 'Clear', chat.id);
+  await commands.runCommand('goal', '', chat.id);
+  assert.match(sent[0], /^Goal: every test passes\n\nRecord this goal with update_goal/);
+  assert.match(sent[1], /mark it cancelled with update_goal/);
+  assert.match(sent[2], /^Read the current goal with get_goal/);
 });
 
 test('a name is typed after a slash: lower-case, digits and dashes', () => {

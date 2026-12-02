@@ -38,6 +38,7 @@ try:
     from .components import put_ui_data, ui_result
     from .default import default_app
     from .followups import FollowupFn, FollowupRequest, generate_followups
+    from .goal import Goal
     from .html import show_html
     from .introspection import Introspection
     from .questions import QuestionRegistry
@@ -59,6 +60,7 @@ __all__ = [
     "ChatUI",
     "FollowupFn",
     "FollowupRequest",
+    "Goal",
     "Introspection",
     "QuestionRegistry",
     "RouterDeps",

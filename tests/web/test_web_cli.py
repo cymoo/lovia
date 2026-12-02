@@ -857,12 +857,13 @@ def test_build_agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert agent.model is provider
     assert agent.instructions == builder.GENERIC_INSTRUCTIONS
     # ./.agents/skills -> Skills, plus the on-by-default Todo + Scheduling +
-    # Introspection + Memory + Subagents plugins.
+    # Introspection + Goal + Memory + Subagents plugins.
     assert {type(p).__name__ for p in agent.plugins} == {
         "Skills",
         "Todo",
         "Scheduling",
         "Introspection",
+        "Goal",
         "Memory",
         "Subagents",
     }

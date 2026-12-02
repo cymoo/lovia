@@ -37,6 +37,8 @@ class AgentInfo(BaseModel):
     # True when that Memory is split by the chat's project
     # (``Memory(scope=chat_project)``): the page offers a project scope.
     memory_projects: bool = False
+    # True when the agent carries a Goal plugin (the page offers ``/goal``).
+    goal: bool = False
     # The model's context window in tokens (server override > agent policy >
     # provider-advertised), or None when unknown — the UI's context ring
     # shows itself only when this is set.

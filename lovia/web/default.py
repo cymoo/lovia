@@ -25,6 +25,7 @@ from . import awake
 from . import config as webconfig
 from .app import Lifespan, _around, create_app
 from .builder import Customize, Deployment
+from .originals import originals_root, sweeping
 from .run_deps import RunDepsFn
 from .store import ChatStore
 from .ui import ChatUI
@@ -74,6 +75,7 @@ def default_app(
     readonly: bool = False,
     lock_workspace: bool = False,
     db_path: str | Path | None = None,
+    originals: bool = True,
     customize: Customize | None = None,
     title: str = "lovia",
     token: str | None = None,
@@ -100,6 +102,9 @@ def default_app(
     * ``db_path`` — the chat history file (``--db``); default
       ``<home>/lovia.db``.
 
+    ``originals`` keeps what a file held before the assistant first wrote
+    it in a message, in ``<db_path>.originals/``; ``False`` keeps nothing.
+
     ``customize`` is the seam for the rest: it is handed each agent the
     configuration builds — the assistant, ``lovia``, and its background
     child, ``lovia.sub`` — and returns the one to serve, under the same
@@ -121,13 +126,14 @@ def default_app(
         workspace = Path(workspace).expanduser().absolute()
     webconfig.protect_home(home)
     loaded = webconfig.load_active(home)
+    store = ChatStore.sqlite(db_path if db_path is not None else home / "lovia.db")
     deployment = Deployment(
         workspace=None if workspace is None else str(workspace),
         readonly=readonly,
         lock_workspace=lock_workspace,
         home=home,
+        originals=originals_root(store) if originals else None,
     )
-    store = ChatStore.sqlite(db_path if db_path is not None else home / "lovia.db")
     question_channel = HumanChannel()
     runtime = webconfig.ConfigRuntime(
         deployment=deployment,
@@ -160,6 +166,9 @@ def default_app(
     if awake.supported():
         runtime.keeps_awake = True
         mine = _keep_awake(runtime)
+        lifespan = mine if lifespan is None else _around(lifespan, mine)
+    if runtime.originals is not None:
+        mine = sweeping(runtime.originals.store, store)
         lifespan = mine if lifespan is None else _around(lifespan, mine)
     return create_app(
         agents,

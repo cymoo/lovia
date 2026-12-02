@@ -67,7 +67,7 @@ ends.
 
 Hooks tell you *what happened*; spans tell you *what took how long, inside
 what*. The `Tracer` protocol is one method — `span(name, **attributes)` as
-a context manager — and the runner emits four span types when a tracer is
+a context manager — and the runner emits three span types when a tracer is
 passed to a run:
 
 | Span | Attributes |
@@ -75,7 +75,6 @@ passed to a run:
 | `run` | `agent`, `run_id` (+ `turns`, `total_tokens`, `resumed` at end) |
 | `model_call` | `model`, `turn` |
 | `tool_call` | `name`, `call_id` |
-| `handoff` | `from_agent`, `to_agent` |
 
 ```python
 from lovia import Runner
@@ -91,8 +90,7 @@ assertions). For production, adapt your backend — OpenTelemetry, Logfire —
 by implementing the two-method protocol (`span()` returning something with
 `set_attribute` / `record_exception`).
 
-The tracer is a **run-level** knob, not an agent field: it applies across
-handoffs to whichever agent is active, and
+The tracer is a **run-level** knob, not an agent field:
 [agent-as-tool](multi-agent.md#agent-as-tool) sub-runs inherit it so their
 spans join the parent's trace.
 
@@ -100,7 +98,7 @@ spans join the parent's trace.
 
 lovia logs a structured narrative under the `lovia` logger —
 `run.start`, `model.done: turn=2 tokens=1841(in=1520 out=321) …`,
-`tool.start`/`tool.error`, `run.handoff`, `context.overflow`,
+`tool.start`/`tool.error`, `context.overflow`,
 `run.done` — with a `NullHandler` attached by default (a library must stay
 silent until asked). For scripts and notebooks:
 

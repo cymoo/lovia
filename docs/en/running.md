@@ -52,7 +52,7 @@ All three entry points accept the same keywords:
 | --- | --- | --- |
 | `deps` | `None` | your dependency object, surfaced as `ctx.deps` ([Agents](agents.md#inject-application-dependencies)) |
 | `output_type` | `None` | run-wide override of the agent's [output type](structured-output.md) |
-| `extra_instructions` | `None` | per-run system-prompt addendum, rendered after the agent's own instructions (and re-applied to every agent a handoff reaches) |
+| `extra_instructions` | `None` | per-run system-prompt addendum, rendered after the agent's own instructions |
 | `max_turns` | `200` | hard cap on model turns; exceeding it raises `MaxTurnsExceeded` |
 | `budget` | `None` | a `RunBudget` limiting what the run may spend ([Budgets](budgets.md)) |
 | `cancel_token` | `None` | pre-wired cooperative cancellation ([Cancellation](cancellation.md#cancellation)) |
@@ -64,9 +64,8 @@ All three entry points accept the same keywords:
 | `tracer` | `None` | run-scoped tracing ([Observability](observability.md#tracing)) |
 
 `retry` and `context_policy` are the two *posture* overrides — they default
-to the agent's own configuration, and the **initial** agent's posture
-governs the whole run even across handoffs. The rest are *limits and
-wiring*, which deliberately have no agent-side counterpart.
+to the agent's own configuration. The rest are *limits and wiring*, which
+deliberately have no agent-side counterpart.
 
 ## Inputs
 
@@ -123,9 +122,8 @@ must contain typed parts — a bare `str` inside the list is not coerced.)
 | `RunResult` field | What it is |
 | --- | --- |
 | `output` | the final answer — `str`, or a validated instance of the run's `output_type` |
-| `entries` | **this run's own** transcript: its input plus everything it produced, across handoffs |
+| `entries` | **this run's own** transcript: its input plus everything it produced |
 | `messages` | chat-format view derived from `entries` (lossy) |
-| `final_agent` | the agent that produced the output (differs from the initial one after a handoff) |
 | `usage` | cumulative tokens — `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `total_tokens`; agent-as-tool sub-runs included |
 | `turns` | how many model turns the run took |
 | `finish_reason` | the final turn's provider-reported reason — check `"stop"` vs `"length"` to detect a `max_tokens`-truncated answer |

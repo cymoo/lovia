@@ -153,16 +153,15 @@ agent = Agent(name="assistant", model=model_from_env())  # 读取 LOVIA_MODEL
 
 | 你的任务 | 用法 | 运行方式 |
 | --- | --- | --- |
-| 让专家接手对话 | `handoffs=[...]` | 专家看到完整历史，在同一次运行里继续 |
 | 父 Agent 要先拿到子任务结果 | `agent.as_tool()` | 子 Agent 只看到委派的提示词，回答作为工具结果返回 |
 | 独立任务放到后台 | `Subagents([...])` | 子 Agent 独立运行，稍后把报告送回来 |
+| 由专家回答这条消息 | 你的代码选出 Agent | 它在同一个 Session 上运行，看到整段对话 |
 
 ```python
 from lovia import Agent, Subagents
 
 researcher = Agent(name="researcher", instructions="调研并写报告。", model="<model>")
 
-router = Agent(name="router", model="<model>", handoffs=[researcher])
 manager = Agent(name="manager", model="<model>",
                 tools=[researcher.as_tool(description="调研一个主题。")])
 assistant = Agent(name="assistant", model="<model>", plugins=[Subagents([researcher])])

@@ -957,14 +957,13 @@ A chat's directory is set when it is created — the first message's
 against `roots` first, so a chat in a directory the server no longer allows
 is refused (409 `workspace_not_allowed`), never moved. The Files panel and
 workspace files attached from it work in the chat's directory (a draft names its own with
-`?root=`); uploads live with the chat, beside its history. Every agent a run can reach — handoff targets too — works there.
+`?root=`); uploads live with the chat, beside its history.
 
 A chat's mode applies at once: a run in flight judges its next tool call by
 the new mode, and the chat's subagent tasks switch with it. The tools a run
 was given stay as they were, so a run that began read-only gets file edits
-and the shell from its next run; handoff targets, which open workspaces of
-their own, keep the mode their run began with, as does a run whose `build`
-hook varies more than the policy per mode. The chats a run creates —
+and the shell from its next run; a run whose `build` hook varies more than
+the policy per mode takes the new mode from its next run too. The chats a run creates —
 subagent tasks, spawned chats, schedule fires — work in that run's directory
 and current mode. Without
 `workspaces=` (the default), every chat runs on its agent's own workspace;

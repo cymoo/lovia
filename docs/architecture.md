@@ -56,7 +56,7 @@ Every step emits events; hooks and the stream consumer see the same ones.
 | Persistence | `session.py`, `checkpointer.py`, `stores/` | Finished runs, the run in flight, and their SQLite stores |
 | Context | `context/` | What part of a long transcript one model call sees |
 | Extensions | `plugins/` | `Plugin` and the built-ins: MCP, Skills, Todo, Memory, Subagents |
-| Multi-agent | `handoff.py`, `plugins/subagents.py` | Handoff, agent-as-tool, background children |
+| Multi-agent | `agent_tool.py`, `plugins/subagents.py` | Agent-as-tool, background children |
 | Steering | `steering.py`, `reliability.py` | Mailbox (messages into a run), cancel token, budget, retries |
 | Workspace | `workspace/` | Policy, the session that enforces it, file and shell tools, remote hosts |
 | Web | `web/` | `supervisor.py` runs chats; `api/` is the HTTP surface; `static/` is the page |
@@ -124,8 +124,9 @@ A tool marked `parallel=False` waits for the others and runs alone. Every call
 ends with exactly one result entry; one interrupted mid-run has none, and a
 resume runs it.
 
-A handoff is a tool whose result is a signal: the loop swaps the active agent
-(system prompt, tools, plugins) and carries the conversation across intact.
+A run has one agent from start to end. Another agent works through a tool
+(agent-as-tool, Subagents) and reports back; choosing which agent answers a
+message is application code, on the same Session.
 
 ### Workspace: one policy, two places it bites
 

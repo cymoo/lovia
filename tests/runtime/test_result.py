@@ -13,7 +13,7 @@ from typing import AsyncIterator
 
 import pytest
 
-from lovia import Agent, CancelToken, events
+from lovia import CancelToken, events
 from lovia.approvals import ApprovalChannel
 from lovia.messages import Usage
 from lovia.runtime.result import RunHandle, RunResult
@@ -23,7 +23,6 @@ def _run_result() -> RunResult:
     return RunResult(
         output="done",
         entries=[],
-        final_agent=Agent(name="a"),
         usage=Usage(),
         turns=1,
     )
@@ -150,7 +149,6 @@ def test_repr_truncates_long_output() -> None:
     result = RunResult(
         output="x" * 200,
         entries=[],
-        final_agent=Agent(name="a", instructions="i", model="openai:m"),
         usage=Usage(),
         turns=1,
     )

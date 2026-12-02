@@ -1,104 +1,21 @@
 # Multi-agent
 
-lovia provides Handoff, agent-as-tool, and Subagents without an orchestration
-DSL.
+lovia provides agent-as-tool and Subagents without an orchestration DSL.
+Choosing which agent answers a message is plain application code.
 
 ## Choose by task
 
 | Your task | Use | Target context | How the result returns |
 | --- | --- | --- | --- |
-| Let a specialist take over the conversation | Handoff | Full conversation history | The specialist continues in the same Run |
 | Get a subtask result before the parent continues | Agent-as-tool | Delegated prompt only | As a Tool result |
-| Run independent work in the background | Subagents | Delegated prompt only | Delivered later, or returned by an explicit wait |
-
-## Handoff
-
-```python
-from lovia import Agent, Runner
-
-billing = Agent(name="billing", instructions="Handle billing issues.", model="<model>")
-support = Agent(name="support", instructions="Handle technical issues.", model="<model>")
-
-triage = Agent(
-    name="triage",
-    instructions="Route the user to the right specialist.",
-    model="<model>",
-    handoffs=[billing, support],
-)
-
-result = await Runner.run(triage, "I was charged twice.")
-print(result.final_agent.name)   # "billing"
-```
-
-Each entry in `handoffs` becomes a `transfer_to_<name>` tool (names are
-slugified to fit provider grammars — ASCII, 64 chars, with a stable digest
-suffix when needed). When the model calls one, the loop swaps the active
-agent and continues.
-
-**What the target sees.** The conversation follows the handoff: the new
-agent gets the full prior context — history, tool calls and results
-included — with exactly one change: the leading system prompt is re-rendered
-as the target's own (its instructions, workspace, plugins,
-structured-output contract). A run-level `extra_instructions` addendum is
-re-applied to every agent a handoff reaches.
-
-**What else changes.** The target agent's providers, tools, plugins, and
-workspace are resolved fresh (plugins run their own `setup()`); a
-`HandoffOccurred` event fires (dispatched to both agents' hooks). What does
-*not* change: the run's spine — `max_turns`, budget, cancel token, mailbox,
-session, checkpoint, and the *initial* agent's retry/context posture all
-carry through.
-
-### Customizing a handoff
-
-Wrap the target in a `Handoff` for control over the tool:
-
-```python
-from lovia import Agent, Handoff
-
-triage = Agent(
-    name="triage",
-    model="<model>",
-    handoffs=[
-        Handoff(
-            target=billing,
-            description="Billing: refunds, double charges, invoices, payment methods.",
-            on_handoff=lambda args, ctx: audit_log(ctx.session_id, args.get("reason")),
-        ),
-        support,   # plain agents still work alongside
-    ],
-)
-```
-
-| Field | Default | Purpose |
-| --- | --- | --- |
-| `target` | required | the agent to transfer to |
-| `name` | `transfer_to_<slug>` | override the tool name |
-| `description` | generic transfer text | **the routing signal** — set it to the target's specialty whenever the parent must choose between similar agents |
-| `on_handoff` | `None` | sync or async callback `(args, ctx)` fired when the handoff triggers; `args` carries the model's optional `reason` |
-
-The default description is deliberately thin (just the agent name), so
-`description` is the knob that makes routing reliable.
-
-### Handoff semantics worth knowing
-
-- **First handoff wins.** Handoff tools always execute as
-  [barriers](tools.md#parallel-execution-and-barriers) — never concurrently
-  with other calls — and a second handoff in the same turn is rejected
-  *before* its `on_handoff` side effects fire.
-- **The swap happens at turn end.** Remaining tool results of the turn are
-  processed first; the next model call is the target's.
-- **Resume survives handoffs.** A [checkpoint](sessions-and-checkpoints.md)
-  records the *active* agent by name; resuming resolves it from the entry
-  agent's handoff graph and continues as that agent.
-- **Handoffs don't nest runs.** However deep a chain of transfers goes, it
-  is still one run, one transcript, one budget.
+| Run independent work in the background | Subagents | Delegated prompt, or the conversation (a fork) | Delivered later, or returned by an explicit wait |
+| Send each message to the right specialist | [Routing in application code](#routing-in-application-code) | The whole conversation, from the Session | The specialist's run answers the message |
 
 ## Agent-as-tool
 
-Delegation instead of transfer — the sub-agent runs in its own loop, sees
-only the prompt it was handed (never the parent's history), and its final
-output comes back as the tool result:
+The sub-agent runs in its own loop, sees only the prompt it was handed
+(never the parent's history), and its final output comes back as the tool
+result:
 
 ```python
 summarizer = Agent(
@@ -152,7 +69,7 @@ agent = Agent(
     name="assistant",
     model="<model>",
     plugins=[Subagents([researcher])],   # or Subagents(): clone the current
-                                         # agent (minus plugins/handoffs)
+                                         # agent (minus plugins)
 )
 result = await Runner.run(agent, "Research X and Y, then compare them.")
 ```
@@ -181,8 +98,8 @@ The model gets four tools and a per-turn status reminder:
   `run_child` override gets the follow-up as `ChildSpec(continues=True)`
   with the task's `spawn_id` and the message as `prompt` — the web app
   goes on in the task's chat. A task an earlier run spawned is found by its
-  child's `Agent.name` in the asking agent's catalog: give agents that hand
-  off to each other children of distinct names.
+  child's `Agent.name` in the asking agent's catalog: give agents that take
+  turns on one session children of distinct names.
 - `cancel_subagent(id)` — cooperative stop, no report.
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
@@ -237,8 +154,8 @@ models=())`:
   (Under the web UI, children become observable task sessions where a human
   *can* answer approvals — see [web delivery](web-ui.md#background-subagents).)
 - `Subagents()` with no catalog spawns a clone of the current agent with
-  `plugins` and `handoffs` stripped — no recursive spawning, no shared
-  plugin state; model, instructions, tools, and workspace carry over.
+  `plugins` stripped — no recursive spawning, no shared plugin state;
+  model, instructions, tools, and workspace carry over.
 - `allow_fork=True` lets the model pick a second kind per spawn:
   `context="fork"` starts the current agent itself on the conversation as it
   stood before the spawning turn, then the prompt — for work that builds on
@@ -246,8 +163,8 @@ models=())`:
   point; `"fresh"` (the default) stays the blank child. A fork keeps the
   parent's tools, plugins, `extra_instructions` and context policy, so its
   first request can usually reuse the provider's prompt cache; a tool
-  guardrail refuses it this plugin's four tools and every handoff, so a fork
-  goes one level deep. It cannot be combined with `agent`. A fork still
+  guardrail refuses it this plugin's four tools, so a fork goes one level
+  deep. It cannot be combined with `agent`. A fork still
   reads the whole conversation, so the `context` description tells the model
   to go fresh, with the background in its prompt, when a few paragraphs are
   enough.
@@ -291,6 +208,39 @@ models=())`:
   none); `spec.agent` already runs on it, and an override that keeps tasks
   of its own applies it its own way (the web app: as the task chat's model).
 
+## Routing in application code
+
+To let a specialist take the conversation, pick it in your own code and run
+it on the conversation's Session. A small classifier with a
+[structured output](structured-output.md) makes the choice:
+
+```python
+from typing import Literal
+
+from pydantic import BaseModel
+
+from lovia import Agent, Runner
+
+
+class Route(BaseModel):
+    specialist: Literal["billing", "support"]
+
+
+classifier = Agent(name="classifier", instructions="Pick the specialist for the message.",
+                   model="<model>", output_type=Route)
+specialists = {"billing": billing, "support": support}
+
+choice = (await Runner.run(classifier, message)).output.specialist
+result = await Runner.run(specialists[choice], message, session=session, session_id=chat_id)
+```
+
+The classifier sees only the message; the specialist sees the whole
+conversation, because the [Session](sessions-and-checkpoints.md) holds it —
+whichever agent answered the turns before. Each message is an ordinary run
+of one agent, with that agent's instructions, tools, checkpoint and budget.
+Instructions that are only needed some of the time belong in
+[Skills](skills.md), which load them on demand.
+
 ## Compose larger patterns
 
 Larger patterns — chaining, routing, parallelization,
@@ -299,26 +249,33 @@ plain Python around `Runner.run`. The
 [`examples/workflows/`](../../examples/workflows/) directory implements each
 of Anthropic's *Building effective agents* patterns in a page of code.
 
+## Handoffs were removed
+
+Handoffs — a tool call that swapped the active agent mid-run — were removed
+in 0.9.348: `Agent.handoffs`, `Handoff`, the `HandoffOccurred` event,
+`RunResult.final_agent` and the `lovia.handoff` module are gone
+(`agent_as_tool` now lives in `lovia.agent_tool`; `Agent.as_tool` is
+unchanged). Use [routing in application code](#routing-in-application-code)
+when a specialist should take the conversation, agent-as-tool or Subagents
+when it should do a piece of work and report back, and [Skills](skills.md)
+when only the instructions differ.
+
 ## Sharp edges
 
-- **Handoff targets need discoverable descriptions.** Two specialists with
-  default descriptions look nearly identical to the router; mis-routing is a
-  prompt problem before it is a framework problem.
-- **`output_type` follows the run, not the agent, when overridden.** A
-  `Runner.run(..., output_type=...)` override binds every agent a handoff
-  reaches; without it, each agent's own `output_type` applies — a triage →
-  specialist chain with different output types changes contract mid-run.
-- **Non-ASCII agent names produce digest tool names.** `transfer_to_agent_a1b2c3d4`
-  routes fine but reads poorly in logs; set `Handoff(name=...)` /
-  `as_tool(name=...)` for readable overrides.
+- **Delegated agents need discoverable descriptions.** Two `as_tool`
+  specialists with default descriptions look nearly identical to the parent;
+  set `description=` to each one's specialty.
+- **Non-ASCII agent names produce digest tool names.** `ask_agent_a1b2c3d4`
+  works fine but reads poorly in logs; set `as_tool(name=...)` for a
+  readable override.
 - **Deep as-tool trees multiply cost quietly.** Usage folds upward, so read
   `result.usage` as the *tree total* — budget the root run accordingly.
 
 ## See also
 
-- [Tools](tools.md) — both primitives are ordinary tools underneath
-- [Sessions & checkpoints](sessions-and-checkpoints.md) — resume across handoffs
-- Examples: [`07_handoff.py`](../../examples/07_handoff.py),
+- [Tools](tools.md) — agent-as-tool and the Subagents tools are ordinary tools underneath
+- [Sessions & checkpoints](sessions-and-checkpoints.md) — the conversation routed runs share
+- Examples: [`07_routing.py`](../../examples/07_routing.py),
   [`08_agent_as_tool.py`](../../examples/08_agent_as_tool.py),
   [`30_subagents.py`](../../examples/30_subagents.py),
   [`workflows/`](../../examples/workflows/)

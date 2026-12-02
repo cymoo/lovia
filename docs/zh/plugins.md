@@ -26,12 +26,11 @@ class Plugin(Protocol):
     async def setup(self, ctx: RunContext) -> PluginInstance: ...
 ```
 
-Runner 会在**每次运行**调用并等待一次 `setup()`；如果 [Handoff](multi-agent.md) 到另一个
-Agent，也会依次执行目标 Agent 插件的 `setup()`。返回内容会合并到运行循环的固定扩展点。
+Runner 会在**每次运行**调用并等待一次 `setup()`，返回内容会合并到运行循环的固定扩展点。
 
 `ctx` 是本次运行的实时 `RunContext`，与工具、钩子拿到的是同一个句柄，插件可以据此按会话或用户
 定制自己的贡献。`setup` 时 `session_id`、`run_id`、`deps` 已经确定，`agent` / `workspace`
-是正在激活的那个 Agent；`entries` 在运行开始时为空，不要从它推导任何东西。
+是本次运行的；`entries` 在运行开始时为空，不要从它推导任何东西。
 
 | `PluginInstance` 字段 | 效果 |
 | --- | --- |
@@ -42,7 +41,7 @@ Agent，也会依次执行目标 Agent 插件的 `setup()`。返回内容会合�
 | `input_guardrails` / `output_guardrails` / `tool_guardrails` | 与 Agent 自身的[护栏](guardrails.md)一起被询问；插件的工具护栏管这次运行的所有工具，不只是它自己的 |
 | `aclose` | 运行结束时等待的 coroutine（多个插件按 LIFO 顺序尽力清理） |
 
-插件的贡献内容只会合并到固定扩展点，Plugin 本身不接管控制流。中止、重试和 Handoff
+插件的贡献内容只会合并到固定扩展点，Plugin 本身不接管控制流。中止和重试
 仍由运行循环执行；插件护栏也只能在与 Agent 护栏相同的检查点终止运行。
 
 `name` 是插件身份：每个 agent 内唯一（在任何 `setup()` 运行前校验），并且应保持稳定。
@@ -221,8 +220,6 @@ agent = Agent(name="builder", model="<model>", plugins=[LoopGuard()])
 
 - **把运行状态放在插件对象上是并发 bug。** 同一个 agent 的两个并发运行共享插件实例；
   不在 `setup()` 内部创建的可变内容，都是共享可变状态。
-- **`setup()` 按 agent、按运行执行，包括 handoff 目标。** 同一个插件如果挂在 handoff
-  两侧，会在一次运行中激活两次；请让 `setup()` 保持轻量，并且效果上幂等。
 - **instructions 在一次运行内是静态的。** `PluginInstance.instructions` 只在运行开始时渲染一次；
   需要每轮变化的内容应该放进 view injector。
 - **注入的 view entries 对持久化不可见**，这是设计。某个提醒如果之后必须可审计，就把它做成

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
 from .. import events
-from ..agent import Agent
 from ..approvals import ApprovalChannel
 from ..messages import Message, Usage
 from ..reliability import CancelToken
@@ -24,16 +23,11 @@ class RunResult:
 
     entries: list[TranscriptEntry]
     """**This run's own** transcript: the run's input plus everything it
-    produced (assistant / reasoning / tool entries), across handoffs. It
-    deliberately excludes the system prompt and prior session history, so it
+    produced (assistant / reasoning / tool entries). It deliberately excludes the system prompt and prior session history, so it
     is the same whether the run finished fresh or was rebuilt from a
     checkpoint snapshot. For the *full* transcript, read
     ``RunContext.entries`` inside a hook, or ``Session.load()`` after the
     run."""
-
-    final_agent: Agent[Any]
-    """The agent that produced the final output (differs from the initial
-    agent after a handoff)."""
 
     usage: Usage
     """Cumulative token usage, agent-as-tool sub-runs included."""
@@ -69,8 +63,8 @@ class RunResult:
         if len(shown) > 80:
             shown = shown[:77] + "..."
         return (
-            f"RunResult(output={shown}, agent={self.final_agent.name!r}, "
-            f"turns={self.turns}, tokens={self.usage.total_tokens})"
+            f"RunResult(output={shown}, turns={self.turns}, "
+            f"tokens={self.usage.total_tokens})"
         )
 
 

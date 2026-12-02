@@ -55,8 +55,8 @@ re-show the list on every call after a write. Use a custom
 
 ## Recovery and observation
 
-The store itself is Run-scoped, but the list survives interruption and
-Handoff: on activation, the plugin reconstructs state from the newest valid
+The store itself is Run-scoped, but the list survives interruption: on
+activation, the plugin reconstructs state from the newest valid
 `todo_write` call in the Transcript.
 
 Host applications can observe `ToolCallCompleted` events where

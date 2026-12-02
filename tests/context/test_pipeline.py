@@ -491,8 +491,8 @@ async def test_ratio_learned_small_stays_valid_as_the_view_grows():
 
 
 async def test_schema_overhead_recomputed_when_the_tool_set_changes():
-    """A handoff swaps the tool set; the overhead is measured per call, so
-    the estimate tracks the new set immediately instead of relearning."""
+    """The tool set can change between calls; the overhead is measured per
+    call, so the estimate tracks the new set immediately instead of relearning."""
     pipeline = _pipeline(context_window=1_000_000)
     scratch: dict = {}
     entries = [user("x" * 4_000)]
@@ -643,7 +643,8 @@ async def test_summary_survives_stored_output_trim():
 
 
 async def test_leading_system_run_swap_keeps_summary():
-    # A handoff swaps/adds a leading system entry but leaves the body intact.
+    # A later call adds a leading system entry (the next run of the session on
+    # an agent that renders a system prompt) but leaves the body intact.
     # split_system collapses the whole leading system *run*, so the body — and
     # the body-relative summary coverage — stays invariant; the running summary
     # survives (re-used as the prior) instead of being reset like a real prefix
@@ -659,7 +660,7 @@ async def test_leading_system_run_swap_keeps_summary():
     before = CompactionState.load(scratch).summary
     assert before is not None
 
-    # Handoff to a systemful agent: a SECOND leading system appears, body intact.
+    # A systemful agent: a SECOND leading system appears, body intact.
     await pipeline.compact(
         req([system("AGENT"), system("CALLER"), *body], scratch=scratch)
     )
@@ -667,7 +668,7 @@ async def test_leading_system_run_swap_keeps_summary():
 
     # Summary survived byte-for-byte (NOT reset): same coverage, fingerprint, and
     # text — so the swap was a no-op for compaction. And no summarization
-    # restarted from scratch after the handoff (contrast the reset test's
+    # restarted from scratch after the swap (contrast the reset test's
     # priors == [None, None]).
     assert after == before
     assert None not in summarizer.priors[1:]

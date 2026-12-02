@@ -108,9 +108,8 @@ async def apply_migration(name: str) -> str:
 
 实践中重要的细节：
 
-- [Handoff](multi-agent.md) 工具永远是屏障，不管 `parallel` 怎么设。这保证“同一轮里
-  第一个 handoff 胜出”没有竞态。内置工作区 mutator（`write_file`、`edit_file`、
-  `shell`）默认 `parallel=False`；只读工具保持并发。
+- 内置工作区 mutator（`write_file`、`edit_file`、`shell`）默认 `parallel=False`；
+  只读工具保持并发。
 - Preflight（预算检查、审批、参数校验）总是按请求顺序串行执行，所以审批提示
   和预算计数在并发执行时仍然确定。
 - 结果按完成顺序 checkpoint 并追加进 transcript；下游都通过 `call_id` 配对调用和
@@ -376,7 +375,7 @@ async def search_docs(query: str) -> list[str]: ...
 
 ## 使用建议
 
-- **每个 agent 的工具名必须唯一**，不管来源是 agent 工具、插件、工作区还是 handoff。
+- **每个 agent 的工具名必须唯一**，不管来源是 agent 工具、插件还是工作区。
   冲突会在运行开始时抛 `UserError`。MCP 服务器给工具加前缀正是为了避免这个问题。
 - **被取消的同步工具仍会继续执行。** 取消操作无法中断工作线程；即使运行已经结束，调用产生的副作用
   仍可能发生。长耗时或有副作用的工具尽量写成 `async def`。

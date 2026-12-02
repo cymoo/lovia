@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 
 from lovia import Agent, InMemoryResultStore
-from lovia.handoff import Handoff, build_handoff_tool
 from lovia.plugins import Memory, Plugin, Skills, Subagents, Todo
 from lovia.run_context import RunContext
 from lovia.testing import ScriptedProvider, text
@@ -72,10 +71,7 @@ def test_tools_module() -> None:
 
 def test_agent_derived_names() -> None:
     billing = Agent(name="billing")
-    assert [
-        build_handoff_tool(Handoff(target=billing)).name,
-        billing.as_tool().name,
-    ] == ["transfer_to_billing", "ask_billing"]
+    assert billing.as_tool().name == "ask_billing"
 
 
 def test_workspace_tools() -> None:

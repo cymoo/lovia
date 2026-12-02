@@ -1203,35 +1203,6 @@ def test_a_sandbox_that_comes_with_a_mode_is_caught_for_that_mode(places) -> Non
             c.portal.call(far.aclose)
 
 
-def test_a_sandboxed_handoff_target_is_caught_at_the_door_too(places) -> None:
-    # The run rebuilds every agent it can reach, not just the one it starts
-    # with; the check before the chat exists does the same.
-    here, there = places
-
-    class Sandbox:
-        async def run(self, command, *, cwd, env, timeout, policy, root):
-            raise AssertionError("never runs here")
-
-    specialist = Agent(
-        name="specialist",
-        model=ScriptedProvider([text("x")]),
-        workspace=Workspace.local(str(here), executor=Sandbox()),
-    )
-    entry = Agent(
-        name="bot",
-        model=ScriptedProvider([text("x")]),
-        workspace=Workspace.local(str(here)),
-        handoffs=[specialist],
-    )
-    with _client(entry, WorkspaceSwitch(remotes={"far": _far()})) as c:
-        res = c.post(
-            "/api/chat", json={"message": "go", "workspace": f"remote://far{there}"}
-        )
-        assert res.status_code == 409, res.text
-        assert "executor" in res.json()["detail"]["hint"]
-        assert c.get("/api/sessions").json() == []
-
-
 async def test_a_switch_reaches_a_remote_chats_run_in_flight(places) -> None:
     # The run's bound workspace is a remote session: the switch rebuilds from
     # the agent as the run was handed it, and narrows the session on the host.

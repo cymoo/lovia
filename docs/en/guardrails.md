@@ -236,9 +236,6 @@ pre-processing for input.
   finishes the tool calls it was suspended on, then takes the mailbox. A
   message that came with the answer to an approval card is checked after
   that card's tool has run.
-- **Handoffs: the acting agent's guardrails.** A mailbox message is put to
-  the agent that is active when it is taken. For a rule over a whole run,
-  give it to every agent, or to a plugin they share.
 - **A subagent's report has other ways in.** `wait_subagents` hands a
   still-queued report back as a tool result, which no input guardrail sees.
 - **Output guardrails don't run on

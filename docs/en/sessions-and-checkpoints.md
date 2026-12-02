@@ -114,11 +114,10 @@ result = await Runner.run(
 
 The loop snapshots after the model turn and after **every tool result**, so
 a crash loses at most the work in flight. A `RunSnapshot` holds the run's
-own entries plus a small mutable head (`RunHead`): active agent name,
-usage, turn count, status (`running` / `interrupted` / `completed` /
-`failed`), the context policy's carried state, and the target of a handoff
-that fired but has not been applied yet. Your `deps` object is *not*
-snapshotted — you re-supply it when resuming.
+own entries plus a small mutable head (`RunHead`): agent name, usage, turn
+count, status (`running` / `interrupted` / `completed` / `failed`), and the
+context policy's carried state. Your `deps` object is *not* snapshotted —
+you re-supply it when resuming.
 
 ### `run_id` is an idempotency key
 
@@ -182,15 +181,10 @@ snapshot of a run, one owner at a time: an older one passed as
 lovia 0.9.331 records none of this, and resumes as it used to: every pending
 call runs again.
 
-Resume works across [handoffs](multi-agent.md): the snapshot records the
-*active* agent by name, and the runner re-resolves it from the entry
-agent's handoff graph — so agent names must be unique across that graph
-(two distinct agents sharing a name is a hard error on resume). A transfer
-that fired but was not yet applied when the run stopped is recorded too, and
-the resume completes the switch before the target's first turn. Renaming or
-removing an agent breaks resume for its in-flight runs (hard error);
-completed-run *replays* degrade gracefully to the entry agent with a warning
-instead — finished work must not error on a deploy.
+A run resumes on the agent you pass in, so pass the one it started with: the
+snapshot records its name (`agent_name`), and an unfinished run refuses to go
+on as an agent of another name. A completed one only replays its stored
+output, whoever asks.
 
 ## How the two stores relate
 

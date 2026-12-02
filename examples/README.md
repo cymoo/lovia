@@ -41,7 +41,7 @@ Two examples run fully offline, no key needed: `10_custom_provider.py` and
 
 | File | What it shows |
 | --- | --- |
-| `07_handoff.py` | transfer control to a specialist (`Handoff` customization) |
+| `07_routing.py` | route each message to a specialist in application code, on one Session |
 | `08_agent_as_tool.py` | delegate a bounded subtask to a sub-agent |
 
 ### Models & providers

@@ -2,10 +2,9 @@
 
 Three layers, by lifetime:
 
-* :class:`ActiveAgent` — everything *derived from the active agent*: its
+* :class:`ActiveAgent` — everything *derived from the run's agent*: its
   resolved provider chain, tool set, structured-output contract, workspace
-  session, and plugin contributions. A handoff rebuilds this wholesale and
-  swaps it in a single assignment, so per-agent state can never drift apart.
+  session, and plugin contributions, resolved once at bootstrap.
 * :class:`RunState` — everything that changes while a run executes but is
   *not* tied to one agent (the transcript, turn counter, token bookkeeping,
   the per-run instruction addendum, ...). It *embeds* the run's
@@ -33,7 +32,6 @@ from ..transcript import TranscriptEntry
 if TYPE_CHECKING:
     from ..events import CompactionNotice
     from ..guardrails import InputGuardrail, OutputGuardrail, ToolGuardrail
-    from ..handoff import _HandoffSignal
     from ..hooks import AgentHooks
     from ..plugins import ViewInjector
     from ..workspace.protocol import WorkspaceSession
@@ -45,8 +43,8 @@ class PluginActivation:
 
     Built by :meth:`RunLoop._activate_plugins`, which awaits each plugin's
     ``setup`` and concatenates the resulting :class:`~lovia.plugins.PluginInstance`
-    contributions into one bundle per active agent. Each field maps to one fixed
-    slot in the loop: ``tools`` are merged into the active agent's tool set;
+    contributions into one bundle. Each field maps to one fixed
+    slot in the loop: ``tools`` are merged into the agent's tool set;
     ``view_injectors`` run every turn to append transient entries to the model
     view; ``instructions`` are folded into the system prompt; ``hooks`` receive
     every event alongside the agent's own; the guardrails are merged with the
@@ -65,19 +63,16 @@ class PluginActivation:
 
 @dataclass
 class ActiveAgent:
-    """All state resolved from the currently active agent.
+    """All state resolved from the run's agent.
 
-    Built once at bootstrap and rebuilt wholesale on each handoff (see
-    :meth:`RunLoop._resolve_active`). Bundling it means a handoff swaps a single
-    field instead of hand-assigning a half-dozen related ones that must stay in
-    sync. ``RunContext.agent``/``RunContext.workspace`` mirror ``agent`` and
-    ``workspace`` here so user code sees the same active agent and workspace;
-    :meth:`RunState.activate` keeps the two in step.
+    Built once at bootstrap (see :meth:`RunLoop._resolve_active`).
+    ``RunContext.agent``/``RunContext.workspace`` mirror ``agent`` and
+    ``workspace`` here so user code sees the same agent and workspace.
 
-    ``provider`` is the active agent's resolved provider (resolved once per
-    agent so its HTTP client is reused across turns; a provider built from a
-    string spec is closed when the run ends, a user-supplied instance is left
-    to its owner). ``plugins`` bundles every plugin contribution for this
+    ``provider`` is the agent's resolved provider (resolved once per run so
+    its HTTP client is reused across turns; a provider built from a string
+    spec is closed when the run ends, a user-supplied instance is left to its
+    owner). ``plugins`` bundles every plugin contribution for this
     agent — see :class:`PluginActivation`; ``plugins.tools`` have already been
     merged into ``tools_by_name``.
     """
@@ -98,9 +93,9 @@ class RunState:
     split from :class:`~lovia.run_context.RunContext` is by audience: ``run_ctx``
     is the public surface user code (tools, guardrails, hooks) receives;
     everything else here is private loop machinery. State derived from the
-    active agent lives in :class:`ActiveAgent` (``active``) and is swapped as a
-    unit on handoff; ``agent`` and ``transcript`` are views so the active agent
-    and the live transcript have a single source of truth.
+    agent lives in :class:`ActiveAgent` (``active``); ``agent`` and
+    ``transcript`` are views so the agent and the live transcript have a
+    single source of truth.
     """
 
     run_ctx: RunContext[Any]
@@ -110,7 +105,7 @@ class RunState:
     last_input_tokens: int | None = None
     # What the context policy calibrates against: the *latest* call's own
     # count, or None when that call reported none — pairing an older call's
-    # (another model's, after a handoff) with this view would mis-calibrate.
+    # with this view would mis-calibrate.
     # Cleared once handed to a compaction; a fresh run seeds it from the
     # session segment whose context_state it inherits.
     calibration_tokens: int | None = None
@@ -164,12 +159,9 @@ class RunState:
     # ``RunHead.output_step``: whatever a resume settles (pending calls, a
     # pending answer) came from that turn.
     last_finish_reason: str | None = None
-    # Per-run system-prompt addendum (``extra_instructions``). Run-scoped: it is
-    # appended to every active agent's instructions, including agents reached
-    # via handoff.
+    # Per-run system-prompt addendum (``extra_instructions``), appended to the
+    # agent's instructions.
     extra_instructions: str | None = None
-    # Set by the tool phase when a handoff tool fired; consumed by the loop.
-    pending_handoff: "_HandoffSignal | None" = None
     # Tool calls, by call id, that may have started and have no result yet:
     # counted up right before a tool body runs, down when its result lands
     # (or it puts itself off with RunSuspended). Seeded on resume from the
@@ -179,23 +171,23 @@ class RunState:
     # Boundary between prior session history and THIS run's own entries in the
     # live transcript: ``run_start`` is the index where this run's first entry
     # (its opening input) begins — just past ``[system] + prior history``. The
-    # transcript only ever grows by appends, and a handoff merely swaps the
-    # leading system entry (see ``_reset_transcript_for_handoff``), so the run's
-    # contribution stays contiguous at ``transcript[run_start:]`` for the whole
-    # run — that slice is what the Session and checkpoint persist. Not itself
-    # persisted: on resume the checkpoint's entries ARE this run's entries, so
-    # ``run_start`` is re-derived past the reloaded history.
+    # transcript only ever grows by appends, so the run's contribution stays
+    # contiguous at ``transcript[run_start:]`` for the whole run — that slice
+    # is what the Session and checkpoint persist. Not itself persisted: on
+    # resume the checkpoint's entries ARE this run's entries, so ``run_start``
+    # is re-derived past the reloaded history.
     run_start: int = 0
     # Leading entries (0 or 1) the runner's own system prompt occupies at the
     # head of the transcript. Tracked explicitly — never inferred from
-    # ``transcript[0].role`` — so a handoff swaps exactly the runner's head and
-    # never mistakes a user-supplied leading ``system`` input entry (reachable
-    # under a systemless agent) for it. Re-derived at bootstrap; not persisted.
+    # ``transcript[0].role`` — so a fork's seed starts past exactly the
+    # runner's head and keeps a user-supplied leading ``system`` input entry
+    # (reachable under a systemless agent). Re-derived at bootstrap; not
+    # persisted.
     system_head_len: int = 0
 
     @property
     def agent(self) -> Agent[Any]:
-        """The active agent. Mirror of ``active.agent`` / ``run_ctx.agent``."""
+        """The run's agent. Mirror of ``active.agent`` / ``run_ctx.agent``."""
         return self.active.agent
 
     @property
@@ -210,12 +202,11 @@ class RunState:
 
     @property
     def run_entries(self) -> list[TranscriptEntry]:
-        """This run's own entries (input + everything it produced), across handoffs.
+        """This run's own entries (input + everything it produced).
 
         Excludes the prior session history (that lives in the Session). It is the
-        live tail ``transcript[run_start:]``: handoffs only swap the leading
-        system entry, so the run's contribution stays contiguous here. This is
-        exactly what the Session appends and the checkpoint stores.
+        live tail ``transcript[run_start:]``: exactly what the Session appends
+        and the checkpoint stores.
         """
         return self.transcript[self.run_start :]
 
@@ -234,17 +225,6 @@ class RunState:
         if self.last_finish_reason is not None:
             step["finish"] = self.last_finish_reason
         return step
-
-    def activate(self, active: ActiveAgent) -> None:
-        """Swap the active agent and mirror its public surface onto ``run_ctx``.
-
-        The single mutation point for a handoff: it replaces all per-agent
-        derived state at once and keeps ``RunContext.agent``/``workspace`` (what
-        user code sees) in step.
-        """
-        self.active = active
-        self.run_ctx.agent = active.agent
-        self.run_ctx.workspace = active.workspace
 
 
 @dataclass

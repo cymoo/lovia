@@ -74,9 +74,9 @@ the view?").
 
 - **Tool business logic** — keep the implementation as a separate callable
   and test it with pytest; use `ScriptedProvider` for Tool schema and wiring.
-- **Loop behavior** (routing, tool choice, repair, guardrails, handoff) —
-  `ScriptedProvider`, as above. Handoffs and
-  [agent-as-tool](multi-agent.md) sub-runs each consume from their *own*
+- **Loop behavior** (routing, tool choice, repair, guardrails) —
+  `ScriptedProvider`, as above.
+  [Agent-as-tool](multi-agent.md) sub-runs consume from their *own*
   agent's provider, so give each agent its own script.
 - **Event consumers / UIs** — script a run and iterate
   `Runner.stream(...)`; deltas stream character-by-character so consumers

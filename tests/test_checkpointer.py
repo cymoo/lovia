@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
@@ -25,6 +26,7 @@ from lovia import (
     tool,
 )
 from lovia.checkpointer import RunHead, RunSnapshot
+from lovia.exceptions import UserError
 from lovia.transcript import (
     FinishDelta,
     InputEntry,
@@ -767,11 +769,10 @@ async def test_drained_pending_calls_see_the_restored_turn() -> None:
 
 
 @pytest.mark.asyncio
-async def test_replay_completed_run_survives_a_changed_handoff_graph() -> None:
-    # Replay needs the recorded agent only for attribution. When the handoff
-    # graph changed since the run completed (agent renamed/removed), replay
-    # degrades to the entry agent with a warning — a worker re-issuing
-    # idempotent run_ids across a deploy must not error on finished runs.
+async def test_replay_completed_run_survives_a_renamed_agent() -> None:
+    # A completed run replays on the agent it is given, whatever name the
+    # snapshot recorded — a worker re-issuing idempotent run_ids across a
+    # deploy must not error on finished runs.
     cp = InMemoryCheckpointer()
     await _seed(
         cp,
@@ -795,13 +796,12 @@ async def test_replay_completed_run_survives_a_changed_handoff_graph() -> None:
     )
 
     assert result.output == "done"
-    assert result.final_agent.name == "a"  # attributed to the entry agent
 
 
 @pytest.mark.asyncio
-async def test_resuming_a_running_snapshot_still_requires_a_reachable_agent() -> None:
-    # The completed-replay fallback above must NOT extend to resumable
-    # snapshots: continuing *execution* as the wrong agent is dangerous.
+async def test_an_unfinished_run_does_not_go_on_as_another_agent() -> None:
+    # Replaying a stored answer is one thing; running another agent's tools
+    # and prompt over this one's transcript is another.
     cp = InMemoryCheckpointer()
     await _seed(
         cp,
@@ -816,105 +816,12 @@ async def test_resuming_a_running_snapshot_still_requires_a_reachable_agent() ->
     )
     agent = Agent(name="a", model=ScriptedProvider([]))
 
-    with pytest.raises(Exception, match="not reachable"):
+    with pytest.raises(UserError, match="made by agent 'renamed-away', not 'a'"):
         await Runner.run(
             agent,
             [],
             checkpoint=ckpt(cp, "legacy-running", if_run_exists="resume_only"),
         )
-
-
-@pytest.mark.asyncio
-async def test_handoff_snapshot_records_target_agent_after_switch() -> None:
-    cp = RecordingCheckpointer()
-    spanish = Agent(
-        name="Spanish",
-        instructions="reply in Spanish",
-        model=ScriptedProvider([text("Hola!")]),
-    )
-    english = Agent(
-        name="English",
-        instructions="reply in English",
-        model=ScriptedProvider(
-            [call("transfer_to_spanish", {"reason": "user spoke Spanish"})]
-        ),
-        handoffs=[spanish],
-    )
-
-    result = await Runner.run(english, "Hola", checkpoint=ckpt(cp, "handoff"))
-
-    assert result.final_agent.name == "Spanish"
-    handoff_snapshots = [
-        snap
-        for snap in cp.saved
-        if snap.status == "running" and snap.agent_name == "Spanish"
-    ]
-    assert handoff_snapshots
-    # The snapshot stores the run's own entries (the system prompt is agent-owned
-    # and re-rendered on resume, never persisted), and the head records the
-    # handoff target — asserted by the ``agent_name == "Spanish"`` filter above.
-    first_entry = handoff_snapshots[0].entries[0]
-    assert isinstance(first_entry, InputEntry)
-    assert first_entry.role == "user"
-    assert first_entry.content == "Hola"
-
-
-@pytest.mark.asyncio
-async def test_handoff_preserves_run_level_output_type_contract() -> None:
-    class Out(BaseModel):
-        value: int
-
-    cp = InMemoryCheckpointer()
-    spanish = Agent(
-        name="Spanish",
-        model=ScriptedProvider([text('{"value": 7}')]),
-    )
-    english = Agent(
-        name="English",
-        model=ScriptedProvider(
-            [call("transfer_to_spanish", {"reason": "user spoke Spanish"})]
-        ),
-        handoffs=[spanish],
-    )
-
-    await Runner.run(english, "Hola", output_type=Out, checkpoint=ckpt(cp, "handoff"))
-
-    result = await Runner.run(
-        spanish,
-        [],
-        checkpoint=ckpt(cp, "handoff", if_run_exists="resume_only"),
-        output_type=Out,
-    )
-    assert isinstance(result.output, Out)
-    assert result.output.value == 7
-
-
-@pytest.mark.asyncio
-async def test_handoff_without_override_uses_target_agent_output_type() -> None:
-    class Out(BaseModel):
-        value: int
-
-    cp = InMemoryCheckpointer()
-    spanish = Agent(
-        name="Spanish",
-        output_type=Out,
-        model=ScriptedProvider([text('{"value": 9}')]),
-    )
-    english = Agent(
-        name="English",
-        model=ScriptedProvider(
-            [call("transfer_to_spanish", {"reason": "user spoke Spanish"})]
-        ),
-        handoffs=[spanish],
-    )
-
-    result = await Runner.run(english, "Hola", checkpoint=ckpt(cp, "agent-output"))
-    snap = await cp.load("agent-output")
-
-    assert isinstance(result.output, Out)
-    assert result.output.value == 9
-    # The completed snapshot records the *active* agent — the handoff target.
-    assert snap is not None and snap.agent_name == "Spanish"
 
 
 @pytest.mark.asyncio
@@ -1007,7 +914,6 @@ def test_snapshot_from_dict_defaults_missing_optional_fields() -> None:
     assert snap.output is None and snap.error is None
     assert snap.last_input_tokens is None
     assert snap.context_state == {}
-    assert snap.pending_handoff is None
     assert snap.updated_at > 0
 
 
@@ -1028,17 +934,21 @@ def test_snapshot_from_dict_ignores_fields_added_later() -> None:
     assert snap.entries == [AssistantTextEntry(content="hi")]
 
 
-def test_snapshot_round_trips_pending_handoff() -> None:
-    snap = RunSnapshot(
-        run_id="r",
-        agent_name="a",
-        entries=[],
-        usage=Usage(),
-        turns=1,
-        pending_handoff="b",
+def test_a_head_stored_with_a_removed_field_still_loads() -> None:
+    # Heads written before 0.9.348 carry ``pending_handoff``; the key is
+    # ignored like any other the code no longer knows.
+    head = RunHead.from_json(
+        json.dumps(
+            {
+                "agent_name": "a",
+                "status": "interrupted",
+                "turns": 2,
+                "pending_handoff": None,
+            }
+        )
     )
-    assert RunSnapshot.from_dict(snap.to_dict()).pending_handoff == "b"
-    assert RunHead.from_json(snap.head.to_json()).pending_handoff == "b"
+    assert head.agent_name == "a" and head.turns == 2
+    assert "pending_handoff" not in head.to_dict()
 
 
 # ----- a resumed run's budget keeps counting (#550) -----

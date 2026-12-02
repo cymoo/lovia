@@ -98,10 +98,9 @@ result = await Runner.run(
 ```
 
 循环会在模型轮次后、**每个工具结果**后保存 snapshot，所以崩溃最多丢失正在执行中的工作。
-`RunSnapshot` 保存本次运行自己的 entries，再加一个小的可变 head（`RunHead`）：活跃 agent 名、
-usage、轮次计数、状态（`running` / `interrupted` / `completed` / `failed`）、上下文策略
-携带的状态，以及已触发但尚未生效的转交目标。你的 `deps` 对象**不会**被 snapshot；恢复时
-需要重新传入。
+`RunSnapshot` 保存本次运行自己的 entries，再加一个小的可变 head（`RunHead`）：agent 名、
+usage、轮次计数、状态（`running` / `interrupted` / `completed` / `failed`）和上下文策略
+携带的状态。你的 `deps` 对象**不会**被 snapshot；恢复时需要重新传入。
 
 ### `run_id` 是幂等键
 
@@ -148,11 +147,8 @@ run 干净地停下时（取消、挂起、超限、出错），snapshot 会记�
 只有一个所有者：经 `resume_from=` 传入的旧 snapshot 不知道之后又跑了什么。lovia 0.9.331
 之前写下的 snapshot 没有这些记录，恢复时还按原来的方式：所有未完成的调用都会再执行。
 
-恢复也支持 [Handoff](multi-agent.md)：snapshot 按名称记录**活跃** Agent，Runner 会从入口
-Agent 的 Handoff 图中重新解析——因此整张图里 Agent 名称必须唯一（两个不同 Agent 同名时恢复
-会直接报错）。已触发但尚未生效的转交也会记录下来，恢复时先完成切换，再由目标 Agent 开始
-它的第一轮。重命名或移除 Agent 会让在途运行无法恢复；已完成运行的**重放**则会退回入口
-Agent，并记录 warning 日志。
+恢复时用的是你传入的 Agent，所以请传入运行开始时用的那个：snapshot 记录了它的名字
+（`agent_name`），未完成的运行不会以另一个名字的 Agent 继续；已完成的只是重放存下的输出，谁来要都一样。
 
 ## 两个存储的关系
 

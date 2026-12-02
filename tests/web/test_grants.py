@@ -513,62 +513,6 @@ async def test_remember_without_scope_approves_but_saves_nothing(
 
 
 @pytest.mark.asyncio
-async def test_grant_context_follows_the_active_agent_after_a_handoff(
-    tmp_path: Path,
-) -> None:
-    # Entry agent "alpha" in /a hands off to "b" in /b, where the gated tool
-    # is called. A grant given to alpha must not answer b's call, and the
-    # grant b's approval saves belongs to b — inert once alpha is idle again.
-    from lovia import Handoff
-
-    (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-
-    @tool(permission=Verdict("ask", "Pushes to a remote.", ("shell:git push",)))
-    async def push() -> str:
-        return "pushed"
-
-    b = Agent(
-        name="b",
-        model=ScriptedProvider([call("push", {}, call_id="c1"), text("b done")]),
-        tools=[push],
-        workspace=Workspace.local(str(tmp_path / "b"), mode="readonly"),
-    )
-    alpha = Agent(
-        name="bot",
-        model=ScriptedProvider([call("transfer_to_b", {}, call_id="h1")]),
-        handoffs=[Handoff(target=b)],
-        workspace=Workspace.local(str(tmp_path / "a"), mode="readonly"),
-    )
-    store = ChatStore.in_memory()
-    await store.add_grants(
-        "s1", ["shell:git push"], grant_context("alpha", tmp_path / "a")
-    )
-    async with _client(_app({"alpha": alpha}, store=store)) as ac:
-        task, lines = await _run_until_approval(ac, "s1")  # alpha's grant: not b's
-        r = await ac.post(
-            "/api/chat/approve",
-            json={
-                "session_id": "s1",
-                "call_id": "c1",
-                "decision": "approve",
-                "remember": True,
-            },
-        )
-        assert r.json() == {"ok": True, "remembered": True, "resumed": False}
-        await asyncio.wait_for(task, timeout=5)
-        await _wait_run(ac, "s1", gone=True)
-        contexts = {g.context for g in await store.list_grants("s1")}
-        assert grant_context("b", tmp_path / "b") in contexts
-        # Idle, the chat is alpha's again: b's grant is listed but inactive.
-        listed = (await ac.get("/api/sessions/s1/grants")).json()
-        assert {(g["context"], g["active"]) for g in listed} == {
-            (grant_context("alpha", tmp_path / "a"), True),
-            (grant_context("b", tmp_path / "b"), False),
-        }
-
-
-@pytest.mark.asyncio
 async def test_grant_context_uses_the_registry_key_not_the_internal_name(
     tmp_path: Path,
 ) -> None:

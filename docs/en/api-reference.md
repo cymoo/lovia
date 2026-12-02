@@ -37,18 +37,17 @@ See [Running agents](running.md) for input forms and lifecycle semantics.
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `name` | required | Human-readable identity; also derives Handoff Tool names |
+| `name` | required | Human-readable identity; also derives the `as_tool` Tool name |
 | `instructions` | `""` | Static system text or sync/async callable receiving `RunContext` |
 | `model` | `None` | `"vendor:model"`, bare OpenAI-compatible model name, or `Provider`; required before running |
 | `tools` | `[]` | Tools directly available to the Agent |
 | `output_type` | `str` | Final output type: Pydantic model, dataclass, TypedDict, or builtin |
 | `output_repair` | `True` | Repair invalid structured output once, disable, or supply a custom strategy |
-| `handoffs` | `[]` | Agents or `Handoff` definitions the model may transfer to |
 | `settings` | `ModelSettings()` | Sampling and model request settings |
 | `retry` | `RetryPolicy()` | Provider retry posture; `None` disables it |
 | `context_policy` | `Compaction()` | Per-call Transcript View shaping |
 | `workspace` | `None` | Optional file and Shell capability provider |
-| `plugins` | `[]` | Plugins activated once per Run and per Handoff target |
+| `plugins` | `[]` | Plugins activated once per Run |
 | `hooks` | `None` | `AgentHooks` event subscribers |
 | `approval_handler` | `None` | Programmatic allow/deny/ask policy for gated Tools |
 | `input_guardrails` | `[]` | Checks asked about each new user message before it enters the Run |
@@ -70,7 +69,6 @@ forms are documented in [Agents](agents.md#configuration-overview).
 | `output` | Final `str` or validated `output_type` instance |
 | `entries` | This Run's own Transcript contribution, excluding prior Session history |
 | `messages` | Lossy chat-format projection of `entries` |
-| `final_agent` | Agent active when the Run completed |
 | `usage` | Cumulative input, output, cache, and total Token usage |
 | `turns` | Number of logical model Turns |
 | `finish_reason` | Final Provider finish reason, if reported |
@@ -96,7 +94,7 @@ instruction fragments.
 | `deps` | Object passed as `Runner.run(..., deps=...)` |
 | `entries` | Live canonical Transcript; treat as read-only |
 | `messages` | Fresh chat-format projection of `entries` |
-| `agent` | Currently active Agent; changes on Handoff |
+| `agent` | The Agent this Run is running |
 | `usage` | Cumulative usage so far |
 | `turn` | Current 1-based Turn; `0` before the first Turn |
 | `session_id` | The conversation key, or `None` for a one-shot run |

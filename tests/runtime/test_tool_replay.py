@@ -24,7 +24,6 @@ from lovia import (
     tool,
 )
 from lovia.checkpointer import CheckpointOptions, RunHead, RunSnapshot
-from lovia.handoff import Handoff, build_handoff_tool
 from lovia.messages import Usage
 from lovia.plugins.mcp import _idempotent
 from lovia.runtime.tool_calls import INTERRUPTED
@@ -582,13 +581,6 @@ async def test_a_loaded_snapshot_does_not_alias_the_store() -> None:
     loaded.in_flight.clear()
     again = await cp.load("r")
     assert again is not None and again.in_flight == ["c1"]
-
-
-def test_a_handoff_is_idempotent_only_without_a_callback() -> None:
-    target = Agent(name="b")
-    assert build_handoff_tool(Handoff(target=target)).idempotent
-    hooked = Handoff(target=target, on_handoff=lambda args, ctx: None)
-    assert not build_handoff_tool(hooked).idempotent
 
 
 class _Ann:

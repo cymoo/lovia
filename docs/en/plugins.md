@@ -29,14 +29,13 @@ class Plugin(Protocol):
     async def setup(self, ctx: RunContext) -> PluginInstance: ...
 ```
 
-The runner awaits `setup()` **once per run** — and once per agent a
-[handoff](multi-agent.md) reaches — then merges the returned contributions
-into the loop's fixed slots.
+The runner awaits `setup()` **once per run**, then merges the returned
+contributions into the loop's fixed slots.
 
 `ctx` is the run's live `RunContext`, the same handle tools and hooks
 receive, so a plugin can shape its contributions per session or user. At
 setup time `session_id`, `run_id`, and `deps` are final, and `agent` /
-`workspace` are the agent being activated; `entries` is empty at run start,
+`workspace` are the run's; `entries` is empty at run start,
 so derive nothing from it here.
 
 | `PluginInstance` field | Effect |
@@ -49,7 +48,7 @@ so derive nothing from it here.
 | `aclose` | coroutine awaited when the run ends (LIFO across plugins, best effort) |
 
 Plugin contributions merge into fixed extension points; the Plugin does not
-take over control flow. The loop still executes abort, retry, and handoff. A
+take over control flow. The loop still executes abort and retry. A
 Plugin guardrail can stop a Run only at the same checkpoint as an Agent
 guardrail.
 
@@ -243,9 +242,6 @@ agent = Agent(name="builder", model="<model>", plugins=[LoopGuard()])
 - **Run state on the plugin object is a concurrency bug.** Two concurrent
   runs of one agent share the plugin instance; anything mutable that isn't
   built inside `setup()` is shared mutable state.
-- **`setup()` runs per agent, per run — including handoff targets.** A
-  plugin attached to both sides of a handoff activates twice in one run;
-  design `setup()` to be cheap and idempotent in effect.
 - **Instructions are static per run.** `PluginInstance.instructions` is
   rendered once at run start; content that must vary turn-by-turn belongs in
   a view injector instead.

@@ -1650,13 +1650,6 @@ function focusApprovalCard(node) {
   node.focus({ preventScroll: true }); // scrollDown() already owns the viewport
 }
 
-function appendHandoff(from, to) {
-  if (!store.bubble) return;
-  const node = cloneTemplate('tmpl-handoff');
-  node.querySelector('.lv-handoff-text').textContent = `${from}  →  ${to}`;
-  appendBubbleContent(store.bubble, node);
-}
-
 // ---- ask_human: interactive question card ------------------------------
 // The run is parked on the ask_human tool call; this card answers it over
 // POST /api/chat/answer. The plain tool card still shows the raw call — this
@@ -3629,10 +3622,6 @@ async function applyEvent({ event, data }) {
       if (!suspendApproval(data.id) && !suspendQuestion(data.id)) {
         noteToolWaiting(data.id);
       }
-      break;
-
-    case 'handoff':
-      appendHandoff(data.from, data.to);
       break;
 
     case 'retrying': {

@@ -60,7 +60,6 @@ from .context import (
     InMemoryResultStore,
     ResultStore,
 )
-from .handoff import Handoff
 from .hooks import AgentHooks
 from .messages import (
     Message,
@@ -116,7 +115,6 @@ __all__ = [
     "InMemoryResultStore",
     "ResultStore",
     "GuardrailTripped",
-    "Handoff",
     "ImagePart",
     "InMemoryCheckpointer",
     "InMemorySession",
@@ -170,4 +168,4 @@ __all__ = [
     "user",
 ]
 
-__version__ = "0.9.347"
+__version__ = "0.9.348"

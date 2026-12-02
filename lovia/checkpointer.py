@@ -71,12 +71,6 @@ class RunHead:
     # can pick up where it left off after a resume.
     context_state: JsonObject = field(default_factory=dict)
     updated_at: float = field(default_factory=time.time)
-    # Name of the agent a fired-but-unapplied handoff targets. A transfer
-    # tool's result lands in the transcript as soon as it runs, while the
-    # switch itself happens at the end of the turn; an interrupt in between
-    # would otherwise resume as ``agent_name`` with "Transferred to …" in
-    # its own history. Last so positional construction keeps its meaning.
-    pending_handoff: str | None = None
     # When the run first started (epoch seconds), so a resumed run keeps its
     # original start — the session segment's ``timing`` records it. ``None``
     # in snapshots from before it was recorded.
@@ -114,7 +108,6 @@ class RunHead:
             "error": to_json_safe(self.error),
             "last_input_tokens": self.last_input_tokens,
             "context_state": to_json_safe(self.context_state) or {},
-            "pending_handoff": self.pending_handoff,
             "updated_at": self.updated_at,
             "started_at": self.started_at,
             "tool_calls": self.tool_calls,
@@ -134,7 +127,6 @@ class RunHead:
             error=data.get("error"),
             last_input_tokens=data.get("last_input_tokens"),
             context_state=data.get("context_state", {}),
-            pending_handoff=data.get("pending_handoff"),
             updated_at=data.get("updated_at", time.time()),
             started_at=data.get("started_at"),
             tool_calls=data.get("tool_calls", 0),
@@ -172,7 +164,6 @@ class RunSnapshot:
     last_input_tokens: int | None = None
     context_state: JsonObject = field(default_factory=dict)
     updated_at: float = field(default_factory=time.time)
-    pending_handoff: str | None = None
     started_at: float | None = None
     tool_calls: int = 0
     elapsed: float = 0.0
@@ -193,7 +184,6 @@ class RunSnapshot:
             error=self.error,
             last_input_tokens=self.last_input_tokens,
             context_state=self.context_state,
-            pending_handoff=self.pending_handoff,
             updated_at=self.updated_at,
             started_at=self.started_at,
             tool_calls=self.tool_calls,
@@ -218,7 +208,6 @@ class RunSnapshot:
             error=head.error,
             last_input_tokens=head.last_input_tokens,
             context_state=head.context_state,
-            pending_handoff=head.pending_handoff,
             updated_at=head.updated_at,
             started_at=head.started_at,
             tool_calls=head.tool_calls,

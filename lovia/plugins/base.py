@@ -111,8 +111,7 @@ class PluginInstance:
 class Plugin(Protocol):
     """A declarative feature that contributes capabilities to an agent run.
 
-    ``setup`` is awaited once per run (and once per agent on a handoff) and must
-    return a fresh :class:`PluginInstance`; the runner never shares one across
+    ``setup`` is awaited once per run and must return a fresh :class:`PluginInstance`; the runner never shares one across
     runs, so run-scoped state created inside ``setup`` stays isolated per run.
     It is ``async`` so a plugin may open resources (e.g. an MCP connection)
     during activation; pair that with :attr:`PluginInstance.aclose` for
@@ -121,9 +120,8 @@ class Plugin(Protocol):
     ``ctx`` is the run's live :class:`~lovia.run_context.RunContext` — the
     same handle tools, hooks, and view injectors receive. At setup time its
     identity fields (``session_id``, ``run_id``, ``deps``) are final and
-    ``agent``/``workspace`` are the agent being activated; ``entries`` is
-    still empty at run start (and mid-conversation on a handoff), so derive
-    nothing from it here.
+    ``agent``/``workspace`` are the run's; ``entries`` is still empty at run
+    start, so derive nothing from it here.
 
     ``name`` is the plugin's identity: it must be **unique** among an agent's
     plugins (the runner rejects an agent carrying two plugins of the same name)

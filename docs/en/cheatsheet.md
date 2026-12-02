@@ -155,16 +155,15 @@ agent = Agent(name="assistant", model=model_from_env())  # reads LOVIA_MODEL
 
 | Your task | Use | What happens |
 | --- | --- | --- |
-| A specialist takes over the conversation | `handoffs=[...]` | It gets the full history and continues the same run |
 | The parent needs a subtask's result first | `agent.as_tool()` | The child sees only the delegated prompt; its answer is a tool result |
 | Independent work in the background | `Subagents([...])` | The child runs on its own and reports back later |
+| A specialist answers the message | your code picks the agent | It runs on the same Session and sees the whole conversation |
 
 ```python
 from lovia import Agent, Subagents
 
 researcher = Agent(name="researcher", instructions="Research and report.", model="<model>")
 
-router = Agent(name="router", model="<model>", handoffs=[researcher])
 manager = Agent(name="manager", model="<model>",
                 tools=[researcher.as_tool(description="Research a topic.")])
 assistant = Agent(name="assistant", model="<model>", plugins=[Subagents([researcher])])

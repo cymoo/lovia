@@ -47,7 +47,7 @@ result = await handle.result()   # 返回 RunResult，或抛出运行错误
 | --- | --- | --- |
 | `deps` | `None` | 你的依赖对象，会作为 `ctx.deps` 暴露（见 [Agent](agents.md#注入应用依赖)） |
 | `output_type` | `None` | 本次运行覆盖 agent 的[输出类型](structured-output.md) |
-| `extra_instructions` | `None` | 本次运行追加到 system prompt 的内容，渲染在 agent 自身 instructions 后；handoff 到的每个 agent 都会重新应用 |
+| `extra_instructions` | `None` | 本次运行追加到 system prompt 的内容，渲染在 agent 自身 instructions 后 |
 | `max_turns` | `200` | 模型轮次的硬上限；超过会抛 `MaxTurnsExceeded` |
 | `budget` | `None` | 限制本次运行可消耗资源的 `RunBudget`（见[预算](budgets.md)） |
 | `cancel_token` | `None` | 预先接入的协作式取消（见[取消](cancellation.md#取消)） |
@@ -58,9 +58,8 @@ result = await handle.result()   # 返回 RunResult，或抛出运行错误
 | `checkpoint` | `None` | 崩溃恢复和幂等运行（见 [Session 与 Checkpoint](sessions-and-checkpoints.md#checkpoint)） |
 | `tracer` | `None` | 本次运行的链路追踪（见[可观测性](observability.md#链路追踪)） |
 
-`retry` 和 `context_policy` 是两个**应对策略**覆盖项。它们默认使用 agent 配置，而且
-**初始** agent 的应对策略会贯穿整个运行，handoff 后也一样。其余选项是**限制和外部接入点**，
-agent 侧没有对应项。
+`retry` 和 `context_policy` 是两个**应对策略**覆盖项，默认使用 agent 配置。
+其余选项是**限制和外部接入点**，agent 侧没有对应项。
 
 ## 输入
 
@@ -113,9 +112,8 @@ result = await Runner.run(
 | `RunResult` 字段 | 含义 |
 | --- | --- |
 | `output` | 最终答案：`str`，或本次运行 `output_type` 校验后的实例 |
-| `entries` | **本次运行自己的** transcript：本次输入及其产生的所有内容，跨 handoff 也会包含 |
+| `entries` | **本次运行自己的** transcript：本次输入及其产生的所有内容 |
 | `messages` | 从 `entries` 派生出的 chat 格式视图（有损） |
-| `final_agent` | 产出最终答案的 agent；handoff 后可能和初始 agent 不同 |
 | `usage` | 累计 token：`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`total_tokens`；agent-as-tool 子运行也计入 |
 | `turns` | 本次运行用了多少个模型轮次 |
 | `finish_reason` | 最后一轮 provider 报告的结束原因；检查 `"stop"` 和 `"length"` 可发现被 `max_tokens` 截断的答案 |

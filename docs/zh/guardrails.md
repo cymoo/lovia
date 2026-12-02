@@ -193,8 +193,6 @@ async def short_enough(output, ctx):
   assistant / tool 消息都不看。恢复的 Run 的输入也不看：只有开场输入通过之后才会有快照。
 - **排队的消息否决不了已经在等的工作。** 恢复时先完成它挂起时的工具调用，再取 mailbox。随着
   审批卡的回答一起来的消息，是在那张卡对应的工具执行之后才被检查的。
-- **Handoff 之后用当前 Agent 的护栏。** mailbox 里的消息交给取出它时正在执行的 Agent。想让
-  一条规则管整个 Run，就放进每个 Agent，或它们共用的插件。
 - **子 Agent 的报告还有别的入口。** `wait_subagents` 会把还在排队的报告作为工具结果直接返回，
   输入护栏看不到。
 - **输出护栏不会在 [checkpoint 重放](sessions-and-checkpoints.md#run_id-是幂等键)时运行。**

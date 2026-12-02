@@ -139,9 +139,6 @@ class TodoData(TypedDict):
     todos: list[JsonObject]
 
 
-HandoffData = TypedDict("HandoffData", {"from": str, "to": str})
-
-
 class TurnStartedData(TypedDict):
     turn: int
     agent: str
@@ -294,7 +291,6 @@ CHAT_EVENTS: dict[str, type] = {
     "approval_required": ApprovalRequiredData,
     "approval_resolved": ApprovalResolvedData,
     "suspended": SuspendedData,
-    "handoff": HandoffData,
     "turn_started": TurnStartedData,
     "retrying": RetryingData,
     "context_compacting": ContextCompactingData,
@@ -602,10 +598,6 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
             if images:
                 payload["images"] = images
         return frame("tool_result", payload)
-    if isinstance(ev, events.HandoffOccurred):
-        return frame(
-            "handoff", HandoffData({"from": ev.from_agent.name, "to": ev.to_agent.name})
-        )
     if isinstance(ev, events.TurnStarted):
         return frame("turn_started", TurnStartedData(turn=ev.turn, agent=ev.agent.name))
     if isinstance(ev, events.ModelRetrying):

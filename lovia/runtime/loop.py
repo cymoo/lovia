@@ -7,8 +7,8 @@ orchestrates:
   the user input.
 * The turn loop: one iteration is one full turn — a model call followed by
   the execution of any tool calls it requested.
-* Structured output, multi-agent handoffs, human approval, context
-  compaction, checkpointing, and event hooks.
+* Structured output, human approval, context compaction, checkpointing,
+  and event hooks.
 
 The public facade in :mod:`lovia.runner` owns the user-facing methods; this
 module owns the orchestration. All mutable run state lives in
@@ -33,12 +33,7 @@ if TYPE_CHECKING:
 
 from .. import events
 from .checkpoint import CheckpointWriter
-from .resume import (
-    normalize_replayed_entries,
-    resolve_pending_handoff,
-    resolve_resume_agent,
-    result_from_completed_snapshot,
-)
+from .resume import normalize_replayed_entries, result_from_completed_snapshot
 from .model_turn import stream_model_turn
 from .run_state import ActiveAgent, ModelTurnResult, PluginActivation, RunState
 from .utils import (
@@ -63,7 +58,6 @@ from ..exceptions import (
     UserError,
 )
 from ..guardrails import InputGuardrail, input_rejection, output_verdict
-from ..handoff import Handoff, build_handoff_tool
 from ..log_config import CURRENT_AGENT
 from ..hooks import dispatch
 from ..steering import Mailbox
@@ -105,7 +99,7 @@ from ..session import (
     Session,
 )
 from ..tools import Tool
-from ..tracing import NoopTracer, Span, Tracer, handoff_span, record_run_end, run_span
+from ..tracing import NoopTracer, Span, Tracer, record_run_end, run_span
 
 logger = logging.getLogger(__name__)
 
@@ -210,9 +204,7 @@ class RunLoop:
         # must not be swapped out for a fresh one.
         self.mailbox = mailbox if mailbox is not None else Mailbox()
         # Run-scoped observability. ``None`` → NoopTracer at stream() time, so
-        # instrumentation stays free. A run-level knob (like budget/cancel_token),
-        # not a per-agent one: it applies across handoffs to whatever agent is
-        # active, which a field on the initial agent could not express.
+        # instrumentation stays free. A run-level knob, like budget/cancel_token.
         self.tracer = tracer
         self.retry = retry
         # Belt for direct RunLoop construction; the public path (Runner)
@@ -231,24 +223,12 @@ class RunLoop:
         # Resolved lazily in ``_resolve_resume``: a snapshot passed in directly,
         # or one loaded by ``run_id`` per the ``if_run_exists`` policy.
         self.resume_from = checkpoint.resume_from if checkpoint is not None else None
-        # The active agent to resume or replay as, resolved from
-        # ``initial_agent``'s handoff graph by ``_resolve_resume`` (the
-        # snapshot's agent may be a handoff target, not the entry agent).
-        # ``None`` for a fresh run.
-        self._resume_agent: Agent[Any] | None = None
         self.if_run_exists = (
             checkpoint.if_run_exists if checkpoint is not None else "resume"
         )
         self.extra_instructions = extra_instructions
-        # Activated agents, keyed by agent identity. A handoff that returns to
-        # an agent seen earlier in the run reuses its bundle instead of
-        # re-opening provider clients, workspace sessions, and plugin
-        # connections — activation is once per agent per run (see
-        # ``_resolve_active``); the agent objects live on the caller's handoff
-        # graph for the whole run, so identity keys cannot be reused.
-        self._activated: dict[int, ActiveAgent] = {}
-        # ``output_type=None`` means "use the active agent's output_type";
-        # any other value is a run-wide final-output contract.
+        # ``output_type=None`` means "use the agent's output_type"; any other
+        # value is a run-wide final-output contract.
         self.output_type_override = output_type_override
         self.approvals = ApprovalChannel()
         self.checkpoints = CheckpointWriter(
@@ -270,7 +250,7 @@ class RunLoop:
         agent = self.initial_agent
         tracer: Tracer = self.tracer or NoopTracer()
 
-        # Log-attribution tag; _resolve_active re-sets it on handoff.
+        # Log-attribution tag for the run.
         token = CURRENT_AGENT.set(agent.name)
         try:
             with run_span(tracer, agent=agent.name, run_id=self.run_id) as span:
@@ -397,10 +377,9 @@ class RunLoop:
                         # It finished when its completion was checkpointed.
                         timing=(completed.started_at, completed.updated_at),
                     )
-                assert self._resume_agent is not None  # set by _resolve_resume
                 try:
                     result = result_from_completed_snapshot(
-                        self._resume_agent,
+                        self.initial_agent,
                         completed,
                         output_type=self.output_type_override,
                     )
@@ -445,9 +424,7 @@ class RunLoop:
                 )
 
                 if self.resume_from is not None:
-                    async for ev in self._drain_pending_calls(
-                        state, processor, resources, tracer
-                    ):
+                    async for ev in self._drain_pending_calls(state, processor, tracer):
                         yield ev
 
                 output: object = _UNSET
@@ -614,9 +591,6 @@ class RunLoop:
                     yield await self._emit(
                         state, events.TurnEnded(agent=state.agent, turn=state.turns)
                     )
-                    if state.pending_handoff is not None:
-                        async for ev in self._apply_handoff(state, resources, tracer):
-                            yield ev
                     await self.checkpoints.save_running(state)
 
                 result = await self._finalize_run(state, output, span)
@@ -643,7 +617,7 @@ class RunLoop:
                 yield await self._emit(state, events.RunCompleted(result=result))
                 logger.info(
                     "run.done: agent=%r turns=%d tokens=%d(in=%d out=%d)",
-                    result.final_agent.name,
+                    state.agent.name,
                     result.turns,
                     result.usage.total_tokens,
                     result.usage.input_tokens,
@@ -698,7 +672,6 @@ class RunLoop:
         Returns the snapshot when the target run already ``completed`` (the
         caller replays it); otherwise returns ``None`` and, for a resumable
         snapshot, sets ``self.resume_from`` so :meth:`_bootstrap` rehydrates it.
-        Either way ``self._resume_agent`` is the snapshot's active agent.
         Raises :class:`UserError` for an unresumable snapshot or a policy
         conflict (``resume_only`` with nothing stored, or ``fail`` with a run already
         present).
@@ -730,43 +703,22 @@ class RunLoop:
             )
 
         if snapshot.status == "completed":
-            # Replay needs the recorded agent only for result attribution and
-            # output-type coercion. If the handoff graph changed since the run
-            # completed (agent renamed or removed), degrade to the entry agent
-            # with a warning instead of failing a run whose work is done — a
-            # worker re-issuing idempotent run_ids across a deploy must not
-            # error on finished runs. Resumable snapshots below keep the hard
-            # error: continuing *execution* as the wrong agent is dangerous.
-            try:
-                self._resume_agent = resolve_resume_agent(self.initial_agent, snapshot)
-            except UserError:
-                logger.warning(
-                    "run.replay: recorded agent %r is no longer reachable from "
-                    "entry agent %r; attributing the replayed result to the "
-                    "entry agent",
-                    snapshot.agent_name,
-                    self.initial_agent.name,
-                )
-                self._resume_agent = self.initial_agent
-            return snapshot
-        self._resume_agent = resolve_resume_agent(self.initial_agent, snapshot)
+            return snapshot  # replay only: the stored output, whoever asks
+        if snapshot.agent_name != self.initial_agent.name:
+            # Going on as another agent would run its tools and prompt over
+            # a transcript made with this one's.
+            raise UserError(
+                f"Snapshot {snapshot.run_id!r} was made by agent "
+                f"{snapshot.agent_name!r}, not {self.initial_agent.name!r}.",
+                hint="Resume this run_id with the agent it was started with.",
+            )
         self.resume_from = snapshot
         return None
 
     async def _bootstrap(self, resources: AsyncExitStack) -> RunState:
-        """Resolve the active agent, build the initial transcript, assemble RunState.
-
-        On resume the active agent is the one recorded in the snapshot — which
-        may be a handoff target rather than the entry agent; ``_resolve_resume``
-        resolved it from the entry agent's handoff graph. A fresh run starts on
-        the entry agent.
-        """
+        """Resolve the agent, build the initial transcript, assemble RunState."""
         snapshot = self.resume_from
-        if snapshot is not None:
-            assert self._resume_agent is not None  # set by _resolve_resume
-            agent = self._resume_agent
-        else:
-            agent = self.initial_agent
+        agent = self.initial_agent
         extra_instructions = self.extra_instructions
 
         # Build the context first (with an empty transcript) so plugin
@@ -809,9 +761,7 @@ class RunLoop:
         )
         run_start = len(prefix)
         # How many leading entries (0 or 1) the runner's own system prompt
-        # occupies. Tracked so a later handoff strips exactly the runner's head
-        # and never a user-supplied leading ``system`` input entry (which a
-        # systemless agent leaves at transcript[0]). ``prefix`` is head + history.
+        # occupies; ``prefix`` is head + history.
         system_head_len = len(prefix) - len(history)
         run_ctx.entries.extend(prefix)
         if snapshot is not None:
@@ -890,11 +840,6 @@ class RunLoop:
             candidate_start=candidate if isinstance(candidate, int) else None,
             turn_start=turn_start if isinstance(turn_start, int) else None,
             last_finish_reason=finish if isinstance(finish, str) else None,
-            pending_handoff=(
-                resolve_pending_handoff(agent, snapshot)
-                if snapshot is not None
-                else None
-            ),
             in_doubt=_in_doubt(snapshot) if snapshot is not None else Counter(),
         )
         run_ctx._fork_seed = lambda: self._fork_seed(state)
@@ -903,24 +848,11 @@ class RunLoop:
     async def _resolve_active(
         self, agent: Agent[Any], resources: AsyncExitStack, run_ctx: RunContext[Any]
     ) -> ActiveAgent:
-        """Resolve everything derived from ``agent`` into one swappable bundle.
+        """Resolve everything derived from ``agent`` into one bundle, at bootstrap.
 
-        Called at bootstrap and on every handoff, but each agent is activated
-        **once per run**: a handoff returning to an already-activated agent
-        reuses its bundle. Without the memo, an A→B→A ping-pong would open a
-        fresh provider client, workspace session, and plugin connections per
-        transfer — all held until run end — and re-run plugin ``setup``,
-        losing run-scoped plugin state each time. Provider, workspace, and
-        plugin connections are run-scoped: opened here, torn down when the
-        run ends (a handoff leaves the previous agent's connections open
-        until then — closing them eagerly would add failure modes for no
-        gain).
+        Provider, workspace, and plugin connections are run-scoped: opened
+        here, torn down when the run ends.
         """
-        # Re-tag on handoff; stream()'s reset restores the pre-run tag.
-        CURRENT_AGENT.set(agent.name)
-        cached = self._activated.get(id(agent))
-        if cached is not None:
-            return cached
         provider = self._resolve_provider(agent, resources)
         await self._ensure_context_window(provider)
         structured_output = resolve_structured_output(
@@ -928,10 +860,7 @@ class RunLoop:
             supports_json_schema(provider),
         )
         workspace, workspace_tools = await self._connect_workspace(agent, resources)
-        # Plugin ``setup`` must see the agent being activated, not the one
-        # handing off; ``RunState.activate`` mirrors the same pair once the
-        # bundle is built, and a failed handoff's rollback restores both.
-        run_ctx.agent = agent
+        # Plugin ``setup`` sees the run's workspace session.
         run_ctx.workspace = workspace
         plugins = await self._activate_plugins(agent, resources, run_ctx)
         if workspace is not None:
@@ -945,7 +874,7 @@ class RunLoop:
         tools_by_name = self._collect_tools(
             agent, workspace_tools, plugins.tools, provider
         )
-        active = ActiveAgent(
+        return ActiveAgent(
             agent=agent,
             provider=provider,
             structured_output=structured_output,
@@ -953,20 +882,17 @@ class RunLoop:
             workspace=workspace,
             plugins=plugins,
         )
-        self._activated[id(agent)] = active
-        return active
 
     async def _activate_plugins(
         self, agent: Agent[Any], resources: AsyncExitStack, run_ctx: RunContext[Any]
     ) -> PluginActivation:
         """Activate ``agent.plugins`` for one run, collecting their contributions.
 
-        ``setup`` is awaited once per plugin **per run** — the activation memo
-        in ``_resolve_active`` holds even across repeated handoffs — so any
-        run-scoped state (and async resources like MCP connections) is opened
-        once and all of a plugin's contributions (tool, injector, ...) share
-        it. Each instance's ``aclose``
-        is registered for best-effort teardown when the run ends (LIFO).
+        ``setup`` is awaited once per plugin **per run**, so any run-scoped
+        state (and async resources like MCP connections) is opened once and
+        all of a plugin's contributions (tool, injector, ...) share it. Each
+        instance's ``aclose`` is registered for best-effort teardown when the
+        run ends (LIFO).
 
         A plugin's ``name`` is its identity: it must be unique within an agent.
         Validated up front (before any ``setup``) so a duplicate is rejected
@@ -1001,48 +927,40 @@ class RunLoop:
         self,
         state: RunState,
         processor: ToolCallProcessor,
-        resources: AsyncExitStack,
         tracer: Tracer,
     ) -> AsyncIterator[events.Event]:
         """Finish the turn a resumed snapshot was interrupted in.
 
         The interrupted turn already streamed its model output in the
         original process, so this re-enters that turn (same ``turn`` number)
-        for what was left: tool calls without results, then a handoff that
-        fired but was never applied (restored from the snapshot, or drained
-        just now — a restored one wins over a drained second transfer, as in
-        the original turn).
+        for what was left: tool calls without results.
         """
         # This run's own: the Session holds finished runs, nothing to resume.
         pending = pending_tool_calls(state.run_entries)
-        if not pending and state.pending_handoff is None:
+        if not pending:
             return
-        if pending:
-            logger.info(
-                "run.resume: draining %d pending tool call(s) for turn %d",
-                len(pending),
-                state.turns,
-            )
-            # Before anything runs: the head this resumed may be an exact one
-            # that calls these clean. Once one starts, a crash must not leave
-            # that head saying so — a live head says "unknown" (in_flight
-            # None), as a fresh turn's does before its tools run.
-            await self.checkpoints.save_running(state)
-            # Mirror the restored turn counter onto the public context, exactly
-            # as a normal turn start does — tools draining here must see the
-            # turn they belong to, not the RunContext default of 0.
-            state.run_ctx.turn = state.turns
-            yield await self._emit(
-                state, events.TurnStarted(agent=state.agent, turn=state.turns)
-            )
-            async for ev in self._tool_phase(state, processor, pending, tracer):
-                yield ev
-            yield await self._emit(
-                state, events.TurnEnded(agent=state.agent, turn=state.turns)
-            )
-        if state.pending_handoff is not None:
-            async for ev in self._apply_handoff(state, resources, tracer):
-                yield ev
+        logger.info(
+            "run.resume: draining %d pending tool call(s) for turn %d",
+            len(pending),
+            state.turns,
+        )
+        # Before anything runs: the head this resumed may be an exact one
+        # that calls these clean. Once one starts, a crash must not leave
+        # that head saying so — a live head says "unknown" (in_flight
+        # None), as a fresh turn's does before its tools run.
+        await self.checkpoints.save_running(state)
+        # Mirror the restored turn counter onto the public context, exactly
+        # as a normal turn start does — tools draining here must see the
+        # turn they belong to, not the RunContext default of 0.
+        state.run_ctx.turn = state.turns
+        yield await self._emit(
+            state, events.TurnStarted(agent=state.agent, turn=state.turns)
+        )
+        async for ev in self._tool_phase(state, processor, pending, tracer):
+            yield ev
+        yield await self._emit(
+            state, events.TurnEnded(agent=state.agent, turn=state.turns)
+        )
         await self.checkpoints.save_running(state)
 
     async def _model_phase(
@@ -1306,8 +1224,8 @@ class RunLoop:
     ) -> AsyncIterator[events.Event]:
         """Execute one turn's tool calls, concurrently where allowed.
 
-        Two-phase per call: ``preflight`` (cancel/budget, lookup, handoff
-        dedup, argument parsing, approval) runs serially in request order on
+        Two-phase per call: ``preflight`` (cancel/budget, lookup, argument
+        parsing, approval) runs serially in request order on
         this generator body — so approval backpressure and budget determinism
         are exactly the serial loop's — while ready calls with
         ``Tool.parallel=True`` execute in background tasks whose events
@@ -1318,8 +1236,7 @@ class RunLoop:
         therefore append in completion order — safe, everything downstream is
         ``call_id``-keyed (providers, resume drain, compaction windows).
 
-        ``Tool.parallel=False`` — and every handoff tool, whatever its flag —
-        is an execution barrier: in-flight calls finish first, the tool runs
+        ``Tool.parallel=False`` is an execution barrier: in-flight calls finish first, the tool runs
         inline and alone, then spawning resumes. A batch of only such tools
         reproduces the serial loop verbatim; so does a batch that reuses a
         call id.
@@ -1365,10 +1282,8 @@ class RunLoop:
                     continue  # rejected: entry + ToolCallCompleted already out
                 tool, args = outcome.ready
 
-                if serial or tool._handoff or not tool.parallel:
-                    # Execution barrier. ``_handoff`` is checked on its own so
-                    # a hand-built Tool(_handoff=True, parallel=True) still
-                    # cannot race the first-handoff-wins dedup.
+                if serial or not tool.parallel:
+                    # Execution barrier.
                     async for ev in self._drain_batch(state, batch, wait=True):
                         yield ev
                     if batch.suspended is not None:
@@ -1479,45 +1394,6 @@ class RunLoop:
                 # the next result instead of the next turn.
                 self.cancel_token.check()
 
-    async def _apply_handoff(
-        self, state: RunState, resources: AsyncExitStack, tracer: Tracer
-    ) -> AsyncIterator[events.Event]:
-        """Switch the active agent and rebuild its derived state as one unit.
-
-        The new agent gets its own provider/workspace/plugin connections and
-        tool set, bundled into a fresh :class:`ActiveAgent` and swapped in via
-        :meth:`RunState.activate`. The previous agent's run-scoped connections
-        stay open until the run ends (closing them eagerly would add failure
-        modes for no gain). ``extra_instructions`` is run-scoped and carries
-        over to the new agent.
-        """
-        signal = state.pending_handoff
-        assert signal is not None
-        prev_agent = state.agent
-        target = signal.handoff.target
-        logger.info("run.handoff: %r → %r", prev_agent.name, target.name)
-        with handoff_span(tracer, from_agent=prev_agent.name, to_agent=target.name):
-            prev_active = state.active
-            try:
-                state.activate(
-                    await self._resolve_active(target, resources, state.run_ctx)
-                )
-                await self._reset_transcript_for_handoff(state)
-            except BaseException:
-                # Nothing durable changed (the transcript swap follows the
-                # render), so undo the in-memory switch and the log tag: the
-                # terminal snapshot then records the transfer as still
-                # pending on ``prev_agent``, and a resume retries it.
-                state.activate(prev_active)
-                CURRENT_AGENT.set(prev_agent.name)
-                raise
-        state.pending_handoff = None
-
-        ev = events.HandoffOccurred(from_agent=prev_agent, to_agent=target)
-        if prev_agent.hooks is not None and prev_agent.hooks is not target.hooks:
-            await dispatch(prev_agent.hooks, ev, state.run_ctx)
-        yield await self._emit(state, ev)
-
     async def _settle_answer(
         self, state: RunState, content: str, finish_reason: str | None
     ) -> tuple[object, events.UserMessageInjected | None]:
@@ -1609,7 +1485,6 @@ class RunLoop:
             # rebuilds exactly these. The full transcript (system + prior history
             # + this run) is ``RunContext.entries`` / ``Session.load()``.
             entries=state.run_entries,
-            final_agent=state.agent,
             usage=state.run_ctx.usage,
             turns=state.turns,
             finish_reason=state.last_finish_reason,
@@ -1625,7 +1500,7 @@ class RunLoop:
     # ------------------------------------------------------------------ #
 
     async def _emit(self, state: RunState, ev: events.Event) -> events.Event:
-        """Dispatch ``ev`` to the active agent's hooks and any plugin hooks,
+        """Dispatch ``ev`` to the agent's hooks and any plugin hooks,
         then hand it back to be yielded to the stream consumer
         (``yield await self._emit(...)``)."""
         await dispatch(state.agent.hooks, ev, state.run_ctx)
@@ -1679,8 +1554,7 @@ class RunLoop:
         """Return the output type to use for ``agent``.
 
         A Runner-level override is a run-wide final-output contract. When no
-        override was supplied, each active agent uses its declared
-        ``output_type``.
+        override was supplied, the agent's declared ``output_type`` is used.
         """
         if self.output_type_override is not None:
             return self.output_type_override
@@ -1791,39 +1665,6 @@ class RunLoop:
             parts.append(format_output_instructions(structured_output))
         return "\n\n".join(part for part in parts if part).strip()
 
-    async def _reset_transcript_for_handoff(self, state: RunState) -> None:
-        """Swap the leading system message for the new active agent.
-
-        Only the system entry changes: the new agent re-renders its own system
-        prompt and the old one is dropped. The conversation body (prior history
-        + this run's entries) is left intact, so the run's contribution stays
-        contiguous at ``transcript[run_start:]`` and the Session/checkpoint keep
-        full fidelity.
-        """
-        new_system = await self._system_prompt(
-            state.agent,
-            state.active.structured_output,
-            ctx=state.run_ctx,
-            extra=state.extra_instructions,
-            plugin_instructions=state.active.plugins.instructions,
-        )
-        old_head_len = state.system_head_len
-        body: list[TranscriptEntry] = state.transcript[old_head_len:]
-        head = self._system_entry(new_system)
-        # In-place so RunContext.entries keeps observing the same list.
-        state.transcript[:] = [*head, *body]
-        # Strip exactly the runner's old head (``system_head_len`` — tracked, not
-        # inferred from transcript[0], which a systemless agent may leave at a
-        # user-supplied ``system`` input entry) and prepend the new agent's.
-        # ``run_start`` marks this run's first entry, just past the head + prior
-        # history; the body is otherwise untouched, so the boundary shifts only
-        # by the change in head length — usually 0, non-zero only when the two
-        # agents differ in whether they render a system prompt (an agent with
-        # empty ``instructions`` and no workspace/plugins/structured-output
-        # renders none).
-        state.run_start += len(head) - old_head_len
-        state.system_head_len = len(head)
-
     def _collect_tools(
         self,
         agent: Agent[Any],
@@ -1867,9 +1708,6 @@ class RunLoop:
         for t in workspace_tools:
             if ambient_ok("agent.workspace", t):
                 add_tool("agent.workspace", t)
-        for h in agent.handoffs:
-            handoff_obj = h if isinstance(h, Handoff) else Handoff(target=h)
-            add_tool("handoff", build_handoff_tool(handoff_obj))
         # Tools the context policy provides (e.g. recall_tool_result). Added
         # last and skipped on conflict, so an explicit tool of the same name
         # from any source above always wins.
@@ -2061,11 +1899,10 @@ class RunLoop:
         #
         # Restores the whole leading ``system`` run (the convention every model
         # call and the provider adapters use), NOT the runner-head count
-        # (``system_head_len``) that handoff uses. The two answer different
-        # questions: a handoff must NOT strip a caller-supplied leading
-        # ``system`` input (it is run content), whereas here those same entries
-        # ARE the system the model normally sees and must be restored. Slice
-        # only the small head — never copy the (potentially large) body.
+        # (``system_head_len``) a fork's seed starts past: a caller-supplied
+        # leading ``system`` input is part of the system the model normally
+        # sees here, and must be restored. Slice only the small head — never
+        # copy the (potentially large) body.
         n = leading_system_count(state.transcript)
         if n:
             return [*state.transcript[:n], *view]

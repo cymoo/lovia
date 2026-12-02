@@ -7,27 +7,6 @@ from lovia import Agent, CancelToken, RunCancelled, RunContext, Runner, tool
 from .scripted_provider import ScriptedProvider, call, text
 
 
-async def test_handoff_switches_agents() -> None:
-    spanish = Agent(
-        name="Spanish",
-        instructions="reply in Spanish",
-        model=ScriptedProvider([text("Hola!")]),
-    )
-    # The English agent first hands off, then never speaks again because the
-    # Spanish provider takes over.
-    english = Agent(
-        name="English",
-        instructions="reply in English",
-        model=ScriptedProvider(
-            [call("transfer_to_spanish", {"reason": "user spoke Spanish"})]
-        ),
-        handoffs=[spanish],
-    )
-    result = await Runner.run(english, "Hola")
-    assert result.final_agent.name == "Spanish"
-    assert result.output == "Hola!"
-
-
 async def test_agent_as_tool() -> None:
     expert = Agent(
         name="Expert",
@@ -127,48 +106,6 @@ async def test_cancel_inside_sub_run_terminates_parent() -> None:
         await Runner.run(parent, "delegate")
 
 
-async def test_second_handoff_in_same_turn_is_rejected_unrun() -> None:
-    # The first handoff of a turn wins. A second transfer requested in the
-    # same turn must be rejected *before* it runs: its on_handoff side effects
-    # never fire and its tool result says so instead of claiming a transfer.
-    import json as _json
-
-    from lovia.handoff import Handoff
-    from lovia.messages import AssistantTurn, ToolCall, Usage
-    from lovia.transcript import ToolResultEntry
-
-    fired: list[str] = []
-    alpha = Agent(name="alpha", model=ScriptedProvider([text("from alpha")]))
-    beta = Agent(name="beta", model=ScriptedProvider([text("from beta")]))
-
-    double_transfer = AssistantTurn(
-        content=None,
-        tool_calls=[
-            ToolCall(id="h1", name="transfer_to_alpha", arguments=_json.dumps({})),
-            ToolCall(id="h2", name="transfer_to_beta", arguments=_json.dumps({})),
-        ],
-        usage=Usage(input_tokens=1, output_tokens=1),
-    )
-    triage = Agent(
-        name="triage",
-        model=ScriptedProvider([double_transfer]),
-        handoffs=[
-            Handoff(target=alpha, on_handoff=lambda a, c: fired.append("alpha")),
-            Handoff(target=beta, on_handoff=lambda a, c: fired.append("beta")),
-        ],
-    )
-
-    result = await Runner.run(triage, "route me")
-
-    assert result.final_agent.name == "alpha"
-    assert result.output == "from alpha"
-    assert fired == ["alpha"]  # beta's callback never ran
-    results = {e.call_id: e for e in result.entries if isinstance(e, ToolResultEntry)}
-    assert "Transferred to alpha" in results["h1"].output
-    assert results["h2"].is_error
-    assert "already transferred to 'alpha'" in results["h2"].output
-
-
 async def test_agent_as_tool_budget_is_per_invocation() -> None:
     # RunBudget carries internal state (its clock start, the tool-call count),
     # so the instance given to as_tool() must be copied per invocation: two
@@ -250,7 +187,7 @@ async def test_agent_as_tool_child_budget_exhaustion_is_a_tool_error() -> None:
 
 
 def test_slug_produces_provider_legal_ascii_tool_names() -> None:
-    from lovia.handoff import _slug, build_handoff_tool, Handoff
+    from lovia.agent_tool import _slug, agent_as_tool
 
     assert _slug("Route Finder") == "route_finder"
     assert _slug("café") == "caf"  # non-ASCII dropped, not passed through
@@ -263,29 +200,24 @@ def test_slug_produces_provider_legal_ascii_tool_names() -> None:
     assert cn_support != cn_sales
     assert _slug("客服") == cn_support  # stable across calls
 
-    tool_name = build_handoff_tool(
-        Handoff(target=Agent(name="客服", model=ScriptedProvider([])))
-    ).name
+    tool_name = agent_as_tool(Agent(name="客服", model=ScriptedProvider([]))).name
     assert tool_name.isascii()
-    assert tool_name.startswith("transfer_to_agent_")
+    assert tool_name.startswith("ask_agent_")
 
 
 def test_generated_tool_names_fit_provider_length_cap() -> None:
-    from lovia.handoff import Handoff, agent_as_tool, build_handoff_tool
+    from lovia.agent_tool import agent_as_tool
 
     long_a = "very_long_agent_name_" + "a" * 60
     long_b = "very_long_agent_name_" + "b" * 60
 
-    name_a = build_handoff_tool(Handoff(target=Agent(name=long_a))).name
-    name_b = build_handoff_tool(Handoff(target=Agent(name=long_b))).name
+    name_a = agent_as_tool(Agent(name=long_a)).name
+    name_b = agent_as_tool(Agent(name=long_b)).name
     assert len(name_a) <= 64 and len(name_b) <= 64
-    assert name_a.startswith("transfer_to_very_long_agent_name_")
+    assert name_a.startswith("ask_very_long_agent_name_")
     assert name_a != name_b  # digest suffix keeps distinct agents distinct
     # Stable across calls, like the digest fallback above.
-    assert name_a == build_handoff_tool(Handoff(target=Agent(name=long_a))).name
-
-    ask_name = agent_as_tool(Agent(name=long_a)).name
-    assert len(ask_name) <= 64 and ask_name.startswith("ask_very_long")
+    assert name_a == agent_as_tool(Agent(name=long_a)).name
 
 
 async def test_agent_as_tool_inherits_tracer() -> None:

@@ -140,8 +140,8 @@ class CompactionState:
     def use_ratio_for(self, key: str) -> None:
         """Make :attr:`ratio` the one learned for the model behind ``key``.
 
-        A session can switch models (a per-chat model pick, a handoff to an
-        agent on another provider); carrying one model's tokenizer error to
+        A session can switch models (a per-chat model pick, the next run on
+        an agent with another provider); carrying one model's tokenizer error to
         the next would mis-size the first turns after the switch — low by
         up to the gap between the two ratios, the direction with no backstop
         but a refused call. A model seen before gets its own ratio back, a

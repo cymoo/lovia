@@ -29,7 +29,7 @@ result = await handle.result()
 事件是 `lovia.events` 中的普通数据类，可以使用 `isinstance` 或 `match` 进行筛选。
 如果你想订阅一整个类别，每个事件都派生自一组小的基类：
 `RunEvent`、`TurnEvent`、`DeltaEvent`、`MessageEvent`、`ToolEvent`、
-`TransitionEvent`、`ErrorEvent`、`ContextEvent`。
+`ErrorEvent`、`ContextEvent`。
 
 ## 事件流约定
 
@@ -96,11 +96,10 @@ UI 最容易写错的地方：
   当本轮需要答案而请求仍未处理时，默认会**拒绝**，所以没处理审批的 UI 不会卡住运行。
   同一轮里其他调用会在事件流停在审批事件处时继续执行。完整流程见[工具审批](tools.md#工具审批)。
 
-### 转移与上下文
+### 上下文
 
 | 事件 | 字段 | 何时出现 |
 | --- | --- | --- |
-| `HandoffOccurred` | `from_agent`, `to_agent` | 控制权[移交](multi-agent.md)到另一个 agent |
 | `ContextCompacting` | `active` | [上下文策略](context.md)宣布了耗时工作（摘要调用）且仍在进行（`True`），随后完成或失败（`False`） |
 | `ContextCompacted` | `session_id`, `entries_before`, `entries_after`, `notice` | [上下文策略](context.md)为本轮生成了压缩后的 view |
 

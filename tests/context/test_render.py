@@ -40,8 +40,8 @@ def test_split_system():
     # No leading system -> empty system run.
     systems2, body2 = split_system([user0])
     assert systems2 == [] and body2 == [user0]
-    # The whole leading run is collected, not just the first (e.g. a handoff that
-    # leaves the new agent's head in front of a caller-supplied system input).
+    # The whole leading run is collected, not just the first (e.g. the agent's
+    # head in front of a caller-supplied system input).
     a, b = system("a"), system("b")
     systems3, body3 = split_system([a, b, user0])
     assert systems3 == [a, b] and body3 == [user0]

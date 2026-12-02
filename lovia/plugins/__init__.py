@@ -2,8 +2,7 @@
 
 A :class:`Plugin` contributes tools, system-prompt instructions, per-turn view
 injectors, event observers (hooks), and input/output guardrails to a run. The
-runner activates each once per run (and once per agent on a handoff) via the
-async :meth:`Plugin.setup`, and tears down any resources via
+runner activates each once per run via the async :meth:`Plugin.setup`, and tears down any resources via
 :attr:`PluginInstance.aclose` when the run ends.
 
 Built-in plugins live in this package.

@@ -22,13 +22,12 @@ agent = Agent(
 
 | 字段 | 默认值 | 作用 |
 | --- | --- | --- |
-| `name` | 必填 | 可读名称；也用于生成 handoff 工具名（`transfer_to_<name>`） |
+| `name` | 必填 | 可读名称；也用于生成 [`as_tool`](multi-agent.md#agent-as-tool) 的工具名（`ask_<name>`） |
 | `instructions` | `""` | 基础 system prompt；可以是字符串，也可以是接收本次运行 `RunContext` 的 callable |
 | `model` | `None` | `"vendor:model"` 字符串或 `Provider` 实例；没有模型时，运行会抛 `UserError` |
 | `tools` | `[]` | 模型可以调用的[工具](tools.md) |
 | `output_type` | `str` | 类型化最终输出；见[结构化输出](structured-output.md) |
 | `output_repair` | `True` | 输出解析失败时修复一次；`False` 表示快速失败；也可以用 `OutputRepairStrategy` 自定义 |
-| `handoffs` | `[]` | 模型可以[移交控制权](multi-agent.md)的 agent（或 `Handoff` 包装器） |
 | `settings` | `ModelSettings()` | 传给 provider 的采样参数 |
 | `retry` | `RetryPolicy()` | provider 重试策略（4 次重试、带 jitter 的退避）；`None` 表示关闭 |
 | `context_policy` | `Compaction()` | 每次调用的 view 如何生成；见[上下文管理](context.md) |

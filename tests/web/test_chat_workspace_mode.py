@@ -351,37 +351,6 @@ async def test_a_schedule_fire_takes_the_schedule_mode(tmp_path: Path) -> None:
 # ------------------------------------------------ the permission boundary -
 
 
-def test_a_handoff_cannot_widen_a_read_only_chat(tmp_path: Path) -> None:
-    writer = _agent(tmp_path, [_WRITE, text("wrote")]).clone(name="writer")
-    front = Agent(
-        name="front",
-        model=ScriptedProvider([call("transfer_to_writer", {}), text("unused")]),
-        handoffs=[writer],
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
-    )
-    with _client(front, WorkspaceSwitch()) as c:
-        res = c.post("/api/chat", json={"message": "go", "workspace_mode": "readonly"})
-        assert res.status_code == 200, res.text
-    # The writer's own workspace allows writes; the chat's mode does not.
-    assert not (tmp_path / "out.txt").exists()
-
-
-def test_rebinding_handles_a_handoff_cycle(tmp_path: Path) -> None:
-    from lovia.handoff import Handoff
-    from lovia.web.api.deps import RouterDeps
-
-    a = _agent(tmp_path, []).clone(name="a")
-    b = _agent(tmp_path, []).clone(name="b", handoffs=[Handoff(target=a)])
-    a.handoffs.append(b)  # a ⇄ b
-    deps = RouterDeps(agents={"a": a}, store=ChatStore.in_memory())
-    deps.workspace_switch = WorkspaceSwitch()
-    bound = deps.effective_agent(a, ChatBinding(str(tmp_path), "readonly"))
-    (b2,) = bound.handoffs
-    assert b2.workspace.policy.write == "deny"
-    assert b2.handoffs[0].target is bound  # the cycle closes on the copies
-    assert a.workspace.policy.write == "allow" and a.handoffs[0] is b  # untouched
-
-
 async def test_a_self_cloned_task_gets_its_own_session(tmp_path: Path) -> None:
     from lovia import Subagents
 
@@ -422,56 +391,6 @@ async def test_a_self_cloned_task_gets_its_own_session(tmp_path: Path) -> None:
     assert mine is not None and theirs is not None and mine is not theirs
     mine.set_policy(Workspace.local(str(tmp_path), mode="readonly").policy)
     assert theirs.policy.write == "allow"
-
-
-async def test_a_handoff_targets_subagents_run_in_the_chat_mode(
-    tmp_path: Path,
-) -> None:
-    from lovia import Subagents
-
-    writer = _agent(tmp_path, [_WRITE, text("wrote")]).clone(name="writer")
-    plugin = Subagents(writer)
-    lead = Agent(
-        name="lead",
-        model=ScriptedProvider(
-            [call("spawn_subagent", {"prompt": "write"}), text("ok")]
-        ),
-        plugins=[plugin],
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
-    )
-    front = Agent(
-        name="front",
-        model=ScriptedProvider([call("transfer_to_lead", {}), text("unused")]),
-        handoffs=[lead],
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
-    )
-    app = create_app(
-        front, store=ChatStore.in_memory(), titles=False, workspaces=WorkspaceSwitch()
-    )
-    # Reached only through a handoff, and still adapted to this app.
-    assert plugin.run_child is not None
-    deps = app.state.deps
-    await deps.store.upsert("p", agent="front", workspace_mode="readonly")
-    await deps.supervisor.start(
-        session_id="p",
-        agent=front,
-        input="go",
-        is_new=False,
-        title_message=None,
-        autostart=True,
-    )
-
-    async def task_done() -> bool:
-        kids = await deps.store.list_children("p")
-        if len(kids) != 1:
-            return False
-        run = await deps.store.latest_run_for(f"subagent:{kids[0].id}")
-        return run is not None and run.status != "running"
-
-    await _until(task_done)
-    (task,) = await deps.store.list_children("p")
-    assert task.workspace_mode == "readonly"
-    assert not (tmp_path / "out.txt").exists()
 
 
 async def test_a_start_that_loses_a_race_never_touches_the_winners_policy(

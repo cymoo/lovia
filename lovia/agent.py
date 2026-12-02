@@ -26,7 +26,7 @@ from typing import (
 from .approvals import Approval, Decision
 from .context.compaction import Compaction
 from .exceptions import UserError
-from .handoff import Handoff, agent_as_tool
+from .agent_tool import agent_as_tool
 from .providers import ModelSettings, Provider, provider_from_string
 from .reliability import DEFAULT_MAX_TURNS, RetryPolicy
 from .run_context import RunContext
@@ -94,7 +94,8 @@ class Agent(Generic[TDeps]):
     """
 
     name: str
-    """Human-readable agent name; also used to derive handoff tool names."""
+    """Human-readable agent name; also used to derive the :meth:`as_tool`
+    tool name."""
 
     instructions: "str | InstructionsFn" = ""
     """The base system prompt: a static string, or a callable receiving the
@@ -126,10 +127,6 @@ class Agent(Generic[TDeps]):
     :class:`~lovia.output.OutputRepairStrategy` instance customizes the retry
     policy (multi-attempt, localised prompts, ...)."""
 
-    handoffs: list["Agent[Any] | Handoff"] = field(default_factory=list)
-    """Agents (or :class:`Handoff` wrappers) the model may transfer control to
-    via a synthetic ``transfer_to_<name>`` tool."""
-
     settings: ModelSettings = field(default_factory=ModelSettings)
     """Sampling parameters forwarded to the provider."""
 
@@ -154,8 +151,8 @@ class Agent(Generic[TDeps]):
 
     plugins: list["Plugin"] = field(default_factory=list)
     """Declarative features bundling tools, per-turn view injectors, static
-    system-prompt text, hooks, and guardrails. Each is activated once per run
-    (and per agent on a handoff). See :mod:`lovia.plugins`."""
+    system-prompt text, hooks, and guardrails. Each is activated once per
+    run. See :mod:`lovia.plugins`."""
 
     hooks: "AgentHooks | None" = None
     """Optional :class:`AgentHooks` whose handlers receive every run event.
@@ -213,8 +210,8 @@ class Agent(Generic[TDeps]):
     """How many times a run's :attr:`output_guardrails` may send it back with
     :class:`~lovia.Continue`. An answer still refused after that many rounds
     aborts with :class:`GuardrailTripped`; ``0`` allows none. The rounds are
-    counted across a run's handoffs and resumes, and still spend its
-    ``max_turns`` and budget."""
+    counted across a run's resumes, and still spend its ``max_turns`` and
+    budget."""
 
     tool_guardrails: list["ToolGuardrail"] = field(default_factory=list)
     """Checks called as ``fn(call, args, ctx)`` for every tool call the model
@@ -339,7 +336,7 @@ class Agent(Generic[TDeps]):
         """Expose this agent as a :class:`Tool` callable by other agents.
 
         The execution-policy keywords are forwarded to the sub-run; see
-        :func:`~lovia.handoff.agent_as_tool`.
+        :func:`~lovia.agent_tool.agent_as_tool`.
         """
         return agent_as_tool(
             self,

@@ -999,16 +999,15 @@ class Subagents:
             return (
                 f"Subagent {rec.id} ({rec.agent_name}) started in the "
                 f"background [spawn {rec.spawn_id}]; its report will arrive "
-                "as a message when it finishes. Keep working in the meantime."
+                "as a message when it finishes."
             )
 
         return Tool(
             name=_SPAWN,
             description=(
-                "Start a background subagent on a self-contained task and "
-                "return immediately with its id. The subagent runs while you "
-                "continue working; its report arrives as a later message (or "
-                "via wait_subagents)."
+                "Start a background subagent on a task and return immediately "
+                "with its id. It runs on its own; its report arrives as a "
+                "later message (or via wait_subagents)."
             ),
             parameters={
                 "type": "object",

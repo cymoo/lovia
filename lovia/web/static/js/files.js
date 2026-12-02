@@ -7,7 +7,8 @@
 // other uncommitted changes, folded. "Browse" (a folder tree that opens in
 // place) is the secondary view. The viewer renders documents as documents:
 // markdown rich by default, images inline, CSV as a table; code gets
-// highlighting; a changed tracked file also offers its diff against HEAD.
+// highlighting; a changed tracked file also offers its diff against HEAD, and
+// a file the assistant wrote its earlier versions (originals.js).
 // "Background" needs no workspace, so it is what the panel shows for an agent
 // without one. The viewer takes guests besides files (`openGuest`): a
 // command's log (process-view.js).
@@ -38,6 +39,7 @@ import { diffLanguage, diffSource } from './diff.js';
 import { sortRows } from './tables.js';
 import { renderMermaid } from './diagrams.js';
 import { sandboxFrame } from './sandbox.js';
+import * as originals from './originals.js';
 import {
   formatBytes,
   formatTimeSmart,
@@ -72,6 +74,7 @@ const state = {
   truncated: false, // git listed more than the list shows
   othersOpen: false, // "other uncommitted changes" unfolded
   touched: new Set(), // paths this chat wrote, or attached to a message
+  byTask: new Set(), // listed because only a task wrote them (originals.js)
   // Per-path edit counter — busts the browser's in-page image cache only when
   // the agent actually touched the file. First opens use the bare URL, so the
   // HTTP cache (revalidated via the server's ETag/no-cache) does its job.
@@ -418,14 +421,25 @@ async function refresh() {
   void restoreViewing();
 }
 
-function fetchChanges() {
+async function fetchChanges() {
   // The server takes 500 at most: the most recently touched, in a chat that long.
-  const paths = [...state.touched].slice(-MAX_TOUCHED);
-  return api.workspaceChanges({ agent: store.agent, paths });
+  let paths = [...state.touched].slice(-MAX_TOUCHED);
+  let byTask = [];
+  if (originals.originalsOn()) {
+    // A task's writes are the chat's too: listed like its own, marked. Asked
+    // anew, as a task's writes announce nothing here.
+    originals.forgetEntries();
+    const entries = await originals.loadEntries();
+    byTask = originals.taskPaths(entries, scopeRoot()).filter((p) => !isTouched(p));
+    paths = [...byTask, ...paths].slice(-MAX_TOUCHED);
+  }
+  const changes = await api.workspaceChanges({ agent: store.agent, paths });
+  return { ...changes, byTask };
 }
 
 /** Take a change list as what the viewer knows of diffs. */
 function applyChangeMap(changes) {
+  state.byTask = new Set(changes.byTask);
   state.git = changes.git;
   state.changes = new Map(changes.files.map((f) => [f.path, f]));
   syncViewerViews(); // a file on screen may just have gained (or lost) a diff
@@ -493,6 +507,7 @@ async function refreshChangeMap() {
 function clearList() {
   state.entries = [];
   state.changes = new Map();
+  state.byTask = new Set();
   state.git = false;
   state.failed = false;
   els.list.replaceChildren();
@@ -1113,6 +1128,12 @@ function rowFor(entry, { depth = -1, chain = null, open = false, head = entry.pa
     main.appendChild(dir);
   }
   row.append(ic, main);
+  if (changes && entry.touched && state.byTask.has(entry.path)) {
+    const task = document.createElement('span');
+    task.className = 'lv-file-change lv-file-task';
+    task.textContent = t('files.byTask');
+    row.appendChild(task);
+  }
   const mark = changes ? changeMark(entry) : null;
   if (mark) row.appendChild(mark);
 
@@ -1673,13 +1694,17 @@ function diffOf(path) {
   return c && ['modified', 'renamed', 'deleted'].includes(c.status) ? c : null;
 }
 
+/** Whether the viewer's diff is against a version (originals.js), not HEAD. */
+const versionDiff = (v) => !!v?.orig && !state.git;
+
 /** The "Diff / File" switch above the viewer, for the file on screen. */
 function syncViewerViews() {
   const v = state.viewing;
   const c = v ? diffOf(v.path) : null;
-  els.viewerViews.classList.toggle('lv-hidden', !c);
+  els.viewerViews.classList.toggle('lv-hidden', !c && !v?.orig);
+  originals.syncOriginalViews(v, viewEls(), viewHooks, { git: state.git, gitDiff: !!c });
   if (!v) return;
-  if (!c && v.view === 'diff') {
+  if (!c && v.view === 'diff' && !versionDiff(v)) {
     void openFile(v.path, { silent: true, view: 'file' }); // committed meanwhile
     return;
   }
@@ -1693,6 +1718,96 @@ function syncViewerViews() {
   }
   els.viewFile.disabled = deleted;
   els.attach.classList.toggle('lv-hidden', deleted || !!v.guest);
+}
+
+const viewEls = () => ({
+  row: els.viewerViews,
+  tabs: /** @type {HTMLElement} */ (els.viewerViews.querySelector('[role="tablist"]')),
+  file: els.viewFile,
+  diff: els.viewDiff,
+  base: els.viewerViews.querySelector('.lv-files-viewer-base'),
+});
+
+/** @type {import('./originals.js').Hooks} */
+const viewHooks = {
+  view: (view) => {
+    const v = state.viewing;
+    if (v?.path && v.view !== view) void openFile(v.path, { silent: true, view });
+  },
+  changed: () => {
+    syncViewerViews();
+    renderViewerContent();
+  },
+  restored: (path) => {
+    const key = touchKey(path);
+    state.revs.set(key, (state.revs.get(key) || 0) + 1);
+    queueRefresh();
+    if (state.mode !== 'changes') void refreshChangeMap();
+    if (state.viewing?.path === path) void openFile(path, { silent: true });
+  },
+};
+
+/**
+ * A version (originals.js) in place of the file: its content as the file's
+ * own would show, or its diff against the file now.
+ * @param {NonNullable<typeof state.viewing>} v
+ */
+function renderVersion(v) {
+  const diff = v.view === 'diff';
+  const o = v.orig;
+  const ver = originals.pickedVersion(o);
+  const again = () => {
+    if (state.viewing?.orig === o) renderViewerContent();
+  };
+  els.mdToggle.classList.add('lv-hidden');
+  els.wrapToggle.classList.add('lv-hidden');
+  els.copyContent.classList.add('lv-hidden');
+  if (!ver) return;
+  els.viewerBody.appendChild(originals.versionLine(v, { diff }));
+  if (!ver.kept) return; // the line says why
+  if (!diff && (v.kind === 'image' || v.kind === 'pdf')) {
+    els.viewerBody.appendChild(originals.originalMedia(v));
+    return;
+  }
+  if (!diff && originals.tooBigToShow(ver)) {
+    els.viewerBody.appendChild(viewerNote(t('originals.tooBig')));
+    return;
+  }
+  const got = originals.fetched(o, diff, again);
+  if (!got) return; // on its way
+  if (got.error) {
+    els.viewerBody.appendChild(viewerNote(got.error.message || t('files.readFailed')));
+    return;
+  }
+  if (diff) {
+    const d = got.value;
+    const text = d.binary || (d.truncated && !d.diff) ? 'originals.noDiff' : !d.diff.trim() ? 'originals.same' : null;
+    if (text) return void els.viewerBody.appendChild(viewerNote(t(text)));
+    els.wrapToggle.classList.remove('lv-hidden');
+    els.copyContent.classList.remove('lv-hidden');
+    els.viewerBody.appendChild(renderDiff(d, v.path));
+    return;
+  }
+  if (got.value === null) {
+    els.viewerBody.appendChild(viewerNote(t('files.binary')));
+    return;
+  }
+  const textual = v.kind === 'text' || v.kind === 'csv' || ((v.kind === 'md' || v.kind === 'html') && v.raw);
+  els.wrapToggle.classList.toggle('lv-hidden', !textual);
+  els.copyContent.classList.remove('lv-hidden');
+  if (v.kind === 'md' || v.kind === 'html') syncRawToggle(v);
+  appendFileBody({ ...v, content: got.value, truncated: false });
+}
+
+/** The text a view shows, for Copy. */
+function shownText(v) {
+  if (v.guest) return v.guest.text();
+  if (v.view === 'original' || (v.view === 'diff' && versionDiff(v))) {
+    const got = v.view === 'diff' ? v.orig.diff : v.orig.text;
+    const value = got?.vid === v.orig.vid ? got.value : null;
+    return v.view === 'diff' ? value?.diff : value;
+  }
+  return v.view === 'diff' ? v.diff?.diff : v.content;
 }
 
 async function loadDiff(v) {
@@ -1774,6 +1889,8 @@ function renderDiff(d, path) {
   return box;
 }
 
+let _openSeq = 0; // the newest open waiting on the file's versions
+
 // Returns false when the file couldn't be read (so link-following can retry
 // with a different base); true otherwise. `view` picks diff or file for a
 // file that has both; a silent reopen (an agent write) keeps the one on screen.
@@ -1832,16 +1949,35 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
           : CSV_EXT.has(e)
             ? 'csv'
             : 'text';
-  const same = silent && state.viewing?.path === path ? state.viewing : null;
+  let same = silent && state.viewing?.path === path ? state.viewing : null;
+  let orig = null;
+  if (originals.originalsOn()) {
+    const seq = ++_openSeq;
+    const entry = originals.findEntry(await originals.loadEntries(), path, scopeRoot());
+    if (seq !== _openSeq) return true; // opened again meanwhile
+    same = silent && state.viewing?.path === path ? state.viewing : null;
+    orig = entry ? originals.originalState(entry, same?.orig) : null;
+  }
   const change = diffOf(path);
-  const shown =
+  let shown =
     change?.status === 'deleted' ? 'diff' : change ? (view ?? same?.view ?? 'file') : 'file';
+  const want = view ?? same?.view;
+  if (orig && want === 'original') shown = 'original';
+  // Outside git, from the change list a text file opens on its diff against
+  // the version before the last message.
+  else if (orig && !state.git && want === 'diff') {
+    shown = same || originals.canCompare(orig, kind) ? 'diff' : 'file';
+  } else if (shown === 'original') shown = 'file'; // its versions are gone
   // The last diff stays up while a fresh one loads: an agent's edits don't strobe it.
-  const diff = shown === 'diff' ? same?.diff : undefined;
-  state.viewing = { path, kind, name, raw: same?.raw ?? false, view: shown, diff };
+  const diff = shown === 'diff' && !(orig && !state.git) ? same?.diff : undefined;
+  state.viewing = { path, kind, name, raw: same?.raw ?? false, view: shown, diff, orig };
   if (!silent) renderList();
   if (!silent && state.mode !== 'changes') void refreshChangeMap();
   syncViewerViews();
+  if (shown === 'original' || (shown === 'diff' && versionDiff(state.viewing))) {
+    renderViewerContent();
+    return true;
+  }
   if (shown === 'diff') {
     const v = state.viewing;
     if (diff) renderViewerContent();
@@ -1991,6 +2127,7 @@ function renderViewerContent() {
     return;
   }
   els.viewerBody.replaceChildren();
+  if (v.view === 'original' || (v.view === 'diff' && versionDiff(v))) return renderVersion(v);
   if (v.view === 'diff') {
     if (!v.diff) return; // still loading
     els.mdToggle.classList.add('lv-hidden');
@@ -2007,12 +2144,7 @@ function renderViewerContent() {
   els.wrapToggle.classList.toggle('lv-hidden', !textual);
   // Copy only means something when there is text content to copy.
   els.copyContent.classList.toggle('lv-hidden', typeof v.content !== 'string');
-  if (v.kind === 'md' || v.kind === 'html') {
-    els.mdToggle.classList.remove('lv-hidden');
-    els.mdToggle.innerHTML = icon(v.raw ? 'file-text' : 'code', { size: 15 });
-    els.mdToggle.title = v.raw ? t('files.rendered') : t('files.raw');
-    els.mdToggle.setAttribute('aria-label', els.mdToggle.title);
-  }
+  if (v.kind === 'md' || v.kind === 'html') syncRawToggle(v);
   appendFileBody(v);
 
   // Where the shown lines run out, so reading on is one click from there.
@@ -2028,6 +2160,14 @@ function renderViewerContent() {
       viewerNote(t('files.showingLines', { end: v.end, total: v.totalLines }), more),
     );
   }
+}
+
+/** The rendered / source switch of a Markdown or HTML file. */
+function syncRawToggle(v) {
+  els.mdToggle.classList.remove('lv-hidden');
+  els.mdToggle.innerHTML = icon(v.raw ? 'file-text' : 'code', { size: 15 });
+  els.mdToggle.title = v.raw ? t('files.rendered') : t('files.raw');
+  els.mdToggle.setAttribute('aria-label', els.mdToggle.title);
 }
 
 /**
@@ -2244,6 +2384,7 @@ export function initFiles() {
 
   if (els.resizer) initResizer();
   initLayout();
+  originals.setViewingSource(() => state.viewing);
 
   // The Files button is for the file tabs, as the topbar's background button
   // is for that one: each shows its own, and closes the panel showing it.
@@ -2290,7 +2431,7 @@ export function initFiles() {
   });
   els.copyContent.addEventListener('click', async () => {
     const v = state.viewing;
-    const content = v?.guest ? v.guest.text() : v?.view === 'diff' ? v.diff?.diff : v?.content;
+    const content = v ? shownText(v) : null;
     if (typeof content !== 'string') return;
     if (await copyToClipboard(content)) toast(t('toast.contentCopied'));
   });
@@ -2416,6 +2557,9 @@ export function initFiles() {
   // left wrote; the replay of the new one's history asks for its own.
   const chatChanged = () => {
     if (viewedGuest()) closeViewer();
+    originals.forgetEntries();
+    // The file stays; its versions are the other chat's.
+    if (state.viewing?.orig) void openFile(state.viewing.path, { silent: true });
     parked.background = null; // the last chat's log or task
     state.touched.clear();
     state.revs.clear();
@@ -2433,6 +2577,7 @@ export function initFiles() {
     state.touched.add(key);
     queueRefresh();
     if (attached) return; // listed, but nothing about the file changed
+    originals.forgetEntries(); // the write may have kept a version
     state.revs.set(key, (state.revs.get(key) || 0) + 1);
     maybeReloadViewing(key);
     // Badge only live-run writes: replayed history re-emits old touches.

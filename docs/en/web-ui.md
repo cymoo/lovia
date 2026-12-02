@@ -592,9 +592,30 @@ git work tree a folded second group lists the other uncommitted changes
 `git status` sees under the folder, and each row carries its line counts
 (`+12 −3`) or a *new* mark. A changed tracked file opens on its diff against
 the last commit, with a *File* tab beside it; a new file opens as itself.
-Outside git there is only the chat's own group, and no diff. Git runs on the
+Outside git there is only the chat's own group, and no diff against a commit
+(the earlier versions below give one of their own). Git runs on the
 host that holds the files, limited to `git rev-parse`, `git status` and
 `git diff`, and a path the agent could not read unasked never shows.
+
+**Earlier versions.** Before a message's first `write_file` or `edit_file` of a
+file — the chat's own or one of its tasks' — lovia web keeps what the file
+held. Such a file opens with **Now / Original / Compare**: *Original* shows the
+picked version as the file itself would show (and downloads it), *Compare* its
+line diff against the file now — in a git work tree Compare stays the diff
+against the last commit. A picker beside them chooses the version, by default
+the one before the latest message. **Restore this version** writes it back
+after one confirmation, keeping what the file held as a version first: the
+notice's **Undo**, or picking that version, puts it back. Outside git, a file
+from the change list opens on Compare. A file only a task wrote is listed under
+Changes with a *Task* mark. Only the file tools are covered: a shell command's
+changes have no versions, and a file the assistant created says so but isn't
+deleted by a restore. Copies — of files outside the workspace too — are kept
+gzipped beside the chat database, in `<db>.originals/` (by default
+`~/.lovia/lovia.db.originals/`): 20 versions a file, 100 MB a chat (the oldest
+emptied first), nothing over 10 MB, and a chat's are deleted after 30 days
+without activity or within the hour after the chat is. A restore is refused
+while a run in the chat or its tasks is going. `default_app(originals=False)`
+turns this off; an in-memory database (`--db :memory:`) keeps none.
 
 **Files** is the folder tree: a folder opens in place, a folder holding
 nothing but another folder shows the chain as one row (`src/app/core`), and an

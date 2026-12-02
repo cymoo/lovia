@@ -1,0 +1,134 @@
+// originals.js: which versions of a file the viewer offers, which one it
+// picks first, and which entry is the file on screen.
+//
+//   node --test tests/web/js/
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+import { normalizeRel } from '../../../lovia/web/static/js/util.js';
+
+const source = readFileSync(
+  new URL('../../../lovia/web/static/js/originals.js', import.meta.url),
+  'utf8',
+)
+  .replace(/^import .*;$/gm, '')
+  .replace(/^export /gm, '');
+
+const context = {
+  t: (key) => key,
+  store: {},
+  normalizeRel,
+  isRemote: (root) => /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || ''),
+};
+runInNewContext(
+  `${source}\nglobalThis.api = { collapseVersions, defaultVersion, findEntry, taskPaths, originalState };`,
+  context,
+);
+const { collapseVersions, defaultVersion, findEntry, taskPaths, originalState } = context.api;
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+let n = 0;
+const ver = (over = {}) => ({
+  id: `v${++n}`,
+  turn: 'run:0',
+  at: n,
+  label: 'm',
+  task: false,
+  source: 'tool',
+  kind: 'before_turn',
+  existed: true,
+  kept: true,
+  reason: null,
+  sha: 'a',
+  size: 1,
+  ...over,
+});
+
+test('neighbours with the same content are one row; apart, they stay two', () => {
+  const [a, b, c, d] = [ver({ sha: 'x' }), ver({ sha: 'x' }), ver({ sha: 'y' }), ver({ sha: 'x' })];
+  const items = collapseVersions([a, b, c, d]);
+  assert.deepEqual(plain(items.map((i) => i.ids)), [[a.id, b.id], [c.id], [d.id]]);
+  // The newest of the run names it.
+  assert.equal(items[0].version.id, b.id);
+});
+
+test('a run is named by its newest message, not a restore beside it', () => {
+  const turn = ver({ sha: 'x' });
+  const kept = ver({ sha: 'x', kind: 'before_restore', label: '', turn: null });
+  const [item] = collapseVersions([turn, kept]);
+  assert.equal(item.version.id, turn.id);
+  assert.equal(item.turn, true);
+});
+
+test('records without content are equal only when neither file existed', () => {
+  const gone = [ver({ existed: false, kept: false, sha: null }), ver({ existed: false, kept: false, sha: null })];
+  assert.equal(collapseVersions(gone).length, 1);
+  const unkept = [
+    ver({ kept: false, sha: null, reason: 'too_large' }),
+    ver({ kept: false, sha: null, reason: 'too_large' }),
+  ];
+  assert.equal(collapseVersions(unkept).length, 2);
+});
+
+test('the default is the newest version before a message, not a later restore', () => {
+  const first = ver({ sha: 'x' });
+  const last = ver({ sha: 'y' });
+  const restore = ver({ sha: 'z', kind: 'before_restore', label: '', turn: null });
+  assert.equal(defaultVersion(collapseVersions([first, last, restore])), last.id);
+  // Only restores: the newest of them.
+  const r1 = ver({ sha: 'p', kind: 'before_restore' });
+  const r2 = ver({ sha: 'q', kind: 'before_restore' });
+  assert.equal(defaultVersion(collapseVersions([r1, r2])), r2.id);
+  assert.equal(defaultVersion([]), null);
+});
+
+test('a picked version stays picked across a reload, even folded into a run', () => {
+  const a = ver({ sha: 'x' });
+  const b = ver({ sha: 'y' });
+  const entry = { key: 'k', workspace: '/w', path: 'f.md', versions: [a, b] };
+  const prev = { ...originalState(entry, null), vid: a.id, picked: true };
+  // A newer version arrives; one beside `a` holds the same content.
+  const a2 = ver({ sha: 'x' });
+  const next = originalState({ ...entry, versions: [a, a2, b, ver({ sha: 'z' })] }, prev);
+  assert.equal(next.vid, a2.id);
+  assert.equal(next.picked, true);
+  // Not picked by hand: the default moves on.
+  const auto = originalState({ ...entry, versions: [a, b, ver({ sha: 'z' })] }, originalState(entry, null));
+  assert.equal(auto.picked, false);
+  assert.notEqual(auto.vid, b.id);
+});
+
+const entries = [
+  { key: 'a', workspace: '/w/a', path: 'report.html', versions: [ver()] },
+  { key: 'b', workspace: '/w/b', path: 'report.html', versions: [ver({ task: true })] },
+  { key: 'c', workspace: '/w/a', path: '/tmp/out.txt', versions: [ver()] },
+  { key: 'd', workspace: 'ssh://box/srv', path: 'report.html', versions: [ver({ task: true })] },
+];
+
+test('an entry is the file in the same folder, however its path is spelled', () => {
+  assert.equal(findEntry(entries, 'report.html', '/w/b').key, 'b');
+  assert.equal(findEntry(entries, './report.html', '/w/a').key, 'a');
+  assert.equal(findEntry(entries, '/w/a/report.html', '/w/a').key, 'a');
+  assert.equal(findEntry(entries, 'report.html', 'ssh://box/srv').key, 'd');
+  assert.equal(findEntry(entries, 'report.html', '/w/c'), null);
+});
+
+test("an absolute path on this machine finds another folder's entry for it", () => {
+  assert.equal(findEntry(entries, '/tmp/out.txt', '/w/b').key, 'c');
+  assert.equal(findEntry(entries, '/w/a/report.html', '/w/b').key, 'a');
+  assert.equal(findEntry(entries, '/tmp/out.txt', 'ssh://box/srv'), null);
+});
+
+test('without folders to tell apart, the path alone matches', () => {
+  assert.equal(findEntry(entries, 'report.html', undefined).key, 'a');
+});
+
+test("the change list adds the folder's files a task wrote", () => {
+  assert.deepEqual(plain(taskPaths(entries, '/w/b')), ['report.html']);
+  assert.deepEqual(plain(taskPaths(entries, '/w/a')), []);
+  const shell = [{ key: 'e', workspace: '/w/b', path: 'x', versions: [ver({ task: true, source: 'shell' })] }];
+  assert.deepEqual(plain(taskPaths(shell, '/w/b')), []);
+});

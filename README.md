@@ -110,12 +110,15 @@ still running in the background: two tasks and two commands.*
   container.
 - **You stay in control.** Permission modes range from read-only to full
   access. By default, irreversible commands ask first and say why; dangerous
-  ones are refused in every mode.
+  ones are refused in every mode. A file the assistant edits keeps what it
+  held before each message: the Files panel shows that version, compares it
+  with the file now, and restores it in one click, undoably.
 - **A complete chat.** Streaming, branching, steering a run while it works,
   attachments, scheduled runs, and long-term memory you can edit. A run keeps
   going when you close the tab.
 
-It keeps everything in `~/.lovia`, never in your repository. On `127.0.0.1` no
+It keeps everything in `~/.lovia` — those earlier versions of files too —
+never in your repository. On `127.0.0.1` no
 credentials are needed; binding any other address requires a token.
 
 **→ [Web UI guide](https://cymoo.github.io/lovia/web-ui/)**

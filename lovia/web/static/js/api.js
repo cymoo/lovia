@@ -421,6 +421,27 @@ export const api = {
   // The same bytes as a Response, for code that reads them.
   /** @param {RawOpts} [opts] */
   workspaceRaw: (opts) => request(rawPath(opts)),
+  // ---- file originals (info.features.originals) ----
+  // The earlier versions of the files a chat and its tasks wrote:
+  // { entries: [{ key, workspace, path, versions }] }.
+  /** @param {{ session: string }} opts */
+  originals: ({ session }) => request(`/api/originals${qs({ session })}`).then(_json),
+  // A version's bytes, served as workspaceRawUrl's: inline for images and PDF.
+  /** @param {{ session: string, key: string, version: string, download?: boolean }} opts @returns {string} */
+  originalUrl: ({ session, key, version, download }) =>
+    url(`/api/originals/content${qs({ session, key, version, download: download ? 1 : '' })}`),
+  // A version against the file now: { path, diff, binary, truncated }.
+  /** @param {{ session: string, key: string, version: string }} opts */
+  originalDiff: ({ session, key, version }) =>
+    request(`/api/originals/diff${qs({ session, key, version })}`).then(_json),
+  // Write a version back: { path, undo } — restoring `undo` undoes it.
+  /** @param {{ session: string, key: string, version: string }} body */
+  restoreOriginal: (body) =>
+    request('/api/originals/restore', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }).then(_json),
   // On this machine (info.desktop): 'reveal' selects the entry in the file
   // manager, 'edit' opens a file in an editor. `path` '.' is the root;
   // `root` (a sidebar project's) overrides the panel's scope.

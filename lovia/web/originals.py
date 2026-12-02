@@ -3,13 +3,17 @@
 The :class:`FileOriginals` plugin stores a **version** of a file the first
 time a turn's ``write_file`` / ``edit_file`` reaches it; :class:`Originals`
 keeps them on disk, one directory per top-level chat (a chat and its tasks
-share one). ``default_app`` mounts the plugin; nothing else knows of it.
+share one); :func:`build_originals_router` lists, serves, diffs and
+restores them. ``default_app`` mounts the plugin, and ``build_api_router``
+the routes when its runtime carries one; nothing else knows of either.
 Design: ``docs/design/web-file-originals.md``.
 """
 
 from __future__ import annotations
 
 import asyncio
+import difflib
+import glob
 import gzip
 import hashlib
 import inspect
@@ -20,13 +24,22 @@ import shutil
 import time
 import uuid
 import weakref
-from collections.abc import AsyncIterator, Awaitable, Callable
+import zlib
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel, Field, ValidationError
+
+try:
+    from fastapi import APIRouter, Query, Request
+    from fastapi.responses import Response
+except ImportError as exc:  # pragma: no cover - depends on optional env
+    from ._deps import raise_missing_web_extra
+
+    raise_missing_web_extra(exc)
 
 from ..events import ToolCallStarted
 from ..hooks import AgentHooks
@@ -35,12 +48,15 @@ from ..plugins.base import PluginInstance
 from ..run_context import RunContext
 from ..transcript import InputEntry, TranscriptEntry
 from ..workspace.errors import FileTooLargeError, WorkspaceError
+from ..workspace.policy import PathRule, WorkspacePolicy
 from ..workspace.protocol import WorkspaceSession
 from ..workspace.types import WorkspaceLimits
+from .errors import WebError
 from .goal import REPORT_ORIGINS
+from .schemas import WorkspaceDiff
 from .store import ATTACHMENTS_ID
 from .titles import provisional_title
-from .workspaces import WorkspaceRef
+from .workspaces import ChatBinding, WorkspaceRef, files_config, resolve_root
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -152,9 +168,11 @@ class Originals:
         if d is None or not version.kept or version.sha is None:
             raise FileNotFoundError("this version has no content")
         sha = version.sha
-        data = await asyncio.to_thread(
-            lambda: gzip.decompress((d / f"{sha}.gz").read_bytes())
-        )
+        blob = await asyncio.to_thread((d / f"{sha}.gz").read_bytes)
+        try:
+            data = await asyncio.to_thread(gzip.decompress, blob)
+        except (OSError, EOFError, zlib.error) as exc:  # cut short, or not gzip
+            raise ValueError("the stored content is damaged") from exc
         if hashlib.sha256(data).hexdigest() != sha:
             raise ValueError("the stored content does not match its record")
         return data
@@ -530,3 +548,335 @@ def sweeping(originals: Originals, store: "ChatStore") -> "Lifespan":
                 await task
 
     return lifespan
+
+
+# --------------------------------------------------------------------------- #
+# the API: list, content, diff, restore
+# --------------------------------------------------------------------------- #
+
+# Past either, no diff: difflib's worst case is slow, and a thread can't be
+# cancelled.
+MAX_DIFF_BYTES = 1024 * 1024
+MAX_DIFF_LINES = 20_000
+# A file saved again between restore's two stats starts it over, this often.
+RESTORE_TRIES = 3
+_DOWNLOAD = "download this version instead"
+
+
+class EntryOut(Entry):
+    key: str
+    """The file key the other routes take."""
+
+
+class OriginalsListing(BaseModel):
+    """``GET /api/originals``: a chat's files with versions, its tasks' too."""
+
+    entries: list[EntryOut]
+
+
+class RestoreRequest(BaseModel):
+    session: str = Field(min_length=1, max_length=200)
+    key: str = Field(min_length=1, max_length=64)
+    version: str = Field(min_length=1, max_length=64)
+
+
+class Restored(BaseModel):
+    """``POST /api/originals/restore``: the file written back. ``undo`` is the
+    ``before_restore`` version holding what it held — restoring that undoes
+    this — or None when the file was not there and was created."""
+
+    path: str
+    undo: str | None
+
+
+def restore_policy(base: WorkspacePolicy, target: str) -> WorkspacePolicy:
+    """Reading and writing ``target`` (absolute, as the engine resolved it)
+    and nothing else, no shell — under ``base``'s ``denied_paths`` and
+    baseline, which no rule here undoes."""
+    return WorkspacePolicy(
+        write="deny",
+        read_outside="deny",
+        write_outside="deny",
+        # Patterns are globs, and an absolute one covers its subtree: the
+        # file's own name must match only itself.
+        path_rules=(PathRule(glob.escape(target), "allow"), PathRule("*", "deny")),
+        denied_paths=base.denied_paths,
+        allow_shell=False,
+        baseline=base.baseline,
+    )
+
+
+def _unified(path: str, old: bytes, new: bytes) -> WorkspaceDiff:
+    if max(len(old), len(new)) > MAX_DIFF_BYTES:
+        return WorkspaceDiff(path=path, diff="", truncated=True)
+    try:
+        a, b = _lines(old.decode()), _lines(new.decode())
+    except UnicodeDecodeError:
+        return WorkspaceDiff(path=path, diff="", binary=True)
+    if max(len(a), len(b)) > MAX_DIFF_LINES:
+        return WorkspaceDiff(path=path, diff="", truncated=True)
+    out = []
+    # Endings kept, so a change of only "\r\n" or the last newline shows; a
+    # last line without one gets git's marker.
+    for line in difflib.unified_diff(a, b, f"a/{path}", f"b/{path}"):
+        out.append(line.removesuffix("\n"))
+        if not line.endswith("\n"):
+            out.append("\\ No newline at end of file")
+    return WorkspaceDiff(path=path, diff="\n".join(out))
+
+
+def _lines(text: str) -> list[str]:
+    """``text``'s lines, split at ``\\n`` alone, each keeping its ending."""
+    *full, last = text.split("\n")
+    return [f"{line}\n" for line in full] + ([last] if last else [])
+
+
+def _with_download(exc: WebError, own: bool = True) -> WebError:
+    """``exc`` with a hint saying what still works — the download — unless
+    it has one (``own``) of its own."""
+    detail = cast("dict[str, str]", exc.detail)
+    hint = detail.get("hint") if own else None
+    return WebError(
+        exc.status_code, exc.code, detail["message"], hint=hint or _DOWNLOAD
+    )
+
+
+def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
+    """The four routes, for ``build_api_router`` to mount inside its guard.
+
+    A request names a chat, a file key and a version; which workspace and
+    path they mean is always the stored entry's."""
+    # Here, not at the top: the API package imports this module (through
+    # the supervisor and subagents.py).
+    from .api.routing import GuardedRoute
+    from .api.workspace import _attachment, _must_read, _not_modified, _view, raw_head
+
+    router = APIRouter(route_class=GuardedRoute)
+    queues: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+        weakref.WeakValueDictionary()
+    )
+
+    async def top(session: str) -> tuple[str, str | None]:
+        """The top chat of ``session``'s task tree, and its agent's key."""
+        if await deps.store.get(session) is None:
+            raise WebError(404, "session_not_found", "session not found")
+        return await deps.grant_owner(session)
+
+    async def version_of(chat: str, key: str, vid: str) -> tuple[Entry, Version]:
+        entry = await store.entry(chat, key)
+        found = [v for v in entry.versions if v.id == vid] if entry else []
+        if entry is None or not found:
+            raise WebError(404, "version_not_found", "no such version of this file")
+        return entry, found[0]
+
+    async def content(chat: str, version: Version) -> bytes:
+        try:
+            return await store.content(chat, version)
+        except FileNotFoundError as exc:
+            raise WebError(
+                404,
+                "version_not_found",
+                "this version holds no content",
+                hint=f"why: {version.reason}" if version.reason else None,
+            ) from exc
+        except ValueError as exc:
+            raise WebError(
+                409,
+                "version_damaged",
+                "the stored copy of this version was changed on disk",
+            ) from exc
+
+    def workspace(agent_key: str | None, where: str, mode: str | None) -> Any:
+        """The entry's workspace as a chat of the top chat's agent would get
+        it in ``mode`` — checked against what this server allows now."""
+        agent = deps.pick(agent_key)
+        deps.admit(agent, where, mode)
+        cfg = files_config(
+            deps.effective_agent(agent, ChatBinding(where, mode), hooks=False)
+        )
+        if cfg is None:
+            raise WebError(404, "feature_unavailable", "agent has no workspace")
+        return cfg
+
+    def busy(chat_tree: Sequence[str]) -> None:
+        sup = deps.supervisor
+        for sid in chat_tree:
+            if sup.get(sid) is not None:
+                raise WebError(
+                    409,
+                    "run_active",
+                    "a run is active in this chat or one of its tasks",
+                    hint="stop it (or let it finish), then restore",
+                )
+            if sup.stopping(sid):
+                raise WebError(
+                    409,
+                    "run_stopping",
+                    "a stopped run is still winding down in this chat",
+                    hint="try again in a moment",
+                )
+
+    @router.get("/api/originals", response_model=OriginalsListing)
+    async def list_originals(
+        session: str = Query(..., min_length=1, max_length=200),
+    ) -> OriginalsListing:
+        chat, _ = await top(session)
+        entries = await store.entries(chat)
+        return OriginalsListing(
+            entries=[
+                EntryOut(key=k, **e.model_dump())
+                for k, e in sorted(entries.items(), key=lambda kv: kv[1].path)
+            ]
+        )
+
+    @router.get("/api/originals/content")
+    async def version_content(
+        request: Request,
+        session: str = Query(..., min_length=1, max_length=200),
+        key: str = Query(..., min_length=1, max_length=64),
+        version: str = Query(..., min_length=1, max_length=64),
+        download: bool = Query(False),
+    ) -> Response:
+        """A version's bytes, served as ``/api/workspace/raw`` serves the
+        file: inline only for images and PDFs, any file with ``download``."""
+        chat, _ = await top(session)
+        entry, v = await version_of(chat, key, version)
+        data = await content(chat, v)
+        name = PurePosixPath(entry.path).name
+        media_type, headers = raw_head(name, len(data), MAX_FILE_BYTES, download)
+        headers["etag"] = f'"{v.sha}"'
+        if _not_modified(request, headers["etag"]):
+            return Response(status_code=304, headers=headers)
+        if download:
+            headers["content-disposition"] = _attachment(name)
+        return Response(data, media_type=media_type, headers=headers)
+
+    @router.get("/api/originals/diff", response_model=WorkspaceDiff)
+    async def version_diff(
+        session: str = Query(..., min_length=1, max_length=200),
+        key: str = Query(..., min_length=1, max_length=64),
+        version: str = Query(..., min_length=1, max_length=64),
+    ) -> WorkspaceDiff:
+        """The version against the file as it is now, unified: ``binary``
+        when either side is not UTF-8, ``truncated`` (and no diff) when
+        either is over 1 MB or 20,000 lines."""
+        chat, agent_key = await top(session)
+        entry, v = await version_of(chat, key, version)
+        old = await content(chat, v)
+        cfg = workspace(agent_key, entry.workspace, None)
+        async with _view(cfg) as files:
+            await _must_read(files, entry.path)
+            try:
+                now = await files.read_bytes(entry.path, max_bytes=MAX_DIFF_BYTES)
+            except FileTooLargeError:
+                return WorkspaceDiff(path=entry.path, diff="", truncated=True)
+        if now.path != entry.path:
+            raise _moved(now.path)
+        return await asyncio.to_thread(_unified, entry.path, old, now.data)
+
+    def _moved(where: str) -> WebError:
+        return WebError(
+            409,
+            "file_moved",
+            f"the file's path now leads to {where}",
+            hint="a link changed where it points; " + _DOWNLOAD,
+        )
+
+    @router.post("/api/originals/restore", response_model=Restored)
+    async def restore(body: RestoreRequest) -> Restored:
+        """Write a version back (design §5): what the file holds now is kept
+        first as a ``before_restore`` version, whose id comes back."""
+        chat, agent_key = await top(body.session)
+        # By file alone: two chats can hold versions of one file.
+        queue = queues.get(body.key)
+        if queue is None:
+            queue = queues[body.key] = asyncio.Lock()
+        async with queue:
+            busy(await deps.store.task_tree(chat))
+            entry, v = await version_of(chat, body.key, body.version)
+            data = await content(chat, v)
+            switch = deps.workspace_switch
+            # The widest mode this server offers: what the deployment allows
+            # at most — a click stands in for an approval, never for a deny.
+            mode = switch.modes[-1] if switch is not None else None
+            try:
+                cfg = workspace(agent_key, entry.workspace, mode)
+            except WebError as exc:  # its hint is about starting a chat there
+                raise _with_download(exc, own=False) from exc
+            try:
+                return await _restore(cfg, chat, entry, data)
+            except WebError as exc:
+                raise _with_download(exc) from exc
+
+    async def _restore(cfg: Any, chat: str, entry: Entry, data: bytes) -> Restored:
+        remote = WorkspaceRef.parse(entry.workspace).remote
+        root = cfg.root if remote else resolve_root(cfg.root).as_posix()
+        path = entry.path
+        inside = not (path.startswith("/") or PureWindowsPath(path).is_absolute())
+        target = f"{root.rstrip('/')}/{path}" if inside else path
+        # Both ops: the narrowed policy's allow would undo a deny in its rules.
+        ops: tuple[Literal["read", "write"], ...] = ("read", "write")
+        for op in ops:
+            verdict = cfg.policy.decide_path(
+                rel=path if inside else None, abs_posix=target, op=op
+            )
+            if verdict.action == "deny":
+                why = verdict.reason or "this file may not be read or written"
+                raise WebError(403, "path_denied", why)
+        async with _view(cfg, policy=restore_policy(cfg.policy, target)) as files:
+            for _ in range(RESTORE_TRIES):
+                try:
+                    before = await files.stat(path)
+                except FileNotFoundError as exc:
+                    text = str(exc)
+                    if not text.startswith(_MISSING):
+                        raise
+                    if text.removeprefix(_MISSING) != path:
+                        raise _moved(text.removeprefix(_MISSING)) from exc
+                    # Recreated; no undo, which would be a delete. Created
+                    # only if still absent, so a file saved meanwhile is
+                    # kept and found on the next try.
+                    made = await files.write_bytes(path, data, create_only=True)
+                    if made.ok:
+                        return Restored(path=path, undo=None)
+                    continue
+                if before.is_dir or before.path != path:
+                    raise _moved(before.path)
+                try:
+                    now = await files.read_bytes(path, max_bytes=MAX_FILE_BYTES)
+                except FileNotFoundError:
+                    continue  # deleted meanwhile: the next try recreates it
+                if now.path != path:
+                    raise _moved(now.path)
+                kept = Version(kind="before_restore")
+                try:
+                    added = await store.add(chat, entry.workspace, path, kept, now.data)
+                except OSError as exc:
+                    added = None
+                    log.warning("could not keep %s before restoring it: %s", path, exc)
+                if added is None:
+                    raise WebError(
+                        500,
+                        "workspace_io_error",
+                        "what the file holds now could not be kept",
+                    )
+                try:
+                    after = await files.stat(path)
+                except FileNotFoundError:
+                    continue
+                if (after.path, after.size, after.mtime) != (
+                    before.path,
+                    before.size,
+                    before.mtime,
+                ):
+                    continue  # saved again meanwhile: keep that, too
+                await files.write_bytes(path, data)
+                return Restored(path=path, undo=added.id)
+        raise WebError(
+            409,
+            "file_changing",
+            "the file kept changing while it was being restored",
+            hint="try again once nothing is saving it",
+        )
+
+    return router

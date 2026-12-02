@@ -126,6 +126,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `model_not_found` | 404 | 模型配置不存在 |
 | `mcp_server_not_found` | 404 | 设置里没有这个名字的 MCP 服务器 |
 | `file_not_found` | 404 | 工作区文件或目录不存在 |
+| `version_not_found` | 404 | 文件没有这个版本，或这个版本没有内容（`hint` 说明原因） |
 | `turn_not_found` | 404 | rewind 或 fork 指定的用户 Turn 不存在 |
 | `image_not_found` | 404 | 该 Tool 结果位置没有可提供的图片 |
 | `ui_data_not_found` | 404 | 本聊天中没有该 ref 对应的组件数据 |
@@ -155,6 +156,9 @@ API 路由抛出的错误都使用同一种响应体：
 | `workspace_not_found` | 404 | 工作区列表里没有这一项（固定的几项不能移除） |
 | `workspace_unreachable` | 502 | 连不上远程位置所在的主机，无法确认目录或读写其中的文件（`hint` 里是它的报错） |
 | `workspace_io_error` | 500 | 工作区所在的系统没能完成读写，比如磁盘已满；`message` 是系统的报错。操作系统权限不足则是 403 `path_denied` |
+| `version_damaged` | 409 | 文件版本存下的内容与记录不符：磁盘上的副本被改过 |
+| `file_moved` | 409 | 文件版本对应的路径现在指向了另一个文件（符号链接改了） |
+| `file_changing` | 409 | 还原过程中文件又被保存，连续三次 |
 | `attachment_io_error` | 500 | 上传的文件没能存进对话的附件目录，比如磁盘已满；`message` 是系统的报错 |
 | `launch_failed` | 502 | 系统的文件管理器或编辑器启动工具（`open`、`xdg-open`）拒绝了请求；`message` 是它的报错 |
 | `file_too_large` | 413 | 超过工作区读取或上传上限 |
@@ -200,6 +204,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `POST /api/workspace/changes` | `{paths}`（最多 500 个，按对话里工具调用的写法）→ `{git, truncated, files: [{path, is_dir, touched, status, old_path, added, removed, size, mtime}]}`：仍然存在的路径按修改时间倒序（`touched: true`）；目录在 git 仓库里时，后面是 `git status` 在该目录下看到的其余未提交改动，最多 200 项（`truncated` 表示还有更多）。`status` 取 `modified`、`added`、`untracked`、`deleted`、`renamed` 或 `null`；`added` / `removed` 是相对 `HEAD` 的行数。`?session=` / `?root=` 同文件面板 |
 | `POST /api/workspace/reveal` · `/edit` | `{path}`（`.` 表示根目录）→ 204：在本机文件管理器中选中该项（Finder、资源管理器；Linux 上打开所在文件夹），或用编辑器打开文件——该类型的关联应用是已知编辑器时用它，否则用纯文本编辑器，所以文件绝不会被执行（仅 macOS 和 Windows）。只在没有鉴权的服务上提供（`/api/info` 的 `desktop`，否则为 `null`，也没有这两个路由），且请求的 `Host` 和 `Origin` 必须是本机；读取规则同文件面板，远程工作区返回 404 `feature_unavailable`。`?session=` / `?root=` 同文件面板 |
 | `GET /api/workspace/diff?path=&old=` | `{path, diff, binary, truncated}`：该文件相对 `HEAD` 的 unified diff（`old` 是重命名前的路径，这样移动按一次改名比较），按工作区的 shell 输出上限截断。不在 git 仓库里或仓库还没有提交时返回 404 `feature_unavailable` |
+| `GET /api/originals?session=` · `GET /api/originals/content?session=&key=&version=&download=` · `GET /api/originals/diff?session=&key=&version=` · `POST /api/originals/restore` | **UI 内部接口**（不属于[稳定 API](stability.md)）：对话里 `write_file` / `edit_file` 改过的文件之前的版本，由 CLI 的服务保存（`default_app`，`/api/info` 的 `features.originals`；否则没有这几个路由）。列表返回 `{entries: [{key, workspace, path, versions: [{id, turn, at, label, task, source, kind, existed, kept, reason, sha, size}]}]}`，含对话自己和它的子任务的（用子任务的 id 列出的是顶层对话的）。`content` 是某个版本的内容，响应方式同 `/raw`。`diff` 返回 `{path, diff, binary, truncated}`：该版本与文件当前内容的对比；任一侧不是 UTF-8 时 `binary`，任一侧超过 1 MB 或 2 万行时 `truncated` 且没有 diff。`restore` 接收 `{session, key, version}`，返回 `{path, undo}`：把文件写回这个版本，写之前先把当前内容存成一个版本，`undo` 是它的 id（还原到它就是撤销；文件原本不在、被重新建出时为 `null`）。对话或它的子任务有 run 在跑或正在停止、部署不允许写（`--readonly`）、路径现在指向别处时拒绝；版本的下载仍然可用 |
 | `POST /api/sessions/{id}/attachments` | multipart 的 `file` → `{name, mime, kind, size}`：把一个附件存进对话的附件目录（和聊天记录放在一起，不在工作区里）；受扩展名白名单和大小上限约束，重名时换一个 `name`，消息再以 `attachments: [{name, mime, kind}]` 引用它。`{id}` 可以是还不存在的对话——草稿的 id，第一次发送时用它新建对话——必须是 32 位小写十六进制（否则 422）。对话的 Agent（草稿用 `?agent=` 指明）没有工作区时只接受图片（PNG、JPEG、GIF、WebP，否则 415 `unsupported_file_type`），因为没有文件工具，图片直接发给模型；工作区绑定的是调用方自己打开的 session 时，返回 404 `feature_unavailable`：那个 session 由所有对话共用，没法只让某一个对话的附件保持只读 |
 | `GET /api/sessions/{id}/attachments/{name}?download=` | 按 `name` 取一个附件：图片和 PDF 内联显示，`download=1` 时任何文件都作为下载（同 `/api/workspace/raw`）。fork 和子任务读的是源对话的（共用同一个目录）；对话删除后返回 404 |
 | `GET /api/sessions/{id}/processes` | 对话的[后台进程](workspace.md#后台进程) ，最早的在前 → `[{process_id, command, title, status, exit_code, cwd, started_at, ended_at, ended_by, output_chars, last_line}]`，`title` 是模型给这次 shell 调用写的 `description`（没写时为 `""`），`status` 为 `running` / `exited` / `killed`；`ended_by` 为 `exit`、`user`（下面的 kill 接口）、`model`、`shutdown`（服务停止）、`closed`（工作区会话关闭，比如对话换了目录）或 `lost`（到主机的连接断开）。已结束的进程留有记录，服务重启后仍会列出（每个对话保留最新 30 条；客户端自定的 id 不是 32 位十六进制时不留记录）。列出时不读取输出，不影响模型自己的读取 |

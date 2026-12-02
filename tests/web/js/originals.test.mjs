@@ -24,10 +24,10 @@ const context = {
   isRemote: (root) => /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || ''),
 };
 runInNewContext(
-  `${source}\nglobalThis.api = { collapseVersions, defaultVersion, findEntry, taskPaths, originalState };`,
+  `${source}\nglobalThis.api = { collapseVersions, diffAgainst, findEntry, taskPaths, originalState };`,
   context,
 );
-const { collapseVersions, defaultVersion, findEntry, taskPaths, originalState } = context.api;
+const { collapseVersions, diffAgainst, findEntry, taskPaths, originalState } = context.api;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 let n = 0;
@@ -73,32 +73,35 @@ test('records without content are equal only when neither file existed', () => {
   assert.equal(collapseVersions(unkept).length, 2);
 });
 
-test('the default is the newest version before a message, not a later restore', () => {
+test('"Now" diffs, outside git, from the version before the latest message', () => {
   const first = ver({ sha: 'x' });
   const last = ver({ sha: 'y' });
   const restore = ver({ sha: 'z', kind: 'before_restore', label: '', turn: null });
-  assert.equal(defaultVersion(collapseVersions([first, last, restore])), last.id);
-  // Only restores: the newest of them.
-  const r1 = ver({ sha: 'p', kind: 'before_restore' });
-  const r2 = ver({ sha: 'q', kind: 'before_restore' });
-  assert.equal(defaultVersion(collapseVersions([r1, r2])), r2.id);
-  assert.equal(defaultVersion([]), null);
+  const o = { items: collapseVersions([first, last, restore]), vid: null };
+  assert.equal(diffAgainst(o, false), last.id);
+  // In git, "Now" is git's diff against HEAD.
+  assert.equal(diffAgainst(o, true), null);
+  // A picked version is the diff's baseline everywhere, git included.
+  assert.equal(diffAgainst({ ...o, vid: first.id }, true), first.id);
+  // Only restores, or a file that didn't exist: no diff at "Now".
+  const r = ver({ sha: 'p', kind: 'before_restore' });
+  assert.equal(diffAgainst({ items: collapseVersions([r]), vid: null }, false), null);
+  const made = ver({ existed: false, kept: false, sha: null });
+  assert.equal(diffAgainst({ items: collapseVersions([made]), vid: null }, false), null);
 });
 
-test('a picked version stays picked across a reload, even folded into a run', () => {
+test('a file opens at "Now"; a picked version stays picked across a reload, even folded into a run', () => {
   const a = ver({ sha: 'x' });
   const b = ver({ sha: 'y' });
   const entry = { key: 'k', workspace: '/w', path: 'f.md', versions: [a, b] };
-  const prev = { ...originalState(entry, null), vid: a.id, picked: true };
+  assert.equal(originalState(entry, null).vid, null);
+  const prev = { ...originalState(entry, null), vid: a.id };
   // A newer version arrives; one beside `a` holds the same content.
   const a2 = ver({ sha: 'x' });
   const next = originalState({ ...entry, versions: [a, a2, b, ver({ sha: 'z' })] }, prev);
   assert.equal(next.vid, a2.id);
-  assert.equal(next.picked, true);
-  // Not picked by hand: the default moves on.
-  const auto = originalState({ ...entry, versions: [a, b, ver({ sha: 'z' })] }, originalState(entry, null));
-  assert.equal(auto.picked, false);
-  assert.notEqual(auto.vid, b.id);
+  // Gone (trimmed away): back to "Now".
+  assert.equal(originalState({ ...entry, versions: [b] }, prev).vid, null);
 });
 
 const entries = [

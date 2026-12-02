@@ -7692,20 +7692,19 @@ body.lv-files-resizing {
   font-size: 11.5px;
   color: var(--lv-muted-2);
 }
-/* A file's earlier versions (originals.js): "Now / Original / Compare", the
-   picker beside them giving way first, and the picked version's line. */
-.lv-files-viewer-views.lv-has-versions .lv-files-tabs {
-  flex-shrink: 0;
-}
+/* A file's earlier versions (originals.js): the header's "Now ▾", and while
+   a version is picked, a bar under the header. */
 .lv-files-version {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 4px 8px;
+  gap: 3px;
+  height: 28px;
+  max-width: 9em;
+  padding: 0 6px 0 8px;
   border-radius: var(--lv-radius-sm);
   font-size: 12px;
   color: var(--lv-muted);
+  flex-shrink: 0;
 }
 .lv-files-version:hover,
 .lv-files-version[aria-expanded="true"] {
@@ -7720,23 +7719,32 @@ body.lv-files-resizing {
 .lv-files-version > svg {
   flex-shrink: 0;
 }
-.lv-files-version-note > span {
+.lv-files-version-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 10px 3px 14px;
+  border-bottom: 1px solid var(--lv-border);
+  background: var(--lv-surface-2);
+  font-size: 12px;
+  color: var(--lv-muted);
+  flex-shrink: 0;
+}
+.lv-files-version-text {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lv-files-version-note .lv-btn {
+.lv-files-version-bar .lv-btn {
   flex-shrink: 0;
-  padding: 4px 10px;
-  text-decoration: none;
+  padding: 4px 8px;
+  font-size: 12px;
 }
-.lv-files-version-note .lv-btn + .lv-btn {
-  margin-left: 0;
-}
-/* The reader is a copy for reading: its buttons would be dead. */
-.lv-file-modal-body .lv-files-version-note {
-  display: none;
+.lv-files-version-bar .lv-btn-icon {
+  width: 28px;
+  height: 28px;
 }
 .lv-file-change.lv-file-task {
   font-family: inherit;

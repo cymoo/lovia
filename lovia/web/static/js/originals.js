@@ -1,16 +1,17 @@
 // The earlier versions of a file the assistant wrote (design:
-// docs/design/web-file-originals.md §4). Which versions a file has, which one
-// is picked, fetching its content or its diff against the file now, and
-// writing it back — files.js asks through the exports below and draws with
-// its own renderers. With /api/info's features.originals off nothing here
-// runs: no request, no element.
+// docs/design/web-file-originals.md §4). A version is a state of the viewer,
+// not a view of its own: a button in its header picks "Now" or a version,
+// and while a version is picked a bar under the header says so and offers
+// to go back, download it or restore it. files.js asks through the exports
+// below and draws the content with its own renderers. With /api/info's
+// features.originals off nothing here runs: no request, no element.
 import { api } from './api.js';
 import { store } from './store.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { confirmDialog, openMenu } from './ui.js';
 import { toast } from './toast.js';
-import { formatBytes, formatTimeSmart, normalizeRel } from './util.js';
+import { formatTimeSmart, normalizeRel } from './util.js';
 import { isRemote, scopeRoot } from './workspaces.js';
 
 /**
@@ -20,12 +21,12 @@ import { isRemote, scopeRoot } from './workspaces.js';
  *   size: number | null }} Version
  * @typedef {{ key: string, workspace: string, path: string, versions: Version[] }} Entry
  * @typedef {{ version: Version, ids: string[], turn: boolean }} Item One
- *   picker row: a run of neighbours holding the same content.
+ *   menu row: a run of neighbours holding the same content.
  * @typedef {{ vid: string, value?: any, error?: Error }} Got
- * @typedef {{ entry: Entry, items: Item[], vid: string | null, picked: boolean,
+ * @typedef {{ entry: Entry, items: Item[], vid: string | null,
  *   text?: Got, diff?: Got, asked?: Record<string, string> }} Orig What the
- *   viewer knows of a file's versions: a new one on every (re)open, so what
- *   was asked for an older one never lands here.
+ *   viewer knows of a file's versions; `vid` null is "Now". A new one on
+ *   every (re)open, so what was asked for an older one never lands here.
  */
 
 // Past this a version is a download, not a preview (as an upload's is).
@@ -66,13 +67,13 @@ export function collapseVersions(versions) {
 }
 
 /**
- * The version picked first: the newest `before_turn` — what the file held
- * before the latest message changed it.
+ * The newest `before_turn`: what the file held before the latest message
+ * changed it.
  * @param {Item[]} items
  */
-export function defaultVersion(items) {
-  for (let i = items.length - 1; i >= 0; i--) if (items[i].turn) return items[i].version.id;
-  return items.length ? items[items.length - 1].version.id : null;
+export function latestTurn(items) {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].turn) return items[i].version;
+  return null;
 }
 
 /**
@@ -113,37 +114,52 @@ export function taskPaths(entries, root) {
 }
 
 /**
- * What the viewer keeps for `entry`: a version the user picked stays picked
- * (`prev`, the same file's last), else the default.
+ * What the viewer keeps for `entry`: the version `prev` (the same file's
+ * last) had picked, if it is still there, else "Now".
  * @param {Entry} entry
  * @param {Orig | null | undefined} prev
  * @returns {Orig}
  */
 export function originalState(entry, prev) {
   const items = collapseVersions(entry.versions);
-  const kept = prev?.picked ? items.find((i) => i.ids.includes(/** @type {string} */ (prev.vid))) : null;
+  const kept = prev?.vid ? items.find((i) => i.ids.includes(/** @type {string} */ (prev.vid))) : null;
   return {
     entry,
     items,
-    vid: kept ? kept.version.id : defaultVersion(items),
-    picked: !!kept,
+    vid: kept ? kept.version.id : null,
     // A version's bytes never change: what was fetched for it still holds
     // (a failure is asked again).
     text: prev?.text?.error ? undefined : prev?.text,
   };
 }
 
-/** @param {Orig} o @returns {Version | null} */
+/** @param {Orig} o @returns {Version | null} The picked version; null is "Now". */
 export const pickedVersion = (o) => o.items.find((i) => i.version.id === o.vid)?.version ?? null;
 
 /**
- * Whether a file opened from the change list starts on its diff: text whose
- * picked version holds content the server can diff.
+ * The version the diff runs from, to the file now: the picked one; at "Now",
+ * outside git, the one before the latest message (when it holds content).
+ * Null: git's diff against HEAD, or none.
+ * @param {Orig} o
+ * @param {boolean} git
+ */
+export function diffAgainst(o, git) {
+  if (o.vid) return o.vid;
+  if (git) return null;
+  const ver = latestTurn(o.items);
+  return ver?.kept ? ver.id : null;
+}
+
+/**
+ * Whether a file opened from the change list starts on its diff: text the
+ * server can diff against `diffAgainst`'s version.
  * @param {Orig} o
  * @param {string} kind files.js's: image, pdf, html, md, csv, text
+ * @param {boolean} git
  */
-export function canCompare(o, kind) {
-  const ver = pickedVersion(o);
+export function canCompare(o, kind, git) {
+  const id = diffAgainst(o, git);
+  const ver = o.items.find((i) => i.version.id === id)?.version;
   return kind !== 'image' && kind !== 'pdf' && !!ver?.kept && (ver.size ?? 0) <= DIFF_MAX_BYTES;
 }
 
@@ -153,6 +169,18 @@ export function versionName(ver) {
   if (!ver.label) return t('originals.beforeMessage');
   return t(ver.task ? 'originals.beforeTask' : 'originals.beforeTurn', { label: ver.label });
 }
+
+/** @param {Version} ver */
+function versionLabel(ver) {
+  const parts = [formatTimeSmart(ver.at), versionName(ver)];
+  if (ver.task) parts.push(t('files.byTask'));
+  if (!ver.existed) parts.push(t('originals.absent'));
+  else if (!ver.kept) parts.push(t('originals.unkept'));
+  return parts.join(' · ');
+}
+
+/** Whether a version's text is too big to preview (a download instead). @param {Version} ver */
+export const tooBigToShow = (ver) => (ver.size ?? 0) > PREVIEW_MAX_BYTES;
 
 // ---- The chat's entries -----------------------------------------------------
 
@@ -176,24 +204,25 @@ export function loadEntries() {
   return _cache.promise;
 }
 
-/** A write, a restore or another chat: the next ask goes to the server. */
+/** A write, a restore, a finished run or another chat: ask the server anew. */
 export function forgetEntries() {
   _cache = null;
 }
 
 /**
- * The picked version's text (`diff`: its diff against the file now) as far
- * as it has come: undefined while on its way — `done` runs when it lands,
- * if `o` still has that version picked — else `{ value }` (text: null when
- * it is not text) or `{ error }`.
+ * Version `vid`'s text (`diff`: its diff against the file now) as far as it
+ * has come: undefined while on its way — `done` runs when it lands, if `o`
+ * still wants that version there — else `{ value }` (text: null when it is
+ * not text) or `{ error }`.
  * @param {Orig} o
  * @param {boolean} diff
+ * @param {string} vid
+ * @param {(vid: string) => boolean} wanted Whether `vid` is still the one to show.
  * @param {() => void} done
  * @returns {Got | undefined}
  */
-export function fetched(o, diff, done) {
+export function fetched(o, diff, vid, wanted, done) {
   const slot = diff ? 'diff' : 'text';
-  const vid = /** @type {string} */ (o.vid);
   if (o[slot]?.vid === vid) return o[slot];
   o.asked ??= {};
   if (o.asked[slot] === vid) return undefined;
@@ -203,7 +232,9 @@ export function fetched(o, diff, done) {
   ask
     .then((value) => ({ vid, value }), (error) => ({ vid, error }))
     .then((got) => {
-      if (o.vid !== vid) return; // another version was picked meanwhile
+      // Settled, shown or not: wanted again later, it is asked again.
+      if (o.asked?.[slot] === vid) delete o.asked[slot];
+      if (!wanted(vid)) return; // another version was picked meanwhile
       o[slot] = got;
       done();
     });
@@ -218,191 +249,169 @@ async function textOf(url) {
   return text.slice(0, 1024).includes('\0') ? null : text;
 }
 
-// ---- The viewer's controls ----------------------------------------------------
-
-/**
- * @typedef {{ row: HTMLElement, tabs: HTMLElement, file: HTMLElement,
- *   diff: HTMLElement, base: HTMLElement | null }} ViewEls The viewer's
- *   "Diff / File" row (files.js's).
- * @typedef {{ view: (name: string) => void, changed: () => void,
- *   restored: (path: string) => void }} Hooks What files.js does when a tab
- *   is clicked, a version picked, a file written back.
- */
-
-/** @type {{ els: ViewEls, hooks: Hooks, tab: HTMLButtonElement, picker: HTMLButtonElement } | null} */
-let ui = null;
-
-/**
- * Show the views a file has: with versions "Now / Original / Compare" and
- * the version picker; without, the row as files.js left it.
- * @param {any} v The viewer's file (files.js's `state.viewing`).
- * @param {ViewEls} els
- * @param {Hooks} hooks
- * @param {{ git: boolean, gitDiff: boolean }} opts
- */
-export function syncOriginalViews(v, els, hooks, { git, gitDiff }) {
-  const o = /** @type {Orig | undefined} */ (v?.orig);
-  if (!o && !ui) return; // never shown: the row is files.js's alone
-  if (!ui) ui = mountControls(els, hooks);
-  const { tab, picker } = ui;
-  const base = els.base;
-  els.row.classList.toggle('lv-has-versions', !!o);
-  if (!o) {
-    els.tabs.replaceChildren(els.diff, els.file);
-    els.diff.textContent = t('files.viewDiff');
-    els.file.textContent = t('files.viewFile');
-    els.diff.classList.remove('lv-hidden');
-    tab.remove();
-    picker.remove();
-    base?.classList.remove('lv-hidden');
-    return;
-  }
-  els.tabs.replaceChildren(els.file, tab, els.diff);
-  els.file.textContent = t('originals.now');
-  els.diff.textContent = t('originals.compare');
-  els.diff.classList.toggle('lv-hidden', git && !gitDiff);
-  tab.classList.toggle('lv-active', v.view === 'original');
-  tab.setAttribute('aria-selected', String(v.view === 'original'));
-  // Git's "since last commit" beside its own diff only; the picker beside
-  // the views that show a version.
-  base?.classList.toggle('lv-hidden', !(git && v.view === 'diff'));
-  const versioned = v.view === 'original' || (!git && v.view === 'diff');
-  const ver = pickedVersion(o);
-  if (versioned && o.items.length > 1 && ver) {
-    /** @type {HTMLElement} */ (picker.firstElementChild).textContent = pickerLabel(ver);
-    picker.title = pickerLabel(ver);
-    els.row.insertBefore(picker, base);
-  } else {
-    picker.remove();
-  }
-}
-
-/** @param {ViewEls} els @param {Hooks} hooks */
-function mountControls(els, hooks) {
-  const tab = document.createElement('button');
-  tab.type = 'button';
-  tab.className = 'lv-files-tab';
-  tab.setAttribute('role', 'tab');
-  tab.textContent = t('originals.original');
-  tab.addEventListener('click', () => hooks.view('original'));
-  const picker = document.createElement('button');
-  picker.type = 'button';
-  picker.className = 'lv-files-version';
-  picker.setAttribute('aria-haspopup', 'menu');
-  picker.setAttribute('aria-label', t('originals.pick'));
-  const label = document.createElement('span');
-  picker.append(label);
-  picker.insertAdjacentHTML('beforeend', icon('chevron-down', { size: 13 }));
-  picker.addEventListener('click', () => openPicker());
-  return { els, hooks, tab, picker };
-}
-
-/** @param {Version} ver */
-function pickerLabel(ver) {
-  const parts = [formatTimeSmart(ver.at), versionName(ver)];
-  if (ver.task) parts.push(t('files.byTask'));
-  return parts.join(' · ');
-}
-
-/** @type {() => any} */
-let viewing = () => null;
-/** @param {() => any} fn files.js's `state.viewing`, read when the picker opens. */
-export function setViewingSource(fn) {
-  viewing = fn;
-}
-
-function openPicker() {
-  const o = /** @type {Orig | undefined} */ (viewing()?.orig);
-  if (!o || !ui) return;
-  const hooks = ui.hooks;
-  // Newest first, as a history reads.
-  const items = [...o.items].reverse().map((i) => ({
-    label: pickerLabel(i.version),
-    checked: i.version.id === o.vid,
-    onSelect: () => {
-      o.vid = i.version.id;
-      o.picked = true;
-      hooks.changed();
-    },
-  }));
-  openMenu(ui.picker, items, { align: 'start' });
-}
-
-/**
- * The line above a version's content: its name and size, and what can be
- * done with it — download it (Original), write it back (Original, and the
- * diff where it is against this version) — or why it holds nothing.
- * @param {any} v The viewer's file.
- * @param {{ diff: boolean }} opts
- */
-export function versionLine(v, { diff }) {
-  const o = /** @type {Orig} */ (v.orig);
-  const ver = /** @type {Version} */ (pickedVersion(o));
-  const note = document.createElement('div');
-  note.className = 'lv-files-note lv-files-version-note';
-  const text = document.createElement('span');
-  note.append(text);
-  if (!ver.existed) {
-    text.textContent = t('originals.notExisted');
-    return note;
-  }
-  if (!ver.kept) {
-    text.textContent = t('originals.notKept', { why: t(`originals.reason.${ver.reason || 'read_error'}`) });
-    return note;
-  }
-  // With the picker up it names the version; alone, this line does.
-  const name = o.items.length > 1 ? '' : pickerLabel(ver);
-  const size = formatBytes(ver.size ?? 0);
-  if (diff) text.textContent = name ? t('originals.against', { name }) : t('originals.diffBase');
-  else text.textContent = name ? `${name} · ${size}` : size;
-  text.title = text.textContent;
-  if (!diff) {
-    const dl = document.createElement('a');
-    dl.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    dl.href = api.originalUrl({ session: store.sessionId, key: o.entry.key, version: ver.id, download: true });
-    dl.setAttribute('download', '');
-    dl.innerHTML = icon('download', { size: 14 });
-    dl.append(t('files.download'));
-    note.append(dl);
-  }
-  const back = document.createElement('button');
-  back.type = 'button';
-  back.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-  back.innerHTML = icon('rotate-ccw', { size: 14 });
-  back.append(t('originals.restore'));
-  back.addEventListener('click', () => void restore(v.path, o, ver));
-  note.append(back);
-  return note;
-}
+/** @param {Orig} o @param {string} vid @param {boolean} [download] */
+const contentUrl = (o, vid, download = false) =>
+  api.originalUrl({ session: store.sessionId, key: o.entry.key, version: vid, download });
 
 /**
  * The picked version of an image or PDF, as the browser shows the file's own.
- * @param {any} v
+ * @param {any} v The viewer's file (files.js's `state.viewing`).
  */
 export function originalMedia(v) {
   const o = /** @type {Orig} */ (v.orig);
-  const where = { session: store.sessionId, key: o.entry.key, version: /** @type {string} */ (o.vid) };
+  const vid = /** @type {string} */ (o.vid);
   if (v.kind === 'pdf') {
     const embed = document.createElement('embed');
     embed.className = 'lv-files-frame';
     embed.type = 'application/pdf';
-    embed.src = api.originalUrl(where);
+    embed.src = contentUrl(o, vid);
     return embed;
   }
   const img = document.createElement('img');
   img.className = 'lv-files-img';
   img.alt = v.name;
   // An SVG is served only as a download — inert in an <img> all the same.
-  img.src = api.originalUrl({ ...where, download: v.path.toLowerCase().endsWith('.svg') });
+  img.src = contentUrl(o, vid, v.path.toLowerCase().endsWith('.svg'));
   return img;
 }
 
-/** Whether a version's text is too big to preview (a download instead). @param {Version} ver */
-export const tooBigToShow = (ver) => (ver.size ?? 0) > PREVIEW_MAX_BYTES;
+// ---- The header's button and the bar under it ---------------------------------
+
+/**
+ * @typedef {{ actions: HTMLElement, viewer: HTMLElement, views: HTMLElement }} ViewerEls
+ * @typedef {{ changed: () => void, now: () => void, restored: (path: string) => void }}
+ *   Hooks What files.js does when a version is picked, "Now" is, a file
+ *   is written back.
+ */
+
+/** @type {{ hooks: Hooks, button: HTMLButtonElement, bar: HTMLElement } | null} */
+let ui = null;
+/** @type {() => any} */
+let viewing = () => null;
+
+/** @param {() => any} fn files.js's `state.viewing`. */
+export function setViewingSource(fn) {
+  viewing = fn;
+}
+
+/**
+ * Show the file's versions: the header button when it has any, and the bar
+ * while one is picked. A file without — and every file while the feature
+ * has never shown one — is left as files.js drew it.
+ * @param {any} v The viewer's file.
+ * @param {ViewerEls} els
+ * @param {Hooks} hooks
+ */
+export function syncOriginals(v, els, hooks) {
+  const o = /** @type {Orig | undefined} */ (v?.orig);
+  if (!o && !ui) return;
+  if (!ui) ui = mount(els, hooks);
+  const { button, bar } = ui;
+  button.classList.toggle('lv-hidden', !o);
+  const ver = o ? pickedVersion(o) : null;
+  if (!o || !ver) {
+    bar.remove();
+    if (o) setButton(button, t('originals.now'), t('originals.now'));
+    return;
+  }
+  setButton(button, formatTimeSmart(ver.at), versionLabel(ver));
+  fillBar(bar, v.path, o, ver);
+  if (bar.parentElement !== els.viewer) els.viewer.insertBefore(bar, els.views);
+}
+
+/** @param {HTMLButtonElement} b @param {string} text @param {string} title */
+function setButton(b, text, title) {
+  /** @type {HTMLElement} */ (b.firstElementChild).textContent = text;
+  b.title = title;
+  b.setAttribute('aria-label', `${t('originals.pick')}: ${title}`);
+}
+
+/** @param {ViewerEls} els @param {Hooks} hooks */
+function mount(els, hooks) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'lv-files-version';
+  button.setAttribute('aria-haspopup', 'menu');
+  button.append(document.createElement('span'));
+  button.insertAdjacentHTML('beforeend', icon('chevron-down', { size: 13 }));
+  button.addEventListener('click', openPicker);
+  els.actions.prepend(button);
+  const bar = document.createElement('div');
+  bar.className = 'lv-files-version-bar';
+  bar.setAttribute('role', 'status');
+  return { hooks, button, bar };
+}
+
+function openPicker() {
+  const v = viewing();
+  const o = /** @type {Orig | undefined} */ (v?.orig);
+  if (!o || !ui) return;
+  const { hooks } = ui;
+  const pick = (/** @type {string | null} */ vid) => () => {
+    if (o.vid === vid) return;
+    o.vid = vid;
+    if (vid) hooks.changed();
+    else hooks.now();
+  };
+  openMenu(
+    ui.button,
+    [
+      { label: t('originals.now'), checked: !o.vid, onSelect: pick(null) },
+      null,
+      // Newest first, as a history reads.
+      ...[...o.items].reverse().map((i) => ({
+        label: versionLabel(i.version),
+        checked: i.version.id === o.vid,
+        onSelect: pick(i.version.id),
+      })),
+    ],
+  );
+}
+
+/**
+ * "Viewing an older version": what it is, or why it holds nothing; back to
+ * now, its download and its restore.
+ * @param {HTMLElement} bar
+ * @param {string} path
+ * @param {Orig} o
+ * @param {Version} ver
+ */
+function fillBar(bar, path, o, ver) {
+  const text = document.createElement('span');
+  text.className = 'lv-files-version-text';
+  text.textContent = !ver.existed
+    ? t('originals.notExisted')
+    : !ver.kept
+      ? t('originals.notKept', { why: t(`originals.reason.${ver.reason || 'read_error'}`) })
+      : t('originals.viewing', { name: versionLabel(ver) });
+  text.title = text.textContent;
+  const button = (/** @type {string} */ label, /** @type {() => void} */ run) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'lv-btn lv-btn-ghost lv-btn-sm';
+    b.textContent = label;
+    b.addEventListener('click', run);
+    return b;
+  };
+  const parts = [text];
+  if (ver.kept) {
+    const dl = document.createElement('a');
+    dl.className = 'lv-btn-icon';
+    dl.href = contentUrl(o, ver.id, true);
+    dl.setAttribute('download', '');
+    dl.title = t('files.download');
+    dl.setAttribute('aria-label', dl.title);
+    dl.innerHTML = icon('download', { size: 14 });
+    parts.push(dl);
+  }
+  parts.push(button(t('originals.backToNow'), () => ui?.hooks.now()));
+  if (ver.kept) parts.push(button(t('originals.restore'), () => void restore(path, o, ver)));
+  bar.replaceChildren(...parts);
+}
 
 /**
  * Write `ver` back over the file at `path`, once the user agrees; then the
- * file reloads and a notice offers to undo it.
+ * viewer is back at "Now" on the restored file, and a notice offers to undo.
  * @param {string} path
  * @param {Orig} o
  * @param {Version} ver

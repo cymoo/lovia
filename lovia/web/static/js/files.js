@@ -430,7 +430,11 @@ async function fetchChanges() {
     // anew, as a task's writes announce nothing here.
     originals.forgetEntries();
     const entries = await originals.loadEntries();
-    byTask = originals.taskPaths(entries, scopeRoot()).filter((p) => !isTouched(p));
+    // Whole paths: the chat's `notes/report.md` is not a task's `report.md`.
+    const root = scopeRoot();
+    const own = (p) =>
+      state.touched.has(touchKey(p)) || (!!root && state.touched.has(`${root}/${p}`));
+    byTask = originals.taskPaths(entries, root).filter((p) => !own(p));
     paths = [...byTask, ...paths].slice(-MAX_TOUCHED);
   }
   const changes = await api.workspaceChanges({ agent: store.agent, paths });
@@ -1313,6 +1317,7 @@ async function restoreViewing() {
 function closeViewer({ forget = true } = {}) {
   if (forget && !state.viewing?.guest) rememberViewing(null);
   dropGuest();
+  _openSeq++; // an open still looking up its versions is dropped
   state.viewing = null;
   els.viewer.classList.add('lv-hidden');
   els.panel.classList.remove('lv-viewing');
@@ -1355,6 +1360,7 @@ export function viewedGuest() {
 export function openGuest(guest) {
   coverList();
   dropGuest();
+  _openSeq++;
   rememberViewing(null); // a reload brings the file back, not the log
   state.viewing = { name: guest.name, guest };
   const name = document.createElement('span');
@@ -1694,21 +1700,35 @@ function diffOf(path) {
   return c && ['modified', 'renamed', 'deleted'].includes(c.status) ? c : null;
 }
 
-/** Whether the viewer's diff is against a version (originals.js), not HEAD. */
-const versionDiff = (v) => !!v?.orig && !state.git;
+/**
+ * The version (originals.js) the diff runs from, or null for git's against
+ * HEAD (or none).
+ */
+const versionDiff = (v) => (v?.orig ? originals.diffAgainst(v.orig, state.git) : null);
 
 /** The "Diff / File" switch above the viewer, for the file on screen. */
 function syncViewerViews() {
   const v = state.viewing;
   const c = v ? diffOf(v.path) : null;
-  els.viewerViews.classList.toggle('lv-hidden', !c && !v?.orig);
-  originals.syncOriginalViews(v, viewEls(), viewHooks, { git: state.git, gitDiff: !!c });
+  const vd = versionDiff(v);
+  els.viewerViews.classList.toggle('lv-hidden', !c && !vd);
+  // "Since last commit" is git's; a version's diff is named by its button.
+  els.viewerViews.querySelector('.lv-files-viewer-base')?.classList.toggle('lv-hidden', !!vd);
+  originals.syncOriginals(v, viewerEls(), viewHooks);
   if (!v) return;
-  if (!c && v.view === 'diff' && !versionDiff(v)) {
+  if (!c && v.view === 'diff' && !vd) {
     void openFile(v.path, { silent: true, view: 'file' }); // committed meanwhile
     return;
   }
-  const deleted = c?.status === 'deleted';
+  // The diff on screen runs from another baseline than it should now (a
+  // version picked, or git's change map came late): draw the right one.
+  if (v.view === 'diff' && v.base !== undefined && v.base !== (vd ?? 'git')) {
+    if (!vd && !v.diff) {
+      els.viewerBody.replaceChildren();
+      void loadDiff(v);
+    } else renderViewerContent();
+  }
+  const deleted = c?.status === 'deleted' && !v.orig?.vid;
   for (const [b, view] of [
     [els.viewDiff, 'diff'],
     [els.viewFile, 'file'],
@@ -1720,51 +1740,58 @@ function syncViewerViews() {
   els.attach.classList.toggle('lv-hidden', deleted || !!v.guest);
 }
 
-const viewEls = () => ({
-  row: els.viewerViews,
-  tabs: /** @type {HTMLElement} */ (els.viewerViews.querySelector('[role="tablist"]')),
-  file: els.viewFile,
-  diff: els.viewDiff,
-  base: els.viewerViews.querySelector('.lv-files-viewer-base'),
+const viewerEls = () => ({
+  actions: /** @type {HTMLElement} */ (els.viewer.querySelector('.lv-files-viewer-actions')),
+  viewer: els.viewer,
+  views: els.viewerViews,
 });
+
+/** Back to "Now" on `path`, read afresh: the live file, its own diff. */
+function backToNow(path) {
+  const v = state.viewing;
+  if (v?.path !== path) return;
+  if (v.orig) v.orig.vid = null;
+  void openFile(path, { silent: true });
+}
 
 /** @type {import('./originals.js').Hooks} */
 const viewHooks = {
-  view: (view) => {
-    const v = state.viewing;
-    if (v?.path && v.view !== view) void openFile(v.path, { silent: true, view });
-  },
   changed: () => {
     syncViewerViews();
     renderViewerContent();
+  },
+  now: () => {
+    if (state.viewing?.path) backToNow(state.viewing.path);
   },
   restored: (path) => {
     const key = touchKey(path);
     state.revs.set(key, (state.revs.get(key) || 0) + 1);
     queueRefresh();
     if (state.mode !== 'changes') void refreshChangeMap();
-    if (state.viewing?.path === path) void openFile(path, { silent: true });
+    backToNow(path);
   },
 };
 
 /**
- * A version (originals.js) in place of the file: its content as the file's
- * own would show, or its diff against the file now.
+ * A version (originals.js) in place of the file: version `vid`'s content as
+ * the file's own would show, or (`diff`) its diff against the file now.
  * @param {NonNullable<typeof state.viewing>} v
+ * @param {string} vid
+ * @param {boolean} diff
  */
-function renderVersion(v) {
-  const diff = v.view === 'diff';
+function renderVersion(v, vid, diff) {
   const o = v.orig;
-  const ver = originals.pickedVersion(o);
+  const ver = o.items.find((i) => i.version.id === vid)?.version;
+  const shows = (/** @type {string} */ id) =>
+    state.viewing?.orig === o && (diff ? versionDiff(state.viewing) : o.vid) === id;
   const again = () => {
     if (state.viewing?.orig === o) renderViewerContent();
   };
   els.mdToggle.classList.add('lv-hidden');
   els.wrapToggle.classList.add('lv-hidden');
   els.copyContent.classList.add('lv-hidden');
-  if (!ver) return;
-  els.viewerBody.appendChild(originals.versionLine(v, { diff }));
-  if (!ver.kept) return; // the line says why
+  // Nothing kept: the bar says why.
+  if (!ver?.kept) return void els.viewerBody.appendChild(viewerNote(t('originals.nothing')));
   if (!diff && (v.kind === 'image' || v.kind === 'pdf')) {
     els.viewerBody.appendChild(originals.originalMedia(v));
     return;
@@ -1773,7 +1800,7 @@ function renderVersion(v) {
     els.viewerBody.appendChild(viewerNote(t('originals.tooBig')));
     return;
   }
-  const got = originals.fetched(o, diff, again);
+  const got = originals.fetched(o, diff, vid, shows, again);
   if (!got) return; // on its way
   if (got.error) {
     els.viewerBody.appendChild(viewerNote(got.error.message || t('files.readFailed')));
@@ -1802,9 +1829,10 @@ function renderVersion(v) {
 /** The text a view shows, for Copy. */
 function shownText(v) {
   if (v.guest) return v.guest.text();
-  if (v.view === 'original' || (v.view === 'diff' && versionDiff(v))) {
+  const vid = v.view === 'diff' ? versionDiff(v) : v.orig?.vid;
+  if (vid) {
     const got = v.view === 'diff' ? v.orig.diff : v.orig.text;
-    const value = got?.vid === v.orig.vid ? got.value : null;
+    const value = got?.vid === vid ? got.value : null;
     return v.view === 'diff' ? value?.diff : value;
   }
   return v.view === 'diff' ? v.diff?.diff : v.content;
@@ -1904,6 +1932,13 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     state.viewing = null;
     store.emit('viewer-changed');
   }
+  if (originals.originalsOn() && state.viewing?.path !== path) {
+    // While this file's versions are looked up, nothing of the last one's —
+    // its restore least of all — stays under this file's name.
+    state.viewing = null;
+    els.viewerBody.replaceChildren();
+    syncViewerViews();
+  }
   // The header names the file; its folder is in the tooltip, and "⋯" shows
   // it in the tree. A long name gives way in its middle, so the extension —
   // what kind of file this is — stays in view. An absolute path (outside the
@@ -1961,20 +1996,20 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   const change = diffOf(path);
   let shown =
     change?.status === 'deleted' ? 'diff' : change ? (view ?? same?.view ?? 'file') : 'file';
-  const want = view ?? same?.view;
-  if (orig && want === 'original') shown = 'original';
-  // Outside git, from the change list a text file opens on its diff against
-  // the version before the last message.
-  else if (orig && !state.git && want === 'diff') {
-    shown = same || originals.canCompare(orig, kind) ? 'diff' : 'file';
-  } else if (shown === 'original') shown = 'file'; // its versions are gone
+  const vd = orig ? originals.diffAgainst(orig, state.git) : null;
+  // A diff from a version: outside git, from the change list, a text file
+  // opens on what the latest message changed; a picked version keeps it.
+  if (vd && !change && (view ?? same?.view) === 'diff') {
+    shown = same || originals.canCompare(orig, kind, state.git) ? 'diff' : 'file';
+  }
   // The last diff stays up while a fresh one loads: an agent's edits don't strobe it.
-  const diff = shown === 'diff' && !(orig && !state.git) ? same?.diff : undefined;
+  const diff = shown === 'diff' && !vd ? same?.diff : undefined;
   state.viewing = { path, kind, name, raw: same?.raw ?? false, view: shown, diff, orig };
   if (!silent) renderList();
   if (!silent && state.mode !== 'changes') void refreshChangeMap();
   syncViewerViews();
-  if (shown === 'original' || (shown === 'diff' && versionDiff(state.viewing))) {
+  // A version on screen: nothing of the live file is read.
+  if ((shown === 'diff' && vd) || (shown !== 'diff' && orig?.vid)) {
     renderViewerContent();
     return true;
   }
@@ -2127,7 +2162,10 @@ function renderViewerContent() {
     return;
   }
   els.viewerBody.replaceChildren();
-  if (v.view === 'original' || (v.view === 'diff' && versionDiff(v))) return renderVersion(v);
+  const vd = v.view === 'diff' ? versionDiff(v) : null;
+  if (v.view === 'diff') v.base = vd ?? 'git'; // what syncViewerViews checks
+  if (vd) return renderVersion(v, vd, true);
+  if (v.view !== 'diff' && v.orig?.vid) return renderVersion(v, v.orig.vid, false);
   if (v.view === 'diff') {
     if (!v.diff) return; // still loading
     els.mdToggle.classList.add('lv-hidden');
@@ -2506,6 +2544,7 @@ export function initFiles() {
     if (zoomImage(e.target)) return;
     const a = e.target.closest('a[href]');
     if (!a || !els.viewerBody.contains(a)) return;
+    if (a.hasAttribute('download')) return; // a download link, not a reference
     // `wsPath` is the reference as authored: the renderer points the href at
     // the raw endpoint (which is what a new tab or the reader dialog needs),
     // but in the panel a workspace file opens in the viewer instead.
@@ -2584,6 +2623,19 @@ export function initFiles() {
     if (filesShown() || !store.streaming) return;
     state.unseen.add(key);
     renderBadge();
+  });
+  // A run ended — a task's, say, whose writes announce nothing here: the
+  // open file picks up versions it kept.
+  store.on('runs-changed', async () => {
+    if (!originals.originalsOn()) return;
+    originals.forgetEntries();
+    const v = state.viewing;
+    if (!v?.path) return;
+    const entry = originals.findEntry(await originals.loadEntries(), v.path, scopeRoot());
+    const ids = (e) => (e ? e.versions.map((x) => x.id).join() : '');
+    if (state.viewing === v && ids(entry) !== ids(v.orig?.entry)) {
+      void openFile(v.path, { silent: true });
+    }
   });
   store.on('workspace-maybe-stale', () => {
     state.stale = true;

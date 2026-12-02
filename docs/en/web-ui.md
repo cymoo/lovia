@@ -599,14 +599,16 @@ host that holds the files, limited to `git rev-parse`, `git status` and
 
 **Earlier versions.** Before a message's first `write_file` or `edit_file` of a
 file — the chat's own or one of its tasks' — lovia web keeps what the file
-held. Such a file opens with **Now / Original / Compare**: *Original* shows the
-picked version as the file itself would show (and downloads it), *Compare* its
-line diff against the file now — in a git work tree Compare stays the diff
-against the last commit. A picker beside them chooses the version, by default
-the one before the latest message. **Restore this version** writes it back
-after one confirmation, keeping what the file held as a version first: the
-notice's **Undo**, or picking that version, puts it back. Outside git, a file
-from the change list opens on Compare. A file only a task wrote is listed under
+held. Such a file gets a **Now** button in the viewer's header, listing its
+versions. At *Now* the viewer is as before, except that outside git the Diff
+tab shows what the latest message changed (in a git work tree it stays the
+diff against the last commit), and a text file from the change list opens on
+it. Pick a version and a bar under the header says so: *File* shows that
+version as the file itself would show, *Diff* that version against the file
+now (in git too), and the bar offers **Back to now**, a download and
+**Restore this version**, which writes it back after one confirmation,
+keeping what the file held as a version first: the notice's **Undo**, or
+picking that version, puts it back. A file only a task wrote is listed under
 Changes with a *Task* mark. Only the file tools are covered: a shell command's
 changes have no versions, and a file the assistant created says so but isn't
 deleted by a restore. Copies — of files outside the workspace too — are kept

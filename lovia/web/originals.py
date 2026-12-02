@@ -767,11 +767,15 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         async with _view(cfg) as files:
             await _must_read(files, entry.path)
             try:
-                now = await files.read_bytes(entry.path, max_bytes=MAX_DIFF_BYTES)
+                # Up to a version's own cap: an identical copy, however big,
+                # is "no change" rather than "too large".
+                now = await files.read_bytes(entry.path, max_bytes=MAX_FILE_BYTES)
             except FileTooLargeError:
                 return WorkspaceDiff(path=entry.path, diff="", truncated=True)
         if now.path != entry.path:
             raise _moved(now.path)
+        if now.data == old:  # binary or not: nothing changed
+            return WorkspaceDiff(path=entry.path, diff="")
         return await asyncio.to_thread(_unified, entry.path, old, now.data)
 
     def _moved(where: str) -> WebError:

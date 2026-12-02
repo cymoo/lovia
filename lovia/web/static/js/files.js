@@ -1728,7 +1728,7 @@ function syncViewerViews() {
       void loadDiff(v);
     } else renderViewerContent();
   }
-  const deleted = c?.status === 'deleted' && !v.orig?.vid;
+  const deleted = c?.status === 'deleted' && !v.orig?.vid && !(v.orig && v.view === 'file');
   for (const [b, view] of [
     [els.viewDiff, 'diff'],
     [els.viewFile, 'file'],
@@ -1747,11 +1747,12 @@ const viewerEls = () => ({
 });
 
 /** Back to "Now" on `path`, read afresh: the live file, its own diff. */
-function backToNow(path) {
+/** @param {string} path @param {'file'} [view] After a write-back: the file it wrote. */
+function backToNow(path, view) {
   const v = state.viewing;
   if (v?.path !== path) return;
   if (v.orig) v.orig.vid = null;
-  void openFile(path, { silent: true });
+  void openFile(path, { silent: true, view });
 }
 
 /** @type {import('./originals.js').Hooks} */
@@ -1768,7 +1769,7 @@ const viewHooks = {
     state.revs.set(key, (state.revs.get(key) || 0) + 1);
     queueRefresh();
     if (state.mode !== 'changes') void refreshChangeMap();
-    backToNow(path);
+    backToNow(path, 'file');
   },
   // The diff "Undo changes" waits for: the button, and that diff only if
   // it is what is on screen — a file's live preview stays as drawn.
@@ -2020,9 +2021,10 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     orig = entry ? originals.originalState(entry, same?.orig) : null;
   }
   const change = diffOf(path);
-  // A file git sees deleted has only its diff — unless a version is on screen.
+  // A file git sees deleted has only its diff — unless a version is on
+  // screen, or a write-back just made it again (git's word is stale then).
   let shown =
-    change?.status === 'deleted' && !orig?.vid
+    change?.status === 'deleted' && !orig?.vid && !(orig && view === 'file')
       ? 'diff'
       : change
         ? (view ?? same?.view ?? 'file')
@@ -2667,12 +2669,22 @@ export function initFiles() {
   });
   // A run ended — a task's, say, whose writes announce nothing here: the
   // open file picks up versions it kept.
-  store.on('runs-changed', () => {
+  store.on('runs-changed', async () => {
     if (!originals.originalsOn()) return;
     originals.forgetEntries();
     queueRefresh(); // the list: a task's files, too
-    // The open file, both sides: a task may have written it again.
-    if (state.viewing?.path) void openFile(state.viewing.path, { silent: true });
+    // The signal names no chat: the open file is drawn again only when what
+    // it shows may have moved — a diff, or a history that changed. A live
+    // preview (an HTML page being read) stays mounted.
+    const v = state.viewing;
+    if (!v?.path) return;
+    const chat = store.sessionId;
+    const entry = originals.findEntry(await originals.loadEntries(), v.path, scopeRoot());
+    if (state.viewing !== v || chat !== store.sessionId) return;
+    const ids = (e) => (e ? e.versions.map((x) => x.id).join() : '');
+    if (v.view === 'diff' || ids(entry) !== ids(v.orig?.entry)) {
+      void openFile(v.path, { silent: true });
+    }
   });
   store.on('workspace-maybe-stale', () => {
     state.stale = true;

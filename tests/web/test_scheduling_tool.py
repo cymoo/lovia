@@ -216,6 +216,43 @@ async def test_pins_agent_from_context() -> None:
     assert row.agent == "researcher"
 
 
+async def test_a_schedule_fires_on_its_chats_agent_not_a_namesake() -> None:
+    """Two served agents cloned from one share its name: the schedule keeps
+    the key its chat's agent is served under, or its fires would run on
+    whichever key the name finds first."""
+    store = ChatStore.in_memory()
+    args = {"instruction": "x", "trigger_kind": "every", "trigger_expr": "300"}
+    fast = ScriptedProvider([text("fast fired")])
+    smart = ScriptedProvider(
+        [call("schedule_run", args, call_id="c1"), text("set"), text("smart fired")]
+    )
+    base = Agent(name="assistant", plugins=[Scheduling(store)])
+    app = create_app(
+        {"fast": base.clone(model=fast), "smart": base.clone(model=smart)},
+        store=store,
+        titles=False,
+    )
+    async with _client(app) as ac:
+        task, _ = _spawn(
+            ac,
+            "/api/chat/stream",
+            json={"message": "please", "session_id": "s1", "agent": "smart"},
+        )
+        await _wait_run(ac, "s1", status="blocked_on_approval")
+        await ac.post(
+            "/api/chat/approve",
+            json={"session_id": "s1", "call_id": "c1", "decision": "approve"},
+        )
+        await asyncio.wait_for(task, timeout=5)
+        await _drain_runs(app.state.deps)
+        (row,) = await store.list_schedules()
+        assert row.agent == "smart"
+        await Scheduler(app.state.deps).fire_now(row)
+        rec = await _wait_outcome(store, f"schedule:{row.id}")
+    assert (rec.agent, rec.status) == ("smart", "completed")
+    assert (len(fast.calls), len(smart.calls)) == (0, 3)
+
+
 @pytest.mark.asyncio
 async def test_invalid_interval_creates_no_row() -> None:
     store = ChatStore.in_memory()

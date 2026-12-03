@@ -75,6 +75,20 @@ def test_a_late_change_list_is_not_drawn_over_the_next_chat_in_its_folder(
         expect(page.locator(STAT)).to_have_text("+2")
 
 
+def test_the_next_chats_list_says_loading_not_that_it_changed_nothing(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT)
+    pattern = f"**/api/workspace/changes?*session={OTHER}*"
+    release = held(page, pattern)
+    with page.expect_request(pattern):
+        switch_chat(page, OTHER)  # it changed docs/guide.md
+    expect(page.locator(LIST)).to_have_text("Loading…")  # once the wait is felt
+    expect(page.locator(LIST)).not_to_contain_text("No files changed")
+    release()
+    expect(names(page)).to_have_text(["guide.md"])
+
+
 # ---- Kept across a reload or a folder switch --------------------------------------
 
 
@@ -233,3 +247,20 @@ def test_a_chat_switch_leaves_the_keyboard_on_the_lists_tab_stop(
     switch_chat(page, ALT)  # another folder: its list starts over
     expect(names(page)).to_have_text(["report.md"])
     expect(row(page, "report.md")).to_be_focused()
+
+
+def test_a_click_while_the_next_list_loads_keeps_focus_out_of_it(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT)
+    row(page, "report.md").focus()
+    pattern = f"**/api/workspace/changes?*session={OTHER}*"
+    release = held(page, pattern)
+    with page.expect_request(pattern):
+        switch_chat(page, OTHER)  # CHAT's rows go; OTHER's are on their way
+    box = page.locator("#transcript").bounding_box()
+    page.mouse.click(box["x"] + 8, box["y"] + box["height"] / 2)  # blank space
+    assert page.evaluate("() => document.activeElement === document.body")
+    release()
+    expect(names(page)).to_have_text(["guide.md"])
+    assert page.evaluate("() => document.activeElement === document.body")

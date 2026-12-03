@@ -110,6 +110,9 @@ const state = {
   unseen: new Set(),
   failure: /** @type {string | null} */ (null), // why the last listing failed: the list shows it, and a retry
   loading: false, // the newest listing is still out
+  // The chat on screen has no change list of its own yet: what is left of the
+  // last one's would say this one changed nothing.
+  unlisted: false,
   // The tab whose listing is still out and whose list had nothing to show
   // once the wait was felt: it says "Loading…".
   slow: /** @type {string | null} */ (null),
@@ -464,7 +467,8 @@ async function refresh() {
   // folder on another machine): a local one answers before the eye asks.
   clearTimeout(_slowTimer);
   _slowTimer = setTimeout(() => {
-    const empty = state.mode === 'changes' ? !state.entries.length : !tree.listings.has('');
+    const empty =
+      state.mode === 'changes' ? !state.entries.length || state.unlisted : !tree.listings.has('');
     if (!empty) return;
     state.slow = state.mode;
     drawList();
@@ -482,6 +486,7 @@ async function refresh() {
   clearTimeout(_slowTimer);
   state.loading = false;
   state.slow = null;
+  if (state.mode === 'changes') state.unlisted = false;
   if (_refreshAgain) queueRefresh();
   // The list is the failure and its retry until a listing works.
   state.failure = failure ? failure.message || t('files.loadFailed') : null;
@@ -950,6 +955,7 @@ function moveStop(row) {
 function listView(pinned, focused) {
   if (state.slow === state.mode) return { kind: 'loading' };
   if (state.failure !== null) return { kind: 'failed', message: state.failure };
+  if (state.mode === 'changes' && state.unlisted) return { kind: 'pending' }; // "Loading…" once the wait is felt
   const needle = state.filter.toLowerCase();
   const active = fileViewing()?.path ?? null;
   if (state.mode === 'browse') {
@@ -2241,6 +2247,12 @@ export function initFiles() {
     const row = e.target instanceof HTMLElement ? e.target.closest('.lv-file-row') : null;
     if (row instanceof HTMLElement && row.tabIndex !== 0) moveStop(row);
   });
+  // Owed focus is only for a list that lands with no move of the user's since.
+  const forgo = () => {
+    _focusOwed = false;
+  };
+  document.addEventListener('pointerdown', forgo, true);
+  document.addEventListener('focusin', forgo);
   els.modalClose.innerHTML = icon('x', { size: 16 });
   let tabs = null;
   try {
@@ -2382,6 +2394,7 @@ export function initFiles() {
     // A change list still out was asked with the last chat's files: its
     // answer is not this chat's, and this chat asks for its own (below).
     if (state.loading && state.mode === 'changes') dropListing();
+    state.unlisted = true;
     state.touched.clear();
     state.byTask = new Set();
     state.kept = new Map();

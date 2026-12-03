@@ -193,7 +193,10 @@ def test_two_picks_in_one_chat_reach_the_server_in_the_order_made(
 
 
 def test_a_chat_on_the_default_follows_a_change_of_default(page: Any, url: str) -> None:
-    load(page, f"{url}?session={CHAT}")
+    # The change is heard on the event stream: it must be open before the
+    # change is made (the server replays nothing to a late listener).
+    with page.expect_response(lambda r: "/api/events" in r.url):
+        load(page, f"{url}?session={CHAT}")
     expect(page.locator(CHIP)).to_have_text("Alpha")
     roles = """(chat) => window.lovia.fetch('/api/config/roles', {
         method: 'PUT',

@@ -15,8 +15,9 @@ import { toast } from './toast.js';
 import { confirmDialog, segmented } from './ui.js';
 import { icon } from './icons.js';
 
-/** The last refresh asked for. @type {Promise<any> | null} */
-let _newestConfig = null;
+// Refreshes are numbered as asked; `_configShown` is the one in the cache.
+let _configAsked = 0;
+let _configShown = 0;
 /**
  * A chat's picks still on their way: the last one's value and its answer.
  * @type {Map<string, { value: string | null, sent: Promise<any> }>}
@@ -24,27 +25,20 @@ let _newestConfig = null;
 const _picks = new Map();
 
 /**
- * Fetch (or refresh) the masked config document into store.modelConfig. Of
- * overlapping refreshes only the last one asked is kept — an older answer
- * landing after it would put back the config from before a change — and
- * the older ones' callers get that one's document.
+ * Fetch (or refresh) the masked config document into store.modelConfig.
+ * Overlapping refreshes apply in the order asked, never backwards: an
+ * answer older than the one in the cache is dropped, as it would put back
+ * the config from before a change. Each caller gets what the cache holds.
  */
-export function loadConfig() {
-  /** @type {Promise<any>} */
-  const mine = api.getConfig().then(
-    (doc) => {
-      if (_newestConfig !== mine) return _newestConfig;
-      store.modelConfig = doc;
-      store.emit('config-loaded', doc);
-      return doc;
-    },
-    (err) => {
-      if (_newestConfig !== mine) return _newestConfig;
-      throw err;
-    },
-  );
-  _newestConfig = mine;
-  return mine;
+export async function loadConfig() {
+  const mine = ++_configAsked;
+  const doc = await api.getConfig();
+  if (mine > _configShown) {
+    _configShown = mine;
+    store.modelConfig = doc;
+    store.emit('config-loaded', doc);
+  }
+  return store.modelConfig;
 }
 
 export function cfg() {

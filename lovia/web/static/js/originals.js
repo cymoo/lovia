@@ -24,7 +24,7 @@ import { isRemote, scopeRoot } from './workspaces.js';
  *   menu row: a run of neighbours holding the same content.
  * @typedef {{ vid: string, value?: any, error?: Error }} Got
  * @typedef {{ entry: Entry, items: Item[], vid: string | null,
- *   text?: Got, diff?: Got, asked?: Record<string, string>, done?: boolean }} Orig
+ *   text?: Got, diff?: Got, asked?: Record<string, { vid: string }>, done?: boolean }} Orig
  *   What the viewer knows of a file's versions; `vid` null is "Now". A new
  *   one on every (re)open, so what was asked for an older one never lands
  *   here. `done`: the file was written back from it, so its diff no longer
@@ -277,8 +277,9 @@ export function fetched(o, diff, vid, done) {
   const slot = diff ? 'diff' : 'text';
   if (o[slot]?.vid === vid) return o[slot];
   o.asked ??= {};
-  if (o.asked[slot] === vid) return undefined;
-  o.asked[slot] = vid;
+  if (o.asked[slot]?.vid === vid) return undefined;
+  // By identity, not by version: A asked, then B, then A again are three asks.
+  const mine = (o.asked[slot] = { vid });
   const where = { session: store.sessionId, key: o.entry.key, version: vid };
   const ask = diff ? api.originalDiff(where) : textOf(api.originalUrl({ ...where, download: true }));
   ask
@@ -286,7 +287,7 @@ export function fetched(o, diff, vid, done) {
     .then((got) => {
       // Only the newest ask is kept: an older one landing last would put
       // back a version no longer picked, and Copy would find nothing.
-      if (o.asked?.[slot] !== vid) return;
+      if (o.asked?.[slot] !== mine) return;
       delete o.asked[slot];
       o[slot] = got;
       done();

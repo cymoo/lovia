@@ -13,6 +13,7 @@ Preact is not a script tag either, nor optional: it is an ES module that
 so it works under any path prefix and never meets a deployer's import map.
 A static import takes no `integrity`; its hash below is checked by the test.
 `preact.d.ts` beside it types the few exports the UI calls, for `checkJs`.
+The module carries no notice of its own, so `preact.LICENSE` ships beside it.
 
 | File | Package | Version | License | Source |
 | --- | --- | --- | --- | --- |

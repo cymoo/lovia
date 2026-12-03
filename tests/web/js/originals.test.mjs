@@ -204,6 +204,26 @@ test('of two versions asked for, only the newest one asked is kept, whatever lan
   assert.deepEqual(plain(fetched(o, true, 'B', () => {})), { vid: 'B', value: { diff: 'b' } });
 });
 
+test('a version asked for again is a new ask: the first answer for it is dropped', async () => {
+  const asks = [];
+  context.store.sessionId = 's';
+  context.api = {
+    originalDiff: ({ version }) =>
+      new Promise((ok, no) => asks.push({ version, ok, no })),
+  };
+  const o = { entry: { key: 'k' }, items: [], vid: null };
+  const drawn = [];
+  for (const vid of ['A', 'B', 'A']) fetched(o, true, vid, () => drawn.push(vid));
+  assert.deepEqual(asks.map((a) => a.version), ['A', 'B', 'A']);
+  asks[0].no(new Error('first A failed')); // not the A now asked for
+  await new Promise((r) => setTimeout(r));
+  assert.equal(o.diff, undefined);
+  asks[2].ok({ diff: 'a' });
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(drawn, ['A']);
+  assert.deepEqual(plain(o.diff), { vid: 'A', value: { diff: 'a' } });
+});
+
 const entries = [
   { key: 'a', workspace: '/w/a', path: 'report.html', versions: [ver()] },
   { key: 'b', workspace: '/w/b', path: 'report.html', versions: [ver({ task: true })] },

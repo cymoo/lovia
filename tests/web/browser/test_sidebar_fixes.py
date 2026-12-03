@@ -34,6 +34,7 @@ from .test_sidebar import (
     events_open,
     group,
     item,
+    lists_in,
     open_app,
     pick,
     row,
@@ -156,6 +157,21 @@ SOURCES = """(() => {
 })();"""
 
 
+def stream_down(page: Any) -> None:
+    """The lifecycle stream drops: what changes now reaches the page by no
+    event (needs ``SOURCES``)."""
+    page.evaluate("() => window.__sources.forEach((s) => s.close())")
+
+
+def stream_back(page: Any) -> None:
+    """It comes back: the page refetches what it may have missed."""
+    page.evaluate(
+        """() => window.__sources
+            .filter((s) => s.url.includes('/api/events'))
+            .forEach((s) => s.dispatchEvent(new Event('open')))"""
+    )
+
+
 def test_a_delete_while_the_stream_was_down_shows_once_it_is_back(
     page: Any, site: Site
 ) -> None:
@@ -163,18 +179,82 @@ def test_a_delete_while_the_stream_was_down_shows_once_it_is_back(
     ids = site.chats(chat("Open and doomed"), chat("Other"))
     open_app(page, site, ids["Open and doomed"])
     events_open(page)
-    # The stream drops: the delete's notice reaches no one.
-    page.evaluate("() => window.__sources.forEach((s) => s.close())")
+    stream_down(page)
     site.api("DELETE", f"/api/sessions/{ids['Open and doomed']}")
-    # It comes back: the page refetches what it may have missed.
-    page.evaluate(
-        """() => window.__sources
-            .filter((s) => s.url.includes('/api/events'))
-            .forEach((s) => s.dispatchEvent(new Event('open')))"""
-    )
+    stream_back(page)
     expect(row(page, "Open and doomed")).to_have_count(0)
     expect(page.locator(TITLE)).to_have_text("New chat")
     assert "session=" not in page.url
+
+
+def test_a_title_cleared_while_the_stream_was_down_shows_in_the_header(
+    page: Any, site: Site
+) -> None:
+    page.add_init_script(SOURCES)
+    ids = site.chats(chat("Named"), chat("Other"))
+    open_app(page, site, ids["Named"])
+    events_open(page)
+    expect(page.locator(TITLE)).to_have_text("Named")
+    stream_down(page)
+    site.api("PATCH", f"/api/sessions/{ids['Named']}", {"title": ""})
+    stream_back(page)
+    expect(row(page, "New chat")).to_be_visible()
+    expect(page.locator(TITLE)).to_have_text("New chat")
+
+
+def test_an_archive_while_the_stream_was_down_reaches_the_header_menu(
+    page: Any, site: Site
+) -> None:
+    page.add_init_script(SOURCES)
+    ids = site.chats(chat("Put away"), chat("Other"))
+    open_app(page, site, ids["Put away"])
+    events_open(page)
+    stream_down(page)
+    site.api("PATCH", f"/api/sessions/{ids['Put away']}", {"archived": True})
+    stream_back(page)
+    expect(row(page, "Put away")).to_have_count(0)
+    page.locator("#chat-menu-btn").click()
+    expect(item(page, "Unarchive")).to_be_visible()
+
+
+def test_deleting_every_chat_elsewhere_clears_every_draft(
+    page: Any, site: Site
+) -> None:
+    site.chats(chat("Listed"))
+    open_app(page, site)
+    events_open(page)
+    # A draft of a chat this page doesn't list, and a new chat's.
+    page.evaluate(
+        """() => {
+            const draft = JSON.stringify({ text: 'kept?', ts: Date.now() });
+            localStorage.setItem('lovia-draft:' + 'e'.repeat(32), draft);
+            localStorage.setItem('lovia-draft:new', draft);
+        }"""
+    )
+    site.api("DELETE", "/api/sessions")
+    expect(page.locator(f"{LIST} .lv-session-item")).to_have_count(0)
+    drafts = page.evaluate(
+        """() => Object.keys(localStorage)
+            .filter((k) => k.startsWith('lovia-draft:')).sort()"""
+    )
+    assert drafts == ["lovia-draft:new"]
+
+
+def test_the_header_menu_of_an_unlisted_chat_deleted_elsewhere_hands_focus_on(
+    page: Any, site: Site
+) -> None:
+    # Archived: open, but not in the list of chats in use.
+    ids = site.chats(chat("Put away", archived=True), chat("Listed"))
+    open_app(page, site, ids["Put away"])
+    events_open(page)
+    expect(page.locator(TITLE)).to_have_text("Put away")
+    page.locator("#chat-menu-btn").click()
+    menu = page.locator(".lv-popup-menu")
+    expect(item(page, "Pin")).to_be_focused()
+    site.api("DELETE", f"/api/sessions/{ids['Put away']}")
+    expect(menu).to_have_count(0)
+    expect(page.locator(TITLE)).to_have_text("New chat")
+    expect(page.locator("#prompt")).to_be_focused()
 
 
 def test_a_delete_elsewhere_while_typing_leaves_no_draft_behind(
@@ -264,6 +344,50 @@ def test_focus_does_not_wait_for_a_list_that_will_never_be_drawn(
     titles(group(page, "Pinned")).to_have_text(["Pin me"])
     expect(more(page, "Pin me")).to_be_focused()
     stalled[0].continue_()
+
+
+# Counts the page's `session_updated` events as they arrive.
+UPDATED = """(() => {
+  window.__updated = 0;
+  const Base = window.EventSource;
+  if (!Base) return;
+  window.EventSource = class extends Base {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('session_updated', () => { window.__updated += 1; });
+    }
+  };
+})();"""
+
+
+def test_focus_follows_a_list_drawn_while_the_actions_own_list_stalls(
+    page: Any, site: Site
+) -> None:
+    page.add_init_script(UPDATED)
+    ids = site.chats(chat("Pin me"), chat("Bystander"))
+    open_app(page, site)
+    events_open(page)
+    patches: list[Any] = []
+    page.route(
+        f"**/api/sessions/{ids['Pin me']}",
+        lambda r: patches.append(r) if r.request.method == "PATCH" else r.continue_(),
+    )
+    row_menu(page, "Pin me")
+    with page.expect_request(lambda r: r.method == "PATCH"):
+        pick(page, "Pin")
+    # The pin lands; its event's refresh draws it before the answer comes.
+    answer = patches[0].fetch()
+    page.wait_for_function("() => window.__updated >= 1")
+    lists_in(page)
+    titles(group(page, "Pinned")).to_have_text(["Pin me"])
+    # The pin's own list then stalls.
+    stalled: list[Any] = []
+    page.route("**/api/sessions?*", lambda r: stalled.append(r))
+    with page.expect_request("**/api/sessions?*"):
+        patches[0].fulfill(response=answer)
+    expect(more(page, "Pin me")).to_be_focused()
+    for r in stalled:
+        r.continue_()
 
 
 def test_rename_save_and_cancel_keep_focus_on_the_rows_button(

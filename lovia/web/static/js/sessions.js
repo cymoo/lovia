@@ -201,8 +201,10 @@ export function initEventStream() {
   es.onopen = () => {
     _eventsLive = true;
     clearTimeout(_pollTimer);
-    // A chat deleted while the stream was down told no one: the open one too.
-    void refresh().then(listsIn).then(checkOpenChat);
+    // What changed while the stream was down told no one: the open chat
+    // too, which the list drawn next may not carry.
+    _checkOpen = true;
+    void refresh();
     // Every (re)connect: state that only events keep current may have moved
     // while disconnected — listeners resync what the list snapshot can't.
     store.emit('events-open');
@@ -540,9 +542,6 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
   const grouped = !query && !archived && canAddWorkspace() && sidebarView() === 'groups';
   const runsStamp = ++_runsSent;
   _listsOut += 1;
-  /** @type {() => void} */
-  let drawn = () => {};
-  _latestList = new Promise((done) => { drawn = done; });
   try {
     const [sessions, runs] = await Promise.all([
       // Fetch one row past the page: its presence answers "is there more?"
@@ -591,6 +590,11 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
     _runsPrimed = true;
     _listLoaded = true;
     renderSessions();
+    placeFocus(seq);
+    if (_checkOpen) {
+      _checkOpen = false;
+      void checkOpenChat();
+    }
     loadCurrentTasks();
     // Each snapshot (after a reconnect too) carries per-chat state that
     // events may have missed, such as a chat's permission mode.
@@ -599,26 +603,12 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
     console.error('loadSessions:', err);
   } finally {
     _listsOut -= 1;
-    drawn();
   }
 }
 
-/** Settles once the newest list asked for is in (and drawn, unless it failed). */
-let _latestList = Promise.resolve();
-
-/**
- * Resolves once the newest list asked for is in: a load can return
- * superseded by a newer one (an event's refresh) still on its way. An older
- * one still out is not waited for — its answer is never drawn.
- * @returns {Promise<void>}
- */
-async function listsIn() {
-  let latest;
-  do {
-    latest = _latestList;
-    await latest;
-  } while (latest !== _latestList);
-}
+// The stream (re)opened: the next list drawn is checked for the open chat
+// (checkOpenChat).
+let _checkOpen = false;
 
 // ---- Background tasks (this chat's subagent sessions) --------------------
 // Task sessions never appear in the chat list; they belong to the chat that
@@ -687,37 +677,67 @@ function focusLost() {
 }
 
 /**
+ * Where focus goes once lost after an action (a row's, or Load more): set
+ * when the action is done, tried on every list drawn from then on while
+ * focus is lost, and done once a list asked for since then is drawn. Never
+ * waits on a request: whichever list shows the outcome first places it.
+ * Dropped when the user moves focus or presses anywhere, or the chat switches.
+ * @type {{ since: number, find: () => HTMLElement | null } | null}
+ */
+let _aim = null;
+/** What the aim last focused: its own focus is not the user's move. */
+let _aimed = /** @type {EventTarget | null} */ (null);
+
+/** @param {() => HTMLElement | null} find What to focus, in the list as drawn then. */
+function aimFocus(find) {
+  _aim = { since: _loadSeq, find };
+  placeFocus(0);
+}
+
+/** @param {number} seq The list fetch just drawn (0: a draw from what is known). */
+function placeFocus(seq) {
+  const aim = _aim;
+  if (!aim) return;
+  if (focusLost()) {
+    const el = aim.find();
+    _aimed = el;
+    el?.focus();
+  }
+  if (seq && seq >= aim.since) _aim = null;
+}
+
+/**
  * After a row's action, focus lost on the way (the menu closed, a dialog
  * did, the row moved or left) goes back to the row's "⋯" — or, once the row
- * has left the list, to the row in its place, or the list itself. Waits for
- * the lists asked for meanwhile (an event's refresh) to be drawn first.
+ * has left the list, to the row in its place, or a control always there.
  * @param {Promise<unknown>} action
  * @param {string} id
  */
 async function keepFocus(action, id) {
   const before = rowIds();
   await action;
-  await listsIn();
-  if (focusLost()) focusRow(before, id);
+  aimFocus(() => rowTarget(before, id));
 }
 
 /**
- * Focus row `id`'s "⋯" while it is listed; else the row now in its place
+ * Row `id`'s "⋯" while it is listed; else the row now in its place
  * (`before`: the rows' ids before it went), else a control that is always there.
  * @param {string[]} before
  * @param {string} id
+ * @returns {HTMLElement | null}
  */
-function focusRow(before, id) {
+function rowTarget(before, id) {
   const to = focusAfter(before, id, rowIds());
-  if (to === id) rowButton(id, '.lv-session-more')?.focus();
-  else if (to) rowButton(to, '.lv-session-main')?.focus();
-  else focusListControl();
+  if (to === id) return rowButton(id, '.lv-session-more');
+  return to ? rowButton(to, '.lv-session-main') : listControl();
 }
 
-/** No row to focus: the first group's toggle, else New chat. */
-function focusListControl() {
-  const toggle = sessionsList?.querySelector('.lv-ws-group-toggle');
-  /** @type {HTMLElement | null | undefined} */ (toggle ?? document.getElementById('new-chat'))?.focus();
+/** No row to focus: the first group's toggle, else New chat. @returns {HTMLElement | null} */
+function listControl() {
+  const toggle = /** @type {HTMLElement | null | undefined} */ (
+    sessionsList?.querySelector('.lv-ws-group-toggle')
+  );
+  return toggle ?? document.getElementById('new-chat');
 }
 
 /** What the list's controls do (session-list-view.js draws them). */
@@ -743,16 +763,15 @@ const _listActions = {
     _groupShown.delete(key);
     renderSessions();
   },
-  loadMore: async () => {
+  loadMore: () => {
     const before = rowIds();
     _flatLimit += FLAT_PAGE;
-    await loadSessions();
-    await listsIn();
+    void loadSessions();
     // The button goes once all are in: on to the first row it brought.
-    if (!focusLost()) return;
-    const to = firstLoaded(before, rowIds());
-    if (to) rowButton(to, '.lv-session-main')?.focus();
-    else focusListControl();
+    aimFocus(() => {
+      const to = firstLoaded(before, rowIds());
+      return to ? rowButton(to, '.lv-session-main') : listControl();
+    });
   },
   addFolder: () => void addWorkspaceDialog(),
 };
@@ -787,6 +806,7 @@ function renderSessions() {
   _drawn = key;
   drawSessionList(sessionsList, _label, { label: labelView(input), body: listBody(input) }, _listActions);
   syncHeader();
+  placeFocus(0); // a row the aim is on may have moved, or come
 }
 
 /**
@@ -832,9 +852,14 @@ function viewMenu(grouped) {
   ];
 }
 
+/** The open chat's header and kept meta, from its row in the list drawn. */
 function syncHeader() {
   const active = store.sessions.find((s) => s.id === store.sessionId);
-  if (active?.title && chatTitleEl) chatTitleEl.textContent = active.title;
+  if (!active) return;
+  if (chatTitleEl) chatTitleEl.textContent = active.title || t('session.newChat');
+  if (_openMeta?.id === active.id) {
+    Object.assign(_openMeta, { title: active.title, pinned: active.pinned, archived: active.archived });
+  }
 }
 
 // ---- Update a single session's title wherever it shows ------------------
@@ -1038,7 +1063,8 @@ async function togglePin(s) {
   // A pin moves the chat between the Pinned section and its place in the
   // list, and shifts what the window holds: refetch, under the active
   // filter (the server's session_updated refetches too, perhaps first).
-  await loadSessions();
+  // Not waited for: the action is done once the server has it.
+  void loadSessions();
 }
 
 async function toggleArchive(s) {
@@ -1055,7 +1081,7 @@ async function toggleArchive(s) {
   // The open chat leaves the list with this: its menu reads what's kept here.
   if (_openMeta?.id === s.id) Object.assign(_openMeta, { archived: s.archived, pinned: s.pinned });
   toast(t(next ? 'toast.archived' : 'toast.unarchived', { title: s.title || t('session.newChat') }));
-  await loadSessions();
+  void loadSessions();
 }
 
 /**
@@ -1083,7 +1109,7 @@ export async function deleteSession(
     return false; // leave the view untouched if the delete didn't land
   }
   chatGone([id]);
-  await loadSessions();
+  void loadSessions();
   return true;
 }
 
@@ -1104,9 +1130,11 @@ function chatGone(ids) {
     document.activeElement?.closest('.lv-session-item')
   )?.dataset.id;
   const owner = menuOwner();
-  if (owner !== undefined && gone.has(owner)) closeMenu();
+  const menuGone = owner !== undefined && gone.has(owner);
+  if (menuGone) closeMenu();
   const at = [focused, owner].find((id) => id && gone.has(id) && before.includes(id));
   for (const id of gone) store.emit('session-deleted', id);
+  if (!ids) store.emit('sessions-all-deleted'); // e.g. drafts of chats not listed here
   if (store.sessionId && gone.has(store.sessionId)) {
     store.sessionId = null;
     store.emit('clear-chat');
@@ -1116,7 +1144,10 @@ function chatGone(ids) {
     store.sessions = kept;
     renderSessions();
   }
-  if (at && focusLost()) focusRow(before, at);
+  if (!focusLost()) return;
+  if (at) rowTarget(before, at)?.focus();
+  // The topbar's menu of an open chat the list doesn't show: on to the composer.
+  else if (menuGone) document.getElementById('prompt')?.focus();
 }
 
 /**
@@ -1135,9 +1166,23 @@ function missing(data) {
 async function checkOpenChat() {
   const id = store.sessionId;
   if (!id || store.sessions.some((s) => s.id === id)) return;
+  let data;
   try {
-    if (missing(await api.getSession(id)) && store.sessionId === id) chatGone([id]);
-  } catch { /* transient — the next reconnect asks again */ }
+    data = await api.getSession(id);
+  } catch {
+    return; // transient — the next reconnect asks again
+  }
+  if (store.sessionId !== id) return;
+  if (missing(data)) {
+    chatGone([id]);
+    return;
+  }
+  // Still there, perhaps renamed or archived meanwhile: what the header and
+  // its menu show.
+  if (_openMeta?.id === id) {
+    Object.assign(_openMeta, { title: data.title, pinned: data.pinned, archived: data.archived });
+  }
+  if (chatTitleEl) chatTitleEl.textContent = data.title || t('session.newChat');
 }
 
 /** @param {string} id */
@@ -1328,6 +1373,13 @@ export function initSessions() {
     }
   });
   store.on('clear-chat', clearChat);
+  // A focus aim (aimFocus) gives way to the user, and to another chat.
+  const dropAim = () => { _aim = null; };
+  document.addEventListener('pointerdown', dropAim, true);
+  document.addEventListener('focusin', (e) => {
+    if (e.target !== _aimed) dropAim();
+  });
+  store.on('session-id', dropAim);
   // A workspace group's "+" (and the composer chip's menu): its directory is
   // already this tab's pick.
   store.on('new-chat-request', startNewChat);

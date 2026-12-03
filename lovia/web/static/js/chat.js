@@ -3689,6 +3689,23 @@ store.on('reset-chat-view', () => {
   swapTray();
   syncAttachButton(); // back on the default model, which no event announces
 });
+// Every chat was deleted: drafts of chats this page never listed go too; a
+// new chat's stays.
+store.on('sessions-all-deleted', () => {
+  const keep = DRAFT_PREFIX + 'new';
+  if (_draftPendingKey && _draftPendingKey !== keep) {
+    clearTimeout(_draftTimer);
+    _draftTimer = null;
+    _draftPendingKey = null;
+  }
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    for (const key of keys) {
+      if (key?.startsWith(DRAFT_PREFIX) && key !== keep) localStorage.removeItem(key);
+    }
+  } catch { /* storage unavailable */ }
+});
 store.on('session-deleted', (id) => {
   // A write still pending for it would put the draft back (the reset that
   // follows flushes it).

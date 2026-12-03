@@ -204,6 +204,34 @@ async def test_a_message_that_unarchives_a_chat_says_so() -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_archive_landing_while_a_message_starts_is_reported_by_the_write() -> (
+    None
+):
+    store = ChatStore.in_memory()
+
+    async def archive_meanwhile(trigger) -> None:
+        # Another tab archives the chat after the message's route read it.
+        await store.set_archived(trigger.session_id, True)
+
+    provider = ScriptedProvider([text("a"), text("b")])
+    app = _app(
+        Agent(name="bot", model=provider), store=store, run_deps=archive_meanwhile
+    )
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        sub = deps.bus.subscribe()
+        try:
+            await ac.post("/api/chat", json={"message": "again", "session_id": "s1"})
+            updated = [d for e, d in _drain_bus(sub) if e == "session_updated"]
+        finally:
+            sub.close()
+    assert updated == [{"session_id": "s1", "pinned": False, "archived": False}]
+    meta = await store.get("s1")
+    assert meta is not None and meta.archived is False
+
+
+@pytest.mark.asyncio
 async def test_events_endpoint_streams_lifecycle_over_sse() -> None:
     provider = ScriptedProvider([text("done")])
     agent = Agent(name="bot", model=provider)

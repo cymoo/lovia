@@ -102,20 +102,18 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         agent: Agent[Any],
         req: ChatRequest,
         binding: ChatBinding | None,
-        meta: ChatMeta | None,
     ) -> None:
         """Insert/touch the session's metadata row (announcing a new chat,
         and an archived one the message brings back).
 
         A new chat (``binding`` given) records where and how it works — the
         directory and the mode the page picked — which its runs then read
-        (supervisor.start); its directory joins the workspace list. ``meta``
-        is the chat as read before (None: not stored yet).
+        (supervisor.start); its directory joins the workspace list.
         """
         agent_name = deps.name_of(agent)
         is_new = binding is not None
         title = provisional_title(req.message) if is_new else None
-        await store.upsert(
+        unarchived = await store.upsert(
             sid,
             agent=agent_name,
             title=title,
@@ -124,8 +122,8 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             model=req.model if is_new else None,
             unarchive=True,  # the user is back in it
         )
-        if meta is not None and meta.archived:
-            # An archived chat is never pinned, nor is it once brought back.
+        if unarchived:
+            # What the write changed: an archived chat is never pinned.
             deps.emit(
                 "session_updated",
                 SessionUpdatedData(session_id=sid, pinned=False, archived=False),
@@ -233,7 +231,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         # does), with no client to ask for approvals.
         ctrl: RunController | None = None
         if (interrupted := await find_interrupted(deps, sid)) is not None:
-            await upsert_session(sid, agent, req, None, meta)
+            await upsert_session(sid, agent, req, None)
             ctrl = await resume_interrupted(
                 deps,
                 sid,
@@ -254,7 +252,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
                 client_context=client,
             )
             run_deps = await build_run_deps(deps.run_deps, trigger)
-            await upsert_session(sid, agent, req, binding if is_new else None, meta)
+            await upsert_session(sid, agent, req, binding if is_new else None)
             # An interrupted run left behind (its agent no longer served) is
             # superseded: read before the start, deleted only after it, so a
             # refused start (409/429) leaves it resumable.
@@ -363,7 +361,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         run_deps = None
         if decided:
             run_deps = await build_run_deps(deps.run_deps, trigger)
-        await upsert_session(sid, agent, req, binding if is_new else None, meta)
+        await upsert_session(sid, agent, req, binding if is_new else None)
 
         def attach(live: RunController) -> EventSourceResponse:
             # A run is already live for this session: a new message injects

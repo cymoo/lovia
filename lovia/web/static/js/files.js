@@ -42,11 +42,29 @@ import { sandboxFrame } from './sandbox.js';
 import * as originals from './originals.js';
 import { viewerChrome } from './viewer-chrome.js';
 import { drawViewerChrome } from './viewer-chrome-view.js';
-import { changeStat } from './files-list.js';
-import { drawFilesButton, drawFilter, drawPanelHead } from './files-head-view.js';
 import {
-  formatBytes,
-  formatTimeSmart,
+  CSV_EXT,
+  HTML_EXT,
+  MD_EXT,
+  TREE_PAGE,
+  ancestorsOf,
+  basename,
+  changeStat,
+  changesList,
+  dirname,
+  keyMove,
+  revealPages,
+  shownDirs,
+  soleDir,
+  staleListings,
+  tabStop,
+  treeList,
+  underDir,
+} from './files-list.js';
+import { drawFilesButton, drawFilter, drawPanelHead } from './files-head-view.js';
+import { drawFilesList } from './files-list-view.js';
+import { focusLost } from './form-view.js';
+import {
   highlightIn,
   IMAGE_EXT,
   normalizeRel,
@@ -58,9 +76,6 @@ import {
 // PREVIEW_IMAGE_EXT) is shared from util.js — the chat transcript needs it too.
 // SVG rides along in the viewer (see workspaceImageUrl) but stays out of the
 // set itself: as an attachment it is a file, not something a model can read.
-const MD_EXT = new Set(['md', 'markdown']);
-const CSV_EXT = new Set(['csv', 'tsv']);
-const HTML_EXT = new Set(['html', 'htm']);
 const CSV_MAX_ROWS = 500;
 
 const els = {};
@@ -88,8 +103,11 @@ const state = {
   // Deliverable paths written by the live run since the panel was last open
   // (the button badge). A set: three edits to one file are one new file.
   unseen: new Set(),
-  failed: false, // the last listing failed: the list shows why, and a retry
+  failure: /** @type {string | null} */ (null), // why the last listing failed: the list shows it, and a retry
   loading: false, // the newest listing is still out
+  // The tab whose listing is still out and whose list had nothing to show
+  // once the wait was felt: it says "Loading…".
+  slow: /** @type {string | null} */ (null),
   stat: { added: 0, removed: 0 }, // the Changes tab's count
   bgCount: '', // the Background tab's (background.js)
   filterText: '', // the filter as typed
@@ -113,17 +131,6 @@ const fileViewing = () =>
     : null;
 
 const ext = (path) => (path.split('.').pop() || '').toLowerCase();
-const basename = (path) => path.split('/').pop() || path;
-const dirname = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
-
-// Tool args may carry the path relative to the root (like listings) or
-// absolute — treat a listing entry as touched when either form matches.
-function isTouched(entryPath) {
-  for (const p of state.touched) {
-    if (entryPath === p || p.endsWith(`/${entryPath}`)) return true;
-  }
-  return false;
-}
 
 // Sum of edit revisions for a path (same relative/absolute matching as
 // isTouched); 0 = never touched this chat → cacheable bare URL.
@@ -349,7 +356,7 @@ const headActions = {
   collapse: () => {
     tree.open.clear();
     saveTree();
-    renderList();
+    drawList();
     els.list.scrollTop = 0;
   },
   refresh: () => {
@@ -360,7 +367,7 @@ const headActions = {
   filter: (text) => {
     state.filterText = text;
     state.filter = text.trim();
-    renderList();
+    drawList();
   },
 };
 
@@ -429,7 +436,7 @@ function queueRender() {
   _renderQueued = true;
   queueMicrotask(() => {
     _renderQueued = false;
-    if (filesShown()) renderList();
+    if (filesShown()) drawList();
   });
 }
 
@@ -451,7 +458,9 @@ async function refresh() {
   clearTimeout(_slowTimer);
   _slowTimer = setTimeout(() => {
     const empty = state.mode === 'changes' ? !state.entries.length : !tree.listings.has('');
-    if (empty) els.list.replaceChildren(emptyNode(t('files.loading')));
+    if (!empty) return;
+    state.slow = state.mode;
+    drawList();
   }, 300);
   let changes = null;
   let listings = null;
@@ -465,20 +474,13 @@ async function refresh() {
   if (seq !== _refreshSeq) return; // a newer request owns the list now
   clearTimeout(_slowTimer);
   state.loading = false;
-  drawHead();
+  state.slow = null;
   if (_refreshAgain) queueRefresh();
-  state.failed = !!failure;
+  // The list is the failure and its retry until a listing works.
+  state.failure = failure ? failure.message || t('files.loadFailed') : null;
   if (failure) {
     state.entries = [];
-    const failed = emptyNode(failure.message || t('files.loadFailed'));
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-files-empty-action';
-    retry.innerHTML = icon('refresh-cw', { size: 14 });
-    retry.append(t('files.retry'));
-    retry.addEventListener('click', refresh);
-    failed.append(retry);
-    els.list.replaceChildren(failed);
+    drawList();
     return;
   }
   if (changes) {
@@ -488,7 +490,7 @@ async function refresh() {
   } else {
     applyTree(listings);
   }
-  renderList();
+  drawList();
   void restoreViewing();
 }
 
@@ -567,19 +569,17 @@ function clearList() {
   state.byTask = new Set();
   state.git = false;
   state.gitKnown = false;
-  state.failed = false;
-  els.list.replaceChildren();
+  state.failure = null;
+  state.slow = null;
+  _rows = [];
+  drawFilesList(els.list, { kind: 'pending' }, listActions); // on any tab
   updateStat();
 }
 
-function emptyNode(text) {
-  const div = document.createElement('div');
-  div.className = 'lv-files-empty';
-  div.textContent = text;
-  return div;
-}
-
-/** Put a tab on, without loading what it lists. */
+/**
+ * Put a tab on, without loading what it lists: the list keeps what it shows
+ * until its listing lands (or something else draws it).
+ */
 function selectTab(mode) {
   state.mode = mode;
   if (mode !== 'background') state.fileMode = mode;
@@ -592,6 +592,7 @@ function selectTab(mode) {
     // Whatever file listing is on its way is no longer asked for.
     _refreshSeq++;
     state.loading = false;
+    state.slow = null;
     clearTimeout(_slowTimer);
   }
   drawHead();
@@ -662,11 +663,9 @@ async function unpark(slot) {
 // keeps its context. What is open persists per tab and scope, as the open
 // file does.
 const TREE_KEY = 'lovia-files-tree';
-const TREE_PAGE = 200; // rows a folder shows before "show more"
-const STICKY_DEPTH = 4; // open folders deeper than this scroll away instead of stacking
 const tree = {
   scope: /** @type {string | null} */ (null),
-  /** @type {Map<string, any[]>} folder ('' = the root) → its entries */
+  /** @type {Map<string, import('./files-list.js').Entry[]>} folder ('' = the root) → its entries */
   listings: new Map(),
   /** Open folders — one inside a closed folder stays open for when it shows again. */
   open: new Set(),
@@ -682,12 +681,6 @@ function setListing(dir, listing) {
   if (listing.truncated) tree.cut.add(dir);
   else tree.cut.delete(dir);
 }
-
-/** 'a/b/c' → ['a', 'a/b']: the folders above a path. */
-const ancestorsOf = (path) => {
-  const parts = path.split('/');
-  return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
-};
 
 /** The tree belongs to the agent and folder on screen: another one starts from what it left. */
 function syncTreeScope() {
@@ -717,30 +710,10 @@ function saveTree() {
   }
 }
 
-/**
- * A folder's subfolders, named under the path it was opened by. Through a
- * symlinked folder the server names entries where they really are (`bl ->
- * blog` lists `blog/x`, `loop -> .` lists `big`, `loop`, …): kept that way, a
- * link back up would hold itself and the tree recurse forever. Renamed, each
- * level of a loop is one more folder to open, as in a file manager. Folders
- * are only the tree's own keys; a file keeps its real path — its identity for
- * the change map, write notices, and everything it opens with.
- */
-function underDir(dir, entries) {
-  if (!dir) return entries;
-  return entries.map((e) =>
-    !e.is_dir || e.path.startsWith(`${dir}/`) ? e : { ...e, path: `${dir}/${basename(e.path)}` },
-  );
-}
-
-/** Open folders whose every ancestor is open: the ones a refresh re-lists. */
-const shownDirs = () =>
-  [...tree.open].filter((d) => ancestorsOf(d).every((a) => tree.open.has(a)));
-
 /** The root and every open folder in view, listed at once. Only the root's failure fails. */
 async function fetchTree() {
   syncTreeScope();
-  const dirs = ['', ...shownDirs()];
+  const dirs = ['', ...shownDirs(tree.open)];
   const agent = store.agent;
   const got = await Promise.allSettled(
     dirs.map((d) => api.workspaceFiles({ agent, path: d || '.' })),
@@ -751,35 +724,16 @@ async function fetchTree() {
 
 /** Take a refresh's listings; a folder that no longer lists (gone) closes. */
 function applyTree(listings) {
-  // A closed folder's listing is stale by now: it re-lists on open. One that
-  // opened while this refresh was out has a listing newer than it: it stays.
-  const fetched = new Set(listings.map(([dir]) => dir));
-  const shown = new Set(shownDirs());
-  for (const dir of tree.listings.keys()) {
-    if (!fetched.has(dir) && !shown.has(dir)) {
-      tree.listings.delete(dir);
-      tree.cut.delete(dir);
-    }
+  const fetched = listings.map(([dir]) => dir);
+  for (const dir of staleListings(tree.listings.keys(), fetched, tree.open)) {
+    tree.listings.delete(dir);
+    tree.cut.delete(dir);
   }
   for (const [dir, r] of listings) {
     if (r.status === 'fulfilled') setListing(dir, r.value);
     else tree.open.delete(dir);
   }
   saveTree();
-}
-
-/** The folder a folder holds when it holds nothing else — the next link of a chain. */
-function soleDir(dir) {
-  const entries = tree.listings.get(dir);
-  const only = entries?.length === 1 ? entries[0] : null;
-  return only?.is_dir && !only.symlink_target ? only : null;
-}
-
-/** `entry` and the lone folders below it, as far as their listings are known. */
-function chainFrom(entry) {
-  const chain = [entry];
-  for (let next = soleDir(entry.path); next; next = soleDir(next.path)) chain.push(next);
-  return chain;
 }
 
 /** Open a folder: fetch it if need be, and a lone folder inside opens with it (one row). */
@@ -807,7 +761,7 @@ async function openDir(path) {
       setListing(dir, listing);
       if (!tree.open.has(dir)) break; // closed again while it loaded
     }
-    const only = soleDir(dir);
+    const only = soleDir(tree.listings, dir);
     if (only) tree.open.add(only.path);
     dir = only?.path;
   }
@@ -820,84 +774,12 @@ function toggleDir(chain) {
   if (chain.every((e) => tree.open.has(e.path))) {
     for (const e of chain) tree.open.delete(e.path);
     saveTree();
-    renderList();
+    drawList();
     return;
   }
   for (const e of chain.slice(0, -1)) tree.open.add(e.path);
   void openDir(chain[chain.length - 1].path);
-  renderList(); // the chevron turns now; the children follow their listing
-}
-
-const nameHit = (entry, needle) => basename(entry.path).toLowerCase().includes(needle);
-
-/** A note in the tree's own indent: "Loading…", "Empty directory.". */
-function treeNote(text, depth) {
-  const div = document.createElement('div');
-  div.className = 'lv-tree-note';
-  div.style.setProperty('--depth', String(depth));
-  div.textContent = text;
-  return div;
-}
-
-/**
- * One folder's rows, and under each open folder its own. Filtering searches
- * only what is listed — every row of an open folder, not the folders closed
- * — and keeps the folders above a hit.
- * @returns {Node[]}
- */
-function treeLevel(dir, depth, needle) {
-  const entries = tree.listings.get(dir) || [];
-  const limit = needle ? entries.length : tree.shown.get(dir) || TREE_PAGE;
-  const nodes = [];
-  for (const entry of entries.slice(0, limit)) {
-    if (!entry.is_dir) {
-      // Its place in the tree: the same file can show under a folder and a link to it.
-      const head = dir ? `${dir}/${basename(entry.path)}` : entry.path;
-      if (!needle || nameHit(entry, needle)) nodes.push(rowFor(entry, { depth, head }));
-      continue;
-    }
-    const chain = chainFrom(entry);
-    const last = chain[chain.length - 1];
-    const open = chain.every((e) => tree.open.has(e.path));
-    const kids = open && tree.listings.has(last.path) ? treeLevel(last.path, depth + 1, needle) : null;
-    if (needle && !chain.some((e) => nameHit(e, needle)) && !kids?.length) continue;
-    const node = document.createElement('div');
-    node.className = 'lv-tree-node';
-    node.appendChild(rowFor(entry, { depth, chain, open }));
-    const group = document.createElement('div');
-    // No role="group": it would need to sit inside its treeitem (a button
-    // here); each row's aria-level carries the nesting instead.
-    group.className = 'lv-tree-group';
-    group.style.setProperty('--depth', String(depth + 1));
-    if (kids?.length) group.append(...kids);
-    else if (kids && !needle) group.appendChild(treeNote(t('files.emptyDir'), depth + 1));
-    else if (open && !kids && tree.loading.has(last.path)) {
-      group.appendChild(treeNote(t('files.loading'), depth + 1));
-    }
-    if (group.childElementCount) node.appendChild(group);
-    nodes.push(node);
-  }
-  if (entries.length > limit) {
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'lv-tree-note lv-tree-more';
-    more.style.setProperty('--depth', String(depth));
-    more.textContent = t('files.showMore', { n: entries.length - limit });
-    more.addEventListener('click', () => {
-      tree.shown.set(dir, limit + TREE_PAGE);
-      renderList();
-    });
-    nodes.push(more);
-  }
-  // The server stopped at the workspace's listing cap: say the folder holds
-  // more than it shows. Which entries made it is the directory's own order,
-  // so this is "some of", not "the first".
-  if (tree.cut.has(dir)) {
-    const cut = treeNote(t('files.dirCut', { n: entries.length }), depth);
-    cut.classList.add('lv-tree-cut');
-    nodes.push(cut);
-  }
-  return nodes;
+  drawList(); // the chevron turns now; the children follow their listing
 }
 
 /**
@@ -912,6 +794,8 @@ const findRow = (path) => {
       els.list.querySelector(`.lv-file-row[data-path="${p}"]`)
   );
 };
+const rowByHead = (/** @type {string} */ head) =>
+  /** @type {HTMLElement | null} */ (els.list.querySelector(`.lv-file-row[data-head="${CSS.escape(head)}"]`));
 
 /**
  * Show `path` in the tree: open the folders above it (and, `open`, the folder
@@ -929,104 +813,126 @@ async function revealInTree(path, { open = false } = {}) {
   const carry = fileViewing()?.path === path;
   await (state.mode === 'browse' ? refresh() : setMode('browse', { carry }));
   if (open) await openDir(path); // and the lone folders inside, as a click would
-  // A row past its folder's first pages isn't rendered: each folder on the
-  // way down shows enough pages to include the next step.
-  for (const step of [...ancestorsOf(path), path]) {
-    const dir = dirname(step);
-    const i = tree.listings.get(dir)?.findIndex((e) => e.path === step) ?? -1;
-    const need = Math.ceil((i + 1) / TREE_PAGE) * TREE_PAGE;
-    if (need > (tree.shown.get(dir) || TREE_PAGE)) tree.shown.set(dir, need);
-  }
-  renderList();
+  // A row past its folder's first pages isn't drawn.
+  for (const [dir, n] of revealPages(tree.listings, tree.shown, path)) tree.shown.set(dir, n);
+  drawList({ pinned: path }); // the list's tab stop
   const row = findRow(path);
   if (!row) return;
-  rove(row);
   row.scrollIntoView({ block: 'center' });
   row.classList.add('lv-flash'); // a re-render takes the flash with it, which is fine
   setTimeout(() => row.classList.remove('lv-flash'), 1200);
 }
 
-// ---- Keyboard: the list as one tab stop ------------------------------------
-// Rows take focus one at a time (roving tabindex): Tab enters the list on the
-// last row it left, and the arrows move within it — ↑↓ Home End everywhere,
-// and in the tree → opens a folder or steps into it, ← closes it or steps up
-// to its parent (the WAI-ARIA tree pattern). Enter opens, as a click does.
-/** @param {HTMLElement | null | undefined} row */
-function rove(row) {
-  for (const r of els.list.querySelectorAll('.lv-file-row[tabindex="0"]')) {
-    /** @type {HTMLElement} */ (r).tabIndex = -1;
-  }
-  if (row) row.tabIndex = 0;
-}
+// ---- The list ---------------------------------------------------------------
+// Drawn whole from the state: files-list.js decides, files-list-view.js
+// draws. Rows take focus one at a time (roving tabindex): Tab enters the list
+// on the last row it left, and the arrows move within it (keyMove). Enter
+// opens, as a click does.
+/** The rows last drawn, for the keyboard. @type {import('./files-list.js').Row[]} */
+let _rows = [];
 
 /** @param {KeyboardEvent} e */
 function listKeydown(e) {
-  const row = e.target instanceof Element ? e.target.closest('.lv-file-row') : null;
-  if (!row || e.altKey || e.ctrlKey || e.metaKey) return;
-  const rows = /** @type {HTMLElement[]} */ ([...els.list.querySelectorAll('.lv-file-row')]);
-  const i = rows.indexOf(/** @type {HTMLElement} */ (row));
-  const expanded = row.getAttribute('aria-expanded');
-  /** @param {Element | null | undefined} to */
-  const go = (to) => {
-    if (!(to instanceof HTMLElement)) return;
-    e.preventDefault();
-    to.focus();
-    to.scrollIntoView({ block: 'nearest' });
-  };
-  switch (e.key) {
-    case 'ArrowDown':
-      return go(rows[i + 1]);
-    case 'ArrowUp':
-      return go(rows[i - 1]);
-    case 'Home':
-      return go(rows[0]);
-    case 'End':
-      return go(rows[rows.length - 1]);
-    case 'ArrowRight':
-      if (expanded === 'false') {
-        e.preventDefault();
-        /** @type {HTMLElement} */ (row).click();
-      } else if (expanded === 'true') {
-        go(row.nextElementSibling?.querySelector('.lv-file-row'));
-      }
-      return;
-    case 'ArrowLeft':
-      if (expanded === 'true') {
-        e.preventDefault();
-        /** @type {HTMLElement} */ (row).click();
-      } else {
-        // The row of the folder this one is in: its group's sibling.
-        go(row.closest('.lv-tree-group')?.previousElementSibling);
-      }
-      return;
+  const row = e.target instanceof HTMLElement ? e.target.closest('.lv-file-row') : null;
+  if (!(row instanceof HTMLElement) || e.altKey || e.ctrlKey || e.metaKey) return;
+  const i = _rows.findIndex((r) => r.head === row.dataset.head);
+  const move = i < 0 ? null : keyMove(_rows, i, e.key);
+  if (!move) return;
+  e.preventDefault();
+  if ('toggle' in move) return activate(_rows[move.toggle]);
+  const to = rowByHead(_rows[move.focus].head);
+  to?.focus();
+  to?.scrollIntoView({ block: 'nearest' });
+}
+
+/**
+ * Draw the list of the tab on from the state (not Background's: that list is
+ * background.js's), then the head. `pinned` makes a row the list's tab stop:
+ * by its place in the tree, else by what it names.
+ * @param {{ pinned?: string | null }} [o]
+ */
+function drawList({ pinned = null } = {}) {
+  if (state.mode !== 'background') {
+    const focused = els.list.contains(document.activeElement)
+      ? /** @type {HTMLElement} */ (document.activeElement)
+      : null;
+    const head = focused?.dataset.head ?? null;
+    const view = listView(pinned, head);
+    _rows = view.kind === 'changes' || view.kind === 'tree' ? view.rows : [];
+    moveStop(_drawnStop); // the tab stop as last drawn, so Preact's diff applies to it
+    drawFilesList(els.list, view, listActions);
+    _drawnStop = 'stop' in view && view.stop !== null ? rowByHead(view.stop) : null;
+    // A row drawn afresh, or moved (which blurs it), loses focus: the
+    // keyboard stays on the same row, by its head.
+    if (head && focusLost()) rowByHead(head)?.focus({ preventScroll: true });
+  }
+  drawHead();
+}
+
+/** The row drawn as the list's tab stop; focus moves the stop between draws. @type {HTMLElement | null} */
+let _drawnStop = null;
+
+/** Make `row` the list's one tab stop, without drawing. @param {HTMLElement | null} row */
+function moveStop(row) {
+  for (const r of els.list.querySelectorAll('.lv-file-row[tabindex="0"]')) {
+    /** @type {HTMLElement} */ (r).tabIndex = -1;
+  }
+  if (row?.isConnected) row.tabIndex = 0;
+}
+
+/**
+ * @param {string | null} pinned
+ * @param {string | null} focused
+ * @returns {import('./files-list-view.js').ListView & { rows?: import('./files-list.js').Row[] }}
+ */
+function listView(pinned, focused) {
+  if (state.slow === state.mode) return { kind: 'loading' };
+  if (state.failure !== null) return { kind: 'failed', message: state.failure };
+  const needle = state.filter.toLowerCase();
+  const active = fileViewing()?.path ?? null;
+  if (state.mode === 'browse') {
+    syncTreeScope();
+    const list = treeList(tree, { needle, touched: state.touched, active });
+    if (!list) return { kind: 'pending' }; // on its way
+    return { kind: 'tree', ...list, stop: tabStop(list.rows, { pinned, focused }) };
+  }
+  const list = changesList(state.entries, {
+    needle,
+    othersOpen: state.othersOpen,
+    truncated: state.truncated,
+    byTask: state.byTask,
+    active,
+  });
+  return { kind: 'changes', ...list, stop: tabStop(list.rows, { pinned, focused }) };
+}
+
+/** A row's click, and Enter. @param {import('./files-list.js').Row} row */
+function activate(row) {
+  const { entry } = row;
+  if (!entry.is_dir) {
+    // From the change list a file opens on what changed; browsing, on itself.
+    void openFile(entry.path, { view: row.depth < 0 ? 'diff' : 'file' });
+  } else if (row.depth >= 0) {
+    toggleDir(row.chain || [entry]);
+  } else {
+    void revealInTree(entry.path, { open: true }); // an untracked folder in the change list
   }
 }
 
-// What a row's icon says the file is — by extension, as file managers do.
-const CODE_EXT = new Set([
-  'py', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cc',
-  'cpp', 'hpp', 'cs', 'rb', 'php', 'swift', 'sh', 'bash', 'zsh', 'sql', 'lua', 'r',
-  'scala', 'vue', 'svelte', 'css', 'scss', 'less',
-]);
-const DATA_EXT = new Set(['json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'xml']);
-
-function rowIcon(entry) {
-  if (entry.is_dir) return icon('folder', { size: 15 });
-  const e = ext(entry.path);
-  const name =
-    IMAGE_EXT.has(e) || e === 'svg'
-      ? 'file-image'
-      : HTML_EXT.has(e) || CODE_EXT.has(e)
-        ? 'file-code'
-        : DATA_EXT.has(e)
-          ? 'file-json'
-          : CSV_EXT.has(e)
-            ? 'file-spreadsheet'
-            : MD_EXT.has(e) || e === 'txt' || e === 'pdf'
-              ? 'file-text'
-              : 'file';
-  return icon(name, { size: 15 });
-}
+/** @type {import('./files-list-view.js').ListActions} */
+const listActions = {
+  open: activate,
+  menu: (row, e) => rowMenu(row.chain ? row.chain[row.chain.length - 1] : row.entry, e, /** @type {HTMLElement} */ (e.currentTarget)),
+  others: () => {
+    state.othersOpen = !state.othersOpen;
+    drawList();
+  },
+  more: (dir) => {
+    tree.shown.set(dir, (tree.shown.get(dir) || TREE_PAGE) + TREE_PAGE);
+    drawList();
+  },
+  retry: () => void refresh(),
+};
 
 /**
  * Whether the panel's files are on another host: the chat's directory says,
@@ -1093,220 +999,6 @@ function rowMenu(entry, e, row) {
   ]);
 }
 
-/** What git says changed about a change-list row: "+12 −3", or "New". */
-function changeMark(entry) {
-  const mark = document.createElement('span');
-  mark.className = 'lv-file-change';
-  if (entry.status === 'untracked' || entry.status === 'added') {
-    mark.classList.add('lv-new');
-    mark.textContent = t('files.newFile');
-    return mark;
-  }
-  for (const [n, sign, cls] of [
-    [entry.added, '+', 'lv-add'],
-    [entry.removed, '−', 'lv-del'],
-  ]) {
-    if (!n) continue;
-    const span = document.createElement('span');
-    span.className = cls;
-    span.textContent = `${sign}${n}`;
-    mark.appendChild(span);
-  }
-  return mark.childElementCount ? mark : null;
-}
-
-/**
- * One line per row: the name, then — in the change list — its folder, dimmed,
- * and what git says changed. Size, time and the rest wait in the tooltip.
- * `depth` makes it a tree row; a folder's `chain` (lone folders below it) is
- * one row, and `open` turns its chevron.
- * @param {any} entry
- * @param {{ depth?: number, chain?: any[] | null, open?: boolean, head?: string }} [opts]
- */
-function rowFor(entry, { depth = -1, chain = null, open = false, head = entry.path } = {}) {
-  const changes = state.mode === 'changes';
-  const last = chain ? chain[chain.length - 1] : entry;
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'lv-file-row';
-  row.tabIndex = -1; // renderList gives one row the list's tab stop
-  row.dataset.path = last.path;
-  // A chain grows and shrinks at its tail as listings come and go; its head
-  // stays put, so the head is the row's identity across renders.
-  row.dataset.head = head;
-  // Browsing, a dot marks what this chat wrote; the change list groups it instead.
-  if (!changes && !entry.is_dir && isTouched(entry.path)) row.classList.add('lv-touched');
-  if (entry.status === 'deleted') row.classList.add('lv-deleted');
-  if (fileViewing()?.path === entry.path) row.classList.add('lv-active');
-
-  if (depth >= 0) {
-    row.classList.add('lv-tree-row');
-    row.setAttribute('role', 'treeitem');
-    row.setAttribute('aria-level', String(depth + 1));
-    row.style.setProperty('--depth', String(depth));
-    const twisty = document.createElement('span');
-    twisty.className = 'lv-tree-twisty';
-    if (entry.is_dir) {
-      twisty.innerHTML = icon('chevron-right', { size: 12 });
-      row.setAttribute('aria-expanded', String(open));
-      if (open && depth < STICKY_DEPTH) row.classList.add('lv-sticky');
-    }
-    row.appendChild(twisty);
-  }
-
-  const ic = document.createElement('span');
-  ic.className = 'lv-file-row-icon';
-  ic.innerHTML = open ? icon('folder-open', { size: 15 }) : rowIcon(entry);
-
-  const main = document.createElement('span');
-  main.className = 'lv-file-row-main';
-  const name = document.createElement('span');
-  name.className = 'lv-file-row-name';
-  name.textContent = (chain || [entry]).map((e) => basename(e.path)).join('/');
-  main.appendChild(name);
-  if (changes && dirname(entry.path)) {
-    // Ellipsized from the left: the folder nearest the file is the telling one.
-    const dir = document.createElement('span');
-    dir.className = 'lv-file-row-dir';
-    const bdi = document.createElement('bdi');
-    bdi.textContent = dirname(entry.path);
-    dir.appendChild(bdi);
-    main.appendChild(dir);
-  }
-  row.append(ic, main);
-  if (changes && entry.touched && state.byTask.has(entry.path)) {
-    const task = document.createElement('span');
-    task.className = 'lv-file-change lv-file-task';
-    task.textContent = t('files.byTask');
-    row.appendChild(task);
-  }
-  const mark = changes ? changeMark(entry) : null;
-  if (mark) row.appendChild(mark);
-
-  const facts = [];
-  if (entry.old_path) facts.push(t('files.renamedFrom', { path: entry.old_path }));
-  if (!entry.is_dir && entry.size != null) facts.push(formatBytes(entry.size));
-  if (entry.mtime) facts.push(formatTimeSmart(entry.mtime));
-  if (entry.symlink_target) facts.push('→ ' + entry.symlink_target);
-  row.title = facts.length ? `${last.path}\n${facts.join(' · ')}` : last.path;
-
-  row.addEventListener('contextmenu', (e) => rowMenu(last, e, row));
-  row.addEventListener('click', () => {
-    if (!entry.is_dir) {
-      // From the change list a file opens on what changed; browsing, on itself.
-      openFile(entry.path, { view: changes ? 'diff' : 'file' });
-    } else if (depth >= 0) {
-      toggleDir(chain || [entry]);
-    } else {
-      void revealInTree(entry.path, { open: true }); // an untracked folder in the change list
-    }
-  });
-  return row;
-}
-
-function groupLabel(text) {
-  const div = document.createElement('div');
-  div.className = 'lv-files-group-label';
-  div.textContent = text;
-  return div;
-}
-
-/** "Other uncommitted changes · 7": the folded group's header, which unfolds it. */
-function othersToggle(count) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'lv-files-group-label lv-files-group-toggle';
-  b.setAttribute('aria-expanded', String(state.othersOpen));
-  b.innerHTML = icon('chevron-right', { size: 12 });
-  // Git listed more than came back: the count is a floor.
-  b.append(`${t('files.otherChanges')} · ${count}${state.truncated ? '+' : ''}`);
-  b.addEventListener('click', () => {
-    state.othersOpen = !state.othersOpen;
-    renderList();
-  });
-  return b;
-}
-
-function renderList() {
-  if (state.mode === 'background') return; // background.js's list
-  if (state.failed) return; // the list is the failure and its retry until one works
-  const frag = document.createDocumentFragment();
-  const needle = state.filter.toLowerCase();
-  if (state.mode === 'browse') renderTree(frag, needle);
-  else renderChanges(frag, needle);
-  // A re-render keeps the keyboard where it was: on the same row, by its head.
-  const focused = /** @type {HTMLElement | null} */ (
-    els.list.contains(document.activeElement) ? document.activeElement : null
-  );
-  const focusedHead = focused?.dataset.head;
-  els.list.replaceChildren(frag);
-  const again = focusedHead
-    ? /** @type {HTMLElement | null} */ (
-        els.list.querySelector(`.lv-file-row[data-head="${CSS.escape(focusedHead)}"]`)
-      )
-    : null;
-  again?.focus({ preventScroll: true });
-  rove(
-    again ||
-      els.list.querySelector('.lv-file-row.lv-active') ||
-      els.list.querySelector('.lv-file-row'),
-  );
-  drawHead(); // Collapse all, for what is open
-}
-
-function renderTree(frag, needle) {
-  syncTreeScope();
-  if (!tree.listings.has('')) return; // on its way
-  const nodes = treeLevel('', 0, needle);
-  if (!nodes.length) frag.appendChild(emptyNode(needle ? t('files.noMatch') : t('files.emptyDir')));
-  frag.append(...nodes);
-}
-
-/** "Nothing here yet" when nothing else is listed: what lands here, and how. */
-function noFilesNode() {
-  const div = document.createElement('div');
-  div.className = 'lv-files-empty lv-files-empty-first';
-  const title = document.createElement('div');
-  title.className = 'lv-files-empty-title';
-  title.textContent = t('files.noFiles');
-  const hint = document.createElement('div');
-  hint.textContent = t('files.noFilesHint');
-  div.append(title, hint);
-  return div;
-}
-
-function renderChanges(frag, needle) {
-  const entries = needle
-    ? state.entries.filter((e) => e.path.toLowerCase().includes(needle))
-    : state.entries;
-  // The change list leads with what THIS chat produced — the panel's whole
-  // reason to exist for most visits — then, folded, what else git sees.
-  const mine = entries.filter((e) => e.touched);
-  const others = entries.filter((e) => !e.touched);
-  if (!entries.length) {
-    frag.appendChild(needle ? emptyNode(t('files.noMatch')) : noFilesNode());
-  } else if (!mine.length && !needle) {
-    // Others are listed: the chat's own group keeps its place, one quiet line.
-    frag.appendChild(groupLabel(t('files.thisChat')));
-    const none = document.createElement('div');
-    none.className = 'lv-files-group-empty';
-    none.textContent = t('files.noFilesShort');
-    frag.appendChild(none);
-  }
-  if (mine.length && others.length) frag.appendChild(groupLabel(t('files.thisChat')));
-  for (const entry of mine) frag.appendChild(rowFor(entry));
-  if (others.length) {
-    frag.appendChild(othersToggle(others.length));
-    // A filter looks inside the fold too: what it found is shown.
-    if (state.othersOpen || needle) {
-      for (const entry of others) frag.appendChild(rowFor(entry));
-      if (state.truncated && !needle) {
-        frag.appendChild(emptyNode(t('files.changesCut', { n: others.length })));
-      }
-    }
-  }
-}
-
 // ---- Viewer -------------------------------------------------------------------
 // ---- The open file, across a reload --------------------------------------------
 // Each tab remembers the file it had open, per agent and folder
@@ -1365,7 +1057,7 @@ function closeViewer({ forget = true } = {}) {
   els.panel.classList.remove('lv-viewing');
   els.viewerBody.replaceChildren();
   renderChrome();
-  renderList(); // drop the active highlight
+  drawList(); // drop the active highlight
   store.emit('viewer-changed');
   // A narrow panel hid the list behind the file: back where the user left it.
   // (Wide, the list stayed in view and its scroll is the user's own.)
@@ -1410,7 +1102,7 @@ export function openGuest(guest) {
   renderViewerContent();
   els.viewerBody.replaceChildren(guest.content);
   guest.mount();
-  renderList(); // a file's row is no longer the open one
+  drawList(); // a file's row is no longer the open one
   store.emit('viewer-changed');
 }
 
@@ -2047,7 +1739,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   /** @type {import('./viewer-chrome.js').FileView} */
   const v = { path, kind, name, raw: same?.raw ?? false, view: shown, diff, orig };
   state.viewing = v;
-  if (!silent) renderList();
+  if (!silent) drawList();
   if (!silent && state.mode !== 'changes') void refreshChangeMap();
   syncViewerViews();
   const key = shownKey(v); // the live file's answers are drawn under it only
@@ -2439,8 +2131,8 @@ export function initFiles() {
 
   els.list.addEventListener('keydown', listKeydown);
   els.list.addEventListener('focusin', (e) => {
-    const row = e.target instanceof Element ? e.target.closest('.lv-file-row') : null;
-    if (row) rove(/** @type {HTMLElement} */ (row));
+    const row = e.target instanceof HTMLElement ? e.target.closest('.lv-file-row') : null;
+    if (row instanceof HTMLElement && row.tabIndex !== 0) moveStop(row);
   });
   els.modalClose.innerHTML = icon('x', { size: 16 });
   drawHead();

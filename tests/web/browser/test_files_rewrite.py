@@ -1,6 +1,8 @@
 """What the Files panel's rewrite to Preact (#659, #661) must keep, found in
-its review: a template without the filter still starts, and the tab names
-are measured again when Collapse all comes or goes.
+its review: a template without the filter still starts; the tab names are
+measured again when Collapse all comes or goes; an arrow key moves the tab
+stop without drawing the list; a row a draw moves keeps focus; a "Loading…"
+belongs to the tab whose listing is out.
 
 These drive a real ``lovia web`` with Chromium; ``_files_panel_site.py`` says
 what the workspace holds. Skipped without ``playwright``.
@@ -15,10 +17,13 @@ import pytest
 
 from ._files_panel_site import (
     BROWSE,
+    CHANGES,
     CHAT,
+    EMPTY,
     LIST,
     Site,
     fresh_page,
+    names,
     open_panel,
     row,
     serving_site,
@@ -26,6 +31,7 @@ from ._files_panel_site import (
 from ._harness import (
     browser,  # noqa: F401  (a fixture)
     expect,
+    held,
     load,
 )
 
@@ -72,9 +78,11 @@ def test_a_template_without_the_filter_still_starts(page: Any, site: Site) -> No
     )
 
 
-# Each width from narrow to wide: the first where the tab names are cut with
-# Collapse all in the head and not without it. Measured as fitTabs() does.
-FIND_WIDTH = """() => {
+# Each width from narrow to wide where the tab names are cut with Collapse all
+# in the head and not without it, measured as fitTabs() does: the middle one,
+# clear of a pixel's rounding either way.
+FIND_WIDTH = """async () => {
+  await document.fonts.ready;
   const panel = document.getElementById('files-panel');
   const collapse = document.getElementById('files-collapse');
   const root = document.documentElement.style;
@@ -82,17 +90,17 @@ FIND_WIDTH = """() => {
   const cut = () => names().some((n) => n.scrollWidth > n.clientWidth + 1);
   const snug = panel.classList.contains('lv-files-snug');
   panel.classList.remove('lv-files-snug');
-  let found = null;
-  for (let w = 200; w <= 900 && found === null; w += 2) {
+  const found = [];
+  for (let w = 200; w <= 900; w += 1) {
     root.setProperty('--lv-files-w', `${w}px`);
     const withIt = cut();
     collapse.classList.add('lv-hidden');
     const without = cut();
     collapse.classList.remove('lv-hidden');
-    if (withIt && !without) found = w;
+    if (withIt && !without) found.push(w);
   }
   panel.classList.toggle('lv-files-snug', snug);
-  return found;
+  return found.length ? found[Math.floor(found.length / 2)] : null;
 }"""
 
 
@@ -115,3 +123,91 @@ def test_the_tab_names_get_their_room_back_when_collapse_all_goes(
     next_frame(page)
     expect(panel).not_to_have_class(re.compile(r"\blv-files-snug\b"))
     expect(page.locator("#files-changes-stat")).to_be_visible()
+
+
+# ↓ on the focused row, all in one task: how many row tooltips were formatted
+# (each draw of the list formats every row's time) and which row has focus.
+ARROW_DOWN = """() => {
+  let formatted = 0;
+  const own = Date.prototype.toDateString;
+  Date.prototype.toDateString = function () { formatted++; return own.call(this); };
+  try {
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    );
+  } finally {
+    Date.prototype.toDateString = own;
+  }
+  return { formatted, focused: document.activeElement.dataset.head };
+}"""
+
+
+def test_an_arrow_key_moves_the_tab_stop_without_drawing_the_list(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT, BROWSE)
+    page.locator("#files-filter").focus()
+    page.keyboard.press("Tab")
+    expect(row(page, "docs")).to_be_focused()
+    moved = page.evaluate(ARROW_DOWN)
+    assert moved == {"formatted": 0, "focused": "drafts"}
+    stops = page.locator(f"{LIST} .lv-file-row[tabindex='0']")
+    expect(stops).to_have_count(1)
+    expect(row(page, "drafts")).to_have_attribute("tabindex", "0")
+    row(page, "docs").click()  # a real draw afterwards: still one stop, the one focused
+    expect(row(page, "docs")).to_have_attribute("aria-expanded", "true")
+    expect(row(page, "docs/api.md")).to_be_visible()
+    expect(stops).to_have_count(1)
+    expect(row(page, "docs")).to_have_attribute("tabindex", "0")
+    page.keyboard.press("ArrowDown")
+    expect(row(page, "docs/api.md")).to_be_focused()
+    page.locator("#files-filter").focus()
+    page.keyboard.press("Tab")
+    expect(row(page, "docs/api.md")).to_be_focused()
+
+
+def test_a_row_a_new_list_moves_keeps_focus(page: Any, site: Site) -> None:
+    # As in a browser without moveBefore(): Preact moves a row with
+    # insertBefore(), which takes focus off it.
+    page.add_init_script(
+        "for (const p of [Element, Document, DocumentFragment]) delete p.prototype.moveBefore;"
+    )
+    open_panel(page, site, CHAT)
+    expect(names(page)).to_have_text(["summary.md", "report.md"])
+
+    def reordered(route: Any) -> None:
+        answer = route.fetch()
+        body = answer.json()
+        files = body["files"]
+        body["files"] = [f for f in files if f["touched"]][::-1] + [
+            f for f in files if not f["touched"]
+        ]
+        route.fulfill(response=answer, json=body)
+
+    pattern = "**/api/workspace/changes*"
+    refresh = "() => document.getElementById('files-refresh').click()"  # no focus moves
+    # report.md is focused at the bottom, then at the top: whichever row a
+    # reorder moves, one of the two moves the focused one.
+    for order in (["report.md", "summary.md"], ["summary.md", "report.md"]):
+        row(page, "report.md").focus()
+        if order[0] == "report.md":
+            page.route(pattern, reordered)
+        page.evaluate(refresh)
+        expect(names(page)).to_have_text(order)
+        expect(row(page, "report.md")).to_be_focused()
+        page.unroute(pattern)
+
+
+def test_loading_belongs_to_the_tab_whose_listing_is_out(page: Any, site: Site) -> None:
+    open_panel(page, site, EMPTY, BROWSE)  # no git, nothing written: Changes is empty
+    expect(names(page)).to_have_text(["docs", "report.md"])
+    changes = held(page, "**/api/workspace/changes*")
+    files = held(page, "**/api/workspace/files*")
+    page.click(CHANGES)
+    expect(page.locator(LIST)).to_have_text("Loading…")
+    page.click(BROWSE)  # its listing is out too, but it has rows to show meanwhile
+    page.fill("#files-filter", "report")
+    expect(names(page)).to_have_text(["report.md"])
+    changes()
+    files()
+    expect(names(page)).to_have_text(["report.md"])

@@ -58,7 +58,9 @@ def test_an_open_menu_shows_a_change_of_default(
     page: Any,
     url: str,  # noqa: F811  (the fixture)
 ) -> None:
-    load(page, f"{url}?session={CHAT}")
+    # The change is heard on the event stream: open before the change is made.
+    with page.expect_response(lambda r: "/api/events" in r.url):
+        load(page, f"{url}?session={CHAT}")
     page.click("#model-chip")
     rows = page.locator(".lv-model-chip-menu [role=menuitemradio]")
     expect(rows.nth(0)).to_contain_text("Default")

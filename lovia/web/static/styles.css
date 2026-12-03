@@ -6171,6 +6171,10 @@ body.lv-files-resizing {
   border-top: 1px solid var(--lv-border);
   background: var(--lv-bg); /* the chat's canvas: content, not navigation */
 }
+/* Only holds what files.js draws: its children are the viewer's own rows. */
+.lv-files-viewer-chrome {
+  display: contents;
+}
 .lv-files-viewer-head {
   display: flex;
   align-items: center;

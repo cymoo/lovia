@@ -24,10 +24,12 @@ const context = {
   isRemote: (root) => /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || ''),
 };
 runInNewContext(
-  `${source}\nglobalThis.api = { collapseVersions, diffAgainst, findEntry, taskPaths, originalState, menuVersions, versionName, undoTarget };`,
+  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, originalState, menuVersions, versionName, undoTarget, canCompare, fetched };`,
   context,
 );
 const {
+  canCompare,
+  fetched,
   collapseVersions,
   diffAgainst,
   findEntry,
@@ -36,7 +38,7 @@ const {
   menuVersions,
   versionName,
   undoTarget,
-} = context.api;
+} = context.exported;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 let n = 0;
@@ -169,6 +171,72 @@ test('"Undo changes": outside git at "Now", once its diff shows a change', () =>
   assert.equal(undoTarget({ ...o, diff: same }, false), null); // the diff is empty
   const made = { items: collapseVersions([ver({ existed: false, kept: false, sha: null })]), vid: null };
   assert.equal(undoTarget(made, false), null); // a new file: nothing to go back to
+  // Not while whether it is git is still unknown, nor once written back.
+  assert.equal(undoTarget(o, null), null);
+  assert.equal(undoTarget({ ...o, done: true }, false), null);
+});
+
+test('a file that grew past the diff limit opens on the file, not on its diff', () => {
+  const a = ver({ size: 10 });
+  const o = { items: collapseVersions([a]), vid: null };
+  assert.equal(canCompare(o, 'text', false, 10), true);
+  assert.equal(canCompare(o, 'text', false, undefined), true); // no size known: as before
+  assert.equal(canCompare(o, 'text', false, 2 * 1024 * 1024), false);
+  assert.equal(canCompare(o, 'image', false, 10), false);
+});
+
+test('of two versions asked for, only the newest one asked is kept, whatever lands last', async () => {
+  const pending = {};
+  context.store.sessionId = 's';
+  context.api = {
+    originalDiff: ({ version }) => new Promise((ok) => (pending[version] = ok)),
+  };
+  const o = { entry: { key: 'k' }, items: [], vid: null };
+  const drawn = [];
+  assert.equal(fetched(o, true, 'A', () => drawn.push('A')), undefined);
+  assert.equal(fetched(o, true, 'B', () => drawn.push('B')), undefined);
+  pending.B({ diff: 'b' });
+  await new Promise((r) => setTimeout(r));
+  pending.A({ diff: 'a' }); // A, no longer picked, answers last
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(drawn, ['B']);
+  assert.equal(o.diff.vid, 'B');
+  assert.deepEqual(plain(fetched(o, true, 'B', () => {})), { vid: 'B', value: { diff: 'b' } });
+});
+
+test('a version asked for again is a new ask: the first answer for it is dropped', async () => {
+  const asks = [];
+  context.store.sessionId = 's';
+  context.api = {
+    originalDiff: ({ version }) =>
+      new Promise((ok, no) => asks.push({ version, ok, no })),
+  };
+  const o = { entry: { key: 'k' }, items: [], vid: null };
+  const drawn = [];
+  for (const vid of ['A', 'B', 'A']) fetched(o, true, vid, () => drawn.push(vid));
+  assert.deepEqual(asks.map((a) => a.version), ['A', 'B', 'A']);
+  asks[0].no(new Error('first A failed')); // not the A now asked for
+  await new Promise((r) => setTimeout(r));
+  assert.equal(o.diff, undefined);
+  asks[2].ok({ diff: 'a' });
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(drawn, ['A']);
+  assert.deepEqual(plain(o.diff), { vid: 'A', value: { diff: 'a' } });
+});
+
+test('back on a version already fetched, the one asked for meanwhile is dropped', async () => {
+  const asks = {};
+  context.store.sessionId = 's';
+  context.api = { originalDiff: ({ version }) => new Promise((ok) => (asks[version] = ok)) };
+  const got = { vid: 'A', value: { diff: 'a' } };
+  const o = { entry: { key: 'k' }, items: [], vid: null, diff: got };
+  const drawn = [];
+  assert.equal(fetched(o, true, 'B', () => drawn.push('B')), undefined);
+  assert.equal(fetched(o, true, 'A', () => drawn.push('A')), got);
+  asks.B({ diff: 'b' });
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(drawn, []);
+  assert.equal(o.diff, got);
 });
 
 const entries = [

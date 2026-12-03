@@ -263,30 +263,11 @@
   <!-- The Background tab: the chat's tasks and commands (background.js). -->
   <div id="background-list" class="lv-files-list lv-bg-list" data-part="background"></div>
   <section id="files-viewer" class="lv-files-viewer lv-hidden" aria-label="File preview">
-    <div class="lv-files-viewer-head">
-      <!-- Narrow, the file covers the list: back leads to it. Wide, the list
-           stays beside the file and "×" closes the file instead (styles.css). -->
-      <button id="files-viewer-back" class="lv-btn-icon lv-files-viewer-back" type="button" title="Back to list" aria-label="Back to list" data-i18n-title="files.backToList" data-i18n-aria="files.backToList"></button>
-      <span id="files-viewer-name" class="lv-files-viewer-name" title=""></span>
-      <div class="lv-files-viewer-actions">
-        <button id="files-md-toggle" class="lv-btn-icon lv-hidden lv-files-overflow" type="button" title="Toggle rendered / raw" aria-label="Toggle rendered or raw markdown"></button>
-        <!-- lv-files-overflow: inline on a wide panel, else in the "⋯" menu (files.js) -->
-        <button id="files-wrap-toggle" class="lv-btn-icon lv-hidden lv-files-overflow" type="button" title="Toggle line wrap" aria-label="Toggle line wrap"></button>
-        <button id="files-attach" class="lv-btn-icon lv-files-overflow" type="button" title="Attach to chat" aria-label="Attach this file to the chat" data-i18n-title="files.attach" data-i18n-aria="files.attach"></button>
-        <button id="files-copy" class="lv-btn-icon" type="button" title="Copy content" aria-label="Copy file content" data-i18n-title="files.copyContent" data-i18n-aria="files.copyContent"></button>
-        <button id="files-fullscreen" class="lv-btn-icon" type="button" title="Expand view" aria-haspopup="dialog" aria-label="Open file in the reader" data-i18n-title="files.fullscreen" data-i18n-aria="files.fullscreen"></button>
-        <a id="files-download" class="lv-btn-icon lv-files-overflow" title="Download" aria-label="Download file" download data-i18n-title="files.download" data-i18n-aria="files.download"></a>
-        <button id="files-more" class="lv-btn-icon" type="button" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" data-i18n-title="files.more" data-i18n-aria="files.more"></button>
-        <button id="files-viewer-close" class="lv-btn-icon" type="button" title="Close file" aria-label="Close file preview"></button>
-      </div>
-    </div>
-    <div id="files-viewer-views" class="lv-files-viewer-views lv-hidden">
-      <div class="lv-files-tabs" role="tablist" aria-label="Diff or file">
-        <button id="files-view-diff" class="lv-files-tab" type="button" role="tab" aria-selected="false" data-i18n="files.viewDiff">Diff</button>
-        <button id="files-view-file" class="lv-files-tab" type="button" role="tab" aria-selected="false" data-i18n="files.viewFile">File</button>
-      </div>
-      <span class="lv-files-viewer-base" data-i18n="files.diffBase">Since last commit</span>
-    </div>
+    <!-- The header, the version bar and the Diff / File row, drawn from the
+         viewer's state (viewer-chrome.js). Narrow, the file covers the list:
+         back leads to it. Wide, the list stays beside the file and "×"
+         closes the file instead (styles.css). -->
+    <div id="files-viewer-chrome" class="lv-files-viewer-chrome"></div>
     <div id="files-viewer-info"></div>
     <div id="files-viewer-body" class="lv-files-viewer-body"></div>
   </section>

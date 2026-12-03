@@ -2323,6 +2323,16 @@ function markupText(key) {
 }
 
 /**
+ * A label as static markup would get it, for an element drawn from code
+ * instead: `english` is the markup's own text, kept in English.
+ * @param {string} key
+ * @param {string} english
+ */
+export function markupLabel(key, english) {
+  return markupText(key) ?? english;
+}
+
+/**
  * Label the marked elements under `root` for the active language — the page
  * once at boot, and markup cloned from a <template> later.
  * @param {ParentNode} [root]

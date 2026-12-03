@@ -104,10 +104,12 @@ export function rowView(s, { writable, testing, here, t }) {
  * A server the project's .mcp.json names: what it runs, the entry as
  * written — what turning it on agrees to — and its switch.
  * @param {OwnServer} s
+ * @param {boolean} writable Whether config.json is: its guard covers the switch.
  */
-export function ownRowView(s) {
+export function ownRowView(s, writable) {
   return {
     on: s.state === 'on',
+    switchOff: !!s.error || !writable,
     undecided: s.state === 'pending' && !s.error,
     deferred: s.spec.defer === true,
     target: specTarget(s.spec),
@@ -142,6 +144,28 @@ export function projectView(listing, servers) {
 /** The editor's start: one saved server (masked), or nothing. @param {McpServer | undefined} stored */
 export function editorText(stored) {
   return stored ? JSON.stringify({ mcpServers: { [stored.name]: stored.spec } }, null, 2) : '';
+}
+
+/**
+ * Whether the saved server an editor opened on is gone from the config —
+ * deleted, or renamed, elsewhere: there is nothing left to save over.
+ * @param {McpServer | undefined} stored
+ * @param {McpServer[]} servers
+ */
+export function goneElsewhere(stored, servers) {
+  return !!stored && !servers.some((s) => s.name === stored.name);
+}
+
+/**
+ * What a save refused after its editor was left says, as a toast: which
+ * servers, and why.
+ * @param {string | null} original The saved server the editor edited, if any.
+ * @param {any} doc What was sent.
+ * @param {string} error
+ * @param {Translate} t
+ */
+export function refusedSave(original, doc, error, t) {
+  return t('mcp.saveFailed', { name: original ?? savedNames(doc).join(', '), error });
 }
 
 /** The editor's height: grows with the JSON (or the example), within a band. @param {string} text */

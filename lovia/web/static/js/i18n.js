@@ -849,6 +849,8 @@ const MESSAGES = {
     'mcp.toolsHint': '按需加载：提示词里只列工具名，模型用到时再查定义。适合工具多的服务器。',
     'mcp.jsonEmpty': '先粘贴或填写配置',
     'mcp.jsonInvalid': '不是有效的 JSON：{error}',
+    'mcp.saveFailed': '没能保存 {name}：{error}',
+    'mcp.gone': '“{name}”已在别处删除，这次编辑无法保存。',
 
     'cfg.models': '模型',
     'cfg.addModel': '添加模型',
@@ -1918,6 +1920,8 @@ const EN = {
   'mcp.toolsHint': 'On demand: only the tool names go in the prompt; the model looks a definition up when it needs one. For servers with many tools.',
   'mcp.jsonEmpty': 'Paste or write a configuration first',
   'mcp.jsonInvalid': 'Not valid JSON: {error}',
+  'mcp.saveFailed': 'Couldn’t save {name}: {error}',
+  'mcp.gone': '“{name}” was deleted elsewhere, so this edit can’t be saved.',
 
   'cfg.models': 'Models',
   'cfg.addModel': 'Add model',

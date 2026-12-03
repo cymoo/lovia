@@ -202,7 +202,7 @@ def _render_matches(result: Any, ctx: RunContext[Any]) -> Any:
 
 # The web UI's files-changed card reads these two renderings to tell a call
 # that changed its file from one that didn't, and which file (changedFile in
-# web/static/js/changed-files.js): keep the success forms in step with it.
+# web/static/js/files/changed-files.js): keep the success forms in step with it.
 def _render_file_change(result: Any, ctx: RunContext[Any]) -> Any:
     if not isinstance(result, FileChange):
         return result

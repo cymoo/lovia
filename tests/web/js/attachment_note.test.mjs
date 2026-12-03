@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { splitAttachmentNote } from '../../../lovia/web/static/js/attachment-note.js';
+import { splitAttachmentNote } from '../../../lovia/web/static/js/chat/attachment-note.js';
 
 const TAIL = 'Read with your file tools when relevant.]';
 

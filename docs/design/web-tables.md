@@ -182,7 +182,7 @@ def show_table(
   subagent's transcript has no one watching. (Since v0.9.83 the switch is
   gone: the default agent always has `show_table`, still parent only.)
 
-### Renderer: `static/js/tables.js`
+### Renderer: `static/js/render/tables.js`
 
 Registered for kind `table` through the public `registerRenderer`, like
 `charts.js`. What it draws:
@@ -211,7 +211,7 @@ Registered for kind `table` through the public `registerRenderer`, like
 
 `charts.js` already has the heading, the hover toolbar, the download helpers,
 CSV escaping, and the full-screen toggle (`charts.js:229`, `:383-466`). Tables
-need the same, so they move to `static/js/figure.js`:
+need the same, so they move to `static/js/render/figure.js`:
 
 - `figure(el, {kind, heading, lang})` → `{ fig, body, tool(label, face, action), filename(ext) }`
   builds the card, its toolbar and the full-screen button; `tool` reports

@@ -26,6 +26,7 @@ CHARTS_JS = (
     / "web"
     / "static"
     / "js"
+    / "render"
     / "charts.js"
 )
 BAR = {

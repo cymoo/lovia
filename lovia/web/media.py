@@ -17,8 +17,8 @@ SVG is in neither: it can carry scripts, so it is never inlined (download-only).
 That is load-bearing, not incidental — the UI renders an SVG by pointing an
 ``<img>`` at the *attachment* form, which browsers ignore for a subresource
 (where SVG scripts don't run) and honor for navigation (where they would). See
-``workspaceImageUrl`` in ``static/js/util.js``.
-The JS side mirrors the preview notion in ``static/js/util.js`` (``IMAGE_EXT``).
+``workspaceImageUrl`` in ``static/js/core/util.js``.
+The JS side mirrors the preview notion in ``static/js/core/util.js`` (``IMAGE_EXT``).
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ MODEL_IMAGE_MIME = frozenset(MODEL_IMAGE_MIME_BY_EXT.values())
 # sends ``X-Content-Type-Options: nosniff``, which stops a browser from rendering
 # an image whose Content-Type came back as application/octet-stream (guess_type
 # doesn't know e.g. AVIF on every system). The JS side mirrors this EXACT key set
-# in static/js/files.js (IMAGE_EXT) — keep the two in sync. SVG is excluded (it
+# in static/js/files/files.js (IMAGE_EXT) — keep the two in sync. SVG is excluded (it
 # can carry scripts, never inlined); HEIC/TIFF are excluded (browsers don't
 # render them inline).
 PREVIEW_IMAGE_MIME_BY_EXT = {

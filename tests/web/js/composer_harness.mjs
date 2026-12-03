@@ -95,7 +95,7 @@ export function harness(spec, init, apiName, { store: storeExtra = {}, commands 
     },
     ...storeExtra,
   };
-  const context = evaluate(['composer-complete.js', spec], [init], {
+  const context = evaluate(['chat/composer-complete.js', spec], [init], {
     api: {
       [apiName]: (where) =>
         new Promise((resolve, reject) => {

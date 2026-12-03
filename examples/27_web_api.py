@@ -9,7 +9,7 @@ Run::
 ``create_app(agent, ui=False)`` gives a pure JSON + SSE server — no bundled chat
 page, no ``/static`` mount. You then own the front-end. This example mounts a
 tiny hand-written page at ``/`` that talks to the same endpoints the bundled UI
-uses; ``lovia/web/static/js/api.js`` is the full reference client.
+uses; ``lovia/web/static/js/core/api.js`` is the full reference client.
 
 Useful endpoints (see ``/api/docs`` for the full schema):
 
@@ -42,7 +42,7 @@ async def add(a: float, b: float) -> float:
 
 
 # A minimal custom front-end: read the server title from /api/info, then stream
-# a turn from /api/chat/stream. Real apps would use static/js/api.js instead.
+# a turn from /api/chat/stream. Real apps would use static/js/core/api.js instead.
 INDEX = """
 <!doctype html><meta charset="utf-8"><title>custom ui</title>
 <h1 id="title">…</h1>

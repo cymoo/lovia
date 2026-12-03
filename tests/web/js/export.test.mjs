@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { registerRenderer } from '../../../lovia/web/static/js/components.js';
-import { buildExportDoc } from '../../../lovia/web/static/js/export.js';
+import { registerRenderer } from '../../../lovia/web/static/js/render/components.js';
+import { buildExportDoc } from '../../../lovia/web/static/js/chat/export.js';
 
 // buildExportDoc round-trips its body through a detached element (for code
 // highlighting); the stand-in sanitizer marks what passed through it.

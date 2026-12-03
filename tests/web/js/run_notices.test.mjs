@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createRunNotices } from '../../../lovia/web/static/js/run-notices.js';
+import { createRunNotices } from '../../../lovia/web/static/js/sidebar/run-notices.js';
 
 const run = (run_id, status = 'completed', session_id = 'chat') => ({ run_id, status, session_id });
 function fixture(t) {

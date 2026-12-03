@@ -344,7 +344,7 @@ ui = ChatUI(
 )
 ```
 
-- Keys are the ones in `lovia/web/static/js/i18n.js` (`nav.newChat`,
+- Keys are the ones in `lovia/web/static/js/core/i18n.js` (`nav.newChat`,
   `composer.placeholder`, …). A key you set under one of the UI's own prefixes
   that the UI doesn't have — a typo, or a string a release renamed — is logged
   as a warning in the browser console.
@@ -364,7 +364,8 @@ ui = ChatUI(
 so whatever they register — a [component renderer](#ui-components), a
 [tool view](#tool-views) — is in place for the first render. They reach the
 page through `window.lovia`, its one public script API; the other modules are
-internal.
+internal. They moved into feature folders after 0.9.360:
+[Web UI modules](web-js-layout.md) maps each old path to its new one.
 
 | `window.lovia` | Description |
 | --- | --- |

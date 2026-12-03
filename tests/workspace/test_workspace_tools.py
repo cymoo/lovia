@@ -468,7 +468,7 @@ def test_render_edit_result_guard() -> None:
 
 
 def test_render_success_forms_the_web_card_reads() -> None:
-    # changedFile in web/static/js/changed-files.js matches exactly these
+    # changedFile in web/static/js/files/changed-files.js matches exactly these
     # (tests/web/js/changed_files.test.mjs holds the same strings).
     ctx = _ctx(None)
     for action in ("created", "updated"):

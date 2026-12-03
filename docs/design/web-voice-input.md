@@ -1,6 +1,6 @@
 # 语音输入：录一段，转成文字，放进输入框
 
-> 状态：第 1、2 步已实现（#535、v0.9.277；界面 v0.9.278），第 3 步未做。与本文的出入见文末"实现时的出入" · 2026-11-25 · 范围：`lovia/web`（新增 `transcribe.py`、`api/transcribe.py`、`static/js/voice.js`、`static/js/voice-settings.js`；改 `config/schema.py`、`config/runtime.py`、`api/config.py`、`api/__init__.py`、`api/deps.py`、`app.py`、`default.py`、`errors.py`、`static/js/chat.js`、`settings.js`、`main.js`、`i18n.js`、`static/styles.css`）。core 与 workspace 不改，不加依赖。
+> 状态：第 1、2 步已实现（#535、v0.9.277；界面 v0.9.278），第 3 步未做。与本文的出入见文末"实现时的出入" · 2026-11-25 · 范围：`lovia/web`（新增 `transcribe.py`、`api/transcribe.py`、`static/js/chat/voice.js`、`static/js/settings/voice-settings.js`；改 `config/schema.py`、`config/runtime.py`、`api/config.py`、`api/__init__.py`、`api/deps.py`、`app.py`、`default.py`、`errors.py`、`static/js/chat/chat.js`、`settings.js`、`main.js`、`i18n.js`、`static/styles.css`）。core 与 workspace 不改，不加依赖。
 >
 > 行号指向 `main`（`be384429`，v0.9.275）。
 

@@ -1,7 +1,7 @@
 """``show_html``: an interactive page in the chat UI.
 
 The ``html`` component's props are ``{"html": str, "title"?: str}``; the
-bundled page (``static/js/html.js``) runs the page in a sandboxed iframe with
+bundled page (``static/js/render/html.js``) runs the page in a sandboxed iframe with
 no network access, and its ``lovia.send(text)`` posts a follow-up on a click.
 A tool that builds a page returns ``ui_result("html", props)`` — with
 :func:`~lovia.web.put_ui_data` when the page is big. See

@@ -39,11 +39,11 @@ lovia.registerView('dashboard', {
 | 问题 | 原因（行号 v0.9.104） |
 | --- | --- |
 | 隐藏聊天列要依赖内部结构 `main.page > .chat-main` | 聊天列没有 `data-part`，`.chat-main` 是内部类名（[index.html:103](../../lovia/web/templates/index.html#L103)） |
-| 再点一次**当前**对话回不到聊天 | `switchSession` 遇到相同 id 直接返回，不触发任何事件（[sessions.js:733](../../lovia/web/static/js/sessions.js#L733)） |
+| 再点一次**当前**对话回不到聊天 | `switchSession` 遇到相同 id 直接返回，不触发任何事件（[sessions.js:733](../../lovia/web/static/js/sidebar/sessions.js#L733)） |
 | 侧栏收起后、或在手机上，打开视图就找不到展开侧栏的按钮 | 展开按钮和手机上的汉堡按钮都在聊天顶栏里（[index.html:105-108](../../lovia/web/templates/index.html#L105)），隐藏聊天列就一起藏掉了 |
 | 在视图里按 Esc，会停掉看不见的运行 | Esc 在捕获阶段取消正在流式输出的运行（[main.js:238](../../lovia/web/static/js/main.js#L238)），它不知道聊天已被隐藏 |
-| 视图打开期间对话在等审批或回答，用户看不到 | 审批卡片画在被隐藏的聊天列里，只有 lovia 知道这个状态（[chat.js:864](../../lovia/web/static/js/chat.js#L864)、[:1111](../../lovia/web/static/js/chat.js#L1111)） |
-| 深链接和 lovia 的 `?session=` 各管各的 | lovia 用 `replaceState` 维护 `?session=`（[store.js:108](../../lovia/web/static/js/store.js#L108)），扩展只能另找地方（示例用了 `#tf=`） |
+| 视图打开期间对话在等审批或回答，用户看不到 | 审批卡片画在被隐藏的聊天列里，只有 lovia 知道这个状态（[chat.js:864](../../lovia/web/static/js/chat/chat.js#L864)、[:1111](../../lovia/web/static/js/chat/chat.js#L1111)） |
+| 深链接和 lovia 的 `?session=` 各管各的 | lovia 用 `replaceState` 维护 `?session=`（[store.js:108](../../lovia/web/static/js/core/store.js#L108)），扩展只能另找地方（示例用了 `#tf=`） |
 | 导航项要借用内部类名 `sidebar-nav-item` 才能和内置项长得一样 | 类名属于内部实现 |
 
 判断标准：**部署方只用公开接口能不能把这件事做对**。上表前五项做不到，所以这是 lovia 该提供的扩展点，而不是十行就能写完的用户侧代码。
@@ -104,7 +104,7 @@ interface LoviaEvents { view: { view: string | null }; }
 - 点击任意对话，**包括当前对话**：`switchSession` 在“相同 id 提前返回”之前先关闭视图。它的调用方（对话列表、全部对话弹窗、后台任务列表、`lovia.openSession`、启动时恢复 URL 里的对话）都是这个语义；
 - 开始新对话：“新对话”按钮、快捷键、`lovia.newChat()`。
 
-`clearChat` 本身**不**关闭视图：它也会在切换 Agent、删除当前对话时被调用（[main.js:129](../../lovia/web/static/js/main.js#L129)、[sessions.js:725](../../lovia/web/static/js/sessions.js#L725)），用户在看视图时做这两件事，不该被带回聊天。同理，新对话首次保存时发出的 `session` 事件也不关闭视图。
+`clearChat` 本身**不**关闭视图：它也会在切换 Agent、删除当前对话时被调用（[main.js:129](../../lovia/web/static/js/main.js#L129)、[sessions.js:725](../../lovia/web/static/js/sidebar/sessions.js#L725)），用户在看视图时做这两件事，不该被带回聊天。同理，新对话首次保存时发出的 `session` 事件也不关闭视图。
 
 `lovia.send()` 不关闭视图：消息照常发到当前对话。需要让用户看到对话的视图，自己先调用 `closeView()` 或 `newChat()`。
 
@@ -119,7 +119,7 @@ interface LoviaEvents { view: { view: string | null }; }
 
   中键、Ctrl/⌘ 点击、复制链接都按浏览器原生行为：新标签页打开后，启动流程读取 `?view=`。所以部署方在模板、视图、消息操作里写普通链接即可，不需要 JS。文档建议写相对形式 `?view=…`，这样在子路径部署下也成立。
 - **未注册的 id**：链接指向未注册的视图时提示一次（`view.unknown`）并留在原处；启动时 URL 里的视图未注册（扩展加载失败或超时）同样提示一次，并从 URL 去掉 `view` 参数，停留在聊天。
-- **启动**：在恢复 `?session=` 之后、`ready` 兑现之前打开 URL 里的视图。扩展在启动前加载（[extensions.js](../../lovia/web/static/js/extensions.js)），所以视图已注册。`ready` 的文档相应改为“……以及 URL 里的对话和视图都已加载完”。
+- **启动**：在恢复 `?session=` 之后、`ready` 兑现之前打开 URL 里的视图。扩展在启动前加载（[extensions.js](../../lovia/web/static/js/core/extensions.js)），所以视图已注册。`ready` 的文档相应改为“……以及 URL 里的对话和视图都已加载完”。
 
 ### 3.4 显示
 
@@ -142,11 +142,11 @@ interface LoviaEvents { view: { view: string | null }; }
 顶栏本身保留，显示视图标题。于是：
 
 - **展开侧栏的按钮和手机上的汉堡按钮始终可见**，部署方在 `topbar_actions` 里放的应用级按钮也还在；
-- 视图标题是单独的元素：对话标题在视图打开期间仍可能被更新（自动生成标题、重命名，[sessions.js:230](../../lovia/web/static/js/sessions.js#L230) 等），各写各的，互不覆盖。
+- 视图标题是单独的元素：对话标题在视图打开期间仍可能被更新（自动生成标题、重命名，[sessions.js:230](../../lovia/web/static/js/sidebar/sessions.js#L230) 等），各写各的，互不覆盖。
 
 容器是公开的 `data-part="view"`，部署方可以给它加样式。lovia 每次渲染时在容器里放一个新的子元素交给 `render`，部署方不会拿到上一个视图残留的 DOM。关闭视图时恢复原状。
 
-文件面板在窄屏上会临时收起侧栏（[ui.js:118](../../lovia/web/static/js/ui.js#L118)）；视图打开时文件面板只是被隐藏，这个临时状态保持不变。展开按钮可见，用户随时可以展开。
+文件面板在窄屏上会临时收起侧栏（[ui.js:118](../../lovia/web/static/js/ui/ui.js#L118)）；视图打开时文件面板只是被隐藏，这个临时状态保持不变。展开按钮可见，用户随时可以展开。
 
 ### 3.5 生命周期
 
@@ -154,7 +154,7 @@ interface LoviaEvents { view: { view: string | null }; }
 - 在手机上，每次显示视图都会收起侧栏抽屉，否则抽屉会盖住刚打开的视图。打开对话（包括新对话）时同样收起，修正了今天点对话后抽屉不收起的问题。
 - `render` 抛错或返回的 promise 被拒绝：容器里显示“视图加载失败”（`view.failed`），错误打印到 console，页面其余部分不受影响。异步 `render` 完成前视图已被切走：结果丢弃，并立即调用它返回的清理函数（沿用组件渲染器的代数计数）。
 - 用同一个 id 再次注册：如果该视图正打开，用新的 `render` 重新渲染；传 `null` 移除，如果正打开则关闭。
-- **切换主题不重新渲染**：组件在切换主题时会重画（图表要换颜色），但视图通常带有表单、滚动位置等用户状态，重画会丢掉这些。视图需要响应主题时监听 `theme` 事件。切换语言会整页刷新（[settings.js:141](../../lovia/web/static/js/settings.js#L141)），不需要处理。
+- **切换主题不重新渲染**：组件在切换主题时会重画（图表要换颜色），但视图通常带有表单、滚动位置等用户状态，重画会丢掉这些。视图需要响应主题时监听 `theme` 事件。切换语言会整页刷新（[settings.js:141](../../lovia/web/static/js/settings/settings.js#L141)），不需要处理。
 - 视图打开期间，Esc 不再取消运行（运行不在屏幕上）。
 
 ### 3.6 侧栏导航项
@@ -174,7 +174,7 @@ interface LoviaEvents { view: { view: string | null }; }
 | --- | --- |
 | 视图写入浏览历史（后退键回到上一个视图） | 对话切换今天也不写历史，单独给视图做会让两者行为不一致；以后两者一起改 |
 | `layout: 'split'`（视图旁边常驻对话） | 有价值，但会改变聊天列的布局约定；等有具体需求再加，到时在 `View` 上加字段不是破坏性变更 |
-| 视图改变 `document.title` | 标题已被“未读完成数”角标使用（[sessions.js:120](../../lovia/web/static/js/sessions.js#L120)），两者叠加需要额外设计；顶栏标题已足够 |
+| 视图改变 `document.title` | 标题已被“未读完成数”角标使用（[sessions.js:120](../../lovia/web/static/js/sidebar/sessions.js#L120)），两者叠加需要额外设计；顶栏标题已足够 |
 | 由 lovia 渲染导航项（`registerView` 时传 `icon`、`label`） | 导航放在哪、怎么分组是部署方的事，模板 block 已经能表达；链接加样式约定更简单，首屏不依赖 JS |
 | 消息里的链接也能打开视图 | 会让模型输出驱动导航；有需求时由工具或消息操作显式调用 `openView` |
 | `ViewContext` 里放 `signal`、`params` 等 | `render` 返回清理函数已覆盖中止的需要；子路径覆盖了深链接，第二个参数通道会和 lovia 自己的 URL 参数抢名字 |
@@ -183,7 +183,7 @@ interface LoviaEvents { view: { view: string | null }; }
 
 一个 PR：
 
-1. `static/js/views.js`：注册表、打开与关闭、URL、链接拦截、侧栏选中态、渲染生命周期（代数计数、错误提示）。
+1. `static/js/core/views.js`：注册表、打开与关闭、URL、链接拦截、侧栏选中态、渲染生命周期（代数计数、错误提示）。
 2. `index.html`：`#view` 容器与 `#view-title`；`styles.css`：视图打开时隐藏对话相关元素、侧栏导航链接样式、容器基础样式。
 3. `sessions.js`：`switchSession` 在提前返回之前关闭视图；“新对话”按钮关闭视图。`main.js`：快捷键和 `lovia.newChat` 关闭视图；Esc 处理器在视图打开时不取消运行；启动时打开 URL 里的视图。`chat.js` / `tools.js`：工具进入 `awaiting` 时发出内部事件，视图打开期间提示。
 4. `lovia.js` / `lovia.d.ts`：`registerView`、`openView`、`closeView`、`state.view`、`view` 事件；`ready` 的说明。约定测试固定新成员与事件名。

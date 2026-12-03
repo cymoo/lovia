@@ -381,7 +381,7 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
     ][-1]
     assert "[subagent t1: done]" in str(last) and "2.1 million" in str(last)
     # The chat leads from the follow-up's card to the task, as from a spawn's.
-    js = (Path(__file__).parents[2] / "lovia/web/static/js/tools.js").read_text()
+    js = (Path(__file__).parents[2] / "lovia/web/static/js/render/tools.js").read_text()
     literal = re.search(r"const CONTINUED_TASK = /(.+)/;", js).group(1)  # type: ignore[union-attr]
     (sent,) = [
         e.output
@@ -872,7 +872,7 @@ async def test_a_settled_stop_still_holds_reports() -> None:
 
 def test_the_chat_recognises_what_the_core_renders() -> None:
     """The chat draws a report as a card by matching the text the core's
-    ``_render`` writes (static/js/subagent-report.js). Both reports match
+    ``_render`` writes (static/js/chat/subagent-report.js). Both reports match
     that same pattern, so neither side can change its wording alone."""
     import re
     import time
@@ -883,7 +883,7 @@ def test_the_chat_recognises_what_the_core_renders() -> None:
     from lovia.reliability import CancelToken
     from lovia.steering import Mailbox
 
-    js = Path(__file__).parents[2] / "lovia/web/static/js/subagent-report.js"
+    js = Path(__file__).parents[2] / "lovia/web/static/js/chat/subagent-report.js"
     literal = re.search(r"const REPORT = /(.+)/;", js.read_text()).group(1)  # type: ignore[union-attr]
     pattern = re.compile(literal)
 
@@ -911,7 +911,7 @@ def test_the_chat_recognises_what_the_core_renders() -> None:
 async def test_each_spawns_card_leads_to_its_own_task() -> None:
     """Two turns of one run spawn under the same provider call id, both as
     ``t1``/``t2`` of that run — and a later run starts at ``t1`` again: the
-    text a card holds (as static/js/tools.js reads it) still names one task."""
+    text a card holds (as static/js/render/tools.js reads it) still names one task."""
     import re
     from pathlib import Path
 
@@ -947,7 +947,7 @@ async def test_each_spawns_card_leads_to_its_own_task() -> None:
         )
         await _poll(lambda: _none(deps.supervisor.get("s7")))
 
-    js = (Path(__file__).parents[2] / "lovia/web/static/js/tools.js").read_text()
+    js = (Path(__file__).parents[2] / "lovia/web/static/js/render/tools.js").read_text()
     literal = re.search(r"const STARTED_TASK = /(.+)/;", js).group(1)  # type: ignore[union-attr]
 
     async def cards() -> list[str]:

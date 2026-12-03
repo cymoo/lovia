@@ -1,5 +1,5 @@
 // Hand-written types for the part of preact-hooks.js (Preact 11's hooks) the
-// bundled UI calls, for checkJs. TypeScript resolves `../vendor/preact-hooks.js`
+// bundled UI calls, for checkJs. TypeScript resolves `../../vendor/preact-hooks.js`
 // to this file.
 
 export type StateUpdater<S> = (value: S | ((prev: S) => S)) => void;

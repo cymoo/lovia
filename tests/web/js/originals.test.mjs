@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-import { normalizeRel } from '../../../lovia/web/static/js/util.js';
+import { normalizeRel } from '../../../lovia/web/static/js/core/util.js';
 
 const source = readFileSync(
-  new URL('../../../lovia/web/static/js/originals.js', import.meta.url),
+  new URL('../../../lovia/web/static/js/files/originals.js', import.meta.url),
   'utf8',
 )
   .replace(/^import .*;$/gm, '')

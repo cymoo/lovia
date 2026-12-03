@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { optionsOf, soleServer, swapSecrets, withOption } from '../../../lovia/web/static/js/mcp-options.js';
+import { optionsOf, soleServer, swapSecrets, withOption } from '../../../lovia/web/static/js/settings/mcp-options.js';
 
 const stdio = { command: 'npx', args: ['-y', 'server'] };
 const http = { type: 'http', url: 'https://x.dev/mcp' };

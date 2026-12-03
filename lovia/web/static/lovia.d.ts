@@ -5,7 +5,7 @@
 //   /// <reference path="<site-packages>/lovia/web/static/lovia.d.ts" />
 //
 // `python -c "import lovia.web, pathlib; print(pathlib.Path(lovia.web.__file__).parent / 'static/lovia.d.ts')"`
-// prints the path. tsc checks the implementation (js/lovia.js) against these
+// prints the path. tsc checks the implementation (js/core/lovia.js) against these
 // declarations, so they cannot drift apart. No top-level import or export:
 // this is a global declaration file.
 
@@ -132,11 +132,11 @@ interface LoviaApi {
   // renderer, an earlier view), whatever order the undos come in.
 
   /** Draw the UI component `kind` that tools return with `ui_result(kind, …)`. */
-  registerRenderer: typeof import('./js/components.js').registerRenderer;
+  registerRenderer: typeof import('./js/render/components.js').registerRenderer;
   /** The renderer registered for `kind`, e.g. to wrap a built-in one. */
-  getRenderer: typeof import('./js/components.js').getRenderer;
+  getRenderer: typeof import('./js/render/components.js').getRenderer;
   /** Change how tool `name`'s cards (or, with '*', every other tool's) read. */
-  registerToolView: typeof import('./js/tool-views.js').registerToolView;
+  registerToolView: typeof import('./js/render/tool-views.js').registerToolView;
   /** Add a button to messages' footers, or replace the one under `id`. */
   registerMessageAction(id: string, action: MessageAction): () => void;
   /** Draw every message's actions again, after the state their `when` or `pressed` read changed. */

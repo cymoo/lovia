@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { proxyDoc } from '../../../lovia/web/static/js/sandbox.js';
+import { proxyDoc } from '../../../lovia/web/static/js/render/sandbox.js';
 
 const evil = '"></iframe><script>parent.steal()</script><p title=\'x\'>&amp;</p>';
 

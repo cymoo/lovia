@@ -383,7 +383,7 @@ Comment lines (`:`) are keep-alives and should be ignored.
 
 ## The bundled browser client
 
-`lovia/web/static/js/api.js` is a dependency-free client for chat, Session,
+`lovia/web/static/js/core/api.js` is a dependency-free client for chat, Session,
 scheduling, Workspace, Memory, and related endpoints. Methods that decode JSON
 reject with an `Error` carrying `status`, `code`, and `hint`. The streams
 (`streamChat`, `reconnect`) and the bodiless actions (`approve`, `answer`,

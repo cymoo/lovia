@@ -1,7 +1,7 @@
 // Hand-written types for the part of preact.js (Preact 11) the bundled UI
-// calls — `h` (through js/preact-html.js's templates) and `render` — so checkJs
+// calls — `h` (through js/ui/preact-html.js's templates) and `render` — so checkJs
 // reads the module without the package's own typings. TypeScript resolves
-// `../vendor/preact.js` to this file.
+// `../../vendor/preact.js` to this file.
 
 export type VNode = { readonly type: unknown; readonly props: object };
 export type Child = VNode | string | number | boolean | null | undefined | Child[];

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { goneElsewhere, ownRowView, refusedSave } from '../../../lovia/web/static/js/mcp-pane.js';
+import { goneElsewhere, ownRowView, refusedSave } from '../../../lovia/web/static/js/settings/mcp-pane.js';
 
 const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
 

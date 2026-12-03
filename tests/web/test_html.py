@@ -1,5 +1,5 @@
 """``show_html``: the server-side checks, its envelope, and the chat page
-leaving the frame policy to the sandbox (static/js/sandbox.js)."""
+leaving the frame policy to the sandbox (static/js/render/sandbox.js)."""
 
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 """``show_table``: interactive tables in the chat UI.
 
 The ``table`` component's props are ``{"title"?, "columns": [str], "rows":
-[[scalar]]}``; the bundled page (``static/js/tables.js``) sorts, filters,
+[[scalar]]}``; the bundled page (``static/js/render/tables.js``) sorts, filters,
 pages, and exports them. ``show_table`` is the presentational tool — the model
 writes the rows as the call's arguments. A tool that computes the rows (a
 query, say) returns ``ui_result("table", props)`` instead, so the numbers

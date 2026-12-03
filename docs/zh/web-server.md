@@ -313,7 +313,7 @@ ui = ChatUI(
 )
 ```
 
-- key 见 `lovia/web/static/js/i18n.js`（`nav.newChat`、`composer.placeholder` 等）。如果在界面
+- key 见 `lovia/web/static/js/core/i18n.js`（`nav.newChat`、`composer.placeholder` 等）。如果在界面
   自带的前缀下写了一个界面没有的 key（拼错了，或者新版本改了名），浏览器 console 里会有警告。
 - 界面没带的语言（上例的 `ja`）会出现在设置的语言列表里；缺少的文案回退到英文。
 - 自己前缀下的 key（`acme.help`）通过 `data-i18n`（文本）、`data-i18n-title`、
@@ -326,7 +326,8 @@ ui = ChatUI(
 
 `ChatUI(scripts=[...])` 列出的 ES 模块会在页面**启动之前**导入，所以它们注册的内容（比如
 [组件渲染器](#ui-组件)、[工具视图](#工具视图)）在首次渲染时就已就位。脚本通过 `window.lovia`
-和页面打交道，这是页面唯一公开的脚本接口；其余模块都属于内部实现。
+和页面打交道，这是页面唯一公开的脚本接口；其余模块都属于内部实现。0.9.360 之后它们按功能分进了
+子目录，[Web UI 模块](web-js-layout.md)列出了每个旧路径对应的新路径。
 
 | `window.lovia` | 说明 |
 | --- | --- |

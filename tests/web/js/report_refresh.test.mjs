@@ -6,10 +6,10 @@ import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { createRunNotices } from '../../../lovia/web/static/js/run-notices.js';
-import { createAttention } from '../../../lovia/web/static/js/attention.js';
+import { createRunNotices } from '../../../lovia/web/static/js/sidebar/run-notices.js';
+import { createAttention } from '../../../lovia/web/static/js/sidebar/attention.js';
 
-const source = readFileSync(new URL('../../../lovia/web/static/js/sessions.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../../../lovia/web/static/js/sidebar/sessions.js', import.meta.url), 'utf8')
   .replace(/^import .*;$/gm, '')
   .replace(/^export /gm, '');
 

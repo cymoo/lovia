@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createAttention, waitKey } from '../../../lovia/web/static/js/attention.js';
+import { createAttention, waitKey } from '../../../lovia/web/static/js/sidebar/attention.js';
 
 const run = (run_id, waits_on = null, session_id = 'chat') => ({ run_id, session_id, waits_on });
 const card = (id) => ({ kind: 'approval', id });

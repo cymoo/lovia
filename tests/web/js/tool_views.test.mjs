@@ -13,7 +13,7 @@ import {
   toolViewField,
   valueEchoed,
   watchToolViews,
-} from '../../../lovia/web/static/js/tool-views.js';
+} from '../../../lovia/web/static/js/render/tool-views.js';
 
 test('a view needs a name and at least one function field', () => {
   assert.throws(() => registerToolView('', { summary: () => 'x' }), /tool name/);

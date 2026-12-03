@@ -489,7 +489,7 @@ def _attachment_note(paths: list[str], *, tools: bool) -> str:
     """A note telling the model where the attachments are, one path a line
     (a path may hold ``", "``; none holds a newline) — and, when it has
     them, to use its file tools. The page splits it back out of history
-    (``splitAttachmentNote`` in ``static/js/attachment-note.js``) — keep the
+    (``splitAttachmentNote`` in ``static/js/chat/attachment-note.js``) — keep the
     two in sync."""
     lines = "\n".join(paths)
     hint = "\nRead with your file tools when relevant." if tools else ""

@@ -88,9 +88,9 @@ SHAPES = {
 # miss, like a block that is still growing.
 RENDER_PROBE = """
 async ({ hash, text, reps, grow }) => {
-  const util = await import(`/static/${hash}/js/util.js`);
-  const { highlightCode } = await import(`/static/${hash}/js/chat.js`);
-  const { renderMermaid } = await import(`/static/${hash}/js/diagrams.js`);
+  const util = await import(`/static/${hash}/js/core/util.js`);
+  const { highlightCode } = await import(`/static/${hash}/js/chat/chat.js`);
+  const { renderMermaid } = await import(`/static/${hash}/js/render/diagrams.js`);
   const flush = (body, src) => { util.renderMarkdownInto(body, src); highlightCode(body); renderMermaid(body); };
   const body = document.createElement('div');
   body.className = 'body';

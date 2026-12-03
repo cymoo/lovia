@@ -98,6 +98,7 @@ plugins:
             Serving: 服务
             Web UI: Web UI
             Web server: Web 服务端
+            Web UI modules: Web UI 模块
             Quality: 质量保障
             Evals: 评测
             Testing: 测试
@@ -169,6 +170,7 @@ nav:
   - Serving:
       - Web UI: web-ui.md
       - Web server: web-server.md
+      - Web UI modules: web-js-layout.md
       - HTTP API: http-api.md
   - Quality:
       - Testing: testing.md

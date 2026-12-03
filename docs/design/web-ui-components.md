@@ -65,10 +65,10 @@ Already possible without lovia changes:
   [:341](../../lovia/web/templates/index.html#L341)), and mount your own
   static directory on the app that `create_app` returns.
 - **Static images.** A tool can return an `ImagePart`, and the card shows it
-  ([chat.js:912](../../lovia/web/static/js/chat.js#L912)).
+  ([chat.js:912](../../lovia/web/static/js/chat/chat.js#L912)).
 - **Interactive HTML reports.** The Files panel renders workspace HTML in an
   `allow-scripts` sandboxed iframe
-  ([files.js:950](../../lovia/web/static/js/files.js#L950)), which is what
+  ([files.js:950](../../lovia/web/static/js/files/files.js#L950)), which is what
   `examples/29` relies on. This is not inline in the chat, it needs a
   workspace, and the model has to author the whole page.
 
@@ -81,15 +81,15 @@ Gaps found while mapping the code. Each must be handled by the design:
 
 | # | Finding | Consequence / handling |
 | --- | --- | --- |
-| G1 | A tool card keeps only `toolName` and `toolPath` and deliberately drops the arguments, which can be megabytes for `write_file` ([chat.js:827](../../lovia/web/static/js/chat.js#L827)). | A result that renders *from the call's arguments* has nothing to read. Keep the raw arguments in a `WeakMap<node, string>`, capped at 256 KiB, written in `buildToolNode` (used both live and on replay). |
-| G2 | `setToolResult` is the single renderer for both live results and replay ([chat.js:954](../../lovia/web/static/js/chat.js#L954)), and it can run twice for one card: empty first, then the real result after a resume. | Hook component mounting into `setToolResult`. Mounting must be idempotent: unmount the previous component first. |
-| G3 | The transcript is wiped in several places: `store.toolNodes.clear()` at [chat.js:672](../../lovia/web/static/js/chat.js#L672), [:1146](../../lovia/web/static/js/chat.js#L1146), [:1918](../../lovia/web/static/js/chat.js#L1918) and [:2078](../../lovia/web/static/js/chat.js#L2078), plus `innerHTML = ''`. | Hooking every call site is brittle. A single MutationObserver on `#transcript` sweeps mounts whose element has left the DOM and runs their cleanup. |
-| G4 | Switching theme emits no event. `applyResolved` only sets `data-theme` ([ui.js:48](../../lovia/web/static/js/ui.js#L48)). | Emit `store.emit('theme-changed', theme)` from `applyResolved`. The registry re-renders the mounted components. |
-| G5 | Sending is fused to the composer: the submit handler reads `promptEl.value` and owns the queue-while-streaming branch ([chat.js:3595](../../lovia/web/static/js/chat.js#L3595)). | Extract `sendText(text)` (queue path when streaming, new turn otherwise) and keep the submit handler as a thin caller. `ctx.send` calls it without touching the user's draft or attachments. |
+| G1 | A tool card keeps only `toolName` and `toolPath` and deliberately drops the arguments, which can be megabytes for `write_file` ([chat.js:827](../../lovia/web/static/js/chat/chat.js#L827)). | A result that renders *from the call's arguments* has nothing to read. Keep the raw arguments in a `WeakMap<node, string>`, capped at 256 KiB, written in `buildToolNode` (used both live and on replay). |
+| G2 | `setToolResult` is the single renderer for both live results and replay ([chat.js:954](../../lovia/web/static/js/chat/chat.js#L954)), and it can run twice for one card: empty first, then the real result after a resume. | Hook component mounting into `setToolResult`. Mounting must be idempotent: unmount the previous component first. |
+| G3 | The transcript is wiped in several places: `store.toolNodes.clear()` at [chat.js:672](../../lovia/web/static/js/chat/chat.js#L672), [:1146](../../lovia/web/static/js/chat/chat.js#L1146), [:1918](../../lovia/web/static/js/chat/chat.js#L1918) and [:2078](../../lovia/web/static/js/chat/chat.js#L2078), plus `innerHTML = ''`. | Hooking every call site is brittle. A single MutationObserver on `#transcript` sweeps mounts whose element has left the DOM and runs their cleanup. |
+| G4 | Switching theme emits no event. `applyResolved` only sets `data-theme` ([ui.js:48](../../lovia/web/static/js/ui/ui.js#L48)). | Emit `store.emit('theme-changed', theme)` from `applyResolved`. The registry re-renders the mounted components. |
+| G5 | Sending is fused to the composer: the submit handler reads `promptEl.value` and owns the queue-while-streaming branch ([chat.js:3595](../../lovia/web/static/js/chat/chat.js#L3595)). | Extract `sendText(text)` (queue path when streaming, new turn otherwise) and keep the submit handler as a thin caller. `ctx.send` calls it without touching the user's draft or attachments. |
 | G6 | `lovia web` lists every user-facing change in `SURFACE_NOTE`, the tool docstrings, and both READMEs. | Document the seam in `docs/{en,zh}/web-ui.md`, the README pair and `examples/README.md`. `show_chart`'s docstring is enough for the model. |
 | G7 | An agent-level `tool_result_renderer` applies to every tool and could rewrite a string result ([base.py:358](../../lovia/tools/base.py#L358)). | A renderer that wraps or truncates strings breaks envelopes. Document this; no code change. |
 | G8 | Any tool output can carry an envelope, including `web_fetch` returning a remote JSON body or an MCP server's result. | This is spoofing only, not code execution. Props are always untrusted, and each renderer must treat them that way (see [Security](#security)). Detection runs only on non-error results. |
-| G9 | `ask_human` and todo detect their tool *by name* ([chat.js:1042](../../lovia/web/static/js/chat.js#L1042)), which needs a learned-names workaround for renamed tools. | Components are detected by the **result envelope** instead. No name lists, and renamed or wrapped tools work. |
+| G9 | `ask_human` and todo detect their tool *by name* ([chat.js:1042](../../lovia/web/static/js/chat/chat.js#L1042)), which needs a learned-names workaround for renamed tools. | Components are detected by the **result envelope** instead. No name lists, and renamed or wrapped tools work. |
 | G10 | Lazy-loading a vendored file needs the versioned static prefix (`/static/<token>/…`). The page only knows `base_path` today ([ui.py:126](../../lovia/web/ui.py#L126)). | PR 2 adds `static_base` to `app_config` and pins the SRI hash. |
 
 ## PR 1: the seam
@@ -130,7 +130,7 @@ user's call. The docs recommend the reference pattern for bulk data (below).
 
 ### Renderer registry (JS)
 
-New module `static/js/components.js`. It never touches the DOM at import time,
+New module `static/js/render/components.js`. It never touches the DOM at import time,
 so it can be unit-tested in Node. It installs:
 
 ```ts
@@ -158,7 +158,7 @@ Behaviour:
   `from_args` source is missing, the normal tool card renders as if there were
   no envelope, and a warning goes to the console.
 - **Placement.** Same precedent as the image strip
-  ([chat.js:928](../../lovia/web/static/js/chat.js#L928)): the component sits
+  ([chat.js:928](../../lovia/web/static/js/chat/chat.js#L928)): the component sits
   inside `.tool-result-box` as `<div class="tool-ui">`.
   - The card gets the `tool--ui` class and opens.
   - CSS hides `.tool-params` and the raw `<pre>`.
@@ -319,7 +319,7 @@ Wiring:
   switch is gone: the default agent always has `show_chart`, still parent
   only.)
 
-### Client: `static/js/charts.js`
+### Client: `static/js/render/charts.js`
 
 `charts.js` registers kind `chart` through the public `registerRenderer`, so
 it uses the same API users get.

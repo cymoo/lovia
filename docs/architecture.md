@@ -59,7 +59,7 @@ Every step emits events; hooks and the stream consumer see the same ones.
 | Multi-agent | `agent_tool.py`, `plugins/subagents.py` | Agent-as-tool, background children |
 | Steering | `steering.py`, `reliability.py` | Mailbox (messages into a run), cancel token, budget, retries |
 | Workspace | `workspace/` | Policy, the session that enforces it, file and shell tools, remote hosts |
-| Web | `web/` | `supervisor.py` runs chats; `api/` is the HTTP surface; `static/` is the page |
+| Web | `web/` | `supervisor.py` runs chats; `api/` is the HTTP surface; `static/` is the page, its modules in `static/js/` grouped by feature (`core/`, `ui/`, `chat/`, `render/`, `files/`, `settings/`, `sidebar/`, `schedules/`) |
 
 ## The ideas to hold on to
 

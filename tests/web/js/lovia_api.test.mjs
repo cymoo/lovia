@@ -12,8 +12,8 @@ import {
   configureLovia,
   emitLovia,
   lovia,
-} from '../../../lovia/web/static/js/lovia.js';
-import { configureApi } from '../../../lovia/web/static/js/api.js';
+} from '../../../lovia/web/static/js/core/lovia.js';
+import { configureApi } from '../../../lovia/web/static/js/core/api.js';
 
 test('the API surface is exactly the documented one', () => {
   assert.deepEqual(Object.keys(lovia).sort(), [

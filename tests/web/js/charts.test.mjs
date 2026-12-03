@@ -12,8 +12,8 @@ import {
   liftTitle,
   optionRows,
   sanitizeOption,
-} from '../../../lovia/web/static/js/charts.js';
-import { toCsv } from '../../../lovia/web/static/js/figure.js';
+} from '../../../lovia/web/static/js/render/charts.js';
+import { toCsv } from '../../../lovia/web/static/js/render/figure.js';
 
 const bar = { type: 'bar' };
 

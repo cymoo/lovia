@@ -1,7 +1,7 @@
 """UI components: a tool result the chat UI renders as UI instead of text.
 
 A tool opts in by returning :func:`ui_result`'s envelope as its output. The
-bundled page (``static/js/components.js``) hands the envelope's props to the
+bundled page (``static/js/render/components.js``) hands the envelope's props to the
 renderer registered for its ``kind`` — built-in ones, or yours, loaded via
 ``ChatUI(scripts=[...])`` and registered with
 ``window.lovia.registerRenderer(kind, {render, snapshot})``. Bulk data stays
@@ -22,9 +22,9 @@ if TYPE_CHECKING:
     from .store import ChatStore
 
 ENVELOPE_KEY = "lovia_ui"
-# Mirrored by KIND_RE in static/js/components.js.
+# Mirrored by KIND_RE in static/js/render/components.js.
 _KIND_RE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
-# Mirrored by REF_RE in static/js/components.js; ChatStore.put_ui_data mints them.
+# Mirrored by REF_RE in static/js/render/components.js; ChatStore.put_ui_data mints them.
 _REF_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 # "props omitted" — distinct from None, a valid (JSON null) prop.
 _UNSET: Any = object()

@@ -43,7 +43,7 @@ L0、L1 和 L5 基本到位，缺口集中在 L2–L4。用户说的"在 lovia w
 
 ### 2.1 值得保留的
 
-- **组件注册表**（[components.js](../../lovia/web/static/js/components.js)）质量很高：
+- **组件注册表**（[components.js](../../lovia/web/static/js/render/components.js)）质量很高：
   - render 出错会被隔离，只显示一条提示；
   - 支持异步 render 和清理函数，用代数计数丢弃过期结果；
   - 先注册后注册都行，注册时会重绘已在屏幕上的组件；
@@ -61,16 +61,16 @@ L0、L1 和 L5 基本到位，缺口集中在 L2–L4。用户说的"在 lovia w
 **P-2　扩展脚本在启动之后才执行。** 模板里，`ChatUI.scripts` 排在 `main.js` 后面（[index.html:340](../../lovia/web/templates/index.html#L340)）。`main.js` 的启动代码在第一个 `await` 之前就已经执行了 `applyStaticI18n()` 和所有 `init*()`（[main.js:296](../../lovia/web/static/js/main.js#L296)）。扩展执行时，静态文案已经翻译完，各模块也已初始化；之后的历史渲染和扩展执行谁先谁后取决于网络，没有保证。
 
 **P-3　工具的展示方式按工具名写死在 chat.js 里**，第三方工具享受不到同等待遇：
-- `PATH_TOOLS` / `STALE_TOOLS`（[chat.js:776](../../lovia/web/static/js/chat.js#L776)）；
-- 只给 shell 显示的描述副标题（[:809](../../lovia/web/static/js/chat.js#L809)）；
-- read_file 的分页头拆分和代码高亮（[:915](../../lovia/web/static/js/chat.js#L915)）；
-- todo 改为面板显示（[:1101](../../lovia/web/static/js/chat.js#L1101)）；
-- ask_human 渲染成交互卡片（[:1346](../../lovia/web/static/js/chat.js#L1346)）。
+- `PATH_TOOLS` / `STALE_TOOLS`（[chat.js:776](../../lovia/web/static/js/chat/chat.js#L776)）；
+- 只给 shell 显示的描述副标题（[:809](../../lovia/web/static/js/chat/chat.js#L809)）；
+- read_file 的分页头拆分和代码高亮（[:915](../../lovia/web/static/js/chat/chat.js#L915)）；
+- todo 改为面板显示（[:1101](../../lovia/web/static/js/chat/chat.js#L1101)）；
+- ask_human 渲染成交互卡片（[:1346](../../lovia/web/static/js/chat/chat.js#L1346)）。
 
 结果是：MCP 工具既没法美化，也没法隐藏；面向终端用户的产品里，人人都会看到 `read_file {"path": …}` 这种原始调用。
 
 **P-4　实时流和历史回放是两条渲染路径，都直接操作 DOM。**
-- 实时流走 `handleEvent` 里的 switch（[:2453](../../lovia/web/static/js/chat.js#L2453)），历史回放走 `renderHistoryWindow`（[:2119](../../lovia/web/static/js/chat.js#L2119)），二者都直接拼 DOM。
+- 实时流走 `handleEvent` 里的 switch（[:2453](../../lovia/web/static/js/chat/chat.js#L2453)），历史回放走 `renderHistoryWindow`（[:2119](../../lovia/web/static/js/chat/chat.js#L2119)），二者都直接拼 DOM。
 - 组件之外没有任何数据模型，扩展只能去碰 DOM。
 - 两条路径的分歧是反复出现的 bug 来源。代码注释里记着两处：
   - 回放时按并不存在的 `type` 字段匹配，导致工具结果全部配不上、被隐藏；
@@ -79,7 +79,7 @@ L0、L1 和 L5 基本到位，缺口集中在 L2–L4。用户说的"在 lovia w
 **P-5　公开的样式约定只有 token。** 类名和 id 都声明为内部实现（[web-server.md:132](../en/web-server.md)），"隐藏导出按钮"这种最常见的需求也没有正式支持的写法。要压过内置样式，用户只能写更长的选择器或者加 `!important`。
 
 **P-6　i18n 的做法比较脆弱。**
-- 静态文案靠一张"选择器 → 文案 key"的表，在启动时重新贴一遍（[i18n.js:942](../../lovia/web/static/js/i18n.js#L942)）。用户覆盖模板时只要挪动或删掉某个元素，对应的翻译就会悄悄失效。
+- 静态文案靠一张"选择器 → 文案 key"的表，在启动时重新贴一遍（[i18n.js:942](../../lovia/web/static/js/core/i18n.js#L942)）。用户覆盖模板时只要挪动或删掉某个元素，对应的翻译就会悄悄失效。
 - 不能覆盖文案，也不能新增语言；默认语言只能跟随浏览器。
 - 用户自己在模板里加的内容没法接入 i18n。
 
@@ -87,7 +87,7 @@ L0、L1 和 L5 基本到位，缺口集中在 L2–L4。用户说的"在 lovia w
 
 **P-8　品牌元素写死，欢迎页由两份代码各画一遍。**
 - favicon 和 theme-color 写死在模板里（[index.html:6](../../lovia/web/templates/index.html#L6)），侧栏标题只是 `{{ title }}` 文本（[:52](../../lovia/web/templates/index.html#L52)）。
-- 欢迎页有两份实现：首次进入时由 Jinja 渲染；点"新对话"后由 `renderEmptyState()` 用 JS 重画一遍（[chat.js:2387](../../lovia/web/static/js/chat.js#L2387)、[:3172](../../lovia/web/static/js/chat.js#L3172)）。所以模板里加给欢迎页的任何内容，一点"新对话"就消失。
+- 欢迎页有两份实现：首次进入时由 Jinja 渲染；点"新对话"后由 `renderEmptyState()` 用 JS 重画一遍（[chat.js:2387](../../lovia/web/static/js/chat/chat.js#L2387)、[:3172](../../lovia/web/static/js/chat/chat.js#L3172)）。所以模板里加给欢迎页的任何内容，一点"新对话"就消失。
 
 **P-9　定制用到的文件分散在三个概念里。**
 - 模板目录用 `templates=`；

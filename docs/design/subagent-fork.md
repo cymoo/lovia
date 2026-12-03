@@ -104,7 +104,7 @@ fork 因此不能再 spawn，深度固定为一层。其余照常可用，包括
 
 **web 里 guardrail 只加给 fork 的 run，按 run 的来源认，加在 supervisor 的入口。** web 恢复一个 run 时，有三条路会用注册的那个 agent 而不是当初的克隆：进程重启后回答审批（`web/waiting.py:161`）、继续一个被中断的 run（`web/waiting.py:287`）、以及重启后打开任务对话时页面自动接上（`web/api/chat.py:693`）。只在启动时给克隆加 guardrail 的话，fork 恢复后限制就没了。
 
-三条路都经过 `supervisor.start_resume`（`web/supervisor.py:1808`），新 run 都经过 `supervisor.start`。fork 的 run 用一个认得出的来源：`subagent:<session>:fork`，由 `run_child` 按 `spec.context` 写。规则定在这两个入口：来源是 fork 的，就给传进来的 agent 加上这条 guardrail。`start` 看传入的来源；`start_resume` 看原来那条 run 记录的来源，它本来就读这条记录，而调用方传的来源默认是 `"user"`，不能信。来源本来就记在 run 记录里，不用新增持久化；现有两处按前缀 `subagent:` 做的判断（`web/notify.py:271`、`static/js/sessions.js:249`）照常成立。
+三条路都经过 `supervisor.start_resume`（`web/supervisor.py:1808`），新 run 都经过 `supervisor.start`。fork 的 run 用一个认得出的来源：`subagent:<session>:fork`，由 `run_child` 按 `spec.context` 写。规则定在这两个入口：来源是 fork 的，就给传进来的 agent 加上这条 guardrail。`start` 看传入的来源；`start_resume` 看原来那条 run 记录的来源，它本来就读这条记录，而调用方传的来源默认是 `"user"`，不能信。来源本来就记在 run 记录里，不用新增持久化；现有两处按前缀 `subagent:` 做的判断（`web/notify.py:271`、`static/js/sidebar/sessions.js:249`）照常成立。
 
 白纸子代理的 run 不加。配置进目录的 agent 可以有自己的 Subagents 插件，web 的接线明确支持这种嵌套（`web/subagents.py:381`）。给所有 `subagent:` 的 run 都加，会让它们突然不能再 spawn，违背 §1 "关着时行为与现在完全相同"。
 
@@ -153,7 +153,7 @@ fork 的第一个请求与父代理上一次请求，在这些部分通常相同
 带来的可见差别，都接受：
 
 - 文件面板把父对话改过的文件也列在任务对话里。它们确实在这个任务的上下文里。
-- 父对话里的图表和任务卡片在任务对话里也出现。任务卡片上的"查看任务"按当前对话的子任务去找（`static/js/background.js:121`），在这里找不到，会提示任务已不在。
+- 父对话里的图表和任务卡片在任务对话里也出现。任务卡片上的"查看任务"按当前对话的子任务去找（`static/js/files/background.js:121`），在这里找不到，会提示任务已不在。
 - 用户可以在任务对话里 rewind 到继承来的消息。这是用户自己的操作，结果和在一个 fork 对话里 rewind 一样。
 - 父代理给一个任务发后续消息时，web 会先看任务对话有没有历史，没有就拒绝，因为那说明任务本身被输入 guardrail 挡掉了，光有后续消息不成任务（`web/subagents.py:233`）。fork 一开始就有历史，所以这种情况下后续消息会被接受。它带着父对话的上下文，接得住。
 

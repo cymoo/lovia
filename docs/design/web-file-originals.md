@@ -1,6 +1,6 @@
 # 文件面板：改动前的版本、对比、一键还原
 
-> 状态：三步都已实现：第 1 步（#635–#637），第 2 步作为试验（#639），第 3 步（#640） · 2026-12-02 重写（取代同日的第一版），之后并入了一轮评审和存储上限，变化见文末"修订记录" · 范围：只改 `lovia/web`：新增 `originals.py`（插件、存储、自己的路由），改 `static/js/files.js` 的查看器，`builder.py`、`default.py`、`/api/info` 各一处接线。core、workspace 引擎、`changes.py`、`store.py`、数据库都不改。
+> 状态：三步都已实现：第 1 步（#635–#637），第 2 步作为试验（#639），第 3 步（#640） · 2026-12-02 重写（取代同日的第一版），之后并入了一轮评审和存储上限，变化见文末"修订记录" · 范围：只改 `lovia/web`：新增 `originals.py`（插件、存储、自己的路由），改 `static/js/files/files.js` 的查看器，`builder.py`、`default.py`、`/api/info` 各一处接线。core、workspace 引擎、`changes.py`、`store.py`、数据库都不改。
 >
 > 代码引用指向 `main`（`30af086b`，v0.9.354）。相关：#146、[web-files-changes.md](web-files-changes.md)。
 

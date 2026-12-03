@@ -6,13 +6,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { builtinSummary } from '../../../lovia/web/static/js/builtin-views.js';
+import { builtinSummary } from '../../../lovia/web/static/js/render/builtin-views.js';
 import {
   registerToolView,
   toolLabel,
   toolViewChain,
   toolViewField,
-} from '../../../lovia/web/static/js/tool-views.js';
+} from '../../../lovia/web/static/js/render/tool-views.js';
 
 test('a call reads as what it did and to what', () => {
   assert.equal(builtinSummary('read_file', { path: 'src/a.py' }), 'Read file src/a.py');

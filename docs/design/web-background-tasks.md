@@ -1,6 +1,6 @@
 # 后台任务：子任务和后台命令放进一个面板
 
-> 状态：已实现（#540–#542、#544、#545，v0.9.281–0.9.285）· 2026-11-26 · 范围：`lovia/workspace`（`local.py`、`types.py`、`protocol.py`、`tools.py`、`remote/`）、`lovia/plugins/subagents.py`（一个字段）、`lovia/web`（`workspaces.py`、`api/workspace.py`、`api/sessions.py`、`subagents.py`、`store.py`、`static/js/files.js`、`sessions.js`、`chat.js`、`i18n.js`、`static/styles.css`、`templates/index.html`，新增一个监视模块和一个面板模块）。不加依赖。
+> 状态：已实现（#540–#542、#544、#545，v0.9.281–0.9.285）· 2026-11-26 · 范围：`lovia/workspace`（`local.py`、`types.py`、`protocol.py`、`tools.py`、`remote/`）、`lovia/plugins/subagents.py`（一个字段）、`lovia/web`（`workspaces.py`、`api/workspace.py`、`api/sessions.py`、`subagents.py`、`store.py`、`static/js/files/files.js`、`sessions.js`、`chat.js`、`i18n.js`、`static/styles.css`、`templates/index.html`，新增一个监视模块和一个面板模块）。不加依赖。
 >
 > 行号指向 `main`（`89be7230`，v0.9.280）。
 

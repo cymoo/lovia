@@ -15,7 +15,7 @@ import {
   htmlSnapshot,
   listenToFrame,
   normalizePage,
-} from '../../../lovia/web/static/js/html.js';
+} from '../../../lovia/web/static/js/render/html.js';
 
 const page = '<script>evil()</script><p>hi</p>';
 

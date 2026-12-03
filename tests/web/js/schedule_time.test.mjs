@@ -17,7 +17,7 @@ import {
   splitInterval,
   statusOf,
   unitSeconds,
-} from '../../../lovia/web/static/js/schedule-time.js';
+} from '../../../lovia/web/static/js/schedules/schedule-time.js';
 
 test('a daily cron reads back into days and a time', () => {
   assert.deepEqual(parseDaily('0 9 * * 1-5'), { days: [1, 2, 3, 4, 5], hour: 9, minute: 0 });

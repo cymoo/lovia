@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { evaluate, harness, settle } from './composer_harness.mjs';
 
 const { atQuery, matchFiles, insertFile, mentionable } = evaluate(
-  ['file-menu.js'],
+  ['chat/file-menu.js'],
   ['atQuery', 'matchFiles', 'insertFile', 'mentionable'],
   { store: { on() {} } },
 );
@@ -95,7 +95,7 @@ test('a path a mention cannot spell is left out', () => {
 
 // ---- initFileMenu against a minimal fake DOM ------------------------------
 
-const menu = (opts) => harness('file-menu.js', 'initFileMenu', 'workspacePaths', opts);
+const menu = (opts) => harness('chat/file-menu.js', 'initFileMenu', 'workspacePaths', opts);
 const LIST = { paths: ['src/app.py', 'src/my file.py', 'bad"name.txt'], truncated: false };
 
 test('lists the files, picks with the keyboard, and the composer does not send', async () => {

@@ -213,19 +213,26 @@ function ModelRow({ row, onOpen, onDuplicated }) {
 
 /**
  * Settings → General's row: what it is on the left, the pick on the right.
- * Saved as picked; a pick the server refuses is put back.
+ * Saved as picked. The newest pick shows until its own answer: the config
+ * says the same once it is saved; refused, the saved pick shows again. A
+ * config redraw meanwhile must not put the old pick back on screen.
  * @param {{ config: any, role: 'vision' | 'aux', label: string, hint: string, empty: string }} props
  */
 function RoleRow({ config, role, label, hint, empty }) {
+  const [picked, setPicked] = useState(/** @type {string | null} */ (null));
+  const picks = useRef(0);
   const onChange = async (/** @type {Event} */ e) => {
-    const select = /** @type {HTMLSelectElement} */ (e.currentTarget);
+    const value = /** @type {HTMLSelectElement} */ (e.currentTarget).value;
+    const mine = ++picks.current;
+    setPicked(value);
     try {
-      await api.setRoles({ [role]: select.value || null });
+      await api.setRoles({ [role]: value || null });
       await loadConfig();
     } catch (err) {
       toast(message(err), { type: 'error' });
-      // Nothing changed to redraw from: put the saved pick back by hand.
-      select.value = cfg()?.roles?.[role] || '';
+    } finally {
+      // An older pick's answer leaves the newer one on screen.
+      if (picks.current === mine) setPicked(null);
     }
   };
   return html`
@@ -236,7 +243,7 @@ function RoleRow({ config, role, label, hint, empty }) {
       </span>
       <select
         class="lv-dialog-input lv-settings-select lv-cfg-role-select"
-        value=${config.roles[role] || ''}
+        value=${picked ?? (config.roles[role] || '')}
         onChange=${onChange}
       >
         ${roleOptions(config, empty).map(
@@ -431,8 +438,9 @@ function ModelForm({ config, id, onBack, onSaved }) {
     good: /** @type {boolean | null} */ (null),
     note: '',
   });
+  // Keyed as the draft is: each text field's id, by the draft key it holds.
   const [ids] = useState(() => ({
-    url: nextFieldId(),
+    baseUrl: nextFieldId(),
     key: nextFieldId(),
     model: nextFieldId(),
     name: nextFieldId(),
@@ -448,13 +456,30 @@ function ModelForm({ config, id, onBack, onSaved }) {
   const field = (/** @type {keyof Draft} */ key) => (/** @type {string} */ v) => set({ [key]: v });
   const hasModel = !!draft.model.trim();
 
+  /**
+   * The draft with every text field as the page holds it now. Autofill (a
+   * password manager, the browser) may set a value without an input event,
+   * and what Save or Test sends must be what the fields show.
+   * @returns {Draft}
+   */
+  const onScreen = () => {
+    const now = { ...draft };
+    for (const [key, id] of Object.entries(ids)) {
+      const node = /** @type {HTMLInputElement | null} */ (document.getElementById(id));
+      if (node) now[key] = node.value;
+    }
+    setDraft(now);
+    return now;
+  };
+
   const test = async () => {
-    if (!hasModel) return;
+    const now = onScreen();
+    if (!now.model.trim()) return;
     setProbe((p) => ({ ...p, busy: true, text: t('cfg.testing'), good: null }));
     /** @type {{ text: string, good: boolean, note?: string }} */
     let out;
     try {
-      const res = await api.testConnection(probeBody(draft, stored));
+      const res = await api.testConnection(probeBody(now, stored));
       out = { ...probeResult(res, t), note: res.note };
     } catch (err) {
       out = { text: `✗ ${message(err)}`, good: false };
@@ -464,7 +489,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
   };
 
   const save = async () => {
-    const body = requestBody(draft);
+    const body = requestBody(onScreen());
     if (body === null) {
       if (details.current) details.current.open = true;
       area.current?.focus();
@@ -523,9 +548,9 @@ function ModelForm({ config, id, onBack, onSaved }) {
             onPick=${field('flavor')}
           />
         <//>
-        <${Field} label=${t('cfg.baseUrl')} id=${ids.url}>
+        <${Field} label=${t('cfg.baseUrl')} id=${ids.baseUrl}>
           <${TextInput}
-            id=${ids.url}
+            id=${ids.baseUrl}
             mono=${true}
             placeholder=${baseUrlDefault(config, draft.flavor)}
             value=${draft.baseUrl}

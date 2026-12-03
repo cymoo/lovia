@@ -2,10 +2,11 @@
 // decides what they show (ChipView) and calls drawModelChip again on every
 // change; whether the menu is open is the chip's own state, so an open menu
 // is redrawn with the new data. What a click does is model-config.js's too.
-import { Fragment, h, render } from '../vendor/preact.js';
+import { render } from '../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../vendor/preact-hooks.js';
 import { glyph } from './glyph.js';
 import { t } from './i18n.js';
+import { html } from './preact-html.js';
 
 /**
  * @typedef {object} ChipView
@@ -68,52 +69,46 @@ function ModelChip({ view, on }) {
     fn();
   };
 
-  return h(
-    Fragment,
-    null,
-    h(
-      'button',
-      {
-        ref: chip,
-        id: 'model-chip',
-        class: 'lv-model-chip',
-        type: 'button',
-        title: view.title,
-        'aria-haspopup': 'menu',
-        'aria-expanded': String(shown),
-        onClick: toggle,
-      },
-      h('span', { class: 'lv-model-chip-label' }, view.label),
-    ),
-    shown &&
-      h(
-        'div',
-        { ref: menu, class: 'lv-model-chip-menu', role: 'menu' },
-        h('div', { class: 'lv-model-chip-menu-title' }, view.menuTitle),
-        view.rows.map((row) =>
-          h(
-            'button',
-            {
-              key: row.id,
-              class: 'lv-model-chip-item',
-              type: 'button',
-              role: 'menuitemradio',
-              'aria-checked': String(row.on),
-              onClick: closing(() => on.pick(row.id)),
-            },
-            h('span', { class: 'lv-model-chip-item-name' }, row.name),
-            row.sub && h('span', { class: 'lv-model-chip-item-sub' }, row.sub),
-            row.on && glyph('check', 15),
-          ),
-        ),
-        h('div', { class: 'lv-model-chip-menu-divider' }),
-        h(
-          'button',
-          { class: 'lv-model-chip-item lv-manage', type: 'button', onClick: closing(on.manage) },
-          h('span', { class: 'lv-model-chip-item-name' }, t('cfg.manageModels')),
-        ),
-      ),
-  );
+  return html`
+    <button
+      ref=${chip}
+      id="model-chip"
+      class="lv-model-chip"
+      type="button"
+      title=${view.title}
+      aria-haspopup="menu"
+      aria-expanded=${String(shown)}
+      onClick=${toggle}
+    >
+      <span class="lv-model-chip-label">${view.label}</span>
+    </button>
+    ${shown &&
+    html`
+      <div ref=${menu} class="lv-model-chip-menu" role="menu">
+        <div class="lv-model-chip-menu-title">${view.menuTitle}</div>
+        ${view.rows.map(
+          (row) => html`
+            <button
+              key=${row.id}
+              class="lv-model-chip-item"
+              type="button"
+              role="menuitemradio"
+              aria-checked=${String(row.on)}
+              onClick=${closing(() => on.pick(row.id))}
+            >
+              <span class="lv-model-chip-item-name">${row.name}</span>
+              ${row.sub && html`<span class="lv-model-chip-item-sub">${row.sub}</span>`}
+              ${row.on && glyph('check', 15)}
+            </button>
+          `,
+        )}
+        <div class="lv-model-chip-menu-divider"></div>
+        <button class="lv-model-chip-item lv-manage" type="button" onClick=${closing(on.manage)}>
+          <span class="lv-model-chip-item-name">${t('cfg.manageModels')}</span>
+        </button>
+      </div>
+    `}
+  `;
 }
 
 /**
@@ -125,5 +120,5 @@ function ModelChip({ view, on }) {
  * @param {ChipActions} on
  */
 export function drawModelChip(root, view, on) {
-  render(h(ModelChip, { view, on }), root);
+  render(html`<${ModelChip} view=${view} on=${on} />`, root);
 }

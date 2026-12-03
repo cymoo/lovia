@@ -28,6 +28,7 @@ LAZY = {"echarts.min.js": WEB / "static" / "js" / "charts.js"}
 MODULES = {
     "preact.js": WEB / "static" / "js" / "viewer-chrome-view.js",
     "preact-hooks.js": WEB / "static" / "js" / "model-chip-view.js",
+    "htm.js": WEB / "static" / "js" / "preact-html.js",
 }
 # What a static or dynamic import names, in minified or formatted source.
 SPECIFIER = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']""")

@@ -90,7 +90,7 @@ from ..workspace.workspace import LocalWorkspace, WorkspaceSessionBinding
 from .run_deps import RUN_CLIENT, RUN_PROJECT, RUN_SERVER
 from .store import RunRow, grant_context
 from .subagents import as_fork, is_fork_run
-from .waiting import find_interrupted, find_waiting
+from .waiting import CHATS_OWN, find_interrupted, find_waiting, model_of_run
 from .workspaces import ChatBinding
 
 if TYPE_CHECKING:
@@ -1666,9 +1666,11 @@ class RunSupervisor:
         client: JsonObject | None = None,
         run_deps: Any = None,
         await_approvals: bool = True,
+        model: str | None = CHATS_OWN,
     ) -> RunController:
         """Register a run for ``session_id``; the caller begins it
-        (``subscribe_live``), or ``autostart`` does.
+        (``subscribe_live``), or ``autostart`` does. It is on ``model``
+        (None: the default), else on the chat's own.
 
         ``run_deps`` is the run's ``RunContext.deps``, built by the caller from
         ``client`` (the page's context) with :func:`build_run_deps` before
@@ -1716,8 +1718,8 @@ class RunSupervisor:
             agent = self.deps.effective_agent(agent, binding)
             # Named and put on in one step, with no await between: Settings
             # may change the default while what follows awaits.
-            chat_model = self.deps.run_model(meta.model if meta else None)
-            agent = self.deps.on_chat_model(agent, meta.model if meta else None)
+            chat_model = self.deps.run_model(model_of_run(model, meta))
+            agent = self.deps.on_chat_model(agent, model_of_run(model, meta))
             # Every run of one web session shares that session's workspace session
             # (lazily opened here), so background processes survive across runs —
             # they die with the *chat* (deletion/shutdown), not with the turn.
@@ -1821,9 +1823,11 @@ class RunSupervisor:
         autostart: bool = False,
         await_approvals: bool = True,
         fresh_allowance: bool = False,
+        model: str | None = CHATS_OWN,
     ) -> RunController:
         """Register a resume of ``snapshot``; ``run_deps``, ``mailbox``,
-        ``source``, ``autostart`` and ``await_approvals`` as for :meth:`start`.
+        ``source``, ``autostart``, ``await_approvals`` and ``model`` as for
+        :meth:`start`.
 
         A run suspended on a card resumes with that card's answer in
         ``answers`` (by call id: the resumed run asks again, see
@@ -1848,8 +1852,8 @@ class RunSupervisor:
             agent = self.deps.effective_agent(agent, binding)
             # Named and put on in one step, with no await between: Settings
             # may change the default while what follows awaits.
-            chat_model = self.deps.run_model(meta.model if meta else None)
-            agent = self.deps.on_chat_model(agent, meta.model if meta else None)
+            chat_model = self.deps.run_model(model_of_run(model, meta))
+            agent = self.deps.on_chat_model(agent, model_of_run(model, meta))
             # Same chat-scoped workspace binding as start(): the resumed leg's
             # background processes are gone (they never survive a restart), but
             # its shell/file tools must land on the chat's one live session.

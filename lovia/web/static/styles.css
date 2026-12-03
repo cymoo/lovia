@@ -9110,10 +9110,10 @@ body.lv-files-resizing {
 .lv-cfg-form-actions[hidden] {
   display: none;
 }
-/* A Models form's save error, scrolled into view, stops clear of the sticky
-   bar above (47px on one line) rather than under it. */
-.lv-cfg-pane .lv-cfg-error {
-  scroll-margin-bottom: 56px;
+/* What a form scrolls into view — by focus, Tab or script — stops clear of
+   its sticky bar (47px on one line) rather than under it. */
+.lv-settings-pane-host:has(.lv-cfg-form-actions) {
+  scroll-padding-bottom: 56px;
 }
 /* A field's label with a control of its own at the row's end (MCP's
    Show secrets). */

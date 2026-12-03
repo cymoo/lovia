@@ -206,22 +206,39 @@ def test_a_save_error_is_brought_into_view(
     assert in_view(page, f"{PANE} .lv-cfg-error")
 
 
+@pytest.mark.parametrize(
+    ("height", "scrolled", "advanced_open"),
+    [
+        *[(h, at, False) for h in (600, 630, 660, 760) for at in ("top", "bottom")],
+        (600, "bottom", True),  # the form at its longest; the bottom box far below
+    ],
+)
 def test_a_blank_model_id_is_refused_here_by_name(
     page: Any,  # noqa: F811  (the fixture)
     url: str,  # noqa: F811  (the fixture)
+    height: int,
+    scrolled: str,
+    advanced_open: bool,
 ) -> None:
-    page.set_viewport_size({"width": 1500, "height": 600})
+    page.set_viewport_size({"width": 1500, "height": height})
     load(page, url)
     open_models(page)
     add_model(page)
     labelled(page, "Display name").fill("Nameless")
     model = labelled(page, "Model ID")
     model.fill("  ")
-    open_advanced(page)  # the form is long; the bottom box far below
+    if advanced_open:
+        open_advanced(page)
+    page.evaluate(
+        "(top) => { const p = document.querySelector('#settings-pane');"
+        " p.scrollTop = top ? 0 : p.scrollHeight; }",
+        scrolled == "top",
+    )
     posts = sent(page, "POST")
     button(page, "Save").click()
     # Said under the field, which describes it and has the focus; both in sight.
     expect(model).to_be_focused()
+    expect(model).to_have_attribute("aria-invalid", "true")
     said_id = model.get_attribute("aria-describedby")
     said = page.locator(f"#{said_id}")
     expect(said).to_be_visible()
@@ -235,6 +252,39 @@ def test_a_blank_model_id_is_refused_here_by_name(
     page.keyboard.type("m")
     expect(said).to_have_count(0)
     expect(model).not_to_have_attribute("aria-describedby", re.compile(".*"))
+    expect(model).not_to_have_attribute("aria-invalid", re.compile(".*"))
+
+
+def test_tab_through_the_form_keeps_each_control_above_the_bar(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    page.set_viewport_size({"width": 1500, "height": 600})
+    load(page, url)
+    open_models(page)
+    add_model(page)
+    pane(page).locator(".lv-cfg-back").focus()  # the top of the form
+    seen = []
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        state = page.evaluate(
+            """() => {
+                const pane = document.querySelector('#settings-pane');
+                const box = pane.getBoundingClientRect();
+                const bar = pane.querySelector('.lv-cfg-form-actions');
+                const el = document.activeElement;
+                if (!pane.contains(el) || bar.contains(el)) return null;
+                const r = el.getBoundingClientRect();
+                const name = el.id || el.className || el.tagName;
+                const top = bar.getBoundingClientRect().top;
+                return { name, ok: r.top >= box.top - 1 && r.bottom <= top + 1 };
+            }"""
+        )
+        if state is None:
+            break  # on to the bar's own buttons: the form is done
+        seen.append(state)
+    assert len(seen) >= 6, seen  # format, URL, key, model ID, name, note, Advanced
+    assert all(s["ok"] for s in seen), [s for s in seen if not s["ok"]]
 
 
 def test_a_disabled_test_button_looks_disabled(

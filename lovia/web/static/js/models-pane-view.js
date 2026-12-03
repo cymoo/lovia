@@ -95,6 +95,7 @@ function TextInput(props) {
       inputmode=${inputmode}
       id=${id}
       aria-describedby=${problem}
+      aria-invalid=${problem ? 'true' : undefined}
       value=${value}
       onInput=${(/** @type {any} */ e) => onValue(e.currentTarget.value)}
     />
@@ -482,8 +483,13 @@ function ModelForm({ config, id, onBack, onSaved }) {
   const [stored] = useState(() => (id ? config.models.find((/** @type {any} */ m) => m.id === id) : null));
   const [draft, setDraft] = useState(() => draftOf(stored));
   const [saving, setSaving] = useState(false);
-  // Save refused for a blank Model ID: said under the field until it is typed in.
-  const [modelMissing, setModelMissing] = useState(false);
+  // Save refused for a blank Model ID: said under the field until it is typed
+  // in. Counted, so each refusal brings the message into view again.
+  const [modelMissing, setModelMissing] = useState(0);
+  useLayoutEffect(() => {
+    if (!modelMissing) return;
+    document.getElementById(`${ids.model}-missing`)?.scrollIntoView({ block: 'nearest' });
+  }, [modelMissing]);
   // Hidden, the last error keeps its text (as it always has).
   const [error, setError] = useState({ text: '', shown: false });
   const errorBox = useRef(/** @type {HTMLElement | null} */ (null));
@@ -572,7 +578,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
       return;
     }
     if (!body.model) {
-      setModelMissing(true);
+      setModelMissing((n) => n + 1);
       document.getElementById(ids.model)?.focus();
       return;
     }
@@ -657,11 +663,11 @@ function ModelForm({ config, id, onBack, onSaved }) {
             value=${draft.model}
             onValue=${(/** @type {string} */ v) => {
               set({ model: v });
-              setModelMissing(false);
+              setModelMissing(0);
             }}
             problem=${modelMissing ? `${ids.model}-missing` : undefined}
           />
-          ${modelMissing &&
+          ${modelMissing > 0 &&
           html`
             <div id=${`${ids.model}-missing`} class="lv-cfg-hint lv-cfg-field-error">
               ${t('cfg.modelIdRequired')}

@@ -1129,9 +1129,10 @@ class ChatStore:
         )
 
     async def set_title(self, session_id: str, title: str) -> None:
-        title = title.strip()[:120]
+        """Rename a chat; an empty ``title`` leaves it untitled (``NULL``)."""
         await self._write(
-            "UPDATE chat_sessions SET title = ? WHERE id = ?", (title, session_id)
+            "UPDATE chat_sessions SET title = ? WHERE id = ?",
+            (title.strip()[:120] or None, session_id),
         )
 
     async def set_workspace_mode(self, session_id: str, mode: str | None) -> None:

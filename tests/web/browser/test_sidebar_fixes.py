@@ -1,0 +1,244 @@
+"""The session sidebar in a real browser: fixes made after its move to Preact
+(#657), each pinned here by a test that fails without it.
+
+1. Deleting, pinning or archiving a chat in another tab reaches an open page.
+2. Clearing a chat's title leaves it untitled, in every open tab.
+3. Focus lost to the page after a row's action, or after "Load more", goes
+   back to the row (or the one in its place, or the list).
+
+Same server and seeding as ``test_sidebar.py``; no model is ever called.
+Skipped without ``playwright``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterator
+
+import pytest
+
+from ._harness import (
+    browser,  # noqa: F401  (a fixture)
+    expect,
+    new_page,
+)
+from .test_sidebar import (
+    EVENTS_OPEN,
+    LIST,
+    TITLE,
+    Site,
+    active_row,
+    chat,
+    dialog,
+    events_open,
+    group,
+    item,
+    open_app,
+    pick,
+    row,
+    row_menu,
+    serving_site,
+    titles,
+    view_menu,
+)
+
+pytestmark = pytest.mark.browser
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
+    # The model is never called: no test here sends a message.
+    root = tmp_path_factory.mktemp("sidebar-fixes")
+    with serving_site(root, "http://127.0.0.1:9/v1") as s:
+        yield s
+
+
+@pytest.fixture
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (the fixture)
+    with new_page(browser) as fresh:
+        fresh.add_init_script(EVENTS_OPEN)
+        yield fresh
+
+
+def more(page: Any, title: str) -> Any:
+    """A row's "⋯" button."""
+    return row(page, title).locator(".lv-session-more")
+
+
+def main(page: Any, title: str) -> Any:
+    """A row's own button, the one that opens it."""
+    return row(page, title).locator(".lv-session-main")
+
+
+# ---- 1. what another tab does ------------------------------------------------
+
+
+def test_a_delete_elsewhere_takes_the_row_out(page: Any, site: Site) -> None:
+    ids = site.chats(chat("Doomed"), chat("Stays"))
+    open_app(page, site)
+    events_open(page)
+    # No list can be fetched: only the delete's own event can carry the news.
+    page.route("**/api/sessions?*", lambda route: route.abort())
+    site.api("DELETE", f"/api/sessions/{ids['Doomed']}")
+    expect(row(page, "Doomed")).to_have_count(0)
+    titles(page.locator(LIST)).to_have_text(["Stays"])
+
+
+def test_a_delete_elsewhere_of_the_open_chat_leaves_a_new_chat(
+    page: Any, site: Site
+) -> None:
+    ids = site.chats(chat("Open and doomed"), chat("Other"))
+    open_app(page, site, ids["Open and doomed"])
+    events_open(page)
+    expect(page.locator(TITLE)).to_have_text("Open and doomed")
+    site.api("DELETE", f"/api/sessions/{ids['Open and doomed']}")
+    # As a delete from this tab leaves it: a new chat, nothing marked.
+    expect(page.locator(TITLE)).to_have_text("New chat")
+    expect(row(page, "Open and doomed")).to_have_count(0)
+    expect(active_row(page)).to_have_count(0)
+    expect(page.locator("#chat-menu-btn")).to_be_hidden()
+    expect(page.locator("#transcript")).not_to_contain_text("Open and doomed")
+    assert "session=" not in page.url
+
+
+def test_a_pin_and_unpin_elsewhere_move_the_row(page: Any, site: Site) -> None:
+    ids = site.chats(chat("Pin me"), chat("Bystander"))
+    open_app(page, site, ids["Pin me"])
+    events_open(page)
+    expect(group(page, "Pinned")).to_have_count(0)
+    site.api("PATCH", f"/api/sessions/{ids['Pin me']}", {"pinned": True})
+    titles(group(page, "Pinned")).to_have_text(["Pin me"])
+    titles(group(page, "ws")).to_have_text(["Bystander"])
+    # The open chat's own menu reads the change too.
+    page.locator("#chat-menu-btn").click()
+    expect(item(page, "Unpin")).to_be_visible()
+    page.keyboard.press("Escape")
+    site.api("PATCH", f"/api/sessions/{ids['Pin me']}", {"pinned": False})
+    expect(group(page, "Pinned")).to_have_count(0)
+    titles(group(page, "ws")).to_have_text(["Pin me", "Bystander"])
+
+
+def test_an_archive_elsewhere_takes_the_row_out_and_back(page: Any, site: Site) -> None:
+    ids = site.chats(chat("Put away"), chat("Bystander"))
+    open_app(page, site)
+    events_open(page)
+    site.api("PATCH", f"/api/sessions/{ids['Put away']}", {"archived": True})
+    expect(row(page, "Put away")).to_have_count(0)
+    titles(group(page, "ws")).to_have_text(["Bystander"])
+    site.api("PATCH", f"/api/sessions/{ids['Put away']}", {"archived": False})
+    titles(group(page, "ws")).to_have_text(["Put away", "Bystander"])
+
+
+# ---- 2. clearing a title ---------------------------------------------------------
+
+
+def test_clearing_a_title_leaves_the_chat_untitled_in_every_tab(
+    browser: Any,  # noqa: F811  (the fixture)
+    page: Any,
+    site: Site,
+) -> None:
+    ids = site.chats(chat("Named"), chat("Bystander"))
+    with new_page(browser) as other:
+        other.add_init_script(EVENTS_OPEN)
+        open_app(other, site)
+        events_open(other)
+        open_app(page, site, ids["Named"])
+        row_menu(page, "Named")
+        pick(page, "Rename")
+        dialog(page).get_by_role("textbox").fill("")
+        dialog(page).get_by_role("button", name="Save").click()
+        expect(page.locator(".lv-toast")).to_have_count(0)  # no "Couldn't rename"
+        expect(row(page, "New chat")).to_be_visible()
+        expect(row(page, "Named")).to_have_count(0)
+        expect(page.locator(TITLE)).to_have_text("New chat")
+        assert site.api("GET", f"/api/sessions/{ids['Named']}")["title"] is None
+        # The other tab follows.
+        expect(row(other, "New chat")).to_be_visible()
+        expect(row(other, "Named")).to_have_count(0)
+        # And it stays so after a reload.
+        open_app(page, site, ids["Named"])
+        titles(group(page, "ws")).to_have_text(["New chat", "Bystander"])
+
+
+# ---- 3. focus after a row's action -----------------------------------------------
+
+
+def test_pin_and_unpin_from_the_row_menu_keep_focus_on_its_button(
+    page: Any, site: Site
+) -> None:
+    site.chats(chat("Pin me"), chat("Bystander"))
+    open_app(page, site)
+    row_menu(page, "Pin me")
+    pick(page, "Pin")
+    titles(group(page, "Pinned")).to_have_text(["Pin me"])
+    expect(more(page, "Pin me")).to_be_focused()
+    row_menu(page, "Pin me")
+    pick(page, "Unpin")
+    expect(group(page, "Pinned")).to_have_count(0)
+    expect(more(page, "Pin me")).to_be_focused()
+
+
+def test_rename_save_and_cancel_keep_focus_on_the_rows_button(
+    page: Any, site: Site
+) -> None:
+    site.chats(chat("Old name"), chat("Bystander"))
+    open_app(page, site)
+    row_menu(page, "Old name")
+    pick(page, "Rename")
+    dialog(page).get_by_role("textbox").fill("New name")
+    dialog(page).get_by_role("button", name="Save").click()
+    expect(row(page, "New name")).to_be_visible()
+    expect(more(page, "New name")).to_be_focused()
+    row_menu(page, "New name")
+    pick(page, "Rename")
+    dialog(page).get_by_role("button", name="Cancel").click()
+    expect(dialog(page)).to_have_count(0)
+    expect(more(page, "New name")).to_be_focused()
+
+
+def test_a_cancelled_delete_keeps_focus_on_the_rows_button(
+    page: Any, site: Site
+) -> None:
+    site.chats(chat("Precious"), chat("Bystander"))
+    open_app(page, site)
+    row_menu(page, "Precious")
+    pick(page, "Delete")
+    dialog(page).get_by_role("button", name="Cancel").click()
+    expect(dialog(page)).to_have_count(0)
+    expect(more(page, "Precious")).to_be_focused()
+
+
+def test_a_delete_moves_focus_to_the_row_in_its_place_or_the_list(
+    page: Any, site: Site
+) -> None:
+    site.chats(chat("First"), chat("Middle"), chat("Last"))
+    open_app(page, site)
+    row_menu(page, "Middle")
+    pick(page, "Delete")
+    dialog(page).get_by_role("button", name="OK").click()
+    expect(row(page, "Middle")).to_have_count(0)
+    expect(main(page, "Last")).to_be_focused()
+    # The last row gone: the one now last.
+    row_menu(page, "Last")
+    pick(page, "Delete")
+    dialog(page).get_by_role("button", name="OK").click()
+    expect(row(page, "Last")).to_have_count(0)
+    expect(main(page, "First")).to_be_focused()
+    # No row left: the list.
+    row_menu(page, "First")
+    pick(page, "Delete")
+    dialog(page).get_by_role("button", name="OK").click()
+    expect(page.locator(f"{LIST} .lv-session-item")).to_have_count(0)
+    expect(page.locator(LIST)).to_be_focused()
+
+
+def test_load_more_moves_focus_to_the_first_row_it_brought(
+    page: Any, site: Site
+) -> None:
+    site.chats(*(chat(f"Chat {n:02d}", age=n) for n in range(55)))
+    open_app(page, site)
+    view_menu(page, "One list")
+    rows = page.locator(f"{LIST} .lv-session-item")
+    expect(rows).to_have_count(50)
+    page.locator(LIST).get_by_role("button", name="Load more").click()
+    expect(rows).to_have_count(55)
+    expect(main(page, "Chat 50")).to_be_focused()

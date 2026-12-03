@@ -850,7 +850,8 @@ class SessionPatch(BaseModel):
     alone tells an explicit ``null`` (back on the server's default) from a
     field left out."""
 
-    title: str | None = Field(default=None, min_length=1, max_length=120)
+    # "" (or only spaces) clears the title; no generated title replaces it.
+    title: str | None = Field(default=None, max_length=120)
     pinned: bool | None = None
     # Archiving unpins; pinning (or a message from the user) brings back.
     archived: bool | None = None

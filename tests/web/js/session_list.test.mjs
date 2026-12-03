@@ -10,6 +10,7 @@ import {
   GROUP_PAGE,
   GROUP_STEP,
   drawKey,
+  focusAfter,
   groupView,
   labelView,
   listBody,
@@ -213,4 +214,13 @@ test('the tooltip: title and exact time, commands, and what a waiting run wants'
     'Plan · 2026-06-15 12:00 · bg.commandsRunning:{"n":2} · task.needsApproval',
   );
   assert.equal(rowTip({ ...s, title: '', processes_running: 0 }, false, t), 'a · 2026-06-15 12:00');
+});
+
+test('focus after a row\'s action: the row, else the one in its place, else the list', () => {
+  assert.equal(focusAfter(['a', 'b', 'c'], 'b', ['b', 'a', 'c']), 'b'); // moved (a pin)
+  assert.equal(focusAfter(['a', 'b', 'c'], 'b', ['a', 'c']), 'c'); // gone: the next moved up
+  assert.equal(focusAfter(['a', 'b', 'c'], 'c', ['a', 'b']), 'b'); // the last gone: the new last
+  assert.equal(focusAfter(['a', 'b', 'c'], 'b', ['a', 'c', 'd']), 'c');
+  assert.equal(focusAfter(['a'], 'a', []), null);
+  assert.equal(focusAfter([], 'x', ['a']), 'a'); // not drawn as it began
 });

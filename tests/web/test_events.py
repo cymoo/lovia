@@ -139,6 +139,36 @@ async def test_bus_publishes_cancelled_outcome_and_retitle() -> None:
 
 
 @pytest.mark.asyncio
+async def test_bus_publishes_pin_archive_clear_and_delete() -> None:
+    app = _app(Agent(name="bot", model=ScriptedProvider([text("done")])))
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        await deps.store.upsert("t1", agent="bot", parent_id="s1")  # its task
+        sub = deps.bus.subscribe()
+        try:
+            await ac.patch("/api/sessions/s1", json={"pinned": True})
+            await ac.patch("/api/sessions/s1", json={"archived": True})
+            await ac.patch("/api/sessions/s1", json={"title": ""})
+            await ac.delete("/api/sessions/s1")
+            # The chat's run_finished may land late, after the subscription.
+            events = [e for e in _drain_bus(sub) if e[0].startswith("session_")]
+        finally:
+            sub.close()
+
+    assert events[:3] == [
+        ("session_updated", {"session_id": "s1", "pinned": True, "archived": False}),
+        # Archiving unpins: the event says what holds now.
+        ("session_updated", {"session_id": "s1", "pinned": False, "archived": True}),
+        # A rename only: no session_updated. Cleared: untitled.
+        ("session_retitled", {"session_id": "s1", "title": None}),
+    ]
+    # The chat and its task, each.
+    assert [e for e, _d in events[3:]] == ["session_deleted"] * 2
+    assert sorted(d["session_id"] for _e, d in events[3:]) == ["s1", "t1"]
+
+
+@pytest.mark.asyncio
 async def test_events_endpoint_streams_lifecycle_over_sse() -> None:
     provider = ScriptedProvider([text("done")])
     agent = Agent(name="bot", model=provider)

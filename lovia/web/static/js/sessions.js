@@ -12,7 +12,7 @@ import { notificationsEnabled, playCompletionSound } from './settings.js';
 import { addWorkspaceDialog, canAddWorkspace, setCollapsed, sidebarGroups } from './workspaces.js';
 import { closeView, currentView, openView } from './views.js';
 import { OPEN_SESSION_EVENT } from './builtin-views.js';
-import { GROUP_PAGE, drawKey, labelView, listBody, listed } from './session-list.js';
+import { GROUP_PAGE, drawKey, focusAfter, labelView, listBody, listed } from './session-list.js';
 import { drawSessionList } from './session-list-view.js';
 
 const sessionsList = document.getElementById('sessions-list');
@@ -267,6 +267,23 @@ export function initEventStream() {
       const d = JSON.parse(e.data);
       updateSessionTitle(d.session_id, d.title);
     } catch { /* ignore */ }
+  });
+  // Pinned or archived (here or in another tab): where the chat goes, and
+  // what the list's window holds then, are the server's to say.
+  es.addEventListener('session_updated', (e) => {
+    try {
+      const d = JSON.parse(e.data);
+      if (_openMeta?.id === d.session_id) {
+        Object.assign(_openMeta, { pinned: d.pinned, archived: d.archived });
+      }
+    } catch { /* malformed payload — the refresh below still resyncs */ }
+    refresh();
+  });
+  es.addEventListener('session_deleted', (e) => {
+    try {
+      chatGone(JSON.parse(e.data).session_id);
+    } catch { /* malformed payload — the refresh below still resyncs */ }
+    refresh();
   });
   // A task's report was kept in a stopped chat, with no run to stream it.
   // The stopped run's stream may still be on screen (a stop from the sidebar
@@ -577,7 +594,20 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
     console.error('loadSessions:', err);
   } finally {
     _listsOut -= 1;
+    if (!_listsOut) for (const done of _listsIdle.splice(0)) done();
   }
+}
+
+/** Waiting for every list asked for to be in (listsIn). @type {(() => void)[]} */
+const _listsIdle = [];
+
+/**
+ * Resolves once every list asked for is in and drawn: a load can return
+ * superseded by a newer one (an event's refresh) that is still on its way.
+ * @returns {Promise<void>}
+ */
+function listsIn() {
+  return _listsOut ? new Promise((done) => _listsIdle.push(() => done())) : Promise.resolve();
 }
 
 // ---- Background tasks (this chat's subagent sessions) --------------------
@@ -624,12 +654,53 @@ let _label = /** @type {HTMLElement | null | undefined} */ (undefined);
 // What the list was last drawn from (drawKey).
 let _drawn = '';
 
+/** The listed rows' chat ids, in the order drawn. @returns {string[]} */
+function rowIds() {
+  const rows = sessionsList?.querySelectorAll('.lv-session-item') ?? [];
+  return [...rows].map((el) => /** @type {HTMLElement} */ (el).dataset.id ?? '');
+}
+
+/**
+ * A row's button: its main one (opens it) or its "⋯".
+ * @param {string | undefined} id
+ * @param {'.lv-session-main' | '.lv-session-more'} which
+ * @returns {HTMLElement | null}
+ */
+function rowButton(id, which) {
+  if (!id || !sessionsList) return null;
+  return sessionsList.querySelector(`.lv-session-item[data-id="${CSS.escape(id)}"] ${which}`);
+}
+
+/** Focus fell to the page (a menu, dialog or row it was on went away). */
+function focusLost() {
+  return !document.activeElement || document.activeElement === document.body;
+}
+
+/**
+ * After a row's action, focus lost on the way (the menu closed, a dialog
+ * did, the row moved or left) goes back to the row's "⋯" — or, once the row
+ * has left the list, to the row in its place, or the list itself. Waits for
+ * the lists asked for meanwhile (an event's refresh) to be drawn first.
+ * @param {Promise<unknown>} action
+ * @param {string} id
+ */
+async function keepFocus(action, id) {
+  const before = rowIds();
+  await action;
+  await listsIn();
+  if (!focusLost()) return;
+  const to = focusAfter(before, id, rowIds());
+  if (to === id) rowButton(id, '.lv-session-more')?.focus();
+  else if (to) rowButton(to, '.lv-session-main')?.focus();
+  else sessionsList?.focus();
+}
+
 /** What the list's controls do (session-list-view.js draws them). */
 const _listActions = {
   /** @param {string} id */
   open: (id) => void switchSession(id),
   /** @param {any} s */
-  chatMenu: (s) => chatActions(s),
+  chatMenu: (s) => chatActions(s, true),
   /** @param {boolean} grouped */
   viewMenu: (grouped) => viewMenu(grouped),
   /** @param {string} key @param {boolean} fold */
@@ -647,9 +718,13 @@ const _listActions = {
     _groupShown.delete(key);
     renderSessions();
   },
-  loadMore: () => {
+  loadMore: async () => {
+    const shown = rowIds().length;
     _flatLimit += FLAT_PAGE;
-    void loadSessions();
+    await loadSessions();
+    await listsIn();
+    // The button goes once all are in: on to the first row it brought.
+    if (focusLost()) rowButton(rowIds()[shown], '.lv-session-main')?.focus();
   },
   addFolder: () => void addWorkspaceDialog(),
 };
@@ -761,9 +836,13 @@ export function updateSessionTitle(sessionId, title) {
  * the caller holds it: usually its `store.sessions` row, but the open chat
  * may be one the list doesn't carry — so each action updates `s` too.
  * @param {any} s
+ * @param {boolean} [fromRow] Opened from the chat's row: focus lost on the
+ *   way goes back there (keepFocus).
  * @returns {(import('./ui.js').MenuItem | null)[]}
  */
-function chatActions(s) {
+function chatActions(s, fromRow = false) {
+  const kept = (/** @type {Promise<unknown>} */ action) =>
+    void (fromRow ? keepFocus(action, s.id) : action);
   const exportItem = (/** @type {string} */ format, /** @type {string} */ glyph) => ({
     label: t(`session.export.${format}`),
     icon: icon(glyph, { size: 14 }),
@@ -786,12 +865,12 @@ function chatActions(s) {
       : [{
           label: t(s.pinned ? 'session.unpin' : 'session.pin'),
           icon: icon('pin', { size: 14 }),
-          onSelect: () => void togglePin(s),
+          onSelect: () => kept(togglePin(s)),
         }]),
     {
       label: t('session.rename'),
       icon: icon('pencil', { size: 14 }),
-      onSelect: () => void renameSession(s),
+      onSelect: () => kept(renameSession(s)),
     },
     ...(s.parent_id
       ? []
@@ -806,7 +885,7 @@ function chatActions(s) {
       : [{
           label: t(s.archived ? 'session.unarchive' : 'session.archive'),
           icon: icon(s.archived ? 'archive-restore' : 'archive', { size: 14 }),
-          onSelect: () => void toggleArchive(s),
+          onSelect: () => kept(toggleArchive(s)),
         }]),
     null,
     exportItem('md', 'file-text'),
@@ -817,7 +896,7 @@ function chatActions(s) {
       label: t('session.delete'),
       icon: icon('trash-2', { size: 14 }),
       danger: true,
-      onSelect: () => void deleteSession(s.id, s.title),
+      onSelect: () => kept(deleteSession(s.id, s.title)),
     },
   ];
 }
@@ -913,8 +992,9 @@ export async function renameSession(s, given) {
     toast(t('toast.renameFailed'), { type: 'error' });
     return;
   }
-  s.title = title;
-  updateSessionTitle(s.id, title);
+  // Cleared: untitled, as the server now keeps it.
+  s.title = title || null;
+  updateSessionTitle(s.id, s.title);
 }
 
 async function togglePin(s) {
@@ -928,8 +1008,8 @@ async function togglePin(s) {
   }
   s.pinned = next;
   // A pin moves the chat between the Pinned section and its place in the
-  // list, and shifts what the window holds (the server emits no event for
-  // pins): refetch, under the active filter.
+  // list, and shifts what the window holds: refetch, under the active
+  // filter (the server's session_updated refetches too, perhaps first).
   await loadSessions();
 }
 
@@ -974,13 +1054,28 @@ export async function deleteSession(
     toast(t('toast.deleteFailed'), { type: 'error' });
     return false; // leave the view untouched if the delete didn't land
   }
-  store.emit('session-deleted', id); // e.g. drop the chat's saved draft
+  chatGone(id);
+  await loadSessions();
+  return true;
+}
+
+/**
+ * A chat was deleted, from this tab or another: it leaves the list, what is
+ * kept for it goes (e.g. its saved draft), and if it is open a new chat
+ * takes its place. Twice for one chat is harmless (this tab hears its own
+ * delete as an event too).
+ * @param {string} id
+ */
+function chatGone(id) {
+  store.emit('session-deleted', id);
   if (store.sessionId === id) {
     store.sessionId = null;
     store.emit('clear-chat');
   }
-  await loadSessions();
-  return true;
+  const kept = store.sessions.filter((s) => s.id !== id);
+  if (kept.length === store.sessions.length) return;
+  store.sessions = kept;
+  renderSessions();
 }
 
 /** @param {string} id */

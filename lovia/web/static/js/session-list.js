@@ -157,6 +157,21 @@ export function rowView(s, input, { age = false, folder = false } = {}) {
   };
 }
 
+/**
+ * Where focus goes after a row's action, once it was lost: the row itself
+ * while it is listed, else the row now in its place (the last row, past the
+ * end), else null — the list, which holds no row.
+ * @param {string[]} before The rows' chat ids, in order, as the action began.
+ * @param {string} id The row acted on.
+ * @param {string[]} after The rows' chat ids now.
+ * @returns {string | null}
+ */
+export function focusAfter(before, id, after) {
+  if (after.includes(id)) return id;
+  if (!after.length) return null;
+  return after[Math.min(Math.max(before.indexOf(id), 0), after.length - 1)];
+}
+
 /** A row's tooltip: its group says roughly when, this says exactly. @param {any} s @param {boolean} waiting @param {Translate} t */
 export function rowTip(s, waiting, t) {
   let tip = `${s.title || s.id} · ${formatDateTime(s.updated_at)}`;

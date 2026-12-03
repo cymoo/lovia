@@ -8,7 +8,11 @@ schedule status reactively. Events are small JSON facts published via
 * ``run_started`` / ``run_finished`` — ``{session_id, run_id, agent?, source,
   status?, error?}``; terminal outcomes carry the run-record status
   (``completed | failed | cancelled | interrupted``).
-* ``session_created`` / ``session_retitled`` — ``{session_id, agent?, title}``.
+* ``session_created`` / ``session_retitled`` — ``{session_id, agent?, title}``
+  (``title`` null: untitled, or the title was cleared).
+* ``session_updated`` — ``{session_id, pinned, archived}``: (un)pinned or
+  (un)archived.
+* ``session_deleted`` — ``{session_id}``, for the chat and each of its tasks.
 * ``session_appended`` — ``{session_id}``: entries landed in the chat without
   a run (a subagent report parked after a stop).
 

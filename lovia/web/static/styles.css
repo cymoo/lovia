@@ -9110,10 +9110,9 @@ body.lv-files-resizing {
 .lv-cfg-form-actions[hidden] {
   display: none;
 }
-/* What a Models form scrolls into view stops clear of the sticky bar above
-   (47px on one line) rather than under it. */
-.lv-cfg-pane .lv-cfg-error,
-.lv-cfg-advanced-body > :last-child {
+/* A Models form's save error, scrolled into view, stops clear of the sticky
+   bar above (47px on one line) rather than under it. */
+.lv-cfg-pane .lv-cfg-error {
   scroll-margin-bottom: 56px;
 }
 /* A field's label with a control of its own at the row's end (MCP's

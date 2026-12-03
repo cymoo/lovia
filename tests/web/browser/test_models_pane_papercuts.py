@@ -294,8 +294,34 @@ def test_focus_goes_somewhere_obvious_after_each_action(
     expect(row(page, 1)).to_be_focused()
 
 
-@pytest.mark.parametrize("height", SHORT)
-def test_opening_advanced_brings_its_fields_into_view(
+GEOMETRY = """() => {
+    const pane = document.querySelector('#settings-pane');
+    const box = pane.getBoundingClientRect();
+    const bar = pane.querySelector('.lv-cfg-form-actions').getBoundingClientRect();
+    const section = pane.querySelector('.lv-cfg-advanced').getBoundingClientRect();
+    const head = pane.querySelector('.lv-cfg-advanced summary').getBoundingClientRect();
+    return {
+        scroll: pane.scrollTop,
+        top: box.top,
+        bottom: Math.min(box.bottom, bar.top),
+        sectionBottom: section.bottom,
+        headTop: head.top,
+        headBottom: head.bottom,
+    };
+}"""
+
+
+def open_advanced_measured(tab: Any) -> tuple[dict[str, float], dict[str, float]]:
+    """Open Advanced by its heading; the pane's geometry before and after."""
+    before = tab.evaluate(GEOMETRY)
+    pane(tab).locator(".lv-cfg-advanced summary").click()
+    expect(pane(tab).locator(".lv-cfg-advanced")).to_have_attribute("open", "")
+    settled(tab)
+    return before, tab.evaluate(GEOMETRY)
+
+
+@pytest.mark.parametrize("height", (*SHORT, 900))
+def test_opening_advanced_reveals_it_with_its_heading_kept(
     page: Any,  # noqa: F811  (the fixture)
     url: str,  # noqa: F811  (the fixture)
     height: int,
@@ -304,11 +330,34 @@ def test_opening_advanced_brings_its_fields_into_view(
     load(page, url)
     open_models(page)
     open_form(page, 2)
-    last = f"{PANE} .lv-cfg-advanced-body > .lv-cfg-field:last-child"
-    pane(page).locator(".lv-cfg-advanced summary").click()
-    expect(pane(page).locator(".lv-cfg-advanced")).to_have_attribute("open", "")
-    settled(page)
-    assert in_view(page, last)
+    before, after = open_advanced_measured(page)
+    assert after["scroll"] >= before["scroll"], (before, after)
+    # The heading just clicked stays wholly in sight...
+    assert after["headTop"] >= after["top"] - 1, after
+    assert after["headBottom"] <= after["bottom"] + 1, after
+    # ...and the section shows to its end, or as far as the heading allows.
+    shows_all = after["sectionBottom"] <= after["bottom"] + 1
+    heading_on_top = abs(after["headTop"] - after["top"]) <= 1
+    assert shows_all or heading_on_top, after
+    assert after["scroll"] > before["scroll"], "it was below the fold: some must show"
+
+
+def test_opening_advanced_that_fits_does_not_scroll(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    # The pane never grows past a cap and the section is taller than it, so a
+    # form that fits is made here: no fields above Advanced, one row in it.
+    load(page, url)
+    page.add_style_tag(
+        content=".lv-cfg-form > .lv-cfg-field,"
+        " .lv-cfg-advanced-body > :not(:first-child) { display: none }"
+    )
+    open_models(page)
+    open_form(page, 2)
+    before, after = open_advanced_measured(page)
+    assert after["sectionBottom"] <= after["bottom"] + 1, "it does not fit here"
+    assert after["scroll"] == before["scroll"], (before, after)
 
 
 def test_a_save_whose_refresh_fails_is_still_a_save(
@@ -359,3 +408,41 @@ def test_an_action_ending_leaves_focus_the_user_moved(
     expect(row(page, 1).locator(".lv-badge")).to_have_text(["Default", "No images"])
     settled(page)
     expect(aux).to_be_focused()
+
+
+def test_save_and_test_pressed_by_keyboard_keep_the_focus(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_models(page)
+    open_form(page, 0)
+    # A save refused on its own form: back on Save.
+    page.route(
+        "**/api/config/models/alpha",
+        lambda route: route.fulfill(status=500, json=BROKEN),
+    )
+    button(page, "Save").focus()
+    page.keyboard.press("Enter")
+    expect(pane(page).locator(".lv-cfg-error")).to_have_text("disk is full")
+    expect(button(page, "Save")).to_be_focused()
+    # A connection test, whatever its outcome: back on Test connection.
+    test = button(page, "Test connection")
+    result = pane(page).locator(".lv-cfg-test-result")
+    waiting = probes(page)
+    test.focus()
+    with page.expect_request("**/api/config/test"):
+        page.keyboard.press("Enter")
+    expect(test).to_be_disabled()
+    waiting.pop().fulfill(json=UNREACHABLE)
+    expect(result).to_have_text("✗ Cannot reach the endpoint (connection refused)")
+    expect(test).to_be_focused()
+    # Focus put elsewhere meanwhile stays there.
+    with page.expect_request("**/api/config/test"):
+        page.keyboard.press("Enter")
+    name = labelled(page, "Display name")
+    name.focus()
+    waiting.pop().fulfill(status=500, json=BROKEN)
+    expect(result).to_have_text("✗ disk is full")
+    settled(page)
+    expect(name).to_be_focused()

@@ -134,13 +134,20 @@ function Segmented({ label, options, value, onPick }) {
  * @param {{ title: string, said: string, details: import('../vendor/preact-hooks.js').Ref<HTMLDetailsElement | null>, children: any }} props
  */
 function Fold({ title, said, details, children }) {
-  // Its end, not the section: the section is about as tall as the pane, and
-  // `nearest` on something that does not fit may scroll nothing useful.
+  // As much of the section as fits, its heading kept in sight: down by what
+  // hides below (the sticky bar included), at most until the heading is at
+  // the top; never up.
   const reveal = (/** @type {Event} */ e) => {
     const node = /** @type {HTMLDetailsElement} */ (e.currentTarget);
-    if (!node.open) return;
-    const body = node.querySelector('.lv-cfg-advanced-body');
-    body?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+    let box = node.parentElement;
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!node.open || !box) return;
+    const view = box.getBoundingClientRect();
+    const bar = node.closest('.lv-cfg-pane')?.querySelector('.lv-cfg-form-actions');
+    const bottom = Math.min(view.bottom, bar ? bar.getBoundingClientRect().top : view.bottom);
+    const head = /** @type {HTMLElement} */ (node.firstElementChild).getBoundingClientRect();
+    const by = Math.min(node.getBoundingClientRect().bottom - bottom, head.top - view.top);
+    if (by > 0) box.scrollTop += by;
   };
   return html`
     <details class="lv-cfg-advanced" ref=${details} onToggle=${reveal}>
@@ -509,6 +516,15 @@ function ModelForm({ config, id, onBack, onSaved }) {
     },
     [],
   );
+  // Save and Test are disabled while their request runs, which drops a
+  // keyboard user's focus: given back when the request ends on this form.
+  const saveButton = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const testButton = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const refocus = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  useLayoutEffect(() => {
+    if (refocus.current && focusLost()) refocus.current.focus();
+    refocus.current = null;
+  });
   const details = useRef(/** @type {HTMLDetailsElement | null} */ (null));
   const area = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   /** @param {Partial<Draft>} patch */
@@ -544,6 +560,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
     } catch (err) {
       out = { text: `✗ ${message(err)}`, good: false };
     }
+    refocus.current = testButton.current;
     setProbe({ busy: false, text: out.text, good: out.good, note: out.note || '' });
   };
 
@@ -567,6 +584,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
       if (stored) await api.updateModel(stored.id, body);
       else savedId = (await api.createModel(body)).id;
     } catch (err) {
+      refocus.current = saveButton.current;
       setSaving(false);
       if (shown.current) setError({ text: message(err), shown: true });
       else {
@@ -721,6 +739,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
       <div class="lv-cfg-form-actions">
         <div class="lv-cfg-test-row">
           <button
+            ref=${testButton}
             class="lv-btn lv-cfg-test-btn"
             type="button"
             disabled=${probe.busy || !hasModel}
@@ -738,6 +757,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
             ${t('cfg.cancel')}
           </button>
           <button
+            ref=${saveButton}
             class="lv-btn lv-btn-primary"
             type="button"
             disabled=${saving}

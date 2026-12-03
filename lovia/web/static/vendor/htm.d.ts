@@ -1,5 +1,5 @@
 // Hand-written types for htm.js (htm 3), for checkJs: its one default export,
-// bound to a hyperscript function (js/html.js binds Preact's `h`). TypeScript
+// bound to a hyperscript function (js/preact-html.js binds Preact's `h`). TypeScript
 // resolves `../vendor/htm.js` to this file.
 
 declare function htm<R>(

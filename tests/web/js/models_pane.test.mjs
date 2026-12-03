@@ -79,9 +79,28 @@ test('a row: its name, its marks, and the model ID with the host when there is o
 });
 
 test('a host is read from a URL, or from what looks like one', () => {
-  assert.equal(hostOf('https://api.example.com/v1'), 'api.example.com');
-  assert.equal(hostOf('api.example.com/v1'), 'api.example.com');
-  assert.equal(hostOf(null), '');
+  const cases = [
+    // With a scheme: as the URL parser reads it.
+    ['https://api.example.com/v1', 'api.example.com'],
+    ['http://127.0.0.1:9/v1', '127.0.0.1:9'],
+    ['HTTPS://API.Example.com', 'api.example.com'],
+    ['https://h.example:443/v1', 'h.example'], // the scheme's own port goes
+    ['http://[::1]:8080/v1', '[::1]:8080'],
+    ['http://exa mple/x', 'exa mple'], // not a URL after all
+    // Without one: up to the first slash, a port kept.
+    ['api.example.com/v1', 'api.example.com'],
+    ['api.example.com', 'api.example.com'],
+    ['host:8080/v1', 'host:8080'],
+    ['localhost:8080', 'localhost:8080'],
+    ['127.0.0.1:9/v1', '127.0.0.1:9'],
+    ['[::1]:8080/v1', '[::1]:8080'],
+    // Nothing, or garbage.
+    ['', ''],
+    [null, ''],
+    [undefined, ''],
+    ['not a url', 'not a url'],
+  ];
+  for (const [url, host] of cases) assert.equal(hostOf(url), host, String(url));
 });
 
 test('a role picker offers none, then every model', () => {

@@ -175,6 +175,8 @@ function ModelRow({ row, onOpen, onDuplicated }) {
     await loadConfig();
   });
   const onKey = (/** @type {KeyboardEvent} */ e) => {
+    // A key on one of the row's own buttons is that button's.
+    if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       onOpen();
@@ -254,8 +256,11 @@ function RoleRow({ config, role, label, hint, empty }) {
   `;
 }
 
-/** @param {{ config: any, onOpen: (id: string | null) => void }} props */
-function ModelList({ config, onOpen }) {
+/**
+ * @param {{ config: any, onOpen: (id: string | null) => void,
+ *   onDuplicated: (id: string) => void }} props
+ */
+function ModelList({ config, onOpen, onDuplicated }) {
   return html`
     <div>
       <div class="lv-cfg-pane-head">
@@ -272,7 +277,7 @@ function ModelList({ config, onOpen }) {
               key=${p.id}
               row=${rowView(config, p)}
               onOpen=${() => onOpen(p.id)}
-              onDuplicated=${onOpen}
+              onDuplicated=${onDuplicated}
             />
           `,
         )}
@@ -449,6 +454,14 @@ function ModelForm({ config, id, onBack, onSaved }) {
     maxTokens: nextFieldId(),
     extra: nextFieldId(),
   }));
+  // Whether this form is still on screen, for a save's late failure.
+  const shown = useRef(true);
+  useLayoutEffect(
+    () => () => {
+      shown.current = false;
+    },
+    [],
+  );
   const details = useRef(/** @type {HTMLDetailsElement | null} */ (null));
   const area = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   /** @param {Partial<Draft>} patch */
@@ -474,8 +487,8 @@ function ModelForm({ config, id, onBack, onSaved }) {
 
   const test = async () => {
     const now = onScreen();
-    if (!now.model.trim()) return;
-    setProbe((p) => ({ ...p, busy: true, text: t('cfg.testing'), good: null }));
+    if (probe.busy || !now.model.trim()) return;
+    setProbe({ busy: true, text: t('cfg.testing'), good: null, note: '' });
     /** @type {{ text: string, good: boolean, note?: string }} */
     let out;
     try {
@@ -484,8 +497,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
     } catch (err) {
       out = { text: `✗ ${message(err)}`, good: false };
     }
-    // A note, once given, stays the line's tooltip (as it always has).
-    setProbe((p) => ({ busy: false, text: out.text, good: out.good, note: out.note || p.note }));
+    setProbe({ busy: false, text: out.text, good: out.good, note: out.note || '' });
   };
 
   const save = async () => {
@@ -511,7 +523,12 @@ function ModelForm({ config, id, onBack, onSaved }) {
       }
       onSaved();
     } catch (err) {
-      setError({ text: message(err), shown: true });
+      if (shown.current) setError({ text: message(err), shown: true });
+      else {
+        // The form is gone: say which save failed, or it is lost silently.
+        const name = body.name || body.model || profileName(stored);
+        toast(t('cfg.saveFailed', { name, error: message(err) }), { type: 'error' });
+      }
     } finally {
       setSaving(false);
     }
@@ -564,12 +581,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
             mono=${true}
             placeholder="deepseek-v4-pro"
             value=${draft.model}
-            onValue=${(/** @type {string} */ v) => {
-              set({ model: v });
-              // As it always has: typing a model ID wakes Test even while a
-              // test runs, so a second one may start (and race the first).
-              setProbe((p) => ({ ...p, busy: false }));
-            }}
+            onValue=${field('model')}
           />
         <//>
         <${Field} label=${t('cfg.name')} id=${ids.name} hint=${t('cfg.nameHint')}>
@@ -692,12 +704,18 @@ function ModelsPane() {
   if (!config) return html`<div class="lv-cfg-hint">…</div>`;
   const open = (/** @type {string | null} */ id) => setView({ name: 'form', id, key: ++_forms });
   const toList = () => setView(LIST);
+  // A copy answered late opens only on the list it was asked from; a form
+  // opened meanwhile stays, and the copy is in the list for later.
+  const openCopy = (/** @type {string} */ id) => {
+    const key = ++_forms;
+    setView((now) => (now.name === 'list' ? { name: 'form', id, key } : now));
+  };
   // config.json isn't writable: every write is refused (409), said up front.
   const readOnly = config.writable === false && t('cfg.readOnly', { file: config.scope.label });
   return html`
     ${readOnly && html`<div class="lv-cfg-notice" role="note">${readOnly}</div>`}
     ${view.name === 'list'
-      ? html`<${ModelList} config=${config} onOpen=${open} />`
+      ? html`<${ModelList} config=${config} onOpen=${open} onDuplicated=${openCopy} />`
       : html`
           <${ModelForm}
             key=${view.key}

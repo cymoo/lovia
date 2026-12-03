@@ -74,11 +74,16 @@ export function positiveInt(raw) {
 /** The display host of a base URL; tolerant of scheme-less values. @param {string | null | undefined} baseUrl */
 export function hostOf(baseUrl) {
   if (!baseUrl) return '';
-  try {
-    return new URL(baseUrl).host;
-  } catch {
-    return baseUrl.replace(/^[a-z+.-]+:\/\//i, '').split('/')[0];
+  // Only a "scheme://" value is parsed as a URL: `host:8080/v1` would parse
+  // with "host:" as its scheme and no host at all.
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(baseUrl)) {
+    try {
+      return new URL(baseUrl).host;
+    } catch {
+      /* not a URL after all: taken apart below */
+    }
   }
+  return baseUrl.replace(/^[a-z+.-]+:\/\//i, '').split('/')[0];
 }
 
 /** @param {any} config @param {any} p A stored model. @returns {RowView} */

@@ -190,6 +190,24 @@ def test_quick_picks_then_a_message_end_on_the_last_pick(page: Any, url: str) ->
     expect(page.locator(CHIP)).to_have_text("Beta")
 
 
+def test_a_tab_that_did_not_hear_of_a_pick_sends_on_it(
+    page: Any,
+    browser: Any,  # noqa: F811  (the fixture)
+    url: str,
+) -> None:
+    chat = open_chat(page, url)
+    with new_page(browser) as other:
+        load(other, f"{url}?session={chat}")
+        expect(other.locator(CHIP)).to_have_text("Alpha")
+        pick(page, "Beta")
+        expect(page.locator(".lv-toast", has_text="Switched to Beta")).to_be_visible()
+        expect(other.locator(CHIP)).to_have_text("Alpha")  # not told
+        send(other, "from the other tab")
+        answered(other, "ran on beta-1")
+    load(page, f"{url}?session={chat}")
+    expect(page.locator(CHIP)).to_have_text("Beta")  # still saved
+
+
 def test_a_pick_whose_save_fails_after_a_message_stays(page: Any, url: str) -> None:
     chat = open_chat(page, url)
     saves = hold_saves(page, chat)

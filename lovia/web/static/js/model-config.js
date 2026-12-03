@@ -25,7 +25,6 @@ import {
   pickedModel,
   pickValue,
   profileName,
-  sendValue,
 } from './model-pick.js';
 
 // Refreshes are numbered as asked; `_configShown` is the one in the cache.
@@ -62,8 +61,8 @@ export function cfg() {
 // ---- the chat's own model -------------------------------------------------
 // A chat may run on a model other than the default: picked on the chip for a
 // new chat (it goes out with the first message), switched there for an open
-// one (a PATCH; the next run is on it). Every message names the model the chip
-// shows, so it runs on a pick whose PATCH is still on its way. null: the
+// one (a PATCH; the next run is on it). A message sent while that PATCH is on
+// its way names the pick, so it runs on it all the same. null: the
 // default, whatever it is then — so a chat that never picked one follows a
 // change of default.
 
@@ -100,12 +99,14 @@ function followChat(/** @type {string | null} */ id, /** @type {any} */ row) {
 }
 
 /**
- * The model a message asks its run to be on, which the server saves as the
- * chat's own: the one the chip shows (model-pick.js sendValue). Read by the
+ * The model a message asks its run to be on; undefined: the chat's saved one.
+ * A new chat's pick, or an open chat's while this tab's save of it is still
+ * on its way — never a pick another tab may have changed since. Read by the
  * composer's send as it builds the request.
  */
 export function sendModel() {
-  return sendValue(cfg(), store.sessionId, _pick);
+  const chat = store.sessionId;
+  return chat ? _picks.get(chat)?.value : picked() ?? undefined;
 }
 
 /**

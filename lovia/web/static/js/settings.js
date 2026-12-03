@@ -12,7 +12,8 @@ import { toast } from './toast.js';
 import { store } from './store.js';
 import { icon } from './icons.js';
 import { api } from './api.js';
-import { buildAboutPane, buildModelsPane, buildSearchPane, buildSkillsPane, cfg, loadConfig } from './model-config.js';
+import { buildAboutPane, buildSearchPane, buildSkillsPane, cfg, loadConfig } from './model-config.js';
+import { buildModelsPane } from './models-pane-view.js';
 import { buildAssistantPane } from './assistant-config.js';
 import { mcpPane } from './mcp-config.js';
 import { buildVoicePane } from './voice-settings.js';
@@ -281,7 +282,13 @@ function proxyField() {
  * @param {{ root?: string }} [opts] Open Memory and MCP on this directory's project.
  */
 export function openSettings(initialTab = 'general', opts = {}) {
-  /** @typedef {{ id: string, label: string, build: () => HTMLElement }} Tab */
+  /**
+   * A tab's pane is an element, or one drawn by a component: its element and
+   * the way to take that down (Preact runs no cleanup when the element is
+   * merely removed), called when the tab is left or Settings closes.
+   * @typedef {{ id: string, label: string,
+   *   build: () => HTMLElement | { node: HTMLElement, dispose: () => void } }} Tab
+   */
   /** @type {Tab[][]} */
   const groups = [
     [
@@ -338,6 +345,7 @@ export function openSettings(initialTab = 'general', opts = {}) {
 
   let active = tabs.some((tab) => tab.id === initialTab) ? initialTab : 'general';
   const buttons = new Map();
+  let dispose = () => {};
   const activate = (id) => {
     active = id;
     for (const [tabId, btn] of buttons) {
@@ -346,7 +354,10 @@ export function openSettings(initialTab = 'general', opts = {}) {
     }
     pane.setAttribute('aria-labelledby', `settings-tab-${id}`);
     const tab = tabs.find((item) => item.id === id);
-    pane.replaceChildren(tab ? tab.build() : document.createElement('div'));
+    dispose();
+    const built = tab ? tab.build() : document.createElement('div');
+    dispose = built instanceof HTMLElement ? () => {} : built.dispose;
+    pane.replaceChildren(built instanceof HTMLElement ? built : built.node);
     pane.scrollTop = 0;
   };
   groups.forEach((group, i) => {
@@ -375,6 +386,7 @@ export function openSettings(initialTab = 'general', opts = {}) {
   const dialog = showDialog({ body: shell });
   dialog.classList.add('lv-dialog-xl');
   close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => dispose());
   activate(active);
   return dialog;
 }

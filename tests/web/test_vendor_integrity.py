@@ -23,6 +23,9 @@ TEMPLATE = WEB / "templates" / "index.html"
 MANIFEST = VENDOR / "README.md"
 # Loaded on demand by a module (not a template <script>), which pins the hash.
 LAZY = {"echarts.min.js": WEB / "static" / "js" / "charts.js"}
+# ES modules imported by relative path: a static import takes no integrity,
+# so the manifest's hash is their only pin.
+MODULES = {"preact.js": WEB / "static" / "js" / "viewer-chrome-view.js"}
 
 
 def sha384_sri(path: Path) -> str:
@@ -32,6 +35,25 @@ def sha384_sri(path: Path) -> str:
 
 def vendored_files() -> list[Path]:
     return sorted(VENDOR.glob("*.min.js"))
+
+
+def test_every_vendored_script_is_pinned_somewhere() -> None:
+    scripts = {p.name for p in VENDOR.glob("*.js")}
+    unpinned = scripts - {p.name for p in vendored_files()} - set(MODULES)
+    assert not unpinned, f"vendored but neither a script tag nor a module: {unpinned}"
+
+
+def test_modules_are_imported_and_listed_with_their_actual_hash() -> None:
+    manifest = MANIFEST.read_text(encoding="utf-8")
+    for name, importer in MODULES.items():
+        source = importer.read_text(encoding="utf-8")
+        assert f"'../vendor/{name}'" in source, (
+            f"{importer.name} does not import {name}"
+        )
+        assert sha384_sri(VENDOR / name) in manifest, (
+            f"{name}: hash in vendor/README.md does not match the file; "
+            f"actual is {sha384_sri(VENDOR / name)}"
+        )
 
 
 def test_vendor_directory_is_not_empty() -> None:

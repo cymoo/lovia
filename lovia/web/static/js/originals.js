@@ -3,12 +3,12 @@
 // not a view of its own: a button in its header picks "Now" or a version,
 // and while a version is picked a bar under the header says so and offers
 // to go back, download it or restore it. files.js asks through the exports
-// below and draws the content with its own renderers. With /api/info's
+// below; the viewer's chrome (viewer-chrome.js) decides what of this shows,
+// and files.js draws the content with its own renderers. With /api/info's
 // features.originals off nothing here runs: no request, no element.
 import { api } from './api.js';
 import { store } from './store.js';
 import { t } from './i18n.js';
-import { icon } from './icons.js';
 import { confirmDialog, openMenu } from './ui.js';
 import { toast } from './toast.js';
 import { formatTimeSmart, normalizeRel } from './util.js';
@@ -24,9 +24,11 @@ import { isRemote, scopeRoot } from './workspaces.js';
  *   menu row: a run of neighbours holding the same content.
  * @typedef {{ vid: string, value?: any, error?: Error }} Got
  * @typedef {{ entry: Entry, items: Item[], vid: string | null,
- *   text?: Got, diff?: Got, asked?: Record<string, string> }} Orig What the
- *   viewer knows of a file's versions; `vid` null is "Now". A new one on
- *   every (re)open, so what was asked for an older one never lands here.
+ *   text?: Got, diff?: Got, asked?: Record<string, string>, done?: boolean }} Orig
+ *   What the viewer knows of a file's versions; `vid` null is "Now". A new
+ *   one on every (re)open, so what was asked for an older one never lands
+ *   here. `done`: the file was written back from it, so its diff no longer
+ *   says what the file holds.
  */
 
 // Past this a version is a download, not a preview (as an upload's is).
@@ -153,15 +155,22 @@ export function diffAgainst(o, git) {
 
 /**
  * Whether a file opened from the change list starts on its diff: text the
- * server can diff against `diffAgainst`'s version.
+ * server can diff against `diffAgainst`'s version, the file now included.
  * @param {Orig} o
  * @param {string} kind files.js's: image, pdf, html, md, csv, text
  * @param {boolean} git
+ * @param {number | null} [size] The file's size now, when the change list has it.
  */
-export function canCompare(o, kind, git) {
+export function canCompare(o, kind, git, size) {
   const id = diffAgainst(o, git);
   const ver = o.items.find((i) => i.version.id === id)?.version;
-  return kind !== 'image' && kind !== 'pdf' && !!ver?.kept && (ver.size ?? 0) <= DIFF_MAX_BYTES;
+  return (
+    kind !== 'image' &&
+    kind !== 'pdf' &&
+    !!ver?.kept &&
+    (ver.size ?? 0) <= DIFF_MAX_BYTES &&
+    (size ?? 0) <= DIFF_MAX_BYTES
+  );
 }
 
 /**
@@ -205,6 +214,22 @@ function versionLabel(items, ver) {
   if (!ver.existed) parts.push(t('originals.absent'));
   else if (!ver.kept) parts.push(t('originals.unkept'));
   return parts.join(' · ');
+}
+
+/**
+ * What the bar says of the picked version: its name, or why it holds
+ * nothing. The time is the header button's.
+ * @param {Item[]} items
+ * @param {Version} ver
+ */
+export function versionNote(items, ver) {
+  const name = versionName(items, ver);
+  if (!ver.existed) return `${name} · ${t('originals.absent')}`;
+  if (!ver.kept) {
+    const why = t(`originals.reason.${ver.reason || 'read_error'}`);
+    return `${name} · ${t('originals.unkeptWhy', { why })}`;
+  }
+  return name;
 }
 
 /** Whether a version's text is too big to preview (a download instead). @param {Version} ver */
@@ -259,8 +284,10 @@ export function fetched(o, diff, vid, done) {
   ask
     .then((value) => ({ vid, value }), (error) => ({ vid, error }))
     .then((got) => {
-      // Settled: kept by its version id, which is what a reader checks.
-      if (o.asked?.[slot] === vid) delete o.asked[slot];
+      // Only the newest ask is kept: an older one landing last would put
+      // back a version no longer picked, and Copy would find nothing.
+      if (o.asked?.[slot] !== vid) return;
+      delete o.asked[slot];
       o[slot] = got;
       done();
     });
@@ -278,6 +305,9 @@ async function textOf(url) {
 /** @param {Orig} o @param {string} vid @param {boolean} [download] */
 const contentUrl = (o, vid, download = false) =>
   api.originalUrl({ session: store.sessionId, key: o.entry.key, version: vid, download });
+
+/** Version `vid`'s download. @param {Orig} o @param {string} vid */
+export const versionUrl = (o, vid) => contentUrl(o, vid, true);
 
 /**
  * The picked version of an image or PDF, as the browser shows the file's own.
@@ -304,17 +334,18 @@ export function originalMedia(v) {
 /**
  * The version "Undo changes" would put back: at "Now", outside git, the one
  * before the latest message, when it holds content. In git the diff at
- * "Now" is HEAD's, and the button only ever undoes what the diff shows.
+ * "Now" is HEAD's, and the button only ever undoes what the diff shows; while
+ * whether it is git is not known yet (`git` null), there is none.
  * @param {Orig} o
- * @param {boolean} git
+ * @param {boolean | null} git
  */
-const undoBase = (o, git) => (o.vid || git ? null : diffAgainst(o, git));
+const undoBase = (o, git) => (o.vid || o.done || git !== false ? null : diffAgainst(o, git));
 
 /**
  * What "Undo changes" puts back — once its diff is known to hold a change:
- * not before it lands (just after an undo there is none), never when empty.
+ * not before it lands, not once it was written back, never when empty.
  * @param {Orig} o
- * @param {boolean} git
+ * @param {boolean | null} git Null: not known yet.
  */
 export function undoTarget(o, git) {
   const id = undoBase(o, git);
@@ -326,97 +357,73 @@ export function undoTarget(o, git) {
 // ---- The history button, "Undo changes" and the bar ---------------------------
 
 /**
- * @typedef {{ actions: HTMLElement, viewer: HTMLElement, views: HTMLElement }} ViewerEls
  * @typedef {{ changed: () => void, now: () => void, restored: (path: string) => void,
  *   diffLanded: (vid: string) => void }} Hooks What files.js does when a
  *   version is picked, "Now" is, a file is written back, the diff from
  *   `vid` has come.
+ * @typedef {{ path: string, orig: Orig | null }} Viewed The viewer's file, as far as this module reads it.
  */
 
-/** @type {{ hooks: Hooks, button: HTMLButtonElement, undo: HTMLButtonElement, bar: HTMLElement,
- *   menu?: { o: Orig, close: () => void } } | null} */
-let ui = null;
-/** @type {() => any} */
+/** @type {Hooks | null} */
+let hooks = null;
+/** @type {() => Viewed | null} */
 let viewing = () => null;
+/** @type {{ o: Orig, close: () => void } | null} The history menu while it is open. */
+let menu = null;
 
-/** @param {() => any} fn files.js's `state.viewing`. */
-export function setViewingSource(fn) {
+/**
+ * @param {() => Viewed | null} fn files.js's `state.viewing`, when it is a file.
+ * @param {Hooks} h
+ */
+export function setViewer(fn, h) {
   viewing = fn;
+  hooks = h;
 }
 
 /**
- * Show the file's versions: the history button when it has any, "Undo
- * changes" beside the tabs when there is something to undo, and the bar
- * while a version is picked. A file without — and every file while the
- * feature has never shown one — is left as files.js drew it.
- * @param {any} v The viewer's file.
- * @param {ViewerEls} els
- * @param {Hooks} hooks
- * @param {boolean} git
+ * What the file's versions need besides being drawn: a history menu of a
+ * file the viewer no longer holds acts on nothing, and "Undo changes" (on
+ * the File tab too) waits for its diff — asked for here; when it lands
+ * `diffLanded` draws the button again (and that diff, if it is on screen).
+ * @param {Viewed | null} v
+ * @param {boolean | null} git Null: not known yet.
  */
-export function syncOriginals(v, els, hooks, git) {
-  const o = /** @type {Orig | undefined} */ (v?.orig);
-  if (!o && !ui) return;
-  if (!ui) ui = mount(els, hooks);
-  const { button, undo, bar } = ui;
-  // A history menu of the file this viewer no longer holds acts on nothing.
-  if (ui.menu && ui.menu.o !== o) ui.menu.close();
-  button.classList.toggle('lv-hidden', !o);
-  // On the File tab too, "Undo changes" waits for its diff: asked for here,
-  // and when it lands only the button (and that diff, if it is on screen)
-  // is drawn again.
+export function syncOriginals(v, git) {
+  const o = v?.orig ?? null;
+  if (menu && menu.o !== o) menu.close();
   const base = o ? undoBase(o, git) : null;
   if (o && base && o.diff?.vid !== base) {
-    fetched(o, true, base, () => viewing()?.orig === o && hooks.diffLanded(base));
+    fetched(o, true, base, () => viewing()?.orig === o && hooks?.diffLanded(base));
   }
-  const target = o ? undoTarget(o, git) : null;
-  undo.classList.toggle('lv-hidden', !target);
-  undo.onclick = target && o ? () => void writeBack(v.path, o, target, true) : null;
-  const ver = o ? pickedVersion(o) : null;
-  button.classList.toggle('lv-active', !!ver);
-  /** @type {HTMLElement} */ (button.lastElementChild).textContent = ver ? formatTimeSmart(ver.at) : '';
-  if (!o || !ver) return void bar.remove();
-  fillBar(bar, v.path, o, ver);
-  if (bar.parentElement !== els.viewer) els.viewer.insertBefore(bar, els.views);
 }
 
-/** @param {ViewerEls} els @param {Hooks} hooks */
-function mount(els, hooks) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'lv-btn-icon lv-files-history';
-  button.setAttribute('aria-haspopup', 'menu');
-  button.title = t('originals.history');
-  button.setAttribute('aria-label', button.title);
-  button.innerHTML = icon('history', { size: 15 });
-  button.append(document.createElement('span'));
-  button.addEventListener('click', openPicker);
-  els.actions.prepend(button);
-  const undo = document.createElement('button');
-  undo.type = 'button';
-  undo.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-files-undo';
-  undo.innerHTML = icon('rotate-ccw', { size: 13 });
-  undo.append(t('originals.undoChanges'));
-  els.views.append(undo);
-  const bar = document.createElement('div');
-  bar.className = 'lv-files-version-bar';
-  bar.setAttribute('role', 'status');
-  return { hooks, button, undo, bar };
-}
-
-function openPicker() {
+/** "Undo changes" on the file on screen. @param {boolean | null} git */
+export function undoChanges(git) {
   const v = viewing();
-  const o = /** @type {Orig | undefined} */ (v?.orig);
-  if (!o || !ui) return;
-  const { hooks } = ui;
+  const target = v?.orig ? undoTarget(v.orig, git) : null;
+  if (v && target) void writeBack(v.path, v.orig, target, true);
+}
+
+/** The bar's "Restore": the picked version, written back. */
+export function restorePicked() {
+  const v = viewing();
+  const ver = v?.orig ? pickedVersion(v.orig) : null;
+  if (v && ver?.kept) void writeBack(v.path, v.orig, ver, false);
+}
+
+/** The history menu, under `anchor`. @param {HTMLElement} anchor */
+export function openPicker(anchor) {
+  const o = viewing()?.orig;
+  if (!o || !hooks) return;
+  const { changed, now } = hooks;
   const pick = (/** @type {string | null} */ vid) => () => {
     if (o.vid === vid) return;
     o.vid = vid;
-    if (vid) hooks.changed();
-    else hooks.now();
+    if (vid) changed();
+    else now();
   };
   const close = openMenu(
-    ui.button,
+    anchor,
     [
       { label: t('originals.now'), checked: !o.vid, onSelect: pick(null) },
       null,
@@ -427,55 +434,7 @@ function openPicker() {
       })),
     ],
   );
-  ui.menu = { o, close };
-}
-
-/**
- * "Viewing an older version": what it is, or why it holds nothing; back to
- * now, its download and its restore.
- * @param {HTMLElement} bar
- * @param {string} path
- * @param {Orig} o
- * @param {Version} ver
- */
-function fillBar(bar, path, o, ver) {
-  const text = document.createElement('span');
-  text.className = 'lv-files-version-text';
-  // The time is the header button's; the bar names the version.
-  const name = versionName(o.items, ver);
-  text.textContent = !ver.existed
-    ? `${name} · ${t('originals.absent')}`
-    : !ver.kept
-      ? `${name} · ${t('originals.unkeptWhy', { why: t(`originals.reason.${ver.reason || 'read_error'}`) })}`
-      : name;
-  text.title = text.textContent;
-  /** @param {HTMLElement} el @param {string} label */
-  const named = (el, label) => {
-    el.title = label;
-    el.setAttribute('aria-label', label);
-    return el;
-  };
-  const parts = [text];
-  if (ver.kept) {
-    const dl = document.createElement('a');
-    dl.className = 'lv-btn-icon';
-    dl.href = contentUrl(o, ver.id, true);
-    dl.setAttribute('download', '');
-    dl.innerHTML = icon('download', { size: 14 });
-    const back = document.createElement('button');
-    back.type = 'button';
-    back.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    back.textContent = t('originals.restore');
-    back.addEventListener('click', () => void writeBack(path, o, ver, false));
-    parts.push(named(dl, t('files.download')), back);
-  }
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'lv-btn-icon';
-  close.innerHTML = icon('x', { size: 14 });
-  close.addEventListener('click', () => ui?.hooks.now());
-  parts.push(named(close, t('originals.backToNow')));
-  bar.replaceChildren(...parts);
+  menu = { o, close };
 }
 
 /**
@@ -492,8 +451,8 @@ function fillBar(bar, path, o, ver) {
  */
 async function writeBack(path, o, ver, latest) {
   const session = store.sessionId;
-  const hooks = ui?.hooks;
-  if (!session || !hooks) return;
+  const { restored } = hooks ?? {};
+  if (!session || !restored) return;
   const file = path.split('/').pop() || path;
   const root = scopeRoot();
   if (root != null && o.entry.workspace !== root) {
@@ -505,10 +464,9 @@ async function writeBack(path, o, ver, latest) {
   const write = async (version) => {
     try {
       const { undo } = await api.restoreOriginal({ session, key, version });
-      // What it undid is gone: so is the button, until a new diff says otherwise.
-      ui?.undo.classList.add('lv-hidden');
+      o.done = true; // "Undo changes" goes, until a new diff says otherwise
       forgetEntries();
-      hooks.restored(path);
+      restored(path);
       return undo;
     } catch (err) {
       toast(err?.message || t('originals.restoreFailed'), { type: 'error' });

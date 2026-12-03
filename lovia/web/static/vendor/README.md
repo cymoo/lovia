@@ -8,6 +8,12 @@ escaped plain text and skips highlighting/diagrams/charts.
 ECharts is not in `templates/index.html`: `js/charts.js` injects it on the
 first chart, pinned by its own `integrity` constant.
 
+Preact is not a script tag either, nor optional: it is an ES module that
+`js/viewer-chrome-view.js` imports by relative path (`../vendor/preact.js`),
+so it works under any path prefix and never meets a deployer's import map.
+A static import takes no `integrity`; its hash below is checked by the test.
+`preact.d.ts` beside it types the few exports the UI calls, for `checkJs`.
+
 | File | Package | Version | License | Source |
 | --- | --- | --- | --- | --- |
 | `purify.min.js` | DOMPurify | 3.2.6 | Apache-2.0 OR MPL-2.0 | <https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js> |
@@ -15,6 +21,7 @@ first chart, pinned by its own `integrity` constant.
 | `highlight.min.js` | highlight.js | 11.9.0 | BSD-3-Clause | <https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js> |
 | `mermaid.min.js` | mermaid | 11.6.0 | MIT | <https://cdn.jsdelivr.net/npm/mermaid@11.6.0/dist/mermaid.min.js> |
 | `echarts.min.js` | Apache ECharts | 6.1.0 | Apache-2.0 | <https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js> |
+| `preact.js` | preact | 11.0.1 | MIT | `dist/preact.mjs` in the npm package (the same file as `examples/web_extensions/vendor/preact.js`) |
 
 Integrity (sha384 — the same values pinned as `integrity=` attributes on
 the script tags in `templates/index.html`, or for ECharts as `ECHARTS_SRI`
@@ -26,12 +33,14 @@ marked.min.js     sha384-QsSpx6a0USazT7nK7w8qXDgpSAPhFsb2XtpoLFQ5+X2yFN6hvCKnwEz
 highlight.min.js  sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp
 mermaid.min.js    sha384-zkWMJO4sgpPUzyuOgDx8HB/K55glbAwajEpk1Go2NWRuPkPA/wIhoEJTuSkmOYrV
 echarts.min.js    sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD
+preact.js         sha384-DkxYjK8gX7bN0S6XuKuF/jXosxTji3EaCBxyZSRvUoE6zoign9lQo0dAIoIXHhlt
 ```
 
 To upgrade one: download the new pinned file, compute its hash
 (`openssl dgst -sha384 -binary <file> | openssl base64 -A`), update **both**
 this file and the `integrity=` attribute in `templates/index.html` (or
 `ECHARTS_SRI`), then re-test a chat with markdown, code blocks, a mermaid
-diagram, and a chart.
+diagram, and a chart. For Preact, update the hash here, check `preact.d.ts`
+still says what the new version exports, and run `pytest tests/web/browser`.
 `tests/web/test_vendor_integrity.py` fails with the correct hash in its
 message if any of the three drift apart.

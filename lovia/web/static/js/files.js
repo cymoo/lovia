@@ -40,6 +40,8 @@ import { sortRows } from './tables.js';
 import { renderMermaid } from './diagrams.js';
 import { sandboxFrame } from './sandbox.js';
 import * as originals from './originals.js';
+import { viewerChrome } from './viewer-chrome.js';
+import { drawViewerChrome } from './viewer-chrome-view.js';
 import {
   formatBytes,
   formatTimeSmart,
@@ -71,6 +73,7 @@ const state = {
   // a diff to show (also while browsing). `git` says whether there is one at all.
   changes: new Map(),
   git: false,
+  gitKnown: false, // `git` has been answered for this folder
   truncated: false, // git listed more than the list shows
   othersOpen: false, // "other uncommitted changes" unfolded
   touched: new Set(), // paths this chat wrote, or attached to a message
@@ -87,9 +90,21 @@ const state = {
   filter: '', // case-insensitive substring over listed paths
   wrap: localStorage.getItem('lovia-files-wrap') !== '0', // wrap long lines
   listBeside: localStorage.getItem('lovia-files-list') !== '0', // beside an open file, given room
-  viewing: null, // { path, kind, raw, name, end, totalLines, truncated, view, diff }, or { name, guest }
+  /** @type {import('./viewer-chrome.js').Viewing | null} What the viewer's body shows. */
+  viewing: null,
+  // The newest file asked for: the header names it, ahead of `viewing` while
+  // its versions are looked up, and an open that another one (or a close)
+  // overtook drops its answer.
+  opening: /** @type {{ path: string } | null} */ (null),
+  table: false, // the body drew the file as a table
   listScroll: 0, // the list's scroll when a file covered it
 };
+
+/** The viewer's file, when it shows one (not a guest). */
+const fileViewing = () =>
+  state.viewing && !state.viewing.guest
+    ? /** @type {import('./viewer-chrome.js').FileView} */ (state.viewing)
+    : null;
 
 const ext = (path) => (path.split('.').pop() || '').toLowerCase();
 const basename = (path) => path.split('/').pop() || path;
@@ -445,6 +460,7 @@ async function fetchChanges() {
 function applyChangeMap(changes) {
   state.byTask = new Set(changes.byTask);
   state.git = changes.git;
+  state.gitKnown = true;
   state.changes = new Map(changes.files.map((f) => [f.path, f]));
   syncViewerViews(); // a file on screen may just have gained (or lost) a diff
   renderChangeStat();
@@ -513,6 +529,7 @@ function clearList() {
   state.changes = new Map();
   state.byTask = new Set();
   state.git = false;
+  state.gitKnown = false;
   state.failed = false;
   els.list.replaceChildren();
   renderChangeStat();
@@ -589,9 +606,9 @@ const parked = {
 };
 
 function parkViewer(mode) {
-  const v = state.viewing;
-  if (mode === 'background') parked.background = v?.guest ?? null;
-  else parked[mode] = v?.path ? { path: v.path, view: v.view, raw: v.raw } : null;
+  const f = fileViewing();
+  if (mode === 'background') parked.background = viewedGuest();
+  else parked[mode] = f ? { path: f.path, view: f.view, raw: f.raw } : null;
   closeViewer({ forget: false });
 }
 
@@ -600,7 +617,7 @@ async function unpark(slot) {
   if (!slot) return;
   if (!('path' in slot)) return openGuest(slot);
   await openFile(slot.path, { silent: true, view: slot.view });
-  const v = state.viewing;
+  const v = fileViewing();
   if (v?.path !== slot.path) return;
   // As it was shown: its diff or its source, not just the file. Whether the
   // diff came or went meanwhile, the tab's own refresh asks.
@@ -884,7 +901,7 @@ async function revealInTree(path, { open = false } = {}) {
   saveTree();
   // The open file goes along only when it is what is shown: a folder of the
   // change list leaves each tab what it has.
-  const carry = state.viewing?.path === path;
+  const carry = fileViewing()?.path === path;
   await (state.mode === 'browse' ? refresh() : setMode('browse', { carry }));
   if (open) await openDir(path); // and the lone folders inside, as a click would
   // A row past its folder's first pages isn't rendered: each folder on the
@@ -1095,7 +1112,7 @@ function rowFor(entry, { depth = -1, chain = null, open = false, head = entry.pa
   // Browsing, a dot marks what this chat wrote; the change list groups it instead.
   if (!changes && !entry.is_dir && isTouched(entry.path)) row.classList.add('lv-touched');
   if (entry.status === 'deleted') row.classList.add('lv-deleted');
-  if (state.viewing?.path === entry.path) row.classList.add('lv-active');
+  if (fileViewing()?.path === entry.path) row.classList.add('lv-active');
 
   if (depth >= 0) {
     row.classList.add('lv-tree-row');
@@ -1315,13 +1332,14 @@ async function restoreViewing() {
 
 /** @param {{ forget?: boolean }} [opts] `forget: false` for a close the user didn't ask for. */
 function closeViewer({ forget = true } = {}) {
-  if (forget && !state.viewing?.guest) rememberViewing(null);
+  if (forget && !viewedGuest()) rememberViewing(null);
   dropGuest();
-  _openSeq++; // an open still looking up its versions is dropped
+  state.opening = null; // an open still looking up its versions is dropped
   state.viewing = null;
   els.viewer.classList.add('lv-hidden');
   els.panel.classList.remove('lv-viewing');
   els.viewerBody.replaceChildren();
+  renderChrome();
   renderList(); // drop the active highlight
   store.emit('viewer-changed');
   // A narrow panel hid the list behind the file: back where the user left it.
@@ -1360,17 +1378,9 @@ export function viewedGuest() {
 export function openGuest(guest) {
   coverList();
   dropGuest();
-  _openSeq++;
+  state.opening = null;
   rememberViewing(null); // a reload brings the file back, not the log
   state.viewing = { name: guest.name, guest };
-  const name = document.createElement('span');
-  name.className = 'lv-files-viewer-stem';
-  name.textContent = guest.name;
-  els.viewerName.replaceChildren(name);
-  els.viewerName.title = guest.title;
-  els.download.href = guest.download ?? '';
-  els.download.classList.toggle('lv-hidden', !guest.download);
-  syncViewerViews();
   els.viewerInfo.replaceChildren(guest.info);
   renderViewerContent();
   els.viewerBody.replaceChildren(guest.content);
@@ -1428,7 +1438,7 @@ function zoomImage(target) {
   openImageLightbox(img.currentSrc || img.src, {
     alt: img.alt,
     // The file's own image downloads the file; an embedded one, itself.
-    downloadHref: img.classList.contains('lv-files-img') ? els.download.href : img.src,
+    downloadHref: img.classList.contains('lv-files-img') ? downloadLink().href : img.src,
   });
   return true;
 }
@@ -1706,50 +1716,59 @@ function diffOf(path) {
  */
 const versionDiff = (v) => (v?.orig ? originals.diffAgainst(v.orig, state.git) : null);
 
-/** The "Diff / File" switch above the viewer, for the file on screen. */
+/**
+ * The file on screen against what is known now of its diffs (a change map
+ * that came, a version picked), then the chrome drawn for it.
+ */
 function syncViewerViews() {
-  const v = state.viewing;
-  const c = v ? diffOf(v.path) : null;
+  const v = fileViewing();
   const vd = versionDiff(v);
-  els.viewerViews.classList.toggle('lv-hidden', !c && !vd);
-  // "Since last commit" is git's; a version's diff is named by its button.
-  els.viewerViews.querySelector('.lv-files-viewer-base')?.classList.toggle('lv-hidden', !!vd);
-  originals.syncOriginals(v, viewerEls(), viewHooks, state.git);
-  if (!v) return;
-  if (!c && v.view === 'diff' && !vd) {
+  if (v && !diffOf(v.path) && v.view === 'diff' && !vd) {
     void openFile(v.path, { silent: true, view: 'file' }); // committed meanwhile
     return;
   }
   // The diff on screen runs from another baseline than it should now (a
   // version picked, or git's change map came late): draw the right one.
-  if (v.view === 'diff' && v.base !== undefined && v.base !== (vd ?? 'git')) {
+  if (v?.view === 'diff' && v.base !== undefined && v.base !== (vd ?? 'git')) {
     if (!vd && !v.diff) {
       els.viewerBody.replaceChildren();
       void loadDiff(v);
     } else renderViewerContent();
   }
-  const deleted = c?.status === 'deleted' && !v.orig?.vid && !(v.orig && v.view === 'file');
-  for (const [b, view] of [
-    [els.viewDiff, 'diff'],
-    [els.viewFile, 'file'],
-  ]) {
-    b.classList.toggle('lv-active', v.view === view);
-    b.setAttribute('aria-selected', String(v.view === view));
-  }
-  els.viewFile.disabled = deleted;
-  els.attach.classList.toggle('lv-hidden', deleted || !!v.guest);
+  renderChrome();
 }
 
-const viewerEls = () => ({
-  actions: /** @type {HTMLElement} */ (els.viewer.querySelector('.lv-files-viewer-actions')),
-  viewer: els.viewer,
-  views: els.viewerViews,
-});
+/** @param {string} id */
+const chromeEl = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+const downloadLink = () => /** @type {HTMLAnchorElement} */ (chromeEl('files-download'));
+
+/**
+ * Draw the viewer's header, version bar and Diff / File row from the state:
+ * all of it, every time (viewer-chrome.js decides, viewer-chrome-view.js
+ * draws). Whatever changes what they show calls this, and only this.
+ */
+function renderChrome() {
+  const v = fileViewing();
+  const git = state.gitKnown ? state.git : null;
+  originals.syncOriginals(v, git);
+  const chrome = viewerChrome({
+    viewing: state.viewing,
+    path: state.opening?.path ?? null,
+    change: v ? diffOf(v.path) : null,
+    git: state.git,
+    gitKnown: state.gitKnown,
+    wrap: state.wrap,
+    table: state.table,
+    rawUrl: (path) => api.workspaceRawUrl({ agent: store.agent, path, download: true }),
+    versionUrl: originals.versionUrl,
+  });
+  drawViewerChrome(els.viewerChrome, chrome, chromeActions);
+}
 
 /** Back to "Now" on `path`, read afresh: the live file, its own diff. */
 /** @param {string} path @param {'file'} [view] After a write-back: the file it wrote. */
 function backToNow(path, view) {
-  const v = state.viewing;
+  const v = fileViewing();
   if (v?.path !== path) return;
   if (v.orig) v.orig.vid = null;
   void openFile(path, { silent: true, view });
@@ -1762,7 +1781,8 @@ const viewHooks = {
     renderViewerContent();
   },
   now: () => {
-    if (state.viewing?.path) backToNow(state.viewing.path);
+    const v = fileViewing();
+    if (v) backToNow(v.path);
   },
   restored: (path) => {
     const key = touchKey(path);
@@ -1775,7 +1795,7 @@ const viewHooks = {
   // it is what is on screen — a file's live preview stays as drawn.
   diffLanded: (vid) => {
     syncViewerViews();
-    const v = state.viewing;
+    const v = fileViewing();
     if (v?.view === 'diff' && versionDiff(v) === vid) renderViewerContent();
   },
 };
@@ -1783,7 +1803,7 @@ const viewHooks = {
 /**
  * A version (originals.js) in place of the file: version `vid`'s content as
  * the file's own would show, or (`diff`) its diff against the file now.
- * @param {NonNullable<typeof state.viewing>} v
+ * @param {import('./viewer-chrome.js').FileView} v
  * @param {string} vid
  * @param {boolean} diff
  */
@@ -1796,9 +1816,6 @@ function renderVersion(v, vid, diff) {
     syncViewerViews(); // an empty diff takes "Undo changes" away
     renderViewerContent();
   };
-  els.mdToggle.classList.add('lv-hidden');
-  els.wrapToggle.classList.add('lv-hidden');
-  els.copyContent.classList.add('lv-hidden');
   // Nothing kept: the bar says why.
   if (!ver?.kept) return void els.viewerBody.appendChild(viewerNote(t('originals.nothing')));
   if (!diff && (v.kind === 'image' || v.kind === 'pdf')) {
@@ -1819,8 +1836,6 @@ function renderVersion(v, vid, diff) {
     const d = got.value;
     const text = d.binary || (d.truncated && !d.diff) ? 'originals.noDiff' : !d.diff.trim() ? 'originals.same' : null;
     if (text) return void els.viewerBody.appendChild(viewerNote(t(text)));
-    els.wrapToggle.classList.remove('lv-hidden');
-    els.copyContent.classList.remove('lv-hidden');
     els.viewerBody.appendChild(renderDiff(d, v.path));
     return;
   }
@@ -1828,10 +1843,6 @@ function renderVersion(v, vid, diff) {
     els.viewerBody.appendChild(viewerNote(t('files.binary')));
     return;
   }
-  const textual = v.kind === 'text' || v.kind === 'csv' || ((v.kind === 'md' || v.kind === 'html') && v.raw);
-  els.wrapToggle.classList.toggle('lv-hidden', !textual);
-  els.copyContent.classList.remove('lv-hidden');
-  if (v.kind === 'md' || v.kind === 'html') syncRawToggle(v);
   appendFileBody({ ...v, content: got.value, truncated: false });
 }
 
@@ -1941,8 +1952,6 @@ function renderDiff(d, path) {
   return box;
 }
 
-let _openSeq = 0; // the newest open waiting on the file's versions
-
 // Returns false when the file couldn't be read (so link-following can retry
 // with a different base); true otherwise. `view` picks diff or file for a
 // file that has both; a silent reopen (an agent write) keeps the one on screen.
@@ -1956,47 +1965,19 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     state.viewing = null;
     store.emit('viewer-changed');
   }
-  if (originals.originalsOn() && state.viewing?.path !== path) {
+  if (originals.originalsOn() && fileViewing()?.path !== path) {
     // While this file's versions are looked up, nothing of the last one's —
     // its restore least of all — stays under this file's name.
     state.viewing = null;
     els.viewerBody.replaceChildren();
-    syncViewerViews();
   }
-  // The header names the file; its folder is in the tooltip, and "⋯" shows
-  // it in the tree. A long name gives way in its middle, so the extension —
-  // what kind of file this is — stays in view. An absolute path (outside the
-  // workspace) shows whole, truncated from the left (rtl) to keep the name;
-  // the bidi isolate keeps a leading "~/." from being reordered to the far end.
-  if (path.startsWith('/')) {
-    const abs = document.createElement('span');
-    abs.className = 'lv-files-viewer-abs';
-    const bdi = document.createElement('bdi');
-    bdi.textContent = path;
-    abs.appendChild(bdi);
-    els.viewerName.replaceChildren(abs);
-  } else {
-    const dot = name.lastIndexOf('.');
-    // A short tail after the last dot reads as an extension; anything else stays one piece.
-    const cut = dot > 0 && name.length - dot <= 8 ? dot : name.length;
-    const stem = document.createElement('span');
-    stem.className = 'lv-files-viewer-stem';
-    stem.textContent = name.slice(0, cut);
-    const tail = document.createElement('span');
-    tail.className = 'lv-files-viewer-ext';
-    tail.textContent = name.slice(cut);
-    els.viewerName.replaceChildren(stem, tail);
-  }
-  els.viewerName.title = path;
-  els.download.href = api.workspaceRawUrl({ agent: store.agent, path, download: true });
-  els.download.classList.remove('lv-hidden');
-  // Off until renderViewerContent re-shows them for text: an image, PDF or
-  // binary returns before it, and must not keep the last file's buttons.
-  els.mdToggle.classList.add('lv-hidden');
-  els.wrapToggle?.classList.add('lv-hidden');
-  els.copyContent.classList.add('lv-hidden');
+  // The header names the file at once; its folder is in the tooltip, and
+  // "⋯" shows it in the tree.
+  const opening = (state.opening = { path });
+  renderChrome();
 
   const e = ext(path);
+  /** @type {import('./viewer-chrome.js').FileKind} */
   const kind = IMAGE_EXT.has(e) || e === 'svg'
     ? 'image'
     : e === 'pdf'
@@ -2008,16 +1989,15 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
           : CSV_EXT.has(e)
             ? 'csv'
             : 'text';
-  let same = silent && state.viewing?.path === path ? state.viewing : null;
+  let same = silent && fileViewing()?.path === path ? fileViewing() : null;
   let orig = null;
   if (originals.originalsOn()) {
-    const seq = ++_openSeq;
     const chat = store.sessionId;
     const entry = originals.findEntry(await originals.loadEntries(), path, scopeRoot());
-    if (seq !== _openSeq) return true; // opened again meanwhile
+    if (state.opening !== opening) return true; // opened again, or closed, meanwhile
     // Asked in the chat just left: ask again, in this one.
     if (chat !== store.sessionId) return openFile(path, { silent, view });
-    same = silent && state.viewing?.path === path ? state.viewing : null;
+    same = silent && fileViewing()?.path === path ? fileViewing() : null;
     orig = entry ? originals.originalState(entry, same?.orig) : null;
   }
   const change = diffOf(path);
@@ -2033,15 +2013,17 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   // A diff from a version: outside git, from the change list, a text file
   // opens on what the latest message changed; a picked version keeps it.
   if (vd && !change && (view ?? same?.view) === 'diff') {
-    shown = same || originals.canCompare(orig, kind, state.git) ? 'diff' : 'file';
+    const size = state.changes.get(path)?.size;
+    shown = same || originals.canCompare(orig, kind, state.git, size) ? 'diff' : 'file';
   }
   // The last diff stays up while a fresh one loads: an agent's edits don't strobe it.
   const diff = shown === 'diff' && !vd ? same?.diff : undefined;
-  state.viewing = { path, kind, name, raw: same?.raw ?? false, view: shown, diff, orig };
+  /** @type {import('./viewer-chrome.js').FileView} */
+  const v = { path, kind, name, raw: same?.raw ?? false, view: shown, diff, orig };
+  state.viewing = v;
   if (!silent) renderList();
   if (!silent && state.mode !== 'changes') void refreshChangeMap();
   syncViewerViews();
-  const v = state.viewing;
   const key = shownKey(v); // the live file's answers are drawn under it only
   // A version on screen: nothing of the live file is read.
   if ((shown === 'diff' && vd) || (shown !== 'diff' && orig?.vid)) {
@@ -2121,10 +2103,10 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     return true;
   }
 
-  state.viewing.end = data.end;
-  state.viewing.totalLines = data.total_lines;
-  state.viewing.truncated = data.truncated;
-  state.viewing.content = data.content;
+  v.end = data.end;
+  v.totalLines = data.total_lines;
+  v.truncated = data.truncated;
+  v.content = data.content;
   renderViewerContent();
   return true;
 }
@@ -2133,7 +2115,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
 // new tab; relative hrefs open in the viewer — resolved against the current
 // file's directory first, then (authors often mean root-relative) the root.
 async function followViewerLink(href) {
-  const base = dirname(state.viewing?.path || '');
+  const base = dirname(fileViewing()?.path || '');
   // A link in a task's report: the file opens on a file tab, and the task
   // waits on Background.
   if (state.mode === 'background') {
@@ -2178,45 +2160,28 @@ function syncModal({ keepScroll = false } = {}) {
   renderMermaid(copy);
 }
 
-function syncWrapButton() {
-  els.wrapToggle.innerHTML = icon('wrap-text', { size: 15 });
-  els.wrapToggle.title = state.wrap ? t('files.nowrap') : t('files.wrap');
-  els.wrapToggle.setAttribute('aria-label', els.wrapToggle.title);
-  els.wrapToggle.classList.toggle('lv-active', state.wrap);
+/** Draw the body again, then the chrome, which shows what the body holds. */
+function renderViewerContent() {
+  drawBody();
+  renderChrome();
 }
 
-function renderViewerContent() {
-  const v = state.viewing;
-  if (!v) return;
+function drawBody() {
+  if (!state.viewing) return;
   els.viewerBody.classList.toggle('lv-nowrap', !state.wrap);
-  if (v.guest) {
-    els.mdToggle.classList.add('lv-hidden');
-    els.wrapToggle.classList.toggle('lv-hidden', v.guest.wrap === false);
-    els.copyContent.classList.remove('lv-hidden');
-    return;
-  }
+  const v = fileViewing();
+  if (!v) return; // a guest draws itself
   els.viewerBody.replaceChildren();
+  state.table = false;
   const vd = v.view === 'diff' ? versionDiff(v) : null;
   if (v.view === 'diff') v.base = vd ?? 'git'; // what syncViewerViews checks
   if (vd) return renderVersion(v, vd, true);
   if (v.view !== 'diff' && v.orig?.vid) return renderVersion(v, v.orig.vid, false);
   if (v.view === 'diff') {
     if (!v.diff) return; // still loading
-    els.mdToggle.classList.add('lv-hidden');
-    els.wrapToggle.classList.toggle('lv-hidden', !v.diff.diff);
-    els.copyContent.classList.toggle('lv-hidden', !v.diff.diff);
     els.viewerBody.appendChild(renderDiff(v.diff, v.path));
     return;
   }
-  // Wrap toggling only means something for plain text / raw views.
-  const textual =
-    v.kind === 'text' ||
-    v.kind === 'csv' ||
-    ((v.kind === 'md' || v.kind === 'html') && v.raw);
-  els.wrapToggle.classList.toggle('lv-hidden', !textual);
-  // Copy only means something when there is text content to copy.
-  els.copyContent.classList.toggle('lv-hidden', typeof v.content !== 'string');
-  if (v.kind === 'md' || v.kind === 'html') syncRawToggle(v);
   appendFileBody(v);
 
   // Where the shown lines run out, so reading on is one click from there.
@@ -2234,17 +2199,9 @@ function renderViewerContent() {
   }
 }
 
-/** The rendered / source switch of a Markdown or HTML file. */
-function syncRawToggle(v) {
-  els.mdToggle.classList.remove('lv-hidden');
-  els.mdToggle.innerHTML = icon(v.raw ? 'file-text' : 'code', { size: 15 });
-  els.mdToggle.title = v.raw ? t('files.rendered') : t('files.raw');
-  els.mdToggle.setAttribute('aria-label', els.mdToggle.title);
-}
-
 /**
  * The file itself, as its kind and the raw toggle say.
- * @param {NonNullable<typeof state.viewing>} v
+ * @param {import('./viewer-chrome.js').FileView} v
  */
 function appendFileBody(v) {
   if (v.kind === 'md' && !v.raw) {
@@ -2269,7 +2226,7 @@ function appendFileBody(v) {
   if (v.kind === 'csv' && !v.truncated) {
     const table = renderCsv(v.content, ext(v.path) === 'tsv' ? '\t' : ',');
     if (table) {
-      els.wrapToggle.classList.add('lv-hidden'); // a table keeps its cells on one line
+      state.table = true; // no line wrap: a table keeps its cells on one line
       els.viewerBody.appendChild(table);
       return;
     }
@@ -2278,7 +2235,7 @@ function appendFileBody(v) {
 }
 
 async function loadMore() {
-  const v = state.viewing;
+  const v = fileViewing();
   if (!v || !v.truncated) return;
   try {
     const data = await api.workspaceFile({
@@ -2300,17 +2257,139 @@ async function loadMore() {
 // making several quick edits shouldn't strobe the viewer.
 let _reloadTimer = null;
 function maybeReloadViewing(touchedPath) {
-  const v = state.viewing;
-  if (!v?.path) return;
+  const v = fileViewing();
+  if (!v) return;
   if (!(v.path === touchedPath || touchedPath.endsWith(`/${v.path}`))) return;
   clearTimeout(_reloadTimer);
   _reloadTimer = setTimeout(() => {
-    if (state.viewing?.path !== v.path) return;
+    if (fileViewing()?.path !== v.path) return;
     openFile(v.path, { silent: true });
     // The write may have given the file a diff (Changes refreshes on its own).
     if (state.mode !== 'changes') void refreshChangeMap();
   }, 400);
 }
+
+/**
+ * "⋯": what the header has no room for — a narrow panel folds the source
+ * toggle, line wrap, attach and download into it (CSS decides when) — then
+ * the file's place: show it in the tree, copy its path.
+ * @param {HTMLElement} anchor
+ */
+function openMore(anchor) {
+  const v = state.viewing;
+  if (!v) return;
+  // Folded away by the container query — not merely off for this file.
+  const folded = (/** @type {string} */ id) => {
+    const b = chromeEl(id);
+    return !b.classList.contains('lv-hidden') && !b.getClientRects().length;
+  };
+  const f = fileViewing();
+  /** @type {(import('./ui.js').MenuItem | null)[]} */
+  const items = [];
+  if (f && folded('files-md-toggle')) {
+    items.push({
+      label: t(f.raw ? 'files.rendered' : 'files.raw'),
+      icon: icon(f.raw ? 'file-text' : 'code', { size: 15 }),
+      onSelect: chromeActions.toggleRaw,
+    });
+  }
+  if (folded('files-wrap-toggle')) {
+    items.push({
+      label: t('files.wrap'),
+      icon: icon('wrap-text', { size: 15 }),
+      checked: state.wrap,
+      onSelect: chromeActions.toggleWrap,
+    });
+  }
+  if (folded('files-attach')) {
+    items.push({ label: t('files.attach'), icon: icon('paperclip', { size: 15 }), onSelect: chromeActions.attach });
+  }
+  if (folded('files-download')) {
+    items.push({ label: t('files.download'), icon: icon('download', { size: 15 }), onSelect: () => downloadLink().click() });
+  }
+  if (items.length) items.push(null);
+  if (!f) {
+    const { label, text } = viewedGuest().copy;
+    items.push({
+      label,
+      icon: icon('copy', { size: 15 }),
+      onSelect: async () => {
+        if (await copyToClipboard(text)) toast(t('toast.contentCopied'));
+      },
+    });
+    openMenu(anchor, items);
+    return;
+  }
+  if (!f.path.startsWith('/')) {
+    items.push({
+      label: t('files.revealInTree'),
+      icon: icon('folder-open', { size: 15 }),
+      onSelect: () => void revealInTree(f.path),
+    });
+    items.push(...desktopItems({ path: f.path, isDir: false, remote: servesRemote() }));
+  }
+  items.push({
+    label: t('files.copyPath'),
+    icon: icon('copy', { size: 15 }),
+    onSelect: async () => {
+      if (await copyToClipboard(f.path)) toast(t('ws.pathCopied'));
+    },
+  });
+  openMenu(anchor, items);
+}
+
+/** @type {import('./viewer-chrome-view.js').ChromeActions} */
+const chromeActions = {
+  back: () => closeViewer(),
+  close: () => closeViewer(),
+  toggleRaw: () => {
+    const v = fileViewing();
+    if (!v) return;
+    v.raw = !v.raw;
+    renderViewerContent();
+  },
+  toggleWrap: () => {
+    state.wrap = !state.wrap;
+    localStorage.setItem('lovia-files-wrap', state.wrap ? '1' : '0');
+    renderViewerContent();
+  },
+  // The reverse of the tool card's "open in Files panel": put the viewed file
+  // on the next message. chat.js owns the composer tray and answers.
+  attach: () => {
+    const v = fileViewing();
+    if (!v) return;
+    store.emit('attach-workspace-file', {
+      path: v.path,
+      name: v.name,
+      kind: IMAGE_EXT.has(ext(v.path)) ? 'image' : 'file',
+    });
+  },
+  copy: async () => {
+    const v = state.viewing;
+    const content = v ? shownText(v) : null;
+    if (typeof content !== 'string') return;
+    if (await copyToClipboard(content)) toast(t('toast.contentCopied'));
+  },
+  fullscreen: () => {
+    const v = state.viewing;
+    if (!v) return;
+    const guest = viewedGuest();
+    els.modalName.textContent = v.name || fileViewing()?.path;
+    if (guest) guestToReader(guest);
+    else syncModal();
+    els.modal.showModal();
+    guest?.moved();
+  },
+  more: openMore,
+  view: (view) => {
+    const v = fileViewing();
+    if (v && v.view !== view) void openFile(v.path, { silent: true, view });
+  },
+  history: (anchor) => originals.openPicker(anchor),
+  undo: () => originals.undoChanges(state.gitKnown ? state.git : null),
+  restore: () => originals.restorePicked(),
+  now: () => viewHooks.now(),
+};
 
 // ---- Init -----------------------------------------------------------------------
 /** Wire up the Files panel: open/close, Changes/Browse tabs, the viewer, and workspace-change listeners. */
@@ -2319,9 +2398,6 @@ export function initFiles() {
   els.btn = document.getElementById('files-btn');
   if (!els.panel || !els.btn) return;
   els.tabChanges = document.getElementById('files-tab-changes');
-  els.viewerViews = document.getElementById('files-viewer-views');
-  els.viewDiff = document.getElementById('files-view-diff');
-  els.viewFile = document.getElementById('files-view-file');
   els.tabBrowse = document.getElementById('files-tab-browse');
   els.tabBackground = document.getElementById('files-tab-background');
   els.changesStat = document.getElementById('files-changes-stat');
@@ -2332,20 +2408,13 @@ export function initFiles() {
   els.background = document.getElementById('background-list');
   els.viewerInfo = document.getElementById('files-viewer-info');
   els.viewer = document.getElementById('files-viewer');
-  els.viewerName = document.getElementById('files-viewer-name');
+  els.viewerChrome = document.getElementById('files-viewer-chrome');
   els.viewerBody = document.getElementById('files-viewer-body');
   els.filter = document.getElementById('files-filter');
-  els.wrapToggle = document.getElementById('files-wrap-toggle');
-  els.mdToggle = document.getElementById('files-md-toggle');
-  els.attach = document.getElementById('files-attach');
-  els.copyContent = document.getElementById('files-copy');
-  els.fullscreen = document.getElementById('files-fullscreen');
   els.modal = document.getElementById('file-modal');
   els.modalName = document.getElementById('file-modal-name');
   els.modalBody = document.getElementById('file-modal-body');
   els.modalClose = document.getElementById('file-modal-close');
-  els.download = document.getElementById('files-download');
-  els.viewerClose = document.getElementById('files-viewer-close');
   els.resizer = document.getElementById('files-resizer');
 
   els.refresh.innerHTML = icon('refresh-cw', { size: 15 });
@@ -2364,99 +2433,18 @@ export function initFiles() {
     if (row) rove(/** @type {HTMLElement} */ (row));
   });
   els.close.innerHTML = icon('x', { size: 16 });
-  els.attach.innerHTML = icon('paperclip', { size: 14 });
-  els.copyContent.innerHTML = icon('copy', { size: 14 });
-  els.copyContent.title = t('files.copyContent');
-  els.fullscreen.innerHTML = icon('maximize-2', { size: 15 });
-  els.fullscreen.title = t('files.fullscreen');
   els.modalClose.innerHTML = icon('x', { size: 16 });
-  els.download.innerHTML = icon('download', { size: 14 });
-  els.viewerClose.innerHTML = icon('x', { size: 15 });
-  els.viewerClose.title = t('files.closeFile');
-  els.viewerClose.setAttribute('aria-label', els.viewerClose.title);
   els.listToggle = document.getElementById('files-list-toggle');
   if (els.listToggle) {
     els.listToggle.innerHTML = icon('panel-right', { size: 15 });
     syncListToggle();
     els.listToggle.addEventListener('click', toggleList);
   }
-  els.viewerBack = document.getElementById('files-viewer-back');
-  if (els.viewerBack) {
-    els.viewerBack.innerHTML = icon('chevron-left', { size: 16 });
-    els.viewerBack.addEventListener('click', () => closeViewer());
-  }
-  // "⋯" holds what the header has no room for — a narrow panel folds the
-  // source toggle, line wrap, attach and download into it (CSS decides when)
-  // — then the file's place: show it in the tree, copy its path. A folded
-  // item clicks the real button, so its handler and its hidden state (no
-  // wrap for an image) are the button's own.
-  els.more = document.getElementById('files-more');
-  if (els.more) {
-    els.more.innerHTML = icon('ellipsis', { size: 15 });
-    els.more.addEventListener('click', () => {
-      const v = state.viewing;
-      if (!v) return;
-      // Folded away by the container query — not merely hidden for this file.
-      const folded = (/** @type {HTMLElement} */ b) =>
-        !b.classList.contains('lv-hidden') && !b.getClientRects().length;
-      /** @type {(import('./ui.js').MenuItem | null)[]} */
-      const items = [];
-      if (folded(els.mdToggle)) {
-        items.push({
-          label: els.mdToggle.title,
-          icon: icon(v.raw ? 'file-text' : 'code', { size: 15 }),
-          onSelect: () => els.mdToggle.click(),
-        });
-      }
-      if (folded(els.wrapToggle)) {
-        items.push({
-          label: t('files.wrap'),
-          icon: icon('wrap-text', { size: 15 }),
-          checked: state.wrap,
-          onSelect: () => els.wrapToggle.click(),
-        });
-      }
-      if (folded(els.attach)) {
-        items.push({ label: t('files.attach'), icon: icon('paperclip', { size: 15 }), onSelect: () => els.attach.click() });
-      }
-      if (folded(els.download)) {
-        items.push({ label: t('files.download'), icon: icon('download', { size: 15 }), onSelect: () => els.download.click() });
-      }
-      if (items.length) items.push(null);
-      if (v.guest) {
-        const { label, text } = v.guest.copy;
-        items.push({
-          label,
-          icon: icon('copy', { size: 15 }),
-          onSelect: async () => {
-            if (await copyToClipboard(text)) toast(t('toast.contentCopied'));
-          },
-        });
-        openMenu(els.more, items);
-        return;
-      }
-      if (!v.path.startsWith('/')) {
-        items.push({
-          label: t('files.revealInTree'),
-          icon: icon('folder-open', { size: 15 }),
-          onSelect: () => void revealInTree(v.path),
-        });
-        items.push(...desktopItems({ path: v.path, isDir: false, remote: servesRemote() }));
-      }
-      items.push({
-        label: t('files.copyPath'),
-        icon: icon('copy', { size: 15 }),
-        onSelect: async () => {
-          if (await copyToClipboard(v.path)) toast(t('ws.pathCopied'));
-        },
-      });
-      openMenu(els.more, items);
-    });
-  }
+  renderChrome();
 
   if (els.resizer) initResizer();
   initLayout();
-  originals.setViewingSource(() => state.viewing);
+  originals.setViewer(fileViewing, viewHooks);
 
   // The Files button is for the file tabs, as the topbar's background button
   // is for that one: each shows its own, and closes the panel showing it.
@@ -2473,48 +2461,9 @@ export function initFiles() {
   els.tabChanges.addEventListener('click', () => setMode('changes'));
   els.tabBrowse.addEventListener('click', () => setMode('browse'));
   els.tabBackground.addEventListener('click', () => setMode('background'));
-  for (const [b, view] of [
-    [els.viewDiff, 'diff'],
-    [els.viewFile, 'file'],
-  ]) {
-    b.addEventListener('click', () => {
-      const v = state.viewing;
-      if (v && v.view !== view) void openFile(v.path, { silent: true, view });
-    });
-  }
-  els.viewerClose.addEventListener('click', () => closeViewer());
   els.filter?.addEventListener('input', () => {
     state.filter = els.filter.value.trim();
     renderList();
-  });
-  if (els.wrapToggle) {
-    syncWrapButton();
-    els.wrapToggle.addEventListener('click', () => {
-      state.wrap = !state.wrap;
-      localStorage.setItem('lovia-files-wrap', state.wrap ? '1' : '0');
-      syncWrapButton();
-      renderViewerContent();
-    });
-  }
-  els.mdToggle.addEventListener('click', () => {
-    if (!state.viewing) return;
-    state.viewing.raw = !state.viewing.raw;
-    renderViewerContent();
-  });
-  els.copyContent.addEventListener('click', async () => {
-    const v = state.viewing;
-    const content = v ? shownText(v) : null;
-    if (typeof content !== 'string') return;
-    if (await copyToClipboard(content)) toast(t('toast.contentCopied'));
-  });
-  els.fullscreen.addEventListener('click', () => {
-    const v = state.viewing;
-    if (!v) return;
-    els.modalName.textContent = v.name || v.path;
-    if (v.guest) guestToReader(v.guest);
-    else syncModal();
-    els.modal.showModal();
-    v.guest?.moved();
   });
   // The reader holds a clone, and clones carry no listeners — delegate its
   // live controls back to the panel, then re-mirror. "Load more" extends the
@@ -2562,17 +2511,6 @@ export function initFiles() {
       guest.moved();
     }
     els.modalBody.replaceChildren();
-  });
-  // The reverse of the tool card's "open in Files panel": put the viewed file
-  // on the next message. chat.js owns the composer tray and answers.
-  els.attach.addEventListener('click', () => {
-    const v = state.viewing;
-    if (!v) return;
-    store.emit('attach-workspace-file', {
-      path: v.path,
-      name: v.name,
-      kind: IMAGE_EXT.has(ext(v.path)) ? 'image' : 'file',
-    });
   });
   els.viewerBody.addEventListener('click', (e) => {
     if (zoomImage(e.target)) return;
@@ -2633,8 +2571,8 @@ export function initFiles() {
     originals.forgetEntries();
     // The file stays; its history is the chat just left's: gone at once,
     // then looked up for this one.
-    const open = state.viewing;
-    if (open?.path && originals.originalsOn()) {
+    const open = fileViewing();
+    if (open && originals.originalsOn()) {
       if (open.orig) {
         open.orig = null;
         els.viewerBody.replaceChildren();
@@ -2676,8 +2614,8 @@ export function initFiles() {
     // The signal names no chat: the open file is drawn again only when what
     // it shows may have moved — a diff, or a history that changed. A live
     // preview (an HTML page being read) stays mounted.
-    const v = state.viewing;
-    if (!v?.path) return;
+    const v = fileViewing();
+    if (!v) return;
     const chat = store.sessionId;
     const entry = originals.findEntry(await originals.loadEntries(), v.path, scopeRoot());
     if (state.viewing !== v || chat !== store.sessionId) return;

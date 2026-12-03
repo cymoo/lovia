@@ -55,11 +55,15 @@ def test_a_view_drawn_by_the_script_covers_the_chat_and_gives_it_back(
     page.click('[data-part="sidebar-nav"] a[href="?view=docs"]')
     view = page.locator('[data-part="view"]')
     expect(view).to_contain_text("Rotating API keys")
+    transcript = page.locator('[data-part="transcript"]')
+    expect(transcript).to_be_hidden()  # mounted underneath, out of sight
     assert page.evaluate("() => window.lovia.state.view") == "docs"
     view.locator('a[href^="?view=docs/"]').first.click()  # a link inside the view
     expect(page).to_have_url(re.compile(r"view=docs(/|%2F)keys-rotate"))
     page.evaluate("() => window.lovia.closeView()")
-    expect(page.locator('[data-part="transcript"]')).to_contain_text("revoke the old")
+    expect(view).to_be_hidden()
+    expect(transcript).to_be_visible()
+    expect(transcript).to_contain_text("revoke the old")
     assert page.evaluate("() => window.seen") == ["docs", "docs/keys-rotate", None]
 
 

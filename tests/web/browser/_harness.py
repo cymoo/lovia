@@ -43,11 +43,14 @@ def serving(command: Callable[[int], list[str]], cwd: Path) -> Iterator[str]:
         s.bind(("127.0.0.1", 0))
         port = int(s.getsockname()[1])
     log = cwd / "server.log"
+    # None of the developer's own setup (LOVIA_DB, LOVIA_APP, a token…): the
+    # server must open the seeded files and nothing else.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOVIA_")}
     with log.open("wb") as out:
         proc = subprocess.Popen(
             [server_python(), *command(port)],
             cwd=cwd,
-            env={**os.environ, "BROWSER": "true", "PYTHONUNBUFFERED": "1"},
+            env={**env, "BROWSER": "true", "PYTHONUNBUFFERED": "1"},
             stdout=out,
             stderr=subprocess.STDOUT,
         )
@@ -71,7 +74,12 @@ def serving(command: Callable[[int], list[str]], cwd: Path) -> Iterator[str]:
 @pytest.fixture(scope="module")
 def browser() -> Iterator[Any]:
     with sync_api.sync_playwright() as pw:
-        chromium = pw.chromium.launch()
+        try:
+            chromium = pw.chromium.launch()
+        except sync_api.Error as exc:
+            if os.environ.get("CI"):
+                raise  # the job that installs Chromium must find it
+            pytest.skip(f"Chromium is not installed for playwright: {exc}")
         yield chromium
         chromium.close()
 
@@ -80,7 +88,10 @@ def browser() -> Iterator[Any]:
 def new_page(browser: Any) -> Iterator[Any]:
     """A page of its own context (nothing kept from another test), wide
     enough for the Files panel's list beside an open file."""
-    context = browser.new_context(viewport={"width": 1500, "height": 900})
+    # en-US: the page follows the browser's language, the tests read English.
+    context = browser.new_context(
+        viewport={"width": 1500, "height": 900}, locale="en-US"
+    )
     context.set_default_timeout(5000)
     try:
         yield context.new_page()
@@ -91,7 +102,13 @@ def new_page(browser: Any) -> Iterator[Any]:
 def load(page: Any, url: str) -> None:
     """Open ``url`` and wait for the app's start to be over."""
     page.goto(url, wait_until="domcontentloaded")  # never networkidle: SSE stays open
-    page.evaluate("() => window.lovia.ready")
+    # `ready` stays pending when the start fails: bound the wait ourselves.
+    page.evaluate(
+        """() => Promise.race([
+            window.lovia.ready,
+            new Promise((_, no) => setTimeout(() => no(new Error('not ready in 10s')), 10000)),
+        ])"""
+    )
 
 
 def held(page: Any, pattern: str) -> Callable[[], None]:
@@ -104,8 +121,9 @@ def held(page: Any, pattern: str) -> Callable[[], None]:
         assert waiting, f"nothing asked for {pattern}: the test proves nothing"
         for route in waiting:
             url = route.request.url
-            with page.expect_response(lambda r, url=url: r.url == url):
+            with page.expect_response(lambda r, url=url: r.url == url) as answer:
                 route.continue_()
+            answer.value.finished()  # the body too, not only the headers
         waiting.clear()
         page.unroute(pattern)
         # The answers are in; give the page's handlers their turn to draw.

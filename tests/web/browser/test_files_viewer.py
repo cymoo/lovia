@@ -215,14 +215,18 @@ def test_picking_a_version_shows_it_under_a_bar(page: Any, site: Site) -> None:
     assert (site.ws / "notes.md").read_text() == NEW  # looking changes nothing
 
 
-def test_git_change_opens_on_its_diff_and_others_have_no_tabs(
+def test_a_file_git_sees_changed_has_diff_and_file_tabs_and_others_none(
     page: Any, site: Site
 ) -> None:
     open_chat(page, site, REPO_CHAT)
-    open_file(page, "app.py")
+    open_file(page, "app.py")  # from the tree: the file, its diff one tab away
     expect(page.locator("#files-viewer-views")).to_be_visible()
     expect(page.locator(".lv-files-viewer-base")).to_be_visible()
     expect(page.locator("#files-viewer-body")).to_contain_text("x = 2")
+    expect(page.locator("#files-viewer-body")).not_to_contain_text("x = 1")
+    page.click("#files-view-diff")
+    expect(page.locator("#files-viewer-body")).to_contain_text("x = 1")  # removed
+    expect(page.locator("#files-view-diff")).to_have_attribute("aria-selected", "true")
     expect(page.locator(UNDO)).to_be_hidden()  # git's file: no versions kept
     open_file(page, "other.txt")
     expect(page.locator("#files-viewer-body")).to_contain_text("the other file")
@@ -244,19 +248,27 @@ def test_a_late_diff_is_not_drawn_over_the_next_file(page: Any, site: Site) -> N
 
 
 @pytest.mark.parametrize(
-    ("name", "markdown", "wrap"),
+    ("before", "name", "drawn", "markdown", "wrap"),
     [
-        ("notes.md", True, False),
-        ("plain.txt", False, True),
-        ("shape.svg", False, False),
+        ("plain.txt", "notes.md", "text=new line", True, False),
+        ("notes.md", "plain.txt", "text=plain text", False, True),
+        ("notes.md", "shape.svg", "img.lv-files-img", False, False),
+        ("plain.txt", "shape.svg", "img.lv-files-img", False, False),
     ],
 )
 def test_header_buttons_follow_the_kind_of_file(
-    page: Any, site: Site, name: str, markdown: bool, wrap: bool
+    page: Any,
+    site: Site,
+    before: str,
+    name: str,
+    drawn: str,
+    markdown: bool,
+    wrap: bool,
 ) -> None:
     open_chat(page, site, OTHER)
-    open_file(page, "plain.txt")
-    open_file(page, name)  # after another kind: nothing of it is left over
+    open_file(page, before)  # a file with the button the next one must not keep
+    open_file(page, name)
+    expect(page.locator("#files-viewer-body").locator(drawn)).to_be_visible()
     hidden = re.compile(r"\blv-hidden\b")
     for sel, shown in (("#files-md-toggle", markdown), ("#files-wrap-toggle", wrap)):
         button = expect(page.locator(sel))  # retried until the file has loaded

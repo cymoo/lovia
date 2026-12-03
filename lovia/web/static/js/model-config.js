@@ -14,24 +14,37 @@ import { t } from './i18n.js';
 import { toast } from './toast.js';
 import { confirmDialog, segmented } from './ui.js';
 import { icon } from './icons.js';
-import { latest } from './util.js';
 
-const newestConfig = latest();
-const newestPick = latest();
+/** The last refresh asked for. @type {Promise<any> | null} */
+let _newestConfig = null;
+/**
+ * A chat's picks still on their way: the last one's value and its answer.
+ * @type {Map<string, { value: string | null, sent: Promise<any> }>}
+ */
+const _picks = new Map();
 
 /**
  * Fetch (or refresh) the masked config document into store.modelConfig. Of
- * overlapping refreshes only the last one asked is kept: an older answer
- * landing after it would put back the config from before a change.
+ * overlapping refreshes only the last one asked is kept — an older answer
+ * landing after it would put back the config from before a change — and
+ * the older ones' callers get that one's document.
  */
-export async function loadConfig() {
-  const mine = newestConfig();
-  const doc = await api.getConfig();
-  if (mine()) {
-    store.modelConfig = doc;
-    store.emit('config-loaded', doc);
-  }
-  return store.modelConfig;
+export function loadConfig() {
+  /** @type {Promise<any>} */
+  const mine = api.getConfig().then(
+    (doc) => {
+      if (_newestConfig !== mine) return _newestConfig;
+      store.modelConfig = doc;
+      store.emit('config-loaded', doc);
+      return doc;
+    },
+    (err) => {
+      if (_newestConfig !== mine) return _newestConfig;
+      throw err;
+    },
+  );
+  _newestConfig = mine;
+  return mine;
 }
 
 export function cfg() {
@@ -1324,11 +1337,21 @@ async function pickModel(id) {
   if (!store.sessionId) {
     _draftModel = value;
   } else {
-    if (value === _chatModel) return;
     const chat = store.sessionId;
-    const mine = newestPick();
-    await api.setSessionModel(chat, value);
-    if (!mine()) return; // picked again meanwhile: that one's answer says
+    const before = _picks.get(chat);
+    if (value === (before ? before.value : _chatModel)) return;
+    // One at a time per chat, in the order picked: the server keeps the last
+    // to arrive, and that has to be the last one picked.
+    const sent = (before ? before.sent.catch(() => {}) : Promise.resolve()).then(() =>
+      api.setSessionModel(chat, value),
+    );
+    const mine = { value, sent };
+    _picks.set(chat, mine);
+    try {
+      await sent;
+    } finally {
+      if (_picks.get(chat) === mine) _picks.delete(chat);
+    }
     // The list's row too: it is what the chip reads on coming back here.
     const row = store.sessions.find((s) => s.id === chat);
     if (row) row.model = value;

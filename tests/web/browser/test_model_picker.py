@@ -101,15 +101,9 @@ def page(browser: Any, url: str) -> Iterator[Any]:  # noqa: F811  (the fixture)
     with new_page(browser) as fresh:
         # Each test leaves the server as it found it: no chat with a pick.
         yield fresh
+        # Not through the page: a route a failed test left held would hold this.
         for chat in (CHAT, OTHER):
-            fresh.evaluate(
-                """(id) => window.lovia.fetch('/api/sessions/' + id, {
-                    method: 'PATCH',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify({ model: null }),
-                })""",
-                chat,
-            )
+            fresh.request.patch(f"{url}api/sessions/{chat}", data={"model": None})
 
 
 def pick(page: Any, name: str) -> None:
@@ -175,6 +169,27 @@ def test_a_pick_answered_late_is_not_taken_for_the_next_chat(
     page.click("#model-chip")
     page.evaluate("id => window.lovia.openSession(id)", CHAT)
     expect(page.locator(CHIP)).to_have_text("Beta")  # the pick was this chat's
+
+
+def test_two_picks_in_one_chat_reach_the_server_in_the_order_made(
+    page: Any, url: str
+) -> None:
+    load(page, f"{url}?session={CHAT}")
+    sent: list[Any] = []
+    page.on(
+        "request",
+        lambda r: sent.append(r.post_data_json) if r.method == "PATCH" else None,
+    )
+    release = held(page, f"**/api/sessions/{CHAT}")
+    with page.expect_request(f"**/api/sessions/{CHAT}"):
+        pick(page, "Beta")
+    pick(page, "Alpha")  # back on the default while Beta's answer is still out
+    assert len(sent) == 1  # the second waits its turn: the server keeps the last
+    release()
+    expect(page.locator(CHIP)).to_have_text("Alpha")
+    assert [body["model"] for body in sent] == ["beta", None]
+    load(page, f"{url}?session={CHAT}")
+    expect(page.locator(CHIP)).to_have_text("Alpha")
 
 
 def test_a_chat_on_the_default_follows_a_change_of_default(page: Any, url: str) -> None:

@@ -21,7 +21,7 @@ import time
 import urllib.request
 from pathlib import Path
 from typing import Any, Iterator
-from urllib.parse import quote
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -281,13 +281,14 @@ def open_settings(page: Any) -> None:
 
 
 def open_mcp(page: Any, rows: int = 3) -> None:
-    """Open the pane and let it settle: on opening it reads the config again
-    and redraws the list, which must not land in the middle of what a test
-    does next (it drops the focus, say)."""
-    with page.expect_response("**/api/config"):
-        open_settings(page)
-    expect(page.locator(ROW)).to_have_count(rows)
-    settled(page)
+    """Open the pane and let it settle: whatever it asks for on opening (the
+    config, read again) is answered and drawn before the test goes on, so a
+    redraw can't land in the middle of what it does next (dropping the
+    focus, say)."""
+    page.click("#settings-btn")
+    with drained(page):
+        page.get_by_role("tab", name="MCP").click()
+        expect(page.locator(ROW)).to_have_count(rows)
 
 
 def close_settings(page: Any) -> None:
@@ -427,6 +428,34 @@ def settled(page: Any) -> None:
     page.evaluate(
         "() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)))"
     )
+
+
+@contextlib.contextmanager
+def drained(page: Any, *also: Any) -> Iterator[None]:
+    """Let what the block sets off run out: every request the page sends from
+    then on (the event stream aside), and ``also``, answered in full and its
+    answer drawn — and so on, for what the page asks on hearing one. Whatever
+    the page asks, and in whatever order: nothing here names a request."""
+    waiting: set[Any] = set(also)
+
+    def asked(r: Any) -> None:
+        if "/api/events" not in r.url:
+            waiting.add(r)
+
+    page.on("request", asked)
+    try:
+        yield
+        while True:
+            for r in list(waiting):
+                answer = r.response()
+                if answer is not None:
+                    answer.finished()
+                waiting.discard(r)
+            settled(page)
+            if not waiting:
+                break
+    finally:
+        page.remove_listener("request", asked)
 
 
 def with_statuses(page: Any, statuses: dict[str, Any]) -> None:
@@ -1451,8 +1480,11 @@ def test_a_second_save_waits_for_the_first(page: Any, url: str) -> None:
     expect(button(page, "Save")).to_be_disabled()
     button(page, "Save").click(force=True)  # what a quick second click does
     editor(page).press("Control+Enter")  # nor from the keyboard
-    release()
+    with drained(page):
+        release()
     expect(page.locator(ROW)).to_have_count(3)
+    assert error_toasts(page) == []
+    # Saved once, all told: no second write, now or once the first is in.
     assert len(puts) == 1
 
 
@@ -1470,9 +1502,9 @@ def test_a_rows_test_answered_while_a_form_is_open_leaves_the_form(
     expect(status(page, "docs")).to_have_text("Testing…")
     edit(page, "files")
     editor(page).fill("typed while it tested")
-    with page.expect_response("**/api/config"):  # read again once answered
-        waiting.pop().fulfill(json={"results": []})
-    settled(page)
+    route = waiting.pop()
+    with drained(page, route.request):  # the answer and all it sets off
+        route.fulfill(json={"results": []})
     expect(title(page)).to_have_text("Edit files")
     expect(editor(page)).to_have_value("typed while it tested")
     button(page, "Back").click()
@@ -1485,8 +1517,13 @@ def test_a_slower_answer_for_another_project_is_dropped(
 ) -> None:
     load(page, url)
     open_mcp(page)
-    ws = quote(site.roots[0], safe="")
-    release = held(page, lambda u: "/api/config/project/mcp" in u and u.endswith(ws))
+
+    def for_ws(u: str) -> bool:
+        parts = urlsplit(u)
+        on = parse_qs(parts.query).get("root")
+        return parts.path.endswith("/api/config/project/mcp") and on == [site.roots[0]]
+
+    release = held(page, for_ws)
     with page.expect_request(lambda r: "/api/config/project/mcp" in r.url):
         scope(page, "One project")
     expect(pane(page).locator(".lv-cfg-hint", has_text="…")).to_have_count(1)

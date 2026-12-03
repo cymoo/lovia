@@ -140,6 +140,28 @@ def test_escape_in_a_model_form_goes_back_then_closes_settings(
     assert [m["display_name"] for m in models] == ["Alpha", "Beta"]
 
 
+def test_escape_in_a_dialog_over_settings_closes_only_that_dialog(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,
+) -> None:
+    load(page, url)
+    open_mcp(page)
+    edit(page, "files")
+    # A page's own dialog, opened over Settings but earlier in the page.
+    page.evaluate(
+        """() => {
+            const d = document.createElement('dialog');
+            d.id = 'own';
+            d.innerHTML = '<button>OK</button>';
+            document.body.prepend(d);
+            d.showModal();
+        }"""
+    )
+    page.keyboard.press("Escape")
+    expect(page.locator("#own")).not_to_have_attribute("open", "")
+    expect(title(page)).to_have_text("Edit files")  # Settings' form, untouched
+
+
 # ---- 2. the focus after a save in Settings → MCP ---------------------------------
 
 
@@ -195,7 +217,7 @@ def test_picks_made_in_a_row_say_only_the_last(
     release()
     while len(done) < 3:  # each waits for the one before it
         page.wait_for_event("requestfinished")
-    settled(page)
+    toasted(page, "Switched to Beta")  # the last one's: every toast is out
     assert switched(page) == ["Switched to Beta"]
     expect(chip).to_have_text("Beta")
 
@@ -227,3 +249,36 @@ def test_a_pick_that_never_reached_the_server_says_so_in_words(
     toasted(page, "Not now", error=True)
     expect(chip).to_have_text("Alpha")
     assert all("Failed to fetch" not in t for t in error_toasts(page))
+
+
+def test_a_pick_saved_but_unanswered_is_read_back(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,
+) -> None:
+    load(page, f"{url}?session={CHAT}")
+    chip = page.locator("#model-chip .lv-model-chip-label")
+    expect(chip).to_have_text("Alpha")
+    read_back = {"lost": False}
+
+    def lose_the_answer(route: Any) -> None:
+        if route.request.method == "PATCH":
+            route.fetch()  # the server saves it...
+            route.abort()  # ...and its answer never arrives
+        elif read_back["lost"]:
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route(f"**/api/sessions/{CHAT}", lose_the_answer)
+    pick(page, "Beta")
+    toasted(page, "Switched to Beta")
+    expect(chip).to_have_text("Beta")
+    assert error_toasts(page) == []
+    # Read back, the chat could not be either: what happened is not known.
+    read_back["lost"] = True
+    pick(page, "Alpha")
+    toasted(
+        page,
+        "Couldn’t tell whether the model switched. Check your connection.",
+        error=True,
+    )

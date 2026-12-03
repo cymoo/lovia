@@ -88,4 +88,6 @@ test('a refused pick says the server’s reason, or a sentence of its own when n
   const refused = Object.assign(new Error('unknown model: gone'), { status: 400 });
   assert.equal(pickError(refused, t), 'unknown model: gone');
   assert.equal(pickError(new TypeError('Failed to fetch'), t), 'cfg.switchFailed');
+  const unread = Object.assign(new TypeError('Failed to fetch'), { unsure: true });
+  assert.equal(pickError(unread, t), 'cfg.switchUnsure');
 });

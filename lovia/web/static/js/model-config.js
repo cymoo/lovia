@@ -708,15 +708,20 @@ async function pickModel(id) {
       // Unless a later pick is on its way, show the model the chat is saved
       // on, as the server says (another tab may have changed it); failing
       // that read, the last the list knew.
-      const last = _picks.get(chat) === mine;
-      const saved = last ? await api.getSession(chat).catch(() => null) : null;
-      if (_picks.get(chat) === mine) {
-        _picks.delete(chat);
-        const r = row();
-        if (r && saved) r.model = saved.model ?? null;
-        if (store.sessionId === chat) followChat(chat, saved ?? r);
+      const newest = _picks.get(chat) === mine;
+      const saved = newest ? await api.getSession(chat).catch(() => null) : null;
+      // Only the answer was lost when the server has the pick: saved, then.
+      if (!saved || (saved.model ?? null) !== value) {
+        if (_picks.get(chat) === mine) {
+          _picks.delete(chat);
+          const r = row();
+          if (r && saved) r.model = saved.model ?? null;
+          if (store.sessionId === chat) followChat(chat, saved ?? r);
+        }
+        // Not refused, and not read back: whether it switched is not known.
+        throw Object.assign(err, { unsure: newest && !saved && !err?.status });
       }
-      throw err;
+      last = _picks.get(chat) === mine;
     } finally {
       if (_picks.get(chat) === mine) _picks.delete(chat);
     }

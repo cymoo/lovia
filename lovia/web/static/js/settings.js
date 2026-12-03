@@ -386,22 +386,15 @@ export function openSettings(initialTab = 'general', opts = {}) {
   const dialog = showDialog({ body: shell });
   dialog.classList.add('lv-dialog-xl');
   close.addEventListener('click', () => dialog.close());
-  // Escape in a tab's form is its Back; the next Escape closes Settings. On
-  // the document: focus may have fallen to the page, outside the dialog.
-  const onKey = (/** @type {KeyboardEvent} */ e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-    const open = document.querySelectorAll('dialog[open]');
-    if (open[open.length - 1] !== dialog) return; // a question asked over Settings
+  // Escape in a tab's form is its Back; the next Escape closes Settings. The
+  // browser sends `cancel` to the top modal only, wherever focus is.
+  dialog.addEventListener('cancel', (e) => {
     const back = /** @type {HTMLElement | null} */ (pane.querySelector('.lv-cfg-back'));
-    if (!back) return;
-    e.preventDefault(); // the dialog's own Escape
+    if (!back || !e.cancelable) return;
+    e.preventDefault();
     back.click();
-  };
-  document.addEventListener('keydown', onKey);
-  dialog.addEventListener('close', () => {
-    document.removeEventListener('keydown', onKey);
-    dispose();
   });
+  dialog.addEventListener('close', () => dispose());
   activate(active);
   return dialog;
 }

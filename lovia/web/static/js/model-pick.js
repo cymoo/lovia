@@ -79,13 +79,16 @@ export function pickValue(config, id) {
 }
 
 /**
- * What a refused pick says: the server's reason when it answered; else (no
- * answer at all, the browser's raw "Failed to fetch") a sentence of its own.
+ * What a failed pick says: the server's reason when it answered; else (no
+ * answer at all, the browser's raw "Failed to fetch") a sentence of its own,
+ * which owns up to not knowing when the chat could not be read back either
+ * (`unsure`).
  * @param {any} err
  * @param {(key: string) => string} t
  */
 export function pickError(err, t) {
-  return err?.status ? String(err.message) : t('cfg.switchFailed');
+  if (err?.status) return String(err.message);
+  return t(err?.unsure ? 'cfg.switchUnsure' : 'cfg.switchFailed');
 }
 
 /**

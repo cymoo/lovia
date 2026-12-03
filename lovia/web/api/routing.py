@@ -44,6 +44,12 @@ class GuardedRoute(APIRoute):
             return super().get_route_handler()
         path = route.path
         endpoint, kwargs = self._declared
+        if route is not self:  # what the including app resolved, not declared
+            kwargs = {
+                **kwargs,
+                "response_class": route.response_class,
+                "strict_content_type": route.strict_content_type,
+            }
         unguarded = APIRoute(
             path,
             endpoint,

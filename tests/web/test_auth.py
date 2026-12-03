@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path as FilePath
@@ -198,6 +199,19 @@ async def test_the_guard_comes_first_on_an_app_the_router_is_mounted_into() -> N
     app = FastAPI(dependencies=[Depends(_raises)])
     app.include_router(build_api_router(deps))
     assert set((await _statuses_unread(app)).values()) == {401}
+
+
+def test_a_guarded_route_keeps_what_the_including_app_set() -> None:
+    if "strict_content_type" not in inspect.signature(FastAPI).parameters:
+        pytest.skip("FastAPI before strict_content_type")
+    store = ChatStore.in_memory()
+    agent = Agent(name="bot", model=ScriptedProvider([]))
+    app = FastAPI(strict_content_type=False, dependencies=[Depends(lambda: None)])
+    app.include_router(build_api_router(RouterDeps(agents={"bot": agent}, store=store)))
+    asyncio.run(store.upsert("s1", agent="bot"))
+    # JSON with no Content-Type: refused only under strict content types.
+    r = TestClient(app).patch("/api/sessions/s1", content=b'{"pinned": true}')
+    assert r.status_code == 200, r.text
 
 
 def test_a_custom_auth_is_still_a_whole_dependency() -> None:

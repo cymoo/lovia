@@ -31,8 +31,8 @@ calls; `preact.LICENSE` covers both files.
 htm (`js/preact-html.js` imports `../vendor/htm.js` and binds it to Preact's
 `h`) is the views' template syntax. It imports nothing, so it is copied
 unchanged. `htm.d.ts` types its one export. The module carries no notice:
-`htm.LICENSE` beside it is the Apache License 2.0 text (taken from a local
-copy of the canonical file, sha256 `cfc7749b…`).
+`htm.LICENSE` beside it is the npm package's own `LICENSE`, unchanged
+(Apache License 2.0, with htm's copyright line).
 
 | File | Package | Version | License | Source |
 | --- | --- | --- | --- | --- |

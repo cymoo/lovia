@@ -170,6 +170,26 @@ def test_a_message_sent_right_after_a_pick_runs_on_it(page: Any, url: str) -> No
     expect(page.locator(CHIP)).to_have_text("Beta")
 
 
+def test_quick_picks_then_a_message_end_on_the_last_pick(page: Any, url: str) -> None:
+    chat = open_chat(page, url)
+    sent: list[Any] = []
+    page.on(
+        "request",
+        lambda r: sent.append(r.post_data_json) if r.method == "PATCH" else None,
+    )
+    release = held(page, f"**/api/sessions/{chat}")
+    for name in ("Beta", "Alpha", "Beta"):
+        pick(page, name)
+    send(page, "which model?")
+    answered(page, "ran on beta-1")
+    with page.expect_response(lambda r: r.request.method == "PATCH" and len(sent) == 3):
+        release()
+    assert [body["model"] for body in sent] == ["beta", None, "beta"]
+    expect(page.locator(CHIP)).to_have_text("Beta")
+    load(page, f"{url}?session={chat}")
+    expect(page.locator(CHIP)).to_have_text("Beta")
+
+
 def test_a_pick_whose_save_fails_after_a_message_stays(page: Any, url: str) -> None:
     chat = open_chat(page, url)
     saves = hold_saves(page, chat)

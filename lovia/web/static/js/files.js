@@ -110,6 +110,9 @@ const state = {
   unseen: new Set(),
   failure: /** @type {string | null} */ (null), // why the last listing failed: the list shows it, and a retry
   loading: false, // the newest listing is still out
+  // The chat on screen has no change list of its own yet: what is left of the
+  // last one's would say this one changed nothing.
+  unlisted: false,
   // The tab whose listing is still out and whose list had nothing to show
   // once the wait was felt: it says "Loading…".
   slow: /** @type {string | null} */ (null),
@@ -363,6 +366,8 @@ const headActions = {
     saveTree();
     drawList();
     els.list.scrollTop = 0;
+    // The button goes with what it folded: the keyboard goes on to the list.
+    if (focusGone()) focusStop();
   },
   refresh: () => {
     if (state.mode === 'background') store.emit('panel-changed'); // lists anew
@@ -462,7 +467,8 @@ async function refresh() {
   // folder on another machine): a local one answers before the eye asks.
   clearTimeout(_slowTimer);
   _slowTimer = setTimeout(() => {
-    const empty = state.mode === 'changes' ? !state.entries.length : !tree.listings.has('');
+    const empty =
+      state.mode === 'changes' ? !state.entries.length || state.unlisted : !tree.listings.has('');
     if (!empty) return;
     state.slow = state.mode;
     drawList();
@@ -480,6 +486,7 @@ async function refresh() {
   clearTimeout(_slowTimer);
   state.loading = false;
   state.slow = null;
+  if (state.mode === 'changes') state.unlisted = false;
   if (_refreshAgain) queueRefresh();
   // The list is the failure and its retry until a listing works.
   state.failure = failure ? failure.message || t('files.loadFailed') : null;
@@ -586,6 +593,8 @@ function clearList() {
   state.failure = null;
   state.slow = null;
   _rows = [];
+  // A row that had focus goes: the new place's list gets it (drawList).
+  _focusOwed ||= els.list.contains(document.activeElement);
   drawFilesList(els.list, { kind: 'pending' }, listActions); // on any tab
   updateStat();
 }
@@ -602,15 +611,22 @@ function selectTab(mode) {
   els.btn?.setAttribute('aria-expanded', String(filesShown()));
   if (mode === 'browse') els.list.setAttribute('role', 'tree');
   else els.list.removeAttribute('role');
-  if (mode === 'background') {
-    // Whatever file listing is on its way is no longer asked for.
-    _refreshSeq++;
-    state.loading = false;
-    state.slow = null;
-    clearTimeout(_slowTimer);
-  }
+  if (mode === 'background') dropListing();
   drawHead();
 }
+
+/** Whatever file listing is on its way is no longer asked for: its answer is dropped. */
+function dropListing() {
+  _refreshSeq++;
+  state.loading = false;
+  state.slow = null;
+  clearTimeout(_slowTimer);
+}
+
+// The tab on persists per browser tab, as the open folders and the open file
+// do, but for every folder alike: it is how the user is working, and a chat
+// switch that moved it would move the panel under them.
+const TAB_KEY = 'lovia-files-tab';
 
 /**
  * @param {'changes' | 'browse' | 'background'} mode
@@ -619,6 +635,12 @@ function selectTab(mode) {
  *   file along instead.
  */
 async function setMode(mode, { restore = true, carry = false } = {}) {
+  try {
+    // With the file tab last on, which the Files button goes back to.
+    sessionStorage.setItem(TAB_KEY, JSON.stringify([mode, mode === 'background' ? state.fileMode : mode]));
+  } catch {
+    /* storage off: this tab just won't remember */
+  }
   if (mode !== state.mode) {
     // Each tab keeps what it had open — a diff, a file, a log or a task — and
     // gets it back on its return.
@@ -705,20 +727,26 @@ function syncTreeScope() {
   tree.shown.clear();
   tree.loading.clear();
   tree.cut.clear();
-  tree.open = new Set();
+  const open = savedTrees().find((s) => s.scope === scope)?.open;
+  tree.open = new Set(Array.isArray(open) ? open.filter((p) => typeof p === 'string') : []);
+}
+
+const TREE_SCOPES = 20; // the scopes whose open folders are kept, the latest
+/** @returns {{ scope: string, open: unknown }[]} The latest last. */
+function savedTrees() {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(TREE_KEY) || 'null');
-    if (saved?.scope === scope && Array.isArray(saved.open)) {
-      tree.open = new Set(saved.open.filter((p) => typeof p === 'string'));
-    }
+    const saved = JSON.parse(sessionStorage.getItem(TREE_KEY) || '[]');
+    return Array.isArray(saved) ? saved.filter((s) => typeof s?.scope === 'string') : [];
   } catch {
-    /* unreadable: start closed */
+    return []; // unreadable: start closed
   }
 }
 
 function saveTree() {
+  const others = savedTrees().filter((s) => s.scope !== tree.scope);
+  const mine = tree.open.size ? [{ scope: tree.scope, open: [...tree.open] }] : [];
   try {
-    sessionStorage.setItem(TREE_KEY, JSON.stringify({ scope: tree.scope, open: [...tree.open] }));
+    sessionStorage.setItem(TREE_KEY, JSON.stringify([...others, ...mine].slice(-TREE_SCOPES)));
   } catch {
     /* storage off: this tab just won't remember */
   }
@@ -832,6 +860,8 @@ async function revealInTree(path, { open = false } = {}) {
   drawList({ pinned: path }); // the list's tab stop
   const row = findRow(path);
   if (!row) return;
+  // The menu that asked, or the file covering the list, took focus with it.
+  if (focusLost()) row.focus({ preventScroll: true });
   row.scrollIntoView({ block: 'center' });
   row.classList.add('lv-flash'); // a re-render takes the flash with it, which is fine
   setTimeout(() => row.classList.remove('lv-flash'), 1200);
@@ -871,20 +901,43 @@ function drawList({ pinned = null } = {}) {
       ? /** @type {HTMLElement} */ (document.activeElement)
       : null;
     const head = focused?.dataset.head ?? null;
+    const owed = head !== null || (_focusOwed && focusLost());
     const view = listView(pinned, head);
     _rows = view.kind === 'changes' || view.kind === 'tree' ? view.rows : [];
     moveStop(_drawnStop); // the tab stop as last drawn, so Preact's diff applies to it
     drawFilesList(els.list, view, listActions);
     _drawnStop = 'stop' in view && view.stop !== null ? rowByHead(view.stop) : null;
     // A row drawn afresh, or moved (which blurs it), loses focus: the
-    // keyboard stays on the same row, by its head.
-    if (head && focusLost()) rowByHead(head)?.focus({ preventScroll: true });
+    // keyboard stays on the same row, by its head — or, the row gone (another
+    // chat's list), on the list's tab stop, once there is one.
+    _focusOwed = false;
+    if (owed && focusLost()) {
+      const to = (head !== null && rowByHead(head)) || _drawnStop;
+      if (to) to.focus({ preventScroll: true });
+      else _focusOwed = true;
+    }
   }
   drawHead();
 }
 
+/** A draw took away the row that had focus and had no row to give it to: the next one does. */
+let _focusOwed = false;
+
 /** The row drawn as the list's tab stop; focus moves the stop between draws. @type {HTMLElement | null} */
 let _drawnStop = null;
+
+/**
+ * Focus is lost, or on something just hidden (the list behind a file, a
+ * button its own action took away), which the browser blurs only later.
+ */
+const focusGone = () => focusLost() || !document.activeElement?.getClientRects().length;
+
+/** Put the keyboard on the list's tab stop. */
+function focusStop() {
+  /** @type {HTMLElement | null} */ (els.list.querySelector('.lv-file-row[tabindex="0"]'))?.focus({
+    preventScroll: true,
+  });
+}
 
 /** Make `row` the list's one tab stop, without drawing. @param {HTMLElement | null} row */
 function moveStop(row) {
@@ -902,6 +955,7 @@ function moveStop(row) {
 function listView(pinned, focused) {
   if (state.slow === state.mode) return { kind: 'loading' };
   if (state.failure !== null) return { kind: 'failed', message: state.failure };
+  if (state.mode === 'changes' && state.unlisted) return { kind: 'pending' }; // "Loading…" once the wait is felt
   const needle = state.filter.toLowerCase();
   const active = fileViewing()?.path ?? null;
   if (state.mode === 'browse') {
@@ -930,6 +984,9 @@ function activate(row) {
   if (!entry.is_dir) {
     // From the change list a file opens on what changed; browsing, on itself.
     void openFile(entry.path, { view: row.depth < 0 ? 'diff' : 'file' });
+    // Narrow, the file covers the list and the row the keyboard was on: the
+    // way back is where it goes.
+    if (focusGone()) chromeEl('files-viewer-back')?.focus();
   } else if (row.depth >= 0) {
     toggleDir(row.chain || [entry]);
   } else {
@@ -946,8 +1003,12 @@ const listActions = {
     drawList();
   },
   more: (dir) => {
-    tree.shown.set(dir, (tree.shown.get(dir) || TREE_PAGE) + TREE_PAGE);
+    const shown = tree.shown.get(dir) || TREE_PAGE;
+    tree.shown.set(dir, shown + TREE_PAGE);
     drawList();
+    // The rest fitted and the button went: the keyboard goes on to the first row it showed.
+    const first = tree.listings.get(dir)?.[shown];
+    if (first && focusGone()) rowByHead(dir ? `${dir}/${basename(first.path)}` : first.path)?.focus();
   },
   retry: () => void refresh(),
 };
@@ -1040,29 +1101,53 @@ function rememberViewing(path) {
 
 async function restoreViewing() {
   const scope = viewingScope();
-  // Once per scope, whatever it finds: a later refresh (another tab's)
-  // mustn't open what was saved since.
-  if (_restoredScope === scope) return;
-  _restoredScope = scope;
+  // Once per scope and chat, whatever it finds: a later refresh (another
+  // tab's) mustn't open what was saved since. Per chat too, as a reload's
+  // draft shares the scope of the chat it then loads, whose load closes
+  // the viewer again.
+  const key = `${store.sessionId}|${scope}`;
+  if (_restoredScope === key) return;
+  _restoredScope = key;
   if (state.viewing) return;
+  const stored = () => {
+    try {
+      return sessionStorage.getItem(VIEWING_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const raw = stored();
   let saved = null;
   try {
-    saved = JSON.parse(sessionStorage.getItem(VIEWING_KEY) || 'null');
+    saved = JSON.parse(raw || 'null');
   } catch {
     /* unreadable: nothing to restore */
   }
   if (saved?.scope !== scope || typeof saved.path !== 'string') return;
   // Back on the tab it was open on: another one is waiting for it there.
   const tab = saved.tab === 'browse' || saved.tab === 'changes' ? saved.tab : state.mode;
+  // Still this chat's restore, and no file opened or closed meanwhile: a
+  // reload's draft asks too, and may hear after the chat did.
+  const current = () => _restoredScope === key && stored() === raw;
   try {
     await api.workspaceFile({ agent: store.agent, path: saved.path }); // still there?
   } catch {
-    rememberViewing(null);
+    if (current()) rememberViewing(null);
     return;
   }
-  if (viewingScope() !== scope) return;
+  if (!current() || viewingScope() !== scope) return;
   if (tab !== state.mode) parked[tab] ??= { path: saved.path, raw: false };
   else if (!state.viewing) openFile(saved.path);
+}
+
+/** The user's own close (Esc, back, ×): the keyboard, if it went with the viewer, goes back to the file's row. */
+function leaveViewer() {
+  // A file still looking up its versions is named by its open, not yet viewed.
+  const path = fileViewing()?.path ?? state.opening?.path;
+  closeViewer();
+  if (!focusGone()) return;
+  if (path) findRow(path)?.focus({ preventScroll: true });
+  if (focusGone()) focusStop();
 }
 
 /** @param {{ forget?: boolean }} [opts] `forget: false` for a close the user didn't ask for. */
@@ -2082,8 +2167,8 @@ function openMore(anchor) {
 
 /** @type {import('./viewer-chrome-view.js').ChromeActions} */
 const chromeActions = {
-  back: () => closeViewer(),
-  close: () => closeViewer(),
+  back: () => leaveViewer(),
+  close: () => leaveViewer(),
   toggleRaw: () => {
     const v = fileViewing();
     if (!v) return;
@@ -2162,7 +2247,22 @@ export function initFiles() {
     const row = e.target instanceof HTMLElement ? e.target.closest('.lv-file-row') : null;
     if (row instanceof HTMLElement && row.tabIndex !== 0) moveStop(row);
   });
+  // Owed focus is only for a list that lands with no move of the user's since.
+  const forgo = () => {
+    _focusOwed = false;
+  };
+  document.addEventListener('pointerdown', forgo, true);
+  document.addEventListener('focusin', forgo);
   els.modalClose.innerHTML = icon('x', { size: 16 });
+  let tabs = null;
+  try {
+    tabs = JSON.parse(sessionStorage.getItem(TAB_KEY) || 'null');
+  } catch {
+    /* storage off or unreadable: the panel starts on Changes */
+  }
+  const [tab, fileTab] = Array.isArray(tabs) ? tabs : [];
+  if (fileTab === 'browse') selectTab(fileTab);
+  if (tab === 'background') selectTab(tab);
   drawHead();
   renderChrome();
 
@@ -2247,7 +2347,7 @@ export function initFiles() {
     // An open dialog (the reader, a lightbox) or menu ("⋯") owns Escape — it
     // closes itself — otherwise one keypress would close the viewer under it too.
     if (document.querySelector('dialog[open]') || menuOpen()) return;
-    if (state.viewing) closeViewer();
+    if (state.viewing) leaveViewer();
     else if (window.matchMedia('(max-width: 720px)').matches) setOpen(false);
   });
 
@@ -2291,6 +2391,10 @@ export function initFiles() {
       void openFile(open.path, { silent: true });
     }
     parked.background = null; // the last chat's log or task
+    // A change list still out was asked with the last chat's files: its
+    // answer is not this chat's, and this chat asks for its own (below).
+    if (state.loading && state.mode === 'changes') dropListing();
+    state.unlisted = true;
     state.touched.clear();
     state.byTask = new Set();
     state.kept = new Map();

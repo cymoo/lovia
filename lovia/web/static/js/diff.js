@@ -104,6 +104,24 @@ export function diffSource(text, lang) {
 }
 
 /**
+ * A unified diff's lines added and removed, inside its hunks only — a header
+ * (`--- a/x`, `+++ b/x`) is neither, a removed line `--x` is one.
+ * @param {string} text
+ */
+export function diffCounts(text) {
+  let added = 0;
+  let removed = 0;
+  let inHunk = false;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('diff --git ')) inHunk = false;
+    else if (line.startsWith('@@')) inHunk = true;
+    else if (inHunk && line[0] === '+') added++;
+    else if (inHunk && line[0] === '-') removed++;
+  }
+  return { added, removed };
+}
+
+/**
  * The change from `before` to `after` as rows, without line numbers: an edit's
  * arguments don't say where in the file it lands.
  * @param {string} before

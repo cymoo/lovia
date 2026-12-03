@@ -84,16 +84,17 @@ test('records without content are equal only when neither file existed', () => {
   assert.equal(collapseVersions(unkept).length, 2);
 });
 
-test('"Now" diffs, outside git, from the version before the latest message', () => {
+test('"Now" diffs from the file before the chat first changed it, git or not', () => {
   const first = ver({ sha: 'x' });
   const last = ver({ sha: 'y' });
   const restore = ver({ sha: 'z', kind: 'before_restore', label: '', turn: null });
   const o = { items: collapseVersions([first, last, restore]), vid: null };
-  assert.equal(diffAgainst(o, false), last.id);
-  // In git, "Now" is git's diff against HEAD.
+  assert.equal(diffAgainst(o, false), first.id);
+  // The change list compares it with HEAD instead (its baseline too large or binary).
   assert.equal(diffAgainst(o, true), null);
-  // A picked version is the diff's baseline everywhere, git included.
-  assert.equal(diffAgainst({ ...o, vid: first.id }, true), first.id);
+  // A picked version is the diff's baseline everywhere; "Last commit" is HEAD's.
+  assert.equal(diffAgainst({ ...o, vid: last.id }, true), last.id);
+  assert.equal(diffAgainst({ ...o, vid: 'head' }, false), null);
   // Only restores, or a file that didn't exist: no diff at "Now".
   const r = ver({ sha: 'p', kind: 'before_restore' });
   assert.equal(diffAgainst({ items: collapseVersions([r]), vid: null }, false), null);
@@ -158,22 +159,20 @@ test('names: the first is the original, later ones name their message', () => {
   ]);
 });
 
-test('"Undo changes": outside git at "Now", once its diff shows a change', () => {
+test('Undo: back to the baseline at "Now", once its diff shows a change', () => {
   const a = ver({ sha: 'a' });
+  const b = ver({ sha: 'b' });
   const changed = { vid: a.id, value: { diff: '-x\n+y', binary: false, truncated: false } };
-  const o = { items: collapseVersions([a]), vid: null, diff: changed };
-  assert.equal(undoTarget(o, false).id, a.id);
+  const o = { items: collapseVersions([a, b]), vid: null, diff: changed };
+  assert.equal(undoTarget(o).id, a.id); // the first, not the latest message's
   // Not before its diff is known — just after an undo there is none.
-  assert.equal(undoTarget({ ...o, diff: undefined }, false), null);
-  assert.equal(undoTarget(o, true), null); // git: the diff at "Now" is HEAD's
-  assert.equal(undoTarget({ ...o, vid: a.id }, false), null); // a version is picked
+  assert.equal(undoTarget({ ...o, diff: undefined }), null);
+  assert.equal(undoTarget({ ...o, vid: a.id }), null); // a version is picked
   const same = { vid: a.id, value: { diff: '', binary: false, truncated: false } };
-  assert.equal(undoTarget({ ...o, diff: same }, false), null); // the diff is empty
+  assert.equal(undoTarget({ ...o, diff: same }), null); // the diff is empty
   const made = { items: collapseVersions([ver({ existed: false, kept: false, sha: null })]), vid: null };
-  assert.equal(undoTarget(made, false), null); // a new file: nothing to go back to
-  // Not while whether it is git is still unknown, nor once written back.
-  assert.equal(undoTarget(o, null), null);
-  assert.equal(undoTarget({ ...o, done: true }, false), null);
+  assert.equal(undoTarget(made), null); // a new file: nothing to go back to
+  assert.equal(undoTarget({ ...o, done: true }), null); // written back already
 });
 
 test('a file that grew past the diff limit opens on the file, not on its diff', () => {

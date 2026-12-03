@@ -1,5 +1,5 @@
-// viewer-chrome.js: what the Files viewer's header, Diff / File row and
-// version bar show, decided from the viewer's state alone.
+// viewer-chrome.js: what the Files viewer's header row and version bar show,
+// decided from the viewer's state alone.
 //
 //   node --test tests/web/js/
 
@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
+import { diffCounts } from '../../../lovia/web/static/js/diff.js';
 import { normalizeRel } from '../../../lovia/web/static/js/util.js';
 
 const read = (name) =>
@@ -15,7 +16,7 @@ const read = (name) =>
     .replace(/^import .*;$/gm, '')
     .replace(/^export /gm, '');
 
-const context = { t: (key) => key, store: {}, normalizeRel, isRemote: () => false };
+const context = { t: (key) => key, store: {}, normalizeRel, isRemote: () => false, diffCounts };
 runInNewContext(
   `${read('originals.js')}\n${read('viewer-chrome.js')}\nglobalThis.exported = { viewerChrome, collapseVersions };`,
   context,
@@ -50,7 +51,6 @@ const chrome = (viewing, over = {}) =>
       path: viewing?.path ?? null,
       change: null,
       git: false,
-      gitKnown: true,
       wrap: true,
       table: false,
       rawUrl: (p) => `raw:${p}`,
@@ -69,8 +69,9 @@ test('nothing open: nothing named, every control off', () => {
   assert.deepEqual(pick(c), OFF);
   assert.equal(c.history, null);
   assert.equal(c.bar, null);
-  assert.equal(c.views.shown, false);
-  assert.equal(c.views.undo, false);
+  assert.equal(c.toggle, null);
+  assert.equal(c.undo, false);
+  assert.equal(c.counts, null);
 });
 
 test('the header names the file asked for while the last one is gone, with nothing of it', () => {
@@ -113,7 +114,7 @@ test('an image, a PDF or a binary: none of the text controls', () => {
   assert.deepEqual(pick(chrome(file({ path: 'a.pdf', kind: 'pdf' }))), OFF);
 });
 
-test('a guest: its own name and download, no attach, no Diff / File row', () => {
+test('a guest: its own name and download, no attach, no switch to a change', () => {
   const guest = { key: 'k', name: 'npm test', title: 'npm test (log)', download: null, wrap: true };
   const c = chrome({ name: guest.name, guest });
   assert.deepEqual(c.name, { stem: 'npm test', ext: null });
@@ -121,26 +122,84 @@ test('a guest: its own name and download, no attach, no Diff / File row', () => 
   assert.equal(c.download, null);
   assert.deepEqual(pick(c), { raw: null, wrap: true, copy: true });
   assert.equal(c.attach, false);
-  assert.equal(c.views.shown, false);
+  assert.equal(c.toggle, null);
   assert.equal(chrome({ name: 'x', guest: { ...guest, wrap: false } }).wrap, null);
 });
 
-test("git's changed file: the Diff / File row, named as since the last commit", () => {
-  const modified = chrome(file({ content: 'x' }), { git: true, change: { status: 'modified' } });
-  assert.deepEqual(modified.views, { shown: true, view: 'file', base: true, fileOff: false, undo: false });
+const MODIFIED = { status: 'modified', base: 'head', added: 3, removed: 2 };
+
+test("a change against HEAD: the switch, the list's counts, said to be since the last commit", () => {
+  const modified = chrome(file({ content: 'x' }), { git: true, change: MODIFIED });
+  assert.deepEqual(modified.toggle, { pressed: false });
+  assert.deepEqual(modified.counts, { added: 3, removed: 2 });
+  assert.equal(modified.head, true);
+  assert.equal(modified.undo, false);
   const diff = file({ view: 'diff', diff: { diff: '-a\n+b' } });
-  const c = chrome(diff, { git: true, change: { status: 'modified' } });
-  assert.equal(c.views.view, 'diff');
+  const c = chrome(diff, { git: true, change: MODIFIED });
+  assert.deepEqual(c.toggle, { pressed: true });
   assert.deepEqual(pick(c), { raw: null, wrap: true, copy: true });
   // Its diff still loading, or empty: no text to wrap or copy.
-  assert.deepEqual(pick(chrome(file({ view: 'diff' }), { git: true, change: { status: 'modified' } })), OFF);
-  assert.deepEqual(pick(chrome(file({ view: 'diff', diff: { diff: '' } }), { git: true, change: { status: 'modified' } })), OFF);
+  assert.deepEqual(pick(chrome(file({ view: 'diff' }), { git: true, change: MODIFIED })), OFF);
+  assert.deepEqual(pick(chrome(file({ view: 'diff', diff: { diff: '' } }), { git: true, change: MODIFIED })), OFF);
+  // Outside git, or a file git sees untracked: nothing to compare with.
+  assert.equal(chrome(file({ content: 'x' }), { change: MODIFIED }).toggle, null);
+  assert.equal(chrome(file({ content: 'x' }), { git: true, change: { status: 'untracked' } }).toggle, null);
 });
 
-test('a file git sees deleted has only its diff, and nothing to attach', () => {
-  const c = chrome(file({ view: 'diff' }), { git: true, change: { status: 'deleted' } });
-  assert.equal(c.views.fileOff, true);
+test('a deleted file has only its diff, and nothing to attach', () => {
+  const c = chrome(file({ view: 'diff' }), { git: true, change: { status: 'deleted', base: 'head', removed: 4 } });
+  assert.equal(c.toggle, null);
   assert.equal(c.attach, false);
+  assert.deepEqual(c.counts, { added: 0, removed: 4 });
+});
+
+test('a file the chat changed: its change from the baseline, git or not, with Undo', () => {
+  const a = ver();
+  const b = ver();
+  const changed = { vid: a.id, value: { diff: '@@ -1 +1,2 @@\n-x\n+y\n+z', binary: false, truncated: false } };
+  const orig = { entry: { versions: [a, b] }, items: collapseVersions([a, b]), vid: null, diff: changed };
+  const row = { status: 'modified', base: 'version', added: 2, removed: 1 };
+  for (const git of [false, true]) {
+    const c = chrome(file({ orig, view: 'diff' }), { git, change: row });
+    assert.deepEqual(c.toggle, { pressed: true });
+    assert.equal(c.undo, true);
+    assert.equal(c.head, false);
+    assert.deepEqual(c.counts, { added: 2, removed: 1 });
+    assert.deepEqual(pick(c), { raw: null, wrap: true, copy: true }); // the baseline's diff is drawn
+  }
+  // Without the list's row (opened from Files): the counts of its diff.
+  assert.deepEqual(chrome(file({ orig })).counts, { added: 2, removed: 1 });
+  // The list says nothing changed since: no switch, no counts.
+  const same = chrome(file({ orig: { ...orig, diff: undefined } }), { change: { base: 'version', status: null } });
+  assert.equal(same.toggle, null);
+  assert.equal(same.counts, null);
+  // Too large or binary to compare: the list fell back to HEAD, and so does the diff.
+  const head = chrome(file({ orig, view: 'diff' }), { git: true, change: MODIFIED });
+  assert.equal(head.head, true);
+  assert.equal(head.undo, true); // Undo still puts the baseline back
+});
+
+test('a file new since the chat began: its counts, no switch, no Undo', () => {
+  const made = ver({ existed: false, kept: false, sha: null });
+  const orig = { entry: { versions: [made] }, items: collapseVersions([made]), vid: null };
+  const c = chrome(file({ orig, content: 'a\nb\n' }), { change: { status: 'added', base: 'version', added: 2 } });
+  assert.equal(c.toggle, null);
+  assert.equal(c.undo, false);
+  assert.deepEqual(c.counts, { added: 2, removed: 0 });
+});
+
+test('"Last commit" picked: the HEAD diff alone, lit history, said to be since the last commit', () => {
+  const a = ver();
+  const orig = { entry: { versions: [a] }, items: collapseVersions([a]), vid: 'head' };
+  const c = chrome(file({ orig, view: 'diff', diff: { diff: '@@ -1 +1 @@\n-a\n+b' } }), {
+    git: true,
+    change: { status: 'modified', base: 'version', added: 9, removed: 9 },
+  });
+  assert.equal(c.toggle, null);
+  assert.equal(c.head, true);
+  assert.equal(c.bar, null);
+  assert.deepEqual(c.history, { at: null, active: true });
+  assert.deepEqual(c.counts, { added: 1, removed: 1 }); // its diff's, not the list's
 });
 
 test('a picked version: the history button shows its time, the bar names it', () => {
@@ -149,10 +208,10 @@ test('a picked version: the history button shows its time, the bar names it', ()
   const items = collapseVersions([a, now]);
   const orig = { entry: { versions: [a, now] }, items, vid: a.id };
   const c = chrome(file({ orig }));
-  assert.deepEqual(c.history, { at: a.at });
+  assert.deepEqual(c.history, { at: a.at, active: true });
   assert.deepEqual(c.bar, { text: 'originals.first', download: `version:${a.id}` });
-  assert.equal(c.views.shown, true); // its diff, one tab away
-  assert.equal(c.views.base, false); // named by the history button, not git's
+  assert.deepEqual(c.toggle, { pressed: false }); // its diff, one press away
+  assert.equal(c.head, false); // named by the history button, not git's
   // Its text still on its way: no Copy; once there, as the file's own would show.
   assert.deepEqual(pick(c), OFF);
   const landed = { ...orig, text: { vid: a.id, value: 'old' } };
@@ -173,19 +232,18 @@ test('at "Now", a file with versions: the history button, no bar', () => {
   const a = ver();
   const orig = { entry: { versions: [a] }, items: collapseVersions([a]), vid: null };
   const c = chrome(file({ orig, content: 'x' }));
-  assert.deepEqual(c.history, { at: null });
+  assert.deepEqual(c.history, { at: null, active: false });
   assert.equal(c.bar, null);
 });
 
-test('"Undo changes": once its diff shows a change, and only once git is known not to be there', () => {
+test('Undo: once its diff shows a change, git or not, until written back', () => {
   const a = ver();
   const changed = { vid: a.id, value: { diff: '-x\n+y', binary: false, truncated: false } };
   const orig = { entry: { versions: [a] }, items: collapseVersions([a]), vid: null, diff: changed };
   const v = file({ orig, content: 'y' });
-  assert.equal(chrome(v).views.undo, true);
-  assert.equal(chrome(v, { gitKnown: false }).views.undo, false);
-  assert.equal(chrome(v, { git: true }).views.undo, false);
-  assert.equal(chrome(file({ orig: { ...orig, done: true }, content: 'y' })).views.undo, false);
+  assert.equal(chrome(v).undo, true);
+  assert.equal(chrome(v, { git: true }).undo, true);
+  assert.equal(chrome(file({ orig: { ...orig, done: true }, content: 'y' })).undo, false);
 });
 
 test("a version's diff: text controls only for a diff that is drawn", () => {

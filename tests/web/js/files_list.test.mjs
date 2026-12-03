@@ -106,6 +106,8 @@ test('changeMark, changeStat and the badge', () => {
     file('c', { touched: false, added: 9 }), // not asked as this chat's
   ];
   assert.deepEqual(changeStat(files, (p) => p !== 'b'), { added: 2, removed: 1 });
+  // Some left uncounted (the server's byte budget): no sum at all.
+  assert.deepEqual(changeStat(files, () => true, true), { added: 0, removed: 0 });
   assert.equal(badgeText(0), null);
   assert.equal(badgeText(9), '9');
   assert.equal(badgeText(10), '9+');

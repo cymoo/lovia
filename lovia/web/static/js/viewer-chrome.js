@@ -1,10 +1,11 @@
-// The Files viewer's chrome — its header, the Diff / File row and the version
-// bar — as data: what shows, in which state, decided from the viewer's state
-// alone. Nothing here touches the DOM: files.js passes the result to
-// viewer-chrome-view.js, which draws it, every time the state changes. A
-// control left over from the last file cannot happen, as nothing remembers
-// to hide it: it is simply not in the result.
-import { diffAgainst, pickedVersion, tooBigToShow, undoTarget, versionNote } from './originals.js';
+// The Files viewer's chrome — its header row and the version bar — as data:
+// what shows, in which state, decided from the viewer's state alone. Nothing
+// here touches the DOM: files.js passes the result to viewer-chrome-view.js,
+// which draws it, every time the state changes. A control left over from the
+// last file cannot happen, as nothing remembers to hide it: it is simply not
+// in the result.
+import { diffCounts } from './diff.js';
+import { LAST_COMMIT, diffAgainst, pickedVersion, tooBigToShow, undoTarget, versionNote } from './originals.js';
 
 /**
  * @typedef {'image' | 'pdf' | 'html' | 'md' | 'csv' | 'text'} FileKind
@@ -30,14 +31,16 @@ import { diffAgainst, pickedVersion, tooBigToShow, undoTarget, versionNote } fro
  *
  * @typedef {FileView | GuestView} Viewing
  *
+ * @typedef {{ status?: string | null, base?: 'version' | 'head' | null,
+ *   added?: number | null, removed?: number | null }} Change The change
+ *   list's row of a file: what it compares the file with (`base`), and how.
+ *
  * @typedef {object} ChromeInput
  * @property {Viewing | null} viewing What the body shows.
  * @property {string | null} path The file the header names: the newest asked
  *   for, ahead of `viewing` while its versions are looked up.
- * @property {{ status: string } | null} change git's change row of the file
- *   on screen, when git has a diff of it (files.js's `diffOf`).
+ * @property {Change | null} change The change list's row of the file on screen.
  * @property {boolean} git
- * @property {boolean} gitKnown Whether `git` has been answered yet.
  * @property {boolean} wrap Long lines wrap.
  * @property {boolean} table The body drew the file as a table (a CSV that parsed as one).
  * @property {(path: string) => string} rawUrl A workspace file's download.
@@ -46,17 +49,21 @@ import { diffAgainst, pickedVersion, tooBigToShow, undoTarget, versionNote } fro
  * @typedef {object} Chrome
  * @property {{ stem: string, ext: string | null } | { abs: string } | null} name
  * @property {string} title The name's tooltip: the whole path.
+ * @property {{ added: number, removed: number } | null} counts Beside the name:
+ *   the lines the change adds and removes.
  * @property {string | null} download
  * @property {boolean | null} raw The rendered / source switch: null when off,
  *   else whether the source shows.
  * @property {boolean | null} wrap The line-wrap switch: null when off, else whether lines wrap.
  * @property {boolean} copy
  * @property {boolean} attach
- * @property {{ at: number | null } | null} history The versions button, with
- *   the picked version's time.
- * @property {{ shown: boolean, view: 'file' | 'diff' | null, base: boolean, fileOff: boolean,
- *   undo: boolean }} views The Diff / File row: `base` "Since last commit"
- *   (git's diff), `fileOff` a file git sees deleted, `undo` "Undo changes".
+ * @property {{ pressed: boolean } | null} toggle The change / whole file
+ *   switch: pressed shows the change.
+ * @property {boolean} undo Undo this chat's change to the file.
+ * @property {boolean} head The change is against the last commit (said under the header).
+ * @property {{ at: number | null, active: boolean } | null} history The
+ *   versions button: lit while a version (or the last commit) is picked,
+ *   with the version's time.
  * @property {{ text: string, download: string | null } | null} bar While a
  *   version is picked; `download` null: nothing kept, so nothing to restore.
  */
@@ -64,31 +71,92 @@ import { diffAgainst, pickedVersion, tooBigToShow, undoTarget, versionNote } fro
 const OFF = { raw: null, wrap: null, copy: false };
 
 /**
+ * What a file's diff compares it with: a version (its id), git's HEAD
+ * ('git'), or nothing (null). At "Now" the change list's row says which:
+ * the baseline it counted from, or HEAD where it could not.
+ * @param {FileView} f
+ * @param {Change | null | undefined} row
+ * @param {boolean} git
+ * @returns {string | null}
+ */
+export function diffBase(f, row, git) {
+  const o = f.orig;
+  const head = row?.base === 'head';
+  const vd = o ? diffAgainst(o, head) : null;
+  if (vd) return vd;
+  return git && (o?.vid === LAST_COMMIT || head) ? 'git' : null;
+}
+
+/**
+ * Whether the file has a change to show: something to compare with, and —
+ * at "Now" — not a file the list says is unchanged since its baseline.
+ * @param {FileView} f
+ * @param {Change | null | undefined} row
+ * @param {boolean} git
+ */
+export function hasChange(f, row, git) {
+  if (!diffBase(f, row, git)) return false;
+  return !!f.orig?.vid || !(row?.base === 'version' && !row.status);
+}
+
+/**
+ * Whether the change / whole file switch shows: a change, and more to see
+ * than the change alone (not a deleted file, not "Last commit").
+ * @param {FileView} f
+ * @param {Change | null | undefined} row
+ * @param {boolean} git
+ */
+const canToggle = (f, row, git) =>
+  hasChange(f, row, git) && f.orig?.vid !== LAST_COMMIT && !onlyChange(f, row);
+
+/**
+ * A file deleted has only its change — unless a version is on screen, or a
+ * write-back made it again (the list's word is stale then).
+ * @param {FileView} f
+ * @param {Change | null | undefined} row
+ */
+const onlyChange = (f, row) => row?.status === 'deleted' && !f.orig?.vid && !(f.orig && f.view === 'file');
+
+/** @param {number | null | undefined} added @param {number | null | undefined} removed */
+const nonzero = (added, removed) => (added || removed ? { added: added || 0, removed: removed || 0 } : null);
+
+/**
+ * The lines the change on offer adds and removes: at "Now", the list's
+ * counts; else, or without them, its diff's, once that has come.
+ * @param {FileView} f
+ * @param {Change | null} row
+ * @param {string | null} from
+ */
+function counts(f, row, from) {
+  const o = f.orig;
+  if (!o?.vid && (row?.added || row?.removed)) return nonzero(row.added, row.removed);
+  const got = from && from !== 'git' && o?.diff?.vid === from && !o.diff.error ? o.diff.value : null;
+  const d = from === 'git' ? f.diff : got;
+  if (!d?.diff || d.binary) return null;
+  const { added, removed } = diffCounts(d.diff);
+  return nonzero(added, removed);
+}
+
+/**
  * @param {ChromeInput} input
  * @returns {Chrome}
  */
 export function viewerChrome(input) {
-  const { viewing: v, path, change, git, gitKnown } = input;
+  const { viewing: v, git } = input;
   const file = v && !v.guest ? /** @type {FileView} */ (v) : null;
   const o = file?.orig ?? null;
-  const c = file ? change : null;
-  const vd = o ? diffAgainst(o, git) : null;
+  const row = file ? input.change : null;
+  const from = file ? diffBase(file, row, git) : null;
   const picked = o ? pickedVersion(o) : null;
-  // A file git sees deleted has only its diff — unless a version is on
-  // screen, or a write-back made it again.
-  const deleted = c?.status === 'deleted' && !o?.vid && !(o && file.view === 'file');
   return {
     ...header(input),
-    ...textControls(input),
-    attach: !deleted && !v?.guest,
-    history: o ? { at: picked?.at ?? null } : null,
-    views: {
-      shown: !!(c || vd),
-      view: file?.view ?? null,
-      base: !vd, // a version's diff is named by the history button
-      fileOff: deleted,
-      undo: !!o && !!undoTarget(o, gitKnown ? git : null),
-    },
+    ...textControls(input, from),
+    counts: file ? counts(file, row, from) : null,
+    attach: !(file && onlyChange(file, row)) && !v?.guest,
+    toggle: file && canToggle(file, row, git) ? { pressed: file.view === 'diff' } : null,
+    undo: !!o && !!undoTarget(o),
+    head: from === 'git',
+    history: o ? { at: picked?.at ?? null, active: !!o.vid } : null,
     bar: picked
       ? {
           text: versionNote(o.items, picked),
@@ -122,14 +190,15 @@ function header({ viewing: v, path, rawUrl }) {
  * Source, line wrap and Copy: on for what the body shows as text, once it is
  * there — off while it loads, and for an image, a binary or an error.
  * @param {ChromeInput} input
+ * @param {string | null} from What the diff compares with (`diffBase`).
  * @returns {{ raw: boolean | null, wrap: boolean | null, copy: boolean }}
  */
-function textControls({ viewing: v, git, wrap, table }) {
+function textControls({ viewing: v, wrap, table }, from) {
   if (!v) return OFF;
   if (v.guest) return { raw: null, wrap: v.guest.wrap === false ? null : wrap, copy: true };
   const f = /** @type {FileView} */ (v);
   const o = f.orig;
-  const vd = f.view === 'diff' && o ? diffAgainst(o, git) : null;
+  const vd = f.view === 'diff' && o && from !== 'git' ? from : null;
   if (vd) {
     const kept = o.items.find((i) => i.version.id === vd)?.version.kept;
     const d = kept && o.diff?.vid === vd && !o.diff.error ? o.diff.value : null;

@@ -116,7 +116,7 @@ def test_the_divider_resizes_the_panel_and_a_double_click_resets_it(
 def opened_on_its_diff(page: Any, name: str) -> None:
     """A changed file opened from Changes has finished opening: its diff is drawn."""
     expect(page.locator("#files-viewer-name")).to_have_text(name)
-    expect(page.locator("#files-view-diff")).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#files-diff-toggle")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#files-viewer-body")).not_to_be_empty()
 
 

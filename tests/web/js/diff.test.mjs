@@ -5,7 +5,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { lineDiff } from '../../../lovia/web/static/js/diff.js';
+import { diffCounts, lineDiff } from '../../../lovia/web/static/js/diff.js';
+
+test("a unified diff's counts: lines in its hunks, never its headers", () => {
+  const diff = [
+    'diff --git a/x b/x',
+    '--- a/x',
+    '+++ b/x',
+    '@@ -1,3 +1,3 @@',
+    ' keep',
+    '---x', // a removed line that read "--x"
+    '+++y', // an added line that read "++y"
+    '+z',
+    '\\ No newline at end of file',
+  ].join('\n');
+  assert.deepEqual(diffCounts(diff), { added: 2, removed: 1 });
+  assert.deepEqual(diffCounts(''), { added: 0, removed: 0 });
+});
 
 const show = (a, b) => lineDiff(a, b).map(({ sign, text }) => sign + text);
 

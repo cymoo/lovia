@@ -69,14 +69,16 @@ export function collapseVersions(versions) {
 }
 
 /**
- * The newest `before_turn`: what the file held before the latest message
- * changed it.
+ * The file before this chat first changed it — its first `before_turn` — from
+ * which its change is shown, counted and undone (the server's `baseline`).
  * @param {Item[]} items
  */
-export function latestTurn(items) {
-  for (let i = items.length - 1; i >= 0; i--) if (items[i].turn) return items[i].version;
-  return null;
+export function baseline(items) {
+  return items.find((i) => i.turn)?.version ?? null;
 }
+
+/** History's "Last commit": the picked "version" that is git's HEAD (view only). */
+export const LAST_COMMIT = 'head';
 
 /**
  * The entry of the file the panel shows at `path` in the folder `root` (the
@@ -129,7 +131,7 @@ export function originalState(entry, prev) {
   return {
     entry,
     items,
-    vid: kept ? kept.version.id : null,
+    vid: kept ? kept.version.id : prev?.vid === LAST_COMMIT ? LAST_COMMIT : null,
     // A version's bytes never change: what was fetched for it still holds
     // (a failure is asked again).
     text: prev?.text?.error ? undefined : prev?.text,
@@ -141,15 +143,16 @@ export const pickedVersion = (o) => o.items.find((i) => i.version.id === o.vid)?
 
 /**
  * The version the diff runs from, to the file now: the picked one; at "Now",
- * outside git, the one before the latest message (when it holds content).
- * Null: git's diff against HEAD, or none.
+ * the baseline (when it holds content), unless the change list compares the
+ * file with HEAD instead (`head`: the baseline is too large or binary to).
+ * Null: git's diff against HEAD ("Last commit" too), or none.
  * @param {Orig} o
- * @param {boolean} git
+ * @param {boolean} head
  */
-export function diffAgainst(o, git) {
-  if (o.vid) return o.vid;
-  if (git) return null;
-  const ver = latestTurn(o.items);
+export function diffAgainst(o, head) {
+  if (o.vid) return o.vid === LAST_COMMIT ? null : o.vid;
+  if (head) return null;
+  const ver = baseline(o.items);
   return ver?.kept ? ver.id : null;
 }
 
@@ -158,11 +161,11 @@ export function diffAgainst(o, git) {
  * server can diff against `diffAgainst`'s version, the file now included.
  * @param {Orig} o
  * @param {string} kind files.js's: image, pdf, html, md, csv, text
- * @param {boolean} git
+ * @param {boolean} head
  * @param {number | null} [size] The file's size now, when the change list has it.
  */
-export function canCompare(o, kind, git, size) {
-  const id = diffAgainst(o, git);
+export function canCompare(o, kind, head, size) {
+  const id = diffAgainst(o, head);
   const ver = o.items.find((i) => i.version.id === id)?.version;
   return (
     kind !== 'image' &&
@@ -338,23 +341,19 @@ export function originalMedia(v) {
 }
 
 /**
- * The version "Undo changes" would put back: at "Now", outside git, the one
- * before the latest message, when it holds content. In git the diff at
- * "Now" is HEAD's, and the button only ever undoes what the diff shows; while
- * whether it is git is not known yet (`git` null), there is none.
+ * The version Undo would put back: at "Now", the baseline, when it holds
+ * content — in git too.
  * @param {Orig} o
- * @param {boolean | null} git
  */
-const undoBase = (o, git) => (o.vid || o.done || git !== false ? null : diffAgainst(o, git));
+const undoBase = (o) => (o.vid || o.done ? null : diffAgainst(o, false));
 
 /**
- * What "Undo changes" puts back — once its diff is known to hold a change:
- * not before it lands, not once it was written back, never when empty.
+ * What Undo puts back — once its diff is known to hold a change: not before
+ * it lands, not once it was written back, never when empty.
  * @param {Orig} o
- * @param {boolean | null} git Null: not known yet.
  */
-export function undoTarget(o, git) {
-  const id = undoBase(o, git);
+export function undoTarget(o) {
+  const id = undoBase(o);
   const d = id && o.diff?.vid === id ? o.diff.value : null;
   if (!d || (!d.binary && !d.truncated && !d.diff.trim())) return null;
   return o.items.find((i) => i.version.id === id)?.version ?? null;
@@ -388,25 +387,24 @@ export function setViewer(fn, h) {
 
 /**
  * What the file's versions need besides being drawn: a history menu of a
- * file the viewer no longer holds acts on nothing, and "Undo changes" (on
- * the File tab too) waits for its diff — asked for here; when it lands
- * `diffLanded` draws the button again (and that diff, if it is on screen).
+ * file the viewer no longer holds acts on nothing, and Undo (beside the whole
+ * file too) waits for its diff — asked for here; when it lands `diffLanded`
+ * draws the button again (and that diff, if it is on screen).
  * @param {Viewed | null} v
- * @param {boolean | null} git Null: not known yet.
  */
-export function syncOriginals(v, git) {
+export function syncOriginals(v) {
   const o = v?.orig ?? null;
   if (menu && menu.o !== o) menu.close();
-  const base = o ? undoBase(o, git) : null;
+  const base = o ? undoBase(o) : null;
   if (o && base && o.diff?.vid !== base) {
     fetched(o, true, base, () => viewing()?.orig === o && hooks?.diffLanded(base));
   }
 }
 
-/** "Undo changes" on the file on screen. @param {boolean | null} git */
-export function undoChanges(git) {
+/** Undo on the file on screen: back to its baseline. */
+export function undoChanges() {
   const v = viewing();
-  const target = v?.orig ? undoTarget(v.orig, git) : null;
+  const target = v?.orig ? undoTarget(v.orig) : null;
   if (v && target) void writeBack(v.path, v.orig, target, true);
 }
 
@@ -417,8 +415,12 @@ export function restorePicked() {
   if (v && ver?.kept) void writeBack(v.path, v.orig, ver, false);
 }
 
-/** The history menu, under `anchor`. @param {HTMLElement} anchor */
-export function openPicker(anchor) {
+/**
+ * The history menu, under `anchor`.
+ * @param {HTMLElement} anchor
+ * @param {boolean} lastCommit Offer "Last commit" (git's HEAD diff) too.
+ */
+export function openPicker(anchor, lastCommit) {
   const o = viewing()?.orig;
   if (!o || !hooks) return;
   const { changed, now } = hooks;
@@ -428,10 +430,12 @@ export function openPicker(anchor) {
     if (vid) changed();
     else now();
   };
+  const head = { label: t('originals.lastCommit'), checked: o.vid === LAST_COMMIT, onSelect: pick(LAST_COMMIT) };
   const close = openMenu(
     anchor,
     [
       { label: t('originals.now'), checked: !o.vid, onSelect: pick(null) },
+      ...(lastCommit ? [head] : []),
       null,
       ...menuVersions(o.items, o.entry.versions).map((version) => ({
         label: versionLabel(o.items, version),

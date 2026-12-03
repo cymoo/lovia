@@ -1,6 +1,6 @@
 // Draws the Files viewer's chrome — what viewer-chrome.js decided — with
-// Preact: the header, the version bar and the Diff / File row, whole, on every
-// change. Preact keeps the elements and patches only what differs, so a
+// Preact: the header row, the line saying the change is the last commit's,
+// and the version bar, whole, on every change. Preact keeps the elements and patches only what differs, so a
 // focused button stays focused and an open menu keeps its anchor. The body
 // (#files-viewer-body) is files.js's own and is never touched here.
 import { render } from '../vendor/preact.js';
@@ -19,7 +19,7 @@ import { formatTimeSmart } from './util.js';
  * @property {() => void} copy
  * @property {() => void} fullscreen
  * @property {(anchor: HTMLElement) => void} more
- * @property {(view: 'diff' | 'file') => void} view
+ * @property {() => void} toggleDiff
  * @property {(anchor: HTMLElement) => void} history
  * @property {() => void} undo
  * @property {() => void} restore
@@ -46,7 +46,7 @@ function nameParts(name) {
  * @param {import('./viewer-chrome.js').Chrome} c
  * @param {ChromeActions} on
  */
-function head(c, on) {
+function headRow(c, on) {
   // lv-files-overflow: inline on a wide panel, else in the "⋯" menu (files.js).
   const fold = (/** @type {boolean} */ shown, /** @type {string | false} */ extra = false) =>
     cls('lv-btn-icon', !shown && 'lv-hidden', 'lv-files-overflow', extra);
@@ -56,6 +56,8 @@ function head(c, on) {
   const wrap = t(c.wrap ? 'files.nowrap' : 'files.wrap');
   const more = markupLabel('files.more', 'More actions');
   const close = t('files.closeFile');
+  const changes = t('files.showChanges');
+  const undo = t('originals.undoTitle');
   return html`
     <div class="lv-files-viewer-head">
       <button
@@ -71,11 +73,43 @@ function head(c, on) {
       <span id="files-viewer-name" class="lv-files-viewer-name" title=${c.title}>
         ${nameParts(c.name)}
       </span>
+      ${c.counts &&
+      html`
+        <span id="files-viewer-counts" class="lv-file-change lv-files-viewer-counts">
+          ${c.counts.added ? html`<span class="lv-add">${`+${c.counts.added}`}</span>` : null}
+          ${c.counts.removed ? html`<span class="lv-del">${`−${c.counts.removed}`}</span>` : null}
+        </span>
+      `}
       <div class="lv-files-viewer-actions">
+        ${c.toggle &&
+        html`
+          <button
+            id="files-diff-toggle"
+            class="lv-btn-icon"
+            aria-pressed=${String(c.toggle.pressed)}
+            title=${changes}
+            aria-label=${changes}
+            type="button"
+            onClick=${on.toggleDiff}
+          >
+            ${glyph('file-diff', 15)}
+          </button>
+        `}
+        ${c.undo &&
+        html`
+          <button
+            class="lv-btn lv-btn-ghost lv-btn-sm lv-files-undo"
+            title=${undo}
+            type="button"
+            onClick=${on.undo}
+          >
+            ${t('originals.undoChanges')}
+          </button>
+        `}
         ${c.history &&
         html`
           <button
-            class=${cls('lv-btn-icon lv-files-history', c.history.at !== null && 'lv-active')}
+            class=${cls('lv-btn-icon lv-files-history', c.history.active && 'lv-active')}
             aria-haspopup="menu"
             title=${history}
             aria-label=${history}
@@ -118,7 +152,7 @@ function head(c, on) {
         </button>
         <button
           id="files-copy"
-          class=${cls('lv-btn-icon', !c.copy && 'lv-hidden')}
+          class=${fold(c.copy, 'lv-files-fold-late')}
           title=${t('files.copyContent')}
           aria-label=${markupLabel('files.copyContent', 'Copy file content')}
           type="button"
@@ -128,7 +162,7 @@ function head(c, on) {
         </button>
         <button
           id="files-fullscreen"
-          class="lv-btn-icon"
+          class=${fold(true, 'lv-files-fold-late')}
           aria-haspopup="dialog"
           title=${t('files.fullscreen')}
           aria-label=${markupLabel('files.fullscreen', 'Open file in the reader')}
@@ -203,41 +237,6 @@ function versionBar(bar, on) {
   `;
 }
 
-/** @param {import('./viewer-chrome.js').Chrome['views']} v @param {ChromeActions} on */
-function views(v, on) {
-  const tab = (/** @type {'diff' | 'file'} */ view, /** @type {string} */ label, off = false) => html`
-    <button
-      id=${`files-view-${view}`}
-      class=${cls('lv-files-tab', v.view === view && 'lv-active')}
-      role="tab"
-      aria-selected=${String(v.view === view)}
-      disabled=${off}
-      type="button"
-      onClick=${() => on.view(view)}
-    >
-      ${label}
-    </button>
-  `;
-  return html`
-    <div id="files-viewer-views" class=${cls('lv-files-viewer-views', !v.shown && 'lv-hidden')}>
-      <div class="lv-files-tabs" role="tablist" aria-label="Diff or file">
-        ${tab('diff', markupLabel('files.viewDiff', 'Diff'))}
-        ${tab('file', markupLabel('files.viewFile', 'File'), v.fileOff)}
-      </div>
-      <span class=${cls('lv-files-viewer-base', !v.base && 'lv-hidden')}>
-        ${markupLabel('files.diffBase', 'Since last commit')}
-      </span>
-      ${v.undo &&
-      html`
-        <button class="lv-btn lv-btn-ghost lv-btn-sm lv-files-undo" type="button" onClick=${on.undo}>
-          ${glyph('rotate-ccw', 13)}
-          ${t('originals.undoChanges')}
-        </button>
-      `}
-    </div>
-  `;
-}
-
 /**
  * Draw `c` into `root`, in place of what was drawn there before.
  * @param {HTMLElement} root
@@ -245,5 +244,13 @@ function views(v, on) {
  * @param {ChromeActions} on
  */
 export function drawViewerChrome(root, c, on) {
-  render(html`${head(c, on)}${c.bar && versionBar(c.bar, on)}${views(c.views, on)}`, root);
+  const base = markupLabel('files.diffBase', 'Since the last commit');
+  render(
+    html`
+      ${headRow(c, on)}
+      ${c.head && html`<div class="lv-files-viewer-base">${base}</div>`}
+      ${c.bar && versionBar(c.bar, on)}
+    `,
+    root,
+  );
 }

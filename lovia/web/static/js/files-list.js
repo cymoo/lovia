@@ -148,10 +148,12 @@ export function changeMark(entry) {
  * @param {Iterable<Entry>} files The change map.
  * @param {(path: string) => boolean} own Asked for by the chat on screen: a
  *   list asked for by the last one is not.
+ * @param {boolean} [uncounted] The server left some uncounted: a sum would mislead.
  */
-export function changeStat(files, own) {
+export function changeStat(files, own, uncounted = false) {
   let added = 0;
   let removed = 0;
+  if (uncounted) return { added, removed };
   for (const f of files) {
     if (!f.touched || !own(f.path)) continue;
     added += f.added || 0;

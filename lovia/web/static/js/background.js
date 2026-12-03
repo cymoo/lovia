@@ -19,7 +19,7 @@ import { loadCurrentTasks, refreshRuns, switchSession } from './sessions.js';
 import { buildItems, buttonState, createFailureWatch } from './background-items.js';
 import { outcomeText, processGuest } from './process-view.js';
 import { CONFIRM_MS, stepLine, taskGuest, taskStatusText } from './task-view.js';
-import { fitTabs, openGuest, panelState, setPanel, viewedGuest } from './files.js';
+import { openGuest, panelState, setBackgroundCount, setPanel, viewedGuest } from './files.js';
 
 const els = {};
 let _procs = [];
@@ -219,12 +219,7 @@ function render() {
     _failures.seen();
   }
   renderButton();
-  // The tab's own count: what runs.
-  const count = list.live.length ? String(list.live.length) : '';
-  if (els.tabCount && els.tabCount.textContent !== count) {
-    els.tabCount.textContent = count;
-    fitTabs();
-  }
+  setBackgroundCount(list.live.length); // the tab's own count: what runs
   renderList();
   updateGuest();
   pollSteps(list);
@@ -402,7 +397,6 @@ export function initBackground() {
   els.wrap = document.getElementById('tasks-wrap');
   els.btn = document.getElementById('tasks-btn');
   els.list = document.getElementById('background-list');
-  els.tabCount = document.getElementById('files-bg-count');
   if (!els.btn || !els.list) return;
 
   els.btn.addEventListener('click', () => {

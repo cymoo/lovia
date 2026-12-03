@@ -42,6 +42,8 @@ import { sandboxFrame } from './sandbox.js';
 import * as originals from './originals.js';
 import { viewerChrome } from './viewer-chrome.js';
 import { drawViewerChrome } from './viewer-chrome-view.js';
+import { changeStat } from './files-list.js';
+import { drawFilesButton, drawFilter, drawPanelHead } from './files-head-view.js';
 import {
   formatBytes,
   formatTimeSmart,
@@ -87,6 +89,10 @@ const state = {
   // (the button badge). A set: three edits to one file are one new file.
   unseen: new Set(),
   failed: false, // the last listing failed: the list shows why, and a retry
+  loading: false, // the newest listing is still out
+  stat: { added: 0, removed: 0 }, // the Changes tab's count
+  bgCount: '', // the Background tab's (background.js)
+  filterText: '', // the filter as typed
   filter: '', // case-insensitive substring over listed paths
   wrap: localStorage.getItem('lovia-files-wrap') !== '0', // wrap long lines
   listBeside: localStorage.getItem('lovia-files-list') !== '0', // beside an open file, given room
@@ -232,17 +238,12 @@ function initLayout() {
   new ResizeObserver(syncLayout).observe(els.panel);
 }
 
-function syncListToggle() {
-  els.listToggle.title = t(state.listBeside ? 'files.hideList' : 'files.showList');
-  els.listToggle.setAttribute('aria-label', els.listToggle.title);
-}
-
 function toggleList() {
   // A hidden list loses its scroll: keep it for when the list is back.
   if (isWide()) state.listScroll = listEl().scrollTop;
   state.listBeside = !state.listBeside;
   localStorage.setItem('lovia-files-list', state.listBeside ? '1' : '0');
-  syncListToggle();
+  drawHead();
   syncLayout();
   if (isWide()) listEl().scrollTop = state.listScroll;
 }
@@ -266,7 +267,8 @@ function setOpen(open, { persist = true } = {}) {
     localStorage.setItem('lovia-files-open', state.open ? '1' : '0');
   }
   claimSpace();
-  if (filesShown()) clearUnseen(); // the badge's job is done — the user is looking
+  if (filesShown()) state.unseen.clear(); // the badge's job is done — the user is looking
+  drawHead();
   if (state.open) refresh();
   store.emit('panel-changed');
 }
@@ -288,28 +290,85 @@ export function setPanel(mode, { restore = true } = {}) {
   if (!state.open) setOpen(true);
 }
 
+/** The Background tab's count: what runs (background.js). @param {number} n */
+export function setBackgroundCount(n) {
+  const count = n ? String(n) : '';
+  if (count === state.bgCount) return;
+  state.bgCount = count;
+  drawHead();
+}
+
 // "n files written since you last looked" — a small count on the Files button.
 // Counts only live-run writes: history replay re-emits every past touch on
 // each chat open, which would inflate a naive counter.
-function renderBadge() {
-  const n = state.unseen.size;
-  let badge = els.btn?.querySelector('.lv-files-badge');
-  if (!n) {
-    badge?.remove();
-    return;
-  }
-  if (!badge) {
-    badge = document.createElement('span');
-    badge.className = 'lv-files-badge';
-    badge.setAttribute('aria-hidden', 'true');
-    els.btn?.appendChild(badge);
-  }
-  badge.textContent = n > 9 ? '9+' : String(n);
-}
-
 function clearUnseen() {
   state.unseen.clear();
-  renderBadge();
+  drawHead();
+}
+
+let _tabsFitted = '';
+/** Draw the tab strip, the head's buttons, the filter and the Files button from the state. */
+function drawHead() {
+  if (!els.btn) return; // not wired up (yet)
+  const { added, removed } = state.stat;
+  const collapse = state.mode === 'browse' && tree.open.size > 0;
+  // A replacement template may leave the head or the filter out.
+  if (els.head) {
+    drawPanelHead(
+      els.head,
+      {
+        mode: state.mode,
+        files: state.available,
+        added,
+        removed,
+        bgCount: state.bgCount,
+        listBeside: state.listBeside,
+        collapse,
+        loading: state.loading,
+        stale: state.stale && filesShown(),
+      },
+      headActions,
+    );
+  }
+  if (els.search) {
+    drawFilter(els.search, { browse: state.mode === 'browse', value: state.filterText }, headActions.filter);
+  }
+  drawFilesButton(els.btn, state.unseen.size);
+  // What the head holds changed: the tabs' names may have to give way.
+  const tabs = `${state.available}|${added}|${removed}|${state.bgCount}|${collapse}`;
+  if (tabs !== _tabsFitted) {
+    _tabsFitted = tabs;
+    fitTabs();
+  }
+}
+
+/** @type {import('./files-head-view.js').HeadActions} */
+const headActions = {
+  tab: (mode) => void setMode(mode),
+  toggleList: () => toggleList(),
+  collapse: () => {
+    tree.open.clear();
+    saveTree();
+    renderList();
+    els.list.scrollTop = 0;
+  },
+  refresh: () => {
+    if (state.mode === 'background') store.emit('panel-changed'); // lists anew
+    void refresh(); // the file tab's list, or (off it) the Changes count
+  },
+  close: () => setOpen(false),
+  filter: (text) => {
+    state.filterText = text;
+    state.filter = text.trim();
+    renderList();
+  },
+};
+
+/** Asked for by name, a row must show: a filter that might hide it goes. */
+function clearFilter() {
+  state.filterText = '';
+  state.filter = '';
+  drawHead();
 }
 
 /**
@@ -325,8 +384,7 @@ function updateVisibility() {
   const agent = store.agents.find((a) => a.name === store.agent);
   state.available = !!agent?.workspace;
   els.btn?.classList.toggle('lv-hidden', !state.available);
-  els.tabChanges.classList.toggle('lv-hidden', !state.available);
-  els.tabBrowse.classList.toggle('lv-hidden', !state.available);
+  drawHead();
   const phone = window.matchMedia('(max-width: 720px)').matches;
   if (!state.available) {
     if (filesShown()) setOpen(false, { persist: false });
@@ -350,14 +408,13 @@ function updateVisibility() {
 // remote folder).
 const MAX_TOUCHED = 500; // ChangesRequest.paths' cap (schemas.py)
 let _refreshSeq = 0; // the newest request; an older one's answer is stale
-let _refreshing = false; // the newest request is still out
-let _refreshAgain = false; // something changed while it was
+let _refreshAgain = false; // something changed while the newest was out
 let _refreshTimer = null;
 let _slowTimer = null;
 
 function queueRefresh() {
   if (!state.open || !state.available || _refreshTimer) return;
-  if (_refreshing) {
+  if (state.loading) {
     _refreshAgain = true;
     return;
   }
@@ -386,10 +443,9 @@ async function refresh() {
   if (state.mode !== 'changes') void refreshChangeMap();
   if (!filesShown()) return;
   const seq = ++_refreshSeq;
-  _refreshing = true;
+  state.loading = true;
   state.stale = false;
-  els.refresh.classList.remove('lv-stale');
-  els.refresh.classList.add('lv-loading');
+  drawHead();
   // An empty list says it is on its way only once the wait is felt (a
   // folder on another machine): a local one answers before the eye asks.
   clearTimeout(_slowTimer);
@@ -408,8 +464,8 @@ async function refresh() {
   }
   if (seq !== _refreshSeq) return; // a newer request owns the list now
   clearTimeout(_slowTimer);
-  _refreshing = false;
-  els.refresh.classList.remove('lv-loading');
+  state.loading = false;
+  drawHead();
   if (_refreshAgain) queueRefresh();
   state.failed = !!failure;
   if (failure) {
@@ -463,32 +519,13 @@ function applyChangeMap(changes) {
   state.gitKnown = true;
   state.changes = new Map(changes.files.map((f) => [f.path, f]));
   syncViewerViews(); // a file on screen may just have gained (or lost) a diff
-  renderChangeStat();
+  updateStat();
 }
 
-/** The Changes tab's "+12 −3": the lines this chat's own files changed. */
-function renderChangeStat() {
-  let added = 0;
-  let removed = 0;
-  for (const f of state.changes.values()) {
-    // Asked for by the chat on screen: a list asked for by the last one is not.
-    if (!f.touched || !state.touched.has(touchKey(f.path))) continue;
-    added += f.added || 0;
-    removed += f.removed || 0;
-  }
-  const stat = els.changesStat;
-  if (!stat) return;
-  stat.replaceChildren();
-  if (!added && !removed) return;
-  const part = (/** @type {string} */ cls, /** @type {string} */ text) => {
-    const span = document.createElement('span');
-    span.className = cls;
-    span.textContent = text;
-    stat.append(span);
-  };
-  if (added) part('lv-add', `+${added}`);
-  if (removed) part('lv-del', `\u2212${removed}`);
-  fitTabs();
+/** The Changes tab's "+12 −3", counted again from the change map. */
+function updateStat() {
+  state.stat = changeStat(state.changes.values(), (p) => state.touched.has(touchKey(p)));
+  drawHead();
 }
 
 // Off the Changes tab the change map is asked for on its own: for the tab's
@@ -532,7 +569,7 @@ function clearList() {
   state.gitKnown = false;
   state.failed = false;
   els.list.replaceChildren();
-  renderChangeStat();
+  updateStat();
 }
 
 function emptyNode(text) {
@@ -547,27 +584,17 @@ function selectTab(mode) {
   state.mode = mode;
   if (mode !== 'background') state.fileMode = mode;
   _mapSeq++; // a Browse map ask still out predates whatever this tab loads
-  for (const [tab, on] of [
-    [els.tabChanges, mode === 'changes'],
-    [els.tabBrowse, mode === 'browse'],
-    [els.tabBackground, mode === 'background'],
-  ]) {
-    tab.classList.toggle('lv-active', on);
-    tab.setAttribute('aria-selected', String(on));
-  }
   els.panel.classList.toggle('lv-background', mode === 'background');
   els.btn?.setAttribute('aria-expanded', String(filesShown()));
-  if (els.filter) els.filter.placeholder = t(mode === 'browse' ? 'files.filterTree' : 'files.filter');
   if (mode === 'browse') els.list.setAttribute('role', 'tree');
   else els.list.removeAttribute('role');
   if (mode === 'background') {
     // Whatever file listing is on its way is no longer asked for.
     _refreshSeq++;
-    _refreshing = false;
+    state.loading = false;
     clearTimeout(_slowTimer);
-    els.refresh.classList.remove('lv-loading', 'lv-stale');
-    els.collapse?.classList.add('lv-hidden');
   }
+  drawHead();
 }
 
 /**
@@ -893,9 +920,7 @@ const findRow = (path) => {
  */
 async function revealInTree(path, { open = false } = {}) {
   if (state.viewing && !isWide()) closeViewer();
-  // Asked for by name, the row must show: a filter that might hide it goes.
-  state.filter = '';
-  if (els.filter) els.filter.value = '';
+  clearFilter();
   syncTreeScope();
   for (const d of ancestorsOf(path)) tree.open.add(d);
   saveTree();
@@ -1226,7 +1251,7 @@ function renderList() {
       els.list.querySelector('.lv-file-row.lv-active') ||
       els.list.querySelector('.lv-file-row'),
   );
-  els.collapse?.classList.toggle('lv-hidden', state.mode !== 'browse' || !tree.open.size);
+  drawHead(); // Collapse all, for what is open
 }
 
 function renderTree(frag, needle) {
@@ -2398,49 +2423,27 @@ export function initFiles() {
   els.panel = document.getElementById('files-panel');
   els.btn = document.getElementById('files-btn');
   if (!els.panel || !els.btn) return;
-  els.tabChanges = document.getElementById('files-tab-changes');
-  els.tabBrowse = document.getElementById('files-tab-browse');
-  els.tabBackground = document.getElementById('files-tab-background');
-  els.changesStat = document.getElementById('files-changes-stat');
-  els.refresh = document.getElementById('files-refresh');
-  els.close = document.getElementById('files-close');
-  els.collapse = document.getElementById('files-collapse');
+  els.head = els.panel.querySelector('.lv-files-head');
+  els.search = els.panel.querySelector('.lv-files-search');
   els.list = document.getElementById('files-list');
   els.background = document.getElementById('background-list');
   els.viewerInfo = document.getElementById('files-viewer-info');
   els.viewer = document.getElementById('files-viewer');
   els.viewerChrome = document.getElementById('files-viewer-chrome');
   els.viewerBody = document.getElementById('files-viewer-body');
-  els.filter = document.getElementById('files-filter');
   els.modal = document.getElementById('file-modal');
   els.modalName = document.getElementById('file-modal-name');
   els.modalBody = document.getElementById('file-modal-body');
   els.modalClose = document.getElementById('file-modal-close');
   els.resizer = document.getElementById('files-resizer');
 
-  els.refresh.innerHTML = icon('refresh-cw', { size: 15 });
-  if (els.collapse) {
-    els.collapse.innerHTML = icon('chevrons-down-up', { size: 15 });
-    els.collapse.addEventListener('click', () => {
-      tree.open.clear();
-      saveTree();
-      renderList();
-      els.list.scrollTop = 0;
-    });
-  }
   els.list.addEventListener('keydown', listKeydown);
   els.list.addEventListener('focusin', (e) => {
     const row = e.target instanceof Element ? e.target.closest('.lv-file-row') : null;
     if (row) rove(/** @type {HTMLElement} */ (row));
   });
-  els.close.innerHTML = icon('x', { size: 16 });
   els.modalClose.innerHTML = icon('x', { size: 16 });
-  els.listToggle = document.getElementById('files-list-toggle');
-  if (els.listToggle) {
-    els.listToggle.innerHTML = icon('panel-right', { size: 15 });
-    syncListToggle();
-    els.listToggle.addEventListener('click', toggleList);
-  }
+  drawHead();
   renderChrome();
 
   if (els.resizer) initResizer();
@@ -2453,18 +2456,6 @@ export function initFiles() {
     if (filesShown()) return setOpen(false);
     if (state.mode === 'background') void setMode(state.fileMode);
     if (!state.open) setOpen(true);
-  });
-  els.close.addEventListener('click', () => setOpen(false));
-  els.refresh.addEventListener('click', () => {
-    if (state.mode === 'background') store.emit('panel-changed'); // lists anew
-    refresh(); // the file tab's list, or (off it) the Changes count
-  });
-  els.tabChanges.addEventListener('click', () => setMode('changes'));
-  els.tabBrowse.addEventListener('click', () => setMode('browse'));
-  els.tabBackground.addEventListener('click', () => setMode('background'));
-  els.filter?.addEventListener('input', () => {
-    state.filter = els.filter.value.trim();
-    renderList();
   });
   // The reader holds a clone, and clones carry no listeners — delegate its
   // live controls back to the panel, then re-mirror. "Load more" extends the
@@ -2545,8 +2536,7 @@ export function initFiles() {
     parked.changes = parked.browse = null;
     state.touched.clear();
     state.revs.clear();
-    state.filter = '';
-    if (els.filter) els.filter.value = '';
+    clearFilter();
     clearUnseen();
     closeViewer({ forget: false });
     clearList();
@@ -2558,8 +2548,7 @@ export function initFiles() {
   // (The tree follows the scope on its own: see syncTreeScope.)
   store.on('workspace-scope-changed', () => {
     parked.changes = parked.browse = null;
-    state.filter = '';
-    if (els.filter) els.filter.value = '';
+    clearFilter();
     closeViewer({ forget: false });
     clearList();
     if (state.open) refresh();
@@ -2586,7 +2575,7 @@ export function initFiles() {
     state.revs.clear();
     clearUnseen();
     state.entries = state.entries.filter((e) => !e.touched);
-    renderChangeStat();
+    updateStat();
     queueRender();
     queueRefresh();
   };
@@ -2604,7 +2593,7 @@ export function initFiles() {
     // Badge only live-run writes: replayed history re-emits old touches.
     if (filesShown() || !store.streaming) return;
     state.unseen.add(key);
-    renderBadge();
+    drawHead();
   });
   // A run ended — a task's, say, whose writes announce nothing here: the
   // open file picks up versions it kept.
@@ -2627,7 +2616,7 @@ export function initFiles() {
   });
   store.on('workspace-maybe-stale', () => {
     state.stale = true;
-    if (filesShown()) els.refresh.classList.add('lv-stale');
+    drawHead();
   });
   // A message's uploaded file (chat.js): a preview over the chat.
   store.on('preview-upload', (file) => void previewUpload(file));

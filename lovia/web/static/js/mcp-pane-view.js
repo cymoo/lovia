@@ -172,12 +172,24 @@ function ListHead({ add = null }) {
  */
 function ServerRow({ server: s, writable, testing, here = undefined, actions }) {
   const row = rowView(s, { writable, testing, here, t });
+  // An editor opened during this row's own write would hold the server as it
+  // was, and saving it would undo the write.
+  const [writing, setWriting] = useState(false);
+  /** @param {() => Promise<unknown>} write */
+  const own = async (write) => {
+    setWriting(true);
+    try {
+      await actions.act(write);
+    } finally {
+      setWriting(false);
+    }
+  };
   const remove = async () => {
     if (!(await confirmDialog(t('mcp.deleteConfirm', { name: s.name })))) return;
-    await actions.act(() => api.deleteMcpServer(s.name));
+    await own(() => api.deleteMcpServer(s.name));
   };
   const flip = (/** @type {boolean} */ on) =>
-    actions.act(() => (here ? actions.setHere('global', s.name, on) : api.setMcpServerEnabled(s.name, on)));
+    own(() => (here ? actions.setHere('global', s.name, on) : api.setMcpServerEnabled(s.name, on)));
   return html`
     <div class=${cls('lv-model-row lv-mcp-row', !row.on && 'lv-off')}>
       <div class="lv-model-row-info">
@@ -208,7 +220,11 @@ function ServerRow({ server: s, writable, testing, here = undefined, actions }) 
           disabled=${testing}
           onClick=${() => actions.test([s.name])}
         />
-        <${GhostButton} label=${t('mcp.edit')} onClick=${() => actions.open(s.name)} />
+        <${GhostButton}
+          label=${t('mcp.edit')}
+          disabled=${writing}
+          onClick=${() => actions.open(s.name)}
+        />
         ${row.canDelete &&
         html`
           <${GhostButton}
@@ -704,20 +720,40 @@ function McpPane({ shared, projects }) {
   const testing = useRef(/** @type {Set<string>} */ (new Set()));
   const [testingNow, setTestingNow] = useState(() => new Set(testing.current));
 
-  /** Read the picked project's servers; nothing to read in the global scope. */
-  const loadListing = async () => {
+  const newest = useRef(/** @type {Promise<void>} */ (Promise.resolve()));
+  /**
+   * Read the picked project's servers; nothing to read in the global scope.
+   * Settles once the newest read asked for is drawn: a read overtaken by a
+   * newer one is dropped and waits for that one.
+   */
+  const loadListing = () => {
     const mine = ++asked.current;
-    const { layer, root } = pickNow.current;
-    if (layer !== 'project') {
-      setListing(null);
-      return;
-    }
-    const read = await api.getProjectMcp(root ? { root } : {});
-    if (mine === asked.current) setListing(read);
+    const load = (async () => {
+      const { layer, root } = pickNow.current;
+      if (layer !== 'project') {
+        setListing(null);
+        return;
+      }
+      const read = await api.getProjectMcp(root ? { root } : {});
+      if (mine === asked.current) setListing(read);
+      else await newest.current;
+    })();
+    newest.current = load;
+    return load;
   };
 
   useLayoutEffect(() => {
-    const off = store.on('config-loaded', () => setConfig(cfg()));
+    const off = store.on('config-loaded', () => {
+      if (pickNow.current.layer !== 'project') {
+        setConfig(cfg());
+        return;
+      }
+      // A project's rows say what its listing says of the config's servers:
+      // the config is drawn with a listing read after it.
+      loadListing()
+        .catch(() => {})
+        .then(() => setConfig(cfg()));
+    });
     setConfig(cfg()); // what loaded before the listener did
     // Runs record each server's connection as they start, so what this page
     // cached may be behind: shown now, then what the server says — with the

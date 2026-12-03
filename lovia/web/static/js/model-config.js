@@ -14,6 +14,17 @@ import { t } from './i18n.js';
 import { toast } from './toast.js';
 import { confirmDialog, segmented } from './ui.js';
 import { icon } from './icons.js';
+import { drawModelChip } from './model-chip-view.js';
+import {
+  activeProfile,
+  chipFace,
+  followSession,
+  menuRows,
+  ownProfile,
+  pickedModel,
+  pickValue,
+  profileName,
+} from './model-pick.js';
 
 // Refreshes are numbered as asked; `_configShown` is the one in the cache.
 let _configAsked = 0;
@@ -36,6 +47,7 @@ export async function loadConfig() {
   if (mine > _configShown) {
     _configShown = mine;
     store.modelConfig = doc;
+    drawChip();
     store.emit('config-loaded', doc);
   }
   return store.modelConfig;
@@ -51,29 +63,34 @@ export function cfg() {
 // one (a PATCH; the next run is on it). null: the default, whatever it is
 // then — so a chat that never picked one follows a change of default.
 
-/** The new chat's pick. @type {string | null} */
-let _draftModel = null;
 /**
- * The open chat's pick; undefined until its row or detail says (shown as
- * the default meanwhile, but a pick then is always sent).
- * @type {string | null | undefined}
+ * Written only by setPick. Starts as an open chat on the default, as the
+ * page is before the first chat is known.
+ * @type {import('./model-pick.js').PickState}
  */
-let _chatModel = null;
-/** The chat `_chatModel` is of; null: a new chat. @type {string | null} */
-let _modelOf = null;
+let _pick = { modelOf: null, draft: null, chat: null };
 
 /** The id the composer's chat picked, if it is still a configured model. */
-function pickedModel() {
-  const id = store.sessionId ? _chatModel : _draftModel;
-  return id && cfg()?.models.some((/** @type {any} */ m) => m.id === id) ? id : null;
-}
+const picked = () => pickedModel(cfg(), store.sessionId, _pick.draft, _pick.chat);
 
 /** The model the composer's chat runs on: its own pick, else the default. */
-function activeProfile() {
-  const c = cfg();
-  if (!c) return null;
-  const id = pickedModel() ?? c.roles.chat;
-  return c.models.find((/** @type {any} */ m) => m.id === id) || null;
+const profile = () => activeProfile(cfg(), picked());
+
+/**
+ * The one way to change the chat's model: apply it, redraw the chip, then
+ * tell the composer (context ring, attach) if the picked model changed.
+ * @param {import('./model-pick.js').PickState} next
+ */
+function setPick(next) {
+  const before = picked();
+  _pick = next;
+  drawChip();
+  if (picked() !== before) store.emit('chat-model-changed');
+}
+
+/** The open chat changed, or what is known of it did. */
+function followChat(/** @type {string | null} */ id, /** @type {any} */ row) {
+  setPick(followSession(_pick, id, row, store.streaming));
 }
 
 /**
@@ -81,7 +98,7 @@ function activeProfile() {
  * (its own applies) or the default. Read by the composer's send.
  */
 export function draftChatModel() {
-  return store.sessionId ? undefined : pickedModel() ?? undefined;
+  return store.sessionId ? undefined : picked() ?? undefined;
 }
 
 /**
@@ -91,9 +108,7 @@ export function draftChatModel() {
  * @returns {{ model: string, window: number | null } | null}
  */
 export function chatModelInfo() {
-  const id = pickedModel();
-  if (!id || id === cfg()?.roles.chat) return null;
-  const p = activeProfile();
+  const p = ownProfile(cfg(), picked(), profile());
   return p ? { model: p.model, window: p.window ?? null } : null;
 }
 
@@ -104,28 +119,8 @@ export function chatModelInfo() {
  * @returns {boolean | null}
  */
 export function chatModelSeesImages() {
-  const id = pickedModel();
-  if (!id || id === cfg()?.roles.chat) return null;
-  const p = activeProfile();
+  const p = ownProfile(cfg(), picked(), profile());
   return p ? !!p.sees_images : null;
-}
-
-/** The open chat changed, or what is known of it did. */
-function syncChatModel(/** @type {string | null} */ id, /** @type {any} */ row) {
-  const wasNew = _modelOf === null;
-  const before = pickedModel();
-  _modelOf = id;
-  if (!id) _draftModel = null;
-  else if (row) _chatModel = row.model ?? null;
-  // A new chat that just got its id was saved with the draft's pick.
-  else if (wasNew && store.streaming) _chatModel = _draftModel;
-  else _chatModel = undefined;
-  updateChip();
-  if (pickedModel() !== before) store.emit('chat-model-changed');
-}
-
-function profileName(p) {
-  return p?.display_name || p?.model || '';
 }
 
 /** The display host of a base URL; tolerant of scheme-less values. */
@@ -1289,21 +1284,28 @@ export function buildAboutPane() {
 
 // ---- Composer chip --------------------------------------------------------
 
-let _chip = null;
-let _chipMenu = null;
+/** The chip's own container, once mounted. @type {HTMLElement | null} */
+let _chipRoot = null;
 
-function chipLabel() {
-  if (!store.configured) return t('cfg.chipSetup');
-  const p = activeProfile();
-  return p ? profileName(p) : '…';
-}
-
-function updateChip() {
-  if (!_chip) return;
-  const label = _chip.querySelector('.lv-model-chip-label');
-  if (label) label.textContent = chipLabel();
-  const p = activeProfile();
-  _chip.title = p ? t('cfg.chip', { name: p.model }) : t('cfg.chipSetup');
+/**
+ * Draw the chip from the config and the chat's model as they are now. Called
+ * by setPick and loadConfig — what the chip shows changes nowhere else.
+ */
+function drawChip() {
+  if (!_chipRoot) return;
+  const c = cfg();
+  const p = profile();
+  const face = chipFace(store.configured, c, p, t);
+  drawModelChip(
+    _chipRoot,
+    {
+      configured: store.configured,
+      ...face,
+      menuTitle: t(store.sessionId ? 'cfg.chatModelTitle' : 'cfg.newChatModelTitle'),
+      rows: c ? menuRows(c, p?.id, t) : null,
+    },
+    chipActions,
+  );
 }
 
 /**
@@ -1315,7 +1317,6 @@ async function makeDefault(id) {
   await api.setRoles({ chat: id });
   await loadConfig();
   toast(t('cfg.madeDefault', { name: profileName(cfg()?.models.find((m) => m.id === id)) }));
-  updateChip();
   await refreshAgents();
 }
 
@@ -1326,14 +1327,14 @@ async function makeDefault(id) {
  */
 async function pickModel(id) {
   const c = cfg();
-  const value = id === c.roles.chat ? null : id;
+  const value = pickValue(c, id);
   const name = profileName(c.models.find((/** @type {any} */ m) => m.id === id));
   if (!store.sessionId) {
-    _draftModel = value;
+    setPick({ ..._pick, draft: value });
   } else {
     const chat = store.sessionId;
     const before = _picks.get(chat);
-    if (value === (before ? before.value : _chatModel)) return;
+    if (value === (before ? before.value : _pick.chat)) return;
     // One at a time per chat, in the order picked: the server keeps the last
     // to arrive, and that has to be the last one picked.
     const sent = (before ? before.sent.catch(() => {}) : Promise.resolve()).then(() =>
@@ -1351,12 +1352,10 @@ async function pickModel(id) {
     if (row) row.model = value;
     // Another chat is on screen by now: the pick was that one's, not this.
     if (store.sessionId !== chat) return;
-    _chatModel = value;
     // A reply in progress finishes on the model it began on.
     toast(t(store.streaming ? 'cfg.modelNextRun' : 'cfg.switched', { name }));
+    setPick({ ..._pick, chat: value });
   }
-  updateChip();
-  store.emit('chat-model-changed');
 }
 
 // The agent list carries the model id + workspace/vision capabilities the
@@ -1370,126 +1369,46 @@ export async function refreshAgents() {
   }
 }
 
-function closeChipMenu() {
-  if (_chipMenu) {
-    _chipMenu.remove();
-    _chipMenu = null;
-    _chip?.setAttribute('aria-expanded', 'false');
-  }
+async function openModelSettings() {
+  const { openSettings } = await import('./settings.js');
+  openSettings('models');
 }
 
-/** The composer's model menu. */
-async function openChipMenu() {
-  if (!_chip) return;
-  if (_chipMenu) {
-    closeChipMenu();
-    return;
-  }
-  if (!cfg()) {
-    try {
-      await loadConfig();
-    } catch {
-      return;
-    }
-  }
-  // A new chat's first message is out and its chat not created yet: it went
-  // with the draft's model, so a pick now would be silently lost.
-  if (!store.sessionId && store.streaming) return;
-  const c = cfg();
-  const menu = el('div', 'lv-model-chip-menu');
-  menu.setAttribute('role', 'menu');
-  menu.appendChild(
-    el(
-      'div',
-      'lv-model-chip-menu-title',
-      t(store.sessionId ? 'cfg.chatModelTitle' : 'cfg.newChatModelTitle'),
-    ),
-  );
-  const current = activeProfile()?.id;
-  /**
-   * @param {string} label
-   * @param {string} id
-   * @param {string} [sub]
-   */
-  const option = (label, id, sub) => {
-    const on = current === id;
-    const item = el('button', 'lv-model-chip-item');
-    item.setAttribute('type', 'button');
-    item.setAttribute('role', 'menuitemradio');
-    item.setAttribute('aria-checked', String(on));
-    item.appendChild(el('span', 'lv-model-chip-item-name', label));
-    if (sub) item.appendChild(el('span', 'lv-model-chip-item-sub', sub));
-    if (on) item.insertAdjacentHTML('beforeend', icon('check', { size: 15 }));
-    item.addEventListener('click', async () => {
-      closeChipMenu();
+/** @type {import('./model-chip-view.js').ChipActions} */
+const chipActions = {
+  setup: openModelSettings,
+  async canOpen() {
+    if (!cfg()) {
       try {
-        await pickModel(id);
-      } catch (err) {
-        toast(String(err.message || err), { type: 'error' });
+        await loadConfig();
+      } catch {
+        return false;
       }
-    });
-    menu.appendChild(item);
-  };
-  for (const p of c.models) {
-    // The default says so: a chat on it moves when the default does.
-    const notes = [
-      p.id === c.roles.chat ? t('cfg.default') : null,
-      p.vision === 'off' ? t('cfg.visionBadge') : null,
-    ].filter(Boolean);
-    option(profileName(p), p.id, notes.join(' · ') || undefined);
-  }
-  menu.appendChild(el('div', 'lv-model-chip-menu-divider'));
-  const manage = el('button', 'lv-model-chip-item lv-manage');
-  manage.setAttribute('type', 'button');
-  manage.appendChild(el('span', 'lv-model-chip-item-name', t('cfg.manageModels')));
-  manage.addEventListener('click', async () => {
-    closeChipMenu();
-    const { openSettings } = await import('./settings.js');
-    openSettings('models');
-  });
-  menu.appendChild(manage);
-
-  _chip.insertAdjacentElement('afterend', menu);
-  // Over its chip: right edges in line (both measure from the composer bar).
-  const bar = menu.offsetParent;
-  if (bar) menu.style.right = `${bar.clientWidth - _chip.offsetLeft - _chip.offsetWidth}px`;
-  _chipMenu = menu;
-  _chip.setAttribute('aria-expanded', 'true');
-}
+    }
+    // A new chat's first message is out and its chat not created yet: it went
+    // with the draft's model, so a pick now would be silently lost.
+    return !(!store.sessionId && store.streaming);
+  },
+  async pick(id) {
+    try {
+      await pickModel(id);
+    } catch (err) {
+      toast(String(err.message || err), { type: 'error' });
+    }
+  },
+  manage: openModelSettings,
+};
 
 function initModelChip() {
   // The composer bar's sending end, before the context ring and Send.
   const ring = document.getElementById('context-ring');
   const end = ring?.parentElement;
-  if (!ring || !end || _chip) return;
-  const chip = el('button', 'lv-model-chip');
-  chip.id = 'model-chip';
-  chip.setAttribute('type', 'button');
-  chip.setAttribute('aria-haspopup', 'menu');
-  chip.setAttribute('aria-expanded', 'false');
-  chip.appendChild(el('span', 'lv-model-chip-label', chipLabel()));
-  chip.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    if (!store.configured) {
-      const { openSettings } = await import('./settings.js');
-      openSettings('models');
-      return;
-    }
-    openChipMenu();
-  });
-  end.insertBefore(chip, ring);
-  _chip = chip;
-  document.addEventListener('click', (e) => {
-    if (_chipMenu && !_chipMenu.contains(/** @type {Node} */ (e.target))) closeChipMenu();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && _chipMenu) {
-      e.stopPropagation();
-      closeChipMenu();
-    }
-  });
+  if (!ring || !end || _chipRoot) return;
+  _chipRoot = el('span', 'lv-model-chip-root');
+  end.insertBefore(_chipRoot, ring);
+  drawChip();
   // The label needs the config; fetch lazily so embedderless boots stay lean.
-  loadConfig().then(updateChip).catch(() => {});
+  loadConfig().catch(() => {});
 }
 
 // ---- wiring ---------------------------------------------------------------
@@ -1502,10 +1421,7 @@ function _onConfigChanged(data) {
     return;
   }
   loadConfig()
-    .then(() => {
-      updateChip();
-      refreshAgents();
-    })
+    .then(() => refreshAgents())
     .catch(() => {});
 }
 
@@ -1521,13 +1437,10 @@ export function initModelConfig() {
   // The open chat's own model: from its list row, then from its detail
   // (a task chat, or one the list doesn't carry).
   store.on('session-id', (/** @type {string | null} */ id) =>
-    syncChatModel(id, id ? store.sessions.find((s) => s.id === id) : null),
+    followChat(id, id ? store.sessions.find((s) => s.id === id) : null),
   );
   store.on('session-meta', (/** @type {any} */ detail) => {
-    if (detail?.id === store.sessionId) syncChatModel(detail.id, detail);
+    if (detail?.id === store.sessionId) followChat(detail.id, detail);
   });
-  store.on('open-model-settings', async () => {
-    const { openSettings } = await import('./settings.js');
-    openSettings('models');
-  });
+  store.on('open-model-settings', openModelSettings);
 }

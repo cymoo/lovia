@@ -4,8 +4,8 @@
 // focused button stays focused and an open menu keeps its anchor. The body
 // (#files-viewer-body) is files.js's own and is never touched here.
 import { Fragment, h, render } from '../vendor/preact.js';
+import { glyph } from './glyph.js';
 import { markupLabel, t } from './i18n.js';
-import { ICONS } from './icons.js';
 import { formatTimeSmart } from './util.js';
 
 /**
@@ -24,21 +24,6 @@ import { formatTimeSmart } from './util.js';
  * @property {() => void} restore
  * @property {() => void} now
  */
-
-/** As icons.js's `icon()`, as an element. @param {string} name @param {number} size */
-const glyph = (name, size) =>
-  h('svg', {
-    width: size,
-    height: size,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': 1.75,
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round',
-    'aria-hidden': 'true',
-    dangerouslySetInnerHTML: { __html: ICONS[name] || '' },
-  });
 
 /** @param {...(string | false | null)} names */
 const cls = (...names) => names.filter(Boolean).join(' ');

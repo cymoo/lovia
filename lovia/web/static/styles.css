@@ -8960,7 +8960,8 @@ body.lv-files-resizing {
 .lv-cfg-extra textarea.lv-invalid {
   border-color: var(--lv-danger);
 }
-.lv-cfg-extra-error {
+.lv-cfg-extra-error,
+.lv-cfg-field-error {
   color: var(--lv-danger);
 }
 .lv-cfg-extra-chips {

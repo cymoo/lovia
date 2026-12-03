@@ -27,6 +27,7 @@ from .test_models_pane import (
     form_title,
     labelled,
     names,
+    open_advanced,
     open_form,
     open_models,
     page,  # noqa: F401  (a fixture)
@@ -209,17 +210,31 @@ def test_a_blank_model_id_is_refused_here_by_name(
     page: Any,  # noqa: F811  (the fixture)
     url: str,  # noqa: F811  (the fixture)
 ) -> None:
+    page.set_viewport_size({"width": 1500, "height": 600})
     load(page, url)
     open_models(page)
     add_model(page)
     labelled(page, "Display name").fill("Nameless")
-    labelled(page, "Model ID").fill("  ")
+    model = labelled(page, "Model ID")
+    model.fill("  ")
+    open_advanced(page)  # the form is long; the bottom box far below
     posts = sent(page, "POST")
     button(page, "Save").click()
-    expect(pane(page).locator(".lv-cfg-error")).to_have_text("Model ID is required")
-    expect(labelled(page, "Model ID")).to_be_focused()
+    # Said under the field, which describes it and has the focus; both in sight.
+    expect(model).to_be_focused()
+    said_id = model.get_attribute("aria-describedby")
+    said = page.locator(f"#{said_id}")
+    expect(said).to_be_visible()
+    expect(said).to_have_text("Model ID is required")
+    expect(pane(page).locator(".lv-cfg-error")).to_be_hidden()
     settled(page)
+    assert in_view(page, f"#{model.get_attribute('id')}")
+    assert in_view(page, f"#{said_id}")
     assert posts == []
+    # Typing in the field takes the message away.
+    page.keyboard.type("m")
+    expect(said).to_have_count(0)
+    expect(model).not_to_have_attribute("aria-describedby", re.compile(".*"))
 
 
 def test_a_disabled_test_button_looks_disabled(

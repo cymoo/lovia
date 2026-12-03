@@ -80,18 +80,21 @@ function Field({ label, id = undefined, hint = undefined, children }) {
 
 /**
  * A one-line text field, controlled.
+ * `problem`: the id of a message under it saying what is wrong, while one shows.
  * @param {{ id: string, value: string, onValue: (v: string) => void, mono?: boolean,
- *   placeholder?: string, maxlength?: string, inputmode?: string }} props
+ *   placeholder?: string, maxlength?: string, inputmode?: string, problem?: string }} props
  */
-function TextInput({ id, value, onValue, mono = false, placeholder = '', maxlength, inputmode }) {
+function TextInput(props) {
+  const { id, value, onValue, mono = false, placeholder = '', maxlength, inputmode, problem } = props;
   return html`
     <input
-      class=${cls('lv-dialog-input lv-cfg-input', mono && 'lv-mono')}
+      class=${cls('lv-dialog-input lv-cfg-input', mono && 'lv-mono', problem && 'lv-invalid')}
       type="text"
       placeholder=${placeholder}
       maxlength=${maxlength}
       inputmode=${inputmode}
       id=${id}
+      aria-describedby=${problem}
       value=${value}
       onInput=${(/** @type {any} */ e) => onValue(e.currentTarget.value)}
     />
@@ -472,6 +475,8 @@ function ModelForm({ config, id, onBack, onSaved }) {
   const [stored] = useState(() => (id ? config.models.find((/** @type {any} */ m) => m.id === id) : null));
   const [draft, setDraft] = useState(() => draftOf(stored));
   const [saving, setSaving] = useState(false);
+  // Save refused for a blank Model ID: said under the field until it is typed in.
+  const [modelMissing, setModelMissing] = useState(false);
   // Hidden, the last error keeps its text (as it always has).
   const [error, setError] = useState({ text: '', shown: false });
   const errorBox = useRef(/** @type {HTMLElement | null} */ (null));
@@ -550,7 +555,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
       return;
     }
     if (!body.model) {
-      setError({ text: t('cfg.modelIdRequired'), shown: true });
+      setModelMissing(true);
       document.getElementById(ids.model)?.focus();
       return;
     }
@@ -632,8 +637,18 @@ function ModelForm({ config, id, onBack, onSaved }) {
             mono=${true}
             placeholder="deepseek-v4-pro"
             value=${draft.model}
-            onValue=${field('model')}
+            onValue=${(/** @type {string} */ v) => {
+              set({ model: v });
+              setModelMissing(false);
+            }}
+            problem=${modelMissing ? `${ids.model}-missing` : undefined}
           />
+          ${modelMissing &&
+          html`
+            <div id=${`${ids.model}-missing`} class="lv-cfg-hint lv-cfg-field-error">
+              ${t('cfg.modelIdRequired')}
+            </div>
+          `}
         <//>
         <${Field} label=${t('cfg.name')} id=${ids.name} hint=${t('cfg.nameHint')}>
           <${TextInput}

@@ -181,6 +181,15 @@ test('a row: open, running, waiting, commands, pinned — in that order', () => 
   assert.equal(rowView(chat('b'), input()).cls, 'lv-session-item');
 });
 
+test('a row whose dot comes or goes gets a key of its own (drawn anew)', () => {
+  const key = (over, s = chat('a')) => rowView(s, input(over)).key;
+  assert.equal(key({}), 'a');
+  assert.equal(key({ openId: 'a' }), 'a'); // other state is patched in place
+  assert.equal(key({ running: new Set(['a']) }), 'a dot');
+  assert.equal(key({ runs: new Map([['a', { status: 'waiting' }]]) }), 'a dot');
+  assert.equal(key({}, chat('a', { processes_running: 1 })), 'a dot');
+});
+
 test('a row marks a branch and a schedule\'s chat, and names its agent when there is a choice', () => {
   assert.equal(rowView(chat('a', { origin_kind: 'fork' }), input()).mark, 'fork');
   assert.equal(rowView(chat('a', { origin_kind: 'schedule' }), input()).mark, 'schedule');

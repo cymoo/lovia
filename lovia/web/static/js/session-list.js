@@ -36,6 +36,7 @@ export const GROUP_STEP = 10;
  * One chat's row. `end` is what follows the title: how long ago it was
  * active, that it is archived, or its folder.
  * @typedef {object} RowView
+ * @property {string} key
  * @property {any} chat
  * @property {string} cls
  * @property {boolean} waiting Its run is suspended on a card.
@@ -125,12 +126,18 @@ export function labelView(input) {
  */
 export function rowView(s, input, { age = false, folder = false } = {}) {
   const waiting = input.runs.get(s.id)?.status === 'waiting';
+  const running = input.running.has(s.id);
+  const dot = running || waiting || !!s.processes_running;
   return {
+    // A row whose dot comes or goes is drawn anew: patched in place in the
+    // same frame as a row moves, Chromium (145) kept its title's layout from
+    // before the class changed, and the dot sat at the row's end.
+    key: dot ? `${s.id} dot` : s.id,
     chat: s,
     cls: cls(
       'lv-session-item',
       s.id === input.openId && 'lv-active',
-      input.running.has(s.id) && 'lv-running',
+      running && 'lv-running',
       waiting && 'lv-waiting',
       s.processes_running && 'lv-commands',
       s.pinned && 'lv-pinned',

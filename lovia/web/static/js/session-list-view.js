@@ -204,7 +204,7 @@ function Group({ view, on }) {
       ${!g.collapsed &&
       html`
         <div class="lv-ws-group-rows">
-          ${view.rows.map((row) => html`<${Row} key=${row.chat.id} row=${row} on=${on} />`)}
+          ${view.rows.map((row) => html`<${Row} key=${row.key} row=${row} on=${on} />`)}
           ${!g.chats.length && html`<div class="lv-ws-group-empty">${t('ws.empty')}</div>`}
           ${pager &&
           html`
@@ -246,7 +246,7 @@ function List({ body, on }) {
       : body.items.map((item) =>
           'heading' in item
             ? html`<div key=${item.heading} class="lv-session-group">${t(item.heading)}</div>`
-            : html`<${Row} key=${item.chat.id} row=${item} on=${on} />`,
+            : html`<${Row} key=${item.key} row=${item} on=${on} />`,
         );
   // A flat list (or a search) holding more than its window: widen it.
   return html`

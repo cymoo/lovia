@@ -31,6 +31,7 @@ from .test_sidebar import (
     serving_site,
     settle,
 )
+from .test_sidebar_runs import RUNNING, Model, start_run
 
 pytestmark = pytest.mark.browser
 
@@ -49,10 +50,25 @@ RETITLED = """(() => {
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
+def model() -> Iterator[Model]:
+    m = Model()
+    yield m
+    m.gate.set()
+    m.server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:
     root = tmp_path_factory.mktemp("sidebar-rewrite")
-    with serving_site(root, "http://127.0.0.1:9/v1") as s:
+    with serving_site(root, model.url) as s:
         yield s
+
+
+@pytest.fixture(autouse=True)
+def held_model(model: Model) -> Iterator[None]:
+    model.gate.clear()
+    yield
+    model.gate.set()  # no run outlives its test
 
 
 @pytest.fixture
@@ -99,6 +115,43 @@ def answered_late(
         settle(page)
 
     return answered, release
+
+
+# The run dot is drawn right after the title: the title shrinks to its text.
+# Its box and its text's, and the dot's left edge (the ::after, measured as
+# the space between the title and what follows it).
+TITLE_AND_DOT = """(item) => {
+  const title = item.querySelector('.lv-session-title');
+  const text = document.createRange();
+  text.selectNodeContents(title);
+  const next = item.querySelector('.lv-session-age, .lv-session-folder');
+  return {
+    title: title.getBoundingClientRect().right,
+    text: text.getBoundingClientRect().right,
+    next: next.getBoundingClientRect().left,
+  };
+}"""
+
+
+def test_a_run_on_a_drawn_row_puts_its_dot_after_the_title(
+    page: Any, site: Site, model: Model
+) -> None:
+    ids = site.chats(chat("Working", age=60), chat("Watching", age=30))
+    open_app(page, site, ids["Watching"])
+    events_open(page)
+    item = row(page, "Working")
+    before = item.evaluate(TITLE_AND_DOT)
+    assert before["title"] > before["text"] + 20  # idle: the title fills the row
+    sent = start_run(site, ids["Working"])
+    expect(item).to_have_class(RUNNING)
+    lists_in(page)
+    box = item.evaluate(TITLE_AND_DOT)
+    # The title ends where its text does; the dot, then a gap, then the age.
+    assert box["title"] <= box["text"] + 1, box
+    assert box["next"] - box["title"] > 20, box
+    model.gate.set()
+    assert sent.answer()[0] == 200
+    expect(item).not_to_have_class(RUNNING)
 
 
 def test_a_list_answered_after_a_rename_keeps_the_new_title(

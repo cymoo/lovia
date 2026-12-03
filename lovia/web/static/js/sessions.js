@@ -12,7 +12,7 @@ import { notificationsEnabled, playCompletionSound } from './settings.js';
 import { addWorkspaceDialog, canAddWorkspace, setCollapsed, sidebarGroups } from './workspaces.js';
 import { closeView, currentView, openView } from './views.js';
 import { OPEN_SESSION_EVENT } from './builtin-views.js';
-import { GROUP_PAGE, labelView, listBody, listed } from './session-list.js';
+import { GROUP_PAGE, drawKey, labelView, listBody, listed } from './session-list.js';
 import { drawSessionList } from './session-list-view.js';
 
 const sessionsList = document.getElementById('sessions-list');
@@ -38,6 +38,8 @@ let _hasMore = false;
 const _groupShown = new Map();
 // The newest load wins: an older one answering late must not redraw.
 let _loadSeq = 0;
+// List requests sent and not answered yet.
+let _listsOut = 0;
 
 // How the list is laid out where chats work in folders: a group per folder,
 // or one list by date (the label's view menu; kept per browser).
@@ -518,6 +520,7 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
   const archived = _showArchived && !query; // a search covers both
   const grouped = !query && !archived && canAddWorkspace() && sidebarView() === 'groups';
   const runsStamp = ++_runsSent;
+  _listsOut += 1;
   try {
     const [sessions, runs] = await Promise.all([
       // Fetch one row past the page: its presence answers "is there more?"
@@ -572,6 +575,8 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
     store.emit('sessions-loaded', store.sessions);
   } catch (err) {
     console.error('loadSessions:', err);
+  } finally {
+    _listsOut -= 1;
   }
 }
 
@@ -616,6 +621,8 @@ function scheduleMidnightRender() {
 // The label row over the list: emptied once, on the first draw, to be the
 // Preact root of its own (until then it shows the page's markup).
 let _label = /** @type {HTMLElement | null | undefined} */ (undefined);
+// What the list was last drawn from (drawKey).
+let _drawn = '';
 
 /** What the list's controls do (session-list-view.js draws them). */
 const _listActions = {
@@ -672,6 +679,9 @@ function renderSessions() {
     agents: store.agents.length > 1,
     now: new Date(),
   };
+  const key = drawKey(input);
+  if (key === _drawn) return;
+  _drawn = key;
   drawSessionList(sessionsList, _label, { label: labelView(input), body: listBody(input) }, _listActions);
   syncHeader();
 }
@@ -729,7 +739,14 @@ export function updateSessionTitle(sessionId, title) {
   const s = store.sessions.find(s => s.id === sessionId);
   if (s) s.title = title;
   if (_openMeta?.id === sessionId) _openMeta.title = title;
-  renderSessions();
+  // Only a listed chat has a row to redraw: before the first list lands
+  // there is nothing to draw.
+  if (s) {
+    renderSessions();
+    // A list asked for before the rename may answer with the old title: ask
+    // again, and that newer load drops the older answer.
+    if (_listsOut) void loadSessions();
+  }
   // The header, if this is the open chat (falling back when cleared).
   if (sessionId === store.sessionId && chatTitleEl) {
     chatTitleEl.textContent = title || t('session.newChat');

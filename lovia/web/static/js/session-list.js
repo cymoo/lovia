@@ -70,6 +70,26 @@ export const GROUP_STEP = 10;
 /** @param {...(string | false | null | undefined | 0)} names */
 const cls = (...names) => names.filter(Boolean).join(' ');
 
+/**
+ * A cheap fingerprint of what the list draws from `input`: equal keys draw
+ * the same, so an unchanged snapshot (a poll, say) skips the draw.
+ * @param {ListInput} input
+ */
+export function drawKey(input) {
+  return JSON.stringify([
+    input.now.toDateString(), // the date groups move at midnight
+    input.chats.map((s) => [
+      s.id, s.title ?? '', s.updated_at, !!s.pinned, s.agent ?? '', s.origin_kind ?? '',
+      s.workspace_root ?? '', !!s.archived, s.processes_running ?? 0,
+    ]),
+    input.groups?.map((g) => [g.key, g.label, g.kind, g.collapsed, g.workspace?.id ?? null, g.chats.length]),
+    input.searching, input.archived, input.view, input.canAdd, input.hasMore,
+    [...input.shown], input.openId, [...input.running].sort(),
+    [...input.runs].map(([id, r]) => `${id}:${r.status}`).sort(),
+    input.agents,
+  ]);
+}
+
 /** The chats the list shows: a task chat belongs to its chat's Background tab. @param {any[]} sessions */
 export function listed(sessions) {
   return sessions.filter((s) => !s.parent_id);

@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import {
   GROUP_PAGE,
   GROUP_STEP,
+  drawKey,
   groupView,
   labelView,
   listBody,
@@ -46,6 +47,32 @@ const group = (key, chats, over = {}) => ({
   key, root: key, label: key, kind: 'added', chats, collapsed: false, ...over,
 });
 const rowIds = (body) => body.items.map((i) => ('heading' in i ? `# ${i.heading}` : i.chat.id));
+
+test('the draw key: an equal snapshot draws the same; what a row or a group shows changes it', () => {
+  const base = () => input({ chats: [chat('a')], groups: [group('/ws', [chat('a')])] });
+  assert.equal(drawKey(base()), drawKey(base()));
+  const changes = [
+    { chats: [chat('a', { title: 'renamed' })] },
+    { chats: [chat('a', { processes_running: 1 })] },
+    { groups: [group('/ws', [chat('a')], { collapsed: true })] },
+    { groups: [group('/ws', [chat('a')], { label: 'Renamed folder' })] },
+    { openId: 'a' },
+    { running: new Set(['a']) },
+    { runs: new Map([['a', { status: 'waiting' }]]) },
+    { shown: new Map([['/ws', 15]]) },
+    { view: 'flat' },
+    { archived: true },
+    { searching: true },
+    { hasMore: true },
+    { agents: true },
+    { now: new Date(2026, 5, 16, 0, 0) },
+  ];
+  for (const over of changes) {
+    assert.notEqual(drawKey({ ...base(), ...over }), drawKey(base()), JSON.stringify(Object.keys(over)));
+  }
+  // The same day, later: nothing a row shows by date moved.
+  assert.equal(drawKey({ ...base(), now: new Date(2026, 5, 15, 18, 0) }), drawKey(base()));
+});
 
 test('task chats are not listed', () => {
   assert.deepEqual(listed([chat('a'), chat('t', { parent_id: 'a' })]).map((s) => s.id), ['a']);

@@ -73,10 +73,11 @@ let _forms = 0;
 // at a time in click order (each rebuilds the agents), and the servers being
 // tested, whose rows say so until the answer is in.
 let writes = /** @type {Promise<unknown>} */ (Promise.resolve());
-const testing = /** @type {Set<string>} */ (new Set());
+/** Each server being tested, and its newest test. */
+const testing = /** @type {Map<string, Promise<unknown>>} */ (new Map());
 /** The panes on screen, told when `testing` changes. */
 const testers = /** @type {Set<(names: Set<string>) => void>} */ (new Set());
-const tested = () => testers.forEach((tell) => tell(new Set(testing)));
+const tested = () => testers.forEach((tell) => tell(new Set(testing.keys())));
 const ADD = '.lv-cfg-pane-head .lv-btn, .lv-mcp-empty .lv-btn';
 
 // ---- the list ------------------------------------------------------------------
@@ -186,7 +187,8 @@ function ListHead({ add = null }) {
  * @property {(write: () => Promise<unknown>) => Promise<boolean>} act
  * @property {(names: string[]) => void} test
  * @property {(server: string | null) => void} open
- * @property {(source: 'project' | 'global', name: string, on: boolean) => Promise<unknown>} setHere
+ * @property {(source: 'project' | 'global', name: string, on: boolean) => () => Promise<unknown>} setHere
+ *   The write, for the project picked now: it may run after another.
  * @property {string | null | undefined} back The view's `from`.
  */
 
@@ -201,16 +203,16 @@ function ServerRow({ server: s, writable, testing, here = undefined, actions }) 
   // A project's switch is kept beside config.json, but written under its
   // guard (PUT /api/config/project/mcp): a read-only config refuses it too.
   const switchOff = row.switchOff || !writable;
-  // An editor opened during this row's own write would hold the server as it
-  // was, and saving it would undo the write.
-  const [writing, setWriting] = useState(false);
+  // An editor opened during this row's own writes (a switch flipped twice
+  // queues two) would hold the server as it was, and saving it would undo them.
+  const [writing, setWriting] = useState(0);
   /** @param {() => Promise<unknown>} write */
   const own = async (write) => {
-    setWriting(true);
+    setWriting((n) => n + 1);
     try {
       return await actions.act(write);
     } finally {
-      setWriting(false);
+      setWriting((n) => n - 1);
     }
   };
   // Focus an action took away (only if it is still lost): Test, disabled
@@ -241,13 +243,13 @@ function ServerRow({ server: s, writable, testing, here = undefined, actions }) 
       queueMicrotask(() => {
         if (!focusLost()) return;
         const next = list?.isConnected ? list.children[Math.min(at, list.children.length - 1)] : null;
-        const to = next?.querySelector('button') ?? pane?.querySelector(ADD);
+        const to = next?.querySelector('button:enabled') ?? pane?.querySelector(ADD);
         /** @type {HTMLElement | null | undefined} */ (to)?.focus();
       });
     if (!(await own(() => api.deleteMcpServer(s.name)))) deleted.current = null;
   };
   const flip = (/** @type {boolean} */ on) =>
-    own(() => (here ? actions.setHere('global', s.name, on) : api.setMcpServerEnabled(s.name, on)));
+    own(here ? actions.setHere('global', s.name, on) : () => api.setMcpServerEnabled(s.name, on));
   return html`
     <div class=${cls('lv-model-row lv-mcp-row', !row.on && 'lv-off')}>
       <div class="lv-model-row-info">
@@ -285,7 +287,7 @@ function ServerRow({ server: s, writable, testing, here = undefined, actions }) 
         <${GhostButton}
           ref=${editButton}
           label=${t('mcp.edit')}
-          disabled=${writing}
+          disabled=${writing > 0}
           onClick=${() => actions.open(s.name)}
         />
         ${row.canDelete &&
@@ -337,7 +339,7 @@ function OwnRow({ server: s, writable, actions }) {
         on=${row.on}
         label=${t('pmcp.switch', { name: s.name })}
         disabled=${row.switchOff}
-        onFlip=${(/** @type {boolean} */ on) => actions.act(() => actions.setHere('project', s.name, on))}
+        onFlip=${(/** @type {boolean} */ on) => actions.act(actions.setHere('project', s.name, on))}
       />
     </div>
   `;
@@ -680,7 +682,6 @@ function McpForm({ config, view, projectName, onBack, onSaved, loadListing }) {
     try {
       if (stored) await api.updateMcpServer(stored.name, doc);
       else await api.addMcpServers(doc, view.project ?? undefined);
-      await Promise.all([loadConfig(), loadListing()]);
     } catch (err) {
       if (shown.current) setError({ text: message(err), shown: true });
       else toast(refusedSave(stored?.name ?? null, doc, message(err), t), { type: 'error' });
@@ -688,6 +689,8 @@ function McpForm({ config, view, projectName, onBack, onSaved, loadListing }) {
       setSaving(false);
       return;
     }
+    // Saved, whatever the reads after it say: those fail on their own.
+    await Promise.all([loadConfig(), loadListing()]).catch((err) => toast(message(err), { type: 'error' }));
     toast(t('cfg.saved'));
     onSaved(savedNames(doc));
   };
@@ -804,7 +807,7 @@ function McpPane({ shared, projects }) {
   const [view, setView] = useState(/** @type {View} */ (LIST));
   const shown = useRef(view);
   shown.current = view;
-  const [testingNow, setTestingNow] = useState(() => new Set(testing));
+  const [testingNow, setTestingNow] = useState(() => new Set(testing.keys()));
 
   const newest = useRef(/** @type {Promise<void>} */ (Promise.resolve()));
   /**
@@ -842,7 +845,7 @@ function McpPane({ shared, projects }) {
     });
     setConfig(cfg()); // what loaded before the listener did
     testers.add(setTestingNow);
-    setTestingNow(new Set(testing));
+    setTestingNow(new Set(testing.keys()));
     // Runs record each server's connection as they start, so what this page
     // cached may be behind: shown now, then what the server says — with the
     // picked project's servers, which are read every time.
@@ -863,16 +866,18 @@ function McpPane({ shared, projects }) {
    */
   const testSaved = (names) => {
     for (const name of names) {
-      if (testing.has(name)) continue;
-      testing.add(name);
-      api
-        .testMcpServers({ name })
-        .catch((err) => toast(message(err), { type: 'error' }))
-        .finally(async () => {
-          testing.delete(name);
-          await loadConfig().catch(() => {}); // else the next redraw shows what there is
-          tested();
-        });
+      // One test of a server at a time: one asked during another (after a
+      // save, say) runs once that one ends, which then draws nothing.
+      const run = (testing.get(name) ?? Promise.resolve()).then(() =>
+        api.testMcpServers({ name }).catch((err) => toast(message(err), { type: 'error' })),
+      );
+      testing.set(name, run);
+      run.then(async () => {
+        if (testing.get(name) !== run) return;
+        testing.delete(name);
+        await loadConfig().catch(() => {}); // else the next redraw shows what there is
+        tested();
+      });
     }
     tested();
   };
@@ -906,7 +911,7 @@ function McpPane({ shared, projects }) {
     },
     setHere(source, name, on) {
       const { root } = pickNow.current;
-      return api.setProjectMcp({ ...(root ? { root } : {}), source, name, on });
+      return () => api.setProjectMcp({ ...(root ? { root } : {}), source, name, on });
     },
     back: view.name === 'list' ? view.from : undefined,
   };

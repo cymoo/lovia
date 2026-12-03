@@ -34,6 +34,7 @@ from .test_mcp_pane import (  # noqa: F401  (browser, site, url, page: fixtures)
     page,
     pane,
     pretty,
+    project_select,
     row,
     row_button,
     saved_spec,
@@ -228,3 +229,135 @@ def test_leaving_an_editor_gives_the_focus_to_what_opened_it(
     add_server(page)
     button(page, "Cancel").click()
     expect(button(page, "＋ Add server")).to_be_focused()
+
+
+def test_delete_skips_a_disabled_button_in_the_next_row(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_mcp(page)
+    waiting: list[Any] = []
+    page.route("**/api/config/mcp/test", lambda route: waiting.append(route))
+    with page.expect_request("**/api/config/mcp/test"):
+        row_button(page, "docs", "Test").click()
+    expect(row_button(page, "docs", "Test")).to_be_disabled()  # testing
+    row_button(page, "files", "Delete").click()
+    with page.expect_response("**/api/config/mcp/files"):
+        confirm(page, "files").get_by_role("button", name="OK").click()
+    expect(page.locator(ROW)).to_have_count(2)
+    expect(row_button(page, "docs", "Edit")).to_be_focused()
+    with page.expect_response("**/api/config"):
+        waiting.pop().fulfill(json={"results": []})
+
+
+# ---- the write queue and the shared tests (review of #658) ---------------------------
+
+
+def test_a_queued_project_switch_stays_with_the_project_it_was_clicked_in(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+    site: Any,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_mcp(page)
+    one_project(page)
+    puts: list[Any] = []
+    page.on(
+        "request",
+        lambda r: (
+            puts.append(r)
+            if r.method == "PUT" and r.url.endswith("/api/config/project/mcp")
+            else None
+        ),
+    )
+    release = held(page, "**/api/config/project/mcp")
+    with page.expect_request("**/api/config/project/mcp"):
+        switch(page, "Use files in this project").click()
+    switch(page, "Use proj in this project").click()  # queued behind it
+    project_select(page).select_option(label="ws2")
+    with page.expect_response(
+        lambda r: (
+            r.request.method == "PUT"
+            and r.url.endswith("/project/mcp")
+            and r.request.post_data_json["name"] == "proj"
+        )
+    ):
+        release()
+    assert [(r.post_data_json["name"], r.post_data_json["root"]) for r in puts] == [
+        ("files", site.roots[0]),
+        ("proj", site.roots[0]),
+    ]
+    assert error_toasts(page) == []
+
+
+def test_two_flips_of_one_switch_keep_edit_disabled_until_both_are_in(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_mcp(page)
+    waiting: list[Any] = []
+    page.route("**/api/config/mcp/files/enabled", lambda route: waiting.append(route))
+    with page.expect_request("**/api/config/mcp/files/enabled"):
+        switch(page, "Use files").click()
+    switch(page, "Use files").click()  # back on, queued
+    with page.expect_request("**/api/config/mcp/files/enabled") as second:
+        waiting.pop().continue_()
+    assert second.value.post_data_json == {"enabled": True}
+    # Its server is still off: an editor now would hold that.
+    expect(row_button(page, "files", "Edit")).to_be_disabled()
+    with page.expect_response("**/api/config"):
+        waiting.pop().continue_()
+    expect(row_button(page, "files", "Edit")).to_be_enabled()
+    expect(switch(page, "Use files")).to_have_attribute("aria-checked", "true")
+    assert "disabled" not in saved_spec(page, url, "files")
+
+
+def test_a_save_whose_refresh_fails_after_going_back_is_still_saved(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_mcp(page)
+    edit(page, "files")
+    changed = {**MASKED["files"], "args": ["refreshed"]}
+    editor(page).fill(pretty({"mcpServers": {"files": changed}}))
+    release = held(page, "**/api/config/mcp/files")
+    with page.expect_request("**/api/config/mcp/files"):
+        button(page, "Save").click()
+    button(page, "Back").click()
+    broken = {"detail": {"code": "broken", "message": "config read broke"}}
+    page.route("**/api/config", lambda route: route.fulfill(status=500, json=broken))
+    release()
+    toasted(page, "Saved")
+    assert not [t for t in error_toasts(page) if "Couldn’t save" in t]
+    page.unroute("**/api/config")
+    assert saved_spec(page, url, "files")["args"] == ["refreshed"]
+
+
+def test_a_save_during_an_older_test_of_that_server_still_tries_it(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_mcp(page)
+    waiting: list[Any] = []
+    page.route("**/api/config/mcp/test", lambda route: waiting.append(route))
+    with page.expect_request("**/api/config/mcp/test"):
+        row_button(page, "files", "Test").click()
+    edit(page, "files")
+    changed = {**MASKED["files"], "args": ["retried"]}
+    editor(page).fill(pretty({"mcpServers": {"files": changed}}))
+    with page.expect_response("**/api/config/mcp/files"):
+        button(page, "Save").click()
+    expect(status(page, "files")).to_have_text("Testing…")
+    # The older test ends; the edited server is tried after it.
+    with page.expect_request("**/api/config/mcp/test") as again:
+        waiting.pop().fulfill(json={"results": []})
+    assert again.value.post_data_json == {"name": "files"}
+    expect(status(page, "files")).to_have_text("Testing…")
+    with page.expect_response("**/api/config"):
+        waiting.pop().fulfill(json={"results": []})
+    expect(status(page, "files")).to_have_text("Not connected yet")
+    expect(row_button(page, "files", "Test")).to_be_enabled()

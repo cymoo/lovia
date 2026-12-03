@@ -2,7 +2,7 @@
 import { t } from './i18n.js';
 import { store } from './store.js';
 import { api, apiError } from './api.js';
-import { closeSidebar, promptDialog, confirmDialog, openMenu } from './ui.js';
+import { closeMenu, closeSidebar, promptDialog, confirmDialog, menuOwner, openMenu } from './ui.js';
 import { toast } from './toast.js';
 import { createRunNotices } from './run-notices.js';
 import { createAttention } from './attention.js';
@@ -698,11 +698,26 @@ async function keepFocus(action, id) {
   const before = rowIds();
   await action;
   await listsIn();
-  if (!focusLost()) return;
+  if (focusLost()) focusRow(before, id);
+}
+
+/**
+ * Focus row `id`'s "⋯" while it is listed; else the row now in its place
+ * (`before`: the rows' ids before it went), else a control that is always there.
+ * @param {string[]} before
+ * @param {string} id
+ */
+function focusRow(before, id) {
   const to = focusAfter(before, id, rowIds());
   if (to === id) rowButton(id, '.lv-session-more')?.focus();
   else if (to) rowButton(to, '.lv-session-main')?.focus();
-  else sessionsList?.focus();
+  else focusListControl();
+}
+
+/** No row to focus: the first group's toggle, else New chat. */
+function focusListControl() {
+  const toggle = sessionsList?.querySelector('.lv-ws-group-toggle');
+  /** @type {HTMLElement | null | undefined} */ (toggle ?? document.getElementById('new-chat'))?.focus();
 }
 
 /** What the list's controls do (session-list-view.js draws them). */
@@ -737,7 +752,7 @@ const _listActions = {
     if (!focusLost()) return;
     const to = firstLoaded(before, rowIds());
     if (to) rowButton(to, '.lv-session-main')?.focus();
-    else sessionsList?.focus();
+    else focusListControl();
   },
   addFolder: () => void addWorkspaceDialog(),
 };
@@ -1082,15 +1097,26 @@ export async function deleteSession(
 function chatGone(ids) {
   const gone = new Set(ids ?? [...store.sessions.map((s) => s.id), store.sessionId ?? '']);
   gone.delete('');
+  // Where focus was: on a row that goes, or in a menu of a chat that goes
+  // (closed: its actions would act on nothing).
+  const before = rowIds();
+  const focused = /** @type {HTMLElement | null | undefined} */ (
+    document.activeElement?.closest('.lv-session-item')
+  )?.dataset.id;
+  const owner = menuOwner();
+  if (owner !== undefined && gone.has(owner)) closeMenu();
+  const at = [focused, owner].find((id) => id && gone.has(id) && before.includes(id));
   for (const id of gone) store.emit('session-deleted', id);
   if (store.sessionId && gone.has(store.sessionId)) {
     store.sessionId = null;
     store.emit('clear-chat');
   }
   const kept = store.sessions.filter((s) => !gone.has(s.id));
-  if (kept.length === store.sessions.length) return;
-  store.sessions = kept;
-  renderSessions();
+  if (kept.length !== store.sessions.length) {
+    store.sessions = kept;
+    renderSessions();
+  }
+  if (at && focusLost()) focusRow(before, at);
 }
 
 /**
@@ -1290,7 +1316,7 @@ export function initSessions() {
     chatMenuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const chat = openChat();
-      if (chat) openMenu(chatMenuBtn, chatActions(chat));
+      if (chat) openMenu(chatMenuBtn, chatActions(chat), { owner: chat.id });
     });
   }
   store.on('session-meta', (data) => {

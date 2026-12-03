@@ -466,6 +466,8 @@ export function segmented(options, value, onChange) {
 
 /** @type {(() => void) | null} */
 let _closeMenu = null;
+/** What the open menu acts on (openMenu's `owner`). @type {string | undefined} */
+let _menuOwner;
 
 /**
  * Open a menu of actions: under `at` when it is the button that opened it, or
@@ -476,12 +478,13 @@ let _closeMenu = null;
  * A manual popover, so it sits in the top layer over a modal dialog.
  * @param {HTMLElement | { x: number, y: number }} at
  * @param {(MenuItem | null)[]} items
- * @param {{ align?: 'end' | 'start' }} [opts] Which edge of the opener the
- *   menu lines up with: its right (default) or its left — for an opener on
- *   the left of what it sits in.
+ * @param {{ align?: 'end' | 'start', owner?: string }} [opts] `align`: which
+ *   edge of the opener the menu lines up with: its right (default) or its
+ *   left — for an opener on the left of what it sits in. `owner`: what its
+ *   items act on (a chat's id), for menuOwner.
  * @returns {() => void} Closes the menu.
  */
-export function openMenu(at, items, { align = 'end' } = {}) {
+export function openMenu(at, items, { align = 'end', owner } = {}) {
   const opener = at instanceof HTMLElement ? at : null;
   const toggledShut = opener?.getAttribute('aria-expanded') === 'true';
   _closeMenu?.();
@@ -579,6 +582,7 @@ export function openMenu(at, items, { align = 'end' } = {}) {
   function close() {
     if (_closeMenu !== close) return;
     _closeMenu = null;
+    _menuOwner = undefined;
     document.removeEventListener('pointerdown', onPress, true);
     window.removeEventListener('scroll', close, true);
     window.removeEventListener('resize', close);
@@ -586,12 +590,23 @@ export function openMenu(at, items, { align = 'end' } = {}) {
     menu.remove();
   }
   _closeMenu = close;
+  _menuOwner = owner;
   return close;
 }
 
 /** Whether a popup menu is open (Esc belongs to it, not to the run). */
 export function menuOpen() {
   return _closeMenu !== null;
+}
+
+/** What the open menu acts on, as openMenu was told (undefined: no menu, or not said). */
+export function menuOwner() {
+  return _menuOwner;
+}
+
+/** Close the open menu, if any (focus is the caller's to place). */
+export function closeMenu() {
+  _closeMenu?.();
 }
 
 // ---- Clipboard ---------------------------------------------------------

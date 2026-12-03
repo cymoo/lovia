@@ -5,7 +5,8 @@
    (deleting every chat too, and a delete made while its stream was down).
 2. Clearing a chat's title leaves it untitled, in every open tab.
 3. Focus lost to the page after a row's action, or after "Load more", goes
-   back to the row (or the one in its place, or the list).
+   back to the row (or the one in its place, or a control always there),
+   also when another tab deletes the row it is on.
 
 Same server and seeding as ``test_sidebar.py``; no model is ever called.
 Skipped without ``playwright``.
@@ -311,12 +312,41 @@ def test_a_delete_moves_focus_to_the_row_in_its_place_or_the_list(
     dialog(page).get_by_role("button", name="OK").click()
     expect(row(page, "Last")).to_have_count(0)
     expect(main(page, "First")).to_be_focused()
-    # No row left: the list.
+    # No row left: the first group's toggle (the list itself would draw its
+    # focus ring as two lines across the sidebar).
     row_menu(page, "First")
     pick(page, "Delete")
     dialog(page).get_by_role("button", name="OK").click()
     expect(page.locator(f"{LIST} .lv-session-item")).to_have_count(0)
-    expect(page.locator(LIST)).to_be_focused()
+    expect(group(page, "ws").locator(".lv-ws-group-toggle")).to_be_focused()
+
+
+def test_a_row_deleted_elsewhere_hands_its_focus_to_the_one_in_its_place(
+    page: Any, site: Site
+) -> None:
+    ids = site.chats(chat("First"), chat("Doomed"), chat("Last"))
+    open_app(page, site)
+    events_open(page)
+    main(page, "Doomed").focus()
+    site.api("DELETE", f"/api/sessions/{ids['Doomed']}")
+    expect(row(page, "Doomed")).to_have_count(0)
+    expect(main(page, "Last")).to_be_focused()
+
+
+def test_a_menu_of_a_chat_deleted_elsewhere_closes(page: Any, site: Site) -> None:
+    ids = site.chats(chat("First"), chat("Doomed"), chat("Last"))
+    open_app(page, site)
+    events_open(page)
+    menu = row_menu(page, "Doomed")
+    expect(item(page, "Pin")).to_be_focused()
+    site.api("DELETE", f"/api/sessions/{ids['Doomed']}")
+    expect(menu).to_have_count(0)
+    expect(main(page, "Last")).to_be_focused()
+    # Another chat's menu stays open through a delete it doesn't act on.
+    menu = row_menu(page, "First")
+    site.api("DELETE", f"/api/sessions/{ids['Last']}")
+    expect(row(page, "Last")).to_have_count(0)
+    expect(menu).to_have_count(1)
 
 
 def test_load_more_moves_focus_to_the_first_row_it_brought(

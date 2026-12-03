@@ -160,7 +160,7 @@ export function rowView(s, input, { age = false, folder = false } = {}) {
 /**
  * Where focus goes after a row's action, once it was lost: the row itself
  * while it is listed, else the row now in its place (the last row, past the
- * end), else null — the list, which holds no row.
+ * end), else null: no row is left.
  * @param {string[]} before The rows' chat ids, in order, as the action began.
  * @param {string} id The row acted on.
  * @param {string[]} after The rows' chat ids now.

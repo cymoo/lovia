@@ -1,10 +1,11 @@
 // The session sidebar's list and its label row, with Preact. sessions.js
 // gathers what they show (session-list.js decides it) and calls
-// drawSessionList again on every change. The components keep no state: a
-// redraw is a diff, so a row, the "⋯" a menu was opened from and focus stay
-// put. The menus themselves are ui.js's openMenu; what they offer comes from
+// drawSessionList again on every change. The components keep no state but
+// the pager button a group's focus follows: a redraw is a diff, so a row,
+// the "⋯" a menu was opened from and focus stay put. The menus themselves are ui.js's openMenu; what they offer comes from
 // sessions.js (a chat's, the view's) and workspaces.js (a folder's).
 import { render } from '../vendor/preact.js';
+import { useLayoutEffect, useRef } from '../vendor/preact-hooks.js';
 import { glyph } from './glyph.js';
 import { t } from './i18n.js';
 import { html } from './preact-html.js';
@@ -198,6 +199,29 @@ function GroupHead({ view, on }) {
 function Group({ view, on }) {
   const g = view.group;
   const pager = view.pager;
+  const pagerEl = useRef(/** @type {HTMLElement | null} */ (null));
+  // The pager button last pressed, while focus may still follow it: "Show
+  // more" goes once all are shown, "Show less" once back to the first page
+  // (perhaps a redraw or two later: more rows are fetched first).
+  const pressed = useRef(/** @type {HTMLElement | null} */ (null));
+  useLayoutEffect(() => {
+    const button = pressed.current;
+    if (!button) return;
+    if (button.isConnected) {
+      if (document.activeElement !== button) pressed.current = null; // focus moved on
+      return;
+    }
+    pressed.current = null;
+    const now = document.activeElement;
+    if (!now || now === document.body) {
+      /** @type {HTMLElement | null | undefined} */ (pagerEl.current?.querySelector('button'))?.focus();
+    }
+  });
+  /** @param {() => void} act */
+  const press = (act) => (/** @type {MouseEvent} */ e) => {
+    pressed.current = /** @type {HTMLElement} */ (e.currentTarget);
+    act();
+  };
   return html`
     <section class="lv-ws-group" data-kind=${g.kind}>
       <${GroupHead} view=${view} on=${on} />
@@ -208,13 +232,16 @@ function Group({ view, on }) {
           ${!g.chats.length && html`<div class="lv-ws-group-empty">${t('ws.empty')}</div>`}
           ${pager &&
           html`
-            <div class="lv-ws-group-pager">
+            <div
+              ref=${pagerEl}
+              class="lv-ws-group-pager"
+            >
               ${pager.more &&
               html`
                 <button
                   class="lv-sessions-more"
                   type="button"
-                  onClick=${() => on.showMore(g.key, pager.next)}
+                  onClick=${press(() => on.showMore(g.key, pager.next))}
                 >
                   ${t('nav.showMore')}
                 </button>
@@ -224,7 +251,7 @@ function Group({ view, on }) {
                 <button
                   class="lv-sessions-more"
                   type="button"
-                  onClick=${() => on.showLess(g.key)}
+                  onClick=${press(() => on.showLess(g.key))}
                 >
                   ${t('nav.showLess')}
                 </button>

@@ -25,11 +25,13 @@ from .test_sidebar import (
     Site,
     chat,
     events_open,
+    group,
     lists_in,
     open_app,
     row,
     serving_site,
     settle,
+    titles,
 )
 from .test_sidebar_runs import RUNNING, Model, start_run
 
@@ -152,6 +154,25 @@ def test_a_run_on_a_drawn_row_puts_its_dot_after_the_title(
     model.gate.set()
     assert sent.answer()[0] == 200
     expect(item).not_to_have_class(RUNNING)
+
+
+def test_focus_follows_show_more_and_show_less(page: Any, site: Site) -> None:
+    names = [f"Busy {n}" for n in range(1, 8)]  # newest first; a page is five
+    site.chats(*(chat(n, where="ws", age=i) for i, n in enumerate(names)))
+    open_app(page, site)
+    ws = group(page, "ws")
+    more = ws.get_by_role("button", name="Show more")
+    less = ws.get_by_role("button", name="Show less")
+    more.focus()
+    page.keyboard.press("Enter")  # all seven: no more to show
+    titles(ws).to_have_text(names)
+    expect(less).to_be_focused()
+    page.keyboard.press("Space")  # back to the first page
+    titles(ws).to_have_text(names[:5])
+    expect(more).to_be_focused()
+    more.click()
+    titles(ws).to_have_text(names)
+    expect(less).to_be_focused()
 
 
 def test_a_list_answered_after_a_rename_keeps_the_new_title(

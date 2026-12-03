@@ -631,7 +631,8 @@ const TAB_KEY = 'lovia-files-tab';
  */
 async function setMode(mode, { restore = true, carry = false } = {}) {
   try {
-    sessionStorage.setItem(TAB_KEY, mode);
+    // With the file tab last on, which the Files button goes back to.
+    sessionStorage.setItem(TAB_KEY, JSON.stringify([mode, mode === 'background' ? state.fileMode : mode]));
   } catch {
     /* storage off: this tab just won't remember */
   }
@@ -1102,29 +1103,41 @@ async function restoreViewing() {
   if (_restoredScope === key) return;
   _restoredScope = key;
   if (state.viewing) return;
+  const stored = () => {
+    try {
+      return sessionStorage.getItem(VIEWING_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const raw = stored();
   let saved = null;
   try {
-    saved = JSON.parse(sessionStorage.getItem(VIEWING_KEY) || 'null');
+    saved = JSON.parse(raw || 'null');
   } catch {
     /* unreadable: nothing to restore */
   }
   if (saved?.scope !== scope || typeof saved.path !== 'string') return;
   // Back on the tab it was open on: another one is waiting for it there.
   const tab = saved.tab === 'browse' || saved.tab === 'changes' ? saved.tab : state.mode;
+  // Still this chat's restore, and no file opened or closed meanwhile: a
+  // reload's draft asks too, and may hear after the chat did.
+  const current = () => _restoredScope === key && stored() === raw;
   try {
     await api.workspaceFile({ agent: store.agent, path: saved.path }); // still there?
   } catch {
-    rememberViewing(null);
+    if (current()) rememberViewing(null);
     return;
   }
-  if (viewingScope() !== scope) return;
+  if (!current() || viewingScope() !== scope) return;
   if (tab !== state.mode) parked[tab] ??= { path: saved.path, raw: false };
   else if (!state.viewing) openFile(saved.path);
 }
 
 /** The user's own close (Esc, back, ×): the keyboard, if it went with the viewer, goes back to the file's row. */
 function leaveViewer() {
-  const path = fileViewing()?.path;
+  // A file still looking up its versions is named by its open, not yet viewed.
+  const path = fileViewing()?.path ?? state.opening?.path;
   closeViewer();
   if (!focusGone()) return;
   if (path) findRow(path)?.focus({ preventScroll: true });
@@ -2229,13 +2242,15 @@ export function initFiles() {
     if (row instanceof HTMLElement && row.tabIndex !== 0) moveStop(row);
   });
   els.modalClose.innerHTML = icon('x', { size: 16 });
-  let tab = null;
+  let tabs = null;
   try {
-    tab = sessionStorage.getItem(TAB_KEY);
+    tabs = JSON.parse(sessionStorage.getItem(TAB_KEY) || 'null');
   } catch {
-    /* storage off: the panel starts on Changes */
+    /* storage off or unreadable: the panel starts on Changes */
   }
-  if (tab === 'browse' || tab === 'background') selectTab(tab);
+  const [tab, fileTab] = Array.isArray(tabs) ? tabs : [];
+  if (fileTab === 'browse') selectTab(fileTab);
+  if (tab === 'background') selectTab(tab);
   drawHead();
   renderChrome();
 

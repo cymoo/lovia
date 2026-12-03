@@ -112,6 +112,26 @@ def test_the_open_file_comes_back_after_a_reload_while_the_chat_list_is_slow(
     expect(page.locator("#files-viewer-name")).to_have_text("report.md")
 
 
+def test_a_late_restore_of_the_reloads_draft_does_not_reopen_a_closed_file(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT)
+    row(page, "report.md").click()
+    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
+    sessions = held(page, "**/api/sessions?*")
+    draft = "**/api/workspace/file?*root=*"  # the draft's "still there?"
+    late = held(page, draft)
+    with page.expect_request(draft):
+        page.goto(f"{site.url}?session={CHAT}", wait_until="domcontentloaded")
+    sessions()  # the chat loads, and restores the file itself
+    page.evaluate("() => window.lovia.ready")
+    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
+    page.keyboard.press("Escape")  # closed by the user
+    expect(page.locator("#files-viewer")).to_be_hidden()
+    late()  # the draft's answer, after all that
+    expect(page.locator("#files-viewer")).to_be_hidden()
+
+
 def test_the_panels_tab_is_kept_across_a_reload(page: Any, site: Site) -> None:
     open_panel(page, site, CHAT, BROWSE)
     load(page, f"{site.url}?session={CHAT}")
@@ -123,6 +143,8 @@ def test_the_panels_tab_is_kept_across_a_reload(page: Any, site: Site) -> None:
     load(page, f"{site.url}?session={CHAT}")
     expect(page.locator(BACKGROUND)).to_have_attribute("aria-selected", "true")
     expect(page.locator("#background-list")).to_be_visible()
+    page.click("#files-btn")  # back to the file tab last on
+    expect(page.locator(BROWSE)).to_have_attribute("aria-selected", "true")
 
 
 # ---- Focus ------------------------------------------------------------------------
@@ -186,6 +208,19 @@ def test_leaving_a_file_puts_the_keyboard_back_on_its_row(
     expect(page.locator("#files-viewer-name")).to_have_text("summary.md")
     page.click("#files-viewer-back")
     expect(row(page, "notes/summary.md")).to_be_focused()
+
+
+def test_back_before_a_files_versions_are_known_returns_to_its_row(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT)
+    with page.expect_request("**/api/originals?*"):
+        held(page, "**/api/originals?*")  # never answered here
+        page.click("#files-refresh")  # asks for the chat's versions anew
+    row(page, "report.md").click()  # opens while they are on their way
+    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
+    page.click("#files-viewer-back")
+    expect(row(page, "report.md")).to_be_focused()
 
 
 def test_a_chat_switch_leaves_the_keyboard_on_the_lists_tab_stop(

@@ -23,10 +23,16 @@ was rewritten to the relative file beside it, and no vendored module may keep
 a bare specifier (the test checks). `preact-hooks.d.ts` types what the UI
 calls; `preact.LICENSE` covers both files.
 
-- `preact-hooks.js` — `dist/hooks.mjs` of preact 11.0.1 (the same file as
-  `examples/web_extensions/vendor/preact-hooks.js`,
+- `preact-hooks.js` — `hooks/dist/hooks.mjs` of preact 11.0.1 (the same file
+  as `examples/web_extensions/vendor/preact-hooks.js`,
   sha384-9YJz1QA6Pp/iXAAIDHLYic6Fn9ZePI80OGiaFPM7CvOEpFQH7AtlrkcAK75nYSCx);
   one substitution: `from"preact"` → `from"./preact.js"`.
+
+htm (`js/preact-html.js` imports `../vendor/htm.js` and binds it to Preact's
+`h`) is the views' template syntax. It imports nothing, so it is copied
+unchanged. `htm.d.ts` types its one export. The module carries no notice:
+`htm.LICENSE` beside it is the npm package's own `LICENSE`, unchanged
+(Apache License 2.0, with htm's copyright line).
 
 | File | Package | Version | License | Source |
 | --- | --- | --- | --- | --- |
@@ -36,7 +42,8 @@ calls; `preact.LICENSE` covers both files.
 | `mermaid.min.js` | mermaid | 11.6.0 | MIT | <https://cdn.jsdelivr.net/npm/mermaid@11.6.0/dist/mermaid.min.js> |
 | `echarts.min.js` | Apache ECharts | 6.1.0 | Apache-2.0 | <https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js> |
 | `preact.js` | preact | 11.0.1 | MIT | `dist/preact.mjs` in the npm package (the same file as `examples/web_extensions/vendor/preact.js`) |
-| `preact-hooks.js` | preact (hooks) | 11.0.1 | MIT | `dist/hooks.mjs` in the npm package, its import rewritten (above) |
+| `preact-hooks.js` | preact (hooks) | 11.0.1 | MIT | `hooks/dist/hooks.mjs` in the npm package, its import rewritten (above) |
+| `htm.js` | htm | 3.1.1 | Apache-2.0 | `dist/htm.mjs` in the npm package (the same file as `examples/web_extensions/vendor/htm.js`) |
 
 Integrity (sha384 — the same values pinned as `integrity=` attributes on
 the script tags in `templates/index.html`, or for ECharts as `ECHARTS_SRI`
@@ -50,6 +57,7 @@ mermaid.min.js    sha384-zkWMJO4sgpPUzyuOgDx8HB/K55glbAwajEpk1Go2NWRuPkPA/wIhoEJ
 echarts.min.js    sha384-C2iskrW/uPW46KzOjrvJIQo4YkV8lkD+QS0CrDN18IIPIpT/g2USu8bTP3nvmIAD
 preact.js         sha384-DkxYjK8gX7bN0S6XuKuF/jXosxTji3EaCBxyZSRvUoE6zoign9lQo0dAIoIXHhlt
 preact-hooks.js   sha384-Oc+d5KEy4Jz34tybuccioPMcqRXh75ZdCIeZ3jc34n4N6DWbvJTLva8saqk2waOd
+htm.js            sha384-k7/PyxcXOQ/zfJq1v0TM/CcBLQ2m2NzGg2tfHehdgJGqcY7RBwIP4Ye+ssG+QK1I
 ```
 
 To upgrade one: download the new pinned file, compute its hash

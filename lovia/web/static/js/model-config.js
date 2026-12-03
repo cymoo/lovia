@@ -23,6 +23,7 @@ import {
   followSession,
   menuRows,
   ownProfile,
+  pickError,
   pickedModel,
   pickValue,
   profileName,
@@ -697,8 +698,12 @@ async function pickModel(id) {
     const mine = { value, sent };
     _picks.set(chat, mine);
     const row = () => store.sessions.find((s) => s.id === chat);
+    // Only the last of picks made in a row says it switched: an earlier one
+    // saved on the way would name a model the chip has already left.
+    let last = false;
     try {
       await sent;
+      last = _picks.get(chat) === mine;
     } catch (err) {
       // Unless a later pick is on its way, show the model the chat is saved
       // on, as the server says (another tab may have changed it); failing
@@ -719,7 +724,7 @@ async function pickModel(id) {
     const r = row();
     if (r) r.model = value;
     // Another chat is on screen by now: the pick was that one's, not this.
-    if (store.sessionId !== chat) return;
+    if (store.sessionId !== chat || !last) return;
     // ...and still runs, when the save lands.
     const oldRun = store.streaming && runAtPick === _runsStarted;
     toast(t(oldRun ? 'cfg.modelNextRun' : 'cfg.switched', { name }));
@@ -761,7 +766,7 @@ const chipActions = {
     try {
       await pickModel(id);
     } catch (err) {
-      toast(String(err.message || err), { type: 'error' });
+      toast(pickError(err, t), { type: 'error' });
     }
   },
   manage: openModelSettings,

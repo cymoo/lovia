@@ -79,6 +79,16 @@ export function pickValue(config, id) {
 }
 
 /**
+ * What a refused pick says: the server's reason when it answered; else (no
+ * answer at all, the browser's raw "Failed to fetch") a sentence of its own.
+ * @param {any} err
+ * @param {(key: string) => string} t
+ */
+export function pickError(err, t) {
+  return err?.status ? String(err.message) : t('cfg.switchFailed');
+}
+
+/**
  * The chip's label and tooltip. No tooltip before the config is known.
  * @param {boolean} configured
  * @param {any} config

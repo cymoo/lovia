@@ -12,6 +12,7 @@ import {
   followSession,
   menuRows,
   ownProfile,
+  pickError,
   pickValue,
   pickedModel,
 } from '../../../lovia/web/static/js/model-pick.js';
@@ -81,4 +82,10 @@ test('the menu lists every model, marks the default and a blind one, checks the 
     { id: 'alpha', name: 'Alpha', sub: 'cfg.default', on: false },
     { id: 'beta', name: 'beta-1', sub: 'cfg.visionBadge', on: true },
   ]);
+});
+
+test('a refused pick says the server’s reason, or a sentence of its own when nothing answered', () => {
+  const refused = Object.assign(new Error('unknown model: gone'), { status: 400 });
+  assert.equal(pickError(refused, t), 'unknown model: gone');
+  assert.equal(pickError(new TypeError('Failed to fetch'), t), 'cfg.switchFailed');
 });

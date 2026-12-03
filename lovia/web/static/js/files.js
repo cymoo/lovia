@@ -63,6 +63,7 @@ import {
 } from './files-list.js';
 import { drawFilesButton, drawFilter, drawPanelHead } from './files-head-view.js';
 import { drawFilesList } from './files-list-view.js';
+import { focusLost } from './form-view.js';
 import {
   highlightIn,
   IMAGE_EXT,
@@ -104,7 +105,9 @@ const state = {
   unseen: new Set(),
   failure: /** @type {string | null} */ (null), // why the last listing failed: the list shows it, and a retry
   loading: false, // the newest listing is still out
-  slow: false, // … and the list had nothing to show once the wait was felt
+  // The tab whose listing is still out and whose list had nothing to show
+  // once the wait was felt: it says "Loading…".
+  slow: /** @type {string | null} */ (null),
   stat: { added: 0, removed: 0 }, // the Changes tab's count
   bgCount: '', // the Background tab's (background.js)
   filterText: '', // the filter as typed
@@ -456,7 +459,7 @@ async function refresh() {
   _slowTimer = setTimeout(() => {
     const empty = state.mode === 'changes' ? !state.entries.length : !tree.listings.has('');
     if (!empty) return;
-    state.slow = true;
+    state.slow = state.mode;
     drawList();
   }, 300);
   let changes = null;
@@ -471,7 +474,7 @@ async function refresh() {
   if (seq !== _refreshSeq) return; // a newer request owns the list now
   clearTimeout(_slowTimer);
   state.loading = false;
-  state.slow = false;
+  state.slow = null;
   if (_refreshAgain) queueRefresh();
   // The list is the failure and its retry until a listing works.
   state.failure = failure ? failure.message || t('files.loadFailed') : null;
@@ -567,7 +570,7 @@ function clearList() {
   state.git = false;
   state.gitKnown = false;
   state.failure = null;
-  state.slow = false;
+  state.slow = null;
   _rows = [];
   drawFilesList(els.list, { kind: 'pending' }, listActions); // on any tab
   updateStat();
@@ -589,7 +592,7 @@ function selectTab(mode) {
     // Whatever file listing is on its way is no longer asked for.
     _refreshSeq++;
     state.loading = false;
-    state.slow = false;
+    state.slow = null;
     clearTimeout(_slowTimer);
   }
   drawHead();
@@ -856,12 +859,25 @@ function drawList({ pinned = null } = {}) {
     const head = focused?.dataset.head ?? null;
     const view = listView(pinned, head);
     _rows = view.kind === 'changes' || view.kind === 'tree' ? view.rows : [];
+    moveStop(_drawnStop); // the tab stop as last drawn, so Preact's diff applies to it
     drawFilesList(els.list, view, listActions);
-    // The change list and the tree are drawn afresh: the keyboard stays on
-    // the same row, by its head.
-    if (focused && !focused.isConnected && head) rowByHead(head)?.focus({ preventScroll: true });
+    _drawnStop = 'stop' in view && view.stop !== null ? rowByHead(view.stop) : null;
+    // A row drawn afresh, or moved (which blurs it), loses focus: the
+    // keyboard stays on the same row, by its head.
+    if (head && focusLost()) rowByHead(head)?.focus({ preventScroll: true });
   }
   drawHead();
+}
+
+/** The row drawn as the list's tab stop; focus moves the stop between draws. @type {HTMLElement | null} */
+let _drawnStop = null;
+
+/** Make `row` the list's one tab stop, without drawing. @param {HTMLElement | null} row */
+function moveStop(row) {
+  for (const r of els.list.querySelectorAll('.lv-file-row[tabindex="0"]')) {
+    /** @type {HTMLElement} */ (r).tabIndex = -1;
+  }
+  if (row?.isConnected) row.tabIndex = 0;
 }
 
 /**
@@ -870,7 +886,7 @@ function drawList({ pinned = null } = {}) {
  * @returns {import('./files-list-view.js').ListView & { rows?: import('./files-list.js').Row[] }}
  */
 function listView(pinned, focused) {
-  if (state.slow) return { kind: 'loading' };
+  if (state.slow === state.mode) return { kind: 'loading' };
   if (state.failure !== null) return { kind: 'failed', message: state.failure };
   const needle = state.filter.toLowerCase();
   const active = fileViewing()?.path ?? null;
@@ -2116,7 +2132,7 @@ export function initFiles() {
   els.list.addEventListener('keydown', listKeydown);
   els.list.addEventListener('focusin', (e) => {
     const row = e.target instanceof HTMLElement ? e.target.closest('.lv-file-row') : null;
-    if (row instanceof HTMLElement && row.tabIndex !== 0) drawList(); // the stop moves to it
+    if (row instanceof HTMLElement && row.tabIndex !== 0) moveStop(row);
   });
   els.modalClose.innerHTML = icon('x', { size: 16 });
   drawHead();

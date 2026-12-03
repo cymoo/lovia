@@ -12,7 +12,7 @@ import { notificationsEnabled, playCompletionSound } from './settings.js';
 import { addWorkspaceDialog, canAddWorkspace, setCollapsed, sidebarGroups } from './workspaces.js';
 import { closeView, currentView, openView } from './views.js';
 import { OPEN_SESSION_EVENT } from './builtin-views.js';
-import { GROUP_PAGE, drawKey, focusAfter, labelView, listBody, listed } from './session-list.js';
+import { GROUP_PAGE, drawKey, firstLoaded, focusAfter, labelView, listBody, listed } from './session-list.js';
 import { drawSessionList } from './session-list-view.js';
 
 const sessionsList = document.getElementById('sessions-list');
@@ -201,7 +201,8 @@ export function initEventStream() {
   es.onopen = () => {
     _eventsLive = true;
     clearTimeout(_pollTimer);
-    refresh();
+    // A chat deleted while the stream was down told no one: the open one too.
+    void refresh().then(listsIn).then(checkOpenChat);
     // Every (re)connect: state that only events keep current may have moved
     // while disconnected — listeners resync what the list snapshot can't.
     store.emit('events-open');
@@ -281,7 +282,8 @@ export function initEventStream() {
   });
   es.addEventListener('session_deleted', (e) => {
     try {
-      chatGone(JSON.parse(e.data).session_id);
+      const d = JSON.parse(e.data);
+      chatGone(d.all ? null : d.session_ids);
     } catch { /* malformed payload — the refresh below still resyncs */ }
     refresh();
   });
@@ -538,6 +540,9 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
   const grouped = !query && !archived && canAddWorkspace() && sidebarView() === 'groups';
   const runsStamp = ++_runsSent;
   _listsOut += 1;
+  /** @type {() => void} */
+  let drawn = () => {};
+  _latestList = new Promise((done) => { drawn = done; });
   try {
     const [sessions, runs] = await Promise.all([
       // Fetch one row past the page: its presence answers "is there more?"
@@ -594,20 +599,25 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
     console.error('loadSessions:', err);
   } finally {
     _listsOut -= 1;
-    if (!_listsOut) for (const done of _listsIdle.splice(0)) done();
+    drawn();
   }
 }
 
-/** Waiting for every list asked for to be in (listsIn). @type {(() => void)[]} */
-const _listsIdle = [];
+/** Settles once the newest list asked for is in (and drawn, unless it failed). */
+let _latestList = Promise.resolve();
 
 /**
- * Resolves once every list asked for is in and drawn: a load can return
- * superseded by a newer one (an event's refresh) that is still on its way.
+ * Resolves once the newest list asked for is in: a load can return
+ * superseded by a newer one (an event's refresh) still on its way. An older
+ * one still out is not waited for — its answer is never drawn.
  * @returns {Promise<void>}
  */
-function listsIn() {
-  return _listsOut ? new Promise((done) => _listsIdle.push(() => done())) : Promise.resolve();
+async function listsIn() {
+  let latest;
+  do {
+    latest = _latestList;
+    await latest;
+  } while (latest !== _latestList);
 }
 
 // ---- Background tasks (this chat's subagent sessions) --------------------
@@ -719,12 +729,15 @@ const _listActions = {
     renderSessions();
   },
   loadMore: async () => {
-    const shown = rowIds().length;
+    const before = rowIds();
     _flatLimit += FLAT_PAGE;
     await loadSessions();
     await listsIn();
     // The button goes once all are in: on to the first row it brought.
-    if (focusLost()) rowButton(rowIds()[shown], '.lv-session-main')?.focus();
+    if (!focusLost()) return;
+    const to = firstLoaded(before, rowIds());
+    if (to) rowButton(to, '.lv-session-main')?.focus();
+    else sessionsList?.focus();
   },
   addFolder: () => void addWorkspaceDialog(),
 };
@@ -1054,28 +1067,51 @@ export async function deleteSession(
     toast(t('toast.deleteFailed'), { type: 'error' });
     return false; // leave the view untouched if the delete didn't land
   }
-  chatGone(id);
+  chatGone([id]);
   await loadSessions();
   return true;
 }
 
 /**
- * A chat was deleted, from this tab or another: it leaves the list, what is
- * kept for it goes (e.g. its saved draft), and if it is open a new chat
+ * Chats were deleted, from this tab or another: they leave the list, what is
+ * kept for them goes (e.g. a saved draft), and if one is open a new chat
  * takes its place. Twice for one chat is harmless (this tab hears its own
  * delete as an event too).
- * @param {string} id
+ * @param {string[] | null} ids null: every chat.
  */
-function chatGone(id) {
-  store.emit('session-deleted', id);
-  if (store.sessionId === id) {
+function chatGone(ids) {
+  const gone = new Set(ids ?? [...store.sessions.map((s) => s.id), store.sessionId ?? '']);
+  gone.delete('');
+  for (const id of gone) store.emit('session-deleted', id);
+  if (store.sessionId && gone.has(store.sessionId)) {
     store.sessionId = null;
     store.emit('clear-chat');
   }
-  const kept = store.sessions.filter((s) => s.id !== id);
+  const kept = store.sessions.filter((s) => !gone.has(s.id));
   if (kept.length === store.sessions.length) return;
   store.sessions = kept;
   renderSessions();
+}
+
+/**
+ * A chat detail for an id the server doesn't have (another database's, or
+ * deleted): no row, no run, no history.
+ * @param {any} data
+ */
+function missing(data) {
+  return data.exists === false && !data.active_run_id && !data.entries?.length;
+}
+
+/**
+ * The open chat, missing from a fresh list, may only be out of its window
+ * (or archived, or filtered out): shown as gone once the server says so.
+ */
+async function checkOpenChat() {
+  const id = store.sessionId;
+  if (!id || store.sessions.some((s) => s.id === id)) return;
+  try {
+    if (missing(await api.getSession(id)) && store.sessionId === id) chatGone([id]);
+  } catch { /* transient — the next reconnect asks again */ }
 }
 
 /** @param {string} id */
@@ -1110,7 +1146,7 @@ export async function switchSession(id) {
   try {
     const data = await api.getSession(id);
     if (store.sessionId !== id) return; // a newer switch superseded this one
-    if (data.exists === false && !data.active_run_id && !data.entries?.length) {
+    if (missing(data)) {
       // A chat the server doesn't have — a URL from another database or a
       // deleted chat: a new one, not one from before directories to link.
       startNewChat();

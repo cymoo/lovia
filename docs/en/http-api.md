@@ -282,7 +282,7 @@ that starts meanwhile is still refused, with no injection and no new run.
 | `session_created` | `{session_id, agent, title}` |
 | `session_retitled` | `{session_id, title}` — `title` is `null` once it was cleared |
 | `session_updated` | `{session_id, pinned, archived}` — the chat was pinned, unpinned, archived or brought back |
-| `session_deleted` | `{session_id}` — the chat was deleted; each of its tasks gets one too |
+| `session_deleted` | `{session_ids, all}` — chats were deleted: one with its tasks (`session_ids`), or every chat (`all: true`, `session_ids` empty) |
 | `session_appended` | `{session_id}` — entries landed in the chat without a run (a subagent report held after a stop); refetch the session |
 | `session_workspace_changed` | `{session_id, workspace_mode, workspace_mode_rev, workspace_root}` |
 | `processes_changed` | `{session_id, running}` — a background process of the chat started or ended; refetch its list |

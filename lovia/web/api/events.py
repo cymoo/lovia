@@ -11,8 +11,9 @@ schedule status reactively. Events are small JSON facts published via
 * ``session_created`` / ``session_retitled`` — ``{session_id, agent?, title}``
   (``title`` null: untitled, or the title was cleared).
 * ``session_updated`` — ``{session_id, pinned, archived}``: (un)pinned or
-  (un)archived.
-* ``session_deleted`` — ``{session_id}``, for the chat and each of its tasks.
+  (un)archived, by hand or by a message that brings an archived chat back.
+* ``session_deleted`` — ``{session_ids, all}``: a chat and its tasks, or
+  (``all``) every chat.
 * ``session_appended`` — ``{session_id}``: entries landed in the chat without
   a run (a subagent report parked after a stop).
 

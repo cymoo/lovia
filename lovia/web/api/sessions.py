@@ -349,6 +349,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             # Reap every chat's workspace session (and its background processes).
             await deps.workspaces.aclose(keep_records=False)
             await store.delete_all()
+        deps.emit("session_deleted", SessionDeletedData(session_ids=[], all=True))
         return {"ok": True}
 
     @router.get("/api/sessions/{session_id}", response_model=SessionDetail)
@@ -654,8 +655,10 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                 # is where they die.
                 await deps.workspaces.close(sid, keep_records=False)
             await store.delete(session_id)
-        for sid in tree:
-            deps.emit("session_deleted", SessionDeletedData(session_id=sid))
+        # One notice for the whole tree: a chat may have many tasks.
+        deps.emit(
+            "session_deleted", SessionDeletedData(session_ids=list(tree), all=False)
+        )
         return {"ok": True}
 
     # One rewind of a chat at a time: each maps its target onto the transcript

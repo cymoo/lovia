@@ -1,7 +1,8 @@
 """The session sidebar in a real browser: fixes made after its move to Preact
 (#657), each pinned here by a test that fails without it.
 
-1. Deleting, pinning or archiving a chat in another tab reaches an open page.
+1. Deleting, pinning or archiving a chat in another tab reaches an open page
+   (deleting every chat too, and a delete made while its stream was down).
 2. Clearing a chat's title leaves it untitled, in every open tab.
 3. Focus lost to the page after a row's action, or after "Load more", goes
    back to the row (or the one in its place, or the list).
@@ -128,6 +129,68 @@ def test_an_archive_elsewhere_takes_the_row_out_and_back(page: Any, site: Site) 
     titles(group(page, "ws")).to_have_text(["Put away", "Bystander"])
 
 
+def test_deleting_every_chat_elsewhere_empties_the_list_and_the_open_chat(
+    page: Any, site: Site
+) -> None:
+    ids = site.chats(chat("Open one"), chat("Another"))
+    open_app(page, site, ids["Open one"])
+    events_open(page)
+    site.api("DELETE", "/api/sessions")
+    expect(page.locator(TITLE)).to_have_text("New chat")
+    expect(page.locator(f"{LIST} .lv-session-item")).to_have_count(0)
+    assert "session=" not in page.url
+
+
+# Keeps the page's EventSources, so a test can drop and reopen the stream.
+SOURCES = """(() => {
+  window.__sources = [];
+  const Base = window.EventSource;
+  if (!Base) return;
+  window.EventSource = class extends Base {
+    constructor(...args) {
+      super(...args);
+      window.__sources.push(this);
+    }
+  };
+})();"""
+
+
+def test_a_delete_while_the_stream_was_down_shows_once_it_is_back(
+    page: Any, site: Site
+) -> None:
+    page.add_init_script(SOURCES)
+    ids = site.chats(chat("Open and doomed"), chat("Other"))
+    open_app(page, site, ids["Open and doomed"])
+    events_open(page)
+    # The stream drops: the delete's notice reaches no one.
+    page.evaluate("() => window.__sources.forEach((s) => s.close())")
+    site.api("DELETE", f"/api/sessions/{ids['Open and doomed']}")
+    # It comes back: the page refetches what it may have missed.
+    page.evaluate(
+        """() => window.__sources
+            .filter((s) => s.url.includes('/api/events'))
+            .forEach((s) => s.dispatchEvent(new Event('open')))"""
+    )
+    expect(row(page, "Open and doomed")).to_have_count(0)
+    expect(page.locator(TITLE)).to_have_text("New chat")
+    assert "session=" not in page.url
+
+
+def test_a_delete_elsewhere_while_typing_leaves_no_draft_behind(
+    page: Any, site: Site
+) -> None:
+    ids = site.chats(chat("Typed in"), chat("Other"))
+    sid = ids["Typed in"]
+    open_app(page, site, sid)
+    events_open(page)
+    # Deleted within the draft's save delay (a quarter second).
+    page.locator("#prompt").fill("half a thought")
+    site.api("DELETE", f"/api/sessions/{sid}")
+    expect(page.locator(TITLE)).to_have_text("New chat")
+    draft = page.evaluate("(sid) => localStorage.getItem('lovia-draft:' + sid)", sid)
+    assert draft is None
+
+
 # ---- 2. clearing a title ---------------------------------------------------------
 
 
@@ -175,6 +238,31 @@ def test_pin_and_unpin_from_the_row_menu_keep_focus_on_its_button(
     pick(page, "Unpin")
     expect(group(page, "Pinned")).to_have_count(0)
     expect(more(page, "Pin me")).to_be_focused()
+
+
+def test_focus_does_not_wait_for_a_list_that_will_never_be_drawn(
+    page: Any, site: Site
+) -> None:
+    site.chats(chat("Pin me"), chat("Bystander"))
+    open_app(page, site)
+    events_open(page)
+    # One list request stalls; the newer ones the pin asks for pass it.
+    stalled: list[Any] = []
+
+    def hold_first(route: Any) -> None:
+        if stalled:
+            route.continue_()
+        else:
+            stalled.append(route)
+
+    page.route("**/api/sessions?*", hold_first)
+    with page.expect_request("**/api/sessions?*"):
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    row_menu(page, "Pin me")
+    pick(page, "Pin")
+    titles(group(page, "Pinned")).to_have_text(["Pin me"])
+    expect(more(page, "Pin me")).to_be_focused()
+    stalled[0].continue_()
 
 
 def test_rename_save_and_cancel_keep_focus_on_the_rows_button(

@@ -349,9 +349,11 @@ class SessionUpdatedData(TypedDict):
 
 
 class SessionDeletedData(TypedDict):
-    """A chat was deleted (each of its tasks gets one too)."""
+    """Chats were deleted: one with its tasks (``session_ids``), or every
+    chat (``all``, with no ids)."""
 
-    session_id: str
+    session_ids: list[str]
+    all: bool
 
 
 class SessionAppendedData(TypedDict):

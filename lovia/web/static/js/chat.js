@@ -3690,6 +3690,13 @@ store.on('reset-chat-view', () => {
   syncAttachButton(); // back on the default model, which no event announces
 });
 store.on('session-deleted', (id) => {
+  // A write still pending for it would put the draft back (the reset that
+  // follows flushes it).
+  if (_draftPendingKey === DRAFT_PREFIX + id) {
+    clearTimeout(_draftTimer);
+    _draftTimer = null;
+    _draftPendingKey = null;
+  }
   try {
     localStorage.removeItem(DRAFT_PREFIX + id);
   } catch { /* ignore */ }

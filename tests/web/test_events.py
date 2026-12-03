@@ -163,9 +163,44 @@ async def test_bus_publishes_pin_archive_clear_and_delete() -> None:
         # A rename only: no session_updated. Cleared: untitled.
         ("session_retitled", {"session_id": "s1", "title": None}),
     ]
-    # The chat and its task, each.
-    assert [e for e, _d in events[3:]] == ["session_deleted"] * 2
-    assert sorted(d["session_id"] for _e, d in events[3:]) == ["s1", "t1"]
+    # One notice for the chat and its tasks, however many.
+    [(name, deleted)] = events[3:]
+    assert name == "session_deleted" and deleted["all"] is False
+    assert sorted(deleted["session_ids"]) == ["s1", "t1"]
+
+
+@pytest.mark.asyncio
+async def test_bus_publishes_deleting_every_chat() -> None:
+    app = _app(Agent(name="bot", model=ScriptedProvider([text("done")])))
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        sub = deps.bus.subscribe()
+        try:
+            await ac.delete("/api/sessions")
+            events = [e for e in _drain_bus(sub) if e[0].startswith("session_")]
+        finally:
+            sub.close()
+    assert events == [("session_deleted", {"session_ids": [], "all": True})]
+
+
+@pytest.mark.asyncio
+async def test_a_message_that_unarchives_a_chat_says_so() -> None:
+    provider = ScriptedProvider([text("a"), text("b"), text("c")])
+    app = _app(Agent(name="bot", model=provider))
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        await ac.patch("/api/sessions/s1", json={"archived": True})
+        sub = deps.bus.subscribe()
+        try:
+            await ac.post("/api/chat", json={"message": "again", "session_id": "s1"})
+            await ac.post("/api/chat", json={"message": "more", "session_id": "s1"})
+            updated = [d for e, d in _drain_bus(sub) if e == "session_updated"]
+        finally:
+            sub.close()
+    # Once: the second message found it in the list already.
+    assert updated == [{"session_id": "s1", "pinned": False, "archived": False}]
 
 
 @pytest.mark.asyncio

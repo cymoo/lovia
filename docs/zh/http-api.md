@@ -256,7 +256,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `session_created` | `{session_id, agent, title}` |
 | `session_retitled` | `{session_id, title}`：标题被清空后 `title` 为 `null` |
 | `session_updated` | `{session_id, pinned, archived}`：对话被置顶、取消置顶、归档或取消归档 |
-| `session_deleted` | `{session_id}`：对话被删除；它的每个后台任务也各有一条 |
+| `session_deleted` | `{session_ids, all}`：对话被删除：一个对话连同它的后台任务（`session_ids`），或全部对话（`all: true`，`session_ids` 为空） |
 | `session_appended` | `{session_id}`：没有 run 时向对话追加了内容（停止后暂存的子任务报告）；重新拉取该会话即可 |
 | `session_workspace_changed` | `{session_id, workspace_mode, workspace_mode_rev, workspace_root}` |
 | `processes_changed` | `{session_id, running}` — 对话有后台进程启动或结束，重新获取进程列表 |

@@ -172,6 +172,22 @@ export function focusAfter(before, id, after) {
   return after[Math.min(Math.max(before.indexOf(id), 0), after.length - 1)];
 }
 
+/**
+ * The first row "Load more" brought: the one after the last row shown
+ * before that is still listed — by id, not position, as rows may have come
+ * or gone meanwhile. Else the last row; null with no row left.
+ * @param {string[]} before The rows' chat ids before. @param {string[]} after Now.
+ * @returns {string | null}
+ */
+export function firstLoaded(before, after) {
+  const had = new Set(before);
+  let from = 0;
+  after.forEach((id, i) => {
+    if (had.has(id)) from = i + 1;
+  });
+  return after[from] ?? after[after.length - 1] ?? null;
+}
+
 /** A row's tooltip: its group says roughly when, this says exactly. @param {any} s @param {boolean} waiting @param {Translate} t */
 export function rowTip(s, waiting, t) {
   let tip = `${s.title || s.id} · ${formatDateTime(s.updated_at)}`;

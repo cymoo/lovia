@@ -6,11 +6,12 @@
 //
 // Late answers, per request: a save always toasts, refreshes and tries the
 // servers it saved, and goes back to the list only if its own editor is
-// still on screen; an editor's test or secrets land on that editor only; a
-// switch or delete draws nothing itself (the config it refreshes does); a
-// project's listing is dropped when a newer one was asked for. A component
-// that is gone draws nothing: Preact drops a state update for an unmounted
-// component.
+// still on screen (refused, it says so there, else in a toast); an editor's
+// test or secrets land on that editor only; a switch or delete waits for the
+// list's write before it, then draws nothing itself (the config it refreshes
+// does); a project's listing is dropped when a newer one was asked for. A
+// component that is gone draws nothing: Preact drops a state update for an
+// unmounted component.
 import { render } from '../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../vendor/preact-hooks.js';
 import { api } from './api.js';
@@ -21,6 +22,7 @@ import {
   ReadOnlyNotice,
   Segmented,
   cls,
+  focusLost,
   message,
 } from './form-view.js';
 import { glyph } from './glyph.js';
@@ -32,11 +34,13 @@ import {
   editorHint,
   editorRows,
   editorText,
+  goneElsewhere,
   hasSecrets,
   optionsView,
   ownRowView,
   parseDocument,
   projectView,
+  refusedSave,
   resultLine,
   rowView,
   savedNames,
@@ -55,13 +59,26 @@ import { workspaceName } from './workspaces.js';
 /** @typedef {import('./mcp-pane.js').Pick} Pick */
 /**
  * An editor: a saved server's (`server`), or a new document's — for one
- * project alone when `project` names it.
- * @typedef {{ name: 'list' } | { name: 'form', server: string | null, project: string | null, key: number }} View
+ * project alone when `project` names it. The list, back `from` an editor:
+ * that server's (null: a new one's), whose button gets the focus back.
+ * @typedef {{ name: 'list', from?: string | null }
+ *   | { name: 'form', server: string | null, project: string | null, key: number }} View
  */
 
 /** @type {View} */
 const LIST = { name: 'list' };
 let _forms = 0;
+
+// Kept across visits to other tabs, each a new pane: the list's writes, one
+// at a time in click order (each rebuilds the agents), and the servers being
+// tested, whose rows say so until the answer is in.
+let writes = /** @type {Promise<unknown>} */ (Promise.resolve());
+/** Each server being tested, and its newest test. */
+const testing = /** @type {Map<string, Promise<unknown>>} */ (new Map());
+/** The panes on screen, told when `testing` changes. */
+const testers = /** @type {Set<(names: Set<string>) => void>} */ (new Set());
+const tested = () => testers.forEach((tell) => tell(new Set(testing.keys())));
+const ADD = '.lv-cfg-pane-head .lv-btn, .lv-mcp-empty .lv-btn';
 
 // ---- the list ------------------------------------------------------------------
 
@@ -131,10 +148,18 @@ function Switch({ on, label, title = undefined, disabled, onFlip }) {
   `;
 }
 
-/** @param {{ label: string, primary?: boolean, disabled: boolean, onClick: () => void }} props */
-function AddButton({ label, primary = false, disabled, onClick }) {
+/**
+ * `back`: the list is back from a new server's editor, which this opened.
+ * @param {{ label: string, primary?: boolean, disabled: boolean, back: boolean, onClick: () => void }} props
+ */
+function AddButton({ label, primary = false, disabled, back, onClick }) {
+  const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  useLayoutEffect(() => {
+    if (back && focusLost()) button.current?.focus();
+  }, []);
   return html`
     <button
+      ref=${button}
       class=${cls('lv-btn', primary && 'lv-btn-primary', 'lv-btn-sm')}
       type="button"
       disabled=${disabled}
@@ -156,12 +181,15 @@ function ListHead({ add = null }) {
 }
 
 /**
- * What a write from the list needs: the pane runs it, one at a time.
+ * What a write from the list needs: the pane runs it, one at a time, and
+ * says whether it went through.
  * @typedef {object} ListActions
- * @property {(write: () => Promise<unknown>) => Promise<void>} act
+ * @property {(write: () => Promise<unknown>) => Promise<boolean>} act
  * @property {(names: string[]) => void} test
  * @property {(server: string | null) => void} open
- * @property {(source: 'project' | 'global', name: string, on: boolean) => Promise<unknown>} setHere
+ * @property {(source: 'project' | 'global', name: string, on: boolean) => () => Promise<unknown>} setHere
+ *   The write, for the project picked now: it may run after another.
+ * @property {string | null | undefined} back The view's `from`.
  */
 
 /**
@@ -172,24 +200,56 @@ function ListHead({ add = null }) {
  */
 function ServerRow({ server: s, writable, testing, here = undefined, actions }) {
   const row = rowView(s, { writable, testing, here, t });
-  // An editor opened during this row's own write would hold the server as it
-  // was, and saving it would undo the write.
-  const [writing, setWriting] = useState(false);
+  // A project's switch is kept beside config.json, but written under its
+  // guard (PUT /api/config/project/mcp): a read-only config refuses it too.
+  const switchOff = row.switchOff || !writable;
+  // An editor opened during this row's own writes (a switch flipped twice
+  // queues two) would hold the server as it was, and saving it would undo them.
+  const [writing, setWriting] = useState(0);
   /** @param {() => Promise<unknown>} write */
   const own = async (write) => {
-    setWriting(true);
+    setWriting((n) => n + 1);
     try {
-      await actions.act(write);
+      return await actions.act(write);
     } finally {
-      setWriting(false);
+      setWriting((n) => n - 1);
     }
   };
-  const remove = async () => {
+  // Focus an action took away (only if it is still lost): Test, disabled
+  // while it runs, gets it back as it ends; back from this server's editor,
+  // its Edit; a delete passes it to the row that took this one's place,
+  // else to Add, once this row is gone.
+  const testButton = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const editButton = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const retest = useRef(false);
+  useLayoutEffect(() => {
+    if (testing || !retest.current) return;
+    retest.current = false;
+    if (focusLost()) testButton.current?.focus();
+  }, [testing]);
+  useLayoutEffect(() => {
+    if (actions.back === s.name && focusLost()) editButton.current?.focus();
+  }, []);
+  const deleted = useRef(/** @type {(() => void) | null} */ (null));
+  useLayoutEffect(() => () => deleted.current?.(), []);
+  const remove = async (/** @type {MouseEvent} */ e) => {
+    const node = /** @type {HTMLElement} */ (e.currentTarget).closest('.lv-mcp-row');
     if (!(await confirmDialog(t('mcp.deleteConfirm', { name: s.name })))) return;
-    await own(() => api.deleteMcpServer(s.name));
+    const list = node?.parentElement;
+    const at = list && node ? [...list.children].indexOf(node) : 0;
+    const pane = node?.closest('.lv-cfg-pane');
+    // Called as the row unmounts, while it is still in the page.
+    deleted.current = () =>
+      queueMicrotask(() => {
+        if (!focusLost()) return;
+        const next = list?.isConnected ? list.children[Math.min(at, list.children.length - 1)] : null;
+        const to = next?.querySelector('button:enabled') ?? pane?.querySelector(ADD);
+        /** @type {HTMLElement | null | undefined} */ (to)?.focus();
+      });
+    if (!(await own(() => api.deleteMcpServer(s.name)))) deleted.current = null;
   };
   const flip = (/** @type {boolean} */ on) =>
-    own(() => (here ? actions.setHere('global', s.name, on) : api.setMcpServerEnabled(s.name, on)));
+    own(here ? actions.setHere('global', s.name, on) : () => api.setMcpServerEnabled(s.name, on));
   return html`
     <div class=${cls('lv-model-row lv-mcp-row', !row.on && 'lv-off')}>
       <div class="lv-model-row-info">
@@ -216,13 +276,18 @@ function ServerRow({ server: s, writable, testing, here = undefined, actions }) 
       </div>
       <div class="lv-model-row-actions">
         <${GhostButton}
+          ref=${testButton}
           label=${t('mcp.test')}
           disabled=${testing}
-          onClick=${() => actions.test([s.name])}
+          onClick=${() => {
+            retest.current = true;
+            actions.test([s.name]);
+          }}
         />
         <${GhostButton}
+          ref=${editButton}
           label=${t('mcp.edit')}
-          disabled=${writing}
+          disabled=${writing > 0}
           onClick=${() => actions.open(s.name)}
         />
         ${row.canDelete &&
@@ -239,7 +304,7 @@ function ServerRow({ server: s, writable, testing, here = undefined, actions }) 
         on=${row.on}
         label=${row.switchLabel}
         title=${t(row.on ? 'mcp.turnOff' : 'mcp.turnOn')}
-        disabled=${row.switchOff}
+        disabled=${switchOff}
         onFlip=${flip}
       />
     </div>
@@ -248,10 +313,10 @@ function ServerRow({ server: s, writable, testing, here = undefined, actions }) 
 
 /**
  * A server the project's .mcp.json names, with its switch.
- * @param {{ server: import('./mcp-pane.js').OwnServer, actions: ListActions }} props
+ * @param {{ server: import('./mcp-pane.js').OwnServer, writable: boolean, actions: ListActions }} props
  */
-function OwnRow({ server: s, actions }) {
-  const row = ownRowView(s);
+function OwnRow({ server: s, writable, actions }) {
+  const row = ownRowView(s, writable);
   return html`
     <div class=${cls('lv-model-row lv-mcp-row', !row.on && 'lv-off')}>
       <div class="lv-model-row-info">
@@ -273,8 +338,8 @@ function OwnRow({ server: s, actions }) {
       <${Switch}
         on=${row.on}
         label=${t('pmcp.switch', { name: s.name })}
-        disabled=${!!s.error}
-        onFlip=${(/** @type {boolean} */ on) => actions.act(() => actions.setHere('project', s.name, on))}
+        disabled=${row.switchOff}
+        onFlip=${(/** @type {boolean} */ on) => actions.act(actions.setHere('project', s.name, on))}
       />
     </div>
   `;
@@ -338,6 +403,7 @@ function ProjectList({ config, listing, name, testing, actions }) {
     <${AddButton}
       label=${t('pmcp.add')}
       disabled=${!config.writable}
+      back=${actions.back === null}
       onClick=${() => actions.open(null)}
     />
   `;
@@ -351,7 +417,16 @@ function ProjectList({ config, listing, name, testing, actions }) {
       ${listing.servers.length > 0 &&
       html`
         <div class="lv-model-list">
-          ${listing.servers.map((s) => html`<${OwnRow} key=${s.name} server=${s} actions=${actions} />`)}
+          ${listing.servers.map(
+            (s) => html`
+              <${OwnRow}
+                key=${s.name}
+                server=${s}
+                writable=${config.writable}
+                actions=${actions}
+              />
+            `,
+          )}
         </div>
       `}
       ${listing.error && html`<div class="lv-mcp-error">${listing.error}</div>`}
@@ -391,6 +466,7 @@ function GlobalList({ config, testing, actions }) {
       label=${t('mcp.add')}
       primary=${primary}
       disabled=${!config.writable}
+      back=${actions.back === null}
       onClick=${() => actions.open(null)}
     />
   `;
@@ -538,9 +614,16 @@ function McpForm({ config, view, projectName, onBack, onSaved, loadListing }) {
   const [id] = useState(nextFieldId);
   const [hint] = useState(() => editorHint({ secrets: hasSecrets(stored), project: view.project && projectName }, t));
   const area = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
+  // Left (Back, another tab, Settings closed): a save refused then says so in a toast.
+  const shown = useRef(true);
   useLayoutEffect(() => {
     area.current?.focus();
+    return () => {
+      shown.current = false;
+    };
   }, []);
+  // Not while saving: a save that renames the server is not a delete.
+  const gone = !saving && goneElsewhere(stored, config.mcp.servers);
 
   /** @param {string} next */
   const edit = (next) => {
@@ -561,6 +644,7 @@ function McpForm({ config, view, projectName, onBack, onSaved, loadListing }) {
       return out.doc;
     }
     setSyntax((s) => ({ text: out.problem, shown: true, invalid: out.invalid || s.invalid }));
+    setError((e) => ({ ...e, shown: false })); // one message at a time
     return null;
   };
   const onInput = (/** @type {any} */ e) => {
@@ -591,20 +675,22 @@ function McpForm({ config, view, projectName, onBack, onSaved, loadListing }) {
 
   const save = async () => {
     const doc = check(onScreen());
-    if (doc === null || saveBusy.current || !config.writable) return;
+    if (doc === null || saveBusy.current || !config.writable || gone) return;
     saveBusy.current = true;
     setSaving(true);
     setError((e) => ({ ...e, shown: false }));
     try {
       if (stored) await api.updateMcpServer(stored.name, doc);
       else await api.addMcpServers(doc, view.project ?? undefined);
-      await Promise.all([loadConfig(), loadListing()]);
     } catch (err) {
-      setError({ text: message(err), shown: true });
+      if (shown.current) setError({ text: message(err), shown: true });
+      else toast(refusedSave(stored?.name ?? null, doc, message(err), t), { type: 'error' });
       saveBusy.current = false;
       setSaving(false);
       return;
     }
+    // Saved, whatever the reads after it say: those fail on their own.
+    await Promise.all([loadConfig(), loadListing()]).catch((err) => toast(message(err), { type: 'error' }));
     toast(t('cfg.saved'));
     onSaved(savedNames(doc));
   };
@@ -632,6 +718,12 @@ function McpForm({ config, view, projectName, onBack, onSaved, loadListing }) {
         <${BackButton} onClick=${onBack} />
         <span class="lv-cfg-pane-title">${title}</span>
       </div>
+      ${gone &&
+      html`
+        <div class="lv-cfg-notice" role="note">
+          ${t('mcp.gone', { name: stored?.name })}
+        </div>
+      `}
       <div class="lv-cfg-form lv-mcp-form">
         <${Field} label=${t('mcp.json')} id=${id} hint=${hint} aside=${reveal}>
           <textarea
@@ -685,7 +777,7 @@ function McpForm({ config, view, projectName, onBack, onSaved, loadListing }) {
           <button
             class="lv-btn lv-btn-primary"
             type="button"
-            disabled=${saving || !config.writable}
+            disabled=${saving || !config.writable || gone}
             onClick=${save}
           >
             ${t('cfg.save')}
@@ -715,10 +807,7 @@ function McpPane({ shared, projects }) {
   const [view, setView] = useState(/** @type {View} */ (LIST));
   const shown = useRef(view);
   shown.current = view;
-  const busy = useRef(false); // one write at a time: each one rebuilds the agents
-  /** Servers being tested now: their rows say so until the answer is in. */
-  const testing = useRef(/** @type {Set<string>} */ (new Set()));
-  const [testingNow, setTestingNow] = useState(() => new Set(testing.current));
+  const [testingNow, setTestingNow] = useState(() => new Set(testing.keys()));
 
   const newest = useRef(/** @type {Promise<void>} */ (Promise.resolve()));
   /**
@@ -755,13 +844,18 @@ function McpPane({ shared, projects }) {
         .then(() => setConfig(cfg()));
     });
     setConfig(cfg()); // what loaded before the listener did
+    testers.add(setTestingNow);
+    setTestingNow(new Set(testing.keys()));
     // Runs record each server's connection as they start, so what this page
     // cached may be behind: shown now, then what the server says — with the
     // picked project's servers, which are read every time.
     if (cfg()) loadConfig().catch(() => {});
     else loadConfig().catch((err) => setFailed(message(err)));
     loadListing().catch(() => {});
-    return off;
+    return () => {
+      off();
+      testers.delete(setTestingNow);
+    };
   }, []);
 
   /**
@@ -772,36 +866,42 @@ function McpPane({ shared, projects }) {
    */
   const testSaved = (names) => {
     for (const name of names) {
-      if (testing.current.has(name)) continue;
-      testing.current.add(name);
-      api
-        .testMcpServers({ name })
-        .catch((err) => toast(message(err), { type: 'error' }))
-        .finally(async () => {
-          testing.current.delete(name);
-          await loadConfig().catch(() => {}); // else the next redraw shows what there is
-          setTestingNow(new Set(testing.current));
-        });
+      // One test of a server at a time: one asked during another (after a
+      // save, say) runs once that one ends, which then draws nothing.
+      const run = (testing.get(name) ?? Promise.resolve()).then(() =>
+        api.testMcpServers({ name }).catch((err) => toast(message(err), { type: 'error' })),
+      );
+      testing.set(name, run);
+      run.then(async () => {
+        if (testing.get(name) !== run) return;
+        testing.delete(name);
+        await loadConfig().catch(() => {}); // else the next redraw shows what there is
+        tested();
+      });
     }
-    setTestingNow(new Set(testing.current));
+    tested();
   };
 
   /** @type {ListActions} */
   const actions = {
     // A failure is a toast: the redraw would wipe anything said in place.
+    // A write clicked while another runs waits for it, its switch flipped.
     async act(write) {
-      if (busy.current) return;
-      busy.current = true;
-      try {
-        await write();
-        await Promise.all([loadConfig(), loadListing()]);
-      } catch (err) {
-        toast(message(err), { type: 'error' });
-      } finally {
-        busy.current = false;
-      }
+      const turn = writes.then(async () => {
+        try {
+          await write();
+          await Promise.all([loadConfig(), loadListing()]);
+          return true;
+        } catch (err) {
+          toast(message(err), { type: 'error' });
+          return false;
+        }
+      });
+      writes = turn;
+      const ok = await turn;
       // The line over the composer counts what a project still has to confirm.
       store.emit('project-mcp-changed');
+      return ok;
     },
     test: testSaved,
     open(server) {
@@ -811,8 +911,9 @@ function McpPane({ shared, projects }) {
     },
     setHere(source, name, on) {
       const { root } = pickNow.current;
-      return api.setProjectMcp({ ...(root ? { root } : {}), source, name, on });
+      return () => api.setProjectMcp({ ...(root ? { root } : {}), source, name, on });
     },
+    back: view.name === 'list' ? view.from : undefined,
   };
 
   /** Another scope: its servers, on the list. @param {Pick} next */
@@ -836,7 +937,7 @@ function McpPane({ shared, projects }) {
         config=${config}
         view=${view}
         projectName=${projectName}
-        onBack=${() => setView(LIST)}
+        onBack=${() => setView({ name: 'list', from: view.server })}
         onSaved=${(/** @type {string[]} */ names) => {
           const now = shown.current;
           if (now.name === 'form' && now.key === view.key) setView(LIST);

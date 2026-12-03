@@ -15,6 +15,15 @@ export const cls = (...names) => names.filter(Boolean).join(' ');
 export const message = (err) => String(/** @type {any} */ (err)?.message || err);
 
 /**
+ * Whether focus was lost (its control is gone): only then may an action's
+ * end move it. Focus the user put somewhere meanwhile stays there.
+ */
+export const focusLost = () => {
+  const now = document.activeElement;
+  return !now || now === document.body || !now.isConnected;
+};
+
+/**
  * A label over its control, and a hint under it. `id`: the control it names.
  * `aside`: drawn beside the label, on its row.
  * @param {{ label: string, id?: string, hint?: string, aside?: any, hidden?: boolean, children?: any }} props
@@ -130,11 +139,15 @@ export function Fold({ title, said, details, children }) {
   `;
 }
 
-/** @param {{ label: string, onClick: (e: MouseEvent) => void, danger?: boolean, disabled?: boolean }} props */
-export function GhostButton({ label, onClick, danger = false, disabled = undefined }) {
+/**
+ * @param {{ label: string, onClick: (e: MouseEvent) => void, danger?: boolean, disabled?: boolean,
+ *   ref?: import('../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
+ */
+export function GhostButton({ label, onClick, danger = false, disabled = undefined, ref = undefined }) {
   const names = cls('lv-btn lv-btn-ghost lv-btn-sm', danger && 'lv-danger');
   return html`
     <button
+      ref=${ref}
       class=${names}
       type="button"
       disabled=${disabled}

@@ -20,6 +20,7 @@ import {
   Segmented,
   TextInput,
   cls,
+  focusLost,
   message,
 } from './form-view.js';
 import { t } from './i18n.js';
@@ -56,15 +57,6 @@ import { confirmDialog } from './ui.js';
 /** @type {View} */
 const LIST = { name: 'list' };
 let _forms = 0;
-
-/**
- * Whether focus was lost (its control is gone): only then may an action's
- * end move it. Focus the user put somewhere meanwhile stays there.
- */
-const focusLost = () => {
-  const now = document.activeElement;
-  return !now || now === document.body || !now.isConnected;
-};
 
 // ---- the list ----------------------------------------------------------------
 

@@ -1,0 +1,114 @@
+"""The page's extension contract in a real browser: a deployer's script and
+template (example 33's, which draws its view with a component framework of
+its own) keep working, and every ``window.lovia`` registry does what
+``lovia.d.ts`` says. What a rewrite of the page's own code must not break.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any, Iterator
+
+import pytest
+
+from ._harness import (
+    browser,  # noqa: F401  (a fixture)
+    expect,
+    load,
+    new_page,
+    serving,
+)
+
+pytestmark = pytest.mark.browser
+CHAT = "d" * 32  # extension_app.py's seeded chat
+APP = Path(__file__).with_name("extension_app.py")
+
+
+@pytest.fixture(scope="module")
+def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    root = tmp_path_factory.mktemp("extensions")
+    with serving(lambda port: [str(APP), str(port), str(root / "chat.db")], root) as u:
+        yield u
+
+
+@pytest.fixture
+def page(browser: Any, url: str) -> Iterator[Any]:  # noqa: F811  (the fixture)
+    with new_page(browser) as fresh:
+        load(fresh, f"{url}?session={CHAT}")
+        yield fresh
+
+
+def test_the_template_blocks_and_the_script_are_in_the_page(page: Any) -> None:
+    nav = page.locator('[data-part="sidebar-nav"]')
+    expect(nav.locator("#acme-new-ticket")).to_be_visible()
+    expect(nav.locator('a[href="?view=docs"]')).to_be_visible()
+    assert page.evaluate("() => window.lovia.state.sessionId") == CHAT
+
+
+def test_a_view_drawn_by_the_script_covers_the_chat_and_gives_it_back(
+    page: Any,
+) -> None:
+    page.evaluate(
+        "() => { window.seen = []; lovia.on('view', (e) => seen.push(e.view)); }"
+    )
+    page.click('[data-part="sidebar-nav"] a[href="?view=docs"]')
+    view = page.locator('[data-part="view"]')
+    expect(view).to_contain_text("Rotating API keys")
+    transcript = page.locator('[data-part="transcript"]')
+    expect(transcript).to_be_hidden()  # mounted underneath, out of sight
+    assert page.evaluate("() => window.lovia.state.view") == "docs"
+    view.locator('a[href^="?view=docs/"]').first.click()  # a link inside the view
+    expect(page).to_have_url(re.compile(r"view=docs(/|%2F)keys-rotate"))
+    page.evaluate("() => window.lovia.closeView()")
+    expect(view).to_be_hidden()
+    expect(transcript).to_be_visible()
+    expect(transcript).to_contain_text("revoke the old")
+    assert page.evaluate("() => window.seen") == ["docs", "docs/keys-rotate", None]
+
+
+def test_a_tool_view_draws_the_card_of_a_replayed_call(page: Any) -> None:
+    card = page.locator('[data-part="tool"]').first
+    link = card.locator('a[href="https://example.com/docs/keys#rotate"]').first
+    expect(link).to_have_text("Rotating API keys")
+
+
+def test_a_command_registered_by_a_script_runs_in_the_page(page: Any) -> None:
+    page.evaluate(
+        """() => lovia.registerCommand('ping', {
+            description: 'Say pong',
+            argument: 'what',  // without one, text after the name is a message
+            run: ({ args }) => lovia.toast('pong ' + args),
+        })"""
+    )
+    turns = page.locator('[data-part="turn"]').count()
+    box = page.locator('[data-part="composer"] textarea')
+    box.fill("/ping twice")
+    box.press("Enter")
+    expect(page.locator(".lv-toast")).to_contain_text("pong twice")
+    expect(page.locator('[data-part="turn"]')).to_have_count(turns)  # nothing sent
+    expect(box).to_have_value("")
+
+
+def test_a_message_action_shows_runs_and_goes_when_undone(page: Any) -> None:
+    page.evaluate(
+        """() => { window.undo = lovia.registerMessageAction('star', {
+            label: 'Star it',
+            when: (m) => m.role === 'assistant',
+            run: (m) => lovia.toast('starred: ' + m.text),
+        }); }"""
+    )
+    star = page.locator('[data-part="transcript"] button[aria-label="Star it"]')
+    expect(star).to_have_count(1)  # the reply only
+    page.locator('[data-part="turn"]').last.hover()  # the footer shows on hover
+    star.click()
+    expect(page.locator(".lv-toast")).to_contain_text("starred: Create the new key")
+    page.evaluate("() => window.undo()")
+    expect(star).to_have_count(0)
+
+
+def test_a_draft_set_by_a_script_waits_in_the_composer(page: Any) -> None:
+    page.evaluate("() => lovia.setDraft('a draft to edit')")
+    expect(page.locator('[data-part="composer"] textarea')).to_have_value(
+        "a draft to edit"
+    )

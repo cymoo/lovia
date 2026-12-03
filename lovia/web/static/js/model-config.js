@@ -35,6 +35,8 @@ let _configShown = 0;
  * @type {Map<string, { value: string | null, sent: Promise<any> }>}
  */
 const _picks = new Map();
+/** Runs started on this page so far: which reply a pick was made during. */
+let _runsStarted = 0;
 
 /**
  * Fetch (or refresh) the masked config document into store.modelConfig.
@@ -691,7 +693,7 @@ async function pickModel(id) {
     const chat = store.sessionId;
     if (value === _pick.chat) return;
     // A reply on screen now began before this pick, on the model before it.
-    const midRun = store.streaming;
+    const runAtPick = store.streaming ? _runsStarted : null;
     // Shown at once: a message sent from now on asks for it (sendModel).
     setPick({ ..._pick, chat: value });
     const before = _picks.get(chat);
@@ -726,7 +728,9 @@ async function pickModel(id) {
     if (r) r.model = value;
     // Another chat is on screen by now: the pick was that one's, not this.
     if (store.sessionId !== chat) return;
-    toast(t(midRun ? 'cfg.modelNextRun' : 'cfg.switched', { name }));
+    // ...and still runs, when the save lands.
+    const oldRun = store.streaming && runAtPick === _runsStarted;
+    toast(t(oldRun ? 'cfg.modelNextRun' : 'cfg.switched', { name }));
   }
 }
 
@@ -806,6 +810,7 @@ export function initModelConfig() {
   if (!store.canConfigure) return;
   initModelChip();
   store.on('config-changed', _onConfigChanged);
+  store.on('run-start', () => void _runsStarted++);
   // The open chat's own model: from its list row, then from its detail
   // (a task chat, or one the list doesn't carry).
   store.on('session-id', (/** @type {string | null} */ id) =>

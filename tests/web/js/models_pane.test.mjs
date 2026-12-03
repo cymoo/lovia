@@ -22,7 +22,7 @@ import {
   roleOptions,
   rowView,
   withPreset,
-} from '../../../lovia/web/static/js/models-pane.js';
+} from '../../../lovia/web/static/js/settings/models-pane.js';
 
 const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
 

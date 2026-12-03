@@ -39,7 +39,7 @@ globalThis.marked = createRequire(import.meta.url)(join(STATIC, 'vendor', 'marke
 // comparison is on strings.
 marked.setOptions({ gfm: true, breaks: false, mangle: false });
 
-const { BlockStream, normalize } = await import(join(STATIC, 'js', 'stream-blocks.js'));
+const { BlockStream, normalize } = await import(join(STATIC, 'js', 'chat', 'stream-blocks.js'));
 
 // ---- corpus ---------------------------------------------------------------
 

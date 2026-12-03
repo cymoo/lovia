@@ -7,7 +7,7 @@
 >
 > **Revised (v0.9.105):** the chat page's `frame-src 'none'` is gone. Each
 > untrusted frame now sits inside a proxy frame carrying that policy itself
-> (`static/js/sandbox.js`), which frees the page for deployers' iframes. See
+> (`static/js/render/sandbox.js`), which frees the page for deployers' iframes. See
 > [web-sandbox-frames.md](web-sandbox-frames.md); the sections below that
 > mention the page header describe the original design.
 
@@ -22,7 +22,7 @@ returns one (L2, `ui_result("html", ...)`).
 
 | Part | What | Size |
 | --- | --- | --- |
-| JS: `static/js/html.js` | Renderer: frame, CSP, bootstrap, messages, sizing; static snapshot | ~180 |
+| JS: `static/js/render/html.js` | Renderer: frame, CSP, bootstrap, messages, sizing; static snapshot | ~180 |
 | Python: `lovia/web/html.py` | `show_html` tool; on in `lovia web`'s default agent | ~60 |
 | Page header | `Content-Security-Policy: frame-src 'none'` on the chat page | ~5 |
 | CSS, docs, tests | | ~20 CSS; ~200 tests |
@@ -61,7 +61,7 @@ it.
 
 | Guarantee | How | Strength |
 | --- | --- | --- |
-| **Isolation**: no access to the app | `sandbox="allow-scripts"` without `allow-same-origin`: an opaque origin. No cookies, no `localStorage`, no parent DOM, no same-origin API calls. Already relied on by the Files panel ([files.js:952](../../lovia/web/static/js/files.js#L952)). | Hard (the browser's origin model) |
+| **Isolation**: no access to the app | `sandbox="allow-scripts"` without `allow-same-origin`: an opaque origin. No cookies, no `localStorage`, no parent DOM, no same-origin API calls. Already relied on by the Files panel ([files.js:952](../../lovia/web/static/js/files/files.js#L952)). | Hard (the browser's origin model) |
 | **No exfiltration** of the page's own data | A CSP in the frame blocks subresources and `fetch`. The `frame-src 'none'` of the document embedding the frame (originally the chat page, now a proxy frame, see the note above) blocks the frame from navigating itself away. The sandbox blocks popups, forms and top navigation. | Best effort: WebRTC remains ([Residual risks](#residual-risks)) |
 | **No acting as the user** | A page's "send" needs both focus inside the frame (`document.activeElement === frame` on the chat page) and the existing `ctx.send` gate (`navigator.userActivation.isActive`). A click in the frame satisfies both; a script alone, or a keypress elsewhere on the chat page, does not. | Hard in Chromium (verified end to end); fails closed where the API is missing |
 
@@ -169,7 +169,7 @@ JSON-RPC 2.0 notifications over `postMessage`.
 | Method | Params | The parent… |
 | --- | --- | --- |
 | `ui/notifications/size-changed` | `{height}` | Sets the frame's height to `clamp(80px, height, 70vh)`. Taller pages scroll inside the frame; full screen lifts the cap. |
-| `ui/message` | `{role: "user", content: {type: "text", text}}` | Calls `ctx.send(text)` with `text` trimmed. Text over 4,000 chars is dropped, not cut. The message is refused unless focus is in the frame. `ctx.send` itself refuses without a live user activation and once the card has left the page ([components.js](../../lovia/web/static/js/components.js)). |
+| `ui/message` | `{role: "user", content: {type: "text", text}}` | Calls `ctx.send(text)` with `text` trimmed. Text over 4,000 chars is dropped, not cut. The message is refused unless focus is in the frame. `ctx.send` itself refuses without a live user activation and once the card has left the page ([components.js](../../lovia/web/static/js/render/components.js)). |
 
 - The parent listens on `window` and accepts a message only if
   `event.source === frame.contentWindow`. The origin is `"null"` and proves

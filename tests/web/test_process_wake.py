@@ -150,8 +150,8 @@ async def test_a_silenced_watcher_still_records_but_wakes_nobody(
 
 def test_the_chat_recognises_what_the_server_writes() -> None:
     """The chat draws an exit as a card by matching ``exit_notice``'s text
-    (static/js/process-notice.js): neither side can change it alone."""
-    js = Path(__file__).parents[2] / "lovia/web/static/js/process-notice.js"
+    (static/js/chat/process-notice.js): neither side can change it alone."""
+    js = Path(__file__).parents[2] / "lovia/web/static/js/chat/process-notice.js"
     literal = re.search(r"const NOTICE = /(.+)/;", js.read_text()).group(1)  # type: ignore[union-attr]
     pattern = re.compile(literal)
     status = ProcessStatus(

@@ -64,9 +64,9 @@ def reply_fallback() -> str:
 # Runs in one task, so the live DOM and dataset.raw are the same flush.
 EQUIV = """
 async ({ hash, forced }) => {
-  const util = await import(`/static/${hash}/js/util.js`);
-  const { highlightCode } = await import(`/static/${hash}/js/chat.js`);
-  const { store } = await import(`/static/${hash}/js/store.js`);
+  const util = await import(`/static/${hash}/js/core/util.js`);
+  const { highlightCode } = await import(`/static/${hash}/js/chat/chat.js`);
+  const { store } = await import(`/static/${hash}/js/core/store.js`);
   const bodies = document.querySelectorAll('#transcript .lv-turn.lv-assistant .lv-body');
   const body = bodies[bodies.length - 1];
   if (!body) return { ok: false, why: 'no body' };
@@ -269,7 +269,7 @@ def scenario_fallback(page, url: str, hash_: str, check: Check) -> None:
     # the selection is released.
     select_committed_paragraph(page)
     page.evaluate(
-        f"async () => {{ window.__store = (await import('/static/{hash_}/js/store.js')).store; }}"
+        f"async () => {{ window.__store = (await import('/static/{hash_}/js/core/store.js')).store; }}"
     )
     page.wait_for_function(
         f"() => window.__store.rawText.includes('</details>') && ({BODY}).innerHTML.includes('<!--tail-->') && !({BODY}).querySelector('details')",

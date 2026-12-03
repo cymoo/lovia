@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseReport, reportOf } from '../../../lovia/web/static/js/subagent-report.js';
+import { parseReport, reportOf } from '../../../lovia/web/static/js/chat/subagent-report.js';
 
 test('a done report parses into its parts', () => {
   const r = parseReport('[subagent t2: done] agent=lovia.sub elapsed=1171s\n## Findings\n\n- a');

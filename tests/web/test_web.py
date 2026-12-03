@@ -288,7 +288,7 @@ def test_template_i18n_keys_exist_in_the_bundled_strings() -> None:
 
     root = Path(lovia.web.__file__).parent
     html = (root / "templates" / "index.html").read_text(encoding="utf-8")
-    js = (root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
+    js = (root / "static" / "js" / "core" / "i18n.js").read_text(encoding="utf-8")
     en = js[js.index("const EN = {") :]
     keys = set(re.findall(r'data-i18n(?:-\w+)?="([^"]+)"', html))
     assert keys
@@ -1484,7 +1484,7 @@ def test_ui_false_serves_api_without_html() -> None:
     )
     c = TestClient(app)
     assert c.get("/").status_code == 404  # no bundled chat page
-    assert c.get("/static/js/api.js").status_code == 404  # no /static mount
+    assert c.get("/static/js/core/api.js").status_code == 404  # no /static mount
     assert c.get("/api/agents").status_code == 200  # API still works
 
 
@@ -1500,11 +1500,11 @@ def test_ui_true_serves_bundled_page_and_static() -> None:
     # Static assets live under a version-stamped prefix (the cache-busting seam);
     # the bare /static path no longer exists, so a heuristically-cached shell
     # can't load stale bytes from it.
-    assert c.get("/static/js/api.js").status_code == 404
+    assert c.get("/static/js/core/api.js").status_code == 404
     m = re.search(r'/static/([^/"]+)/js/main\.js', page)
     assert m, "page should reference a versioned static prefix"
     token = m.group(1)
-    api_js = c.get(f"/static/{token}/js/api.js")
+    api_js = c.get(f"/static/{token}/js/core/api.js")
     assert api_js.status_code == 200
     assert "immutable" in api_js.headers["cache-control"]  # cache forever
     assert f'href="/static/{token}/favicon.svg"' in page

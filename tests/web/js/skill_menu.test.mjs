@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { evaluate, harness, settle } from './composer_harness.mjs';
 
 const { slashQuery, matchSkills, insertSkill } = evaluate(
-  ['skill-menu.js'],
+  ['chat/skill-menu.js'],
   ['slashQuery', 'matchSkills', 'insertSkill'],
 );
 
@@ -57,7 +57,7 @@ test('picking puts `/name ` at the start, replacing the name being typed', () =>
 
 // ---- initSkillMenu against a minimal fake DOM -----------------------------
 
-const menu = () => harness('skill-menu.js', 'initSkillMenu', 'listSkills');
+const menu = () => harness('chat/skill-menu.js', 'initSkillMenu', 'listSkills');
 const SKILLS = [{ name: 'review', description: 'r' }];
 
 test('Esc keeps the menu shut for that message only: a send starts afresh', async () => {
@@ -131,7 +131,7 @@ const COMMANDS = [
   { name: 'rename', description: 'rename it', argument: 'New title' },
 ];
 const withCommands = () =>
-  harness('skill-menu.js', 'initSkillMenu', 'listSkills', { commands: COMMANDS });
+  harness('chat/skill-menu.js', 'initSkillMenu', 'listSkills', { commands: COMMANDS });
 
 test('commands come first, under their own heading, and hide a skill of their name', async () => {
   const { type, fetches, rows, headings } = withCommands();

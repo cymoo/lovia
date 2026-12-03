@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dateBucket } from '../../../lovia/web/static/js/util.js';
+import { dateBucket } from '../../../lovia/web/static/js/core/util.js';
 
 const now = new Date(2026, 9, 24, 0, 30); // just past midnight, local time
 const at = (...args) => new Date(...args).getTime() / 1000; // server stamps are seconds

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createBuildCheck } from '../../../lovia/web/static/js/build-check.js';
+import { createBuildCheck } from '../../../lovia/web/static/js/core/build-check.js';
 
 function probe(responses) {
   const calls = [];

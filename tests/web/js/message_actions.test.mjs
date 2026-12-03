@@ -11,7 +11,7 @@ import {
   refreshMessageActions,
   registerMessageAction,
   watchMessageActions,
-} from '../../../lovia/web/static/js/message-actions.js';
+} from '../../../lovia/web/static/js/chat/message-actions.js';
 
 // Just enough DOM for a button: attributes, a dataset, a click listener.
 globalThis.document = /** @type {any} */ ({

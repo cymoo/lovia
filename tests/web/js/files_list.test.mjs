@@ -21,7 +21,7 @@ import {
   tabStop,
   treeList,
   underDir,
-} from '../../../lovia/web/static/js/files-list.js';
+} from '../../../lovia/web/static/js/files/files-list.js';
 
 const file = (path, over = {}) => ({ path, is_dir: false, ...over });
 const dir = (path, over = {}) => ({ path, is_dir: true, ...over });

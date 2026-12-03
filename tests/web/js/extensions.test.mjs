@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { loadExtensions } from '../../../lovia/web/static/js/extensions.js';
+import { loadExtensions } from '../../../lovia/web/static/js/core/extensions.js';
 
 const quiet = { error: console.error, warn: console.warn };
 function silence() {

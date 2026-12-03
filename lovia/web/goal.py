@@ -72,7 +72,7 @@ REPORT_ORIGINS = frozenset({"subagent", "process", "runtime"})
 
 
 # The name is fixed: the instructions above and the page's ``/goal`` prompts
-# (static/js/builtin-commands.js) call the tool by it.
+# (static/js/chat/builtin-commands.js) call the tool by it.
 @tool(description=_TOOL_DESCRIPTION, idempotent=True)
 async def update_goal(
     ctx: RunContext[Any],

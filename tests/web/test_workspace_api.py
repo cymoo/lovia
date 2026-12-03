@@ -383,7 +383,7 @@ def test_raw_svg_inline_still_refused(client: TestClient, ws_app) -> None:
 
 def test_raw_svg_download_is_how_the_ui_renders_it(client: TestClient, ws_app) -> None:
     # The UI points an <img> at this exact response (workspaceImageUrl in
-    # static/js/util.js): browsers ignore Content-Disposition for a subresource
+    # static/js/core/util.js): browsers ignore Content-Disposition for a subresource
     # — where SVG scripts don't run — and honor it for navigation, where they
     # would. Both headers are load-bearing, not cosmetic.
     path = _put(ws_app, "chart.svg", b"<svg xmlns='...'/>")

@@ -6,14 +6,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { spaced } from '../../../lovia/web/static/js/util.js';
+import { spaced } from '../../../lovia/web/static/js/core/util.js';
 import {
   SAMPLE_RATE,
   SILENCE_DB,
   downmix,
   encodeWav,
   peakDb,
-} from '../../../lovia/web/static/js/voice-recorder.js';
+} from '../../../lovia/web/static/js/chat/voice-recorder.js';
 
 test('a WAV header says 16 kHz, mono, 16-bit', () => {
   const view = new DataView(encodeWav(new Float32Array(SAMPLE_RATE)));

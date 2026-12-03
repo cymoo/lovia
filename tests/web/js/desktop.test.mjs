@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(new URL('../../../lovia/web/static/js/desktop.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../../../lovia/web/static/js/core/desktop.js', import.meta.url), 'utf8')
   .replace(/^import .*;$/gm, '')
   .replace(/^export /gm, '');
 

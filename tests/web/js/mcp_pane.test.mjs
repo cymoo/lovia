@@ -23,7 +23,7 @@ import {
   specTarget,
   startPick,
   target,
-} from '../../../lovia/web/static/js/mcp-pane.js';
+} from '../../../lovia/web/static/js/settings/mcp-pane.js';
 
 const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
 

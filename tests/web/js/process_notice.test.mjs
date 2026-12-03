@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { processExitsOf } from '../../../lovia/web/static/js/process-notice.js';
+import { processExitsOf } from '../../../lovia/web/static/js/chat/process-notice.js';
 
 const one =
   "[process bg-1a2b3c: exited with code 1] Build the front end\n" +

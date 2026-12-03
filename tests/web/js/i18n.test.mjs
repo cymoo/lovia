@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { mergeMessages, resolveLang } from '../../../lovia/web/static/js/i18n.js';
+import { mergeMessages, resolveLang } from '../../../lovia/web/static/js/core/i18n.js';
 
 const builtin = {
   en: { 'nav.chats': 'Chats', 'composer.stop': 'Stop' },

@@ -66,7 +66,7 @@ globalThis.history = /** @type {any} */ ({
   },
 });
 
-const views = await import('../../../lovia/web/static/js/views.js');
+const views = await import('../../../lovia/web/static/js/core/views.js');
 const { closeView, configureViews, currentView, linkTarget, openView, parseTarget, registerView } =
   views;
 

@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Registry } from '../../../lovia/web/static/js/registry.js';
+import { Registry } from '../../../lovia/web/static/js/core/registry.js';
 
 test('a registration stands in for the one it replaced until disposed', () => {
   const reg = new Registry();

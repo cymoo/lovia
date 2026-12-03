@@ -5,18 +5,18 @@ intranets, offline, and in regions where public CDNs are unreachable. All
 are optional at runtime: if one fails to load, the UI falls back to
 escaped plain text and skips highlighting/diagrams/charts.
 
-ECharts is not in `templates/index.html`: `js/charts.js` injects it on the
+ECharts is not in `templates/index.html`: `js/render/charts.js` injects it on the
 first chart, pinned by its own `integrity` constant.
 
 Preact is not a script tag either, nor optional: it is an ES module that
-`js/viewer-chrome-view.js` imports by relative path (`../vendor/preact.js`),
+`js/files/viewer-chrome-view.js` imports by relative path (`../../vendor/preact.js`),
 so it works under any path prefix and never meets a deployer's import map.
 A static import takes no `integrity`; its hash below is checked by the test.
 `preact.d.ts` beside it types the few exports the UI calls, for `checkJs`.
 The module carries no notice of its own, so `preact.LICENSE` ships beside it.
 
-Its hooks are an ES module the same way (`js/model-chip-view.js` imports
-`../vendor/preact-hooks.js`). Upstream they import Preact by bare specifier
+Its hooks are an ES module the same way (`js/chat/model-chip-view.js` imports
+`../../vendor/preact-hooks.js`). Upstream they import Preact by bare specifier
 (`preact`), which only resolves through an import map — and a deployer's
 import map would then decide what lovia's own modules load. So that import
 was rewritten to the relative file beside it, and no vendored module may keep
@@ -28,7 +28,7 @@ calls; `preact.LICENSE` covers both files.
   sha384-9YJz1QA6Pp/iXAAIDHLYic6Fn9ZePI80OGiaFPM7CvOEpFQH7AtlrkcAK75nYSCx);
   one substitution: `from"preact"` → `from"./preact.js"`.
 
-htm (`js/preact-html.js` imports `../vendor/htm.js` and binds it to Preact's
+htm (`js/ui/preact-html.js` imports `../../vendor/htm.js` and binds it to Preact's
 `h`) is the views' template syntax. It imports nothing, so it is copied
 unchanged. `htm.d.ts` types its one export. The module carries no notice:
 `htm.LICENSE` beside it is the npm package's own `LICENSE`, unchanged
@@ -47,7 +47,7 @@ unchanged. `htm.d.ts` types its one export. The module carries no notice:
 
 Integrity (sha384 — the same values pinned as `integrity=` attributes on
 the script tags in `templates/index.html`, or for ECharts as `ECHARTS_SRI`
-in `js/charts.js`):
+in `js/render/charts.js`):
 
 ```
 purify.min.js     sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3

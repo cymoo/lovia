@@ -528,7 +528,7 @@ def exit_notice(status: ProcessStatus, title: str = "") -> str:
     """What the model is told when a background command exits on its own.
 
     The chat draws it as a card by matching this head and command line
-    (static/js/process-notice.js); tests/web pins the two together.
+    (static/js/chat/process-notice.js); tests/web pins the two together.
     """
     code = "unknown" if status.exit_code is None else status.exit_code
     # A command of several lines keeps them apart (↵), each as written: a

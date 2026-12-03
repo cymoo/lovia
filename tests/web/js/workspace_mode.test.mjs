@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(new URL('../../../lovia/web/static/js/workspace-mode.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../../../lovia/web/static/js/chat/workspace-mode.js', import.meta.url), 'utf8')
   .replace(/^import .*;$/gm, '')
   .replace(/^export /gm, '');
 

@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { apiError } from '../../../lovia/web/static/js/api.js';
+import { apiError } from '../../../lovia/web/static/js/core/api.js';
 
 const respond = (status, body) =>
   new Response(body === undefined ? 'oops' : JSON.stringify(body), {

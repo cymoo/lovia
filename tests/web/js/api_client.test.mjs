@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { api, configureApi } from '../../../lovia/web/static/js/api.js';
+import { api, configureApi } from '../../../lovia/web/static/js/core/api.js';
 
 const requested = [];
 let status = 200;

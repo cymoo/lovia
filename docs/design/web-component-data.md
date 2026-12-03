@@ -25,10 +25,10 @@ reuses its async export path.
 
 ### Current state
 
-The HTML export is built client-side ([export.js](../../lovia/web/static/js/export.js)).
+The HTML export is built client-side ([export.js](../../lovia/web/static/js/chat/export.js)).
 `exportSessionHtml` fetches the JSON export and `buildExportDoc` turns each
 message into HTML. A tool result goes into a collapsed `<pre>`
-([export.js:51](../../lovia/web/static/js/export.js#L51)). A chart or table
+([export.js:51](../../lovia/web/static/js/chat/export.js#L51)). A chart or table
 therefore exports as an envelope: `{"lovia_ui": {"kind": "chart", "from_args": "option"}}`.
 For the `from_args` form that is not even the data, just a pointer to the
 call's arguments. Mermaid fences stay as code for the same reason: the export
@@ -39,7 +39,7 @@ has no runtime.
 1. **Detect components.** `buildExportDoc` already maps call id → tool name.
    It also maps call id → arguments. For each non-error tool result it calls
    `parseEnvelope(output, args)`, the same function the live view uses
-   ([components.js:54](../../lovia/web/static/js/components.js#L54)). This
+   ([components.js:54](../../lovia/web/static/js/render/components.js#L54)). This
    handles both the `props` and `from_args` forms with no new parsing code.
 2. **Snapshot it.** If the kind has a snapshot function, the component
    replaces the raw `<pre>` with the snapshot's HTML, drawn visibly as part
@@ -77,7 +77,7 @@ lovia.registerRenderer('table', { render: renderTable, snapshot: tableSnapshot }
   user's components.
 - The snapshot returns an HTML string. The export passes it through
   `DOMPurify.sanitize` like every other piece of HTML in the file
-  ([export.js:40](../../lovia/web/static/js/export.js#L40)). The export is a
+  ([export.js:40](../../lovia/web/static/js/chat/export.js#L40)). The export is a
   standalone file opened anywhere, so the sanitizer is the trust boundary,
   not the snapshot's author.
 

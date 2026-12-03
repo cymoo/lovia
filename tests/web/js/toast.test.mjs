@@ -43,7 +43,7 @@ async function fixture(t) {
   };
   globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
   t.after(() => { delete globalThis.document; delete globalThis.requestAnimationFrame; });
-  const { toast } = await import(`../../../lovia/web/static/js/toast.js?case=${++caseId}`);
+  const { toast } = await import(`../../../lovia/web/static/js/ui/toast.js?case=${++caseId}`);
   const pills = () => body.children[0]?.children || [];
   return { toast, pills, tick: (ms) => t.mock.timers.tick(ms) };
 }

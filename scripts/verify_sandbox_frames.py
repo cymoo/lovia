@@ -1,4 +1,4 @@
-"""Browser check of the nested sandbox (static/js/sandbox.js) in real engines.
+"""Browser check of the nested sandbox (static/js/render/sandbox.js) in real engines.
 
 A test page with no CSP imports the shipped ``sandbox.js`` and ``html.js``
 and builds an ``html`` component's frame from them, then runs one escape
@@ -73,8 +73,8 @@ TEST_PAGE = """<!doctype html><meta charset="utf-8"><body style="margin:0">
 <div id="slot"></div>
 <iframe id="dep" src="%(leak)s/deployer" style="width:120px;height:40px"></iframe>
 <script type="module">
-  import { buildSrcdoc } from '/js/html.js';
-  import { sandboxFrame } from '/js/sandbox.js';
+  import { buildSrcdoc } from '/js/render/html.js';
+  import { sandboxFrame } from '/js/render/sandbox.js';
   const q = new URLSearchParams(location.search);
   const doc = buildSrcdoc(%(page)s.replace('%%s', %(escapes)s[q.get('escape')]), { theme: 'light', tokens: {} });
   let frame;

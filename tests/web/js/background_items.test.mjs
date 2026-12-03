@@ -11,7 +11,7 @@ import {
   createFailureWatch,
   taskName,
   taskState,
-} from '../../../lovia/web/static/js/background-items.js';
+} from '../../../lovia/web/static/js/files/background-items.js';
 
 const cmd = (id, over = {}) => ({
   process_id: id,

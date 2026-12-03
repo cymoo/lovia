@@ -17,7 +17,7 @@ import {
   snapshotComponent,
   sweepComponents,
   unmountComponent,
-} from '../../../lovia/web/static/js/components.js';
+} from '../../../lovia/web/static/js/render/components.js';
 
 // Just enough DOM for the registry: notices are created elements, and a mount
 // point only needs replaceChildren + isConnected.

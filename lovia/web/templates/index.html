@@ -16,14 +16,14 @@
   {% endif %}
   <script>
     // Apply the saved (or OS) theme before first paint — without this, dark-
-    // mode users get a white flash on every load. Key mirrors js/store.js.
+    // mode users get a white flash on every load. Key mirrors js/core/store.js.
     try {
       var t = localStorage.getItem('lovia-theme');
       if (t !== 'light' && t !== 'dark') { // unset or 'system' → follow the OS
         t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       }
       document.documentElement.setAttribute('data-theme', t);
-      // Likewise Settings → Appearance's looks (js/appearance.js): one
+      // Likewise Settings → Appearance's looks (js/settings/appearance.js): one
       // data-lv-* attribute each, set only off their default.
       var a = JSON.parse(localStorage.getItem('lovia-appearance') || '{}') || {};
       for (var k in a) {
@@ -31,7 +31,7 @@
           document.documentElement.setAttribute('data-lv-' + k, a[k]);
         }
       }
-      // Likewise the dragged sidebar width (js/ui.js), so it doesn't slide
+      // Likewise the dragged sidebar width (js/ui/ui.js), so it doesn't slide
       // from the default on every load.
       var w = parseInt(localStorage.getItem('lovia-sidebar-w'), 10);
       if (w > 0) document.documentElement.style.setProperty('--lv-sidebar-w', w + 'px');

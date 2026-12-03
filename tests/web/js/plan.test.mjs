@@ -15,8 +15,8 @@ import {
   planText,
   resetPlans,
   usePlanView,
-} from '../../../lovia/web/static/js/plan.js';
-import { toolLabel, toolViewChain } from '../../../lovia/web/static/js/tool-views.js';
+} from '../../../lovia/web/static/js/chat/plan.js';
+import { toolLabel, toolViewChain } from '../../../lovia/web/static/js/render/tool-views.js';
 
 /** @param {string} s A compact plan: one char per item (x done, ~ now, . pending). */
 function items(s, names = 'abcdefgh') {
@@ -95,7 +95,7 @@ test('a replay knows a plan update by its result, whole or truncated', () => {
 });
 
 test('a plan view layers over a built-in tool of the same name', async () => {
-  await import('../../../lovia/web/static/js/builtin-views.js');
+  await import('../../../lovia/web/static/js/render/builtin-views.js');
   resetPlans();
   const before = toolViewChain('start_session', 'render')[0];
   usePlanView('start_session');

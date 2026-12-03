@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { summarize } from '../../../lovia/web/static/js/activity.js';
+import { summarize } from '../../../lovia/web/static/js/chat/activity.js';
 
 test('thought first, then each tool once, in order, counted when repeated', () => {
   const steps = [

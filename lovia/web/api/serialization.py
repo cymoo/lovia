@@ -64,7 +64,7 @@ def session_info(
     )
 
 
-# The arguments a step's line is made of (static/js/builtin-views.js), each
+# The arguments a step's line is made of (static/js/render/builtin-views.js), each
 # this long at most: never a file's content, nor what a custom tool was given.
 _STEP_ARGS = frozenset(
     {"path", "pattern", "query", "url", "command", "description", "process_id", "title"}

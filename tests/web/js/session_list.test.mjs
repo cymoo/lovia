@@ -18,13 +18,13 @@ import {
   listed,
   rowTip,
   rowView,
-} from '../../../lovia/web/static/js/session-list.js';
+} from '../../../lovia/web/static/js/sidebar/session-list.js';
 
 const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
 const now = new Date(2026, 5, 15, 12, 0);
 const ago = (days) => now.getTime() / 1000 - days * 86400;
 
-/** @returns {import('../../../lovia/web/static/js/session-list.js').ListInput} */
+/** @returns {import('../../../lovia/web/static/js/sidebar/session-list.js').ListInput} */
 function input(over = {}) {
   return {
     chats: [],

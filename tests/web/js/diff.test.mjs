@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { diffCounts, lineDiff } from '../../../lovia/web/static/js/diff.js';
+import { diffCounts, lineDiff } from '../../../lovia/web/static/js/render/diff.js';
 
 test("a unified diff's counts: lines in its hunks, never its headers", () => {
   const diff = [

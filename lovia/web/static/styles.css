@@ -12,7 +12,7 @@
    accent is the only colour, kept for actions, selection, and live state.
    Content (bubbles, inline code) stays neutral.
 
-   Contracts: every class name here is load-bearing for static/js/* — rename
+   Contracts: every class name here is load-bearing for static/js/** — rename
    nothing without updating the JS. Tokens first; components in DOM order.
 
    Everything sits in the `lovia` cascade layer, so a deployer's unlayered

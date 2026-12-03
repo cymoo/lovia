@@ -113,7 +113,7 @@ def test_rehydrate_tolerates_garbage() -> None:
 
 def test_result_text_is_pinned() -> None:
     """The web UI knows a replayed plan update by this exact text
-    (`planText` in lovia/web/static/js/plan.js, pinned by plan.test.mjs):
+    (`planText` in lovia/web/static/js/chat/plan.js, pinned by plan.test.mjs):
     change one, change both."""
     from lovia.plugins.todo import _render_result
 

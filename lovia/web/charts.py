@@ -3,7 +3,7 @@
 A presentational UI component (see :mod:`lovia.web.components`): the model
 writes the option as the call's argument, the server checks it just enough to
 hand the model a retry signal, and the bundled page renders it from the
-arguments (``static/js/charts.js``, which also sanitizes it). Passing the
+arguments (``static/js/render/charts.js``, which also sanitizes it). Passing the
 option through — instead of a lovia chart schema — means every ECharts chart
 type works with no code here, in a format models already know.
 
@@ -23,7 +23,7 @@ from .components import _check_json_size, ui_result
 
 __all__ = ["MAX_OPTION_BYTES", "SERIES_TYPES", "show_chart", "validate_chart_option"]
 
-# Mirrored by SERIES_TYPES in static/js/charts.js (a test keeps them equal).
+# Mirrored by SERIES_TYPES in static/js/render/charts.js (a test keeps them equal).
 # Left out: `custom` (needs a renderItem function), `map` / geo `lines` (need
 # registered map data), `pictorialBar` (image symbols).
 SERIES_TYPES = frozenset(

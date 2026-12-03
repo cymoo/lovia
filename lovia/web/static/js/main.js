@@ -1,8 +1,8 @@
 // Entry point — wires together all modules.
-import { applyStaticI18n, currentLang, t } from './i18n.js';
-import { store } from './store.js';
-import { api, configureApi } from './api.js';
-import { closeSidebar, initTheme, initSidebarToggle, promptDialog, showDialog, toggleSidebar } from './ui.js';
+import { applyStaticI18n, currentLang, t } from './core/i18n.js';
+import { store } from './core/store.js';
+import { api, configureApi } from './core/api.js';
+import { closeSidebar, initTheme, initSidebarToggle, promptDialog, showDialog, toggleSidebar } from './ui/ui.js';
 import {
   detachStream,
   initComposer,
@@ -12,39 +12,39 @@ import {
   runReconnect,
   sendText,
   setDraft,
-} from './chat.js';
+} from './chat/chat.js';
 import {
   initSessions,
   initEventStream,
   loadFirstSessions,
   startNewChat,
   switchSession,
-} from './sessions.js';
-import { enableSchedules } from './schedules.js';
-import { initFiles } from './files.js';
-import { initBackground } from './background.js';
-import { initModelConfig } from './model-config.js';
-import { initWorkspaceMode } from './workspace-mode.js';
-import { initWorkspaces } from './workspaces.js';
-import { initAgentChip } from './agent-chip.js';
-import { initProjectMcp } from './project-mcp.js';
-import { initBuiltinCommands } from './builtin-commands.js';
-import { initSettings } from './settings.js';
-import { toast } from './toast.js';
-import { createBuildCheck } from './build-check.js';
-import { loadExtensions } from './extensions.js';
-import { configureLovia, emitLovia, lovia, markReady } from './lovia.js';
+} from './sidebar/sessions.js';
+import { enableSchedules } from './schedules/schedules.js';
+import { initFiles } from './files/files.js';
+import { initBackground } from './files/background.js';
+import { initModelConfig } from './settings/model-config.js';
+import { initWorkspaceMode } from './chat/workspace-mode.js';
+import { initWorkspaces } from './core/workspaces.js';
+import { initAgentChip } from './chat/agent-chip.js';
+import { initProjectMcp } from './settings/project-mcp.js';
+import { initBuiltinCommands } from './chat/builtin-commands.js';
+import { initSettings } from './settings/settings.js';
+import { toast } from './ui/toast.js';
+import { createBuildCheck } from './core/build-check.js';
+import { loadExtensions } from './core/extensions.js';
+import { configureLovia, emitLovia, lovia, markReady } from './core/lovia.js';
 import {
   configureViews,
   currentView,
   initViews,
   noteAwaiting,
   openViewFromURL,
-} from './views.js';
-import { pageConfig } from './page-config.js';
-import './charts.js'; // registers the built-in `chart` UI component
-import './tables.js'; // … `table`
-import './html.js'; // … and `html`
+} from './core/views.js';
+import { pageConfig } from './core/page-config.js';
+import './render/charts.js'; // registers the built-in `chart` UI component
+import './render/tables.js'; // … `table`
+import './render/html.js'; // … and `html`
 
 // The path prefix the app is served under, and where a signed-out user logs in.
 const basePath = typeof pageConfig.base_path === 'string' ? pageConfig.base_path : '';
@@ -198,7 +198,7 @@ async function syncVoice(info) {
   const on = !!info?.features?.transcription;
   if (!on && !_voiceOn) return;
   _voiceOn = on;
-  const voice = await import('./voice.js');
+  const voice = await import('./chat/voice.js');
   // Asked again: two answers may have raced, and the last one stands.
   if (_voiceOn) voice.enable(info.take_seconds);
   else voice.disable();

@@ -1,6 +1,6 @@
 # 文件面板：从"最近"到"变更"，以及 diff
 
-> 状态：已实现（v0.9.186，两期一起落地）· 2026-11-13 · 范围：`lovia/web`（`api/workspace.py`、`workspaces.py`、`static/js/files.js`、`chat.js`）。core 与 workspace 引擎不改。
+> 状态：已实现（v0.9.186，两期一起落地）· 2026-11-13 · 范围：`lovia/web`（`api/workspace.py`、`workspaces.py`、`static/js/files/files.js`、`chat.js`）。core 与 workspace 引擎不改。
 >
 > 行号指向 `main`（`38ad6556`，v0.9.185）。
 

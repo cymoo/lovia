@@ -22,13 +22,13 @@ VENDOR = WEB / "static" / "vendor"
 TEMPLATE = WEB / "templates" / "index.html"
 MANIFEST = VENDOR / "README.md"
 # Loaded on demand by a module (not a template <script>), which pins the hash.
-LAZY = {"echarts.min.js": WEB / "static" / "js" / "charts.js"}
+LAZY = {"echarts.min.js": WEB / "static" / "js" / "render" / "charts.js"}
 # ES modules imported by relative path: a static import takes no integrity,
 # so the manifest's hash is their only pin. Each with one module importing it.
 MODULES = {
-    "preact.js": WEB / "static" / "js" / "viewer-chrome-view.js",
-    "preact-hooks.js": WEB / "static" / "js" / "model-chip-view.js",
-    "htm.js": WEB / "static" / "js" / "preact-html.js",
+    "preact.js": WEB / "static" / "js" / "files" / "viewer-chrome-view.js",
+    "preact-hooks.js": WEB / "static" / "js" / "chat" / "model-chip-view.js",
+    "htm.js": WEB / "static" / "js" / "ui" / "preact-html.js",
 }
 # What a static or dynamic import names, in minified or formatted source.
 SPECIFIER = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']""")
@@ -53,7 +53,7 @@ def test_modules_are_imported_and_listed_with_their_actual_hash() -> None:
     manifest = MANIFEST.read_text(encoding="utf-8")
     for name, importer in MODULES.items():
         source = importer.read_text(encoding="utf-8")
-        assert f"'../vendor/{name}'" in source or f'"./{name}"' in source, (
+        assert f"'../../vendor/{name}'" in source or f'"./{name}"' in source, (
             f"{importer.name} does not import {name}"
         )
         assert sha384_sri(VENDOR / name) in manifest, (

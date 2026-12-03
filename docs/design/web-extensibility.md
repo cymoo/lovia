@@ -22,8 +22,8 @@
 | --- | --- | --- |
 | 优先导出 `lifespan(deps)` | #212 已经做了：`RouterDeps.lifespan` 已导出，`create_app` 自己也用它（[app.py:297](../../lovia/web/app.py#L297)），http-api.md 里有用法 | 移出计划 |
 | 前端只在响应带 `WWW-Authenticate: Bearer` 时才弹 token 框 | #213 之后，token 校验失败会返回专门的错误码 `server_token`（[auth.py:82](../../lovia/web/auth.py#L82)）。自定义的 Bearer/JWT 鉴权通常也会带这个响应头，按响应头判断会误弹 | 改成看 `detail.code === "server_token"` |
-| 前端要区分 401 和 403 | 403 已经有两种业务含义：`path_denied`（[workspace.py:300](../../lovia/web/api/workspace.py#L300)，[files.js:656](../../lovia/web/static/js/files.js#L656) 靠它提示"超出工作区"）和 `local_origin_required`（[config.py:160](../../lovia/web/api/config.py#L160)） | 不做全局的 403 处理；自定义 auth 返回的 403 按普通错误提示 |
-| 前端有 48 处 `fetch('/api/...')` | 49 处 `fetch` 全在 api.js 里。api.js 之外只有 [sessions.js:149](../../lovia/web/static/js/sessions.js#L149) 的 `EventSource('/api/events')`，另外 3 处 `fetch` 用的是 api.js 提供的 URL 构造函数 | 在 api.js 里加一个内部 `request()` 就能统一处理 |
+| 前端要区分 401 和 403 | 403 已经有两种业务含义：`path_denied`（[workspace.py:300](../../lovia/web/api/workspace.py#L300)，[files.js:656](../../lovia/web/static/js/files/files.js#L656) 靠它提示"超出工作区"）和 `local_origin_required`（[config.py:160](../../lovia/web/api/config.py#L160)） | 不做全局的 403 处理；自定义 auth 返回的 403 按普通错误提示 |
+| 前端有 48 处 `fetch('/api/...')` | 49 处 `fetch` 全在 api.js 里。api.js 之外只有 [sessions.js:149](../../lovia/web/static/js/sidebar/sessions.js#L149) 的 `EventSource('/api/events')`，另外 3 处 `fetch` 用的是 api.js 提供的 URL 构造函数 | 在 api.js 里加一个内部 `request()` 就能统一处理 |
 | 文档要写明"自定义鉴权必须支持 Cookie" | web-server.md 已经说明 `EventSource` 靠 cookie 鉴权，但讲 `auth=` 的那段没提 | PR 1 补一句 |
 | `/api/config` 应该只允许管理员访问 | 只有 CLI 的默认 agent 模式会挂这些路由（`config_runtime`），嵌入式用法没有。只有一个 token 时，拿到 token 的人就是管理员 | 放到多用户设计里再处理 |
 | SSE 经过反向代理可能被缓冲 | `sse-starlette` 默认发送 `X-Accel-Buffering: no`，并且每 15 秒发一次 ping | 不需要处理 |

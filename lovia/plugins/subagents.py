@@ -464,7 +464,7 @@ _UNREAD_CHARS = 300  # each unread message, as the report quotes it
 
 def _render(rec: _Record, *, max_chars: int | None) -> str:
     # The web chat recognises this exact head to draw the report as a card
-    # (web/static/js/subagent-report.js); tests/web pins the two together.
+    # (web/static/js/chat/subagent-report.js); tests/web pins the two together.
     tag = f"agent={rec.agent_name} elapsed={rec.elapsed()}s"
     if rec.error is None:
         body = _truncate(
@@ -1021,7 +1021,7 @@ class Subagents:
             )
             self._start(rec, ctx, registry)
             # The web chat finds the task of a card by the spawn id in this
-            # text (web/static/js/tools.js); tests/web pins the two together.
+            # text (web/static/js/render/tools.js); tests/web pins the two together.
             return (
                 f"Subagent {rec.id} ({rec.agent_name}) started in the "
                 f"background [spawn {rec.spawn_id}]; its report will arrive "
@@ -1122,7 +1122,7 @@ class Subagents:
         rec.ended = rec.collected = rec.refused = False
         self._start(rec, ctx, registry, continues=True)
         # The web chat leads from this card to the task by the spawn id
-        # (web/static/js/tools.js); tests/web pins the two together.
+        # (web/static/js/render/tools.js); tests/web pins the two together.
         return (
             f"Subagent {rec.id} continues with your message [spawn "
             f"{rec.spawn_id}], in the context of its earlier work; its new "

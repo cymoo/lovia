@@ -71,7 +71,9 @@ async def test_a_refused_image_is_known_again_from_the_stored_error() -> None:
     IMAGES_REFUSED) to say it in the reader's language: live in the frame's
     ``hint``, and afterwards in the record's text, where the hint is folded
     into the message."""
-    source = (Path(lovia.web.__file__).parent / "static/js/chat.js").read_text("utf-8")
+    source = (Path(lovia.web.__file__).parent / "static/js/chat/chat.js").read_text(
+        "utf-8"
+    )
     found = re.search(r"const IMAGES_REFUSED = /(.+)/;", source)
     assert found is not None
     images_refused = re.compile(found.group(1))

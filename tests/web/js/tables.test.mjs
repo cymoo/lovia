@@ -15,7 +15,7 @@ import {
   sortRows,
   tableSnapshot,
   toTsv,
-} from '../../../lovia/web/static/js/tables.js';
+} from '../../../lovia/web/static/js/render/tables.js';
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 

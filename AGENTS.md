@@ -29,6 +29,8 @@ Python 3.10+. Run every Python command through the repo virtualenv: `.venv/bin/p
 | Type-check | `mypy lovia` |
 | Web JS (type-check / unit tests) | `npx -p typescript@7.0.2 tsc -p lovia/web/static/jsconfig.json` / `node --test tests/web/js/*.test.mjs` |
 
+| Web UI in a browser | `pytest tests/web/browser` (needs `playwright` + Chromium; skipped without) |
+
 `asyncio_mode = auto` — async tests need no `@pytest.mark.asyncio`. Tests use `ScriptedProvider`
 (`tests/scripted_provider.py`): deterministic, no network. Live-endpoint tests are gated behind
 `@pytest.mark.live_provider`; run with `LOVIA_LIVE_TESTS=1 pytest -m live_provider`.

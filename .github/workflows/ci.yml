@@ -96,6 +96,26 @@ jobs:
       - name: JS unit tests (node --test)
         run: node --test tests/web/js/*.test.mjs
 
+  # The web UI in a real browser (tests/web/browser): what the Files viewer
+  # shows as files, chats and late answers come and go, and the extension
+  # contract (window.lovia, template blocks) on example 33's script. They
+  # assert only what a user sees, so they hold across a rewrite of the page's
+  # code. Playwright is installed here only: the other jobs skip these tests.
+  test-web-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          uv sync --extra dev --extra mcp --extra web
+          uv pip install "playwright>=1.49,<2"
+          uv run --no-sync playwright install --with-deps chromium
+      - name: Pytest (Chromium)
+        run: uv run --no-sync pytest tests/web/browser
+
   # Validate the docs build on pull requests so broken links and anchors are
   # caught before merge. No deployment here (that is the `docs` job below), so
   # this stays off the github-pages environment and its branch policy.

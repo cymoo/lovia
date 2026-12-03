@@ -24,8 +24,13 @@ MANIFEST = VENDOR / "README.md"
 # Loaded on demand by a module (not a template <script>), which pins the hash.
 LAZY = {"echarts.min.js": WEB / "static" / "js" / "charts.js"}
 # ES modules imported by relative path: a static import takes no integrity,
-# so the manifest's hash is their only pin.
-MODULES = {"preact.js": WEB / "static" / "js" / "viewer-chrome-view.js"}
+# so the manifest's hash is their only pin. Each with one module importing it.
+MODULES = {
+    "preact.js": WEB / "static" / "js" / "viewer-chrome-view.js",
+    "preact-hooks.js": WEB / "static" / "js" / "model-chip-view.js",
+}
+# What a static or dynamic import names, in minified or formatted source.
+SPECIFIER = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']""")
 
 
 def sha384_sri(path: Path) -> str:
@@ -47,13 +52,27 @@ def test_modules_are_imported_and_listed_with_their_actual_hash() -> None:
     manifest = MANIFEST.read_text(encoding="utf-8")
     for name, importer in MODULES.items():
         source = importer.read_text(encoding="utf-8")
-        assert f"'../vendor/{name}'" in source, (
+        assert f"'../vendor/{name}'" in source or f'"./{name}"' in source, (
             f"{importer.name} does not import {name}"
         )
         assert sha384_sri(VENDOR / name) in manifest, (
             f"{name}: hash in vendor/README.md does not match the file; "
             f"actual is {sha384_sri(VENDOR / name)}"
         )
+
+
+def test_vendored_modules_import_only_by_relative_path() -> None:
+    # A bare specifier ("preact") resolves only through an import map, so a
+    # deployer's map (examples/web_extensions/index.html) could swap what
+    # lovia's own modules load. A relative one never meets the map.
+    for name in MODULES:
+        found = SPECIFIER.findall((VENDOR / name).read_text(encoding="utf-8"))
+        bare = [s for s in found if not s.startswith(("./", "../"))]
+        assert not bare, f"{name} imports by bare specifier: {bare}"
+    hooks = (VENDOR / "preact-hooks.js").read_text(encoding="utf-8")
+    assert SPECIFIER.findall(hooks) == ["./preact.js"], (
+        "the specifier pattern no longer matches preact-hooks.js's import"
+    )
 
 
 def test_vendor_directory_is_not_empty() -> None:

@@ -9250,6 +9250,10 @@ body.lv-files-resizing {
   transform: rotate(45deg);
   opacity: 0.6;
 }
+/* Only holds what model-chip-view.js draws: the chip and its menu. */
+.lv-model-chip-root {
+  display: contents;
+}
 .lv-model-chip-label {
   overflow: hidden;
   white-space: nowrap;

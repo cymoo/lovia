@@ -37,6 +37,8 @@ REPO_FILES = {
 }
 # Written by REPO's task alone: no call of REPO's own names it.
 TASK_FILES = {"task.md": ("t\n", "t\nu\n")}  # +1
+# Deleted by PLAIN's shell command (`rm shelled.md`), which kept it first.
+SHELL_FILES = {"shelled.md": ("s\n", None)}  # deleted: −1
 # Each about 0.9 MB (within the viewer's 1 MB and 20,000 lines), as is its
 # version: two fit a list's 4 MB budget.
 BIG = [f"big{i:02}.txt" for i in range(1, 13)]
@@ -91,6 +93,10 @@ def seed(home: str, plain: str, repo: str, big: str) -> None:
                 )
                 data = before.encode() if before is not None else None
                 assert await kept.add(sid, ws, path, version, data) is not None
+        for path, (before, _) in SHELL_FILES.items():
+            version = Version(turn=f"run-{PLAIN}:0", label="Edit them", source="shell")
+            where = Path(plain).resolve().as_posix()
+            assert await kept.add(PLAIN, where, path, version, before.encode())
         await store.upsert(TASK, agent="lovia", title="A task", parent_id=REPO)
         for path, (before, _) in TASK_FILES.items():
             version = Version(turn=f"run-{TASK}:0", label="A task", task=True)
@@ -139,7 +145,8 @@ class Site:
     def reset(self) -> None:
         """Every file as the chats left it."""
         repo = {**REPO_FILES, **TASK_FILES}
-        for root, files in ((self.plain, PLAIN_FILES), (self.repo, repo)):
+        plain = {**PLAIN_FILES, **SHELL_FILES}
+        for root, files in ((self.plain, plain), (self.repo, repo)):
             for path, (_, now) in files.items():
                 if now is None:
                     (root / path).unlink(missing_ok=True)
@@ -248,7 +255,11 @@ def test_a_plain_folder_counts_from_the_baseline(page: Any, site: Site) -> None:
     # No version kept and no git: listed, with nothing to count.
     expect(row(page, "plain.txt")).to_be_visible()
     expect(row(page, "plain.txt").locator(".lv-file-change")).to_have_count(0)
-    expect(page.locator(STAT)).to_have_text(counts("+5 −3"))
+    # A shell command deleted it: no call names it, its kept version does.
+    shelled = row(page, "shelled.md")
+    expect(shelled).to_have_class(re.compile(r"\blv-deleted\b"))
+    expect(shelled.locator(".lv-del")).to_have_text("−1")
+    expect(page.locator(STAT)).to_have_text(counts("+5 −4"))
 
 
 def test_git_counts_from_the_same_baseline_not_head(page: Any, site: Site) -> None:
@@ -295,9 +306,14 @@ def test_the_toggle_answers_the_keyboard(page: Any, site: Site) -> None:
     open_row(page, "notes.md")
     toggle = page.locator(TOGGLE)
     expect(page.locator(f"{BODY} .lv-diff-line").first).to_be_visible()
+    expect(toggle).to_have_attribute(
+        "title", "Show the whole file"
+    )  # what a press does
     toggle.focus()
     page.keyboard.press("Enter")
     expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(toggle).to_have_attribute("title", "Show changes")
+    expect(toggle).to_have_attribute("aria-label", "Show changes")  # its name stays
     expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)
     expect(page.locator(BODY)).to_contain_text("B")
     expect(toggle).to_be_focused()  # drawn again, the same button
@@ -331,7 +347,11 @@ def test_head_stands_in_where_no_version_was_kept_and_says_so(
 ) -> None:
     open_changes(page, site, REPO)
     open_row(page, "head.txt")
-    expect(page.locator(BASE)).to_have_text("Since the last commit")
+    # Beside the counts, and their tooltip says why there is no Undo.
+    expect(page.locator(BASE)).to_have_text("· since last commit")
+    expect(page.locator(COUNTS)).to_have_attribute(
+        "title", "Since the last commit · no copy from before this chat, so no Undo"
+    )
     expect(page.locator(TOGGLE)).to_have_attribute("aria-pressed", "true")
     expect(page.locator(BODY)).to_contain_text("more")
     expect(page.locator(UNDO)).to_have_count(0)  # not the chat's change to undo
@@ -344,6 +364,9 @@ def test_head_stands_in_where_no_version_was_kept_and_says_so(
 
 def test_undo_in_a_plain_folder_and_its_redo(page: Any, site: Site) -> None:
     open_changes(page, site, PLAIN)
+    names = page.locator(f"{ROWS} .lv-file-row-name")
+    expect(row(page, "notes.md").locator(".lv-add")).to_be_visible()
+    order = names.all_inner_texts()
     open_row(page, "notes.md")
     expect(page.locator(UNDO)).to_have_attribute(
         "title", "Undo this chat’s change to this file"
@@ -352,6 +375,11 @@ def test_undo_in_a_plain_folder_and_its_redo(page: Any, site: Site) -> None:
     expect(page.locator(BODY)).to_contain_text("b")
     expect(page.locator(UNDO)).to_have_count(0)
     assert (site.plain / "notes.md").read_text() == "a\nb\nc\n"
+    # Back in the list: said to hold no change, and in its place still.
+    page.click("#files-viewer-back")
+    expect(row(page, "notes.md").locator(".lv-same")).to_have_text("No changes")
+    assert names.all_inner_texts() == order
+    open_row(page, "notes.md")
     page.click(".lv-toast .lv-toast-action")  # Redo
     expect(page.locator(BODY)).to_contain_text("B")
     assert (site.plain / "notes.md").read_text() == "a\nB\nc\nd\n"
@@ -374,7 +402,7 @@ def test_undo_brings_back_a_file_the_chat_deleted(page: Any, site: Site) -> None
     expect(page.locator(COUNTS)).to_have_text("−2")
     page.click(UNDO)
     toast = page.locator(".lv-toast").last
-    expect(toast).to_be_visible()
+    expect(toast).to_contain_text("Restored gone.md")
     expect(toast.locator(".lv-toast-action")).to_have_count(0)  # no Redo: no delete
     expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)  # the file itself
     expect(page.locator(BODY)).to_contain_text("y")
@@ -389,14 +417,16 @@ def test_history_offers_the_last_commit_in_git_to_view_only(
     expect(page.locator(BASE)).to_be_hidden()
     page.click(HISTORY)
     page.locator(".lv-popup-menu").get_by_text("Last commit").click()
-    expect(page.locator(BASE)).to_have_text("Since the last commit")
+    expect(page.locator(BASE)).to_have_text("· since last commit")
     # HEAD's diff: the user's line is in it too.
     expect(page.locator(f"{BODY} .lv-diff-line.lv-add")).to_have_count(2)
     expect(page.locator(TOGGLE)).to_have_count(0)
-    expect(page.locator(".lv-files-version-bar")).to_have_count(0)  # no Restore
+    bar = page.locator(".lv-files-version-bar")
+    expect(bar).to_contain_text("Last commit")
+    expect(bar.locator("button.lv-btn")).to_have_count(0)  # no Restore
     expect(page.locator(UNDO)).to_have_count(0)
-    page.click(HISTORY)
-    page.locator(".lv-popup-menu [role^=menuitem]").first.click()  # "Now"
+    bar.get_by_role("button", name="Back to now").click()
+    expect(bar).to_have_count(0)
     expect(page.locator(BASE)).to_be_hidden()
     expect(page.locator(f"{BODY} .lv-diff-line.lv-add")).to_have_count(1)
 
@@ -433,7 +463,7 @@ def test_last_commit_picked_beside_the_whole_file_shows_its_diff(
     page.click(HISTORY)
     page.locator(".lv-popup-menu").get_by_text("Last commit").click()
     expect(page.locator(f"{BODY} .lv-diff-line.lv-add")).to_have_count(2)
-    expect(page.locator(BASE)).to_have_text("Since the last commit")
+    expect(page.locator(BASE)).to_have_text("· since last commit")
 
 
 def test_a_file_too_long_to_compare_opens_whole(page: Any, site: Site) -> None:
@@ -443,6 +473,39 @@ def test_a_file_too_long_to_compare_opens_whole(page: Any, site: Site) -> None:
     expect(page.locator(BODY)).to_contain_text("x")
     expect(page.locator(TOGGLE)).to_have_count(0)  # no comparison to switch to
     expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)
+
+
+def test_undo_brings_back_a_file_a_shell_command_deleted(page: Any, site: Site) -> None:
+    open_changes(page, site, PLAIN)
+    open_row(page, "shelled.md")
+    expect(page.locator(COUNTS)).to_have_text("−1")
+    page.click(UNDO)
+    expect(page.locator(".lv-toast").last).to_contain_text("Restored shelled.md")
+    assert (site.plain / "shelled.md").read_text() == "s\n"
+
+
+def test_narrow_history_folds_into_more(
+    browser: Any,  # noqa: F811  (the fixture)
+    site: Site,
+) -> None:
+    site.reset()
+    context = browser.new_context(
+        viewport={"width": 1100, "height": 800}, locale="en-US"
+    )
+    context.set_default_timeout(5000)
+    try:
+        page = context.new_page()
+        open_changes(page, site, PLAIN)
+        open_row(page, "notes.md")
+        expect(page.locator(UNDO)).to_be_visible()
+        expect(page.locator(HISTORY)).to_be_hidden()  # folded at this width
+        page.click("#files-more")
+        page.locator(".lv-popup-menu").get_by_text("Version history").click()
+        expect(
+            page.locator(".lv-popup-menu").get_by_text("Original version")
+        ).to_be_visible()
+    finally:
+        context.close()
 
 
 def test_a_narrow_background_viewer_folds_its_copy_into_more(

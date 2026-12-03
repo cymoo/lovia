@@ -97,6 +97,7 @@ const state = {
   othersOpen: false, // "other uncommitted changes" unfolded
   touched: new Set(), // paths this chat wrote, or attached to a message
   byTask: new Set(), // listed because only a task wrote them (originals.js)
+  kept: new Set(), // listed because only a version says the chat changed them (a task's, a command's)
   // Per-path edit counter — busts the browser's in-page image cache only when
   // the agent actually touched the file. First opens use the bare URL, so the
   // HTTP cache (revalidated via the server's ETag/no-cache) does its job.
@@ -499,25 +500,29 @@ async function refresh() {
 async function fetchChanges() {
   // The server takes 500 at most: the most recently touched, in a chat that long.
   let paths = [...state.touched].slice(-MAX_TOUCHED);
+  let kept = [];
   let byTask = [];
   if (originals.originalsOn()) {
-    // A task's writes are the chat's too: listed like its own, marked. Asked
-    // anew, as a task's writes announce nothing here.
+    // What a task or a shell command changed is the chat's too: listed like
+    // what its file tools wrote (a task's marked). Asked anew, as neither
+    // announces its writes here.
     originals.forgetEntries();
     const entries = await originals.loadEntries();
     // Whole paths: the chat's `notes/report.md` is not a task's `report.md`.
     const root = scopeRoot();
     const own = (p) =>
       state.touched.has(touchKey(p)) || (!!root && state.touched.has(`${root}/${p}`));
+    kept = originals.keptPaths(entries, root).filter((p) => !own(p));
     byTask = originals.taskPaths(entries, root).filter((p) => !own(p));
-    paths = [...byTask, ...paths].slice(-MAX_TOUCHED);
+    paths = [...kept, ...paths].slice(-MAX_TOUCHED);
   }
   const changes = await api.workspaceChanges({ agent: store.agent, paths });
-  return { ...changes, byTask };
+  return { ...changes, kept, byTask };
 }
 
 /** Take a change list as what the viewer knows of diffs. */
 function applyChangeMap(changes) {
+  state.kept = new Set(changes.kept);
   state.byTask = new Set(changes.byTask);
   state.git = changes.git;
   state.uncounted = !!changes.uncounted;
@@ -529,8 +534,8 @@ function applyChangeMap(changes) {
 
 /** The Changes tab's "+12 −3", counted again from the change map. */
 function updateStat() {
-  // A task's files are the chat's too.
-  const own = (/** @type {string} */ p) => state.touched.has(touchKey(p)) || state.byTask.has(p);
+  // A task's files, and a command's, are the chat's too.
+  const own = (/** @type {string} */ p) => state.touched.has(touchKey(p)) || state.kept.has(p);
   state.stat = changeStat(state.changes.values(), own, state.uncounted);
   drawHead();
 }
@@ -572,6 +577,7 @@ function clearList() {
   state.entries = [];
   state.changes = new Map();
   state.byTask = new Set();
+  state.kept = new Set();
   state.git = false;
   state.uncounted = false;
   state.head = false;
@@ -902,12 +908,15 @@ function listView(pinned, focused) {
     if (!list) return { kind: 'pending' }; // on its way
     return { kind: 'tree', ...list, stop: tabStop(list.rows, { pinned, focused }) };
   }
+  const rank = new Map([...state.touched].map((p, i) => [p, i])); // in touch order
+  const root = scopeRoot();
   const list = changesList(state.entries, {
     needle,
     othersOpen: state.othersOpen,
     truncated: state.truncated,
     byTask: state.byTask,
     active,
+    written: (p) => Math.max(rank.get(touchKey(p)) ?? -1, rank.get(`${root}/${p}`) ?? -1),
   });
   return { kind: 'changes', ...list, stop: tabStop(list.rows, { pinned, focused }) };
 }
@@ -2030,6 +2039,10 @@ function openMore(anchor) {
   if (folded('files-fullscreen')) {
     items.push({ label: t('files.fullscreen'), icon: icon('maximize-2', { size: 15 }), onSelect: chromeActions.fullscreen });
   }
+  const history = els.viewerChrome.querySelector('#files-history');
+  if (history && !history.getClientRects().length) {
+    items.push({ label: t('originals.history'), icon: icon('history', { size: 15 }), onSelect: () => chromeActions.history(anchor) });
+  }
   if (items.length) items.push(null);
   if (!f) {
     const { label, text } = viewedGuest().copy;
@@ -2274,6 +2287,7 @@ export function initFiles() {
     parked.background = null; // the last chat's log or task
     state.touched.clear();
     state.byTask = new Set();
+    state.kept = new Set();
     state.revs.clear();
     clearUnseen();
     state.entries = state.entries.filter((e) => !e.touched);

@@ -119,6 +119,16 @@ export function taskPaths(entries, root) {
 }
 
 /**
+ * The paths of the folder `root` that this chat or a task kept a version of:
+ * files it changed, by a shell command too (one that left a file as it was
+ * keeps none) — rows the change list adds, as no call of its may name them.
+ * @param {Entry[]} entries
+ * @param {string | null | undefined} root
+ */
+export const keptPaths = (entries, root) =>
+  entries.filter((e) => root == null || e.workspace === root).map((e) => e.path);
+
+/**
  * What the viewer keeps for `entry`: the version `prev` (the same file's
  * last) had picked, if it is still there, else "Now".
  * @param {Entry} entry
@@ -488,7 +498,8 @@ async function writeBack(path, o, ver, latest) {
   const [done, back, backDone] = latest
     ? ['originals.undid', 'originals.redo', 'originals.redid']
     : ['originals.restored', 'originals.undo', 'originals.unrestored'];
-  toast(t(done, { file }), {
+  // No undo: the file was gone, and is there again.
+  toast(t(undo ? done : 'originals.madeAgain', { file }), {
     timeout: 10_000,
     action: undo
       ? {

@@ -25,7 +25,8 @@ const DATA_EXT = new Set(['json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'xml'])
  * A listing entry, as the server sends it (workspace files or changes).
  * @typedef {{ path: string, is_dir: boolean, size?: number | null, mtime?: number | null,
  *   symlink_target?: string | null, status?: string | null, old_path?: string | null,
- *   touched?: boolean, added?: number | null, removed?: number | null }} Entry
+ *   touched?: boolean, added?: number | null, removed?: number | null,
+ *   base?: 'version' | 'head' | null }} Entry
  */
 
 /**
@@ -59,7 +60,11 @@ const DATA_EXT = new Set(['json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'xml'])
  * @property {string} icon
  */
 
-/** What git says changed: "New", or lines added and removed. @typedef {{ fresh: true } | { added: number, removed: number } | null} Mark */
+/**
+ * What changed: "New", lines added and removed, or — the chat's file back
+ * as before the chat — "No changes".
+ * @typedef {{ fresh: true } | { same: true } | { added: number, removed: number } | null} Mark
+ */
 
 /**
  * @typedef {{ kind: 'row', row: Row } | { kind: 'label' } | { kind: 'none' } | { kind: 'first' }
@@ -138,6 +143,7 @@ export function isTouched(path, touched) {
 /** @param {Entry} entry @returns {Mark} */
 export function changeMark(entry) {
   if (entry.status === 'untracked' || entry.status === 'added') return { fresh: true };
+  if (entry.base === 'version' && !entry.status) return { same: true };
   const added = entry.added || 0;
   const removed = entry.removed || 0;
   return added || removed ? { added, removed } : null;
@@ -209,14 +215,18 @@ function makeRow(entry, { depth = -1, chain = null, open = null, head = entry.pa
 /**
  * The change list leads with what THIS chat produced — the panel's whole
  * reason to exist for most visits — then, folded, what else git sees. A filter
- * (lower case) looks inside the fold too: what it found is shown.
+ * (lower case) looks inside the fold too: what it found is shown. The chat's
+ * own lead in the order it last wrote them (`written`: the higher the later,
+ * -1 for a file it wrote no call for), so putting a file back moves nothing.
  * @param {Entry[]} entries
- * @param {{ needle: string, othersOpen: boolean, truncated: boolean, byTask: Set<string>, active: string | null }} o
+ * @param {{ needle: string, othersOpen: boolean, truncated: boolean, byTask: Set<string>,
+ *   active: string | null, written?: (path: string) => number }} o
  * @returns {{ items: ChangesItem[], rows: Row[] }}
  */
-export function changesList(entries, { needle, othersOpen, truncated, byTask, active }) {
+export function changesList(entries, { needle, othersOpen, truncated, byTask, active, written = () => -1 }) {
   const shown = needle ? entries.filter((e) => e.path.toLowerCase().includes(needle)) : entries;
-  const mine = shown.filter((e) => e.touched);
+  // Stable: what no call names keeps the server's order, after the rest.
+  const mine = shown.filter((e) => e.touched).sort((a, b) => written(b.path) - written(a.path));
   const others = shown.filter((e) => !e.touched);
   /** @type {ChangesItem[]} */
   const items = [];

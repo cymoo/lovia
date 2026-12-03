@@ -1,7 +1,7 @@
 // Draws the Files viewer's chrome — what viewer-chrome.js decided — with
-// Preact: the header row, the line saying the change is the last commit's,
-// and the version bar, whole, on every change. Preact keeps the elements and patches only what differs, so a
-// focused button stays focused and an open menu keeps its anchor. The body
+// Preact: the header row and the version bar, whole, on every change. Preact
+// keeps the elements and patches only what differs, so a focused button
+// stays focused and an open menu keeps its anchor. The body
 // (#files-viewer-body) is files.js's own and is never touched here.
 import { render } from '../vendor/preact.js';
 import { glyph } from './glyph.js';
@@ -58,6 +58,9 @@ function headRow(c, on) {
   const close = t('files.closeFile');
   const changes = t('files.showChanges');
   const undo = t('originals.undoTitle');
+  // The counts' tooltip names what they are against, where the line beside them may not fit.
+  const base = markupLabel('files.diffBase', 'Since the last commit');
+  const since = c.head ? (c.noCopy ? `${base} · ${t('files.noCopy')}` : base) : undefined;
   return html`
     <div class="lv-files-viewer-head">
       <button
@@ -75,9 +78,15 @@ function headRow(c, on) {
       </span>
       ${c.counts &&
       html`
-        <span id="files-viewer-counts" class="lv-file-change lv-files-viewer-counts">
+        <span id="files-viewer-counts" class="lv-file-change lv-files-viewer-counts" title=${since}>
           ${c.counts.added ? html`<span class="lv-add">${`+${c.counts.added}`}</span>` : null}
           ${c.counts.removed ? html`<span class="lv-del">${`−${c.counts.removed}`}</span>` : null}
+        </span>
+      `}
+      ${c.head &&
+      html`
+        <span class="lv-files-viewer-base" title=${since}>
+          ${c.counts ? '· ' : ''}${t('files.sinceCommit')}
         </span>
       `}
       <div class="lv-files-viewer-actions">
@@ -87,7 +96,7 @@ function headRow(c, on) {
             id="files-diff-toggle"
             class="lv-btn-icon"
             aria-pressed=${String(c.toggle.pressed)}
-            title=${changes}
+            title=${c.toggle.pressed ? t('files.showWhole') : changes}
             aria-label=${changes}
             type="button"
             onClick=${on.toggleDiff}
@@ -109,7 +118,8 @@ function headRow(c, on) {
         ${c.history &&
         html`
           <button
-            class=${cls('lv-btn-icon lv-files-history', c.history.active && 'lv-active')}
+            id="files-history"
+            class=${cls(fold(true, 'lv-files-fold-late'), 'lv-files-history', c.history.active && 'lv-active')}
             aria-haspopup="menu"
             title=${history}
             aria-label=${history}
@@ -244,13 +254,5 @@ function versionBar(bar, on) {
  * @param {ChromeActions} on
  */
 export function drawViewerChrome(root, c, on) {
-  const base = markupLabel('files.diffBase', 'Since the last commit');
-  render(
-    html`
-      ${headRow(c, on)}
-      ${c.head && html`<div class="lv-files-viewer-base">${base}</div>`}
-      ${c.bar && versionBar(c.bar, on)}
-    `,
-    root,
-  );
+  render(html`${headRow(c, on)}${c.bar && versionBar(c.bar, on)}`, root);
 }

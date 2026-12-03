@@ -133,6 +133,7 @@ test("a change against HEAD: the switch, the list's counts, said to be since the
   assert.deepEqual(modified.toggle, { pressed: false });
   assert.deepEqual(modified.counts, { added: 3, removed: 2 });
   assert.equal(modified.head, true);
+  assert.equal(modified.noCopy, true); // says why there is no Undo
   assert.equal(modified.undo, false);
   const diff = file({ view: 'diff', diff: { diff: '-a\n+b' } });
   const c = chrome(diff, { git: true, change: MODIFIED });
@@ -177,6 +178,7 @@ test('a file the chat changed: its change from the baseline, git or not, with Un
   const head = chrome(file({ orig, view: 'diff' }), { git: true, change: MODIFIED });
   assert.equal(head.head, true);
   assert.equal(head.undo, true); // Undo still puts the baseline back
+  assert.equal(head.noCopy, false);
   // ...or, with no HEAD to fall back to, to nothing: the whole file, no diff to open.
   const none = chrome(file({ orig }), { change: { status: null, base: null } });
   assert.equal(none.toggle, null);
@@ -207,7 +209,8 @@ test('"Last commit" picked: the HEAD diff alone, lit history, said to be since t
   });
   assert.equal(c.toggle, null);
   assert.equal(c.head, true);
-  assert.equal(c.bar, null);
+  assert.equal(c.noCopy, false); // a version was kept: picked to look, not stood in
+  assert.deepEqual(c.bar, { text: 'originals.lastCommit', download: null }); // × back, no Restore
   assert.deepEqual(c.history, { at: null, active: true });
   assert.deepEqual(c.counts, { added: 1, removed: 1 }); // its diff's, not the list's
 });

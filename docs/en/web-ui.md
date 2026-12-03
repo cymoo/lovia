@@ -586,16 +586,17 @@ A reply that wrote files ends with a quiet card naming them — what its
 `write_file` and `edit_file` calls changed, in order (a change made by a shell
 command isn't counted); a path opens the file here.
 
-**Changes** lists the files this chat wrote, plus the Workspace files attached
-to its messages, newest first. In a
+**Changes** lists the files this chat wrote (with its file tools, or a shell
+command or a task whose change was kept, below), plus the Workspace files
+attached to its messages, the last written first. In a
 git work tree a folded second group lists the other uncommitted changes
 `git status` sees under the folder. A row carries its line counts (`+12 −3`),
-a *new* mark, or — deleted — its name struck through: for a file this chat
+a *new* mark, *no changes*, or — deleted — its name struck through: for a file this chat
 changed, against what it held before the chat first changed it (below), in
 git or not; else, in git, against the last commit. From Changes a changed file
 opens on its change, with its counts beside its name and a toggle in the
 header to the whole file; from Files it opens whole. A change against the
-last commit says so under the header. A new file opens as itself; a deleted
+last commit says so beside its counts. A new file opens as itself; a deleted
 one has only its change. Git runs on the
 host that holds the files, limited to `git rev-parse`, `git status` and
 `git diff`, and a path the agent could not read unasked never shows.

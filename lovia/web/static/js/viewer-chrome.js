@@ -5,6 +5,7 @@
 // last file cannot happen, as nothing remembers to hide it: it is simply not
 // in the result.
 import { diffCounts } from './diff.js';
+import { t } from './i18n.js';
 import { LAST_COMMIT, diffAgainst, pickedVersion, tooBigToShow, undoTarget, versionNote } from './originals.js';
 
 /**
@@ -60,12 +61,14 @@ import { LAST_COMMIT, diffAgainst, pickedVersion, tooBigToShow, undoTarget, vers
  * @property {{ pressed: boolean } | null} toggle The change / whole file
  *   switch: pressed shows the change.
  * @property {boolean} undo Undo this chat's change to the file.
- * @property {boolean} head The change is against the last commit (said under the header).
+ * @property {boolean} head The change is against the last commit (said beside the counts).
+ * @property {boolean} noCopy HEAD stands in for a copy from before the chat: no Undo.
  * @property {{ at: number | null, active: boolean } | null} history The
  *   versions button: lit while a version (or the last commit) is picked,
  *   with the version's time.
  * @property {{ text: string, download: string | null } | null} bar While a
- *   version is picked; `download` null: nothing kept, so nothing to restore.
+ *   version or the last commit is picked; `download` null: nothing kept, so
+ *   nothing to restore.
  */
 
 const OFF = { raw: null, wrap: null, copy: false };
@@ -158,12 +161,16 @@ export function viewerChrome(input) {
     undo: !!o && !!undoTarget(o),
     head: from === 'git',
     history: o ? { at: picked?.at ?? null, active: !!o.vid } : null,
+    // Without a copy from before the chat, HEAD stands in: nothing to undo.
+    noCopy: from === 'git' && !o?.vid && !(o && diffAgainst(o)),
     bar: picked
       ? {
           text: versionNote(o.items, picked),
           download: picked.kept ? input.versionUrl(o, picked.id) : null,
         }
-      : null,
+      : o?.vid === LAST_COMMIT
+        ? { text: t('originals.lastCommit'), download: null }
+        : null,
   };
 }
 

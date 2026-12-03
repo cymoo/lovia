@@ -21,6 +21,7 @@ from ._files_panel_site import (
     CHAT,
     EMPTY,
     LIST,
+    OTHERS,
     Site,
     fresh_page,
     names,
@@ -173,28 +174,33 @@ def test_a_row_a_new_list_moves_keeps_focus(page: Any, site: Site) -> None:
         "for (const p of [Element, Document, DocumentFragment]) delete p.prototype.moveBefore;"
     )
     open_panel(page, site, CHAT)
-    expect(names(page)).to_have_text(["summary.md", "report.md"])
+    # The chat's own rows keep the order it wrote them in; git's others
+    # follow the server's: those are the rows a new list moves.
+    page.click(OTHERS)
+    expect(names(page)).to_have_count(7)
+    mine, others = names(page).all_inner_texts()[:2], names(page).all_inner_texts()[2:]
 
     def reordered(route: Any) -> None:
         answer = route.fetch()
         body = answer.json()
         files = body["files"]
-        body["files"] = [f for f in files if f["touched"]][::-1] + [
+        body["files"] = [f for f in files if f["touched"]] + [
             f for f in files if not f["touched"]
-        ]
+        ][::-1]
         route.fulfill(response=answer, json=body)
 
     pattern = "**/api/workspace/changes*"
     refresh = "() => document.getElementById('files-refresh').click()"  # no focus moves
-    # report.md is focused at the bottom, then at the top: whichever row a
-    # reorder moves, one of the two moves the focused one.
-    for order in (["report.md", "summary.md"], ["summary.md", "report.md"]):
-        row(page, "report.md").focus()
-        if order[0] == "report.md":
+    # The last of the others is focused at the bottom, then at the top:
+    # whichever row a reorder moves, one of the two moves the focused one.
+    last = others[-1]
+    for order in (others[::-1], others):
+        row(page, last).focus()
+        if order[0] == last:
             page.route(pattern, reordered)
         page.evaluate(refresh)
-        expect(names(page)).to_have_text(order)
-        expect(row(page, "report.md")).to_be_focused()
+        expect(names(page)).to_have_text(mine + order)
+        expect(row(page, last)).to_be_focused()
         page.unroute(pattern)
 
 

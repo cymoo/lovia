@@ -224,7 +224,7 @@ history · copy · expand · ⋯. The second strip is gone.
 - When narrow, copy and expand fold into ⋯.
 
 The `HEAD` comparison, wherever it shows (fallback, "Other uncommitted", History's "Last
-commit"), is labelled as such: a muted line under the header, "Since the last commit".
+commit"), is labelled as such, "since last commit" (see "As built" for where).
 
 **Server.** `POST /api/workspace/changes` answers `added` / `removed` / `status` for this chat's
 files from the kept versions when there is one (both modes), else from numstat (git) or nothing.
@@ -257,16 +257,26 @@ the same file; a digest check on Undo (restore-first already keeps what it repla
 - **Rows past the budget** keep `base: "version"` and a status known without reading
   (`deleted`, `added`, else `modified`), no counts. A later list reads what the cache doesn't
   hold, so counts fill in over refreshes.
-- **A file the chat deleted** lists when its path is among the chat's (a write, an attachment, a
-  task's version) and its baseline was kept; `/api/originals/diff` answers it as every line
-  removed.
+- **The chat's files** are what its calls wrote or attached, plus every file it or a task kept a
+  version of — so a file a shell command changed or deleted (`rm old.md`) is the chat's too, and
+  counts in the total. They list in the order the chat last wrote them, not by mtime: Undo
+  moves nothing. One back as it was before the chat says "No changes".
+- **A file the chat deleted** lists when its baseline was kept, however the call spelled its
+  path; `/api/originals/diff` answers it as every line removed. Undo's notice then says
+  "Restored", with no Redo.
 - **A new file** keeps the list's "New" mark; its `+n` shows in the header. No toggle (all green
   says nothing), no Undo.
-- **The toggle** also goes when the list says the file is unchanged since its baseline (the user
-  undid it by hand, say): a diff on screen then turns into the file.
-- **"Last commit"** is offered for a file with versions, in git, unless the list says it is new.
-  Picked, it lights the history icon and shows the muted line; no bar, no toggle; "Now" in the
-  same menu goes back.
-- **Folding.** Copy and expand fold below a 380 px header (the opening width keeps them inline);
-  source, wrap, attach and download fold below 456 px, as before. Close (×, wide panel) stays.
+- **The toggle** also goes when the list says the file is unchanged since its baseline, or could
+  not compare it (past 20,000 lines, binary, with no HEAD to stand in): a diff on screen then
+  turns into the file. Pressed, it has a stronger neutral fill and a hairline; its tooltip says
+  what a press does ("Show the whole file" / "Show changes"); its name stays "Show changes".
+- **"Since the last commit"** is not a line of its own: a muted "· since last commit" after the
+  counts, the first thing to give way, gone below a 380 px header; the counts' tooltip says it
+  always, and in the fallback also why there is no Undo.
+- **"Last commit"** is offered for a file with versions once the work tree has a commit
+  (`head` in the answer), unless the list says the file is new. Picked, it shows the version
+  bar named "Last commit" with × (no Restore, no download) and no toggle.
+- **Folding.** Copy, expand and History fold below a 380 px header (the opening width keeps them
+  inline); source, wrap, attach and download fold below 456 px, as before. Close (×, wide panel)
+  stays.
 - **Undo** is the word alone, no icon, to keep the row short.

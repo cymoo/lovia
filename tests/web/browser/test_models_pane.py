@@ -4,15 +4,16 @@ is never shown, the extra request fields, the connection test), Make default,
 Duplicate, Delete and the role pickers, and what is kept or dropped on leaving.
 An answer made to arrive late must land where it belongs and nowhere else.
 
-The models point at a closed port, so no model is ever called and a connection
-test fails fast. Skipped without ``playwright`` (``_harness.py`` says what runs
-where).
+The models point at a closed port and no message is sent, so no model is ever
+called; a connection test is answered by the test itself. Skipped without
+``playwright`` (``_harness.py`` says what runs where).
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Iterator
@@ -105,13 +106,15 @@ def _server(root: Path, config: str, *, read_only: bool = False) -> Iterator[str
     ws.mkdir()
     path = home / "config.json"
     path.write_text(config)
-    if read_only:
-        path.chmod(0o444)
 
     def command(port: int) -> list[str]:
         return ["-m", "lovia.web", "--port", str(port), "--home", str(home), str(ws)]
 
     try:
+        if read_only:
+            path.chmod(0o444)
+            if os.access(path, os.W_OK):  # root, say: the bits are not enforced
+                pytest.skip("permission bits do not make a file read-only here")
         with serving(command, root) as served:
             yield served
     finally:
@@ -127,23 +130,39 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 
 
 def reset(request: Any, url: str) -> None:
-    """Put the server back on ``MODELS`` and ``ROLES`` through the API."""
+    """Put the server back on ``MODELS`` and ``ROLES``, in order, through the
+    API, whatever a test (or a regression) left: a model can only be added at
+    the end, so everything after the first one out of place is deleted and
+    added again."""
     api = f"{url}api/config"
-    have = [m["id"] for m in request.get(api).json()["models"]]
-    for m in MODELS:
-        if m["id"] in have:
+    seed = [m["id"] for m in MODELS]
+    first = MODELS[0]
+
+    def ok(answer: Any) -> None:
+        assert answer.ok, answer.text()
+
+    def ids() -> list[str]:
+        return [m["id"] for m in request.get(api).json()["models"]]
+
+    if first["id"] not in ids():
+        ok(request.post(f"{api}/models", data=first))
+    ok(request.put(f"{api}/roles", data=ROLES))  # the default can't be deleted
+    have = ids()
+    kept = 0
+    while kept < min(len(have), len(seed)) and have[kept] == seed[kept]:
+        kept += 1
+    for extra in have[kept:]:
+        if extra != first["id"]:
+            ok(request.delete(f"{api}/models/{extra}"))
+    kept = max(kept, 1)  # the default alone is left at the head
+    for i, m in enumerate(MODELS):
+        if i < kept:
             body = {k: v for k, v in m.items() if k != "id"}
-            answer = request.put(f"{api}/models/{m['id']}", data=body)
+            ok(request.put(f"{api}/models/{m['id']}", data=body))
         else:
-            answer = request.post(f"{api}/models", data=m)
-        assert answer.ok, answer.text()
-    answer = request.put(f"{api}/roles", data=ROLES)
-    assert answer.ok, answer.text()
-    for extra in set(have) - {m["id"] for m in MODELS}:
-        answer = request.delete(f"{api}/models/{extra}")
-        assert answer.ok, answer.text()
-    now = [m["id"] for m in request.get(api).json()["models"]]
-    assert now == [m["id"] for m in MODELS], f"the reset left them as {now}"
+            ok(request.post(f"{api}/models", data=m))
+    ok(request.put(f"{api}/roles", data=ROLES))
+    assert ids() == seed
 
 
 @pytest.fixture
@@ -240,6 +259,13 @@ def open_advanced(page: Any) -> None:
     expect(pane(page).locator(".lv-cfg-advanced")).to_have_attribute("open", "")
 
 
+def fold_advanced(page: Any) -> None:
+    """Fold the section: its row says what is set only while folded."""
+    pane(page).locator(".lv-cfg-advanced summary").click()
+    expect(pane(page).locator(".lv-cfg-advanced")).not_to_have_attribute("open", "")
+    expect(advanced(page)).to_be_visible()
+
+
 def extras(page: Any) -> Any:
     return pane(page).locator(".lv-cfg-extra textarea")
 
@@ -265,10 +291,23 @@ def sent(page: Any, method: str) -> list[Any]:
     return out
 
 
-def config_refreshed(page: Any, url: str) -> Any:
-    return page.expect_response(
-        lambda r: r.url == f"{url}api/config" and r.request.method == "GET"
-    )
+# A connection test's answer as the server words it (``TestOut``), so no test
+# depends on what happens to listen at the models' port.
+UNREACHABLE = {
+    "outcome": "unreachable",
+    "detail": "connection refused",
+    "context_window": None,
+    "window_from_endpoint": False,
+    "models": None,
+    "note": None,
+}
+
+
+def probes(page: Any) -> list[Any]:
+    """Hold every connection test, for the test to answer itself."""
+    waiting: list[Any] = []
+    page.route("**/api/config/test", lambda route: waiting.append(route))
+    return waiting
 
 
 # ---- the list ---------------------------------------------------------------
@@ -454,9 +493,11 @@ def test_a_new_model_is_listed_saved_kept_and_offered_on_the_chip(
     labelled(page, "Max output tokens").fill("4096")
     choose(page, "Vision capability", "Not supported")
     choose(page, "System proxy", "Direct")
+    fold_advanced(page)
     expect(advanced(page)).to_have_text(
         "context 128,000 · output cap 4,096 · Vision capability: Not supported · Direct"
     )
+    open_advanced(page)
     pane(page).locator(".lv-cfg-extra-chips .lv-chip", has_text="cache_ttl").click()
     expect(extras(page)).to_have_value('{\n  "cache_ttl": "1h"\n}')
     posted = save(page, "/api/config/models")
@@ -503,6 +544,7 @@ def test_numbers_that_are_not_positive_are_saved_as_unset(page: Any, url: str) -
     open_advanced(page)
     labelled(page, "Context window").fill("lots")
     labelled(page, "Max output tokens").fill("0")
+    fold_advanced(page)
     expect(advanced(page)).to_have_text("All defaults")
     body = save(page, "/api/config/models").request.post_data_json
     assert body["context_window"] is None and body["max_tokens"] is None
@@ -689,7 +731,9 @@ def test_a_preset_adds_its_fields_and_keeps_the_rest(page: Any, url: str) -> Non
     open_advanced(page)
     expect(extras(page)).to_have_value("")
     extras(page).fill('{"a": 1, "chat_template_kwargs": {"x": 1}}')
+    fold_advanced(page)
     expect(advanced(page)).to_have_text("Extra request fields")
+    open_advanced(page)
     pane(page).locator(".lv-chip", has_text="chat_template_kwargs").click()
     expect(extras(page)).to_be_focused()
     merged = {"a": 1, "chat_template_kwargs": {"x": 1, "enable_thinking": False}}
@@ -752,7 +796,7 @@ def test_a_saved_models_test_uses_its_kept_key_and_says_it_failed(
     open_form(page, 0)
     test = button(page, "Test connection")
     result = pane(page).locator(".lv-cfg-test-result")
-    release = held(page, "**/api/config/test")
+    waiting = probes(page)
     with page.expect_request("**/api/config/test") as asked:
         test.click()
     body = asked.value.post_data_json
@@ -760,8 +804,9 @@ def test_a_saved_models_test_uses_its_kept_key_and_says_it_failed(
     assert body["model"] == "alpha-1" and body["base_url"] == CLOSED
     expect(test).to_be_disabled()
     expect(result).to_have_text("Testing…")
-    release()
-    expect(result).to_have_text(re.compile("^✗ "))
+    assert len(waiting) == 1
+    waiting.pop().fulfill(json=UNREACHABLE)
+    expect(result).to_have_text("✗ Cannot reach the endpoint (connection refused)")
     expect(result).to_have_class(re.compile(r"\blv-bad\b"))
     expect(test).to_be_enabled()
     expect(form_title(page)).to_have_text("Edit model")
@@ -774,11 +819,14 @@ def test_a_new_models_test_sends_the_key_as_typed(page: Any, url: str) -> None:
     labelled(page, "Base URL").fill(CLOSED)
     pane(page).locator(".lv-cfg-key input").fill("sk-test-typed-0000")
     labelled(page, "Model ID").fill("probe-1")
+    page.route("**/api/config/test", lambda route: route.fulfill(json=UNREACHABLE))
     with page.expect_request("**/api/config/test") as asked:
         button(page, "Test connection").click()
     body = asked.value.post_data_json
     assert body["api_key"] == "sk-test-typed-0000" and "profile_id" not in body
-    expect(pane(page).locator(".lv-cfg-test-result")).to_have_text(re.compile("^✗ "))
+    result = pane(page).locator(".lv-cfg-test-result")
+    expect(result).to_have_text("✗ Cannot reach the endpoint (connection refused)")
+    expect(result).to_have_class(re.compile(r"\blv-bad\b"))
     assert len(saved(page, url)["models"]) == 3  # a test saves nothing
 
 
@@ -925,20 +973,22 @@ def test_a_change_made_elsewhere_keeps_the_open_form_and_shows_on_the_list(
     # The change is heard on the event stream: open before the change is made.
     with page.expect_response(lambda r: "/api/events" in r.url):
         load(page, url)
+    expect(page.locator(CHIP)).to_have_text("Alpha")
     open_models(page)
-    open_form(page, 0)
+    open_form(page, 1)
     labelled(page, "Display name").fill("Typed here")
-    beta = {k: v for k, v in MODELS[1].items() if k != "id"}
-    with config_refreshed(page, url):  # the page heard it and fetched the config
-        answer = page.request.put(
-            f"{url}api/config/models/beta", data={**beta, "name": "Beta Renamed"}
-        )
-        assert answer.ok
+    # The default renamed from another tab: the chip shows the page took it in.
+    alpha = {k: v for k, v in MODELS[0].items() if k != "id"}
+    answer = page.request.put(
+        f"{url}api/config/models/alpha", data={**alpha, "name": "Alpha Renamed"}
+    )
+    assert answer.ok
+    expect(page.locator(CHIP)).to_have_text("Alpha Renamed")
     expect(labelled(page, "Display name")).to_have_value("Typed here")
     expect(form_title(page)).to_have_text("Edit model")
     button(page, "Back").click()
     expect(pane(page).locator(".lv-model-row-name")).to_have_text(
-        names("Alpha", "Beta Renamed", "gamma-1")
+        names("Alpha Renamed", "Beta", "gamma-1")
     )
 
 
@@ -974,17 +1024,14 @@ def test_a_save_answered_after_a_tab_switch_draws_nothing_there(
     release = held(page, "**/api/config/models/alpha")
     with page.expect_request("**/api/config/models/alpha"):
         button(page, "Save").click()
-    page.get_by_role("tab", name="Assistant").click()
-    expect(pane(page)).to_contain_text("Custom instructions")
-    page.evaluate(
-        "() => { window.__shown = document.querySelector('#settings-pane').firstElementChild }"
-    )
+    assistant = page.get_by_role("tab", name="Assistant")
+    assistant.click()
+    instructions = pane(page).get_by_label("Custom instructions", exact=True)
+    instructions.fill("A draft not saved yet")  # what a redraw would lose
     release()
     expect(page.locator(".lv-toast")).to_contain_text("Saved")
-    assert page.evaluate(
-        "() => document.querySelector('#settings-pane').firstElementChild === window.__shown"
-    )
-    expect(pane(page)).to_contain_text("Custom instructions")
+    expect(assistant).to_have_attribute("aria-selected", "true")
+    expect(instructions).to_have_value("A draft not saved yet")
     expect(page.locator(".lv-model-list")).to_have_count(0)  # nor anywhere else
     expect(page.locator(".lv-toast-error")).to_have_count(0)
     page.get_by_role("tab", name="Models").click()

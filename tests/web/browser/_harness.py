@@ -102,12 +102,20 @@ def new_page(browser: Any) -> Iterator[Any]:
 def load(page: Any, url: str) -> None:
     """Open ``url`` and wait for the app's start to be over."""
     page.goto(url, wait_until="domcontentloaded")  # never networkidle: SSE stays open
-    # `ready` stays pending when the start fails: bound the wait ourselves.
+    # Under heavy machine load `window.lovia` (set by main.js) has been seen
+    # missing when this first runs, so wait for it too; `ready` stays pending
+    # when the start fails: bound both waits ourselves.
     page.evaluate(
-        """() => Promise.race([
-            window.lovia.ready,
-            new Promise((_, no) => setTimeout(() => no(new Error('not ready in 10s')), 10000)),
-        ])"""
+        """() => new Promise((ok, no) => {
+            const end = Date.now() + 10000;
+            const poll = () => {
+                if (window.lovia) return window.lovia.ready.then(ok, no);
+                if (Date.now() > end) return no(new Error('no window.lovia in 10s'));
+                setTimeout(poll, 20);
+            };
+            poll();
+            setTimeout(() => no(new Error('not ready in 10s')), 10000);
+        })"""
     )
 
 

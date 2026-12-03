@@ -940,7 +940,10 @@ function McpPane({ shared, projects }) {
         onBack=${() => setView({ name: 'list', from: view.server })}
         onSaved=${(/** @type {string[]} */ names) => {
           const now = shown.current;
-          if (now.name === 'form' && now.key === view.key) setView(LIST);
+          // Back on the list, the saved server's Edit takes the focus if it was lost.
+          if (now.name === 'form' && now.key === view.key) {
+            setView({ name: 'list', from: names[0] ?? null });
+          }
           testSaved(names);
         }}
         loadListing=${loadListing}

@@ -1085,8 +1085,11 @@ def test_another_tab_or_reopening_settings_starts_on_the_list(
     expect(form_title(page)).to_have_count(0)
     open_form(page, 0)
     expect(labelled(page, "Display name")).to_have_value("Alpha")
-    # Escape in the form closes Settings, form and all.
+    # Escape in the form goes back to the list, discarding it as Back does;
+    # the next Escape closes Settings.
     labelled(page, "Display name").fill("Typed again")
+    page.keyboard.press("Escape")
+    expect(form_title(page)).to_have_count(0)
     page.keyboard.press("Escape")
     expect(page.locator("dialog.lv-dialog-xl")).to_have_count(0)
     assert saved_model(page, url, "alpha")["name"] == "Alpha"

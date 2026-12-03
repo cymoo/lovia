@@ -386,6 +386,14 @@ export function openSettings(initialTab = 'general', opts = {}) {
   const dialog = showDialog({ body: shell });
   dialog.classList.add('lv-dialog-xl');
   close.addEventListener('click', () => dialog.close());
+  // Escape in a tab's form is its Back; the next Escape closes Settings. The
+  // browser sends `cancel` to the top modal only, wherever focus is.
+  dialog.addEventListener('cancel', (e) => {
+    const back = /** @type {HTMLElement | null} */ (pane.querySelector('.lv-cfg-back'));
+    if (!back || !e.cancelable) return;
+    e.preventDefault();
+    back.click();
+  });
   dialog.addEventListener('close', () => dispose());
   activate(active);
   return dialog;

@@ -1088,6 +1088,8 @@ const MESSAGES = {
     'cfg.modelNextRun': '已切换到 {name}，正在进行的回复仍用原来的模型完成',
     'cfg.manageModels': '管理模型…',
     'cfg.switched': '已切换到 {name}',
+    'cfg.switchFailed': '没能切换模型，请检查网络连接。',
+    'cfg.switchUnsure': '无法确认模型是否已切换，请检查网络连接。',
     'cfg.madeDefault': '默认模型已设为 {name}',
     'cfg.heroTitle': '接入你的第一个模型',
     'cfg.heroBody': 'lovia 需要一个模型端点才能开始对话。填写 Base URL、API Key 与模型 ID，配置保存在服务端的 config.json，今后启动即用。',
@@ -2172,6 +2174,8 @@ const EN = {
   'cfg.modelNextRun': 'Switched to {name} — the reply in progress finishes on the old model',
   'cfg.manageModels': 'Manage models…',
   'cfg.switched': 'Switched to {name}',
+  'cfg.switchFailed': 'Couldn’t switch the model. Check your connection.',
+  'cfg.switchUnsure': 'Couldn’t tell whether the model switched. Check your connection.',
   'cfg.madeDefault': 'The default model is now {name}',
   'cfg.heroTitle': 'Connect your first model',
   'cfg.heroBody':

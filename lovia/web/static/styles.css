@@ -618,6 +618,11 @@ body.lv-sidebar-resizing {
   padding: 0 10px 10px;
   overscroll-behavior: contain;
 }
+/* Inside the control, as the Files list's rows: an outer ring is clipped
+   at the scroller's edges and hidden under a sticky heading. */
+.lv-sessions-list :focus-visible {
+  outline-offset: -2px;
+}
 .lv-sessions-empty {
   color: var(--lv-muted-2);
   padding: 24px 12px;

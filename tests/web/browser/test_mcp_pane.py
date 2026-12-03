@@ -1371,9 +1371,12 @@ def test_another_tab_or_reopening_settings_starts_on_the_list(
     close_settings(page)
     open_mcp(page)
     checked(page, "Scope", "All projects")
-    # Escape in the editor closes Settings, editor and all.
+    # Escape in the editor goes back to the list, discarding it as Back
+    # does; the next Escape closes Settings.
     add_server(page)
     editor(page).fill('{"mcpServers": {"esc": {"command": "x"}}}')
+    page.keyboard.press("Escape")
+    expect(title(page)).to_have_count(0)
     page.keyboard.press("Escape")
     expect(page.locator("dialog.lv-dialog-xl")).to_have_count(0)
     assert [s["name"] for s in saved(page, url)] == ["files", "docs", "off"]

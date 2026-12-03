@@ -217,16 +217,23 @@ function makeRow(entry, { depth = -1, chain = null, open = null, head = entry.pa
  * reason to exist for most visits — then, folded, what else git sees. A filter
  * (lower case) looks inside the fold too: what it found is shown. The chat's
  * own lead in the order it last wrote them (`written`: the higher the later,
- * -1 for a file it wrote no call for), so putting a file back moves nothing.
+ * -1 for a file it wrote no call for), then what only a kept version names,
+ * by when that was kept (`keptAt`) — never by the file's time, so putting a
+ * file back moves nothing.
  * @param {Entry[]} entries
  * @param {{ needle: string, othersOpen: boolean, truncated: boolean, byTask: Set<string>,
- *   active: string | null, written?: (path: string) => number }} o
+ *   active: string | null, written?: (path: string) => number,
+ *   keptAt?: (path: string) => number }} o
  * @returns {{ items: ChangesItem[], rows: Row[] }}
  */
-export function changesList(entries, { needle, othersOpen, truncated, byTask, active, written = () => -1 }) {
+export function changesList(
+  entries,
+  { needle, othersOpen, truncated, byTask, active, written = () => -1, keptAt = () => 0 },
+) {
   const shown = needle ? entries.filter((e) => e.path.toLowerCase().includes(needle)) : entries;
-  // Stable: what no call names keeps the server's order, after the rest.
-  const mine = shown.filter((e) => e.touched).sort((a, b) => written(b.path) - written(a.path));
+  const later = (/** @type {Entry} */ a, /** @type {Entry} */ b) =>
+    written(b.path) - written(a.path) || keptAt(b.path) - keptAt(a.path);
+  const mine = shown.filter((e) => e.touched).sort(later);
   const others = shown.filter((e) => !e.touched);
   /** @type {ChangesItem[]} */
   const items = [];

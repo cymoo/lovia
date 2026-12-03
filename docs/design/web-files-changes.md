@@ -259,8 +259,9 @@ the same file; a digest check on Undo (restore-first already keeps what it repla
   hold, so counts fill in over refreshes.
 - **The chat's files** are what its calls wrote or attached, plus every file it or a task kept a
   version of — so a file a shell command changed or deleted (`rm old.md`) is the chat's too, and
-  counts in the total. They list in the order the chat last wrote them, not by mtime: Undo
-  moves nothing. One back as it was before the chat says "No changes".
+  counts in the total. They list in the order the chat last wrote them, then the ones only a
+  version names by that version's time (its newest `before_turn`; a restore's doesn't count) —
+  never by mtime: Undo moves nothing. One back as it was before the chat says "No changes".
 - **A file the chat deleted** lists when its baseline was kept, however the call spelled its
   path; `/api/originals/diff` answers it as every line removed. Undo's notice then says
   "Restored", with no Redo.
@@ -272,7 +273,11 @@ the same file; a digest check on Undo (restore-first already keeps what it repla
   what a press does ("Show the whole file" / "Show changes"); its name stays "Show changes".
 - **"Since the last commit"** is not a line of its own: a muted "· since last commit" after the
   counts, the first thing to give way, gone below a 380 px header; the counts' tooltip says it
-  always, and in the fallback also why there is no Undo.
+  always (the name's, when there are no counts: a binary), and in the fallback also why there
+  is no Undo.
+- **One view decision.** `openFile` never opens a diff without a change to show (`hasChange`),
+  the same test `syncViewerViews` reopens on, so a reopen can't flip back into itself — a stale
+  "deleted" row from the chat just left once looped the two.
 - **"Last commit"** is offered for a file with versions once the work tree has a commit
   (`head` in the answer), unless the list says the file is new. Picked, it shows the version
   bar named "Last commit" with × (no Restore, no download) and no toggle.

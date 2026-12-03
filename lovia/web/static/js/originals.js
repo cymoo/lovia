@@ -122,11 +122,17 @@ export function taskPaths(entries, root) {
  * The paths of the folder `root` that this chat or a task kept a version of:
  * files it changed, by a shell command too (one that left a file as it was
  * keeps none) — rows the change list adds, as no call of its may name them.
+ * Each with when the chat last set out to change it (its newest
+ * `before_turn`; a restore's own version doesn't count), to order them by.
  * @param {Entry[]} entries
  * @param {string | null | undefined} root
+ * @returns {Map<string, number>}
  */
-export const keptPaths = (entries, root) =>
-  entries.filter((e) => root == null || e.workspace === root).map((e) => e.path);
+export function keptPaths(entries, root) {
+  const at = (/** @type {Entry} */ e) =>
+    Math.max(0, ...e.versions.filter((v) => v.kind === 'before_turn').map((v) => v.at));
+  return new Map(entries.filter((e) => root == null || e.workspace === root).map((e) => [e.path, at(e)]));
+}
 
 /**
  * What the viewer keeps for `entry`: the version `prev` (the same file's

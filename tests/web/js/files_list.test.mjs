@@ -159,6 +159,10 @@ test("this chat's files in the order it last wrote them, not the files' times", 
   const { rows } = changes(entries, { written });
   // No call names task.md: after the rest, as the server had it.
   assert.deepEqual(rows.map((r) => r.path), ['b.md', 'c.md', 'a.md', 'task.md']);
+  // What only kept versions name: by when they were kept, the latest first.
+  const kept = ['old.sh', 'new.sh'].map((p) => file(p, { touched: true }));
+  const keptAt = (p) => ({ 'old.sh': 1, 'new.sh': 2 })[p];
+  assert.deepEqual(changes(kept, { keptAt }).rows.map((r) => r.path), ['new.sh', 'old.sh']);
 });
 
 test('without its own files the chat keeps its group; with nothing at all, the first-run note', () => {

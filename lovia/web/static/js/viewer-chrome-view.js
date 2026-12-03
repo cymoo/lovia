@@ -73,7 +73,12 @@ function headRow(c, on) {
       >
         ${glyph('chevron-left', 16)}
       </button>
-      <span id="files-viewer-name" class="lv-files-viewer-name" title=${c.title}>
+      <!-- The baseline in the name's tooltip too: it shows when the counts don't (a binary). -->
+      <span
+        id="files-viewer-name"
+        class="lv-files-viewer-name"
+        title=${since && !c.counts ? `${c.title}\n${since}` : c.title}
+      >
         ${nameParts(c.name)}
       </span>
       ${c.counts &&

@@ -24,7 +24,7 @@ const context = {
   isRemote: (root) => /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || ''),
 };
 runInNewContext(
-  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, originalState, menuVersions, versionName, undoTarget, canCompare, fetched };`,
+  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, keptPaths, originalState, menuVersions, versionName, undoTarget, canCompare, fetched };`,
   context,
 );
 const {
@@ -34,6 +34,7 @@ const {
   diffAgainst,
   findEntry,
   taskPaths,
+  keptPaths,
   originalState,
   menuVersions,
   versionName,
@@ -275,4 +276,14 @@ test("the change list adds the folder's files a task wrote", () => {
     { key: 'f', workspace: '/w/b', path: 'y', versions: [ver({ source: 'shell' })] },
   ];
   assert.deepEqual(plain(taskPaths(shell, '/w/b')), ['x']);
+});
+
+test("the change list adds every file of the folder a version was kept of, by when", () => {
+  const kept = [
+    { key: 'e', workspace: '/w/b', path: 'x', versions: [ver({ at: 5 }), ver({ at: 9, kind: 'before_restore' })] },
+    { key: 'f', workspace: '/w/b', path: 'y', versions: [ver({ at: 7, source: 'shell' })] },
+    { key: 'g', workspace: '/w/a', path: 'z', versions: [ver({ at: 8 })] },
+  ];
+  // A restore's own version is not the chat setting out to change it.
+  assert.deepEqual(plain([...keptPaths(kept, '/w/b')]), [['x', 5], ['y', 7]]);
 });

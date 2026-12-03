@@ -97,7 +97,9 @@ const state = {
   othersOpen: false, // "other uncommitted changes" unfolded
   touched: new Set(), // paths this chat wrote, or attached to a message
   byTask: new Set(), // listed because only a task wrote them (originals.js)
-  kept: new Set(), // listed because only a version says the chat changed them (a task's, a command's)
+  // Listed because only a version says the chat changed them (a task's, a
+  // command's), with when it last set out to.
+  kept: /** @type {Map<string, number>} */ (new Map()),
   // Per-path edit counter — busts the browser's in-page image cache only when
   // the agent actually touched the file. First opens use the bare URL, so the
   // HTTP cache (revalidated via the server's ETag/no-cache) does its job.
@@ -512,9 +514,9 @@ async function fetchChanges() {
     const root = scopeRoot();
     const own = (p) =>
       state.touched.has(touchKey(p)) || (!!root && state.touched.has(`${root}/${p}`));
-    kept = originals.keptPaths(entries, root).filter((p) => !own(p));
+    kept = [...originals.keptPaths(entries, root)].filter(([p]) => !own(p));
     byTask = originals.taskPaths(entries, root).filter((p) => !own(p));
-    paths = [...kept, ...paths].slice(-MAX_TOUCHED);
+    paths = [...kept.map(([p]) => p), ...paths].slice(-MAX_TOUCHED);
   }
   const changes = await api.workspaceChanges({ agent: store.agent, paths });
   return { ...changes, kept, byTask };
@@ -522,7 +524,7 @@ async function fetchChanges() {
 
 /** Take a change list as what the viewer knows of diffs. */
 function applyChangeMap(changes) {
-  state.kept = new Set(changes.kept);
+  state.kept = new Map(changes.kept);
   state.byTask = new Set(changes.byTask);
   state.git = changes.git;
   state.uncounted = !!changes.uncounted;
@@ -577,7 +579,7 @@ function clearList() {
   state.entries = [];
   state.changes = new Map();
   state.byTask = new Set();
-  state.kept = new Set();
+  state.kept = new Map();
   state.git = false;
   state.uncounted = false;
   state.head = false;
@@ -917,6 +919,7 @@ function listView(pinned, focused) {
     byTask: state.byTask,
     active,
     written: (p) => Math.max(rank.get(touchKey(p)) ?? -1, rank.get(`${root}/${p}`) ?? -1),
+    keptAt: (p) => state.kept.get(p) ?? 0,
   });
   return { kind: 'changes', ...list, stop: tabStop(list.rows, { pinned, focused }) };
 }
@@ -1734,10 +1737,13 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   /** @type {import('./viewer-chrome.js').FileView} */
   const v = { path, kind, name, raw: same?.raw ?? false, view: view ?? same?.view ?? 'file', orig };
   const vd = versionDiff(v);
+  // One decision, the one syncViewerViews checks: never a diff without a
+  // change to show, so no reopen it makes can come back here to flip it.
+  const change = hasChange(v, row, state.git);
   // A deleted file has only its diff — unless a version is on screen, or a
   // write-back just made it again (the list's word is stale then).
-  if (row?.status === 'deleted' && !orig?.vid && !(orig && view === 'file')) v.view = 'diff';
-  else if (v.view === 'diff' && !hasChange(v, row, state.git)) v.view = 'file';
+  if (!change) v.view = 'file';
+  else if (row?.status === 'deleted' && !orig?.vid && !(orig && view === 'file')) v.view = 'diff';
   // A text file opens on its change from a version when the server can diff
   // it; a picked version keeps it.
   else if (v.view === 'diff' && vd && !same) {
@@ -2287,7 +2293,7 @@ export function initFiles() {
     parked.background = null; // the last chat's log or task
     state.touched.clear();
     state.byTask = new Set();
-    state.kept = new Set();
+    state.kept = new Map();
     state.revs.clear();
     clearUnseen();
     state.entries = state.entries.filter((e) => !e.touched);

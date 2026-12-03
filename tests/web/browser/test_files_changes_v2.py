@@ -21,6 +21,7 @@ from typing import Any, Iterator
 PLAIN, REPO, BUDGET = "1" * 32, "2" * 32, "3" * 32
 TASK = "4" * 32  # a task of REPO's
 NOHEAD = "5" * 32
+QUIET = "6" * 32  # another chat in PLAIN's folder, which changed nothing
 
 # path: (what the chat first saw — None: not there —, what it holds now — None: gone)
 PLAIN_FILES = {
@@ -38,7 +39,13 @@ REPO_FILES = {
 # Written by REPO's task alone: no call of REPO's own names it.
 TASK_FILES = {"task.md": ("t\n", "t\nu\n")}  # +1
 # Deleted by PLAIN's shell command (`rm shelled.md`), which kept it first.
-SHELL_FILES = {"shelled.md": ("s\n", None)}  # deleted: −1
+# Changed by PLAIN's shell commands, which kept them first: the later
+# command's file is listed first, whatever the files' times.
+SHELL_FILES = {
+    "shelled.md": ("s\n", None),  # deleted: −1
+    "shell2.md": ("p\n", "p\nq\n"),  # +1, changed later
+}
+SHELL_AT = {"shelled.md": 1_700_000_000.0, "shell2.md": 1_700_000_100.0}
 # Each about 0.9 MB (within the viewer's 1 MB and 20,000 lines), as is its
 # version: two fit a list's 4 MB budget.
 BIG = [f"big{i:02}.txt" for i in range(1, 13)]
@@ -71,6 +78,7 @@ def seed(home: str, plain: str, repo: str, big: str) -> None:
             BUDGET: (big, {name: (BIG_TEXT, "") for name in BIG}),
             # A git repository with no commit yet, beside `big`.
             NOHEAD: (str(Path(big).with_name("nohead")), {"n.txt": ("n\n", "")}),
+            QUIET: (plain, {}),
         }
         for sid, (where, files) in chats.items():
             entries: list[Any] = [InputEntry(role="user", content="Edit them")]
@@ -94,7 +102,12 @@ def seed(home: str, plain: str, repo: str, big: str) -> None:
                 data = before.encode() if before is not None else None
                 assert await kept.add(sid, ws, path, version, data) is not None
         for path, (before, _) in SHELL_FILES.items():
-            version = Version(turn=f"run-{PLAIN}:0", label="Edit them", source="shell")
+            version = Version(
+                turn=f"run-{PLAIN}:0",
+                label="Edit them",
+                source="shell",
+                at=SHELL_AT[path],
+            )
             where = Path(plain).resolve().as_posix()
             assert await kept.add(PLAIN, where, path, version, before.encode())
         await store.upsert(TASK, agent="lovia", title="A task", parent_id=REPO)
@@ -154,6 +167,7 @@ class Site:
                     (root / path).write_text(now)
         (self.plain / "plain.txt").write_text("plain\n")
         (self.repo / "head.txt").write_text("head\nmore\n")
+        (self.repo / "pic.bin").write_bytes(b"\x00\x02")  # git: a binary change
 
 
 @pytest.fixture(scope="module")
@@ -164,6 +178,7 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
         d.mkdir()
     (repo / "app.py").write_text("x = 1\n")
     (repo / "head.txt").write_text("head\n")
+    (repo / "pic.bin").write_bytes(b"\x00\x01")
     _git(repo, "init", "-q")
     _git(repo, "add", ".")
     _git(repo, "commit", "-q", "-m", "first")
@@ -259,7 +274,7 @@ def test_a_plain_folder_counts_from_the_baseline(page: Any, site: Site) -> None:
     shelled = row(page, "shelled.md")
     expect(shelled).to_have_class(re.compile(r"\blv-deleted\b"))
     expect(shelled.locator(".lv-del")).to_have_text("−1")
-    expect(page.locator(STAT)).to_have_text(counts("+5 −4"))
+    expect(page.locator(STAT)).to_have_text(counts("+6 −4"))
 
 
 def test_git_counts_from_the_same_baseline_not_head(page: Any, site: Site) -> None:
@@ -477,11 +492,63 @@ def test_a_file_too_long_to_compare_opens_whole(page: Any, site: Site) -> None:
 
 def test_undo_brings_back_a_file_a_shell_command_deleted(page: Any, site: Site) -> None:
     open_changes(page, site, PLAIN)
+    names = page.locator(f"{ROWS} .lv-file-row-name")
+    expect(row(page, "shelled.md").locator(".lv-del")).to_be_visible()
+    order = names.all_inner_texts()
+    # Ordered by when the chat changed them, not by the files' times.
+    assert order.index("shell2.md") < order.index("shelled.md")
     open_row(page, "shelled.md")
     expect(page.locator(COUNTS)).to_have_text("−1")
     page.click(UNDO)
     expect(page.locator(".lv-toast").last).to_contain_text("Restored shelled.md")
     assert (site.plain / "shelled.md").read_text() == "s\n"
+    # Made again, it is the newest file on disk: still in its place.
+    page.click("#files-viewer-back")
+    expect(row(page, "shelled.md").locator(".lv-same")).to_be_visible()
+    assert names.all_inner_texts() == order
+
+
+def test_a_deleted_file_on_screen_survives_a_switch_to_another_chat(
+    page: Any, site: Site
+) -> None:
+    open_changes(page, site, PLAIN)
+    open_row(page, "gone.md")
+    expect(page.locator(f"{BODY} .lv-diff-line.lv-del")).to_have_count(2)
+    # QUIET kept no version of it, and the list still names it deleted until
+    # QUIET's own comes: the viewer must decide once, not reopen forever.
+    # Switched from a task of its own, so this call returns either way; the
+    # wait's timeout is the driver's, which a page held by a loop can't stop.
+    page.evaluate("id => void setTimeout(() => window.lovia.openSession(id))", QUIET)
+    page.wait_for_function(
+        f"() => window.lovia.state?.sessionId === '{QUIET}'", timeout=5000
+    )
+    expect(page.locator("#files-viewer-name")).to_have_text("gone.md")
+    expect(page.locator(TOGGLE)).to_have_count(0)
+    expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)
+
+
+def test_narrow_a_head_diff_without_counts_still_says_its_baseline(
+    browser: Any,  # noqa: F811  (the fixture)
+    site: Site,
+) -> None:
+    site.reset()
+    context = browser.new_context(
+        viewport={"width": 1100, "height": 800}, locale="en-US"
+    )
+    context.set_default_timeout(5000)
+    try:
+        page = context.new_page()
+        open_changes(page, site, REPO)
+        page.click("#files-tab-browse")
+        page.click('#files-list [role=treeitem][data-path="pic.bin"]')
+        expect(page.locator(TOGGLE)).to_be_visible()  # git's binary change
+        expect(page.locator(COUNTS)).to_have_count(0)
+        expect(page.locator(BASE)).to_be_hidden()  # no room at this width
+        expect(page.locator("#files-viewer-name")).to_have_attribute(
+            "title", re.compile("Since the last commit")
+        )
+    finally:
+        context.close()
 
 
 def test_narrow_history_folds_into_more(

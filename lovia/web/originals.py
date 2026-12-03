@@ -6,8 +6,9 @@ command names it (a trial; dropped again when the command left it as it
 was), and gives the assistant ``restore_file`` to put one back;
 :class:`Originals` keeps them on disk, one directory per top-level chat (a
 chat and its tasks share one); :func:`build_originals_router` lists, serves,
-diffs and restores them. ``default_app`` mounts the plugin, and ``build_api_router``
-the routes when its runtime carries one; nothing else knows of either.
+diffs and restores them, and :class:`Baselines` counts the change list from
+them. ``default_app`` mounts the plugin, and ``build_api_router`` the routes
+and the counts when its runtime carries one; nothing else knows of either.
 Design: ``docs/design/web-file-originals.md``.
 """
 
@@ -27,6 +28,7 @@ import time
 import uuid
 import weakref
 import zlib
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -52,6 +54,7 @@ from ..plugins.base import PluginInstance
 from ..run_context import RunContext
 from ..tools import tool
 from ..transcript import InputEntry, TranscriptEntry
+from ..workspace import LocalWorkspace
 from ..workspace.command_guard import extract_path_claims
 from ..workspace.errors import FileTooLargeError, WorkspaceError
 from ..workspace.policy import PathRule, WorkspacePolicy
@@ -60,7 +63,7 @@ from ..workspace.tools import path_permission, require_workspace
 from ..workspace.types import DirEntry, WorkspaceLimits
 from .errors import WebError
 from .goal import REPORT_ORIGINS
-from .schemas import WorkspaceDiff
+from .schemas import ChangedFile, WorkspaceDiff
 from .store import ATTACHMENTS_ID
 from .titles import provisional_title
 from .workspaces import ChatBinding, WorkspaceRef, files_config, resolve_root
@@ -70,6 +73,7 @@ if TYPE_CHECKING:
 
     from .api.deps import RouterDeps
     from .app import Lifespan
+    from .changes import CountFn
     from .store import ChatStore
 
 log = logging.getLogger("lovia.web.originals")
@@ -1039,6 +1043,162 @@ def _lines(text: str) -> list[str]:
     return [f"{line}\n" for line in full] + ([last] if last else [])
 
 
+def line_counts(old: bytes, new: bytes) -> tuple[int, int] | None:
+    """Lines added and removed from ``old`` to ``new``, as :func:`_unified`'s
+    diff has them; None where it has no diff (too large, not UTF-8)."""
+    if max(len(old), len(new)) > MAX_DIFF_BYTES:
+        return None
+    try:
+        a, b = _lines(old.decode()), _lines(new.decode())
+    except UnicodeDecodeError:
+        return None
+    if max(len(a), len(b)) > MAX_DIFF_LINES:
+        return None
+    added = removed = 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b).get_opcodes():
+        if tag != "equal":
+            removed += i2 - i1
+            added += j2 - j1
+    return added, removed
+
+
+def _too_large(f: ChangedFile, base: Version) -> bool:
+    """Either side past what :func:`line_counts` compares."""
+    return max(f.size or 0, base.size or 0) > MAX_DIFF_BYTES
+
+
+def baseline(entry: Entry) -> Version | None:
+    """What the file held before this chat first changed it — the change it
+    shows, counts and undoes runs from here."""
+    return next((v for v in entry.versions if v.kind == "before_turn"), None)
+
+
+# What one change list may read to count its files; past it, rows go uncounted.
+COUNT_BUDGET = 4 * 1024 * 1024
+# Counts remembered across lists, so a refresh that changed nothing reads nothing.
+COUNT_CACHE = 4096
+# (status, added, removed); None: no counts from a version — HEAD's, if any.
+_Counted = tuple[str | None, int | None, int | None] | None
+
+
+class Baselines:
+    """The change list's counts (``POST /api/workspace/changes``): a chat's
+    files against their :func:`baseline`, in git and outside it alike.
+
+    Each file costs a read of it and of its version, up to
+    :data:`COUNT_BUDGET` per list; counts are kept by (workspace, path,
+    version, size, mtime)."""
+
+    def __init__(self, store: Originals, deps: "RouterDeps") -> None:
+        self.store = store
+        self.deps = deps
+        self._cache: OrderedDict[tuple[Any, ...], _Counted] = OrderedDict()
+
+    async def counter(self, session: str, cfg: Any) -> "CountFn | None":
+        """The counts for chat ``session``'s list over ``cfg``, or None when
+        it kept no version there."""
+        meta = await self.deps.store.get(session)
+        if meta is None:
+            return None
+        if meta.workspace_root:
+            where = WorkspaceRef.parse(meta.workspace_root).key
+        elif isinstance(cfg, LocalWorkspace):  # the agent's own folder
+            where = resolve_root(cfg.root).as_posix()
+        else:
+            return None
+        chat, _ = await self.deps.grant_owner(session)
+        entries = {
+            e.path: e
+            for e in (await self.store.entries(chat)).values()
+            if e.workspace == where
+        }
+        if not entries:
+            return None
+
+        async def count(
+            files: WorkspaceSession, found: dict[str, ChangedFile], gone: list[str]
+        ) -> tuple[dict[str, ChangedFile], bool]:
+            rows = sorted(found.values(), key=lambda f: f.mtime or 0.0, reverse=True)
+            rows += [ChangedFile(path=p, touched=True) for p in gone]
+            out: dict[str, ChangedFile] = {}
+            budget, cut = COUNT_BUDGET, False
+            for f in rows:
+                entry = entries.get(f.path)
+                base = baseline(entry) if entry else None
+                if base is None or (base.existed and not base.kept):
+                    continue
+                if not base.existed and f.size is None:
+                    continue  # made by the chat, then gone: nothing to show
+                key = (where, f.path, base.id, f.size, f.mtime)
+                if key in self._cache:
+                    self._cache.move_to_end(key)
+                    got = self._cache[key]
+                else:
+                    # Past the diff's limit nothing is read, so nothing is spent.
+                    cost = (
+                        0 if _too_large(f, base) else (f.size or 0) + (base.size or 0)
+                    )
+                    if cost > budget:
+                        # Unread, so taken as changed: the chat wrote it.
+                        status = (
+                            "deleted"
+                            if f.size is None
+                            else "modified"
+                            if base.existed
+                            else "added"
+                        )
+                        update = {"status": status, "base": "version"}
+                        out[f.path] = f.model_copy(update=update)
+                        cut = True
+                        continue
+                    budget -= cost
+                    got = await self._count(chat, files, f, base)
+                    self._cache[key] = got
+                    if len(self._cache) > COUNT_CACHE:
+                        self._cache.popitem(last=False)
+                if got is not None:
+                    out[f.path] = f.model_copy(
+                        update={
+                            "status": got[0],
+                            "added": got[1],
+                            "removed": got[2],
+                            "base": "version",
+                        }
+                    )
+            return out, cut
+
+        return count
+
+    async def _count(
+        self, chat: str, files: WorkspaceSession, f: ChangedFile, base: Version
+    ) -> _Counted:
+        if _too_large(f, base):
+            if not base.existed:
+                return "added", None, None
+            return ("deleted", None, None) if f.size is None else None
+        new = b""
+        if f.size is not None:
+            try:
+                new = (await files.read_bytes(f.path, max_bytes=MAX_DIFF_BYTES)).data
+            except (OSError, WorkspaceError):
+                return None
+        old = b""
+        if base.existed:
+            try:
+                old = await self.store.content(chat, base)
+            except (OSError, ValueError):
+                return None
+        got = await asyncio.to_thread(line_counts, old, new)
+        added, removed = got or (None, None)
+        if not base.existed:
+            return "added", added, None
+        if f.size is None:
+            return "deleted", None, removed
+        if got is None:
+            return None
+        return ("modified", added, removed) if added or removed else (None, None, None)
+
+
 def _with_download(exc: WebError, own: bool = True) -> WebError:
     """``exc`` with a hint saying what still works — the download — after
     its own (``own``), if it has one."""
@@ -1260,6 +1420,10 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         cfg = workspace(agent_key, entry.workspace, None)
         async with _view(cfg) as files:
             await _must_read(files, entry.path)
+            try:
+                await files.stat(entry.path)
+            except FileNotFoundError:  # deleted since: every line went
+                return await asyncio.to_thread(_unified, entry.path, old, b"")
             try:
                 # Up to a version's own cap: an identical copy, however big,
                 # is "no change" rather than "too large".

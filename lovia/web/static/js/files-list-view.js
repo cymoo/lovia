@@ -45,6 +45,7 @@ function rowTitle(row) {
 function changeMark(mark) {
   if (!mark) return null;
   if ('fresh' in mark) return html`<span class="lv-file-change lv-new">${t('files.newFile')}</span>`;
+  if ('same' in mark) return html`<span class="lv-file-change lv-same">${t('files.noChanges')}</span>`;
   return html`
     <span class="lv-file-change">
       ${mark.added ? html`<span class="lv-add">${`+${mark.added}`}</span>` : null}

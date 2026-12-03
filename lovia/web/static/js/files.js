@@ -7,8 +7,9 @@
 // other uncommitted changes, folded. "Browse" (a folder tree that opens in
 // place) is the secondary view. The viewer renders documents as documents:
 // markdown rich by default, images inline, CSV as a table; code gets
-// highlighting; a changed tracked file also offers its diff against HEAD, and
-// a file the assistant wrote its earlier versions (originals.js).
+// highlighting; a file the chat changed also offers its change since the chat
+// first changed it (else, in git, since the last commit), and its earlier
+// versions (originals.js).
 // "Background" needs no workspace, so it is what the panel shows for an agent
 // without one. The viewer takes guests besides files (`openGuest`): a
 // command's log (process-view.js).
@@ -40,7 +41,7 @@ import { sortRows } from './tables.js';
 import { renderMermaid } from './diagrams.js';
 import { sandboxFrame } from './sandbox.js';
 import * as originals from './originals.js';
-import { viewerChrome } from './viewer-chrome.js';
+import { diffBase, hasChange, viewerChrome } from './viewer-chrome.js';
 import { drawViewerChrome } from './viewer-chrome-view.js';
 import {
   CSV_EXT,
@@ -90,11 +91,15 @@ const state = {
   // a diff to show (also while browsing). `git` says whether there is one at all.
   changes: new Map(),
   git: false,
-  gitKnown: false, // `git` has been answered for this folder
   truncated: false, // git listed more than the list shows
+  uncounted: false, // the server stopped counting the chat's files: no total
+  head: false, // git has a commit to compare with
   othersOpen: false, // "other uncommitted changes" unfolded
   touched: new Set(), // paths this chat wrote, or attached to a message
   byTask: new Set(), // listed because only a task wrote them (originals.js)
+  // Listed because only a version says the chat changed them (a task's, a
+  // command's), with when it last set out to.
+  kept: /** @type {Map<string, number>} */ (new Map()),
   // Per-path edit counter — busts the browser's in-page image cache only when
   // the agent actually touched the file. First opens use the bare URL, so the
   // HTTP cache (revalidated via the server's ETag/no-cache) does its job.
@@ -497,28 +502,33 @@ async function refresh() {
 async function fetchChanges() {
   // The server takes 500 at most: the most recently touched, in a chat that long.
   let paths = [...state.touched].slice(-MAX_TOUCHED);
+  let kept = [];
   let byTask = [];
   if (originals.originalsOn()) {
-    // A task's writes are the chat's too: listed like its own, marked. Asked
-    // anew, as a task's writes announce nothing here.
+    // What a task or a shell command changed is the chat's too: listed like
+    // what its file tools wrote (a task's marked). Asked anew, as neither
+    // announces its writes here.
     originals.forgetEntries();
     const entries = await originals.loadEntries();
     // Whole paths: the chat's `notes/report.md` is not a task's `report.md`.
     const root = scopeRoot();
     const own = (p) =>
       state.touched.has(touchKey(p)) || (!!root && state.touched.has(`${root}/${p}`));
+    kept = [...originals.keptPaths(entries, root)].filter(([p]) => !own(p));
     byTask = originals.taskPaths(entries, root).filter((p) => !own(p));
-    paths = [...byTask, ...paths].slice(-MAX_TOUCHED);
+    paths = [...kept.map(([p]) => p), ...paths].slice(-MAX_TOUCHED);
   }
   const changes = await api.workspaceChanges({ agent: store.agent, paths });
-  return { ...changes, byTask };
+  return { ...changes, kept, byTask };
 }
 
 /** Take a change list as what the viewer knows of diffs. */
 function applyChangeMap(changes) {
+  state.kept = new Map(changes.kept);
   state.byTask = new Set(changes.byTask);
   state.git = changes.git;
-  state.gitKnown = true;
+  state.uncounted = !!changes.uncounted;
+  state.head = !!changes.head;
   state.changes = new Map(changes.files.map((f) => [f.path, f]));
   syncViewerViews(); // a file on screen may just have gained (or lost) a diff
   updateStat();
@@ -526,7 +536,9 @@ function applyChangeMap(changes) {
 
 /** The Changes tab's "+12 −3", counted again from the change map. */
 function updateStat() {
-  state.stat = changeStat(state.changes.values(), (p) => state.touched.has(touchKey(p)));
+  // A task's files, and a command's, are the chat's too.
+  const own = (/** @type {string} */ p) => state.touched.has(touchKey(p)) || state.kept.has(p);
+  state.stat = changeStat(state.changes.values(), own, state.uncounted);
   drawHead();
 }
 
@@ -567,8 +579,10 @@ function clearList() {
   state.entries = [];
   state.changes = new Map();
   state.byTask = new Set();
+  state.kept = new Map();
   state.git = false;
-  state.gitKnown = false;
+  state.uncounted = false;
+  state.head = false;
   state.failure = null;
   state.slow = null;
   _rows = [];
@@ -896,12 +910,16 @@ function listView(pinned, focused) {
     if (!list) return { kind: 'pending' }; // on its way
     return { kind: 'tree', ...list, stop: tabStop(list.rows, { pinned, focused }) };
   }
+  const rank = new Map([...state.touched].map((p, i) => [p, i])); // in touch order
+  const root = scopeRoot();
   const list = changesList(state.entries, {
     needle,
     othersOpen: state.othersOpen,
     truncated: state.truncated,
     byTask: state.byTask,
     active,
+    written: (p) => Math.max(rank.get(touchKey(p)) ?? -1, rank.get(`${root}/${p}`) ?? -1),
+    keptAt: (p) => state.kept.get(p) ?? 0,
   });
   return { kind: 'changes', ...list, stop: tabStop(list.rows, { pinned, focused }) };
 }
@@ -1417,21 +1435,17 @@ async function previewUpload({ name, url, download }) {
 }
 
 // ---- Diff ---------------------------------------------------------------------
-// A tracked file git sees changed has a second view: its diff against HEAD,
-// unified, with old/new line numbers. A new file has none — all green says
-// nothing the file itself doesn't — and a deleted one has only that.
+// A file this chat changed shows its change since the chat first changed it
+// (the version kept then), in git or not; else, in git, a changed tracked
+// file its change since the last commit. Unified, with old/new line numbers.
+// A new file has none — all green says nothing the file itself doesn't — and
+// a deleted one has only that.
 
-/** The change-list row of `path` when git has a diff of it to show. */
-function diffOf(path) {
-  const c = state.git ? state.changes.get(path) : null;
-  return c && ['modified', 'renamed', 'deleted'].includes(c.status) ? c : null;
-}
-
-/**
- * The version (originals.js) the diff runs from, or null for git's against
- * HEAD (or none).
- */
-const versionDiff = (v) => (v?.orig ? originals.diffAgainst(v.orig, state.git) : null);
+/** The version (originals.js) the diff runs from, or null for git's against HEAD (or none). */
+const versionDiff = (v) => {
+  const from = v ? diffBase(v, state.changes.get(v.path), state.git) : null;
+  return from === 'git' ? null : from;
+};
 
 /**
  * The file on screen against what is known now of its diffs (a change map
@@ -1440,8 +1454,8 @@ const versionDiff = (v) => (v?.orig ? originals.diffAgainst(v.orig, state.git) :
 function syncViewerViews() {
   const v = fileViewing();
   const vd = versionDiff(v);
-  if (v && !diffOf(v.path) && v.view === 'diff' && !vd) {
-    void openFile(v.path, { silent: true, view: 'file' }); // committed meanwhile
+  if (v?.view === 'diff' && !hasChange(v, state.changes.get(v.path), state.git)) {
+    void openFile(v.path, { silent: true, view: 'file' }); // committed, or undone, meanwhile
     return;
   }
   // The diff on screen runs from another baseline than it should now (a
@@ -1461,20 +1475,18 @@ const chromeEl = (id) =>
 const downloadLink = () => /** @type {HTMLAnchorElement} */ (chromeEl('files-download'));
 
 /**
- * Draw the viewer's header, version bar and Diff / File row from the state:
- * all of it, every time (viewer-chrome.js decides, viewer-chrome-view.js
- * draws). Whatever changes what they show calls this, and only this.
+ * Draw the viewer's header and version bar from the state: all of it, every
+ * time (viewer-chrome.js decides, viewer-chrome-view.js draws). Whatever
+ * changes what they show calls this, and only this.
  */
 function renderChrome() {
   const v = fileViewing();
-  const git = state.gitKnown ? state.git : null;
-  originals.syncOriginals(v, git);
+  originals.syncOriginals(v);
   const chrome = viewerChrome({
     viewing: state.viewing,
     path: state.opening?.path ?? null,
-    change: v ? diffOf(v.path) : null,
+    change: v ? (state.changes.get(v.path) ?? null) : null,
     git: state.git,
-    gitKnown: state.gitKnown,
     wrap: state.wrap,
     table: state.table,
     rawUrl: (path) => api.workspaceRawUrl({ agent: store.agent, path, download: true }),
@@ -1495,6 +1507,9 @@ function backToNow(path, view) {
 /** @type {import('./originals.js').Hooks} */
 const viewHooks = {
   changed: () => {
+    const v = fileViewing();
+    // HEAD's diff is all "Last commit" has: loaded as any diff is.
+    if (v?.orig?.vid === originals.LAST_COMMIT) return void openFile(v.path, { silent: true, view: 'diff' });
     syncViewerViews();
     renderViewerContent();
   },
@@ -1509,7 +1524,7 @@ const viewHooks = {
     if (state.mode !== 'changes') void refreshChangeMap();
     backToNow(path, 'file');
   },
-  // The diff "Undo changes" waits for: the button, and that diff only if
+  // The diff Undo waits for: the button, and that diff only if
   // it is what is on screen — a file's live preview stays as drawn.
   diffLanded: (vid) => {
     syncViewerViews();
@@ -1531,7 +1546,7 @@ function renderVersion(v, vid, diff) {
   const key = shownKey(v);
   const again = () => {
     if (!stillShown(v, key)) return;
-    syncViewerViews(); // an empty diff takes "Undo changes" away
+    syncViewerViews(); // an empty diff takes Undo away
     renderViewerContent();
   };
   // Nothing kept: the bar says why.
@@ -1718,26 +1733,25 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     same = silent && fileViewing()?.path === path ? fileViewing() : null;
     orig = entry ? originals.originalState(entry, same?.orig) : null;
   }
-  const change = diffOf(path);
-  // A file git sees deleted has only its diff — unless a version is on
-  // screen, or a write-back just made it again (git's word is stale then).
-  let shown =
-    change?.status === 'deleted' && !orig?.vid && !(orig && view === 'file')
-      ? 'diff'
-      : change
-        ? (view ?? same?.view ?? 'file')
-        : 'file';
-  const vd = orig ? originals.diffAgainst(orig, state.git) : null;
-  // A diff from a version: outside git, from the change list, a text file
-  // opens on what the latest message changed; a picked version keeps it.
-  if (vd && !change && (view ?? same?.view) === 'diff') {
-    const size = state.changes.get(path)?.size;
-    shown = same || originals.canCompare(orig, kind, state.git, size) ? 'diff' : 'file';
-  }
-  // The last diff stays up while a fresh one loads: an agent's edits don't strobe it.
-  const diff = shown === 'diff' && !vd ? same?.diff : undefined;
+  const row = state.changes.get(path);
   /** @type {import('./viewer-chrome.js').FileView} */
-  const v = { path, kind, name, raw: same?.raw ?? false, view: shown, diff, orig };
+  const v = { path, kind, name, raw: same?.raw ?? false, view: view ?? same?.view ?? 'file', orig };
+  const vd = versionDiff(v);
+  // One decision, the one syncViewerViews checks: never a diff without a
+  // change to show, so no reopen it makes can come back here to flip it.
+  const change = hasChange(v, row, state.git);
+  // A deleted file has only its diff — unless a version is on screen, or a
+  // write-back just made it again (the list's word is stale then).
+  if (!change) v.view = 'file';
+  else if (row?.status === 'deleted' && !orig?.vid && !(orig && view === 'file')) v.view = 'diff';
+  // A text file opens on its change from a version when the server can diff
+  // it; a picked version keeps it.
+  else if (v.view === 'diff' && vd && !same) {
+    v.view = originals.canCompare(orig, kind, row?.base, row?.size) ? 'diff' : 'file';
+  }
+  const shown = v.view;
+  // The last diff stays up while a fresh one loads: an agent's edits don't strobe it.
+  v.diff = shown === 'diff' && !vd ? same?.diff : undefined;
   state.viewing = v;
   if (!silent) drawList();
   if (!silent && state.mode !== 'changes') void refreshChangeMap();
@@ -1749,7 +1763,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     return true;
   }
   if (shown === 'diff') {
-    if (diff) renderViewerContent();
+    if (v.diff) renderViewerContent();
     else els.viewerBody.replaceChildren();
     await loadDiff(v);
     return true;
@@ -1989,7 +2003,7 @@ function maybeReloadViewing(touchedPath) {
 
 /**
  * "⋯": what the header has no room for — a narrow panel folds the source
- * toggle, line wrap, attach and download into it (CSS decides when) — then
+ * toggle, line wrap, attach, download, copy and expand into it (CSS decides when) — then
  * the file's place: show it in the tree, copy its path.
  * @param {HTMLElement} anchor
  */
@@ -2024,6 +2038,16 @@ function openMore(anchor) {
   }
   if (folded('files-download')) {
     items.push({ label: t('files.download'), icon: icon('download', { size: 15 }), onSelect: () => downloadLink().click() });
+  }
+  if (folded('files-copy')) {
+    items.push({ label: t('files.copyContent'), icon: icon('copy', { size: 15 }), onSelect: chromeActions.copy });
+  }
+  if (folded('files-fullscreen')) {
+    items.push({ label: t('files.fullscreen'), icon: icon('maximize-2', { size: 15 }), onSelect: chromeActions.fullscreen });
+  }
+  const history = els.viewerChrome.querySelector('#files-history');
+  if (history && !history.getClientRects().length) {
+    items.push({ label: t('originals.history'), icon: icon('history', { size: 15 }), onSelect: () => chromeActions.history(anchor) });
   }
   if (items.length) items.push(null);
   if (!f) {
@@ -2099,12 +2123,16 @@ const chromeActions = {
     guest?.moved();
   },
   more: openMore,
-  view: (view) => {
+  toggleDiff: () => {
     const v = fileViewing();
-    if (v && v.view !== view) void openFile(v.path, { silent: true, view });
+    if (v) void openFile(v.path, { silent: true, view: v.view === 'diff' ? 'file' : 'diff' });
   },
-  history: (anchor) => originals.openPicker(anchor),
-  undo: () => originals.undoChanges(state.gitKnown ? state.git : null),
+  history: (anchor) => {
+    // A file new since the chat began has no last commit to compare with.
+    const fresh = ['added', 'untracked'].includes(state.changes.get(fileViewing()?.path ?? '')?.status);
+    originals.openPicker(anchor, state.head && !fresh);
+  },
+  undo: () => originals.undoChanges(),
   restore: () => originals.restorePicked(),
   now: () => viewHooks.now(),
 };
@@ -2264,6 +2292,8 @@ export function initFiles() {
     }
     parked.background = null; // the last chat's log or task
     state.touched.clear();
+    state.byTask = new Set();
+    state.kept = new Map();
     state.revs.clear();
     clearUnseen();
     state.entries = state.entries.filter((e) => !e.touched);

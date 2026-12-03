@@ -586,30 +586,36 @@ A reply that wrote files ends with a quiet card naming them — what its
 `write_file` and `edit_file` calls changed, in order (a change made by a shell
 command isn't counted); a path opens the file here.
 
-**Changes** lists the files this chat wrote, plus the Workspace files attached
-to its messages, newest first. In a
+**Changes** lists the files this chat wrote (with its file tools, or a shell
+command or a task whose change was kept, below), plus the Workspace files
+attached to its messages, the last written first. In a
 git work tree a folded second group lists the other uncommitted changes
-`git status` sees under the folder, and each row carries its line counts
-(`+12 −3`) or a *new* mark. A changed tracked file opens on its diff against
-the last commit, with a *File* tab beside it; a new file opens as itself.
-Outside git there is only the chat's own group, and no diff against a commit
-(the earlier versions below give one of their own). Git runs on the
+`git status` sees under the folder. A row carries its line counts (`+12 −3`),
+a *new* mark, *no changes*, or — deleted — its name struck through: for a file this chat
+changed, against what it held before the chat first changed it (below), in
+git or not; else, in git, against the last commit. From Changes a changed file
+opens on its change, with its counts beside its name and a toggle in the
+header to the whole file; from Files it opens whole. A change against the
+last commit says so beside its counts. A new file opens as itself; a deleted
+one has only its change. Git runs on the
 host that holds the files, limited to `git rev-parse`, `git status` and
 `git diff`, and a path the agent could not read unasked never shows.
 
 **Earlier versions.** Before a message's first `write_file`, `edit_file` or
 shell command (below) of a file — the chat's own or one of its tasks' — lovia web keeps what the file
-held. Outside git, the Diff tab of such a file shows what the latest message
-changed (a text file from the change list opens on it), and **Undo changes**
-beside the tabs puts the file back as it was before that message — at once:
-what it held is kept first, so the notice's **Redo** brings it back. (In a git
-work tree the Diff tab stays the diff against the last commit, and there is no
-Undo changes.) The clock icon in the viewer's header is the **version
+held. The first of these is the change the list counts and the viewer shows,
+and **Undo** in the header puts the file back as it was before the chat first
+changed it, in git too (a deleted file comes back) — at once: what it held is
+kept first, so the notice's **Redo** brings it back. Past 1 MB, 20,000 lines
+or for a binary file there are no counts from it (in git, the last commit's
+stand in), and a list reads at most a few MB to count: rows past that, and the
+tab, go without counts. The clock icon in the viewer's header is the **version
 history**: the original version, the file before each message, before the
-last restore. Pick one and a bar under the header names it: *File* shows it as
-the file itself would show, *Diff* it against the file now (in git too), and
-the bar offers a download, **Restore** (undoable from its notice) and × to go
-back to now. Only a file kept for another folder of the chat asks before it
+last restore, and in git the **last commit** (its diff, to look at only). Pick
+a version and a bar under the header names it: it shows as the file itself
+would show, or, toggled, its diff against the file now, and the bar offers a
+download, **Restore** (undoable from its notice) and × to go back to now.
+Only a file kept for another folder of the chat asks before it
 is written back. A file only a task wrote is listed under Changes with a
 *Task* mark. A shell command keeps, before it runs, the existing files
 its text names (`python fix.py report.docx`, `sed -i … notes.md`, `> out.txt`;

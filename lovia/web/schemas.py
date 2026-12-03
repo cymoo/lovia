@@ -136,7 +136,7 @@ class ChangedFile(BaseModel):
 
     ``touched`` rows are the chat's own writes, stat-ed (``size`` /
     ``mtime``); the rest come from ``git status`` alone. ``status`` is
-    ``None`` outside git, or for a file git sees no change in.
+    ``None`` for a file with no change known.
     """
 
     path: str
@@ -150,6 +150,9 @@ class ChangedFile(BaseModel):
     removed: int | None = None
     size: int | None = None
     mtime: float | None = None
+    base: Literal["version", "head"] | None = None
+    """What ``status`` and the counts compare the file with: the version
+    kept before this chat first changed it, or git's ``HEAD``."""
 
 
 class WorkspaceChanges(BaseModel):
@@ -159,6 +162,11 @@ class WorkspaceChanges(BaseModel):
     git: bool
     truncated: bool = False
     files: list[ChangedFile]
+    uncounted: bool = False
+    """Counting stopped at the request's byte budget: some of the chat's
+    files have no counts, so their sum says nothing."""
+    head: bool = False
+    """The work tree has a commit to compare with (``git`` only)."""
 
 
 class WorkspaceDiff(BaseModel):

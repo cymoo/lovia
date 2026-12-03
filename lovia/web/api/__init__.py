@@ -131,12 +131,14 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
     router.include_router(build_sessions_router(deps))
     router.include_router(build_attachments_router(deps))
     router.include_router(build_schedules_router(deps))
-    router.include_router(build_workspace_router(deps))
+    counter = None
+    if originals is not None:
+        from ..originals import Baselines, build_originals_router
+
+        router.include_router(build_originals_router(originals, deps))
+        counter = Baselines(originals, deps).counter
+    router.include_router(build_workspace_router(deps, counter))
     router.include_router(build_workspaces_router(deps))
     router.include_router(build_memory_router(deps))
     router.include_router(build_transcribe_router(deps))
-    if originals is not None:
-        from ..originals import build_originals_router
-
-        router.include_router(build_originals_router(originals, deps))
     return router

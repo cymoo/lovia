@@ -24,7 +24,7 @@ const context = {
   isRemote: (root) => /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || ''),
 };
 runInNewContext(
-  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, originalState, menuVersions, versionName, undoTarget, canCompare, fetched };`,
+  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, keptPaths, originalState, menuVersions, versionName, undoTarget, canCompare, fetched };`,
   context,
 );
 const {
@@ -34,6 +34,7 @@ const {
   diffAgainst,
   findEntry,
   taskPaths,
+  keptPaths,
   originalState,
   menuVersions,
   versionName,
@@ -84,21 +85,24 @@ test('records without content are equal only when neither file existed', () => {
   assert.equal(collapseVersions(unkept).length, 2);
 });
 
-test('"Now" diffs, outside git, from the version before the latest message', () => {
+test('"Now" diffs from the file before the chat first changed it, git or not', () => {
   const first = ver({ sha: 'x' });
   const last = ver({ sha: 'y' });
   const restore = ver({ sha: 'z', kind: 'before_restore', label: '', turn: null });
   const o = { items: collapseVersions([first, last, restore]), vid: null };
-  assert.equal(diffAgainst(o, false), last.id);
-  // In git, "Now" is git's diff against HEAD.
-  assert.equal(diffAgainst(o, true), null);
-  // A picked version is the diff's baseline everywhere, git included.
-  assert.equal(diffAgainst({ ...o, vid: first.id }, true), first.id);
+  assert.equal(diffAgainst(o, 'version'), first.id);
+  assert.equal(diffAgainst(o), first.id); // no list row yet: as it will be
+  // The list could not compare it with the baseline (too large, binary): HEAD's or none.
+  assert.equal(diffAgainst(o, 'head'), null);
+  assert.equal(diffAgainst(o, null), null);
+  // A picked version is the diff's baseline everywhere; "Last commit" is HEAD's.
+  assert.equal(diffAgainst({ ...o, vid: last.id }, 'head'), last.id);
+  assert.equal(diffAgainst({ ...o, vid: 'head' }), null);
   // Only restores, or a file that didn't exist: no diff at "Now".
   const r = ver({ sha: 'p', kind: 'before_restore' });
-  assert.equal(diffAgainst({ items: collapseVersions([r]), vid: null }, false), null);
+  assert.equal(diffAgainst({ items: collapseVersions([r]), vid: null }), null);
   const made = ver({ existed: false, kept: false, sha: null });
-  assert.equal(diffAgainst({ items: collapseVersions([made]), vid: null }, false), null);
+  assert.equal(diffAgainst({ items: collapseVersions([made]), vid: null }), null);
 });
 
 test('a file opens at "Now"; a picked version stays picked across a reload, even folded into a run', () => {
@@ -158,31 +162,30 @@ test('names: the first is the original, later ones name their message', () => {
   ]);
 });
 
-test('"Undo changes": outside git at "Now", once its diff shows a change', () => {
+test('Undo: back to the baseline at "Now", once its diff shows a change', () => {
   const a = ver({ sha: 'a' });
+  const b = ver({ sha: 'b' });
   const changed = { vid: a.id, value: { diff: '-x\n+y', binary: false, truncated: false } };
-  const o = { items: collapseVersions([a]), vid: null, diff: changed };
-  assert.equal(undoTarget(o, false).id, a.id);
+  const o = { items: collapseVersions([a, b]), vid: null, diff: changed };
+  assert.equal(undoTarget(o).id, a.id); // the first, not the latest message's
   // Not before its diff is known — just after an undo there is none.
-  assert.equal(undoTarget({ ...o, diff: undefined }, false), null);
-  assert.equal(undoTarget(o, true), null); // git: the diff at "Now" is HEAD's
-  assert.equal(undoTarget({ ...o, vid: a.id }, false), null); // a version is picked
+  assert.equal(undoTarget({ ...o, diff: undefined }), null);
+  assert.equal(undoTarget({ ...o, vid: a.id }), null); // a version is picked
   const same = { vid: a.id, value: { diff: '', binary: false, truncated: false } };
-  assert.equal(undoTarget({ ...o, diff: same }, false), null); // the diff is empty
+  assert.equal(undoTarget({ ...o, diff: same }), null); // the diff is empty
   const made = { items: collapseVersions([ver({ existed: false, kept: false, sha: null })]), vid: null };
-  assert.equal(undoTarget(made, false), null); // a new file: nothing to go back to
-  // Not while whether it is git is still unknown, nor once written back.
-  assert.equal(undoTarget(o, null), null);
-  assert.equal(undoTarget({ ...o, done: true }, false), null);
+  assert.equal(undoTarget(made), null); // a new file: nothing to go back to
+  assert.equal(undoTarget({ ...o, done: true }), null); // written back already
 });
 
 test('a file that grew past the diff limit opens on the file, not on its diff', () => {
   const a = ver({ size: 10 });
   const o = { items: collapseVersions([a]), vid: null };
-  assert.equal(canCompare(o, 'text', false, 10), true);
-  assert.equal(canCompare(o, 'text', false, undefined), true); // no size known: as before
-  assert.equal(canCompare(o, 'text', false, 2 * 1024 * 1024), false);
-  assert.equal(canCompare(o, 'image', false, 10), false);
+  assert.equal(canCompare(o, 'text', 'version', 10), true);
+  assert.equal(canCompare(o, 'text', 'version', undefined), true); // no size known: as before
+  assert.equal(canCompare(o, 'text', 'version', 2 * 1024 * 1024), false);
+  assert.equal(canCompare(o, 'image', 'version', 10), false);
+  assert.equal(canCompare(o, 'text', null, 10), false); // the list could not compare it
 });
 
 test('of two versions asked for, only the newest one asked is kept, whatever lands last', async () => {
@@ -273,4 +276,14 @@ test("the change list adds the folder's files a task wrote", () => {
     { key: 'f', workspace: '/w/b', path: 'y', versions: [ver({ source: 'shell' })] },
   ];
   assert.deepEqual(plain(taskPaths(shell, '/w/b')), ['x']);
+});
+
+test("the change list adds every file of the folder a version was kept of, by when", () => {
+  const kept = [
+    { key: 'e', workspace: '/w/b', path: 'x', versions: [ver({ at: 5 }), ver({ at: 9, kind: 'before_restore' })] },
+    { key: 'f', workspace: '/w/b', path: 'y', versions: [ver({ at: 7, source: 'shell' })] },
+    { key: 'g', workspace: '/w/a', path: 'z', versions: [ver({ at: 8 })] },
+  ];
+  // A restore's own version is not the chat setting out to change it.
+  assert.deepEqual(plain([...keptPaths(kept, '/w/b')]), [['x', 5], ['y', 7]]);
 });

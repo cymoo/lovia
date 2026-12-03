@@ -106,6 +106,11 @@ test('changeMark, changeStat and the badge', () => {
     file('c', { touched: false, added: 9 }), // not asked as this chat's
   ];
   assert.deepEqual(changeStat(files, (p) => p !== 'b'), { added: 2, removed: 1 });
+  // The chat's file back as before the chat: said so, not left blank.
+  assert.deepEqual(changeMark(file('a', { base: 'version', status: null })), { same: true });
+  assert.equal(changeMark(file('a', { base: null, status: null })), null);
+  // Some left uncounted (the server's byte budget): no sum at all.
+  assert.deepEqual(changeStat(files, () => true, true), { added: 0, removed: 0 });
   assert.equal(badgeText(0), null);
   assert.equal(badgeText(9), '9');
   assert.equal(badgeText(10), '9+');
@@ -145,6 +150,19 @@ test("this chat's files lead, the others fold", () => {
   const cut = changes(CHANGED, { othersOpen: true, truncated: true });
   assert.equal(cut.items[3].floor, true);
   assert.deepEqual(cut.items.at(-1), { kind: 'cut', n: 2 });
+});
+
+test("this chat's files in the order it last wrote them, not the files' times", () => {
+  // As the server sends them: newest file first (a.md was just put back).
+  const entries = ['a.md', 'b.md', 'task.md', 'c.md'].map((p) => file(p, { touched: true }));
+  const written = (p) => ['a.md', 'c.md', 'b.md'].indexOf(p); // b.md written last
+  const { rows } = changes(entries, { written });
+  // No call names task.md: after the rest, as the server had it.
+  assert.deepEqual(rows.map((r) => r.path), ['b.md', 'c.md', 'a.md', 'task.md']);
+  // What only kept versions name: by when they were kept, the latest first.
+  const kept = ['old.sh', 'new.sh'].map((p) => file(p, { touched: true }));
+  const keptAt = (p) => ({ 'old.sh': 1, 'new.sh': 2 })[p];
+  assert.deepEqual(changes(kept, { keptAt }).rows.map((r) => r.path), ['new.sh', 'old.sh']);
 });
 
 test('without its own files the chat keeps its group; with nothing at all, the first-run note', () => {

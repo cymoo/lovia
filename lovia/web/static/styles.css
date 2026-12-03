@@ -6207,7 +6207,7 @@ body.lv-files-resizing {
 /* The open file's name. Short of room it gives way in its middle: the stem
    ellipsizes, the extension stays. */
 .lv-files-viewer-name {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   overflow: hidden;
@@ -6232,17 +6232,23 @@ body.lv-files-resizing {
   font-weight: 600;
   color: var(--lv-ink-2);
 }
+.lv-files-viewer-counts {
+  flex-shrink: 0;
+  margin-left: 2px;
+}
 .lv-files-viewer-actions {
   display: inline-flex;
+  align-items: center;
   gap: 2px;
+  margin-left: auto;
 }
 .lv-files-viewer-actions .lv-btn-icon {
   width: 28px;
   height: 28px;
 }
-/* Source / line wrap / attach / download live in the "⋯" menu until the
-   panel has room for them beside the file's name; then they come back inline.
-   Copy, used far more, always stays out; "⋯" always stays (the file's place).
+/* Source / line wrap / attach / download (and, narrower still, copy and
+   expand) live in the "⋯" menu until the panel has room for them beside the
+   file's name; then they come back inline. "⋯" always stays (the file's place).
    The header is the container, not the viewer: as the panel turns from flex to
    grid or back around the viewer, Chromium 145 leaves a container's children
    not laid out — a blank file. */
@@ -6254,6 +6260,12 @@ body.lv-files-resizing {
 }
 @container (min-width: 456px) { /* inside the header's padding */
   .lv-files-viewer-actions .lv-files-overflow:not(.lv-hidden) {
+    display: inline-flex;
+  }
+}
+/* Copy and expand fold only when the panel is narrower than it opens. */
+@container (min-width: 380px) {
+  .lv-files-viewer-actions .lv-files-overflow.lv-files-fold-late:not(.lv-hidden) {
     display: inline-flex;
   }
 }
@@ -7636,6 +7648,12 @@ body.lv-files-resizing {
 #files-wrap-toggle.lv-active {
   color: var(--lv-accent);
 }
+/* Pressed reads as pressed, not as a hover: a stronger neutral fill and a hairline. */
+#files-diff-toggle[aria-pressed="true"] {
+  background: var(--lv-surface-3);
+  box-shadow: inset 0 0 0 1px var(--lv-border-strong);
+  color: var(--lv-ink);
+}
 .lv-files-viewer-body.lv-nowrap pre {
   white-space: pre;
   overflow-wrap: normal;
@@ -7681,29 +7699,33 @@ body.lv-files-resizing {
   font-family: inherit;
   color: var(--lv-ok);
 }
+.lv-file-change.lv-same {
+  font-family: inherit;
+  color: var(--lv-muted-2);
+}
 .lv-file-row.lv-deleted .lv-file-row-name {
   text-decoration: line-through;
   color: var(--lv-muted);
 }
-/* "Diff / File" above the viewer, with the baseline beside it. */
-.lv-files-viewer-views {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 14px 0;
-  flex-shrink: 0;
-}
-.lv-files-viewer-views .lv-files-tab:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
+/* After the counts when they are since the last commit: the first to give
+   way (the counts' tooltip says it too), gone when the panel is narrow. */
 .lv-files-viewer-base {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11.5px;
   color: var(--lv-muted-2);
 }
+@container (max-width: 379px) {
+  .lv-files-viewer-base {
+    display: none;
+  }
+}
 /* A file's earlier versions (originals.js): the header's history icon (with
-   the picked version's time), "Undo changes" at the tab row's end, and while
-   a version is picked, a bar under the header. */
+   the picked version's time), Undo beside it, and while a version is picked,
+   a bar under the header. */
 .lv-files-viewer-actions .lv-files-history {
   width: auto;
   min-width: 28px;
@@ -7720,8 +7742,7 @@ body.lv-files-resizing {
 }
 /* Quiet but a button: an outline on the surface, as the log's "jump" has. */
 .lv-files-undo {
-  margin-left: auto;
-  gap: 5px;
+  margin: 0 4px;
   padding: 4px 10px;
   border: 1px solid var(--lv-border);
   background: var(--lv-surface);

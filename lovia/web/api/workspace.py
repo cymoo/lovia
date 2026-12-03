@@ -30,7 +30,7 @@ import hashlib
 import inspect
 import mimetypes
 import os
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
@@ -270,7 +270,13 @@ def serve_local(
     return response
 
 
-def build_workspace_router(deps: RouterDeps) -> APIRouter:
+def build_workspace_router(
+    deps: RouterDeps,
+    counter: Callable[[str, FilesConfig], Awaitable[changes.CountFn | None]]
+    | None = None,
+) -> APIRouter:
+    """``counter`` (the originals' :class:`~lovia.web.originals.Baselines`)
+    gives a chat's change list its counts from the versions it kept."""
     router = APIRouter(route_class=GuardedRoute)
 
     async def require_cfg(
@@ -374,10 +380,12 @@ def build_workspace_router(deps: RouterDeps) -> APIRouter:
         """The chat's own files (``paths``, as its tool calls spelled them),
         then the work tree's other uncommitted changes when the root is in
         git. Costs one ``stat`` per path and at most three git commands —
-        never a walk of the tree."""
+        never a walk of the tree — plus, for the chat's files that kept a
+        version, a read of each within a byte budget."""
         cfg = await require_cfg(agent, chat, root)
+        count = await counter(chat, cfg) if counter and chat else None
         async with _view(cfg, git=True) as session:
-            return await changes.list_changes(session, body.paths)
+            return await changes.list_changes(session, body.paths, count)
 
     @router.get("/api/workspace/diff", response_model=WorkspaceDiff)
     async def file_diff(

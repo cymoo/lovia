@@ -11,6 +11,11 @@ the view's read verdict before the page sees it.
 Any failure to detect git — not installed, not a repository, a repository
 git doesn't trust — reads as "not a git work tree": the list keeps the
 chat's own files and the viewer has no diff.
+
+A chat's own file is counted against what it held before the chat first
+changed it, when that was kept (``count``, from :mod:`lovia.web.originals`),
+in a git work tree and outside one alike; ``HEAD`` only stands in when it
+was not.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ import inspect
 import re
 import shlex
 import subprocess
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from ..workspace import (
@@ -39,6 +45,18 @@ _GIT_TIMEOUT = 15.0
 # Rows git alone contributes (the chat's own are never cut).
 MAX_OTHERS = 200
 _BINARY = re.compile(r"^(Binary files .* differ|GIT binary patch)$", re.M)
+# Statuses with a diff against HEAD.
+_HEAD_DIFF = ("modified", "renamed", "deleted")
+# How the workspace engine's ``stat`` says a path isn't there (local.py).
+_MISSING = "No such file or directory: "
+
+# The chat's files as their kept versions count them: given the rows found
+# and the paths gone, the rows it counted (``base="version"``, a gone one as
+# ``deleted``) and whether a byte budget left some uncounted.
+CountFn = Callable[
+    [WorkspaceSession, dict[str, ChangedFile], list[str]],
+    Awaitable[tuple[dict[str, ChangedFile], bool]],
+]
 
 
 @dataclass(frozen=True)
@@ -140,16 +158,22 @@ async def _readable(session: WorkspaceSession, path: str) -> bool:
 
 async def _stat_touched(
     session: WorkspaceSession, paths: list[str]
-) -> dict[str, ChangedFile]:
-    """The chat's writes that are still there to show, by workspace path."""
+) -> tuple[dict[str, ChangedFile], list[str]]:
+    """The chat's writes that are still there to show, by workspace path,
+    and the readable ones that are gone."""
 
-    async def one(path: str) -> ChangedFile | None:
+    async def one(path: str) -> ChangedFile | str | None:
         try:
             if not await _readable(session, path):
                 return None
             entry = await session.stat(path)
+        except FileNotFoundError as exc:
+            # As the engine resolved it (`./a`, an absolute path inside the
+            # root: `a`), named in the error's text only.
+            text = str(exc)
+            return text.removeprefix(_MISSING) if text.startswith(_MISSING) else path
         except (OSError, PermissionDeniedError):
-            return None  # gone, or never the panel's to show
+            return None  # never the panel's to show
         if entry.is_dir:
             return None
         return ChangedFile(
@@ -160,7 +184,8 @@ async def _stat_touched(
         )
 
     found = await asyncio.gather(*(one(p) for p in dict.fromkeys(paths)))
-    return {f.path: f for f in found if f is not None}
+    files = {f.path: f for f in found if isinstance(f, ChangedFile)}
+    return files, [p for p in found if isinstance(p, str)]
 
 
 async def _shown(session: WorkspaceSession, entries: list[GitEntry]) -> list[GitEntry]:
@@ -194,15 +219,20 @@ async def _unfold(
 
 
 async def list_changes(
-    session: WorkspaceSession, touched_paths: list[str]
+    session: WorkspaceSession,
+    touched_paths: list[str],
+    count: CountFn | None = None,
 ) -> WorkspaceChanges:
     """The change list: the chat's own files, newest first, then what else
-    git sees uncommitted under the root."""
-    touched = await _stat_touched(session, touched_paths)
+    git sees uncommitted under the root. ``count`` counts the chat's files
+    from their kept versions; the rest fall back to ``HEAD`` (or nothing)."""
+    touched, gone = await _stat_touched(session, touched_paths)
+    counted, uncounted = await count(session, touched, gone) if count else ({}, False)
+    touched.update(counted)
     prefix = await git_prefix(session)
     if prefix is None:
         files = sorted(touched.values(), key=lambda f: f.mtime or 0.0, reverse=True)
-        return WorkspaceChanges(git=False, files=files)
+        return WorkspaceChanges(git=False, files=files, uncounted=uncounted)
 
     status, numstat = await asyncio.gather(
         _git(session, "status --porcelain=v1 -z --untracked-files=normal -- ."),
@@ -224,6 +254,8 @@ async def list_changes(
     new_dirs = [e.path + "/" for e in entries if e.is_dir]
 
     def with_git(f: ChangedFile, e: GitEntry | None) -> ChangedFile:
+        if f.base == "version":  # counted from the chat's own kept version
+            return f
         added, removed = counts.get(f.path, (None, None))
         if e is None:  # inside an untracked directory, or unchanged
             inside = any(f.path.startswith(d) for d in new_dirs)
@@ -234,6 +266,7 @@ async def list_changes(
                 "old_path": e.old_path,
                 "added": added,
                 "removed": removed,
+                "base": "head" if added is not None or e.status in _HEAD_DIFF else None,
             }
         )
 
@@ -249,7 +282,11 @@ async def list_changes(
     ]
     truncated = len(others) > MAX_OTHERS or status.truncated
     return WorkspaceChanges(
-        git=True, truncated=truncated, files=mine + others[:MAX_OTHERS]
+        git=True,
+        truncated=truncated,
+        files=mine + others[:MAX_OTHERS],
+        uncounted=uncounted,
+        head=numstat.ok,
     )
 
 

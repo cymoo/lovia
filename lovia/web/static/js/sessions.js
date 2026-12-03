@@ -9,10 +9,11 @@ import { createAttention } from './attention.js';
 import { icon } from './icons.js';
 import { exportSessionHtml, exportFilename } from './export.js';
 import { notificationsEnabled, playCompletionSound } from './settings.js';
-import { dateBucket, formatDateTime, shortAge } from './util.js';
-import { addWorkspaceDialog, canAddWorkspace, groupHeader, sidebarGroups, workspaceName } from './workspaces.js';
+import { addWorkspaceDialog, canAddWorkspace, setCollapsed, sidebarGroups } from './workspaces.js';
 import { closeView, currentView, openView } from './views.js';
 import { OPEN_SESSION_EVENT } from './builtin-views.js';
+import { GROUP_PAGE, labelView, listBody, listed } from './session-list.js';
+import { drawSessionList } from './session-list-view.js';
 
 const sessionsList = document.getElementById('sessions-list');
 const originBtn = /** @type {HTMLButtonElement | null} */ (
@@ -32,9 +33,7 @@ let _flatLimit = FLAT_PAGE;
 // Whether the last flat load had more past the limit (⇒ the "Load more" row).
 let _hasMore = false;
 // Workspace groups page each on their own: a group shows GROUP_PAGE chats
-// until "Show more" adds GROUP_STEP (this map: group key → rows shown).
-const GROUP_PAGE = 5;
-const GROUP_STEP = 10;
+// until "Show more" adds more (this map: group key → rows shown).
 /** @type {Map<string, number>} */
 const _groupShown = new Map();
 // The newest load wins: an older one answering late must not redraw.
@@ -576,36 +575,6 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
   }
 }
 
-// ---- Render --------------------------------------------------------------
-// A cheap fingerprint of what renderSessions() draws, so repeated polls with
-// identical data don't tear down and rebuild the whole sidebar.
-let _lastRenderSig = null;
-// Bumped when the workspace list or a group's folding changes: both shape the
-// sidebar but live outside store.sessions.
-let _workspacesRev = 0;
-function sessionsSignature() {
-  return JSON.stringify([
-    new Date().toDateString(), // the date groups move at midnight
-    store.sessionId,
-    _hasMore,
-    [..._groupShown],
-    !!sessionSearch?.value.trim(), // the empty state's wording depends on it
-    sidebarView(),
-    _showArchived,
-    store.agents.length > 1, // agent chips appear once agents finish loading
-    [...(store.activeRuns || [])].sort(),
-    store.sessions.map((s) => [
-      s.id, s.title ?? '', s.updated_at, s.pinned ? 1 : 0, s.agent ?? '',
-      s.parent_id ?? '', s.last_run_status ?? '', s.origin_kind ?? '',
-      s.workspace_root ?? '', s.archived ? 1 : 0, s.processes_running ?? 0,
-    ]),
-    // The workspace list and which groups are folded (sidebarGroups reads both).
-    _workspacesRev,
-    // Live-run status flips (running → blocked_on_approval) re-badge tasks.
-    [...(store.runsBySession || new Map())].map(([id, r]) => `${id}:${r.status}`).sort(),
-  ]);
-}
-
 // ---- Background tasks (this chat's subagent sessions) --------------------
 // Task sessions never appear in the chat list; they belong to the chat that
 // spawned them, surfaced by the Background tab (background.js).
@@ -644,272 +613,67 @@ function scheduleMidnightRender() {
   _midnightTimer = setTimeout(renderSessions, midnight.getTime() - now.getTime() + 1000);
 }
 
+// The label row over the list: emptied once, on the first draw, to be the
+// Preact root of its own (until then it shows the page's markup).
+let _label = /** @type {HTMLElement | null | undefined} */ (undefined);
+
+/** What the list's controls do (session-list-view.js draws them). */
+const _listActions = {
+  /** @param {string} id */
+  open: (id) => void switchSession(id),
+  /** @param {any} s */
+  chatMenu: (s) => chatActions(s),
+  /** @param {boolean} grouped */
+  viewMenu: (grouped) => viewMenu(grouped),
+  /** @param {string} key @param {boolean} fold */
+  fold: (key, fold) => {
+    setCollapsed(key, fold);
+    renderSessions();
+  },
+  /** @param {string} key @param {number} rows */
+  showMore: (key, rows) => {
+    _groupShown.set(key, rows);
+    void loadSessions(); // fetches the wider window, then redraws
+  },
+  /** @param {string} key */
+  showLess: (key) => {
+    _groupShown.delete(key);
+    renderSessions();
+  },
+  loadMore: () => {
+    _flatLimit += FLAT_PAGE;
+    void loadSessions();
+  },
+  addFolder: () => void addWorkspaceDialog(),
+};
+
+/** Draw the list from what is known now: every change calls this again. */
 function renderSessions() {
   if (!sessionsList) return;
   scheduleMidnightRender();
-  const sig = sessionsSignature();
-  if (sig === _lastRenderSig) return; // nothing changed — keep the DOM as-is
-  _lastRenderSig = sig;
-  sessionsList.innerHTML = '';
-
-  // Task sessions (parent_id set) never render here — they belong to their
-  // chat's Background tab, not the global list.
-  const chats = store.sessions.filter((s) => !s.parent_id);
-  // Chats grouped by the directory they work in, where chats have one — a
-  // search shows its matches flat (a chat whose directory left the list too),
-  // as does the "one list" view.
-  const searching = !!sessionSearch?.value.trim();
-  const grouped = sidebarGroups(chats);
-  const groups = searching || _showArchived || sidebarView() === 'flat' ? null : grouped;
-  syncSectionLabel(!!grouped, !!groups, searching);
-  if (groups) {
-    renderGroups(groups);
-    renderMore();
-    syncHeader();
-    return;
+  if (_label === undefined) {
+    _label = document.querySelector('[data-part="sessions-label"]');
+    _label?.replaceChildren();
   }
-  if (!chats.length) {
-    const empty = document.createElement('div');
-    empty.className = 'lv-sessions-empty';
-    empty.textContent = t(
-      searching ? 'nav.noMatches' : _showArchived ? 'nav.noArchived' : 'nav.noChats',
-    );
-    sessionsList.appendChild(empty);
-    return;
-  }
-  // Pinned, then date groups (the server sorts pinned first, then by recency,
-  // so each group is one run of rows). A lone date group needs no heading; the
-  // Pinned one always has it — rows carry no pin mark of their own.
-  const now = new Date();
-  const groupOf = (s) => (s.pinned ? 'pinned' : dateBucket(s.updated_at, now));
-  const headed = new Set(chats.map(groupOf)).size > 1 || chats.some((s) => s.pinned);
-  let prevGroup = null;
-  for (const s of chats) {
-    const group = groupOf(s);
-    if (headed && group !== prevGroup) {
-      const head = document.createElement('div');
-      head.className = 'lv-session-group';
-      head.textContent = t(`nav.group.${group}`);
-      sessionsList.appendChild(head);
-    }
-    prevGroup = group;
-    // A search over chats in several folders: say which each is in.
-    sessionsList.appendChild(buildRow(s, { folder: !!grouped }));
-  }
-  renderMore();
+  const chats = listed(store.sessions);
+  /** @type {import('./session-list.js').ListInput} */
+  const input = {
+    chats,
+    groups: sidebarGroups(chats),
+    searching: !!sessionSearch?.value.trim(),
+    archived: _showArchived,
+    view: sidebarView(),
+    canAdd: canAddWorkspace(),
+    hasMore: _hasMore,
+    shown: _groupShown,
+    openId: store.sessionId,
+    running: store.activeRuns || new Set(),
+    runs: store.runsBySession || new Map(),
+    agents: store.agents.length > 1,
+    now: new Date(),
+  };
+  drawSessionList(sessionsList, _label, { label: labelView(input), body: listBody(input) }, _listActions);
   syncHeader();
-}
-
-/**
- * One chat's sidebar row. `age` puts how long ago it was active at the end
- * (workspace groups have no date headings); `folder` names its folder
- * there instead, where rows of several folders mix (Pinned, a search).
- * @param {any} s
- * @param {{ age?: boolean, folder?: boolean }} [opts]
- */
-function buildRow(s, { age = false, folder = false } = {}) {
-    const item = document.createElement('div');
-    item.className = 'lv-session-item';
-    if (s.id === store.sessionId) item.classList.add('lv-active');
-    if (store.activeRuns?.has(s.id)) item.classList.add('lv-running');
-    const waiting = store.runsBySession?.get(s.id)?.status === 'waiting';
-    if (waiting) item.classList.add('lv-waiting');
-    if (s.processes_running) item.classList.add('lv-commands');
-    if (s.pinned) item.classList.add('lv-pinned');
-    item.dataset.id = s.id;
-
-    const main = document.createElement('button');
-    main.type = 'button';
-    main.className = 'lv-session-main';
-    main.title = sidebarTooltip(s);
-    const title = document.createElement('span');
-    title.className = 'lv-session-title';
-    title.textContent = s.title || t('session.newChat');
-    main.appendChild(title);
-    // A branch starts with its source's title, and a schedule's chat repeats
-    // it run after run: mark both apart — after the title, so every row's
-    // title starts at the same edge.
-    if (s.origin_kind === 'fork' || s.origin_kind === 'schedule') {
-      const mark = document.createElement('span');
-      mark.className = 'lv-session-branch';
-      mark.setAttribute('aria-hidden', 'true');
-      mark.innerHTML = icon(s.origin_kind === 'fork' ? 'git-branch' : 'clock', { size: 12 });
-      main.appendChild(mark);
-    }
-    // Which brain a chat belongs to — only worth pixels when there's a choice.
-    if (store.agents.length > 1 && s.agent) {
-      const chip = document.createElement('span');
-      chip.className = 'lv-session-agent';
-      chip.textContent = s.agent;
-      main.appendChild(chip);
-    }
-    if (age) {
-      const end = document.createElement('span');
-      end.className = 'lv-session-age';
-      end.textContent = shortAge(s.updated_at);
-      main.appendChild(end);
-    } else if (s.archived && !_showArchived) {
-      // A search reaches the archived chats too: say which those are.
-      const end = document.createElement('span');
-      end.className = 'lv-session-folder';
-      end.textContent = t('nav.archivedTag');
-      main.appendChild(end);
-    } else if (folder && s.workspace_root) {
-      const end = document.createElement('span');
-      end.className = 'lv-session-folder';
-      end.textContent = workspaceName(s.workspace_root);
-      end.title = s.workspace_root;
-      main.appendChild(end);
-    }
-    main.addEventListener('click', () => switchSession(s.id));
-
-    item.append(main, rowActions(s, item));
-    return item;
-}
-
-/**
- * The grouped sidebar: the pinned chats (all of them), then each
- * workspace's — its first GROUP_PAGE, more on request.
- * @param {import('./workspaces.js').SidebarGroup[]} groups
- */
-function renderGroups(groups) {
-  if (!sessionsList) return;
-  const rerender = () => {
-    _workspacesRev++;
-    renderSessions();
-  };
-  for (const g of groups) {
-    const section = document.createElement('section');
-    section.className = 'lv-ws-group';
-    section.dataset.kind = g.kind;
-    const head = groupHeader(g, rerender);
-    if (g.collapsed) {
-      // Folded, its rows can't say it: the heading carries the open chat and
-      // any live run inside.
-      head.classList.toggle('lv-current', g.chats.some((s) => s.id === store.sessionId));
-      head.classList.toggle('lv-running', g.chats.some((s) => store.activeRuns?.has(s.id)));
-    }
-    section.appendChild(head);
-    if (!g.collapsed) {
-      const rows = document.createElement('div');
-      rows.className = 'lv-ws-group-rows';
-      const pinned = g.kind === 'pinned';
-      const shown = pinned ? Infinity : _groupShown.get(g.key) ?? GROUP_PAGE;
-      for (const s of g.chats.slice(0, shown)) {
-        rows.appendChild(buildRow(s, pinned ? { folder: true } : { age: true }));
-      }
-      if (!g.chats.length) {
-        const empty = document.createElement('div');
-        empty.className = 'lv-ws-group-empty';
-        empty.textContent = t('ws.empty');
-        rows.appendChild(empty);
-      }
-      const more = g.chats.length > shown;
-      if (!pinned && (more || shown > GROUP_PAGE)) {
-        rows.appendChild(groupPager(g.key, shown, more));
-      }
-      section.appendChild(rows);
-    }
-    sessionsList.appendChild(section);
-  }
-}
-
-/**
- * The row under a group's chats: "Show more" while it has more, "Show less"
- * once it shows more than its first page.
- * @param {string} key @param {number} shown @param {boolean} more
- */
-function groupPager(key, shown, more) {
-  const row = document.createElement('div');
-  row.className = 'lv-ws-group-pager';
-  /** @param {string} label @param {() => void} onClick */
-  const button = (label, onClick) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'lv-sessions-more';
-    b.textContent = t(label);
-    b.addEventListener('click', onClick);
-    row.appendChild(b);
-  };
-  if (more) {
-    button('nav.showMore', () => {
-      _groupShown.set(key, shown + GROUP_STEP);
-      void loadSessions(); // fetches the wider window, then redraws
-    });
-  }
-  if (shown > GROUP_PAGE) {
-    button('nav.showLess', () => {
-      _groupShown.delete(key);
-      renderSessions();
-    });
-  }
-  return row;
-}
-
-/**
- * The list's label row: its view menu, and over groups an add-a-folder
- * button where more may be opened. Its text says what the list holds:
- * "Workspaces" over groups — one of which, the folder of no project, is
- * "Chats" — else "Chats", or the archived ones (not while a search, which
- * covers both, is on).
- * @param {boolean} grouped Chats work in folders (the list may group them).
- * @param {boolean} shown Groups are on screen.
- * @param {boolean} searching
- */
-function syncSectionLabel(grouped, shown, searching) {
-  const label = document.querySelector('[data-part="sessions-label"]');
-  if (!label) return;
-  let text = /** @type {HTMLElement | null} */ (label.querySelector('.lv-section-label-text'));
-  if (!text) {
-    text = document.createElement('span');
-    text.className = 'lv-section-label-text';
-    label.replaceChildren(text);
-  }
-  const archived = _showArchived && !searching;
-  text.textContent = t(archived ? 'nav.view.archived' : shown ? 'nav.workspaces' : 'nav.chats');
-  let tools = /** @type {HTMLElement | null} */ (label.querySelector('.lv-section-label-tools'));
-  // Built once (a redraw must not pull an open menu's button from under it),
-  // again only when what it offers changes.
-  const canAdd = String(grouped && canAddWorkspace());
-  if (tools?.dataset.add !== canAdd) {
-    tools?.remove();
-    tools = buildLabelTools(canAdd === 'true');
-    tools.dataset.add = canAdd;
-    label.appendChild(tools);
-  }
-  const view = /** @type {HTMLElement} */ (tools.querySelector('[aria-haspopup]'));
-  view.dataset.grouped = String(grouped);
-  view.classList.toggle('lv-active', _showArchived); // a filter is on
-}
-
-/**
- * The buttons at the label's end: the view menu, and add-a-folder where
- * more may be opened.
- * @param {boolean} canAdd
- */
-function buildLabelTools(canAdd) {
-  const tools = document.createElement('span');
-  tools.className = 'lv-section-label-tools';
-  /** @param {string} title @param {string} glyph */
-  const button = (title, glyph) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'lv-btn-icon lv-section-label-btn';
-    b.title = b.ariaLabel = t(title);
-    b.innerHTML = icon(glyph, { size: 15 });
-    tools.appendChild(b);
-    return b;
-  };
-  const view = button('nav.view', 'sliders-horizontal');
-  view.setAttribute('aria-haspopup', 'menu');
-  view.setAttribute('aria-expanded', 'false');
-  view.addEventListener('click', () =>
-    openMenu(view, viewMenu(view.dataset.grouped === 'true')),
-  );
-  if (canAdd) {
-    button('ws.add', 'folder-plus').addEventListener('click', () => void addWorkspaceDialog());
-  }
-  return tools;
 }
 
 /**
@@ -955,52 +719,21 @@ function viewMenu(grouped) {
   ];
 }
 
-function renderMore() {
-  if (!sessionsList || !_hasMore) return;
-  // A flat list (or a search) holding more than its window: widen it.
-  const more = document.createElement('button');
-  more.type = 'button';
-  more.className = 'lv-sessions-more';
-  more.textContent = t('nav.loadMore');
-  more.addEventListener('click', () => {
-    _flatLimit += FLAT_PAGE;
-    void loadSessions();
-  });
-  sessionsList.appendChild(more);
-}
-
 function syncHeader() {
   const active = store.sessions.find((s) => s.id === store.sessionId);
   if (active?.title && chatTitleEl) chatTitleEl.textContent = active.title;
 }
 
-/** A sidebar row's tooltip: its group says roughly when, this says exactly. */
-function sidebarTooltip(s) {
-  let tip = `${s.title || s.id} · ${formatDateTime(s.updated_at)}`;
-  if (s.processes_running) tip += ` · ${t('bg.commandsRunning', { n: s.processes_running })}`;
-  // Its run is suspended on a card: the dot alone doesn't say what it wants.
-  return store.runsBySession?.get(s.id)?.status === 'waiting'
-    ? `${tip} · ${t('task.needsApproval')}`
-    : tip;
-}
-
 // ---- Update a single session's title wherever it shows ------------------
 export function updateSessionTitle(sessionId, title) {
-  // Update the cached sessions list
   const s = store.sessions.find(s => s.id === sessionId);
   if (s) s.title = title;
   if (_openMeta?.id === sessionId) _openMeta.title = title;
-
-  const label = title || t('session.newChat');
-  // Update the row directly, without a full re-render.
-  const row = document.querySelector(`.lv-session-item[data-id="${sessionId}"]`);
-  const titleEl = row?.querySelector('.lv-session-title');
-  if (titleEl) titleEl.textContent = label;
-  const main = /** @type {HTMLElement | null | undefined} */ (row?.querySelector('.lv-session-main'));
-  if (main && s) main.title = sidebarTooltip(s);
-
-  // Update header if this is the active session (fall back when cleared)
-  if (sessionId === store.sessionId && chatTitleEl) chatTitleEl.textContent = label;
+  renderSessions();
+  // The header, if this is the open chat (falling back when cleared).
+  if (sessionId === store.sessionId && chatTitleEl) {
+    chatTitleEl.textContent = title || t('session.newChat');
+  }
 }
 
 // ---- Actions -------------------------------------------------------------
@@ -1083,33 +816,6 @@ export function openChat() {
     store.sessions.find((s) => s.id === id) ||
     (_openMeta?.id === id ? _openMeta : { id, title: '' })
   );
-}
-
-/**
- * The "⋯" button at a sidebar row's end: it opens the row's actions, as does
- * a right-click anywhere on the row. The items are built at open time, so
- * they follow the chat's current pinned / running state.
- */
-function rowActions(s, /** @type {HTMLElement} */ row) {
-  const items = () => chatActions(s);
-
-  const more = document.createElement('button');
-  more.type = 'button';
-  more.className = 'lv-session-more';
-  more.title = t('session.actions');
-  more.setAttribute('aria-label', t('session.actions'));
-  more.setAttribute('aria-haspopup', 'menu');
-  more.setAttribute('aria-expanded', 'false');
-  more.innerHTML = icon('ellipsis', { size: 16 });
-  more.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openMenu(more, items());
-  });
-  row.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    openMenu({ x: e.clientX, y: e.clientY }, items());
-  });
-  return more;
 }
 
 /**
@@ -1453,13 +1159,10 @@ export function initSessions() {
   store.on('new-chat-request', startNewChat);
   // The list decides how the sidebar pages (by folder, or as one), so a
   // change to it refetches.
-  store.on('workspaces-changed', () => {
-    _workspacesRev++;
-    void loadSessions();
-  });
-  // Agents may land after the first list — the signature covers the flip, so
-  // this redraws exactly once to add the agent chips. Before the first list
-  // there is nothing to redraw ("No chats yet" would be a guess).
+  store.on('workspaces-changed', () => void loadSessions());
+  // Agents may land after the first list: redraw to add the agent chips.
+  // Before the first list there is nothing to redraw ("No chats yet" would be
+  // a guess).
   store.on('agents-loaded', () => {
     if (_listLoaded) renderSessions();
   });

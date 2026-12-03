@@ -10,7 +10,7 @@
 // This module owns the list (GET /api/workspaces), the composer chip, the
 // workspace scope every Files-panel / upload request carries (api.js), and
 // the dialogs that add a directory or link chats from before chats had one.
-// sessions.js draws the sidebar groups from sidebarGroups().
+// The sidebar groups are sidebarGroups(); session-list-view.js draws them.
 import { api, setWorkspaceScope } from './api.js';
 import { store } from './store.js';
 import { t } from './i18n.js';
@@ -209,8 +209,8 @@ function collapsed() {
   }
 }
 
-/** @param {string} key @param {boolean} fold */
-function setCollapsed(key, fold) {
+/** Fold a sidebar group, or open it (kept per browser). @param {string} key @param {boolean} fold */
+export function setCollapsed(key, fold) {
   const keys = collapsed();
   if (fold) keys.add(key);
   else keys.delete(key);
@@ -302,105 +302,30 @@ export function sidebarGroups(all) {
 }
 
 /**
- * A group's header: fold toggle, name (full path on hover), and its actions —
- * a new chat there, and a menu (rename, copy path, remove), or "Link…" for the
- * chats that have no directory yet. The Pinned group has the toggle only.
- * @param {SidebarGroup} group
- * @param {() => void} rerender
+ * A folder group's menu (its "⋯" and a right-click on its heading): rename,
+ * copy path, the desktop's actions, remove. A new chat there is the button
+ * beside the "⋯".
+ * @param {SidebarGroup} group A folder's: not Pinned or Not linked.
+ * @returns {(import('./ui.js').MenuItem | null)[]}
  */
-export function groupHeader(group, rerender) {
-  const head = document.createElement('div');
-  head.className = 'lv-ws-group-head';
-  head.dataset.kind = group.kind;
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'lv-ws-group-toggle';
-  toggle.setAttribute('aria-expanded', String(!group.collapsed));
-  toggle.title =
-    group.kind === 'unlinked'
-      ? t('ws.unassociatedTitle')
-      : group.kind === 'general'
-        ? t('ws.generalTitle', { path: group.root || '' })
-        : group.root || '';
-  const glyph =
-    { unlinked: 'triangle-alert', pinned: 'pin' }[group.kind] ||
-    workspaceGlyph(group.root);
-  toggle.innerHTML = `<span class="lv-ws-group-icon" aria-hidden="true">${icon(glyph, { size: 15 })}</span>`;
-  const name = document.createElement('span');
-  name.className = 'lv-ws-group-name';
-  name.textContent = group.label;
-  toggle.appendChild(name);
-  const where = hostLabel(group.root);
-  if (where) {
-    const host = document.createElement('span');
-    host.className = 'lv-ws-group-host';
-    host.textContent = where;
-    toggle.appendChild(host);
-  }
-  toggle.insertAdjacentHTML(
-    'beforeend',
-    `<span class="lv-ws-group-chevron" aria-hidden="true">${icon('chevron-right', { size: 13 })}</span>`,
-  );
-  toggle.addEventListener('click', () => {
-    setCollapsed(group.key, !group.collapsed);
-    rerender();
-  });
-  head.appendChild(toggle);
-
-  if (group.kind === 'pinned') return head; // not a folder: nothing to do there
-  const actions = document.createElement('div');
-  actions.className = 'lv-ws-group-actions';
-  if (group.kind === 'unlinked') {
-    const link = document.createElement('button');
-    link.type = 'button';
-    link.className = 'lv-ws-group-link';
-    link.textContent = t('ws.link');
-    // All of them, not just the rows the group shows (the list carries
-    // every chat that has no directory).
-    link.addEventListener('click', () => linkChats(group.chats.map((s) => s.id)));
-    actions.appendChild(link);
-  } else {
-    const root = /** @type {string} */ (group.root);
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'lv-btn-icon lv-ws-group-btn';
-    more.title = more.ariaLabel = t('session.actions');
-    more.setAttribute('aria-haspopup', 'menu');
-    more.setAttribute('aria-expanded', 'false');
-    more.innerHTML = icon('ellipsis', { size: 15 });
-    // (A new chat there is the button beside this one.)
-    const menu = () => [
-      // "General" is the page's word for its folder, not a name to change.
-      ...(group.kind === 'general'
-        ? []
-        : [{ label: t('session.rename'), icon: icon('pencil', { size: 15 }), onSelect: () => void renameWorkspace(group) }]),
-      { label: t('ws.copyPath'), icon: icon('copy', { size: 15 }), onSelect: () => void copyPath(root) },
-      ...desktopItems({ path: '.', isDir: true, root, remote: isRemote(root) }),
-      // The folders always listed can't be removed (they have no entry id).
-      ...(group.workspace?.id
-        ? [null, { label: t('ws.remove'), icon: icon('x', { size: 15 }), danger: true, onSelect: () => void removeWorkspace(group) }]
-        : []),
-    ];
-    more.addEventListener('click', () => openMenu(more, menu()));
-    head.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      openMenu({ x: e.clientX, y: e.clientY }, menu());
-    });
-    actions.appendChild(more);
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'lv-btn-icon lv-ws-group-btn';
-    add.title = add.ariaLabel = t('ws.newChatIn', { name: group.label });
-    add.innerHTML = icon('square-pen', { size: 15 });
-    add.addEventListener('click', () => newChatIn(root));
-    actions.appendChild(add);
-  }
-  head.appendChild(actions);
-  return head;
+export function groupMenu(group) {
+  const root = /** @type {string} */ (group.root);
+  return [
+    // "General" is the page's word for its folder, not a name to change.
+    ...(group.kind === 'general'
+      ? []
+      : [{ label: t('session.rename'), icon: icon('pencil', { size: 15 }), onSelect: () => void renameWorkspace(group) }]),
+    { label: t('ws.copyPath'), icon: icon('copy', { size: 15 }), onSelect: () => void copyPath(root) },
+    ...desktopItems({ path: '.', isDir: true, root, remote: isRemote(root) }),
+    // The folders always listed can't be removed (they have no entry id).
+    ...(group.workspace?.id
+      ? [null, { label: t('ws.remove'), icon: icon('x', { size: 15 }), danger: true, onSelect: () => void removeWorkspace(group) }]
+      : []),
+  ];
 }
 
-/** @param {string} root */
-function newChatIn(root) {
+/** A new chat in `root` (a folder group's button). @param {string} root */
+export function newChatIn(root) {
   pick(root);
   store.emit('new-chat-request');
 }

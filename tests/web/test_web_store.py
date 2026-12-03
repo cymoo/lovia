@@ -79,6 +79,18 @@ async def test_set_title_if_unchanged_skips_after_manual_rename() -> None:
     assert meta.title == "My Name"  # not clobbered
 
 
+async def test_an_empty_title_clears_it_and_no_generated_one_replaces_it() -> None:
+    store = ChatStore.in_memory()
+    await store.upsert("s1", title="Provisional")
+    await store.set_title("s1", "   ")
+    meta = await store.get("s1")
+    assert meta is not None and meta.title is None  # untitled, not ""
+    # The first run's generated title lands after the clear: dropped.
+    await store.set_title_if_unchanged("s1", "Generated Title", expected="Provisional")
+    meta = await store.get("s1")
+    assert meta is not None and meta.title is None
+
+
 async def test_upsert_bumps_updated_at() -> None:
     store = ChatStore.in_memory()
     await store.upsert("s1")

@@ -38,7 +38,7 @@ from ..schemas import (
     InjectCancelRequest,
     InjectRequest,
 )
-from ..sse import SessionCreatedData, _coerce, usage_dict
+from ..sse import SessionCreatedData, SessionUpdatedData, _coerce, usage_dict
 from ..store import ChatMeta
 from ..supervisor import RunController, forward
 from ..titles import provisional_title
@@ -98,9 +98,13 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
     session = deps.session
 
     async def upsert_session(
-        sid: str, agent: Agent[Any], req: ChatRequest, binding: ChatBinding | None
+        sid: str,
+        agent: Agent[Any],
+        req: ChatRequest,
+        binding: ChatBinding | None,
     ) -> None:
-        """Insert/touch the session's metadata row (announcing a new chat).
+        """Insert/touch the session's metadata row (announcing a new chat,
+        and an archived one the message brings back).
 
         A new chat (``binding`` given) records where and how it works — the
         directory and the mode the page picked — which its runs then read
@@ -109,7 +113,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         agent_name = deps.name_of(agent)
         is_new = binding is not None
         title = provisional_title(req.message) if is_new else None
-        await store.upsert(
+        unarchived = await store.upsert(
             sid,
             agent=agent_name,
             title=title,
@@ -118,6 +122,12 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             model=req.model if is_new else None,
             unarchive=True,  # the user is back in it
         )
+        if unarchived:
+            # What the write changed: an archived chat is never pinned.
+            deps.emit(
+                "session_updated",
+                SessionUpdatedData(session_id=sid, pinned=False, archived=False),
+            )
         if binding is not None:
             if deps.workspace_switch is not None and binding.root is not None:
                 await store.touch_workspace(binding.root)

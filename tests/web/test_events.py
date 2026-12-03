@@ -139,6 +139,99 @@ async def test_bus_publishes_cancelled_outcome_and_retitle() -> None:
 
 
 @pytest.mark.asyncio
+async def test_bus_publishes_pin_archive_clear_and_delete() -> None:
+    app = _app(Agent(name="bot", model=ScriptedProvider([text("done")])))
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        await deps.store.upsert("t1", agent="bot", parent_id="s1")  # its task
+        sub = deps.bus.subscribe()
+        try:
+            await ac.patch("/api/sessions/s1", json={"pinned": True})
+            await ac.patch("/api/sessions/s1", json={"archived": True})
+            await ac.patch("/api/sessions/s1", json={"title": ""})
+            await ac.delete("/api/sessions/s1")
+            # The chat's run_finished may land late, after the subscription.
+            events = [e for e in _drain_bus(sub) if e[0].startswith("session_")]
+        finally:
+            sub.close()
+
+    assert events[:3] == [
+        ("session_updated", {"session_id": "s1", "pinned": True, "archived": False}),
+        # Archiving unpins: the event says what holds now.
+        ("session_updated", {"session_id": "s1", "pinned": False, "archived": True}),
+        # A rename only: no session_updated. Cleared: untitled.
+        ("session_retitled", {"session_id": "s1", "title": None}),
+    ]
+    # One notice for the chat and its tasks, however many.
+    [(name, deleted)] = events[3:]
+    assert name == "session_deleted" and deleted["all"] is False
+    assert sorted(deleted["session_ids"]) == ["s1", "t1"]
+
+
+@pytest.mark.asyncio
+async def test_bus_publishes_deleting_every_chat() -> None:
+    app = _app(Agent(name="bot", model=ScriptedProvider([text("done")])))
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        sub = deps.bus.subscribe()
+        try:
+            await ac.delete("/api/sessions")
+            events = [e for e in _drain_bus(sub) if e[0].startswith("session_")]
+        finally:
+            sub.close()
+    assert events == [("session_deleted", {"session_ids": [], "all": True})]
+
+
+@pytest.mark.asyncio
+async def test_a_message_that_unarchives_a_chat_says_so() -> None:
+    provider = ScriptedProvider([text("a"), text("b"), text("c")])
+    app = _app(Agent(name="bot", model=provider))
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        await ac.patch("/api/sessions/s1", json={"archived": True})
+        sub = deps.bus.subscribe()
+        try:
+            await ac.post("/api/chat", json={"message": "again", "session_id": "s1"})
+            await ac.post("/api/chat", json={"message": "more", "session_id": "s1"})
+            updated = [d for e, d in _drain_bus(sub) if e == "session_updated"]
+        finally:
+            sub.close()
+    # Once: the second message found it in the list already.
+    assert updated == [{"session_id": "s1", "pinned": False, "archived": False}]
+
+
+@pytest.mark.asyncio
+async def test_an_archive_landing_while_a_message_starts_is_reported_by_the_write() -> (
+    None
+):
+    store = ChatStore.in_memory()
+
+    async def archive_meanwhile(trigger) -> None:
+        # Another tab archives the chat after the message's route read it.
+        await store.set_archived(trigger.session_id, True)
+
+    provider = ScriptedProvider([text("a"), text("b")])
+    app = _app(
+        Agent(name="bot", model=provider), store=store, run_deps=archive_meanwhile
+    )
+    deps = app.state.deps
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        sub = deps.bus.subscribe()
+        try:
+            await ac.post("/api/chat", json={"message": "again", "session_id": "s1"})
+            updated = [d for e, d in _drain_bus(sub) if e == "session_updated"]
+        finally:
+            sub.close()
+    assert updated == [{"session_id": "s1", "pinned": False, "archived": False}]
+    meta = await store.get("s1")
+    assert meta is not None and meta.archived is False
+
+
+@pytest.mark.asyncio
 async def test_events_endpoint_streams_lifecycle_over_sse() -> None:
     provider = ScriptedProvider([text("done")])
     agent = Agent(name="bot", model=provider)

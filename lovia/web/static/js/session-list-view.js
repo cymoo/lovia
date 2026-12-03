@@ -45,16 +45,22 @@ import {
 /** @param {...(string | false | null | undefined)} names */
 const cls = (...names) => names.filter(Boolean).join(' ');
 
-/** Opens `menu` under the button pressed. @param {() => Menu} menu */
-const menuButton = (menu) => (/** @type {MouseEvent} */ e) => {
+/**
+ * Opens `menu` under the button pressed.
+ * @param {() => Menu} menu @param {string} [owner] The chat it acts on.
+ */
+const menuButton = (menu, owner) => (/** @type {MouseEvent} */ e) => {
   e.stopPropagation();
-  openMenu(/** @type {HTMLElement} */ (e.currentTarget), menu());
+  openMenu(/** @type {HTMLElement} */ (e.currentTarget), menu(), { owner });
 };
 
-/** Opens `menu` at the pointer. @param {() => Menu} menu */
-const contextMenu = (menu) => (/** @type {MouseEvent} */ e) => {
+/**
+ * Opens `menu` at the pointer.
+ * @param {() => Menu} menu @param {string} [owner] The chat it acts on.
+ */
+const contextMenu = (menu, owner) => (/** @type {MouseEvent} */ e) => {
   e.preventDefault();
-  openMenu({ x: e.clientX, y: e.clientY }, menu());
+  openMenu({ x: e.clientX, y: e.clientY }, menu(), { owner });
 };
 
 /** What follows a row's title. @param {{ row: RowView }} props */
@@ -85,7 +91,7 @@ function Row({ row, on }) {
     <div
       class=${row.cls}
       data-id=${s.id}
-      onContextMenu=${contextMenu(menu)}
+      onContextMenu=${contextMenu(menu, s.id)}
     >
       <button
         class="lv-session-main"
@@ -110,7 +116,7 @@ function Row({ row, on }) {
         aria-label=${t('session.actions')}
         aria-haspopup="menu"
         aria-expanded="false"
-        onClick=${menuButton(menu)}
+        onClick=${menuButton(menu, s.id)}
       >
         ${glyph('ellipsis', 16)}
       </button>

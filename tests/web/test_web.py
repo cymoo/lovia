@@ -1264,6 +1264,19 @@ def test_patch_session_rename_still_works() -> None:
     assert res["pinned"] is False
 
 
+def test_patch_session_with_an_empty_title_clears_it() -> None:
+    c = TestClient(_app(_make_agent([text("a")])))
+    c.post("/api/chat", json={"message": "hi", "session_id": "s1"})
+    assert c.get("/api/sessions/s1").json()["title"] == "hi"
+    res = c.patch("/api/sessions/s1", json={"title": ""})
+    assert res.status_code == 200
+    assert res.json()["title"] is None
+    assert c.get("/api/sessions/s1").json()["title"] is None
+    assert [s["title"] for s in c.get("/api/sessions").json()] == [None]
+    c.patch("/api/sessions/s1", json={"title": "Back"})
+    assert c.patch("/api/sessions/s1", json={"title": "  "}).json()["title"] is None
+
+
 def test_patch_unknown_session_returns_404() -> None:
     c = TestClient(_app(_make_agent([text("a")])))
     assert c.patch("/api/sessions/nope", json={"pinned": True}).status_code == 404

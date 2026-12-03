@@ -1061,11 +1061,13 @@ class ChatStore:
         max_turns: int | None = None,
         budget: RunBudget | None = None,
         unarchive: bool = False,
-    ) -> None:
+    ) -> bool:
         """Insert a row if missing, otherwise bump ``updated_at``.
 
         ``unarchive`` brings an archived chat back to the list — for a
-        message the user sends it, not for a run nobody is watching.
+        message the user sends it, not for a run nobody is watching. Returns
+        whether it did: the chat was archived until this write (and so was
+        not pinned, nor is it now).
 
         ``title`` is applied only on insert (a provisional title for a brand-new
         session); on conflict the existing title is left untouched so a
@@ -1093,8 +1095,7 @@ class ChatStore:
                 for f in fields(RunBudget)
                 if f.init and getattr(budget, f.name) is not None
             }
-        await self._write(
-            """
+        sql = """
             INSERT INTO chat_sessions (id, title, agent, created_at, updated_at,
                                        parent_id, origin_kind, origin_session_id,
                                        origin_ref, workspace_root, workspace_mode,
@@ -1106,32 +1107,44 @@ class ChatStore:
                 updated_at = excluded.updated_at,
                 agent = COALESCE(chat_sessions.agent, excluded.agent),
                 archived = CASE WHEN ? THEN 0 ELSE chat_sessions.archived END
-            """,
-            (
-                session_id,
-                (title.strip()[:120] if title else None),
-                agent,
-                now,
-                now,
-                parent_id,
-                kind,
-                spawned_from,
-                scheduled_by or spawn_id,
-                workspace_root,
-                workspace_mode,
-                model,
-                json.dumps(limits) if limits else None,
-                # A task reads its chat's attachments: the parent's folder.
-                parent_id,
-                parent_id or session_id,
-                unarchive,
-            ),
+            """
+        params = (
+            session_id,
+            (title.strip()[:120] if title else None),
+            agent,
+            now,
+            now,
+            parent_id,
+            kind,
+            spawned_from,
+            scheduled_by or spawn_id,
+            workspace_root,
+            workspace_mode,
+            model,
+            json.dumps(limits) if limits else None,
+            # A task reads its chat's attachments: the parent's folder.
+            parent_id,
+            parent_id or session_id,
+            unarchive,
         )
 
+        def _impl() -> bool:
+            with self._meta._tx() as conn:
+                # Read in the write's transaction: no archive or pin from
+                # elsewhere lands between the two.
+                row = conn.execute(
+                    "SELECT archived FROM chat_sessions WHERE id = ?", (session_id,)
+                ).fetchone()
+                conn.execute(sql, params)
+                return bool(unarchive and row and row[0])
+
+        return bool(await self._meta._run(_impl))
+
     async def set_title(self, session_id: str, title: str) -> None:
-        title = title.strip()[:120]
+        """Rename a chat; an empty ``title`` leaves it untitled (``NULL``)."""
         await self._write(
-            "UPDATE chat_sessions SET title = ? WHERE id = ?", (title, session_id)
+            "UPDATE chat_sessions SET title = ? WHERE id = ?",
+            (title.strip()[:120] or None, session_id),
         )
 
     async def set_workspace_mode(self, session_id: str, mode: str | None) -> None:

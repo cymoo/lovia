@@ -340,6 +340,22 @@ class SessionRetitledData(TypedDict):
     title: str | None
 
 
+class SessionUpdatedData(TypedDict):
+    """A chat was pinned, unpinned, archived or brought back."""
+
+    session_id: str
+    pinned: bool
+    archived: bool
+
+
+class SessionDeletedData(TypedDict):
+    """Chats were deleted: one with its tasks (``session_ids``), or every
+    chat (``all``, with no ids)."""
+
+    session_ids: list[str]
+    all: bool
+
+
 class SessionAppendedData(TypedDict):
     """Entries landed in a chat without a run (a parked subagent report)."""
 
@@ -373,6 +389,8 @@ LIFECYCLE_EVENTS: dict[str, type] = {
     "run_status": RunStatusData,
     "session_created": SessionCreatedData,
     "session_retitled": SessionRetitledData,
+    "session_updated": SessionUpdatedData,
+    "session_deleted": SessionDeletedData,
     "session_appended": SessionAppendedData,
     "session_workspace_changed": SessionWorkspaceChangedData,
     "processes_changed": ProcessesChangedData,

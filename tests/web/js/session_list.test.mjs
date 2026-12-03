@@ -10,6 +10,8 @@ import {
   GROUP_PAGE,
   GROUP_STEP,
   drawKey,
+  firstLoaded,
+  focusAfter,
   groupView,
   labelView,
   listBody,
@@ -213,4 +215,24 @@ test('the tooltip: title and exact time, commands, and what a waiting run wants'
     'Plan · 2026-06-15 12:00 · bg.commandsRunning:{"n":2} · task.needsApproval',
   );
   assert.equal(rowTip({ ...s, title: '', processes_running: 0 }, false, t), 'a · 2026-06-15 12:00');
+});
+
+test('focus after a row\'s action: the row, else the one in its place, else the list', () => {
+  assert.equal(focusAfter(['a', 'b', 'c'], 'b', ['b', 'a', 'c']), 'b'); // moved (a pin)
+  assert.equal(focusAfter(['a', 'b', 'c'], 'b', ['a', 'c']), 'c'); // gone: the next moved up
+  assert.equal(focusAfter(['a', 'b', 'c'], 'c', ['a', 'b']), 'b'); // the last gone: the new last
+  assert.equal(focusAfter(['a', 'b', 'c'], 'b', ['a', 'c', 'd']), 'c');
+  assert.equal(focusAfter(['a'], 'a', []), null);
+  assert.equal(focusAfter([], 'x', ['a']), 'a'); // not drawn as it began
+});
+
+test('the first row "Load more" brought: by id, after the last row kept', () => {
+  assert.equal(firstLoaded(['a', 'b'], ['a', 'b', 'c', 'd']), 'c');
+  // A row shown before went meanwhile: the position would skip one.
+  assert.equal(firstLoaded(['a', 'b', 'c'], ['a', 'c', 'd', 'e']), 'd');
+  // One came in at the top: not what Load more brought.
+  assert.equal(firstLoaded(['a', 'b'], ['n', 'a', 'b', 'c']), 'c');
+  // Nothing new: the last row; no row at all: the list.
+  assert.equal(firstLoaded(['a', 'b'], ['a', 'b']), 'b');
+  assert.equal(firstLoaded(['a'], []), null);
 });

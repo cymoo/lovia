@@ -43,12 +43,14 @@ from ..store import ChatMeta
 from ..supervisor import RunController, forward
 from ..titles import provisional_title
 from ..waiting import (
+    CHATS_OWN,
     RESUMABLE,
     Interrupted,
     Waiting,
     find_interrupted,
     find_waiting,
     interrupted_by,
+    model_of_run,
     resume_interrupted,
     resume_waiting,
     run_agent,
@@ -62,10 +64,11 @@ from .serialization import Run, segments_runs
 log = logging.getLogger(__name__)
 
 
-def names_model(req: ChatRequest) -> bool:
-    """Whether the request names the chat's model: an explicit null names
-    the default, as a PATCH's does; an absent field leaves the chat's own."""
-    return "model" in req.model_fields_set
+def run_on(req: ChatRequest) -> str | None:
+    """The model the request's run is on: the one it names (an explicit
+    null: the default), else :data:`CHATS_OWN`. Never saved as the chat's —
+    a PATCH does that — except as a new chat's first."""
+    return req.model if "model" in req.model_fields_set else CHATS_OWN
 
 
 def _busy() -> WebError:
@@ -101,9 +104,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
 
         A new chat (``binding`` given) records where and how it works — the
         directory and the mode the page picked — which its runs then read
-        (supervisor.start); its directory joins the workspace list. A model
-        the request names becomes the chat's own, new or not, as a PATCH
-        would make it.
+        (supervisor.start); its directory joins the workspace list.
         """
         agent_name = deps.name_of(agent)
         is_new = binding is not None
@@ -117,8 +118,6 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             model=req.model if is_new else None,
             unarchive=True,  # the user is back in it
         )
-        if not is_new and names_model(req):
-            await store.set_model(sid, req.model)
         if binding is not None:
             if deps.workspace_switch is not None and binding.root is not None:
                 await store.touch_workspace(binding.root)
@@ -132,7 +131,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         message is read (its attachments live in that directory) or anything
         is written. A new chat takes the request's directory, mode and
         model, which must be ones this server offers; an existing one its
-        own directory and mode, and the request's model if it names one."""
+        own directory and mode; any model it names must be one too."""
         switch = deps.workspace_switch
         if req.model is not None:
             deps.check_chat_model(req.model)
@@ -162,10 +161,10 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         agent: Agent[Any], meta: ChatMeta | None, req: ChatRequest, binding: ChatBinding
     ) -> Agent[Any]:
         """``agent`` as the chat has it before a run binds the rest: in the
-        chat's directory and on the chat's model — which decides whether an
+        chat's directory and on the run's model — which decides whether an
         attached image is sent as pixels — and what a ``run_deps`` hook is
         shown."""
-        model = meta.model if meta is not None and not names_model(req) else req.model
+        model = model_of_run(run_on(req), meta)
         return deps.on_chat_model(deps.at_root(agent, binding), model)
 
     def resolve_agent(meta: ChatMeta | None, requested: str | None) -> Agent[Any]:
@@ -230,6 +229,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
                 message=content,
                 request=request,
                 await_approvals=False,
+                model=run_on(req),
             )
         if ctrl is None:
             # The run_deps hook decides first, before anything is written: a
@@ -261,6 +261,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
                 run_deps=run_deps,
                 # No client to ask: Runner.run's approval behaviour.
                 await_approvals=False,
+                model=run_on(req),
             )
             if checkpointer is not None and stranded:
                 await checkpointer.delete(stranded)
@@ -375,7 +376,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             # Resumed with the message in its mailbox: it asks its card again,
             # live, and reads the message once the card is answered.
             resumed = await resume_waiting(
-                deps, waiting, message=content, request=request
+                deps, waiting, message=content, request=request, model=run_on(req)
             )
             if resumed is None:  # another request took it first: join that
                 if (live := deps.supervisor.get(sid)) is not None:
@@ -394,7 +395,12 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             # meanwhile (resumed to its end, or cleared): a fresh run then.
             try:
                 resumed = await resume_interrupted(
-                    deps, sid, found, message=content, request=request
+                    deps,
+                    sid,
+                    found,
+                    message=content,
+                    request=request,
+                    model=run_on(req),
                 )
             except WebError as exc:
                 # Another request resumed it first: join that run.
@@ -445,6 +451,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
                 title_message=req.message,
                 client=client,
                 run_deps=run_deps,
+                model=run_on(req),
             )
         except WebError as exc:
             # Lost a concurrent-start race (two tabs submitting at once): the

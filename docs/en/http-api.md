@@ -255,10 +255,11 @@ A mode the server no longer offers runs as the widest offered one below it.
 
 On the CLI's server (`features.chat_model`), a chat's request may carry
 `model` — the `id` of a configured model profile, or `null` for the
-default: its run is on that model, which becomes the chat's own, new chat or
-not (left out, an existing chat keeps its own). `PATCH /api/sessions/{id}`
-changes it from the chat's next run (`null`: follow the default again). An
-unknown id is refused (400 `invalid_request`), and nothing is saved. Sessions
+default — and its run is on that model. A new chat keeps it as its own; for
+an existing chat it applies to that message's run only (left out, the chat's
+own applies). `PATCH /api/sessions/{id}` changes the chat's own from its next
+run (`null`: follow the default again). An unknown id is refused (400
+`invalid_request`). Sessions
 report `model`, `null` while the chat follows the default; a stored id whose
 profile was deleted runs on the default.
 

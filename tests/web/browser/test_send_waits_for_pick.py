@@ -1,9 +1,9 @@
 """A message sent right after a model pick runs on the model picked, not on
-the one before: the chip shows a pick at once, and the stream request names
-the model it shows, which the server runs on and saves. The pick's own save
-may still be on its way; whatever happens to it, the chip ends up on the
-model the chat is saved on. Leaving, stopping or deleting the chat meanwhile
-goes as it does with no pick out.
+the one before: the chip shows a pick at once, and while the pick's save is
+on its way the stream request names it, which the server runs on (saving
+nothing). Whatever happens to the save, the chip ends up on the model the
+chat is saved on. Leaving, stopping or deleting the chat meanwhile goes as
+it does with no pick out.
 
 Both models answer from a stub in this process, saying which model was
 asked. Skipped without ``playwright`` (``_harness.py`` says what runs where).
@@ -208,7 +208,7 @@ def test_a_tab_that_did_not_hear_of_a_pick_sends_on_it(
     expect(page.locator(CHIP)).to_have_text("Beta")  # still saved
 
 
-def test_a_pick_whose_save_fails_after_a_message_stays(page: Any, url: str) -> None:
+def test_a_pick_whose_save_fails_after_a_message_goes_back(page: Any, url: str) -> None:
     chat = open_chat(page, url)
     saves = hold_saves(page, chat)
     pick(page, "Beta")
@@ -216,10 +216,10 @@ def test_a_pick_whose_save_fails_after_a_message_stays(page: Any, url: str) -> N
     answered(page, "ran on beta-1")
     saves[0].abort()
     expect(page.locator(".lv-toast.lv-toast-error")).to_be_visible()
-    # The message saved Beta as the chat's model: the chip says so.
-    expect(page.locator(CHIP)).to_have_text("Beta")
+    # The message ran on Beta and saved nothing: the chat is still on Alpha.
+    expect(page.locator(CHIP)).to_have_text("Alpha")
     send(page, "and now?")
-    answered(page, "ran on beta-1")
+    answered(page, "ran on alpha-1")
 
 
 def test_a_pick_whose_save_fails_goes_back(page: Any, url: str) -> None:

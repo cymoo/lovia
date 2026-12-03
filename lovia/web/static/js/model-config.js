@@ -709,7 +709,7 @@ async function pickModel(id) {
       await sent;
     } catch (err) {
       // Unless a later pick is on its way, show the model the chat is saved
-      // on: a message sent since may have saved this pick after all. Failing
+      // on, as the server says (another tab may have changed it); failing
       // that read, the last the list knew.
       const last = _picks.get(chat) === mine;
       const saved = last ? await api.getSession(chat).catch(() => null) : null;

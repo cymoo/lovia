@@ -40,7 +40,7 @@ from .api.serialization import drop_system_entries
 from .errors import WebError
 from .run_deps import RunTrigger, build_run_deps
 from .sse import RunFinishedData
-from .store import RunRow
+from .store import ChatMeta, RunRow
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -57,6 +57,19 @@ RESUMABLE = ("interrupted", "running")
 #: report, a background command's exit. Their sender won't send them again;
 #: a person's message or a schedule's instruction no guardrail saw is dropped.
 KEPT_ORIGINS = ("subagent", "process")
+
+#: A run's ``model`` when its caller names none: the chat's own, read as the
+#: run starts. A message that names one runs on it, whatever the chat's saved
+#: model is by then.
+CHATS_OWN: Any = object()
+
+
+def model_of_run(model: str | None, meta: ChatMeta | None) -> str | None:
+    """The model a run is on: ``model``, unless it is :data:`CHATS_OWN`."""
+    if model is CHATS_OWN:
+        return meta.model if meta else None
+    return model
+
 
 # The result a stop gives the call its run was suspended on.
 _STOPPED = "Not run: the run was stopped while this call waited for approval."
@@ -142,11 +155,13 @@ async def resume_waiting(
     reply: str | None = None,
     message: InjectedContent | None = None,
     request: Request | None = None,
+    model: str | None = CHATS_OWN,
 ) -> RunController | None:
     """Resume ``waiting`` now, with no subscriber (a page attaches with
     reconnect): ``answer`` settles its approval card, ``reply`` answers its
-    ``ask_human`` question, ``message`` joins what it reads next. None when
-    another request took the run first (it is live then, or stopped)."""
+    ``ask_human`` question, ``message`` joins what it reads next, on
+    ``model``. None when another request took the run first (it is live
+    then, or stopped)."""
     store, sid = deps.store, waiting.session_id
     await _wound_down(deps, sid)
     claimed = await store.claim_waiting(waiting.record.id)
@@ -173,9 +188,9 @@ async def resume_waiting(
             deps.run_deps,
             RunTrigger(
                 session_id=sid,
-                # On the chat's model, as the run will be (``api/chat.py``).
+                # On the run's model, as the run will be (``api/chat.py``).
                 agent=deps.on_chat_model(
-                    deps.at_root(agent, binding), meta.model if meta else None
+                    deps.at_root(agent, binding), model_of_run(model, meta)
                 ),
                 source="user",
                 request=request,
@@ -200,6 +215,7 @@ async def resume_waiting(
             source=kept.source if kept is not None else waiting.record.source,
             autostart=True,
             fresh_allowance=message is not None,
+            model=model,
         )
         if reply is not None and waiting.question is not None and deps.questions:
             # Set before the task first runs (no await since it was begun):
@@ -282,6 +298,7 @@ async def resume_interrupted(
     origin: str = "user",
     source: str = "user",
     token: str | None = None,
+    model: str | None = CHATS_OWN,
 ) -> RunController | None:
     """Resume chat ``sid``'s interrupted run (from :func:`find_interrupted`)
     now, with ``message`` read at its next turn and its limits counted afresh
@@ -289,7 +306,8 @@ async def resume_interrupted(
     when it is no longer there to resume (another request resumed or cleared
     it meanwhile). ``origin`` says who wrote the message (a task's report:
     ``"subagent"``), ``source`` what started the run, for the run_deps hook;
-    ``token`` names the message in the run's mailbox."""
+    ``token`` names the message in the run's mailbox; ``model`` the one the
+    run is on."""
     store = deps.store
     assert store.checkpointer is not None  # find_interrupted found one
     snapshot = interrupted.snapshot
@@ -305,7 +323,7 @@ async def resume_interrupted(
         RunTrigger(
             session_id=sid,
             agent=deps.on_chat_model(
-                deps.at_root(agent, binding), meta.model if meta else None
+                deps.at_root(agent, binding), model_of_run(model, meta)
             ),
             source=source,
             request=request,
@@ -340,6 +358,7 @@ async def resume_interrupted(
             autostart=True,
             await_approvals=await_approvals,
             fresh_allowance=True,
+            model=model,
         )
 
 

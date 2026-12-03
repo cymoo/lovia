@@ -11,7 +11,17 @@
 import { render } from '../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../vendor/preact-hooks.js';
 import { api } from './api.js';
-import { glyph } from './glyph.js';
+import {
+  BackButton,
+  Field,
+  Fold,
+  GhostButton,
+  ReadOnlyNotice,
+  Segmented,
+  TextInput,
+  cls,
+  message,
+} from './form-view.js';
 import { t } from './i18n.js';
 import { cfg, loadConfig, nextFieldId, refreshAgents } from './model-config.js';
 import { profileName } from './model-pick.js';
@@ -46,13 +56,6 @@ import { confirmDialog } from './ui.js';
 /** @type {View} */
 const LIST = { name: 'list' };
 let _forms = 0;
-let _segments = 0;
-
-/** @param {...(string | false | null | undefined)} names */
-const cls = (...names) => names.filter(Boolean).join(' ');
-
-/** @param {unknown} err */
-const message = (err) => String(/** @type {any} */ (err)?.message || err);
 
 /**
  * Whether focus was lost (its control is gone): only then may an action's
@@ -62,117 +65,6 @@ const focusLost = () => {
   const now = document.activeElement;
   return !now || now === document.body || !now.isConnected;
 };
-
-// ---- form parts: the markup of model-config.js's builders ------------------
-
-/** A label over its control, and a hint under it. `id`: the control it names. */
-function Field({ label, id = undefined, hint = undefined, children }) {
-  return html`
-    <div class="lv-cfg-field">
-      <label class="lv-cfg-label" for=${id}>
-        ${label}
-      </label>
-      ${children}
-      ${hint && html`<div class="lv-cfg-hint">${hint}</div>`}
-    </div>
-  `;
-}
-
-/**
- * A one-line text field, controlled.
- * `problem`: the id of a message under it saying what is wrong, while one shows.
- * @param {{ id: string, value: string, onValue: (v: string) => void, mono?: boolean,
- *   placeholder?: string, maxlength?: string, inputmode?: string, problem?: string }} props
- */
-function TextInput(props) {
-  const { id, value, onValue, mono = false, placeholder = '', maxlength, inputmode, problem } = props;
-  return html`
-    <input
-      class=${cls('lv-dialog-input lv-cfg-input', mono && 'lv-mono', problem && 'lv-invalid')}
-      type="text"
-      placeholder=${placeholder}
-      maxlength=${maxlength}
-      inputmode=${inputmode}
-      id=${id}
-      aria-describedby=${problem}
-      aria-invalid=${problem ? 'true' : undefined}
-      value=${value}
-      onInput=${(/** @type {any} */ e) => onValue(e.currentTarget.value)}
-    />
-  `;
-}
-
-/**
- * A radio group drawn as a segmented strip (ui.js's `segmented`).
- * @param {{ label: string, options: [string, string][], value: string, onPick: (v: string) => void }} props
- */
-function Segmented({ label, options, value, onPick }) {
-  const [name] = useState(() => `models-seg-${++_segments}`);
-  return html`
-    <div class="lv-seg-control" role="radiogroup" aria-label=${label}>
-      ${options.map(
-        ([v, text]) => html`
-          <label key=${v} class="lv-seg-btn">
-            <input
-              type="radio"
-              name=${name}
-              value=${v}
-              checked=${v === value}
-              onChange=${() => onPick(v)}
-            />
-            ${text}
-          </label>
-        `,
-      )}
-    </div>
-  `;
-}
-
-/**
- * A folded section: a chevron row naming it and, while folded, saying what
- * is set inside. Starts folded; open or shut is the element's own. Opened,
- * it brings its fields into view.
- * @param {{ title: string, said: string, details: import('../vendor/preact-hooks.js').Ref<HTMLDetailsElement | null>, children: any }} props
- */
-function Fold({ title, said, details, children }) {
-  // As much of the section as fits, its heading kept in sight: down by what
-  // hides below (the sticky bar included), at most until the heading is at
-  // the top; never up.
-  const reveal = (/** @type {Event} */ e) => {
-    const node = /** @type {HTMLDetailsElement} */ (e.currentTarget);
-    let box = node.parentElement;
-    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-    if (!node.open || !box) return;
-    const view = box.getBoundingClientRect();
-    const bar = node.closest('.lv-cfg-pane')?.querySelector('.lv-cfg-form-actions');
-    const bottom = Math.min(view.bottom, bar ? bar.getBoundingClientRect().top : view.bottom);
-    const head = /** @type {HTMLElement} */ (node.firstElementChild).getBoundingClientRect();
-    const by = Math.min(node.getBoundingClientRect().bottom - bottom, head.top - view.top);
-    if (by > 0) box.scrollTop += by;
-  };
-  return html`
-    <details class="lv-cfg-advanced" ref=${details} onToggle=${reveal}>
-      <summary>
-        ${glyph('chevron-right', 14)}
-        <span class="lv-cfg-advanced-title">${title}</span>
-        <span class="lv-cfg-advanced-set">${said}</span>
-      </summary>
-      <div class="lv-cfg-advanced-body">
-        ${children}
-      </div>
-    </details>
-  `;
-}
-
-/** @param {{ label: string, onClick: (e: MouseEvent) => void, danger?: boolean }} props */
-function GhostButton({ label, onClick, danger = false }) {
-  const names = cls('lv-btn lv-btn-ghost lv-btn-sm', danger && 'lv-danger');
-  return html`
-    <button class=${names} type="button" onClick=${onClick}>
-      ${label}
-    </button>
-  `;
-}
 
 // ---- the list ----------------------------------------------------------------
 
@@ -623,14 +515,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
   return html`
     <div>
       <div class="lv-cfg-form-head">
-        <button
-          class="lv-btn-icon lv-cfg-back"
-          type="button"
-          aria-label=${t('cfg.backLabel')}
-          onClick=${onBack}
-        >
-          ${glyph('chevron-left', 16)}
-        </button>
+        <${BackButton} onClick=${onBack} />
         <span class="lv-cfg-pane-title">${title}</span>
       </div>
       <div class="lv-cfg-form">
@@ -832,10 +717,8 @@ function ModelsPane({ root }) {
   const openCopy = (/** @type {string} */ id) => {
     if (shown.current.name === 'list') open(id);
   };
-  // config.json isn't writable: every write is refused (409), said up front.
-  const readOnly = config.writable === false && t('cfg.readOnly', { file: config.scope.label });
   return html`
-    ${readOnly && html`<div class="lv-cfg-notice" role="note">${readOnly}</div>`}
+    <${ReadOnlyNotice} config=${config} />
     ${view.name === 'list'
       ? html`
           <${ModelList}

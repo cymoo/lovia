@@ -113,19 +113,27 @@ def test_the_divider_resizes_the_panel_and_a_double_click_resets_it(
     assert page.locator("#files-panel").bounding_box()["width"] == start
 
 
+def opened_on_its_diff(page: Any, name: str) -> None:
+    """A changed file opened from Changes has finished opening: its diff is drawn."""
+    expect(page.locator("#files-viewer-name")).to_have_text(name)
+    expect(page.locator("#files-view-diff")).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#files-viewer-body")).not_to_be_empty()
+
+
 def test_narrow_an_open_file_covers_the_list_and_its_tab_or_escape_leads_back(
     page: Any, site: Site
 ) -> None:
     open_panel(page, site, CHAT)
     toggle = page.locator("#files-list-toggle")
     row(page, "report.md").click()
-    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
+    opened_on_its_diff(page, "report.md")
     expect(page.locator(LIST)).to_be_hidden()
     expect(toggle).to_be_hidden()  # no room for the list beside it anyway
     page.click(CHANGES)  # the tab on is also the way back to its list
     expect(page.locator(LIST)).to_be_visible()
     expect(page.locator("#files-viewer")).to_be_hidden()
     row(page, "report.md").click()
+    opened_on_its_diff(page, "report.md")
     expect(page.locator(LIST)).to_be_hidden()
     page.keyboard.press("Escape")
     expect(page.locator(LIST)).to_be_visible()
@@ -230,6 +238,11 @@ def test_the_changes_tab_counts_the_lines_this_chat_changed(
     expect(stat).to_have_text("")
     switch_chat(page, CHAT)
     expect(stat).to_have_text("+2−1")
+    page.click(CHANGES)
+    expect(row(page, "report.md").locator(".lv-add")).to_have_text("+2")
+    write(site.ws, "report.md", REPORT + "e\nf\ng\n")
+    page.click(BROWSE)  # going to Browse brings the count up to date too
+    expect(stat).to_have_text("+5−1")
 
 
 def test_a_chat_that_wrote_nothing_says_so(page: Any, site: Site) -> None:
@@ -361,16 +374,21 @@ def test_a_file_written_while_the_panel_is_closed_counts_on_the_files_button(
     badge = page.locator("#files-btn .lv-files-badge")
     expect(page.locator("#files-btn")).to_be_visible()
     expect(badge).to_have_count(0)
+    transcript = page.locator("#transcript")
     page.fill("#prompt", "Please write live.txt")
     page.click("#send")
-    expect(badge).to_have_text("1")
+    expect(badge).to_have_text("1")  # written while the run streams
+    expect(transcript).to_have_attribute("aria-busy", "false")  # and the run is over
     page.click("#files-btn")  # looked at: the count goes
     expect(badge).to_have_count(0)
     expect(names(page)).to_have_text(["live.txt"])
     page.click("#files-close")
     load(page, f"{site.url}?session={LIVE}")  # a replayed write is not news
-    expect(page.locator("#transcript")).to_contain_text("Please write live.txt")
+    # The history is drawn, and what it wrote was counted with it.
+    expect(transcript).to_contain_text("Please write live.txt")
     expect(badge).to_have_count(0)
+    page.click("#files-btn")
+    expect(names(page)).to_have_text(["live.txt"])  # replayed: this chat's file
 
 
 # ---- Late answers ----------------------------------------------------------------
@@ -385,10 +403,14 @@ def test_a_late_change_list_does_not_fill_the_next_chats_folder(
         page.click("#files-btn")
     switch_chat(page, ALT)
     expect(names(page)).to_have_text(["report.md"])
-    release()
+    # A newer ALT list (one its history's replay asks for) could otherwise
+    # draw over the late one before the test looks.
+    with nothing_newer(page, f"**/api/workspace/changes?*session={ALT}*"):
+        release()
+        expect(names(page)).to_have_text(["report.md"])
+        expect(page.locator(OTHERS)).to_have_count(0)
+        expect(page.locator(STAT)).to_have_text("")
     expect(names(page)).to_have_text(["report.md"])
-    expect(page.locator(OTHERS)).to_have_count(0)
-    expect(page.locator(STAT)).to_have_text("")
 
 
 def test_a_late_change_map_from_before_a_tab_switch_is_dropped(
@@ -415,11 +437,11 @@ def test_a_late_change_map_of_the_last_folder_is_dropped(page: Any, site: Site) 
     release = held(page, f"**/api/workspace/changes?*session={CHAT}*")
     with page.expect_request("**/api/workspace/changes?*"):
         page.click(BROWSE)  # the change map, asked beside the tree, held
-    switch_chat(page, ALT)  # its report.md is not the one git counted
-    expect(names(page)).to_have_text(["docs", "report.md"])
-    release_alt = held(page, f"**/api/workspace/changes?*session={ALT}*")
-    with page.expect_request(f"**/api/workspace/changes?*session={ALT}*"):
-        release()  # landed, and the folder on screen asks its own
-    expect(page.locator(STAT)).to_have_text("")
-    release_alt()
+    # ALT's own map, whenever it is asked, waits: only the late one can land.
+    with nothing_newer(page, f"**/api/workspace/changes?*session={ALT}*"):
+        switch_chat(page, ALT)  # its report.md is not the one git counted
+        expect(names(page)).to_have_text(["docs", "report.md"])
+        expect(page.locator("#transcript")).to_contain_text(f"Write ({ALT})")
+        release()
+        expect(page.locator(STAT)).to_have_text("")
     expect(page.locator(STAT)).to_have_text("")

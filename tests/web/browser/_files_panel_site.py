@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterator
@@ -275,6 +276,9 @@ def open_panel(page: Any, site: Site, chat: str, tab: str = CHANGES) -> None:
         page.click("#files-btn")
     if tab == BROWSE:
         page.click(BROWSE)
+        # The Changes rows stay until the tree's listing lands: wait for the tree.
+        expect(page.locator(f"{LIST} [role=treeitem]").first).to_be_visible()
+        return
     expect(page.locator(LIST)).not_to_have_text(re.compile(r"^(Loading…)?$"))
 
 
@@ -290,24 +294,31 @@ class LateAnswer:
 
     def __init__(self, page: Any, pattern: str) -> None:
         self.page, self.pattern = page, pattern
-        self.waiting: list[tuple[Any, Any]] = []
-        page.route(
-            pattern, lambda route: self.waiting.append((route, route.fetch())), times=1
-        )
+        self.route: Any = None  # the request, once intercepted
+        self.answer: Any = None  # the server's answer to it, once in
+        page.route(pattern, self._intercept, times=1)
 
-    def answered(self) -> None:
-        """Return once the server has answered (each call lets the route run)."""
-        for _ in range(200):
-            if self.waiting:
-                return
-            self.page.evaluate("() => 0")
-        raise AssertionError(
-            f"nothing asked for {self.pattern}: the test proves nothing"
-        )
+    def _intercept(self, route: Any) -> None:
+        self.route = route
+        self.answer = route.fetch()
+
+    def answered(self, timeout: float = 10.0) -> None:
+        """Return once the server has answered. Each wait lets the route run."""
+        deadline = time.monotonic() + timeout
+        while self.answer is None:
+            if time.monotonic() > deadline:
+                if self.route is None:
+                    raise AssertionError(
+                        f"nothing asked for {self.pattern}: the test proves nothing"
+                    )
+                raise AssertionError(
+                    f"{self.pattern} was asked, but the server did not answer"
+                )
+            self.page.evaluate("() => new Promise(r => setTimeout(r, 20))")
 
     def release(self) -> None:
         self.answered()
-        route, answer = self.waiting.pop()
+        route, answer = self.route, self.answer
         route.fulfill(response=answer)
         landed = route.request.response()
         assert landed is not None
@@ -331,6 +342,7 @@ def nothing_newer(page: Any, pattern: str) -> Iterator[None]:
     try:
         yield
     finally:
-        page.unroute(pattern, stall)
         for route in waiting:
             route.continue_()
+        # One that came in since is let go by the unroute itself.
+        page.unroute(pattern, stall)

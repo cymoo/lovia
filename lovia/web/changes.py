@@ -45,8 +45,10 @@ _GIT_TIMEOUT = 15.0
 # Rows git alone contributes (the chat's own are never cut).
 MAX_OTHERS = 200
 _BINARY = re.compile(r"^(Binary files .* differ|GIT binary patch)$", re.M)
-# Statuses whose diff against HEAD the viewer shows.
+# Statuses with a diff against HEAD.
 _HEAD_DIFF = ("modified", "renamed", "deleted")
+# How the workspace engine's ``stat`` says a path isn't there (local.py).
+_MISSING = "No such file or directory: "
 
 # The chat's files as their kept versions count them: given the rows found
 # and the paths gone, the rows it counted (``base="version"``, a gone one as
@@ -165,8 +167,11 @@ async def _stat_touched(
             if not await _readable(session, path):
                 return None
             entry = await session.stat(path)
-        except FileNotFoundError:
-            return path
+        except FileNotFoundError as exc:
+            # As the engine resolved it (`./a`, an absolute path inside the
+            # root: `a`), named in the error's text only.
+            text = str(exc)
+            return text.removeprefix(_MISSING) if text.startswith(_MISSING) else path
         except (OSError, PermissionDeniedError):
             return None  # never the panel's to show
         if entry.is_dir:
@@ -261,7 +266,7 @@ async def list_changes(
                 "old_path": e.old_path,
                 "added": added,
                 "removed": removed,
-                "base": "head" if e.status in _HEAD_DIFF else None,
+                "base": "head" if added is not None or e.status in _HEAD_DIFF else None,
             }
         )
 
@@ -281,6 +286,7 @@ async def list_changes(
         truncated=truncated,
         files=mine + others[:MAX_OTHERS],
         uncounted=uncounted,
+        head=numstat.ok,
     )
 
 

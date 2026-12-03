@@ -19,18 +19,24 @@ from typing import Any, Iterator
 
 # 32 hex, as the page mints them: any other id keeps no versions.
 PLAIN, REPO, BUDGET = "1" * 32, "2" * 32, "3" * 32
+TASK = "4" * 32  # a task of REPO's
+NOHEAD = "5" * 32
 
 # path: (what the chat first saw — None: not there —, what it holds now — None: gone)
 PLAIN_FILES = {
     "notes.md": ("a\nb\nc\n", "a\nB\nc\nd\n"),  # +2 −1
     "made.txt": (None, "1\n2\n3\n"),  # new: +3
     "gone.md": ("x\ny\n", None),  # deleted: −2
+    # Past the 20,000 lines the server compares: no counts, nothing to diff.
+    "long.txt": ("x\n" * 20_001, "x\n" * 20_001 + "y\n"),
 }
 # HEAD has app.py "x = 1\n"; the user's own uncommitted line came before the chat.
 REPO_FILES = {
     "app.py": ("x = 1\nuser = 1\n", "x = 2\nuser = 1\n"),  # +1 −1 (HEAD: +2 −1)
     "fresh.txt": (None, "fresh\n"),
 }
+# Written by REPO's task alone: no call of REPO's own names it.
+TASK_FILES = {"task.md": ("t\n", "t\nu\n")}  # +1
 # Each about 0.9 MB (within the viewer's 1 MB and 20,000 lines), as is its
 # version: two fit a list's 4 MB budget.
 BIG = [f"big{i:02}.txt" for i in range(1, 13)]
@@ -61,6 +67,8 @@ def seed(home: str, plain: str, repo: str, big: str) -> None:
             PLAIN: (plain, {**PLAIN_FILES, "plain.txt": ("", "")}),
             REPO: (repo, {**REPO_FILES, "head.txt": ("", "")}),
             BUDGET: (big, {name: (BIG_TEXT, "") for name in BIG}),
+            # A git repository with no commit yet, beside `big`.
+            NOHEAD: (str(Path(big).with_name("nohead")), {"n.txt": ("n\n", "")}),
         }
         for sid, (where, files) in chats.items():
             entries: list[Any] = [InputEntry(role="user", content="Edit them")]
@@ -83,6 +91,11 @@ def seed(home: str, plain: str, repo: str, big: str) -> None:
                 )
                 data = before.encode() if before is not None else None
                 assert await kept.add(sid, ws, path, version, data) is not None
+        await store.upsert(TASK, agent="lovia", title="A task", parent_id=REPO)
+        for path, (before, _) in TASK_FILES.items():
+            version = Version(turn=f"run-{TASK}:0", label="A task", task=True)
+            where = Path(repo).resolve().as_posix()
+            assert await kept.add(REPO, where, path, version, before.encode())
 
     asyncio.run(write())
 
@@ -125,7 +138,8 @@ class Site:
 
     def reset(self) -> None:
         """Every file as the chats left it."""
-        for root, files in ((self.plain, PLAIN_FILES), (self.repo, REPO_FILES)):
+        repo = {**REPO_FILES, **TASK_FILES}
+        for root, files in ((self.plain, PLAIN_FILES), (self.repo, repo)):
             for path, (_, now) in files.items():
                 if now is None:
                     (root / path).unlink(missing_ok=True)
@@ -149,6 +163,9 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
     for i, name in enumerate(BIG):  # the newest last: counted first
         (big / name).write_text(BIG_TEXT + "changed\n")
         os.utime(big / name, (1_700_000_000 + i, 1_700_000_000 + i))
+    (root / "nohead").mkdir()
+    (root / "nohead" / "n.txt").write_text("n\nm\n")
+    _git(root / "nohead", "init", "-q")
     model = {
         "id": "stub",
         "name": "stub",
@@ -241,6 +258,9 @@ def test_git_counts_from_the_same_baseline_not_head(page: Any, site: Site) -> No
     expect(row(page, "fresh.txt").locator(".lv-new")).to_be_visible()
     # No version kept: HEAD stands in.
     expect(row(page, "head.txt").locator(".lv-file-change")).to_have_text(counts("+1"))
+    # Only a task wrote it: listed as this chat's, and in its total.
+    expect(row(page, "task.md").locator(".lv-add")).to_have_text("+1")
+    expect(page.locator(STAT)).to_have_text(counts("+4 −1"))
 
 
 def test_past_the_byte_budget_rows_have_no_counts_and_the_tab_no_total(
@@ -388,3 +408,63 @@ def test_history_has_no_last_commit_outside_git(page: Any, site: Site) -> None:
     menu = page.locator(".lv-popup-menu")
     expect(menu.get_by_text("Now")).to_be_visible()
     expect(menu.get_by_text("Last commit")).to_have_count(0)
+
+
+def test_history_has_no_last_commit_before_the_first_commit(
+    page: Any, site: Site
+) -> None:
+    open_changes(page, site, NOHEAD)
+    open_row(page, "n.txt")
+    expect(page.locator(COUNTS)).to_have_text("+1")  # counted from its version
+    page.click(HISTORY)
+    menu = page.locator(".lv-popup-menu")
+    expect(menu.get_by_text("Now")).to_be_visible()
+    expect(menu.get_by_text("Last commit")).to_have_count(0)
+
+
+def test_last_commit_picked_beside_the_whole_file_shows_its_diff(
+    page: Any, site: Site
+) -> None:
+    open_changes(page, site, REPO)
+    page.click("#files-tab-browse")
+    page.click('#files-list [role=treeitem][data-path="app.py"]')
+    expect(page.locator(TOGGLE)).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(BODY)).to_contain_text("x = 2")
+    page.click(HISTORY)
+    page.locator(".lv-popup-menu").get_by_text("Last commit").click()
+    expect(page.locator(f"{BODY} .lv-diff-line.lv-add")).to_have_count(2)
+    expect(page.locator(BASE)).to_have_text("Since the last commit")
+
+
+def test_a_file_too_long_to_compare_opens_whole(page: Any, site: Site) -> None:
+    open_changes(page, site, PLAIN)
+    expect(row(page, "long.txt").locator(".lv-file-change")).to_have_count(0)
+    open_row(page, "long.txt")
+    expect(page.locator(BODY)).to_contain_text("x")
+    expect(page.locator(TOGGLE)).to_have_count(0)  # no comparison to switch to
+    expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)
+
+
+def test_a_narrow_background_viewer_folds_its_copy_into_more(
+    browser: Any,  # noqa: F811  (the fixture)
+    site: Site,
+) -> None:
+    site.reset()
+    context = browser.new_context(
+        viewport={"width": 1100, "height": 800}, locale="en-US"
+    )
+    context.set_default_timeout(5000)
+    try:
+        page = context.new_page()
+        open_changes(page, site, REPO)
+        page.click("#files-tab-background")
+        page.click('#background-list [data-part="ended"]')  # the task, ended
+        page.locator(".lv-bg-row").first.click()
+        expect(page.locator("#files-viewer-name")).to_have_text("A task")
+        expect(page.locator("#files-copy")).to_be_hidden()  # folded at this width
+        page.click("#files-more")
+        expect(
+            page.locator(".lv-popup-menu").get_by_text("Copy content")
+        ).to_be_visible()
+    finally:
+        context.close()

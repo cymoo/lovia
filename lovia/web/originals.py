@@ -1062,6 +1062,11 @@ def line_counts(old: bytes, new: bytes) -> tuple[int, int] | None:
     return added, removed
 
 
+def _too_large(f: ChangedFile, base: Version) -> bool:
+    """Either side past what :func:`line_counts` compares."""
+    return max(f.size or 0, base.size or 0) > MAX_DIFF_BYTES
+
+
 def baseline(entry: Entry) -> Version | None:
     """What the file held before this chat first changed it — the change it
     shows, counts and undoes runs from here."""
@@ -1129,7 +1134,10 @@ class Baselines:
                     self._cache.move_to_end(key)
                     got = self._cache[key]
                 else:
-                    cost = (f.size or 0) + (base.size or 0)
+                    # Past the diff's limit nothing is read, so nothing is spent.
+                    cost = (
+                        0 if _too_large(f, base) else (f.size or 0) + (base.size or 0)
+                    )
                     if cost > budget:
                         # Unread, so taken as changed: the chat wrote it.
                         status = (
@@ -1164,10 +1172,12 @@ class Baselines:
     async def _count(
         self, chat: str, files: WorkspaceSession, f: ChangedFile, base: Version
     ) -> _Counted:
+        if _too_large(f, base):
+            if not base.existed:
+                return "added", None, None
+            return ("deleted", None, None) if f.size is None else None
         new = b""
         if f.size is not None:
-            if f.size > MAX_DIFF_BYTES:
-                return ("added", None, None) if not base.existed else None
             try:
                 new = (await files.read_bytes(f.path, max_bytes=MAX_DIFF_BYTES)).data
             except (OSError, WorkspaceError):

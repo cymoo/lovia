@@ -177,6 +177,16 @@ test('a file the chat changed: its change from the baseline, git or not, with Un
   const head = chrome(file({ orig, view: 'diff' }), { git: true, change: MODIFIED });
   assert.equal(head.head, true);
   assert.equal(head.undo, true); // Undo still puts the baseline back
+  // ...or, with no HEAD to fall back to, to nothing: the whole file, no diff to open.
+  const none = chrome(file({ orig }), { change: { status: null, base: null } });
+  assert.equal(none.toggle, null);
+});
+
+test("a staged new file: HEAD's counts, but no all-green diff to switch to", () => {
+  const c = chrome(file({ content: '1\n2\n' }), { git: true, change: { status: 'added', base: 'head', added: 2 } });
+  assert.deepEqual(c.counts, { added: 2, removed: 0 });
+  assert.equal(c.toggle, null);
+  assert.equal(c.head, false);
 });
 
 test('a file new since the chat began: its counts, no switch, no Undo', () => {

@@ -147,3 +147,43 @@ def test_line_counts_match_the_viewers_diff() -> None:
     assert originals_module.line_counts(b"\xff", b"x") is None
     big = b"x\n" * (originals_module.MAX_DIFF_LINES + 1)
     assert originals_module.line_counts(big, b"") is None
+
+
+def test_a_file_past_the_diffs_limit_costs_no_budget(
+    served: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(originals_module, "COUNT_BUDGET", 30)
+    s = served()
+    s.keep("huge.txt", b"small\n")
+    (s.ws / "huge.txt").write_bytes(b"x" * (originals_module.MAX_DIFF_BYTES + 1))
+    body = _changes(s, ["huge.txt"])
+    # Never comparable, so never "uncounted": it falls back (here, to nothing).
+    assert body["uncounted"] is False
+    assert _rows(body)["huge.txt"] == (None, None, None, None)
+
+
+@pytest.mark.parametrize("spelled", ["./gone.txt", "{root}/gone.txt"])
+def test_a_deleted_file_lists_however_the_chat_spelled_it(
+    served: Any, spelled: str
+) -> None:
+    s = served()
+    s.keep("gone.txt", b"x\n")
+    body = _changes(s, [spelled.format(root=s.root)])
+    assert _rows(body) == {"gone.txt": ("deleted", None, 1, "version")}
+
+
+@needs_git
+def test_head_says_whether_there_is_a_commit_and_base_where_counts_came_from(
+    served: Any,
+) -> None:
+    s = served()
+    _git(s.ws, "init", "-q")
+    assert _changes(s, [])["head"] is False  # no commit yet
+    _git(s.ws, "add", ".")
+    _git(s.ws, "commit", "-q", "-m", "first")
+    (s.ws / "staged.txt").write_text("1\n2\n")
+    _git(s.ws, "add", "staged.txt")
+    body = _changes(s, ["staged.txt"])
+    assert body["head"] is True
+    # A staged new file's counts are HEAD's, and say so.
+    assert _rows(body)["staged.txt"] == ("added", 2, 0, "head")

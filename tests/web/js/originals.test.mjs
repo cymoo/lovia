@@ -89,17 +89,19 @@ test('"Now" diffs from the file before the chat first changed it, git or not', (
   const last = ver({ sha: 'y' });
   const restore = ver({ sha: 'z', kind: 'before_restore', label: '', turn: null });
   const o = { items: collapseVersions([first, last, restore]), vid: null };
-  assert.equal(diffAgainst(o, false), first.id);
-  // The change list compares it with HEAD instead (its baseline too large or binary).
-  assert.equal(diffAgainst(o, true), null);
+  assert.equal(diffAgainst(o, 'version'), first.id);
+  assert.equal(diffAgainst(o), first.id); // no list row yet: as it will be
+  // The list could not compare it with the baseline (too large, binary): HEAD's or none.
+  assert.equal(diffAgainst(o, 'head'), null);
+  assert.equal(diffAgainst(o, null), null);
   // A picked version is the diff's baseline everywhere; "Last commit" is HEAD's.
-  assert.equal(diffAgainst({ ...o, vid: last.id }, true), last.id);
-  assert.equal(diffAgainst({ ...o, vid: 'head' }, false), null);
+  assert.equal(diffAgainst({ ...o, vid: last.id }, 'head'), last.id);
+  assert.equal(diffAgainst({ ...o, vid: 'head' }), null);
   // Only restores, or a file that didn't exist: no diff at "Now".
   const r = ver({ sha: 'p', kind: 'before_restore' });
-  assert.equal(diffAgainst({ items: collapseVersions([r]), vid: null }, false), null);
+  assert.equal(diffAgainst({ items: collapseVersions([r]), vid: null }), null);
   const made = ver({ existed: false, kept: false, sha: null });
-  assert.equal(diffAgainst({ items: collapseVersions([made]), vid: null }, false), null);
+  assert.equal(diffAgainst({ items: collapseVersions([made]), vid: null }), null);
 });
 
 test('a file opens at "Now"; a picked version stays picked across a reload, even folded into a run', () => {
@@ -178,10 +180,11 @@ test('Undo: back to the baseline at "Now", once its diff shows a change', () => 
 test('a file that grew past the diff limit opens on the file, not on its diff', () => {
   const a = ver({ size: 10 });
   const o = { items: collapseVersions([a]), vid: null };
-  assert.equal(canCompare(o, 'text', false, 10), true);
-  assert.equal(canCompare(o, 'text', false, undefined), true); // no size known: as before
-  assert.equal(canCompare(o, 'text', false, 2 * 1024 * 1024), false);
-  assert.equal(canCompare(o, 'image', false, 10), false);
+  assert.equal(canCompare(o, 'text', 'version', 10), true);
+  assert.equal(canCompare(o, 'text', 'version', undefined), true); // no size known: as before
+  assert.equal(canCompare(o, 'text', 'version', 2 * 1024 * 1024), false);
+  assert.equal(canCompare(o, 'image', 'version', 10), false);
+  assert.equal(canCompare(o, 'text', null, 10), false); // the list could not compare it
 });
 
 test('of two versions asked for, only the newest one asked is kept, whatever lands last', async () => {

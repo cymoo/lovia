@@ -143,15 +143,15 @@ export const pickedVersion = (o) => o.items.find((i) => i.version.id === o.vid)?
 
 /**
  * The version the diff runs from, to the file now: the picked one; at "Now",
- * the baseline (when it holds content), unless the change list compares the
- * file with HEAD instead (`head`: the baseline is too large or binary to).
- * Null: git's diff against HEAD ("Last commit" too), or none.
+ * the baseline (when it holds content) — unless the change list could not
+ * compare the file with it (too large, binary): its row's `base` is then
+ * HEAD or nothing. Null: git's diff against HEAD ("Last commit" too), or none.
  * @param {Orig} o
- * @param {boolean} head
+ * @param {string | null} [base] The list row's `base`; undefined: no row (yet).
  */
-export function diffAgainst(o, head) {
+export function diffAgainst(o, base) {
   if (o.vid) return o.vid === LAST_COMMIT ? null : o.vid;
-  if (head) return null;
+  if (base !== undefined && base !== 'version') return null;
   const ver = baseline(o.items);
   return ver?.kept ? ver.id : null;
 }
@@ -161,11 +161,11 @@ export function diffAgainst(o, head) {
  * server can diff against `diffAgainst`'s version, the file now included.
  * @param {Orig} o
  * @param {string} kind files.js's: image, pdf, html, md, csv, text
- * @param {boolean} head
+ * @param {string | null | undefined} base As for `diffAgainst`.
  * @param {number | null} [size] The file's size now, when the change list has it.
  */
-export function canCompare(o, kind, head, size) {
-  const id = diffAgainst(o, head);
+export function canCompare(o, kind, base, size) {
+  const id = diffAgainst(o, base);
   const ver = o.items.find((i) => i.version.id === id)?.version;
   return (
     kind !== 'image' &&
@@ -345,7 +345,7 @@ export function originalMedia(v) {
  * content — in git too.
  * @param {Orig} o
  */
-const undoBase = (o) => (o.vid || o.done ? null : diffAgainst(o, false));
+const undoBase = (o) => (o.vid || o.done ? null : diffAgainst(o));
 
 /**
  * What Undo puts back — once its diff is known to hold a change: not before

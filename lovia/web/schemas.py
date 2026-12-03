@@ -165,6 +165,8 @@ class WorkspaceChanges(BaseModel):
     uncounted: bool = False
     """Counting stopped at the request's byte budget: some of the chat's
     files have no counts, so their sum says nothing."""
+    head: bool = False
+    """The work tree has a commit to compare with (``git`` only)."""
 
 
 class WorkspaceDiff(BaseModel):

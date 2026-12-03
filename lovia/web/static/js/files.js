@@ -93,6 +93,7 @@ const state = {
   git: false,
   truncated: false, // git listed more than the list shows
   uncounted: false, // the server stopped counting the chat's files: no total
+  head: false, // git has a commit to compare with
   othersOpen: false, // "other uncommitted changes" unfolded
   touched: new Set(), // paths this chat wrote, or attached to a message
   byTask: new Set(), // listed because only a task wrote them (originals.js)
@@ -520,6 +521,7 @@ function applyChangeMap(changes) {
   state.byTask = new Set(changes.byTask);
   state.git = changes.git;
   state.uncounted = !!changes.uncounted;
+  state.head = !!changes.head;
   state.changes = new Map(changes.files.map((f) => [f.path, f]));
   syncViewerViews(); // a file on screen may just have gained (or lost) a diff
   updateStat();
@@ -527,7 +529,8 @@ function applyChangeMap(changes) {
 
 /** The Changes tab's "+12 −3", counted again from the change map. */
 function updateStat() {
-  const own = (/** @type {string} */ p) => state.touched.has(touchKey(p));
+  // A task's files are the chat's too.
+  const own = (/** @type {string} */ p) => state.touched.has(touchKey(p)) || state.byTask.has(p);
   state.stat = changeStat(state.changes.values(), own, state.uncounted);
   drawHead();
 }
@@ -571,6 +574,7 @@ function clearList() {
   state.byTask = new Set();
   state.git = false;
   state.uncounted = false;
+  state.head = false;
   state.failure = null;
   state.slow = null;
   _rows = [];
@@ -1492,7 +1496,8 @@ function backToNow(path, view) {
 const viewHooks = {
   changed: () => {
     const v = fileViewing();
-    if (v?.orig?.vid === originals.LAST_COMMIT) v.view = 'diff'; // all it has
+    // HEAD's diff is all "Last commit" has: loaded as any diff is.
+    if (v?.orig?.vid === originals.LAST_COMMIT) return void openFile(v.path, { silent: true, view: 'diff' });
     syncViewerViews();
     renderViewerContent();
   },
@@ -1727,7 +1732,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   // A text file opens on its change from a version when the server can diff
   // it; a picked version keeps it.
   else if (v.view === 'diff' && vd && !same) {
-    v.view = originals.canCompare(orig, kind, row?.base === 'head', row?.size) ? 'diff' : 'file';
+    v.view = originals.canCompare(orig, kind, row?.base, row?.size) ? 'diff' : 'file';
   }
   const shown = v.view;
   // The last diff stays up while a fresh one loads: an agent's edits don't strobe it.
@@ -2019,7 +2024,7 @@ function openMore(anchor) {
   if (folded('files-download')) {
     items.push({ label: t('files.download'), icon: icon('download', { size: 15 }), onSelect: () => downloadLink().click() });
   }
-  if (f && folded('files-copy')) {
+  if (folded('files-copy')) {
     items.push({ label: t('files.copyContent'), icon: icon('copy', { size: 15 }), onSelect: chromeActions.copy });
   }
   if (folded('files-fullscreen')) {
@@ -2106,7 +2111,7 @@ const chromeActions = {
   history: (anchor) => {
     // A file new since the chat began has no last commit to compare with.
     const fresh = ['added', 'untracked'].includes(state.changes.get(fileViewing()?.path ?? '')?.status);
-    originals.openPicker(anchor, state.git && !fresh);
+    originals.openPicker(anchor, state.head && !fresh);
   },
   undo: () => originals.undoChanges(),
   restore: () => originals.restorePicked(),
@@ -2268,6 +2273,7 @@ export function initFiles() {
     }
     parked.background = null; // the last chat's log or task
     state.touched.clear();
+    state.byTask = new Set();
     state.revs.clear();
     clearUnseen();
     state.entries = state.entries.filter((e) => !e.touched);

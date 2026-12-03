@@ -81,10 +81,11 @@ const OFF = { raw: null, wrap: null, copy: false };
  */
 export function diffBase(f, row, git) {
   const o = f.orig;
-  const head = row?.base === 'head';
-  const vd = o ? diffAgainst(o, head) : null;
+  const vd = o ? diffAgainst(o, row ? (row.base ?? null) : undefined) : null;
   if (vd) return vd;
-  return git && (o?.vid === LAST_COMMIT || head) ? 'git' : null;
+  // A new file's diff against HEAD is all green: nothing the file doesn't say.
+  const fresh = row?.status === 'added' || row?.status === 'untracked';
+  return git && (o?.vid === LAST_COMMIT || (row?.base === 'head' && !fresh)) ? 'git' : null;
 }
 
 /**

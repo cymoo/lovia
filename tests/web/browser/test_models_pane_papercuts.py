@@ -18,8 +18,10 @@ from ._harness import (
     load,
 )
 from .test_models_pane import (
+    PANE,
     ROW,
     UNREACHABLE,
+    add_model,
     button,
     error_toasts,
     form_title,
@@ -31,7 +33,9 @@ from .test_models_pane import (
     pane,
     probes,
     row,
+    save,
     saved,
+    sent,
     settled,
     toasted,
     url,  # noqa: F401  (a fixture)
@@ -159,3 +163,127 @@ def test_a_save_that_fails_out_of_sight_says_so(
     expect(pane(page).locator(".lv-cfg-error")).to_have_text("disk is full")
     settled(page)
     assert error_toasts(page) == ["Could not save Alpha Lost: disk is full"]
+
+
+def in_view(tab: Any, selector: str) -> bool:
+    """Whether the element is wholly inside the pane's visible box."""
+    return tab.evaluate(
+        """(selector) => {
+            const box = document.querySelector('#settings-pane').getBoundingClientRect();
+            const el = document.querySelector(selector).getBoundingClientRect();
+            return el.top >= box.top - 1 && el.bottom <= box.bottom + 1;
+        }""",
+        selector,
+    )
+
+
+SHORT = {"width": 1500, "height": 560}  # a pane shorter than the form
+
+
+def test_a_save_error_is_brought_into_view(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    page.set_viewport_size(SHORT)
+    load(page, url)
+    open_models(page)
+    open_form(page, 1)
+    labelled(page, "Base URL").focus()  # at the top of the form
+    assert not in_view(page, f"{PANE} .lv-cfg-error")
+    page.route(
+        "**/api/config/models/beta",
+        lambda route: route.fulfill(status=500, json=BROKEN),
+    )
+    button(page, "Save").click()
+    expect(pane(page).locator(".lv-cfg-error")).to_have_text("disk is full")
+    settled(page)
+    assert in_view(page, f"{PANE} .lv-cfg-error")
+
+
+def test_a_blank_model_id_is_refused_here_by_name(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_models(page)
+    add_model(page)
+    labelled(page, "Display name").fill("Nameless")
+    labelled(page, "Model ID").fill("  ")
+    posts = sent(page, "POST")
+    button(page, "Save").click()
+    expect(pane(page).locator(".lv-cfg-error")).to_have_text("Model ID is required")
+    expect(labelled(page, "Model ID")).to_be_focused()
+    settled(page)
+    assert posts == []
+
+
+def test_a_disabled_test_button_looks_disabled(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_models(page)
+    add_model(page)
+    test = button(page, "Test connection")
+    expect(test).to_be_disabled()
+    expect(test).to_have_attribute("title", "Enter a model ID first")
+    style = test.evaluate(
+        "(b) => { const s = getComputedStyle(b); return [s.opacity, s.cursor]; }"
+    )
+    assert float(style[0]) < 1 and style[1] != "pointer", style
+
+
+def test_focus_goes_somewhere_obvious_after_each_action(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_models(page)
+    # A form opens on its first field; Back lands on the model's row.
+    open_form(page, 1)
+    expect(labelled(page, "Base URL")).to_be_focused()
+    button(page, "Back").click()
+    expect(row(page, 1)).to_be_focused()
+    # Add opens on its first field; Cancel from it lands on "Add model".
+    add_model(page)
+    expect(labelled(page, "Base URL")).to_be_focused()
+    button(page, "Cancel").click()
+    add = pane(page).get_by_role("button", name=re.compile(r"\bAdd model$"))
+    expect(add).to_be_focused()
+    # A save lands on the saved model's row.
+    open_form(page, 2)
+    save(page, "/api/config/models/gamma")
+    expect(row(page, 2)).to_be_focused()
+    # Keep current lands on Replace; Clear on what undoes it.
+    open_form(page, 0)
+    button(page, "Replace").click()
+    button(page, "Keep current").click()
+    expect(button(page, "Replace")).to_be_focused()
+    button(page, "Clear").click()
+    expect(button(page, "Keep current")).to_be_focused()
+    button(page, "Back").click()
+    expect(row(page, 0)).to_be_focused()
+    # A confirmed Delete lands on the row that takes its place.
+    row(page, 1).get_by_role("button", name="Delete").click()
+    confirm = page.get_by_role("dialog").filter(has_text='Delete model "Beta"?')
+    with page.expect_response("**/api/config/models/beta"):
+        confirm.get_by_role("button", name="OK").click()
+    expect(pane(page).locator(".lv-model-row-name")).to_have_text(
+        names("Alpha", "gamma-1")
+    )
+    expect(row(page, 1)).to_be_focused()
+
+
+def test_opening_advanced_brings_its_fields_into_view(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    page.set_viewport_size(SHORT)
+    load(page, url)
+    open_models(page)
+    open_form(page, 2)
+    last = f"{PANE} .lv-cfg-advanced-body > .lv-cfg-field:last-child"
+    pane(page).locator(".lv-cfg-advanced summary").click()
+    expect(pane(page).locator(".lv-cfg-advanced")).to_have_attribute("open", "")
+    settled(page)
+    assert in_view(page, last)

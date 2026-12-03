@@ -37,6 +37,11 @@ import { confirmDialog } from './ui.js';
 
 /** @typedef {import('./models-pane.js').Draft} Draft */
 /** @typedef {{ name: 'list' } | { name: 'form', id: string | null, key: number }} View */
+/**
+ * Where focus goes after an action: a form's first field (if that form is
+ * open), a model's row or the row now at `index` (if the list is open).
+ * @typedef {{ form: number } | { row: string | null } | { index: number }} FocusTo
+ */
 
 /** @type {View} */
 const LIST = { name: 'list' };
@@ -112,12 +117,21 @@ function Segmented({ label, options, value, onPick }) {
 
 /**
  * A folded section: a chevron row naming it and, while folded, saying what
- * is set inside. Starts folded; open or shut is the element's own.
+ * is set inside. Starts folded; open or shut is the element's own. Opened,
+ * it brings its fields into view.
  * @param {{ title: string, said: string, details: import('../vendor/preact-hooks.js').Ref<HTMLDetailsElement | null>, children: any }} props
  */
 function Fold({ title, said, details, children }) {
+  // Its end, not the section: the section is about as tall as the pane, and
+  // `nearest` on something that does not fit may scroll nothing useful.
+  const reveal = (/** @type {Event} */ e) => {
+    const node = /** @type {HTMLDetailsElement} */ (e.currentTarget);
+    if (!node.open) return;
+    const body = node.querySelector('.lv-cfg-advanced-body');
+    body?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  };
   return html`
-    <details class="lv-cfg-advanced" ref=${details}>
+    <details class="lv-cfg-advanced" ref=${details} onToggle=${reveal}>
       <summary>
         ${glyph('chevron-right', 14)}
         <span class="lv-cfg-advanced-title">${title}</span>
@@ -154,14 +168,22 @@ async function makeDefault(id) {
   await refreshAgents();
 }
 
-/** A row's button: its own action, not the row's. @param {() => Promise<void>} fn */
+/**
+ * A row's button: its own action, not the row's.
+ * @param {(button: HTMLElement) => Promise<void>} fn
+ */
 const own = (fn) => (/** @type {MouseEvent} */ e) => {
   e.stopPropagation();
-  fn().catch((err) => toast(message(err), { type: 'error' }));
+  fn(/** @type {HTMLElement} */ (e.currentTarget)).catch((err) =>
+    toast(message(err), { type: 'error' }),
+  );
 };
 
-/** @param {{ row: import('./models-pane.js').RowView, onOpen: () => void, onDuplicated: (id: string) => void }} props */
-function ModelRow({ row, onOpen, onDuplicated }) {
+/**
+ * @param {{ row: import('./models-pane.js').RowView, index: number, onOpen: () => void,
+ *   onDuplicated: (id: string) => void, focusOn: (to: FocusTo) => void }} props
+ */
+function ModelRow({ row, index, onOpen, onDuplicated, focusOn }) {
   const duplicate = own(async () => {
     // A server-side copy (the key never reaches the page): the way to keep
     // a second parameter set — say, thinking off for aux — on one endpoint.
@@ -169,10 +191,18 @@ function ModelRow({ row, onOpen, onDuplicated }) {
     await loadConfig();
     onDuplicated(out.id);
   });
-  const remove = own(async () => {
-    if (!(await confirmDialog(t('cfg.deleteConfirm', { name: row.name })))) return;
+  const remove = own(async (button) => {
+    if (!(await confirmDialog(t('cfg.deleteConfirm', { name: row.name })))) {
+      button.focus();
+      return;
+    }
     await api.deleteModel(row.id);
     await loadConfig();
+    focusOn({ index });
+  });
+  const makeDefaultHere = own(async () => {
+    await makeDefault(row.id);
+    focusOn({ row: row.id });
   });
   const onKey = (/** @type {KeyboardEvent} */ e) => {
     // A key on one of the row's own buttons is that button's.
@@ -204,7 +234,7 @@ function ModelRow({ row, onOpen, onDuplicated }) {
         <${GhostButton} label=${t('cfg.duplicate')} onClick=${duplicate} />
         ${!row.isDefault &&
         html`
-          <${GhostButton} label=${t('cfg.makeDefault')} onClick=${own(() => makeDefault(row.id))} />
+          <${GhostButton} label=${t('cfg.makeDefault')} onClick=${makeDefaultHere} />
           <${GhostButton} label=${t('cfg.delete')} danger=${true} onClick=${remove} />
         `}
       </div>
@@ -258,9 +288,9 @@ function RoleRow({ config, role, label, hint, empty }) {
 
 /**
  * @param {{ config: any, onOpen: (id: string | null) => void,
- *   onDuplicated: (id: string) => void }} props
+ *   onDuplicated: (id: string) => void, focusOn: (to: FocusTo) => void }} props
  */
-function ModelList({ config, onOpen, onDuplicated }) {
+function ModelList({ config, onOpen, onDuplicated, focusOn }) {
   return html`
     <div>
       <div class="lv-cfg-pane-head">
@@ -272,12 +302,14 @@ function ModelList({ config, onOpen, onDuplicated }) {
       <div class="lv-model-list">
         ${!config.models.length && html`<div class="lv-cfg-hint">${t('cfg.emptyList')}</div>`}
         ${config.models.map(
-          (/** @type {any} */ p) => html`
+          (/** @type {any} */ p, /** @type {number} */ i) => html`
             <${ModelRow}
               key=${p.id}
               row=${rowView(config, p)}
+              index=${i}
               onOpen=${() => onOpen(p.id)}
               onDuplicated=${onDuplicated}
+              focusOn=${focusOn}
             />
           `,
         )}
@@ -315,29 +347,27 @@ function ModelList({ config, onOpen, onDuplicated }) {
  * @param {{ id: string, stored: any, draft: Draft, set: (patch: Partial<Draft>) => void }} props
  */
 function KeyField({ id, stored, draft, set }) {
-  const keyInput = useRef(/** @type {HTMLInputElement | null} */ (null));
-  const focusKey = useRef(false);
+  const box = useRef(/** @type {HTMLElement | null} */ (null));
+  const moved = useRef(false);
+  // A button that switched the mode is gone: the new mode's first control
+  // takes the focus (the key field, Replace, or what undoes a Clear).
   useLayoutEffect(() => {
-    if (focusKey.current && keyInput.current) keyInput.current.focus();
-    focusKey.current = false;
+    const first = /** @type {HTMLElement | null} */ (box.current?.querySelector('input, button'));
+    if (moved.current) first?.focus();
+    moved.current = false;
   }, [draft.keyMode]);
+  /** @param {Draft['keyMode']} keyMode */
+  const to = (keyMode) => () => {
+    moved.current = true;
+    set(keyMode === 'keep' ? { keyMode, key: '' } : { keyMode });
+  };
   const isSet = !!stored?.api_key?.set;
-  const keep = html`
-    <${GhostButton} label=${t('cfg.keep')} onClick=${() => set({ keyMode: 'keep', key: '' })} />
-  `;
-  const replace = html`
-    <${GhostButton}
-      label=${t('cfg.replace')}
-      onClick=${() => {
-        focusKey.current = true;
-        set({ keyMode: 'edit' });
-      }}
-    />
-  `;
+  const keep = html`<${GhostButton} label=${t('cfg.keep')} onClick=${to('keep')} />`;
+  const replace = html`<${GhostButton} label=${t('cfg.replace')} onClick=${to('edit')} />`;
   const mode = draft.keyMode;
   return html`
     <${Field} label=${t('cfg.apiKey')} id=${mode === 'edit' ? id : undefined}>
-      <div class="lv-cfg-key">
+      <div ref=${box} class="lv-cfg-key">
         ${mode === 'keep' &&
         html`
           <div class="lv-cfg-key-set">
@@ -346,7 +376,7 @@ function KeyField({ id, stored, draft, set }) {
               ${t('cfg.apiKeySet', { hint: stored.api_key.hint || '' })}
             </span>
             ${replace}
-            <${GhostButton} label=${t('cfg.clear')} onClick=${() => set({ keyMode: 'clear' })} />
+            <${GhostButton} label=${t('cfg.clear')} onClick=${to('clear')} />
           </div>
         `}
         ${mode === 'clear' &&
@@ -360,7 +390,6 @@ function KeyField({ id, stored, draft, set }) {
         ${mode === 'edit' &&
         html`
           <input
-            ref=${keyInput}
             class="lv-dialog-input lv-cfg-input"
             type="password"
             placeholder="sk-xxx"
@@ -428,7 +457,7 @@ function ExtraBody({ id, draft, set, area }) {
 /**
  * Add (`id` null) or edit a model. Everything typed is this component's
  * state; the stored model is read once, as the form opens.
- * @param {{ config: any, id: string | null, onBack: () => void, onSaved: () => void }} props
+ * @param {{ config: any, id: string | null, onBack: () => void, onSaved: (id: string) => void }} props
  */
 function ModelForm({ config, id, onBack, onSaved }) {
   const [stored] = useState(() => (id ? config.models.find((/** @type {any} */ m) => m.id === id) : null));
@@ -436,6 +465,10 @@ function ModelForm({ config, id, onBack, onSaved }) {
   const [saving, setSaving] = useState(false);
   // Hidden, the last error keeps its text (as it always has).
   const [error, setError] = useState({ text: '', shown: false });
+  const errorBox = useRef(/** @type {HTMLElement | null} */ (null));
+  useLayoutEffect(() => {
+    if (error.shown) errorBox.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
   /** good: null while nothing is said, or while a test runs. */
   const [probe, setProbe] = useState({
     busy: false,
@@ -507,12 +540,18 @@ function ModelForm({ config, id, onBack, onSaved }) {
       area.current?.focus();
       return;
     }
+    if (!body.model) {
+      setError({ text: t('cfg.modelIdRequired'), shown: true });
+      document.getElementById(ids.model)?.focus();
+      return;
+    }
     setSaving(true);
     setError((e) => ({ ...e, shown: false }));
     const firstSetup = !store.configured;
     try {
+      let savedId = stored?.id;
       if (stored) await api.updateModel(stored.id, body);
-      else await api.createModel(body);
+      else savedId = (await api.createModel(body)).id;
       await loadConfig();
       toast(t('cfg.saved'));
       if (firstSetup) {
@@ -521,7 +560,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
         location.reload();
         return;
       }
-      onSaved();
+      onSaved(savedId);
     } catch (err) {
       if (shown.current) setError({ text: message(err), shown: true });
       else {
@@ -649,7 +688,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
           <${ExtraBody} id=${ids.extra} draft=${draft} set=${set} area=${area} />
         <//>
       </div>
-      <div class="lv-cfg-error" hidden=${!error.shown}>
+      <div ref=${errorBox} class="lv-cfg-error" hidden=${!error.shown}>
         ${error.text}
       </div>
       <div class="lv-cfg-form-actions">
@@ -687,11 +726,15 @@ function ModelForm({ config, id, onBack, onSaved }) {
 
 // ---- the pane --------------------------------------------------------------------
 
-/** The list ⇄ a form, over the config as it is now. */
-function ModelsPane() {
+/** The list ⇄ a form, over the config as it is now. @param {{ root: HTMLElement }} props */
+function ModelsPane({ root }) {
   const [config, setConfig] = useState(cfg);
   const [failed, setFailed] = useState(/** @type {string | null} */ (null));
   const [view, setView] = useState(/** @type {View} */ (LIST));
+  // Set by an action only: a redraw for a change made elsewhere moves no focus.
+  const [focus, setFocus] = useState(/** @type {FocusTo | null} */ (null));
+  const shown = useRef(view);
+  shown.current = view;
 
   useLayoutEffect(() => {
     const off = store.on('config-loaded', () => setConfig(cfg()));
@@ -700,31 +743,64 @@ function ModelsPane() {
     return off;
   }, []);
 
+  useLayoutEffect(() => {
+    if (!focus) return;
+    /** @type {HTMLElement | null | undefined} */
+    let target = null;
+    if ('form' in focus) {
+      if (view.name === 'form' && view.key === focus.form) {
+        target = root.querySelector('.lv-cfg-form input:not([type=radio])');
+      }
+    } else if (view.name === 'list') {
+      const rows = root.querySelectorAll('.lv-model-row');
+      const at =
+        'row' in focus
+          ? config.models.findIndex((/** @type {any} */ m) => m.id === focus.row)
+          : Math.min(focus.index, rows.length - 1);
+      const add = /** @type {HTMLElement | null} */ (root.querySelector('.lv-cfg-pane-head button'));
+      target = /** @type {HTMLElement | undefined} */ (rows[at]) || add;
+    }
+    target?.focus();
+  }, [focus]);
+
   if (!config && failed) return html`<div class="lv-cfg-error">${failed}</div>`;
   if (!config) return html`<div class="lv-cfg-hint">…</div>`;
-  const open = (/** @type {string | null} */ id) => setView({ name: 'form', id, key: ++_forms });
-  const toList = () => setView(LIST);
+  const open = (/** @type {string | null} */ id) => {
+    const key = ++_forms;
+    setView({ name: 'form', id, key });
+    setFocus({ form: key });
+  };
+  const toList = (/** @type {string | null} */ id) => {
+    setView(LIST);
+    setFocus({ row: id });
+  };
   // A copy answered late opens only on the list it was asked from; a form
   // opened meanwhile stays, and the copy is in the list for later.
   const openCopy = (/** @type {string} */ id) => {
-    const key = ++_forms;
-    setView((now) => (now.name === 'list' ? { name: 'form', id, key } : now));
+    if (shown.current.name === 'list') open(id);
   };
   // config.json isn't writable: every write is refused (409), said up front.
   const readOnly = config.writable === false && t('cfg.readOnly', { file: config.scope.label });
   return html`
     ${readOnly && html`<div class="lv-cfg-notice" role="note">${readOnly}</div>`}
     ${view.name === 'list'
-      ? html`<${ModelList} config=${config} onOpen=${open} onDuplicated=${openCopy} />`
+      ? html`
+          <${ModelList}
+            config=${config}
+            onOpen=${open}
+            onDuplicated=${openCopy}
+            focusOn=${setFocus}
+          />
+        `
       : html`
           <${ModelForm}
             key=${view.key}
             config=${config}
             id=${view.id}
-            onBack=${toList}
-            onSaved=${() => {
-              const key = view.key;
-              setView((now) => (now.name === 'form' && now.key === key ? LIST : now));
+            onBack=${() => toList(view.id)}
+            onSaved=${(/** @type {string} */ id) => {
+              const now = shown.current;
+              if (now.name === 'form' && now.key === view.key) toList(id);
             }}
           />
         `}
@@ -741,6 +817,6 @@ function ModelsPane() {
 export function buildModelsPane() {
   const node = document.createElement('div');
   node.className = 'lv-cfg-pane';
-  render(html`<${ModelsPane} />`, node);
+  render(html`<${ModelsPane} root=${node} />`, node);
   return { node, dispose: () => render(null, node) };
 }

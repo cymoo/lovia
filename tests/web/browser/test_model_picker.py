@@ -185,7 +185,13 @@ def test_two_picks_in_one_chat_reach_the_server_in_the_order_made(
         pick(page, "Beta")
     pick(page, "Alpha")  # back on the default while Beta's answer is still out
     assert len(sent) == 1  # the second waits its turn: the server keeps the last
-    release()
+    # The chip says Alpha all along, so wait for the second pick's own answer.
+    with page.expect_response(
+        lambda r: (
+            r.request.method == "PATCH" and r.request.post_data_json == {"model": None}
+        )
+    ):
+        release()
     expect(page.locator(CHIP)).to_have_text("Alpha")
     assert [body["model"] for body in sent] == ["beta", None]
     load(page, f"{url}?session={CHAT}")

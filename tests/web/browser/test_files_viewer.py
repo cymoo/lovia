@@ -337,8 +337,15 @@ def test_a_file_git_sees_deleted_has_only_its_diff(page: Any, site: Site) -> Non
     expect(page.locator("#files-attach")).to_have_class(re.compile(r"\blv-hidden\b"))
     page.click("#files-viewer-back")
     page.click('#files-list .lv-file-row[data-path="app.py"]')
-    expect(page.locator("#files-viewer-body")).to_contain_text("x = 2")
+    # From Changes a changed file opens on its diff: both lines, Diff selected.
+    body = page.locator("#files-viewer-body")
+    expect(body).to_contain_text("x = 1")
+    expect(body).to_contain_text("x = 2")
+    expect(page.locator("#files-view-diff")).to_have_attribute("aria-selected", "true")
     expect(page.locator("#files-view-file")).to_be_enabled()
     expect(page.locator("#files-attach")).not_to_have_class(
         re.compile(r"\blv-hidden\b")
     )
+    page.click("#files-view-file")
+    expect(body).to_contain_text("x = 2")
+    expect(body).not_to_contain_text("x = 1")

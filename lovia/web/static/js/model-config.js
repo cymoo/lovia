@@ -14,11 +14,23 @@ import { t } from './i18n.js';
 import { toast } from './toast.js';
 import { confirmDialog, segmented } from './ui.js';
 import { icon } from './icons.js';
+import { latest } from './util.js';
 
-/** Fetch (or refresh) the masked config document into store.modelConfig. */
+const newestConfig = latest();
+const newestPick = latest();
+
+/**
+ * Fetch (or refresh) the masked config document into store.modelConfig. Of
+ * overlapping refreshes only the last one asked is kept: an older answer
+ * landing after it would put back the config from before a change.
+ */
 export async function loadConfig() {
-  store.modelConfig = await api.getConfig();
-  store.emit('config-loaded', store.modelConfig);
+  const mine = newestConfig();
+  const doc = await api.getConfig();
+  if (mine()) {
+    store.modelConfig = doc;
+    store.emit('config-loaded', doc);
+  }
   return store.modelConfig;
 }
 
@@ -1313,7 +1325,15 @@ async function pickModel(id) {
     _draftModel = value;
   } else {
     if (value === _chatModel) return;
-    await api.setSessionModel(store.sessionId, value);
+    const chat = store.sessionId;
+    const mine = newestPick();
+    await api.setSessionModel(chat, value);
+    if (!mine()) return; // picked again meanwhile: that one's answer says
+    // The list's row too: it is what the chip reads on coming back here.
+    const row = store.sessions.find((s) => s.id === chat);
+    if (row) row.model = value;
+    // Another chat is on screen by now: the pick was that one's, not this.
+    if (store.sessionId !== chat) return;
     _chatModel = value;
     // A reply in progress finishes on the model it began on.
     toast(t(store.streaming ? 'cfg.modelNextRun' : 'cfg.switched', { name }));

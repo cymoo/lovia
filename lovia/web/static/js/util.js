@@ -438,6 +438,21 @@ export function spaced(before, text, after) {
   return (lead ? ' ' : '') + text + (trail ? ' ' : '');
 }
 
+/**
+ * For answers that may land out of order: call the result when asking, and
+ * the function that returns when the answer is in — true while no later ask
+ * was made. `const newest = latest(); … const mine = newest(); await …;
+ * if (!mine()) return;`
+ * @returns {() => () => boolean}
+ */
+export function latest() {
+  let asked = 0;
+  return () => {
+    const mine = ++asked;
+    return () => mine === asked;
+  };
+}
+
 export function uploadFailedText(name, err) {
   const base = t('composer.uploadFailed', { name });
   return err?.message ? `${base} — ${err.message}` : base;

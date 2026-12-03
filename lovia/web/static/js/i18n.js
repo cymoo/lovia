@@ -914,6 +914,8 @@ const MESSAGES = {
     'cfg.save': '保存',
     'cfg.cancel': '取消',
     'cfg.saved': '已保存',
+    'cfg.saveFailed': '{name} 未能保存：{error}',
+    'cfg.modelIdRequired': '请填写模型 ID',
     'cfg.roles': '角色指派',
     'cfg.roleVision': '视觉理解',
     'cfg.roleVisionHint': '对话模型不支持图片时，由它代看（describe_image）',
@@ -1982,6 +1984,8 @@ const EN = {
   'cfg.save': 'Save',
   'cfg.cancel': 'Cancel',
   'cfg.saved': 'Saved',
+  'cfg.saveFailed': 'Could not save {name}: {error}',
+  'cfg.modelIdRequired': 'Model ID is required',
   'cfg.roles': 'Role assignment',
   'cfg.roleVision': 'Vision',
   'cfg.roleVisionHint':

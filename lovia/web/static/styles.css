@@ -8960,7 +8960,8 @@ body.lv-files-resizing {
 .lv-cfg-extra textarea.lv-invalid {
   border-color: var(--lv-danger);
 }
-.lv-cfg-extra-error {
+.lv-cfg-extra-error,
+.lv-cfg-field-error {
   color: var(--lv-danger);
 }
 .lv-cfg-extra-chips {
@@ -9035,6 +9036,10 @@ body.lv-files-resizing {
   border-color: transparent;
   background: var(--lv-accent-soft);
 }
+.lv-cfg-test-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 .lv-cfg-test-result {
   font-size: 12px;
   color: var(--lv-muted);
@@ -9104,6 +9109,11 @@ body.lv-files-resizing {
 }
 .lv-cfg-form-actions[hidden] {
   display: none;
+}
+/* What a form scrolls into view — by focus, Tab or script — stops clear of
+   its sticky bar (47px on one line) rather than under it. */
+.lv-settings-pane-host:has(.lv-cfg-form-actions) {
+  scroll-padding-bottom: 56px;
 }
 /* A field's label with a control of its own at the row's end (MCP's
    Show secrets). */

@@ -15,10 +15,29 @@ import { toast } from './toast.js';
 import { confirmDialog, segmented } from './ui.js';
 import { icon } from './icons.js';
 
-/** Fetch (or refresh) the masked config document into store.modelConfig. */
+// Refreshes are numbered as asked; `_configShown` is the one in the cache.
+let _configAsked = 0;
+let _configShown = 0;
+/**
+ * A chat's picks still on their way: the last one's value and its answer.
+ * @type {Map<string, { value: string | null, sent: Promise<any> }>}
+ */
+const _picks = new Map();
+
+/**
+ * Fetch (or refresh) the masked config document into store.modelConfig.
+ * Overlapping refreshes apply in the order asked, never backwards: an
+ * answer older than the one in the cache is dropped, as it would put back
+ * the config from before a change. Each caller gets what the cache holds.
+ */
 export async function loadConfig() {
-  store.modelConfig = await api.getConfig();
-  store.emit('config-loaded', store.modelConfig);
+  const mine = ++_configAsked;
+  const doc = await api.getConfig();
+  if (mine > _configShown) {
+    _configShown = mine;
+    store.modelConfig = doc;
+    store.emit('config-loaded', doc);
+  }
   return store.modelConfig;
 }
 
@@ -1312,8 +1331,26 @@ async function pickModel(id) {
   if (!store.sessionId) {
     _draftModel = value;
   } else {
-    if (value === _chatModel) return;
-    await api.setSessionModel(store.sessionId, value);
+    const chat = store.sessionId;
+    const before = _picks.get(chat);
+    if (value === (before ? before.value : _chatModel)) return;
+    // One at a time per chat, in the order picked: the server keeps the last
+    // to arrive, and that has to be the last one picked.
+    const sent = (before ? before.sent.catch(() => {}) : Promise.resolve()).then(() =>
+      api.setSessionModel(chat, value),
+    );
+    const mine = { value, sent };
+    _picks.set(chat, mine);
+    try {
+      await sent;
+    } finally {
+      if (_picks.get(chat) === mine) _picks.delete(chat);
+    }
+    // The list's row too: it is what the chip reads on coming back here.
+    const row = store.sessions.find((s) => s.id === chat);
+    if (row) row.model = value;
+    // Another chat is on screen by now: the pick was that one's, not this.
+    if (store.sessionId !== chat) return;
     _chatModel = value;
     // A reply in progress finishes on the model it began on.
     toast(t(store.streaming ? 'cfg.modelNextRun' : 'cfg.switched', { name }));

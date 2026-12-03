@@ -119,13 +119,18 @@ def held(page: Any, pattern: str) -> Callable[[], None]:
 
     def release() -> None:
         assert waiting, f"nothing asked for {pattern}: the test proves nothing"
-        for route in waiting:
-            url = route.request.url
-            with page.expect_response(lambda r, url=url: r.url == url) as answer:
-                route.continue_()
-            answer.value.finished()  # the body too, not only the headers
-        waiting.clear()
+
+        def let_go() -> None:
+            while waiting:
+                route = waiting.pop(0)
+                url = route.request.url
+                with page.expect_response(lambda r, url=url: r.url == url) as answer:
+                    route.continue_()
+                answer.value.finished()  # the body too, not only the headers
+
+        let_go()
         page.unroute(pattern)
+        let_go()  # one the page sent on hearing an answer, before the unroute
         # The answers are in; give the page's handlers their turn to draw.
         page.evaluate(
             "() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 50)))"

@@ -1,25 +1,19 @@
 // Chat streaming, SSE handling, message rendering.
-import { applyStaticI18n, currentLang, t } from './i18n.js';
+import { currentLang, t } from './i18n.js';
 import { store } from './store.js';
 import { draftWorkspaceMode } from './workspace-mode.js';
-import { cfg, chatModelInfo, chatModelSeesImages, draftChatModel } from './model-config.js';
+import { cfg, chatModelSeesImages, draftChatModel } from './model-config.js';
 import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from './workspaces.js';
 import { toast } from './toast.js';
 import { api, apiError, basePath, readSSE } from './api.js';
-import { addCodeBlockControls, copyToClipboard, openImageLightbox, showDialog } from './ui.js';
-import { fmtElapsed } from './elapsed.js';
+import { copyToClipboard } from './ui.js';
 import {
   forkChat,
   liveTasks,
   loadSessions,
   offerToStop,
   offerToStopTasks,
-  switchSession,
-  updateSessionTitle,
 } from './sessions.js';
-import { reportOf } from './subagent-report.js';
-import { processExitsOf } from './process-notice.js';
-import { taskName } from './background-items.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from './diagrams.js';
 import { changedFile, noteChanged } from './changed-files.js';
@@ -28,10 +22,6 @@ import { enterToSend, openSettings } from './settings.js';
 import { readFollowups, writeFollowups, dropFollowups } from './followup-cache.js';
 import {
   cloneTemplate,
-  formatBytes,
-  formatDateTime,
-  formatTimeSmart,
-  highlightIn,
   isImagePath,
   renderMarkdownInto,
   sanitizedFragment,
@@ -42,7 +32,6 @@ import {
 import {
   STALE_TOOLS,
   buildToolNode,
-  fillParams,
   findPendingToolNode,
   findToolNode,
   refreshTool,
@@ -51,28 +40,18 @@ import {
   toolKey,
 } from './tools.js';
 import {
-  approvalHeading,
   approvalOutcome,
   askedTool,
-  badgeText,
   outcomeText,
-  pendingTaskApprovals,
   ranAfter,
   scopeList,
-  scopePick,
-  scopeReach,
-  scopeTag,
-  shellArgs,
-  shellMeta,
-  foldCommand,
-  splitNote,
 } from './approvals.js';
 import { BlockStream } from './stream-blocks.js';
 import { createSendQueue } from './send-queue.js';
 import { initSkillMenu } from './skill-menu.js';
 import { findCommand, runCommand } from './commands.js';
 import { initFileMenu } from './file-menu.js';
-import { isStep, placeStep, removeStep } from './activity.js';
+import { removeStep } from './activity.js';
 import {
   fillPlanRow,
   initPlan,
@@ -93,19 +72,35 @@ import {
   rerenderComponents,
   watchComponents,
 } from './components.js';
+import {
+  announce,
+  appendBubbleContent,
+  contentText,
+  ensureFooter,
+  highlightCode,
+  makeTurn,
+  promptEl,
+  setTurnTimestamp,
+} from './chat-dom.js';
+import { appendUserText } from './chat-notices.js';
+import { buildApprovalCard, setApprovalBadge } from './chat-approvals.js';
+import {
+  _staleMeterSessions,
+  appendContextCompacted,
+  contextFill,
+  formatTokens,
+  hideContextMeter,
+  initContextRing,
+  noteRunWindow,
+  updateContextMeter,
+} from './chat-context.js';
+import { renderEmptyState } from './chat-welcome.js';
+import { pollForTitle, stopTitlePolling } from './chat-title.js';
+import { makeAttachChip, makeAttachmentsBlock, queuedAttachments } from './chat-attachments.js';
 
-// ---- Markdown & Highlighting -------------------------------------------
-// marked / DOMPurify / hljs / mermaid arrive from CDN <script> tags and may
-// be absent (offline, blocked CDN, SRI failure). Rendering helpers live in
-// util.js (shared with the Files panel) and degrade to escaped text.
-if (typeof marked !== 'undefined') marked.setOptions({ gfm: true, breaks: false });
-
-// Exported for scripts/bench_stream_render.py, which times the real flush.
-export function highlightCode(container, opts = {}) {
-  highlightIn(container, opts); // shared cached hljs pass (util.js)
-  // Copy buttons + language labels don't need hljs — keep them offline.
-  addCodeBlockControls(container);
-}
+// Moved to the modules above; still exported from here.
+export { highlightCode, initContextRing, renderEmptyState };
+export { showGrants } from './chat-approvals.js';
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
 // The same test as the files-changed card, so the two never disagree: a call
@@ -259,70 +254,6 @@ function flushRender(force = false) {
   // also highlights everything, so its cost isn't representative anyway.
   if (!force) _lastFlushMs = performance.now() - t0;
   scrollDown();
-}
-
-// ---- Templates ---------------------------------------------------------
-function makeTurn(role, ts) {
-  const node = cloneTemplate('tmpl-turn');
-  node.classList.add(`lv-${role}`);
-  node.dataset.role = role;
-  setTurnTimestamp(node, ts);
-  return node;
-}
-
-function setTurnTimestamp(turn, ts = Date.now()) {
-  if (!turn) return;
-  // Compact display ("14:32" today), full form in the tooltip.
-  turn.dataset.timestamp = formatTimeSmart(ts);
-  turn.dataset.timestampFull = formatDateTime(ts, { seconds: true });
-  const timestamp = turn.querySelector('.lv-turn-footer .lv-timestamp');
-  if (timestamp) {
-    timestamp.textContent = turn.dataset.timestamp;
-    timestamp.title = turn.dataset.timestampFull;
-  }
-}
-
-function contentText(content) {
-  if (content == null) return '';
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content))
-    return content.map((p) => (typeof p === 'string' ? p : p.text ?? '')).join('');
-  return String(content);
-}
-
-function ensureFooter(bubble) {
-  if (!bubble) return null;
-  let footer = bubble.querySelector(':scope > .lv-turn-footer');
-  if (!footer) {
-    footer = document.createElement('div');
-    footer.className = 'lv-turn-footer';
-    const timestamp = document.createElement('span');
-    timestamp.className = 'lv-timestamp';
-    footer.appendChild(timestamp);
-  }
-  const timestamp = footer.querySelector('.lv-timestamp');
-  const turn = bubble.closest('.lv-turn');
-  if (timestamp && turn?.dataset.timestamp) {
-    timestamp.textContent = turn.dataset.timestamp;
-    timestamp.title = turn.dataset.timestampFull || '';
-  }
-  bubble.appendChild(footer);
-  return footer;
-}
-
-function appendBubbleContent(bubble, node) {
-  if (!bubble || !node) return;
-  // Content lands above the tail: the files-changed card, the waiting dots
-  // (syncAwaiting), else the footer — so a step still sees the activity
-  // group it extends.
-  const tail = bubble.querySelector(
-    ':scope > .lv-changed, :scope > .lv-awaiting, :scope > .lv-turn-footer',
-  );
-  if (isStep(node)) {
-    placeStep(bubble, node, tail);
-    return;
-  }
-  bubble.insertBefore(node, tail);
 }
 
 // ---- Date separators -----------------------------------------------------
@@ -595,164 +526,6 @@ export function appendUserTurn(
   renderMessageActions(previousTurn(node)?.querySelector('.lv-bubble'));
   scrollDown();
   return node;
-}
-
-/**
- * A user turn's text. A background task's report draws as a collapsed card,
- * the turn marked `lv-report`: it stays a user turn for refs and rewinds (it
- * is one in the transcript), but no one typed it — ↑ recall and the edit
- * pencil skip it, and it carries no message actions.
- * @param {HTMLElement} turn
- * @param {Element | null} bubble
- * @param {string} text
- * @param {string | null} [origin] Who produced the turn, when its record says.
- */
-function appendUserText(turn, bubble, text, origin) {
-  const report = reportOf(text, origin);
-  if (report) {
-    turn.classList.add('lv-report');
-    appendBubbleContent(bubble, makeReportCard(report));
-    return;
-  }
-  const exits = processExitsOf(text, origin);
-  if (exits) {
-    // A background command that ended on its own, told to the model so it
-    // can carry on: one card per command, like a report.
-    turn.classList.add('lv-report');
-    for (const exit of exits) appendBubbleContent(bubble, makeExitCard(exit));
-    return;
-  }
-  if (origin === 'runtime') {
-    // The runner's own words to the model — an output guardrail's feedback,
-    // an output-repair request. Like a report, a turn no one typed: a notice
-    // across the column, with no actions.
-    turn.classList.add('lv-report', 'lv-runtime');
-    appendBubbleContent(
-      bubble,
-      makeNoticeCard({ glyph: 'rotate-ccw', title: t('chat.sentBack'), text, plain: true }),
-    );
-    return;
-  }
-  const body = document.createElement('div');
-  body.className = 'lv-body';
-  body.textContent = text;
-  appendBubbleContent(bubble, body);
-}
-
-/**
- * @param {import('./subagent-report.js').SubagentReport} r
- * @returns {HTMLElement}
- */
-function makeReportCard(r) {
-  // The task's run-scoped id (t1) and agent are the model's words, not the
-  // user's: left out.
-  const meta = document.createElement('span');
-  meta.className = 'lv-report-meta';
-  meta.textContent = fmtElapsed(r.elapsed);
-  const status = document.createElement('span');
-  status.className = `lv-context-trigger lv-context-trigger--${r.ok ? 'proactive' : 'reactive'}`;
-  status.textContent = t(r.ok ? 'task.completed' : 'task.failed');
-  return makeNoticeCard({
-    glyph: 'bot',
-    title: t('report.title'),
-    marks: [meta, status],
-    text: r.body,
-  });
-}
-
-/**
- * What the command was for (the title the model gave it) under the head,
- * opening to the command itself. Exit 0 reads as done; anything else names
- * its code, in the failure tone.
- * @param {import('./process-notice.js').ProcessExit} exit
- * @returns {HTMLElement}
- */
-function makeExitCard(exit) {
-  const marks = [];
-  if (exit.code !== null) {
-    const status = document.createElement('span');
-    const ok = exit.code === 0;
-    status.className = `lv-context-trigger lv-context-trigger--${ok ? 'proactive' : 'reactive'}`;
-    status.textContent = ok ? t('task.completed') : t('process.exitCode', { code: exit.code });
-    marks.push(status);
-  }
-  const command = `$ ${exit.command}`;
-  const named = exit.title !== exit.command;
-  const card = makeNoticeCard({
-    glyph: 'terminal',
-    title: t('process.title'),
-    marks,
-    text: command,
-    preview: named ? exit.title : undefined,
-    plain: true,
-  });
-  card.classList.add('lv-process-card');
-  return card;
-}
-
-/**
- * A notice card for a turn no one typed: a titled head with the text's first
- * line under it, opening to the whole text. Text that is that one line has
- * nothing more to open to, and none at all leaves the head alone.
- * @param {{ glyph: string, title: string, marks?: HTMLElement[], text: string, preview?: string, plain?: boolean }} opts
- *   `plain`: the text is shown as written (what a program said to the model),
- *   not rendered as Markdown. `preview`: the line under the head, when it is
- *   not the text's first (the text then always opens).
- * @returns {HTMLElement}
- */
-function makeNoticeCard({ glyph, title, marks = [], text, preview: headline, plain = false }) {
-  // The head is the toggle: what it shows stays put when the text opens
-  // under it.
-  const card = document.createElement('details');
-  card.className = 'lv-context-notice lv-report-card';
-  const head = document.createElement('summary');
-  const row = document.createElement('div');
-  row.className = 'lv-context-row';
-  row.innerHTML = icon(glyph, { size: 13, cls: 'lv-context-icon' });
-  const name = document.createElement('span');
-  name.className = 'lv-context-title';
-  name.textContent = title;
-  row.append(name, ...marks);
-  head.append(row);
-  card.append(head);
-  const lines = text.split('\n').filter((line) => line.trim());
-  if (!lines.length) {
-    card.classList.add('lv-report-empty');
-    head.addEventListener('click', (e) => e.preventDefault()); // nothing to open
-    return card;
-  }
-  const preview = document.createElement('div');
-  preview.className = 'lv-context-detail lv-report-preview';
-  // Its first line as words: no heading, list or emphasis marks.
-  preview.textContent =
-    headline ??
-    (plain ? lines[0].trim() : lines[0].replace(/^[\s#>*+-]+/, '').replace(/[*_`]/g, ''));
-  head.append(preview);
-  if (plain && lines.length === 1 && headline === undefined) {
-    // All of it is on show already, wrapped rather than cut short.
-    card.classList.add('lv-report-empty', 'lv-report-whole');
-    head.addEventListener('click', (e) => e.preventDefault());
-    return card;
-  }
-  const chevron = document.createElement('span');
-  chevron.className = 'lv-report-chevron';
-  chevron.innerHTML = icon('chevron-down', { size: 14 });
-  row.append(chevron);
-  const body = document.createElement('div');
-  body.className = 'lv-report-body lv-body';
-  card.append(body);
-  // Rendered on first open: a report runs to thousands of characters.
-  card.addEventListener('toggle', () => {
-    if (!card.open || body.childNodes.length) return;
-    if (plain) {
-      body.classList.add('lv-report-plain');
-      body.textContent = text.trim();
-      return;
-    }
-    renderMarkdownInto(body, text, { agent: store.agent });
-    highlightCode(body);
-  });
-  return card;
 }
 
 /** @param {Element} node @returns {Element | null} The nearest `.lv-turn` above. */
@@ -1136,322 +909,6 @@ function showWaitingCard(call) {
 }
 
 /**
- * An approval card for `call`, decided for the run of `sessionId` that asked
- * it — this chat's, or one of its tasks' (the task tray). `decided` runs at
- * the click, before the server confirms; `remembered` once the server has
- * saved what "always allow" picked; `resumed`, when given, once the answer
- * resumed a run suspended on the card; `failed`, when given, if the decision
- * never reached the server.
- * @param {{ id: string, name: string, arguments: string, reason?: string, scopes?: string[], expires_at?: number | null }} call
- * @param {string} sessionId
- * @param {{ decided: (decision: 'approve' | 'deny', reason: string) => void, remembered: (text: string) => void, resumed?: () => void, failed?: (err: Error & { code?: string }) => void }} hooks
- * @returns {HTMLElement}
- */
-function buildApprovalCard(call, sessionId, { decided, remembered, resumed, failed }) {
-  const scopes = call.scopes ?? [];
-  const node = /** @type {HTMLElement} */ (cloneTemplate('tmpl-approval'));
-  node.dataset.callId = call.id;
-  // The question leads, in the UI's words; the server's reason (only when
-  // something stands out) goes under it; the call itself stays visible below,
-  // because a summary can be wrong and the arguments cannot.
-  const heading = approvalHeading(call.name, call.arguments);
-  node.tabIndex = -1;
-  node.setAttribute('role', 'group');
-  node.setAttribute('aria-label', heading);
-  const head = node.querySelector('.lv-approval-head');
-  if (head) {
-    head.textContent = heading;
-    if (call.reason) {
-      const why = document.createElement('div');
-      why.className = 'lv-approval-why';
-      why.textContent = call.reason;
-      head.after(why);
-    }
-  }
-  node.querySelector('.lv-approve').textContent = t('approval.approve');
-  node.querySelector('.lv-decline').textContent = t('approval.deny');
-  // The model's own summary goes apart from what acts, marked as its words.
-  const { note, rest } = splitNote(call.arguments);
-  /** @type {Element | null} */
-  let argsEl = node.querySelector('.lv-approval-args');
-  const shell = shellArgs(call.name, rest);
-  if (shell) {
-    // The heading already says it runs a command: the command is the card.
-    node.querySelector('.lv-approval-name')?.remove();
-    const block = buildShellCommand(shell);
-    argsEl?.replaceWith(block);
-    argsEl = block;
-  } else {
-    node.querySelector('.lv-approval-name').textContent = call.name;
-    fillParams(argsEl, rest);
-  }
-  if (note) {
-    const said = document.createElement('div');
-    said.className = 'lv-approval-note';
-    said.textContent = note;
-    said.title = t('approval.modelNote');
-    argsEl?.before(said);
-  }
-
-  const actions = node.querySelector('.lv-approval-actions');
-  // Offered only when the server names what it would cover; the label lists
-  // exactly that, one chip per scope; the user may keep only some of them.
-  const pick = scopePick(scopes);
-  if (scopes.length) actions?.before(buildScopePicker(scopes, pick));
-  // An optional reason for denying, passed to the model with the denial so it
-  // changes course instead of retrying the same thing. Multi-line; ⌘/Ctrl+Enter
-  // denies with it.
-  const why = document.createElement('textarea');
-  why.className = 'lv-approval-reason';
-  why.rows = 1;
-  why.placeholder = t('approval.denyReason');
-  why.setAttribute('aria-label', t('approval.denyReason'));
-  why.setAttribute('aria-keyshortcuts', 'Meta+Enter Control+Enter');
-  why.addEventListener('input', () => {
-    why.style.height = 'auto';
-    why.style.height = `${Math.min(why.scrollHeight, 160)}px`;
-  });
-  why.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
-      e.preventDefault();
-      resolve('deny');
-    }
-  });
-  actions?.before(why);
-  // No deadline on the card: one left unanswered suspends its run and stays
-  // open (suspendApproval), so nothing is lost by answering late.
-
-  /** @param {'approve' | 'deny'} decision */
-  const resolve = async (decision) => {
-    if (!node.isConnected) return; // already decided
-    const kept = decision === 'approve' ? pick.picked() : [];
-    const reason = decision === 'deny' ? why.value.trim() : '';
-    // Decided at once; the server's approval_resolved confirms (or corrects:
-    // a click that lost the race to the timeout). What was remembered is said
-    // only once the server has saved it — a failed save, or another tab that
-    // answered first, must not leave a "remembered" behind.
-    decided(decision, reason);
-    try {
-      const res = await api.approve({
-        session_id: sessionId,
-        call_id: call.id,
-        decision,
-        remember: kept.length > 0,
-        scopes: kept,
-        reason,
-      });
-      if (res.resumed) resumed?.();
-      if (!kept.length) return;
-      if (res.remembered) {
-        remembered(t('approval.remembered', { scopes: scopeList(kept) }));
-      } else {
-        toast(t('approval.notRemembered'), { type: 'error' });
-      }
-    } catch (err) {
-      console.error(err);
-      failed?.(/** @type {Error & { code?: string }} */ (err));
-    }
-  };
-  node.querySelector('.lv-approve').addEventListener('click', () => resolve('approve'));
-  node.querySelector('.lv-decline').addEventListener('click', () => resolve('deny'));
-  return node;
-}
-
-/**
- * A shell approval's command, one frame with no scrollbar of its own: shown
- * whole, or folded past a length behind a button that says how much is left
- * (foldCommand); the non-default options go under it.
- * @param {{ command: string, cwd: string | null, timeout: number | null, background: boolean }} shell
- * @returns {HTMLElement}
- */
-function buildShellCommand(shell) {
-  const wrap = document.createElement('div');
-  wrap.className = 'lv-approval-shell';
-  const frame = document.createElement('div');
-  frame.className = 'lv-approval-command';
-  const code = document.createElement('pre');
-  const { shown, hidden } = foldCommand(shell.command);
-  code.textContent = shown;
-  frame.append(code);
-  if (hidden) {
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'lv-approval-more';
-    more.textContent = t('approval.moreLines', { n: hidden });
-    more.addEventListener('click', () => {
-      code.textContent = shell.command;
-      // Focus stays on the card, not on the button it just took away.
-      code.tabIndex = -1;
-      code.focus({ preventScroll: true });
-      more.remove();
-    });
-    frame.append(more);
-  }
-  wrap.append(frame);
-  const meta = shellMeta(shell);
-  if (meta) {
-    const line = document.createElement('div');
-    line.className = 'lv-approval-meta';
-    line.textContent = meta;
-    wrap.append(line);
-  }
-  return wrap;
-}
-
-// ---- A task's approvals, in the chat that spawned it -----------------------
-// A subagent task runs in a chat of its own that nobody is looking at, so its
-// pending approval is offered here as well, above the composer: the open
-// chat's tasks (store.currentTasks) whose live run waits on one
-// (GET /api/runs' pending_approval, kept current by /api/events' run_status).
-// The task's own chat still shows its card; the first answer settles both.
-
-const taskTray = document.getElementById('task-approvals');
-/** The tray's items, by `${task}:${call}`. */
-const _trayItems = new Map();
-/**
- * The request answered here, by task, as JSON: kept out while the runs
- * snapshot still shows that very request (see pendingTaskApprovals).
- * @type {Map<string, string>}
- */
-const _trayDecided = new Map();
-
-function renderTaskApprovals() {
-  if (!taskTray) return;
-  const want = pendingTaskApprovals(
-    store.currentTasks || [],
-    store.runsBySession,
-    store.sessionId,
-    _trayDecided,
-  );
-  for (const [key, item] of _trayItems) {
-    // A provider may reuse a call id: a card shown for an older request
-    // under it is replaced, or Approve would answer one it doesn't show.
-    const wanted = want.get(key);
-    if (wanted && item.dataset.request === JSON.stringify(wanted.call)) continue;
-    item.remove();
-    _trayItems.delete(key);
-  }
-  for (const [key, { task, call }] of want) {
-    if (_trayItems.has(key)) continue;
-    const item = document.createElement('div');
-    item.className = 'lv-task-approval';
-    item.dataset.request = JSON.stringify(call);
-    const card = buildApprovalCard(call, task.id, {
-      decided: () => {
-        _trayDecided.set(task.id, JSON.stringify(call));
-        _trayItems.delete(key);
-        const hadFocus = item.contains(document.activeElement);
-        item.remove();
-        taskTray.hidden = _trayItems.size === 0;
-        if (hadFocus) promptEl?.focus({ preventScroll: true });
-      },
-      remembered: (text) => toast(text),
-      // Still waiting, as far as anyone knows: offer it again — unless the
-      // server says it is no longer pending (answered elsewhere, timed out).
-      failed: (err) => {
-        if (err.code === 'approval_not_found') return;
-        _trayDecided.delete(task.id);
-        toast(t('approval.notSent'), { type: 'error' });
-        renderTaskApprovals();
-      },
-    });
-    // Whose it is leads the card: otherwise it reads as this chat's own.
-    card.prepend(taskApprovalFrom(task));
-    card.setAttribute('aria-label', `${t('task.approvalFrom')} ${taskName(task)}: ${card.getAttribute('aria-label')}`);
-    item.append(card);
-    _trayItems.set(key, item);
-    taskTray.append(item);
-    // Said, not focused: whoever is typing in the composer keeps the keyboard.
-    announce(t('a11y.taskApprovalNeeded', { task: taskName(task), name: askedTool(call.name, call.arguments) }));
-  }
-  taskTray.hidden = _trayItems.size === 0;
-}
-
-
-/** "🤖 Subtask · dig into …   Open task" atop a task's card: the report
- * card's glyph, so the request and the report it leads to read as one. */
-function taskApprovalFrom(task) {
-  const head = document.createElement('div');
-  head.className = 'lv-task-approval-from';
-  head.innerHTML = icon('bot', { size: 13 });
-  const who = document.createElement('span');
-  who.className = 'lv-task-approval-who';
-  who.textContent = t('task.approvalFrom');
-  const title = document.createElement('span');
-  title.className = 'lv-task-approval-title';
-  title.textContent = taskName(task);
-  title.title = taskName(task);
-  const open = document.createElement('button');
-  open.type = 'button';
-  open.className = 'lv-task-approval-open';
-  open.textContent = t('task.open');
-  open.addEventListener('click', () => void switchSession(task.id));
-  head.append(who, title, open);
-  return head;
-}
-
-store.on('tasks-changed', renderTaskApprovals);
-// Another chat (or a new one) is on screen: the cards of the last one's tasks
-// go now, not when its task list is next fetched.
-store.on('session-switched', renderTaskApprovals);
-store.on('reset-chat-view', renderTaskApprovals);
-
-/**
- * "Always allow in this chat", picked per scope: the checkbox takes them all
- * (or none), each chip includes or leaves out its own; a chip clicked first
- * picks just itself. The checkbox mirrors the pick — checked, indeterminate,
- * empty — and the group's `data-pick` styles the chips to match.
- * @param {string[]} scopes
- * @param {ReturnType<typeof scopePick>} pick
- */
-function buildScopePicker(scopes, pick) {
-  const group = document.createElement('div');
-  group.className = 'lv-approval-always';
-  group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', t('approval.always'));
-  const toggle = document.createElement('label');
-  toggle.className = 'lv-approval-always-toggle';
-  const box = document.createElement('input');
-  box.type = 'checkbox';
-  const text = document.createElement('span');
-  text.textContent = t('approval.always');
-  toggle.append(box, text);
-  const chips = scopes.map((scope) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'lv-scope';
-    chip.textContent = scopeTag(scope);
-    chip.title = [t('approval.scopeToggle', { scope }), scopeReach(scope)]
-      .filter(Boolean)
-      .join('\n');
-    chip.addEventListener('click', () => {
-      pick.toggle(scope);
-      sync();
-    });
-    return chip;
-  });
-  const hint = document.createElement('span');
-  hint.className = 'lv-approval-pick-hint';
-  hint.textContent = t('approval.pickHint');
-  box.addEventListener('change', () => {
-    pick.setAll(box.checked);
-    sync();
-  });
-  const sync = () => {
-    const state = pick.state();
-    group.dataset.pick = state;
-    box.checked = state !== 'none';
-    box.indeterminate = state === 'some';
-    chips.forEach((chip, i) => chip.setAttribute('aria-pressed', String(pick.has(scopes[i]))));
-  };
-  group.append(toggle, ...chips);
-  // Leaving one out only means something when there are several.
-  if (scopes.length > 1) group.append(hint);
-  sync();
-  return group;
-}
-
-/**
  * Record how a request went: the card goes, the outcome becomes the badge on
  * the call's tool row. The server's `approval_resolved` has the last word (it
  * may correct a click that came too late); repeating the same outcome keeps
@@ -1515,35 +972,6 @@ function noteRemembered(id, text) {
   if (row) setApprovalBadge(row, entry);
 }
 
-/**
- * The approval badge on a tool row's summary, beside its title and before
- * its hover actions. "Auto-approved" is a button: it opens the grants that
- * answered the call.
- * @param {HTMLElement} row
- * @param {{ outcome?: import('./approvals.js').ApprovalOutcome, title?: string }} entry
- */
-function setApprovalBadge(row, { outcome, title }) {
-  const summary = row.querySelector('summary');
-  if (!summary || !outcome) return;
-  summary.querySelector(':scope > .lv-tool-approval')?.remove();
-  const badge =
-    outcome === 'auto' ? document.createElement('button') : document.createElement('span');
-  badge.className = `lv-tool-approval lv-${outcome}`;
-  badge.textContent = badgeText(outcome);
-  if (title) badge.title = title;
-  if (badge instanceof HTMLButtonElement) {
-    badge.type = 'button';
-    badge.addEventListener('click', (e) => {
-      e.preventDefault(); // inside <summary>: don't toggle the card
-      e.stopPropagation();
-      showGrants();
-    });
-  }
-  const actions = summary.querySelector(':scope > .lv-tool-open-file, :scope > .lv-tool-source');
-  if (actions) actions.before(badge);
-  else summary.append(badge);
-}
-
 /** @param {{ id: string, approved: boolean, cause: 'user' | 'cancel' | 'policy' }} data */
 function resolveApproval(data) {
   // The server's word: a click's failed send (its response lost after the
@@ -1564,72 +992,6 @@ function resolveApproval(data) {
   // Approved elsewhere (another tab): the call runs now.
   if (data.approved) setToolStatus(findToolNode(data.id), 'running');
   else drawRefused(data.id);
-}
-
-/** The chat's remembered approvals, each with a Revoke button. */
-export async function showGrants() {
-  let grants = [];
-  try {
-    grants = await api.listGrants(store.sessionId);
-  } catch (err) {
-    toast(err.message || t('grants.loadFailed'), { type: 'error' });
-    return;
-  }
-  const body = document.createElement('div');
-  body.className = 'lv-grants';
-  const title = document.createElement('h3');
-  title.textContent = t('grants.title');
-  body.append(title);
-  const hint = document.createElement('p');
-  hint.className = 'lv-grants-hint';
-  hint.textContent = t('grants.hint');
-  body.append(hint);
-  const list = document.createElement('ul');
-  list.className = 'lv-grants-list';
-  const empty = document.createElement('p');
-  empty.className = 'lv-grants-empty';
-  empty.textContent = t('grants.empty');
-  const sync = () => empty.toggleAttribute('hidden', list.children.length > 0);
-  for (const g of grants) {
-    const row = document.createElement('li');
-    row.className = 'lv-grant' + (g.active ? '' : ' lv-grant-inactive');
-    const scope = document.createElement('code');
-    scope.textContent = scopeTag(g.scope);
-    scope.title = [g.scope, scopeReach(g.scope)].filter(Boolean).join('\n');
-    row.append(scope);
-    if (!g.active) {
-      const note = document.createElement('span');
-      note.className = 'lv-grant-note';
-      note.textContent = t('grants.inactive');
-      note.title = g.context;
-      row.append(note);
-    }
-    const revoke = document.createElement('button');
-    revoke.type = 'button';
-    revoke.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    revoke.textContent = t('grants.revoke');
-    revoke.addEventListener('click', async () => {
-      revoke.disabled = true;
-      try {
-        await api.revokeGrant(store.sessionId, g.scope, g.context);
-        row.remove();
-        sync();
-      } catch (err) {
-        revoke.disabled = false;
-        toast(err.message || t('grants.revokeFailed'), { type: 'error' });
-      }
-    });
-    row.append(revoke);
-    list.append(row);
-  }
-  body.append(list, empty);
-  sync();
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'lv-btn lv-btn-primary';
-  close.textContent = t('dialog.close');
-  const dialog = showDialog({ body, actions: close });
-  close.addEventListener('click', () => dialog.close());
 }
 
 // Focus the card so keyboard and screen-reader users land on the decision —
@@ -1860,43 +1222,9 @@ function focusQuestionCard(node) {
   /** @type {HTMLElement | null} */ (target)?.focus({ preventScroll: true });
 }
 
-// Compact, human-readable token count: 950, 18.2k, 240k, 1.3M.
-function formatTokens(n) {
-  if (typeof n !== 'number' || !isFinite(n)) return null;
-  if (n < 1000) return String(n);
-  if (n < 100000) return `${(n / 1000).toFixed(1)}k`;
-  if (n < 1000000) return `${Math.round(n / 1000)}k`;
-  return `${(n / 1000000).toFixed(1)}M`;
-}
-
-// ---- Context ring --------------------------------------------------------
-// How full the model's context is: the run's last_input_tokens IS the prompt
-// the model just saw (usage.input_tokens sums every call's prompt, so it
-// overstates fill on tool-looping runs — older records lack the field and
-// fall back to it). The window is the one the run budgeted against
-// (usage.context_window: configured, endpoint-reported, or learned from an
-// overflow), else the page-load guess (AgentInfo / the chat's model pick).
-// Hidden until usage is known; hides again on chat switches. Clicking the
-// ring opens a detail popover (tokens, cache split, model).
-let _lastUsage = null; // the most recent run's usage dict, for the popover
 // The streamed run's usage so far: each model call's (`message_completed`)
 // summed, so the ring moves call by call; `done` then brings the run's own.
 let _runUsage = null;
-// The window the chat's runs reported, and the model it belongs to: it wins
-// over the page-load guess until the chat moves to another model.
-let _runWindow = null;
-
-/** Remember the window a call or run record reports, for the current model. */
-function noteRunWindow(usage) {
-  if (usage?.context_window) {
-    _runWindow = { model: contextModel().model, window: usage.context_window };
-  }
-}
-
-// The prompt size of the run's final model call — the context-fill numerator.
-function contextFill(usage) {
-  return usage?.last_input_tokens ?? usage?.input_tokens;
-}
 
 /** Fold one model call's usage into the run's, and show it. */
 function addCallUsage(call) {
@@ -1908,229 +1236,6 @@ function addCallUsage(call) {
   _runUsage = sum; // last_input_tokens stays this call's: the prompt it sent
   noteRunWindow(call);
   updateContextMeter(_runUsage);
-}
-
-/**
- * The model the chat's context is measured against, and its window: the
- * chat's own pick where it has one, else the agent's.
- */
-function contextModel() {
-  const agent = store.agents.find((a) => a.name === store.agent);
-  const picked = chatModelInfo() ?? { model: agent?.model, window: agent?.context_window };
-  return _runWindow && _runWindow.model === picked.model
-    ? { model: picked.model, window: _runWindow.window }
-    : picked;
-}
-
-function updateContextMeter(usage) {
-  const el = document.getElementById('context-ring');
-  if (!el) return;
-  const window_ = contextModel().window;
-  const fill = contextFill(usage);
-  if (!fill) {
-    // null, or 0 — no prompt is empty, so 0 is a provider that reports no usage
-    hideContextMeter();
-    return;
-  }
-  _lastUsage = usage;
-  _staleMeterSessions.delete(store.sessionId);
-  // Unknown window (provider advertises none): a neutral ring with no fill —
-  // the popover still serves the token/cache detail.
-  const pct = window_ ? Math.min(100, Math.round((fill / window_) * 100)) : null;
-  el.classList.remove('lv-hidden');
-  el.classList.toggle('lv-nowin', pct == null);
-  el.classList.toggle('lv-warn', pct != null && pct >= 70 && pct < 90);
-  el.classList.toggle('lv-danger', pct != null && pct >= 90);
-  const detail = pct != null
-    ? t('context.meter', { used: formatTokens(fill), window: formatTokens(window_), pct })
-    : t('context.meterNoWindow', { used: formatTokens(fill) });
-  el.title = detail;
-  el.setAttribute('aria-label', detail); // keep assistive tech in sync
-  // pathLength="100" on the circle → the dash array speaks percentages.
-  /** @type {SVGElement} */ (
-    el.querySelector('.lv-context-ring-fill')
-  ).style.strokeDasharray = `${pct ?? 0} 100`;
-  if (!document.getElementById('context-popover')?.hidden) fillContextPopover();
-}
-
-function hideContextMeter() {
-  _lastUsage = null;
-  _runWindow = null;
-  document.getElementById('context-ring')?.classList.add('lv-hidden');
-  toggleContextPopover(false);
-}
-
-function fillContextPopover() {
-  const rows = document.querySelector('#context-popover .lv-context-popover-rows');
-  if (!rows) return;
-  const { model, window: window_ } = contextModel();
-  const u = _lastUsage || {};
-  const fill = contextFill(u);
-  const pct = window_ && fill != null
-    ? Math.min(100, Math.round((fill / window_) * 100))
-    : null;
-  const entries = [
-    [t('ctx.context'), pct != null
-      ? `${formatTokens(fill)} / ${formatTokens(window_)} · ${pct}%`
-      : formatTokens(fill), true],
-    [t('ctx.model'), model, false],
-    [t('ctx.input'), formatTokens(u.input_tokens), false],
-    [t('ctx.output'), formatTokens(u.output_tokens), false],
-    [t('ctx.cacheRead'), formatTokens(u.cache_read_tokens), false],
-    [t('ctx.cacheWrite'), formatTokens(u.cache_write_tokens), false],
-  ];
-  rows.replaceChildren(
-    ...entries
-      .filter(([, v]) => v != null)
-      .map(([k, v, head]) => {
-        const row = document.createElement('div');
-        row.className = 'lv-context-popover-row' + (head ? ' lv-context-popover-head' : '');
-        const key = document.createElement('span');
-        key.className = 'lv-k';
-        key.textContent = k;
-        const val = document.createElement('span');
-        val.className = 'lv-v';
-        val.textContent = v;
-        val.title = v;
-        row.append(key, val);
-        return row;
-      }),
-  );
-}
-
-function toggleContextPopover(open) {
-  const pop = document.getElementById('context-popover');
-  const ring = document.getElementById('context-ring');
-  if (!pop || !ring) return;
-  const show = open ?? pop.hidden;
-  if (show) fillContextPopover();
-  pop.hidden = !show;
-  ring.setAttribute('aria-expanded', String(show));
-}
-
-/** Wire up the context-usage ring in the top bar and its details popover. */
-export function initContextRing() {
-  const ring = document.getElementById('context-ring');
-  const pop = document.getElementById('context-popover');
-  if (!ring || !pop) return;
-  // A model switch refetches the agent list; the ring's denominator (the
-  // window the NEXT message runs against) and the popover's model row must
-  // follow it instead of showing the previous model's math.
-  store.on('agents-loaded', () => {
-    if (_lastUsage) updateContextMeter(_lastUsage);
-  });
-  ring.addEventListener('click', (e) => {
-    e.stopPropagation();
-    toggleContextPopover();
-  });
-  document.addEventListener('click', (e) => {
-    if (!pop.hidden && !pop.contains(/** @type {Node} */ (e.target))) toggleContextPopover(false);
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !pop.hidden) toggleContextPopover(false);
-  });
-}
-
-// Usage is a property of the conversation on screen — switching away clears
-// it, and entering a chat restores it from the durable run record (so the
-// ring survives reloads). Restore hooks 'render-history', which fires after
-// 'sync-agent' — the window lookup needs the chat's own agent in place.
-// Sessions rewound this page-view are skipped: their latest record describes
-// a transcript that's gone; the next completed run un-marks them.
-const _staleMeterSessions = new Set();
-
-async function restoreContextMeter(sessionId) {
-  if (!sessionId || _staleMeterSessions.has(sessionId)) return;
-  let records = [];
-  try {
-    records = await api.runHistory({ session_id: sessionId, limit: 5 });
-  } catch {
-    return; // cosmetic — a failed restore just leaves the ring hidden
-  }
-  const usage = records.find((r) => r.usage)?.usage; // bad fires store none
-  // Bail when superseded: the user switched on, or a live `done` beat us.
-  if (!usage || store.sessionId !== sessionId || _lastUsage) return;
-  noteRunWindow(usage);
-  updateContextMeter(usage);
-}
-
-store.on('session-switched', hideContextMeter);
-store.on('render-history', () => restoreContextMeter(store.sessionId));
-// Another model, another window: the same prompt fills it differently.
-store.on('chat-model-changed', () => _lastUsage && updateContextMeter(_lastUsage));
-
-// Surface why compaction fired and how much it saved. Policy-agnostic: the
-// numeric fields (tokens_before/after) ride at the top level and the policy
-// authors its own `detail` bullets, so this renders any ContextPolicy's notice
-// without knowing its internals; everything degrades gracefully if a field is
-// absent. Shared by the live SSE path (target = the active assistant bubble) and
-// history replay (target = the run's bubble, or the transcript for a boundary
-// notice).
-function appendContextCompacted(target, data) {
-  if (!target || !data) return;
-  const node = cloneTemplate('tmpl-context-compacted');
-  const titleEl = node.querySelector('.lv-context-title');
-  if (titleEl) titleEl.textContent = t('context.compacted');
-  if (data.reason) node.title = `reason: ${data.reason}`;
-
-  // Trigger chip — reactive means we recovered from a provider context-overflow;
-  // otherwise compaction fired proactively at the high-water mark.
-  const trigger = node.querySelector('.lv-context-trigger');
-  if (data.reactive) {
-    trigger.textContent = t('context.reactive');
-    trigger.classList.add('lv-context-trigger--reactive');
-  } else {
-    trigger.textContent = t('context.proactive');
-    trigger.classList.add('lv-context-trigger--proactive');
-  }
-
-  // Primary stat — tokens before → after, with the reduction percentage.
-  const stats = node.querySelector('.lv-context-stats');
-  const before = formatTokens(data.tokens_before);
-  const after = formatTokens(data.tokens_after);
-  if (before && after) {
-    const flow = document.createElement('span');
-    flow.className = 'lv-context-flow';
-    flow.textContent = `${before} → ${after} tokens`;
-    stats.appendChild(flow);
-    const pct =
-      data.tokens_before > 0
-        ? Math.round((1 - data.tokens_after / data.tokens_before) * 100)
-        : 0;
-    if (pct !== 0) {
-      const badge = document.createElement('span');
-      badge.className = `lv-context-badge${pct < 0 ? ' lv-context-badge--grow' : ''}`;
-      badge.textContent = pct < 0 ? `+${-pct}%` : `-${pct}%`;
-      stats.appendChild(badge);
-    }
-  } else {
-    stats.remove();
-  }
-
-  // Detail line — bullets the policy authored, rendered verbatim.
-  const detail = node.querySelector('.lv-context-detail');
-  const bits = Array.isArray(data.detail) ? data.detail : [];
-  if (bits.length) {
-    detail.textContent = bits.join(' · ');
-  } else {
-    detail.remove();
-  }
-
-  // Full summary text, collapsed by default.
-  if (data.summary) {
-    const details = document.createElement('details');
-    details.className = 'lv-context-summary';
-    const label = document.createElement('summary');
-    label.textContent = t('context.summary');
-    details.appendChild(label);
-    const body = document.createElement('div');
-    body.className = 'lv-context-summary-body';
-    body.textContent = data.summary;
-    details.appendChild(body);
-    node.appendChild(details);
-  }
-
-  appendBubbleContent(target, node);
 }
 
 // The error codes a person fixes in the model settings, not by waiting.
@@ -2224,18 +1329,6 @@ function showInterrupted(waiting) {
  */
 function showLastError(error) {
   showInterrupted({ reason: 'error', error: error.message, code: error.code });
-}
-
-// ---- Screen-reader announcements ----------------------------------------
-// The transcript carries aria-busy while streaming (so 60 ms re-renders don't
-// spam screen readers), which also mutes anything appended inside it — a
-// pending approval or a finished reply would go unnoticed. These two live
-// regions sit OUTSIDE the transcript for exactly that reason (index.html).
-function announce(text, { assertive = false } = {}) {
-  const el = document.getElementById(assertive ? 'sr-alert' : 'sr-status');
-  if (!el) return;
-  el.textContent = ''; // clear first so repeating the same text re-announces
-  setTimeout(() => { el.textContent = text; }, 30);
 }
 
 // ---- Error humanizing ---------------------------------------------------
@@ -3252,54 +2345,6 @@ if (transcriptEl) {
   new MutationObserver(updateScrollButton).observe(transcriptEl, { childList: true });
 }
 
-/** The first-run setup hero: shown instead of the welcome view until the
- * server has a model to chat with (CLI default agent only). */
-function renderSetupHero(transcript) {
-  const hero = document.createElement('div');
-  hero.className = 'lv-empty-state lv-setup-hero';
-  hero.id = 'empty-state';
-  const glyph = document.createElement('div');
-  glyph.className = 'lv-setup-hero-glyph';
-  glyph.textContent = '◈';
-  const h2 = document.createElement('h2');
-  h2.textContent = t('cfg.heroTitle');
-  const p = document.createElement('p');
-  p.textContent = t('cfg.heroBody');
-  const cta = document.createElement('button');
-  cta.type = 'button';
-  cta.className = 'lv-btn lv-btn-primary lv-setup-hero-cta';
-  cta.textContent = t('cfg.heroCta');
-  cta.addEventListener('click', () => store.emit('open-model-settings'));
-  const alt = document.createElement('div');
-  alt.className = 'lv-setup-hero-alt';
-  alt.textContent = t('cfg.heroAlt');
-  hero.append(glyph, h2, p, cta, alt);
-  transcript.replaceChildren(hero);
-}
-
-/** Render the empty-state (welcome) view — title, description, example prompts — into the transcript. */
-export function renderEmptyState() {
-  const transcript = document.getElementById('transcript');
-  if (!transcript) return;
-  if (store.canConfigure && !store.configured) {
-    renderSetupHero(transcript);
-    return;
-  }
-  // The server renders the welcome (its `welcome` block, overrides included)
-  // into the page once and into this template; restore it from there.
-  const empty = document.createElement('div');
-  empty.className = 'lv-empty-state';
-  empty.id = 'empty-state';
-  empty.dataset.part = 'welcome';
-  const tmpl = /** @type {HTMLTemplateElement | null} */ (document.getElementById('tmpl-welcome'));
-  if (tmpl) {
-    const content = /** @type {DocumentFragment} */ (tmpl.content.cloneNode(true));
-    applyStaticI18n(content);
-    empty.appendChild(content);
-  }
-  transcript.replaceChildren(empty);
-}
-
 // ---- SSE ---------------------------------------------------------------
 // True while the most recent SSE event was `error`. If the stream then ends
 // (no `done`), the failure was terminal — offer a Retry; a mid-run tool error
@@ -3702,54 +2747,6 @@ async function applyEvent({ event, data }) {
   }
 }
 
-// ---- Title polling -----------------------------------------------------
-// A new chat's title is produced by a background task on the server after the
-// first turn. Poll the session list with bounded back-off until the
-// provisional title is replaced, then stop. Only one poller runs at a time —
-// previous unbounded pollers could pile up and churn the sidebar forever.
-const _TITLE_POLL_BACKOFF_MS = [600, 800, 1500, 3000, 5000, 8000, 12000];
-let _titlePollTimer = null;
-
-function stopTitlePolling() {
-  clearTimeout(_titlePollTimer);
-  _titlePollTimer = null;
-}
-
-async function pollForTitle(sessionId) {
-  stopTitlePolling();
-  await loadSessions(); // surface the provisional row right away
-  if (store.sessionId !== sessionId) return; // user moved on
-  // Baseline to detect the replacement against. The sidebar row is the free
-  // source; with a search filter hiding the row, ask the server directly.
-  const provisional =
-    store.sessions.find((s) => s.id === sessionId)?.title ??
-    (await api.getSession(sessionId).catch(() => null))?.title ??
-    null;
-  let attempt = 0;
-
-  // Keep the timer callback synchronous and swallow rejections so a failed
-  // poll can never surface as an unhandled promise rejection.
-  const schedule = (ms) => {
-    _titlePollTimer = setTimeout(() => void tick().catch(() => {}), ms);
-  };
-
-  async function tick() {
-    _titlePollTimer = null;
-    if (store.sessionId !== sessionId) return;
-    // Poll the session itself, not the list: immune to the sidebar filter and
-    // cheap for a first-turn chat. A fetch blip counts as "not yet" so the
-    // remaining back-off steps still retry.
-    const current = (await api.getSession(sessionId).catch(() => null))?.title ?? null;
-    if (current && current !== provisional) {
-      updateSessionTitle(sessionId, current); // row (if visible) + topbar
-    } else if (attempt < _TITLE_POLL_BACKOFF_MS.length) {
-      schedule(_TITLE_POLL_BACKOFF_MS[attempt++]);
-    }
-  }
-
-  schedule(_TITLE_POLL_BACKOFF_MS[attempt++]);
-}
-
 // ---- Follow-up chips ---------------------------------------------------
 // Questions the user might ask next, offered once a run settles. Fetched from
 // the stream's finally rather than on the `done` event: an auto-chaining run
@@ -3912,7 +2909,6 @@ async function fetchFollowups(sessionId, replyText = '') {
 // ---- Streaming ---------------------------------------------------------
 const stopBtn = document.getElementById('stop');
 const composer = /** @type {HTMLFormElement | null} */ (document.getElementById('composer'));
-const promptEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('prompt'));
 let _streamAbortController = null;
 // From a send until its stream's `session` frame, the server is admitting the
 // run, and a stop waits for it (see cancelStream).
@@ -4730,19 +3726,6 @@ function attachOwner() {
   return _draftId;
 }
 
-/**
- * Where an attachment's bytes are served: an upload's from its chat's folder
- * (a reloaded turn's: the chat on screen, whose forks share the folder), a
- * workspace file's from the workspace.
- * @param {{ path?: string, name?: string, owner?: string }} att
- * @returns {string | null}
- */
-function attachmentHref(att, download = false) {
-  if (att.path) return api.workspaceRawUrl({ agent: store.agent, path: att.path, download });
-  const owner = att.owner || store.sessionId;
-  return owner && att.name ? api.attachmentUrl(owner, att.name, { download }) : null;
-}
-
 /** The chat on screen changed: put its tray in the composer, keep the last one's. */
 function swapTray() {
   const key = store.sessionId || 'new';
@@ -4919,92 +3902,6 @@ function renderAttachTray() {
   });
 }
 
-/**
- * Open an attachment where it reads best: an image in the lightbox, a
- * workspace file in the Files panel's viewer, an upload — the chat's, not the
- * workspace's — in a preview over the chat.
- * @param {{ path?: string, name?: string, owner?: string }} att
- * @param {boolean} image
- */
-function previewAttachment(att, image) {
-  const href = attachmentHref(att);
-  if (!href) return;
-  if (image) {
-    openImageLightbox(href, { alt: att.name || '', downloadHref: attachmentHref(att, true) });
-  } else if (att.path) {
-    store.emit('open-workspace-file', { path: att.path });
-  } else {
-    store.emit('preview-upload', {
-      name: att.name || '',
-      url: href,
-      download: attachmentHref(att, true),
-    });
-  }
-}
-
-// A file card's insides — icon, name, "EXT · size" — shared by the composer
-// tray and the sent message, so a file looks the same before and after send.
-function fileCardParts(att) {
-  const label = att.name || att.path || '';
-  const ic = document.createElement('span');
-  ic.className = 'lv-attach-ic';
-  ic.innerHTML = icon(att.kind === 'image' ? 'image' : 'file-text', { size: 18 });
-  const info = document.createElement('span');
-  info.className = 'lv-attach-info';
-  const name = document.createElement('span');
-  name.className = 'lv-attach-name';
-  name.textContent = label;
-  const meta = document.createElement('span');
-  meta.className = 'lv-attach-meta';
-  const ext = /\.([a-z0-9]{1,5})$/i.exec(label)?.[1].toUpperCase();
-  meta.textContent = [ext, formatBytes(att.size)].filter(Boolean).join(' · ');
-  info.append(name, meta);
-  return [ic, info];
-}
-
-// A tray item: an image is a thumbnail tile that opens the lightbox, any other
-// file a card (name, type, size) that opens in the Files panel — the same
-// targets as the sent message's attachments. Remove floats on the corner.
-function makeAttachChip(att, onRemove) {
-  const label = att.name || att.path || '';
-  const href = att.uploading ? null : attachmentHref(att);
-  let image = att.kind === 'image' && !!href;
-  const chip = document.createElement('div');
-  chip.className =
-    'lv-attach-chip' + (image ? ' lv-attach-image' : '') + (att.uploading ? ' lv-uploading' : '');
-  chip.title = label;
-  const open = document.createElement('button');
-  open.type = 'button';
-  open.className = 'lv-attach-open';
-  open.disabled = !href;
-  open.setAttribute('aria-label', t('composer.openAttachment', { name: label }));
-  if (image && href) {
-    const img = document.createElement('img');
-    img.className = 'lv-attach-thumb';
-    img.src = href;
-    img.alt = '';
-    // A format the browser can't draw (HEIC, …) falls back to the file card.
-    img.addEventListener('error', () => {
-      image = false;
-      chip.classList.remove('lv-attach-image');
-      img.replaceWith(...fileCardParts(att));
-    });
-    open.appendChild(img);
-  } else {
-    open.append(...fileCardParts(att));
-  }
-  open.addEventListener('click', () => previewAttachment(att, image));
-  chip.appendChild(open);
-  const rm = document.createElement('button');
-  rm.type = 'button';
-  rm.className = 'lv-attach-remove';
-  rm.setAttribute('aria-label', t('composer.removeAttachment'));
-  rm.innerHTML = icon('x', { size: 13 });
-  rm.addEventListener('click', onRemove);
-  chip.appendChild(rm);
-  return chip;
-}
-
 async function uploadFiles(files) {
   if (!attachEnabled()) {
     toast(t('composer.attachNoWorkspace'), { type: 'error' });
@@ -5047,69 +3944,6 @@ async function uploadFiles(files) {
     renderAttachTray();
     updateSendEnabled();
   }
-}
-
-// Attachment views at the top of a user bubble (live send + history replay):
-// the images on one row, the file cards on the next.
-function makeAttachmentsBlock(attachments) {
-  const wrap = document.createElement('div');
-  wrap.className = 'lv-msg-attachments';
-  const images = document.createElement('div');
-  images.className = 'lv-msg-attach-images';
-  const files = document.createElement('div');
-  files.className = 'lv-msg-attach-files';
-  for (const att of attachments) {
-    const view = makeAttachmentView(att);
-    (view.classList.contains('lv-msg-attach-image') ? images : files).appendChild(view);
-  }
-  for (const row of [images, files]) if (row.childElementCount) wrap.appendChild(row);
-  return wrap;
-}
-
-function makeAttachmentView(att) {
-  const url = attachmentHref(att) || att.src || null;
-  if (att.kind === 'image' && url) {
-    // Click opens the image in an in-app lightbox rather than a new tab. The
-    // href stays set so cmd/ctrl-click can still open the raw image, and so it
-    // degrades to a plain link without JS.
-    const a = document.createElement('a');
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.className = 'lv-msg-attach-image';
-    a.addEventListener('click', (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-      e.preventDefault();
-      const downloadHref = attachmentHref(att, true) || url;
-      openImageLightbox(url, { alt: att.name || '', downloadHref });
-    });
-    const img = document.createElement('img');
-    img.src = url;
-    img.alt = att.name || '';
-    img.loading = 'lazy';
-    a.appendChild(img);
-    return a;
-  }
-  // A file opens in-app (text, md, csv, code, PDF; a download for binaries)
-  // instead of forcing a browser download — a workspace file in the Files
-  // panel, an upload in a preview over the chat. The href (a download) is what
-  // a modified click or no JS gets.
-  const a = document.createElement('a');
-  a.className = 'lv-msg-attach-file';
-  const href = att.path
-    ? api.workspaceRawUrl({ agent: store.agent, path: att.path, download: true })
-    : attachmentHref(att, true);
-  if (href) {
-    a.href = href;
-    a.addEventListener('click', (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-      e.preventDefault();
-      previewAttachment(att, false);
-    });
-  }
-  a.title = att.name || att.path || '';
-  a.append(...fileCardParts(att));
-  return a;
 }
 
 /** Wire up the composer: submit, Enter-to-send behavior, attachments, and drag-and-drop. */
@@ -5370,45 +4204,6 @@ function renderQueue() {
     row.append(edit, drop);
     queueEl.append(row);
   }
-}
-
-/**
- * A queued item's attachments, one line high: up to three image thumbnails,
- * then the rest as one count — so a row never grows past its text.
- * @param {any[]} atts
- * @param {string} names
- */
-function queuedAttachments(atts, names) {
-  const wrap = document.createElement('span');
-  wrap.className = 'lv-send-queue-atts';
-  wrap.title = names;
-  wrap.setAttribute('role', 'group');
-  wrap.setAttribute('aria-label', t('queue.attachments', { n: atts.length, names }));
-  const thumbs = atts.filter((a) => a.kind === 'image' && a.path).slice(0, 3);
-  for (const att of thumbs) {
-    // Each thumbnail opens its image, as in the tray and the sent message.
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'lv-send-queue-thumb';
-    btn.title = att.name || '';
-    btn.setAttribute('aria-label', t('composer.openAttachment', { name: att.name || att.path }));
-    const img = document.createElement('img');
-    img.src = api.workspaceRawUrl({ agent: store.agent, path: att.path });
-    img.alt = '';
-    btn.append(img);
-    btn.addEventListener('click', () => previewAttachment(att, true));
-    wrap.append(btn);
-  }
-  const rest = atts.length - thumbs.length;
-  if (rest) {
-    const more = document.createElement('span');
-    more.className = 'lv-send-queue-more';
-    // After thumbnails "+N"; files alone, a file icon (and their count).
-    if (thumbs.length) more.textContent = `+${rest}`;
-    else more.innerHTML = icon('file-text', { size: 13 }) + (rest > 1 ? String(rest) : '');
-    wrap.append(more);
-  }
-  return wrap;
 }
 
 /** Edit only into an empty composer: re-checked as the draft changes. */

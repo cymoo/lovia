@@ -27,6 +27,7 @@ from ._harness import (
     load,
     new_page,
     serving,
+    sync_api,
 )
 
 pytestmark = pytest.mark.browser
@@ -80,6 +81,7 @@ MODELS: list[dict[str, Any]] = [
     },
 ]
 ROLES: dict[str, Any] = {"chat": "alpha", "vision": None, "aux": None}
+SLOW = 20_000  # ms, for what waits on a page load or two on a slow runner
 
 PANE = "#settings-pane"
 ROW = f"{PANE} .lv-model-row"
@@ -129,52 +131,137 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         yield u
 
 
+def _as_served(m: dict[str, Any]) -> dict[str, Any]:
+    """A seeded model as ``GET /api/config`` describes it (the key masked)."""
+    key = m["api_key"]
+    return {
+        **{k: v for k, v in m.items() if k != "api_key"},
+        "api_key": {"set": bool(key), "hint": f"{key[:3]}…{key[-4:]}" if key else None},
+    }
+
+
+def _drift(doc: dict[str, Any]) -> list[str]:
+    """How the served config differs from the seed; empty when it doesn't."""
+    out = []
+    served = {m["id"]: m for m in doc["models"]}
+    if list(served) != [m["id"] for m in MODELS]:
+        out.append(f"models are {list(served)}")
+    for m in MODELS:
+        want, have = _as_served(m), served.get(m["id"])
+        if have is not None:
+            diff = sorted(k for k in want if have.get(k) != want[k])
+            if diff:
+                out.append(f"{m['id']}'s {', '.join(diff)} changed")
+    if {k: doc["roles"].get(k) for k in ROLES} != ROLES:
+        out.append(f"roles are {doc['roles']}")
+    return out
+
+
 def reset(request: Any, url: str) -> None:
-    """Put the server back on ``MODELS`` and ``ROLES``, in order, through the
-    API, whatever a test (or a regression) left: a model can only be added at
-    the end, so everything after the first one out of place is deleted and
-    added again."""
+    """Put the server back on ``MODELS`` and ``ROLES``, in order, writing only
+    what differs — nothing at all when the config is as seeded, so a test
+    that changed nothing never depends on a write endpoint. A model can only
+    be added at the end: everything after the first one out of place is
+    deleted and added again."""
     api = f"{url}api/config"
+    drift = _drift(request.get(api).json())
+    if not drift:
+        return
     seed = [m["id"] for m in MODELS]
     first = MODELS[0]
 
-    def ok(answer: Any) -> None:
-        assert answer.ok, answer.text()
+    def ok(answer: Any, what: str) -> None:
+        assert answer.ok, f"could not restore {what} ({drift}): {answer.text()}"
 
-    def ids() -> list[str]:
-        return [m["id"] for m in request.get(api).json()["models"]]
+    def served() -> dict[str, Any]:
+        return request.get(api).json()
 
-    if first["id"] not in ids():
-        ok(request.post(f"{api}/models", data=first))
-    ok(request.put(f"{api}/roles", data=ROLES))  # the default can't be deleted
-    have = ids()
+    if first["id"] not in [m["id"] for m in served()["models"]]:
+        ok(request.post(f"{api}/models", data=first), f"model {first['id']}")
+    if served()["roles"].get("chat") != ROLES["chat"]:  # the default can't go
+        ok(request.put(f"{api}/roles", data=ROLES), "the roles")
+    have = [m["id"] for m in served()["models"]]
     kept = 0
     while kept < min(len(have), len(seed)) and have[kept] == seed[kept]:
         kept += 1
     for extra in have[kept:]:
         if extra != first["id"]:
-            ok(request.delete(f"{api}/models/{extra}"))
+            ok(request.delete(f"{api}/models/{extra}"), f"the list (deleting {extra})")
     kept = max(kept, 1)  # the default alone is left at the head
+    now = {m["id"]: m for m in served()["models"]}
     for i, m in enumerate(MODELS):
-        if i < kept:
+        if i >= kept:
+            ok(request.post(f"{api}/models", data=m), f"model {m['id']}")
+        elif any(now[m["id"]].get(k) != v for k, v in _as_served(m).items()):
             body = {k: v for k, v in m.items() if k != "id"}
-            ok(request.put(f"{api}/models/{m['id']}", data=body))
-        else:
-            ok(request.post(f"{api}/models", data=m))
-    ok(request.put(f"{api}/roles", data=ROLES))
-    assert ids() == seed
+            ok(request.put(f"{api}/models/{m['id']}", data=body), f"model {m['id']}")
+    if {k: served()["roles"].get(k) for k in ROLES} != ROLES:
+        ok(request.put(f"{api}/roles", data=ROLES), "the roles")
+    left = _drift(served())
+    assert not left, f"the reset left {left} (it found {drift})"
 
 
 @pytest.fixture
 def page(browser: Any, url: str) -> Iterator[Any]:  # noqa: F811  (the fixture)
     with new_page(browser) as fresh:
+        # Waits for the server's answers (a write rebuilds the assistant) and
+        # for a page load get room on a slow runner; expect() keeps its 5 s.
+        fresh.set_default_timeout(SLOW)
         errors: list[str] = []
         fresh.on("pageerror", lambda e: errors.append(str(e)))
+        record_toasts(fresh)
+        # The page's own writes still on their way: the reset must come after
+        # them, or one landing late is the next test's surprise.
+        writes: set[Any] = set()
+        fresh.on("request", lambda r: writes.add(r) if r.method != "GET" else None)
+        fresh.on("requestfinished", lambda r: writes.discard(r))
+        fresh.on("requestfailed", lambda r: writes.discard(r))
         # Not through the page: a route a failed test left held would hold this.
         reset(fresh.request, url)
         yield fresh
+        while writes:
+            try:
+                fresh.wait_for_event("requestfinished", timeout=10_000)
+            except sync_api.TimeoutError:
+                break  # held by a route: it goes nowhere once the page closes
+        fresh.close()
         reset(fresh.request, url)
         assert errors == []
+
+
+def record_toasts(page: Any) -> None:
+    """Keep every toast the page shows, so a test can ask about one after it
+    has timed out (3.2 s is short on a slow runner)."""
+    page.add_init_script(
+        """(() => {
+        window.__toasts = [];
+        new MutationObserver((records) => {
+            for (const r of records) for (const n of r.addedNodes) {
+                if (n.nodeType === 1 && n.classList.contains('lv-toast')) {
+                    window.__toasts.push({
+                        text: n.textContent,
+                        error: n.classList.contains('lv-toast-error'),
+                    });
+                }
+            }
+        }).observe(document, { childList: true, subtree: true });
+    })()"""
+    )
+
+
+def toasted(page: Any, text: str, *, error: bool = False) -> None:
+    """Wait until a toast containing ``text`` has been shown."""
+    page.wait_for_function(
+        "([text, error]) => window.__toasts.some("
+        "(t) => t.text.includes(text) && t.error === error)",
+        arg=[text, error],
+    )
+
+
+def error_toasts(page: Any) -> list[str]:
+    return page.evaluate(
+        "() => window.__toasts.filter((t) => t.error).map((t) => t.text)"
+    )
 
 
 # ---- helpers ----------------------------------------------------------------
@@ -353,9 +440,11 @@ def test_the_list_shows_each_model_with_its_id_host_and_marks(
 def test_a_row_opens_its_form_by_click_enter_or_space(page: Any, url: str) -> None:
     load(page, url)
     open_models(page)
-    row(page, 1).click()
+    # On its name: the row's middle may be one of its buttons (Duplicate…).
+    row(page, 1).locator(".lv-model-row-name").click()
     expect(form_title(page)).to_have_text("Edit model")
     expect(labelled(page, "Model ID")).to_have_value("beta-1")
+    expect(labelled(page, "Display name")).to_have_value("Beta")  # not a copy
     button(page, "Back").click()
     expect(page.locator(ROW)).to_have_count(3)
     row(page, 2).focus()
@@ -372,6 +461,7 @@ def test_an_unconfigured_server_lists_nothing_and_its_first_model_starts_it(
     tmp_path: Path,
 ) -> None:
     with _server(tmp_path, _config_file([], None)) as url, new_page(browser) as page:
+        page.set_default_timeout(SLOW)
         load(page, url)
         open_settings(page)
         expect(pane(page).locator(".lv-model-list")).to_have_text(
@@ -384,11 +474,15 @@ def test_an_unconfigured_server_lists_nothing_and_its_first_model_starts_it(
         labelled(page, "Base URL").fill(CLOSED)
         labelled(page, "Model ID").fill("first-1")
         labelled(page, "Display name").fill("First")
-        # The server now has its assistant: the page starts over as a chat.
-        with page.expect_navigation(wait_until="domcontentloaded"):
-            button(page, "Save").click()
-        load(page, url)
-        expect(page.locator(CHIP)).to_have_text("First")
+        page.evaluate("() => { window.__before = true }")
+        button(page, "Save").click()
+        # The server now has its assistant: the page starts over as a chat,
+        # reloaded once or twice (by the save and by the config event). The
+        # chip names a model only on a page that started configured, and no
+        # reload is asked for from there.
+        expect(page.locator(CHIP)).to_have_text("First", timeout=SLOW)
+        assert page.evaluate("() => window.__before") is None
+        expect(page.locator("dialog.lv-dialog-xl")).to_have_count(0)
         open_models(page, rows=1)
         expect(pane(page).locator(".lv-model-row-name")).to_have_text(names("First"))
         expect(row(page, 0).locator(".lv-badge")).to_have_text(["Default"])
@@ -400,23 +494,25 @@ def test_a_read_only_config_says_so_and_refuses_every_change(
 ) -> None:
     config = _config_file(MODELS[:2], "alpha")
     with _server(tmp_path, config, read_only=True) as url, new_page(browser) as page:
+        page.set_default_timeout(SLOW)
+        record_toasts(page)
         load(page, url)
         open_models(page, rows=2)
         notice = pane(page).get_by_role("note")
         expect(notice).to_contain_text("config.json isn't writable")
+        # Refused, by the server or before asking it: either way it says why.
         row(page, 1).get_by_role("button", name="Make default").click()
-        expect(page.locator(".lv-toast-error")).to_contain_text("not writable")
+        toasted(page, "writable", error=True)
         expect(row(page, 0).locator(".lv-badge")).to_have_text(["Default"])
         open_form(page, 0)
-        expect(notice).to_contain_text(
-            "config.json isn't writable"
-        )  # above the form too
+        expect(notice).to_contain_text("config.json isn't writable")  # above the form
         labelled(page, "Display name").fill("Renamed")
-        assert save(page, "/api/config/models/alpha").status == 409
+        button(page, "Save").click()
         expect(pane(page).locator(".lv-cfg-error")).to_be_visible()
-        expect(pane(page).locator(".lv-cfg-error")).to_contain_text("not writable")
+        expect(pane(page).locator(".lv-cfg-error")).to_contain_text("writable")
         expect(form_title(page)).to_have_text("Edit model")
         expect(labelled(page, "Display name")).to_have_value("Renamed")
+        assert saved_model(page, url, "alpha")["name"] == "Alpha"
 
 
 # ---- adding a model -----------------------------------------------------------
@@ -462,7 +558,7 @@ def test_a_new_model_without_a_model_id_is_refused_and_the_form_stays(
     open_models(page)
     add_model(page)
     labelled(page, "Display name").fill("Nameless")
-    assert save(page, "/api/config/models").status >= 400
+    button(page, "Save").click()  # refused here or by the server, as may be
     error = pane(page).locator(".lv-cfg-error")
     expect(error).to_be_visible()
     expect(error).not_to_have_text("")
@@ -515,7 +611,7 @@ def test_a_new_model_is_listed_saved_kept_and_offered_on_the_chip(
         "note": "for tests",
         "api_key": "sk-test-delta-5678",
     }
-    expect(page.locator(".lv-toast")).to_contain_text("Saved")
+    toasted(page, "Saved")
     expect(page.locator(ROW)).to_have_count(4)
     expect(pane(page).locator(".lv-model-row-name")).to_have_text(
         names("Alpha", "Beta", "gamma-1", "Delta")
@@ -608,7 +704,7 @@ def test_an_edit_changes_the_list_the_server_and_the_chip(page: Any, url: str) -
     body = save(page, "/api/config/models/alpha").request.post_data_json
     # The key was not retyped: it is not sent, and the server keeps it.
     assert "api_key" not in body
-    expect(page.locator(".lv-toast")).to_contain_text("Saved")
+    toasted(page, "Saved")
     expect(pane(page).locator(".lv-model-row-name")).to_have_text(
         names("Alpha Prime", "Beta", "gamma-1")
     )
@@ -839,7 +935,7 @@ def test_make_default_moves_the_mark_and_the_chip(page: Any, url: str) -> None:
     open_models(page)
     with page.expect_response("**/api/config/roles"):
         row(page, 1).get_by_role("button", name="Make default").click()
-    expect(page.locator(".lv-toast")).to_contain_text("The default model is now Beta")
+    toasted(page, "The default model is now Beta")
     expect(row(page, 1).locator(".lv-badge")).to_have_text(["Default", "No images"])
     expect(row(page, 0).locator(".lv-badge")).to_have_count(0)
     expect(row(page, 0).locator("button")).to_have_text(
@@ -983,7 +1079,7 @@ def test_a_change_made_elsewhere_keeps_the_open_form_and_shows_on_the_list(
         f"{url}api/config/models/alpha", data={**alpha, "name": "Alpha Renamed"}
     )
     assert answer.ok
-    expect(page.locator(CHIP)).to_have_text("Alpha Renamed")
+    expect(page.locator(CHIP)).to_have_text("Alpha Renamed", timeout=SLOW)
     expect(labelled(page, "Display name")).to_have_value("Typed here")
     expect(form_title(page)).to_have_text("Edit model")
     button(page, "Back").click()
@@ -1009,9 +1105,9 @@ def test_a_save_answered_after_going_back_lands_on_the_list(
     button(page, "Back").click()
     expect(row(page, 0).locator(".lv-model-row-name")).to_have_text(names("Alpha"))
     release()
-    expect(page.locator(".lv-toast")).to_contain_text("Saved")
+    toasted(page, "Saved")
     expect(row(page, 0).locator(".lv-model-row-name")).to_have_text(names("Alpha Late"))
-    expect(page.locator(".lv-toast-error")).to_have_count(0)
+    assert error_toasts(page) == []
 
 
 def test_a_save_answered_after_a_tab_switch_draws_nothing_there(
@@ -1029,11 +1125,11 @@ def test_a_save_answered_after_a_tab_switch_draws_nothing_there(
     instructions = pane(page).get_by_label("Custom instructions", exact=True)
     instructions.fill("A draft not saved yet")  # what a redraw would lose
     release()
-    expect(page.locator(".lv-toast")).to_contain_text("Saved")
+    toasted(page, "Saved")
     expect(assistant).to_have_attribute("aria-selected", "true")
     expect(instructions).to_have_value("A draft not saved yet")
     expect(page.locator(".lv-model-list")).to_have_count(0)  # nor anywhere else
-    expect(page.locator(".lv-toast-error")).to_have_count(0)
+    assert error_toasts(page) == []
     page.get_by_role("tab", name="Models").click()
     expect(row(page, 0).locator(".lv-model-row-name")).to_have_text(names("Alpha Late"))
 
@@ -1050,11 +1146,11 @@ def test_a_save_answered_after_settings_closed_opens_nothing(
         button(page, "Save").click()
     close_settings(page)
     release()
-    expect(page.locator(".lv-toast")).to_contain_text("Saved")
+    toasted(page, "Saved")
     expect(page.locator(CHIP)).to_have_text("Alpha Late")
     expect(page.locator("dialog[open]")).to_have_count(0)
     expect(page.locator(".lv-model-list, .lv-cfg-form")).to_have_count(0)
-    expect(page.locator(".lv-toast-error")).to_have_count(0)
+    assert error_toasts(page) == []
     open_models(page)
     expect(row(page, 0).locator(".lv-model-row-name")).to_have_text(names("Alpha Late"))
 

@@ -11,7 +11,7 @@ import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { draftWorkspaceRoot } from './workspaces.js';
 
-/** @typedef {import('./mcp-config.js').Listing} Listing */
+/** @typedef {import('./mcp-pane.js').Listing} Listing */
 
 /** The open chat's project. @type {Listing | null} */
 let _listing = null;

@@ -14,6 +14,7 @@ deleting every chat the one before left. Skipped without ``playwright``
 from __future__ import annotations
 
 import contextlib
+import datetime
 import json
 import re
 import subprocess
@@ -26,7 +27,7 @@ from typing import Any, Iterator
 
 def seed(db: str, spec: str) -> None:
     """Write the chats ``spec`` (a JSON file) lists into ``db``: each with
-    one exchange, its folder, and how long ago it was active. Runs under the
+    one exchange, its folder, and when it was last active. Runs under the
     server's interpreter."""
     import asyncio
     import sqlite3
@@ -53,12 +54,11 @@ def seed(db: str, spec: str) -> None:
                 await store.set_archived(c["id"], True)
 
     asyncio.run(write())
-    now = time.time()
     with sqlite3.connect(db) as con:  # the order the list sorts by
         for c in chats:
             con.execute(
                 "UPDATE chat_sessions SET updated_at = ? WHERE id = ?",
-                (now - c["age"], c["id"]),
+                (c["at"], c["id"]),
             )
 
 
@@ -110,14 +110,16 @@ class Site:
         with urllib.request.urlopen(req, timeout=10) as res:
             return json.loads(res.read() or b"null")
 
-    def chats(self, *chats: dict[str, Any]) -> dict[str, str]:
-        """Replace every chat with ``chats``; returns their ids by title."""
+    def chats(self, *chats: dict[str, Any], now: float | None = None) -> dict[str, str]:
+        """Replace every chat with ``chats``, each active ``age`` seconds
+        before ``now`` (default: the real time); returns their ids by title."""
         self.api("DELETE", "/api/sessions")
+        now = time.time() if now is None else now
         spec = [
             {
                 "id": f"{i + 1:032x}",
                 "root": self.folders[c.get("where", "ws")],
-                "age": c.get("age", i),
+                "at": now - c.get("age", i),
                 "pinned": c.get("pinned", False),
                 "archived": c.get("archived", False),
                 "title": c["title"],
@@ -184,9 +186,25 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
         yield s
 
 
-# Notes when the page's lifecycle stream is open: what another client does
-# reaches the page only from then on.
+# Notes when the page's lifecycle stream is open (what another client does
+# reaches the page only from then on), and counts the chat lists asked for and
+# not yet read: the page refetches its list on its own (the stream opening,
+# an event), and one still on its way may land after anything a test does.
 EVENTS_OPEN = """(() => {
+  window.__listsOut = 0;
+  const fetch0 = window.fetch;
+  window.fetch = function (input, init) {
+    const answer = fetch0.call(this, input, init);
+    const url = String(input instanceof Request ? input.url : input);
+    if (/\\/api\\/sessions\\?/.test(url)) {
+      window.__listsOut += 1;
+      answer
+        .then((res) => res.clone().text())
+        .catch(() => {})
+        .finally(() => { window.__listsOut -= 1; });
+    }
+    return answer;
+  };
   const Base = window.EventSource;
   if (!Base) return;
   window.EventSource = class extends Base {
@@ -216,8 +234,18 @@ def settle(page: Any) -> None:
     )
 
 
+def lists_in(page: Any) -> None:
+    """Wait until every chat list the page asked for has come in and been
+    drawn: none can land later over what a test does next."""
+    page.wait_for_function("() => window.__listsOut === 0")
+    settle(page)
+
+
 def events_open(page: Any) -> None:
+    """Wait for the lifecycle stream to be open and the list the page
+    refetches on opening it to be in."""
     page.wait_for_function("() => window.__eventsOpen === true")
+    lists_in(page)
 
 
 def exact(text: str) -> re.Pattern[str]:
@@ -375,12 +403,17 @@ def test_a_groups_new_chat_button_starts_a_chat_in_that_folder(
 def test_one_list_view_orders_by_date_names_folders_and_is_kept(
     page: Any, site: Site
 ) -> None:
+    # The date headings follow the page's clock, held at a noon (in this
+    # machine's time zone, the browser's too): no midnight falls in the test.
+    noon = datetime.datetime(2026, 6, 15, 12, 0)
+    page.clock.set_fixed_time(noon)
     day = 86400
     site.chats(
         chat("Fresh", where="ws", age=5),
         chat("From yesterday", where="other", age=day),
         chat("Last month", where="general", age=40 * day),
         chat("Kept at hand", where="ws", pinned=True, age=3 * day),
+        now=noon.timestamp(),
     )
     open_app(page, site)
     view_menu(page, "One list")

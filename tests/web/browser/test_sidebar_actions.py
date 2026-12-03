@@ -30,6 +30,7 @@ from .test_sidebar import (
     dialog,
     group,
     item,
+    lists_in,
     open_app,
     pick,
     row,
@@ -292,7 +293,10 @@ def test_a_late_branch_waits_in_the_list_when_the_user_moved_on(
         pick(page, "Branch")
     row(page, "Opened since").locator(".lv-session-main").click()
     expect(page.locator(TITLE)).to_have_text("Opened since")
-    release()
+    release()  # the fork's answer is in, and a frame drawn
+    # And the list the page fetches to show the copy: only then is "stay
+    # where the user went" a decision made, not one still to come.
+    lists_in(page)
     expect(row(page, "Branched late")).to_have_count(2)
     expect(page.locator(TITLE)).to_have_text("Opened since")
     expect(active_row(page)).to_have_text("Opened since")

@@ -136,26 +136,42 @@ def held_model(model: Model) -> Iterator[None]:
     model.gate.set()  # no run outlives its test
 
 
-def start_run(site: Site, chat_id: str) -> threading.Thread:
-    """Send a message to ``chat_id`` as another client does; the reply comes
-    once the model is let go."""
+class Sent:
+    """A message another client sent with ``POST /api/chat``, which answers
+    once its run is over."""
 
-    def send() -> None:
+    def __init__(self, site: Site, chat_id: str) -> None:
+        self.status = 0
+        self.body: Any = None
         body = json.dumps({"message": "Go on", "session_id": chat_id}).encode()
-        req = urllib.request.Request(
+        self._req = urllib.request.Request(
             site.url + "api/chat",
             data=body,
             method="POST",
             headers={"Content-Type": "application/json"},
         )
-        try:
-            urllib.request.urlopen(req, timeout=30).read()
-        except urllib.error.URLError:
-            pass  # stopped: the answer is the stop's
+        self._thread = threading.Thread(target=self._send, daemon=True)
+        self._thread.start()
 
-    thread = threading.Thread(target=send, daemon=True)
-    thread.start()
-    return thread
+    def _send(self) -> None:
+        try:
+            with urllib.request.urlopen(self._req, timeout=30) as res:
+                self.status, raw = res.status, res.read()
+        except urllib.error.HTTPError as err:
+            self.status, raw = err.code, err.read()
+        self.body = json.loads(raw or b"null")
+
+    def answer(self) -> tuple[int, Any]:
+        """The answer, once the run is over (the model let go first)."""
+        self._thread.join(20)
+        assert not self._thread.is_alive(), "POST /api/chat did not answer"
+        return self.status, self.body
+
+
+def start_run(site: Site, chat_id: str) -> Sent:
+    """Send a message to ``chat_id`` as another client does; the reply comes
+    once the model is let go."""
+    return Sent(site, chat_id)
 
 
 def test_a_run_elsewhere_marks_its_row_until_it_finishes(
@@ -168,7 +184,7 @@ def test_a_run_elsewhere_marks_its_row_until_it_finishes(
     expect(row(page, "Working")).to_have_class(RUNNING)
     expect(row(page, "Watching")).not_to_have_class(RUNNING)
     model.gate.set()
-    sent.join(10)
+    assert sent.answer()[0] == 200
     expect(row(page, "Working")).not_to_have_class(RUNNING)
     expect(page.locator(".lv-toast")).to_contain_text("Finished: Working")
     expect(page.locator("#chat-title")).to_have_text("Watching")
@@ -186,7 +202,7 @@ def test_a_folded_group_says_a_run_goes_on_inside(
     sent = start_run(site, ids["Busy inside"])
     expect(head).to_have_class(RUNNING)
     model.gate.set()
-    sent.join(10)
+    assert sent.answer()[0] == 200
     expect(head).not_to_have_class(RUNNING)
 
 
@@ -203,7 +219,10 @@ def test_a_running_chat_can_be_stopped_from_its_row(
     menu.get_by_role("menuitem", name="Stop run").click()
     expect(page.locator(".lv-toast")).to_contain_text("Run stopped")
     expect(row(page, "Runaway")).not_to_have_class(RUNNING)
-    sent.join(10)
+    # A stop is cooperative: the model's reply in flight is let go to end.
+    model.gate.set()
+    status, body = sent.answer()
+    assert (status, body["detail"]["code"]) == (409, "run_cancelled")
     row_menu(page, "Runaway")
     expect(page.get_by_role("menuitem", name="Stop run")).to_have_count(0)
 
@@ -215,7 +234,7 @@ def test_a_run_that_finished_while_no_page_was_open_is_told_on_return(
     open_app(page, site)  # this browser has now seen every result so far
     page.goto("about:blank")
     model.gate.set()
-    start_run(site, ids["Ran overnight"]).join(10)
+    assert start_run(site, ids["Ran overnight"]).answer()[0] == 200
     open_app(page, site)
     toast = page.locator(".lv-toast")
     expect(toast).to_contain_text("While you were away — finished: Ran overnight")

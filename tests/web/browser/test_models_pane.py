@@ -231,20 +231,33 @@ def page(browser: Any, url: str) -> Iterator[Any]:  # noqa: F811  (the fixture)
 
 def record_toasts(page: Any) -> None:
     """Keep every toast the page shows, so a test can ask about one after it
-    has timed out (3.2 s is short on a slow runner)."""
+    has timed out (3.2 s is short on a slow runner). Shown means given
+    ``lv-show`` (until then the CSS keeps it transparent), not inserted."""
     page.add_init_script(
         """(() => {
         window.__toasts = [];
+        const shown = (n) => n.nodeType === 1
+            && n.classList.contains('lv-toast') && n.classList.contains('lv-show');
+        const keep = (n) => window.__toasts.push({
+            text: n.textContent,
+            error: n.classList.contains('lv-toast-error'),
+        });
         new MutationObserver((records) => {
-            for (const r of records) for (const n of r.addedNodes) {
-                if (n.nodeType === 1 && n.classList.contains('lv-toast')) {
-                    window.__toasts.push({
-                        text: n.textContent,
-                        error: n.classList.contains('lv-toast-error'),
-                    });
+            for (const r of records) {
+                if (r.type === 'attributes') {
+                    const was = (r.oldValue || '').split(/\\s+/).includes('lv-show');
+                    if (!was && shown(r.target)) keep(r.target);
+                } else {
+                    for (const n of r.addedNodes) if (shown(n)) keep(n);
                 }
             }
-        }).observe(document, { childList: true, subtree: true });
+        }).observe(document, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['class'],
+            attributeOldValue: true,
+        });
     })()"""
     )
 
@@ -369,6 +382,13 @@ def save(page: Any, path: str) -> Any:
 def chip_menu(page: Any) -> Any:
     page.click("#model-chip")
     return page.locator(MENU_NAMES)
+
+
+def settled(page: Any) -> None:
+    """Let the page's handlers run out their turn: a frame, then a task."""
+    page.evaluate(
+        "() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)))"
+    )
 
 
 def sent(page: Any, method: str) -> list[Any]:
@@ -973,19 +993,26 @@ def test_delete_asks_first_and_cancel_or_escape_keep_the_model(
     open_models(page)
     deletes = sent(page, "DELETE")
     confirm = page.get_by_role("dialog").filter(has_text='Delete model "gamma-1"?')
+    # The element itself: the answer is taken when it closes and is removed,
+    # after it stops being a visible dialog.
+    question = page.locator("dialog.lv-custom-dialog", has_text="Delete model")
     row(page, 2).get_by_role("button", name="Delete").click()
     expect(confirm).to_be_visible()
     expect(form_title(page)).to_have_count(0)
     confirm.get_by_role("button", name="Cancel").click()
-    expect(confirm).to_have_count(0)
+    expect(question).to_have_count(0)
+    settled(page)
+    assert deletes == []
     row(page, 2).get_by_role("button", name="Delete").click()
     expect(confirm).to_be_visible()
     page.keyboard.press("Escape")  # closes the question, not Settings
-    expect(confirm).to_have_count(0)
-    expect(page.locator(ROW)).to_have_count(3)
-    expect(row(page, 2).locator(".lv-model-row-name")).to_have_text(names("gamma-1"))
+    expect(question).to_have_count(0)
+    settled(page)
     assert deletes == []
     assert len(saved(page, url)["models"]) == 3
+    expect(page.locator(ROW)).to_have_count(3)
+    expect(row(page, 2).locator(".lv-model-row-name")).to_have_text(names("gamma-1"))
+    assert deletes == []  # nor once the server was asked something since
 
 
 def test_delete_confirmed_removes_the_model_everywhere(page: Any, url: str) -> None:

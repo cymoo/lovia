@@ -309,27 +309,33 @@ function clearUnseen() {
 let _tabsFitted = '';
 /** Draw the tab strip, the head's buttons, the filter and the Files button from the state. */
 function drawHead() {
-  if (!els.head) return;
+  if (!els.btn) return; // not wired up (yet)
   const { added, removed } = state.stat;
-  drawPanelHead(
-    els.head,
-    {
-      mode: state.mode,
-      files: state.available,
-      added,
-      removed,
-      bgCount: state.bgCount,
-      listBeside: state.listBeside,
-      collapse: state.mode === 'browse' && tree.open.size > 0,
-      loading: state.loading,
-      stale: state.stale && filesShown(),
-    },
-    headActions,
-  );
-  drawFilter(els.search, { browse: state.mode === 'browse', value: state.filterText }, headActions.filter);
+  const collapse = state.mode === 'browse' && tree.open.size > 0;
+  // A replacement template may leave the head or the filter out.
+  if (els.head) {
+    drawPanelHead(
+      els.head,
+      {
+        mode: state.mode,
+        files: state.available,
+        added,
+        removed,
+        bgCount: state.bgCount,
+        listBeside: state.listBeside,
+        collapse,
+        loading: state.loading,
+        stale: state.stale && filesShown(),
+      },
+      headActions,
+    );
+  }
+  if (els.search) {
+    drawFilter(els.search, { browse: state.mode === 'browse', value: state.filterText }, headActions.filter);
+  }
   drawFilesButton(els.btn, state.unseen.size);
-  // What the tabs hold changed: their names may have to give way.
-  const tabs = `${state.available}|${added}|${removed}|${state.bgCount}`;
+  // What the head holds changed: the tabs' names may have to give way.
+  const tabs = `${state.available}|${added}|${removed}|${state.bgCount}|${collapse}`;
   if (tabs !== _tabsFitted) {
     _tabsFitted = tabs;
     fitTabs();

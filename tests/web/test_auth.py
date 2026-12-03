@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path as FilePath
@@ -21,7 +22,6 @@ from fastapi import (  # noqa: E402
     Request,
     Response,
 )
-from fastapi.routing import APIRoute  # noqa: E402
 from fastapi.security import HTTPBearer  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -137,18 +137,18 @@ async def _statuses_unread(app: FastAPI) -> dict[str, int]:
     async def receive() -> dict[str, object]:
         raise AssertionError("the body was read")
 
-    async def status(route: APIRoute) -> int:
+    async def status(method: str, route: str) -> int:
         sent: list[dict] = []
 
         async def send(message: dict) -> None:
             sent.append(message)
 
-        path = re.sub(r"{[^}]+}", "x", route.path)
+        path = re.sub(r"{[^}]+}", "x", route)
         scope = {
             "type": "http",
             "asgi": {"version": "3.0"},
             "http_version": "1.1",
-            "method": min(route.methods),
+            "method": method,
             "scheme": "http",
             "path": path,
             "raw_path": path.encode(),
@@ -161,12 +161,15 @@ async def _statuses_unread(app: FastAPI) -> dict[str, int]:
         await app(scope, receive, send)  # type: ignore[arg-type]
         return sent[0]["status"]
 
+    # The schema, not app.routes: from FastAPI 0.137 an included router is
+    # one entry there, its routes unflattened.
     routes = [
-        r
-        for r in app.routes
-        if isinstance(r, APIRoute) and r.path.startswith("/api/") and r.body_field
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        for method, operation in operations.items()
+        if path.startswith("/api/") and "requestBody" in operation
     ]
-    return {f"{min(r.methods)} {r.path}": await status(r) for r in routes}
+    return {f"{m} {p}": await status(m, p) for m, p in routes}
 
 
 async def _raises() -> None:
@@ -196,6 +199,19 @@ async def test_the_guard_comes_first_on_an_app_the_router_is_mounted_into() -> N
     app = FastAPI(dependencies=[Depends(_raises)])
     app.include_router(build_api_router(deps))
     assert set((await _statuses_unread(app)).values()) == {401}
+
+
+def test_a_guarded_route_keeps_what_the_including_app_set() -> None:
+    if "strict_content_type" not in inspect.signature(FastAPI).parameters:
+        pytest.skip("FastAPI before strict_content_type")
+    store = ChatStore.in_memory()
+    agent = Agent(name="bot", model=ScriptedProvider([]))
+    app = FastAPI(strict_content_type=False, dependencies=[Depends(lambda: None)])
+    app.include_router(build_api_router(RouterDeps(agents={"bot": agent}, store=store)))
+    asyncio.run(store.upsert("s1", agent="bot"))
+    # JSON with no Content-Type: refused only under strict content types.
+    r = TestClient(app).patch("/api/sessions/s1", content=b'{"pinned": true}')
+    assert r.status_code == 200, r.text
 
 
 def test_a_custom_auth_is_still_a_whole_dependency() -> None:

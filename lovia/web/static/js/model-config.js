@@ -1,5 +1,6 @@
 // model-config.js — the Settings "Search"/"Skills"/"About" panes (Models is
-// models-pane-view.js), the form helpers the Settings panes share, the
+// models-pane-view.js), the imperative form helpers the other Settings panes
+// share (the Preact ones are form-view.js's), the
 // composer model chip, and the first-run setup hero. All of it exists only when
 // /api/info reports features.settings (the CLI's default agent); embedder
 // servers render none of this.
@@ -35,6 +36,8 @@ let _configShown = 0;
  * @type {Map<string, { value: string | null, sent: Promise<any> }>}
  */
 const _picks = new Map();
+/** Runs started on this page so far: which reply a pick was made during. */
+let _runsStarted = 0;
 
 /**
  * Fetch (or refresh) the masked config document into store.modelConfig.
@@ -61,8 +64,10 @@ export function cfg() {
 // ---- the chat's own model -------------------------------------------------
 // A chat may run on a model other than the default: picked on the chip for a
 // new chat (it goes out with the first message), switched there for an open
-// one (a PATCH; the next run is on it). null: the default, whatever it is
-// then — so a chat that never picked one follows a change of default.
+// one (a PATCH; the next run is on it). A message sent while that PATCH is on
+// its way names the pick, so it runs on it all the same. null: the
+// default, whatever it is then — so a chat that never picked one follows a
+// change of default.
 
 /**
  * Written only by setPick. Starts as an open chat on the default, as the
@@ -91,15 +96,20 @@ function setPick(next) {
 
 /** The open chat changed, or what is known of it did. */
 function followChat(/** @type {string | null} */ id, /** @type {any} */ row) {
-  setPick(followSession(_pick, id, row, store.streaming));
+  // A pick still on its way is newer than what the server said.
+  const pending = id ? _picks.get(id) : undefined;
+  setPick(followSession(_pick, id, pending ? { model: pending.value } : row, store.streaming));
 }
 
 /**
- * The model a new chat's first message asks for; undefined for an open chat
- * (its own applies) or the default. Read by the composer's send.
+ * The model a message asks its run to be on; undefined: the chat's saved one.
+ * A new chat's pick, or an open chat's while this tab's save of it is still
+ * on its way — never a pick another tab may have changed since. Read by the
+ * composer's send as it builds the request.
  */
-export function draftChatModel() {
-  return store.sessionId ? undefined : picked() ?? undefined;
+export function sendModel() {
+  const chat = store.sessionId;
+  return chat ? _picks.get(chat)?.value : picked() ?? undefined;
 }
 
 /**
@@ -131,15 +141,6 @@ export function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-/** A form's way back to its list: the head's leading chevron. */
-export function backButton() {
-  const back = el('button', 'lv-btn-icon lv-cfg-back');
-  back.setAttribute('type', 'button');
-  back.setAttribute('aria-label', t('cfg.backLabel'));
-  back.innerHTML = icon('chevron-left', { size: 16 });
-  return back;
 }
 
 /** A plain note above a settings form. */
@@ -682,8 +683,12 @@ async function pickModel(id) {
     setPick({ ..._pick, draft: value });
   } else {
     const chat = store.sessionId;
+    if (value === _pick.chat) return;
+    // A reply on screen now began before this pick, on the model before it.
+    const runAtPick = store.streaming ? _runsStarted : null;
+    // Shown at once: a message sent from now on asks for it (sendModel).
+    setPick({ ..._pick, chat: value });
     const before = _picks.get(chat);
-    if (value === (before ? before.value : _pick.chat)) return;
     // One at a time per chat, in the order picked: the server keeps the last
     // to arrive, and that has to be the last one picked.
     const sent = (before ? before.sent.catch(() => {}) : Promise.resolve()).then(() =>
@@ -691,19 +696,33 @@ async function pickModel(id) {
     );
     const mine = { value, sent };
     _picks.set(chat, mine);
+    const row = () => store.sessions.find((s) => s.id === chat);
     try {
       await sent;
+    } catch (err) {
+      // Unless a later pick is on its way, show the model the chat is saved
+      // on, as the server says (another tab may have changed it); failing
+      // that read, the last the list knew.
+      const last = _picks.get(chat) === mine;
+      const saved = last ? await api.getSession(chat).catch(() => null) : null;
+      if (_picks.get(chat) === mine) {
+        _picks.delete(chat);
+        const r = row();
+        if (r && saved) r.model = saved.model ?? null;
+        if (store.sessionId === chat) followChat(chat, saved ?? r);
+      }
+      throw err;
     } finally {
       if (_picks.get(chat) === mine) _picks.delete(chat);
     }
     // The list's row too: it is what the chip reads on coming back here.
-    const row = store.sessions.find((s) => s.id === chat);
-    if (row) row.model = value;
+    const r = row();
+    if (r) r.model = value;
     // Another chat is on screen by now: the pick was that one's, not this.
     if (store.sessionId !== chat) return;
-    // A reply in progress finishes on the model it began on.
-    toast(t(store.streaming ? 'cfg.modelNextRun' : 'cfg.switched', { name }));
-    setPick({ ..._pick, chat: value });
+    // ...and still runs, when the save lands.
+    const oldRun = store.streaming && runAtPick === _runsStarted;
+    toast(t(oldRun ? 'cfg.modelNextRun' : 'cfg.switched', { name }));
   }
 }
 
@@ -783,6 +802,7 @@ export function initModelConfig() {
   if (!store.canConfigure) return;
   initModelChip();
   store.on('config-changed', _onConfigChanged);
+  store.on('run-start', () => void _runsStarted++);
   // The open chat's own model: from its list row, then from its detail
   // (a task chat, or one the list doesn't carry).
   store.on('session-id', (/** @type {string | null} */ id) =>

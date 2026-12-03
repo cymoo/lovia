@@ -2,7 +2,7 @@
 import { currentLang, t } from './i18n.js';
 import { store } from './store.js';
 import { draftWorkspaceMode } from './workspace-mode.js';
-import { cfg, chatModelSeesImages, draftChatModel } from './model-config.js';
+import { cfg, chatModelSeesImages, sendModel } from './model-config.js';
 import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from './workspaces.js';
 import { toast } from './toast.js';
 import { api, apiError, basePath, readSSE } from './api.js';
@@ -3191,7 +3191,9 @@ export async function runStream(message, attachments = null, { busy, onAdmit } =
         busy,
         workspace_mode: draftWorkspaceMode(),
         workspace: draftWorkspaceRoot(),
-        model: draftChatModel(),
+        // The model the chip shows: a pick whose save is still on its way
+        // can't lose to this run's start.
+        model: sendModel(),
       },
       { signal: _streamAbortController.signal }
     );

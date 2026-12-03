@@ -83,7 +83,8 @@ export function hostOf(baseUrl) {
       /* not a URL after all: taken apart below */
     }
   }
-  return baseUrl.replace(/^[a-z+.-]+:\/\//i, '').split('/')[0];
+  const authority = baseUrl.replace(/^[a-z+.-]+:\/\//i, '').split('/')[0];
+  return authority.slice(authority.lastIndexOf('@') + 1); // never user:password@
 }
 
 /** @param {any} config @param {any} p A stored model. @returns {RowView} */

@@ -166,25 +166,30 @@ def test_a_save_that_fails_out_of_sight_says_so(
 
 
 def in_view(tab: Any, selector: str) -> bool:
-    """Whether the element is wholly inside the pane's visible box."""
+    """Whether the element is wholly in sight: inside the pane's visible box
+    and above the form's sticky Test / Save bar."""
     return tab.evaluate(
         """(selector) => {
             const box = document.querySelector('#settings-pane').getBoundingClientRect();
+            const bar = document.querySelector('#settings-pane .lv-cfg-form-actions')
+                .getBoundingClientRect();
             const el = document.querySelector(selector).getBoundingClientRect();
-            return el.top >= box.top - 1 && el.bottom <= box.bottom + 1;
+            return el.top >= box.top - 1 && el.bottom <= bar.top + 1;
         }""",
         selector,
     )
 
 
-SHORT = {"width": 1500, "height": 560}  # a pane shorter than the form
+SHORT = (600, 760)  # window heights at which the pane is shorter than the form
 
 
+@pytest.mark.parametrize("height", SHORT)
 def test_a_save_error_is_brought_into_view(
     page: Any,  # noqa: F811  (the fixture)
     url: str,  # noqa: F811  (the fixture)
+    height: int,
 ) -> None:
-    page.set_viewport_size(SHORT)
+    page.set_viewport_size({"width": 1500, "height": height})
     load(page, url)
     open_models(page)
     open_form(page, 1)
@@ -274,11 +279,13 @@ def test_focus_goes_somewhere_obvious_after_each_action(
     expect(row(page, 1)).to_be_focused()
 
 
+@pytest.mark.parametrize("height", SHORT)
 def test_opening_advanced_brings_its_fields_into_view(
     page: Any,  # noqa: F811  (the fixture)
     url: str,  # noqa: F811  (the fixture)
+    height: int,
 ) -> None:
-    page.set_viewport_size(SHORT)
+    page.set_viewport_size({"width": 1500, "height": height})
     load(page, url)
     open_models(page)
     open_form(page, 2)
@@ -287,3 +294,53 @@ def test_opening_advanced_brings_its_fields_into_view(
     expect(pane(page).locator(".lv-cfg-advanced")).to_have_attribute("open", "")
     settled(page)
     assert in_view(page, last)
+
+
+def test_a_save_whose_refresh_fails_is_still_a_save(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_models(page)
+    add_model(page)
+    labelled(page, "Base URL").fill("http://127.0.0.1:9/v1")
+    labelled(page, "Model ID").fill("once-1")
+    labelled(page, "Display name").fill("Once")
+    release = held(page, "**/api/config/models")
+    with page.expect_request("**/api/config/models"):
+        button(page, "Save").click()
+    button(page, "Back").click()
+    # Every refresh fails from here: the save's own, and the event's.
+    page.route(
+        "**/api/config",
+        lambda route: (
+            route.fulfill(status=500, json=BROKEN)
+            if route.request.method == "GET"
+            else route.continue_()
+        ),
+    )
+    release()
+    toasted(page, "Saved")
+    settled(page)
+    assert error_toasts(page) == []
+    page.unroute("**/api/config")
+    once = [m for m in saved(page, url)["models"] if m["name"] == "Once"]
+    assert len(once) == 1
+
+
+def test_an_action_ending_leaves_focus_the_user_moved(
+    page: Any,  # noqa: F811  (the fixture)
+    url: str,  # noqa: F811  (the fixture)
+) -> None:
+    load(page, url)
+    open_models(page)
+    release = held(page, "**/api/config/roles")
+    with page.expect_request("**/api/config/roles"):
+        row(page, 1).get_by_role("button", name="Make default").click()
+    aux = pane(page).get_by_role("combobox", name=re.compile("^Aux tasks"))
+    aux.focus()  # where a keyboard user tabbed meanwhile
+    release()
+    toasted(page, "The default model is now Beta")
+    expect(row(page, 1).locator(".lv-badge")).to_have_text(["Default", "No images"])
+    settled(page)
+    expect(aux).to_be_focused()

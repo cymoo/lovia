@@ -54,6 +54,15 @@ const cls = (...names) => names.filter(Boolean).join(' ');
 /** @param {unknown} err */
 const message = (err) => String(/** @type {any} */ (err)?.message || err);
 
+/**
+ * Whether focus was lost (its control is gone): only then may an action's
+ * end move it. Focus the user put somewhere meanwhile stays there.
+ */
+const focusLost = () => {
+  const now = document.activeElement;
+  return !now || now === document.body || !now.isConnected;
+};
+
 // ---- form parts: the markup of model-config.js's builders ------------------
 
 /** A label over its control, and a hint under it. `id`: the control it names. */
@@ -193,7 +202,7 @@ function ModelRow({ row, index, onOpen, onDuplicated, focusOn }) {
   });
   const remove = own(async (button) => {
     if (!(await confirmDialog(t('cfg.deleteConfirm', { name: row.name })))) {
-      button.focus();
+      if (focusLost()) button.focus();
       return;
     }
     await api.deleteModel(row.id);
@@ -353,7 +362,7 @@ function KeyField({ id, stored, draft, set }) {
   // takes the focus (the key field, Replace, or what undoes a Clear).
   useLayoutEffect(() => {
     const first = /** @type {HTMLElement | null} */ (box.current?.querySelector('input, button'));
-    if (moved.current) first?.focus();
+    if (moved.current && focusLost()) first?.focus();
     moved.current = false;
   }, [draft.keyMode]);
   /** @param {Draft['keyMode']} keyMode */
@@ -548,29 +557,32 @@ function ModelForm({ config, id, onBack, onSaved }) {
     setSaving(true);
     setError((e) => ({ ...e, shown: false }));
     const firstSetup = !store.configured;
+    let savedId = stored?.id;
     try {
-      let savedId = stored?.id;
       if (stored) await api.updateModel(stored.id, body);
       else savedId = (await api.createModel(body)).id;
-      await loadConfig();
-      toast(t('cfg.saved'));
-      if (firstSetup) {
-        // The server just brought the default agent up — reboot the page
-        // into the normal chat surface.
-        location.reload();
-        return;
-      }
-      onSaved(savedId);
     } catch (err) {
+      setSaving(false);
       if (shown.current) setError({ text: message(err), shown: true });
       else {
         // The form is gone: say which save failed, or it is lost silently.
         const name = body.name || body.model || profileName(stored);
         toast(t('cfg.saveFailed', { name, error: message(err) }), { type: 'error' });
       }
-    } finally {
-      setSaving(false);
+      return;
     }
+    // Saved, whatever the refresh does: a failed one is not a failed save,
+    // and the next config_changed (or reopening) redraws the list.
+    await loadConfig().catch(() => {});
+    setSaving(false);
+    toast(t('cfg.saved'));
+    if (firstSetup) {
+      // The server just brought the default agent up — reboot the page
+      // into the normal chat surface.
+      location.reload();
+      return;
+    }
+    onSaved(savedId);
   };
 
   const title = stored ? t('cfg.editModel') : t('cfg.newModel');
@@ -760,7 +772,7 @@ function ModelsPane({ root }) {
       const add = /** @type {HTMLElement | null} */ (root.querySelector('.lv-cfg-pane-head button'));
       target = /** @type {HTMLElement | undefined} */ (rows[at]) || add;
     }
-    target?.focus();
+    if (focusLost()) target?.focus();
   }, [focus]);
 
   if (!config && failed) return html`<div class="lv-cfg-error">${failed}</div>`;

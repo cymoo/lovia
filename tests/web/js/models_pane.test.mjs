@@ -87,6 +87,7 @@ test('a host is read from a URL, or from what looks like one', () => {
     ['https://h.example:443/v1', 'h.example'], // the scheme's own port goes
     ['http://[::1]:8080/v1', '[::1]:8080'],
     ['http://exa mple/x', 'exa mple'], // not a URL after all
+    ['https://user:secret@host:8080/v1', 'host:8080'], // never the credentials
     // Without one: up to the first slash, a port kept.
     ['api.example.com/v1', 'api.example.com'],
     ['api.example.com', 'api.example.com'],
@@ -94,6 +95,8 @@ test('a host is read from a URL, or from what looks like one', () => {
     ['localhost:8080', 'localhost:8080'],
     ['127.0.0.1:9/v1', '127.0.0.1:9'],
     ['[::1]:8080/v1', '[::1]:8080'],
+    ['user:secret@host:8080/v1', 'host:8080'],
+    ['a@b:p@ss@host/v1', 'host'], // up to the last @
     // Nothing, or garbage.
     ['', ''],
     [null, ''],

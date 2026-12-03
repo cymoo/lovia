@@ -1738,8 +1738,9 @@ function syncViewerViews() {
   renderChrome();
 }
 
-/** @param {string} id */
-const chromeEl = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+/** Inside the chrome only: a message's Markdown may carry the same id. @param {string} id */
+const chromeEl = (id) =>
+  /** @type {HTMLElement} */ (els.viewerChrome.querySelector(`#${CSS.escape(id)}`));
 const downloadLink = () => /** @type {HTMLAnchorElement} */ (chromeEl('files-download'));
 
 /**

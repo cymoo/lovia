@@ -224,6 +224,21 @@ test('a version asked for again is a new ask: the first answer for it is dropped
   assert.deepEqual(plain(o.diff), { vid: 'A', value: { diff: 'a' } });
 });
 
+test('back on a version already fetched, the one asked for meanwhile is dropped', async () => {
+  const asks = {};
+  context.store.sessionId = 's';
+  context.api = { originalDiff: ({ version }) => new Promise((ok) => (asks[version] = ok)) };
+  const got = { vid: 'A', value: { diff: 'a' } };
+  const o = { entry: { key: 'k' }, items: [], vid: null, diff: got };
+  const drawn = [];
+  assert.equal(fetched(o, true, 'B', () => drawn.push('B')), undefined);
+  assert.equal(fetched(o, true, 'A', () => drawn.push('A')), got);
+  asks.B({ diff: 'b' });
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(drawn, []);
+  assert.equal(o.diff, got);
+});
+
 const entries = [
   { key: 'a', workspace: '/w/a', path: 'report.html', versions: [ver()] },
   { key: 'b', workspace: '/w/b', path: 'report.html', versions: [ver({ task: true })] },

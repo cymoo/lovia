@@ -275,7 +275,12 @@ export function forgetEntries() {
  */
 export function fetched(o, diff, vid, done) {
   const slot = diff ? 'diff' : 'text';
-  if (o[slot]?.vid === vid) return o[slot];
+  if (o[slot]?.vid === vid) {
+    // Back on what is already here: an ask still out is for a version no
+    // longer picked, and must not replace this one when it lands.
+    if (o.asked) delete o.asked[slot];
+    return o[slot];
+  }
   o.asked ??= {};
   if (o.asked[slot]?.vid === vid) return undefined;
   // By identity, not by version: A asked, then B, then A again are three asks.

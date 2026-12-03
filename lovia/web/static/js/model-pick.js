@@ -29,6 +29,23 @@ export function pickedModel(config, sessionId, draft, chat) {
 }
 
 /**
+ * The model a message asks its run to be on: the one the chip shows. A new
+ * chat's pick, or undefined for the default. An open chat's pick, or null
+ * for the default; undefined (the chat's saved model applies) while that is
+ * not known here, or names a model no longer configured.
+ * @param {any} config
+ * @param {string | null} sessionId
+ * @param {PickState} s
+ * @returns {string | null | undefined}
+ */
+export function sendValue(config, sessionId, s) {
+  const picked = pickedModel(config, sessionId, s.draft, s.chat);
+  if (!sessionId) return picked ?? undefined;
+  if (!config || s.modelOf !== sessionId || s.chat === undefined) return undefined;
+  return s.chat === null || picked ? picked : undefined;
+}
+
+/**
  * The model the composer's chat runs on: its own pick, else the default.
  * @param {any} config
  * @param {string | null} picked

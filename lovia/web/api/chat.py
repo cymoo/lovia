@@ -62,6 +62,12 @@ from .serialization import Run, segments_runs
 log = logging.getLogger(__name__)
 
 
+def names_model(req: ChatRequest) -> bool:
+    """Whether the request names the chat's model: an explicit null names
+    the default, as a PATCH's does; an absent field leaves the chat's own."""
+    return "model" in req.model_fields_set
+
+
 def _busy() -> WebError:
     """The refusal of a ``busy="reject"`` message for a chat with a live run."""
     return WebError(
@@ -95,7 +101,9 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
 
         A new chat (``binding`` given) records where and how it works — the
         directory and the mode the page picked — which its runs then read
-        (supervisor.start); its directory joins the workspace list.
+        (supervisor.start); its directory joins the workspace list. A model
+        the request names becomes the chat's own, new or not, as a PATCH
+        would make it.
         """
         agent_name = deps.name_of(agent)
         is_new = binding is not None
@@ -109,6 +117,8 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             model=req.model if is_new else None,
             unarchive=True,  # the user is back in it
         )
+        if not is_new and names_model(req):
+            await store.set_model(sid, req.model)
         if binding is not None:
             if deps.workspace_switch is not None and binding.root is not None:
                 await store.touch_workspace(binding.root)
@@ -122,8 +132,10 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         message is read (its attachments live in that directory) or anything
         is written. A new chat takes the request's directory, mode and
         model, which must be ones this server offers; an existing one its
-        own."""
+        own directory and mode, and the request's model if it names one."""
         switch = deps.workspace_switch
+        if req.model is not None:
+            deps.check_chat_model(req.model)
         if meta is not None:
             if (
                 meta.workspace_root is None
@@ -143,8 +155,6 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
                     "or POST /api/sessions/associate",
                 )
             return deps.chat_binding(agent, meta)
-        if req.model is not None:
-            deps.check_chat_model(req.model)
         mode = req.workspace_mode or (switch.default_mode if switch else None)
         return deps.requested_binding(agent, mode, req.workspace)
 
@@ -155,7 +165,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         chat's directory and on the chat's model — which decides whether an
         attached image is sent as pixels — and what a ``run_deps`` hook is
         shown."""
-        model = meta.model if meta is not None else req.model
+        model = meta.model if meta is not None and not names_model(req) else req.model
         return deps.on_chat_model(deps.at_root(agent, binding), model)
 
     def resolve_agent(meta: ChatMeta | None, requested: str | None) -> Agent[Any]:

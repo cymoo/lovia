@@ -122,10 +122,9 @@ def test_a_new_chat_runs_on_the_model_it_picked_and_stays_on_it(served) -> None:
     assert client.get(f"/api/sessions/{sid}").json()["model"] == "fast"
     (row,) = client.get("/api/sessions").json()
     assert row["model"] == "fast"
-    # The next message names no model — and one it names is not the chat's
-    # to change that way: it stays where it is.
+    # The next message names no model: it stays where it is.
     _send(client, session_id=sid)
-    _send(client, session_id=sid, model="main")
+    _send(client, session_id=sid)
     assert _runs(built) == {"main-model": 0, "fast-model": 3}
     # One provider for the model, however many runs.
     assert len(built["fast-model"]) == 1

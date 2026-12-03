@@ -391,9 +391,11 @@ class ChatRequest(BaseModel):
     # with create_app(workspaces=); None: the agent's own. Fixed for the
     # chat's life — an existing chat ignores it.
     workspace: str | None = Field(default=None, max_length=4096)
-    # A new chat's model, on a server whose chats pick one
-    # (``features.chat_model``); None: the server's default. An existing
-    # chat keeps its own (PATCH the session to change it).
+    # The chat's model, on a server whose chats pick one
+    # (``features.chat_model``): this run is on it, and it stays the chat's
+    # own, as PATCHing the session would make it — new chat or not. An
+    # explicit null: the server's default; left out, an existing chat keeps
+    # its own.
     model: str | None = Field(default=None, max_length=64)
 
     _bounded = field_validator("context")(lambda value: _bounded_context(value))

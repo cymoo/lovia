@@ -25,6 +25,7 @@ import {
   pickedModel,
   pickValue,
   profileName,
+  sendValue,
 } from './model-pick.js';
 
 // Refreshes are numbered as asked; `_configShown` is the one in the cache.
@@ -61,8 +62,10 @@ export function cfg() {
 // ---- the chat's own model -------------------------------------------------
 // A chat may run on a model other than the default: picked on the chip for a
 // new chat (it goes out with the first message), switched there for an open
-// one (a PATCH; the next run is on it). null: the default, whatever it is
-// then — so a chat that never picked one follows a change of default.
+// one (a PATCH; the next run is on it). Every message names the model the chip
+// shows, so it runs on a pick whose PATCH is still on its way. null: the
+// default, whatever it is then — so a chat that never picked one follows a
+// change of default.
 
 /**
  * Written only by setPick. Starts as an open chat on the default, as the
@@ -91,27 +94,18 @@ function setPick(next) {
 
 /** The open chat changed, or what is known of it did. */
 function followChat(/** @type {string | null} */ id, /** @type {any} */ row) {
-  setPick(followSession(_pick, id, row, store.streaming));
+  // A pick still on its way is newer than what the server said.
+  const pending = id ? _picks.get(id) : undefined;
+  setPick(followSession(_pick, id, pending ? { model: pending.value } : row, store.streaming));
 }
 
 /**
- * Settles once the picks made so far for `chat` are answered, saved or not;
- * null when none is on its way. A run reads its chat's saved model as it
- * starts, so a send waits for this first.
- * @param {string | null} chat
- * @returns {Promise<void> | null}
+ * The model a message asks its run to be on, which the server saves as the
+ * chat's own: the one the chip shows (model-pick.js sendValue). Read by the
+ * composer's send as it builds the request.
  */
-export function pickInFlight(chat) {
-  const last = chat ? _picks.get(chat) : undefined;
-  return last ? last.sent.then(() => {}, () => {}) : null;
-}
-
-/**
- * The model a new chat's first message asks for; undefined for an open chat
- * (its own applies) or the default. Read by the composer's send.
- */
-export function draftChatModel() {
-  return store.sessionId ? undefined : picked() ?? undefined;
+export function sendModel() {
+  return sendValue(cfg(), store.sessionId, _pick);
 }
 
 /**
@@ -694,8 +688,12 @@ async function pickModel(id) {
     setPick({ ..._pick, draft: value });
   } else {
     const chat = store.sessionId;
+    if (value === _pick.chat) return;
+    // A reply on screen now began before this pick, on the model before it.
+    const midRun = store.streaming;
+    // Shown at once: a message sent from now on asks for it (sendModel).
+    setPick({ ..._pick, chat: value });
     const before = _picks.get(chat);
-    if (value === (before ? before.value : _pick.chat)) return;
     // One at a time per chat, in the order picked: the server keeps the last
     // to arrive, and that has to be the last one picked.
     const sent = (before ? before.sent.catch(() => {}) : Promise.resolve()).then(() =>
@@ -703,19 +701,31 @@ async function pickModel(id) {
     );
     const mine = { value, sent };
     _picks.set(chat, mine);
+    const row = () => store.sessions.find((s) => s.id === chat);
     try {
       await sent;
+    } catch (err) {
+      // Unless a later pick is on its way, show the model the chat is saved
+      // on: a message sent since may have saved this pick after all. Failing
+      // that read, the last the list knew.
+      const last = _picks.get(chat) === mine;
+      const saved = last ? await api.getSession(chat).catch(() => null) : null;
+      if (_picks.get(chat) === mine) {
+        _picks.delete(chat);
+        const r = row();
+        if (r && saved) r.model = saved.model ?? null;
+        if (store.sessionId === chat) followChat(chat, saved ?? r);
+      }
+      throw err;
     } finally {
       if (_picks.get(chat) === mine) _picks.delete(chat);
     }
     // The list's row too: it is what the chip reads on coming back here.
-    const row = store.sessions.find((s) => s.id === chat);
-    if (row) row.model = value;
+    const r = row();
+    if (r) r.model = value;
     // Another chat is on screen by now: the pick was that one's, not this.
     if (store.sessionId !== chat) return;
-    // A reply in progress finishes on the model it began on.
-    toast(t(store.streaming ? 'cfg.modelNextRun' : 'cfg.switched', { name }));
-    setPick({ ..._pick, chat: value });
+    toast(t(midRun ? 'cfg.modelNextRun' : 'cfg.switched', { name }));
   }
 }
 

@@ -1,7 +1,9 @@
-"""A message sent while the chat's model pick is still on its way runs on the
-model picked, not on the one before: the run reads the chat's saved model as
-it starts, so the send waits for the pick's answer. A pick that fails leaves
-the model the chip shows, and the message runs on that.
+"""A message sent right after a model pick runs on the model picked, not on
+the one before: the chip shows a pick at once, and the stream request names
+the model it shows, which the server runs on and saves. The pick's own save
+may still be on its way; whatever happens to it, the chip ends up on the
+model the chat is saved on. Leaving, stopping or deleting the chat meanwhile
+goes as it does with no pick out.
 
 Both models answer from a stub in this process, saying which model was
 asked. Skipped without ``playwright`` (``_harness.py`` says what runs where).
@@ -11,8 +13,9 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 import pytest
 
@@ -31,7 +34,8 @@ REPLY = "#transcript .lv-turn.lv-assistant .lv-body"
 
 
 class _Stub(BaseHTTPRequestHandler):
-    """An OpenAI-compatible model that answers "ran on <model>"."""
+    """An OpenAI-compatible model that answers "ran on <model>" — slowly to
+    a message that says "slow"."""
 
     protocol_version = "HTTP/1.1"
 
@@ -56,13 +60,19 @@ class _Stub(BaseHTTPRequestHandler):
             choice = {"index": 0, "message": message, "finish_reason": "stop"}
             self._write("application/json", json.dumps({"choices": [choice]}).encode())
             return
+        users = [m for m in body["messages"] if m.get("role") == "user"]
+        if users and "slow" in json.dumps(users[-1].get("content")):
+            time.sleep(3)
         steps = [({"content": text}, None), ({}, "stop")]
         chunks = [
             {"choices": [{"index": 0, "delta": delta, "finish_reason": end}]}
             for delta, end in steps
         ]
         sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
-        self._write("text/event-stream", sse.encode())
+        try:
+            self._write("text/event-stream", sse.encode())
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # a stopped run hung up
 
 
 @pytest.fixture(scope="module")
@@ -116,65 +126,123 @@ def open_chat(page: Any, url: str) -> str:
     return str(page.evaluate("() => window.lovia.state.sessionId"))
 
 
-def test_a_send_waits_for_the_pick_before_it(page: Any, url: str) -> None:
+def hold_saves(page: Any, chat: str) -> list[Any]:
+    """Hold the chat's PATCHes (its pick's save) and nothing else."""
+    saves: list[Any] = []
+    page.route(
+        f"**/api/sessions/{chat}",
+        lambda route: (
+            saves.append(route)
+            if route.request.method == "PATCH"
+            else route.continue_()
+        ),
+    )
+    return saves
+
+
+def runs(page: Any, url: str, chat: str) -> list[str]:
+    """The chat's runs' statuses, newest first."""
+    got = page.request.get(f"{url}api/runs/history?session_id={chat}").json()
+    return [r["status"] for r in got]
+
+
+def eventually(check: Callable[[], bool], what: str) -> None:
+    for _ in range(50):
+        if check():
+            return
+        time.sleep(0.1)
+    pytest.fail(what)
+
+
+def test_a_message_sent_right_after_a_pick_runs_on_it(page: Any, url: str) -> None:
+    chat = open_chat(page, url)
+    release = held(page, f"**/api/sessions/{chat}")
+    pick(page, "Beta")
+    expect(page.locator(CHIP)).to_have_text("Beta")  # at once
+    send(page, "which model?")
+    answered(page, "ran on beta-1")  # its save still held
+    release()
+    expect(page.locator(CHIP)).to_have_text("Beta")
+    toast = page.locator(".lv-toast", has_text="Beta")
+    expect(toast).to_contain_text("Switched to Beta")
+    expect(toast).not_to_contain_text("old model")  # the reply ran on Beta
+    load(page, f"{url}?session={chat}")  # from the server, not from the page
+    expect(page.locator(CHIP)).to_have_text("Beta")
+
+
+def test_a_pick_whose_save_fails_after_a_message_stays(page: Any, url: str) -> None:
+    chat = open_chat(page, url)
+    saves = hold_saves(page, chat)
+    pick(page, "Beta")
+    send(page, "which model?")
+    answered(page, "ran on beta-1")
+    saves[0].abort()
+    expect(page.locator(".lv-toast.lv-toast-error")).to_be_visible()
+    # The message saved Beta as the chat's model: the chip says so.
+    expect(page.locator(CHIP)).to_have_text("Beta")
+    send(page, "and now?")
+    answered(page, "ran on beta-1")
+
+
+def test_a_pick_whose_save_fails_goes_back(page: Any, url: str) -> None:
+    chat = open_chat(page, url)
+    saves = hold_saves(page, chat)
+    pick(page, "Beta")
+    expect(page.locator(CHIP)).to_have_text("Beta")
+    saves[0].abort()
+    expect(page.locator(".lv-toast.lv-toast-error")).to_be_visible()
+    expect(page.locator(CHIP)).to_have_text("Alpha")
+    send(page, "and now?")
+    answered(page, "ran on alpha-1")
+
+
+def test_leaving_mid_reply_while_a_pick_is_held(page: Any, url: str) -> None:
+    chat = open_chat(page, url)
+    release = held(page, f"**/api/sessions/{chat}")
+    pick(page, "Beta")
+    send(page, "slow, then left")
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
+    page.evaluate("() => window.lovia.newChat()")
+    release()
+    eventually(
+        lambda: runs(page, url, chat) == ["completed", "completed"],
+        "the reply left behind did not finish",
+    )
+    page.evaluate("id => window.lovia.openSession(id)", chat)
+    answered(page, "ran on beta-1")
+    expect(page.locator(CHIP)).to_have_text("Beta")
+
+
+def test_stopping_while_a_pick_is_held(page: Any, url: str) -> None:
     chat = open_chat(page, url)
     streams: list[str] = []
     page.on(
         "request",
         lambda r: streams.append(r.url) if "/api/chat/stream" in r.url else None,
     )
-    release = held(page, f"**/api/sessions/{chat}")
+    saves = hold_saves(page, chat)
+    pick(page, "Beta")
+    send(page, "slow, then stopped")
+    page.locator("#stop").click()
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "false")
+    eventually(
+        lambda: runs(page, url, chat)[0] == "cancelled", "the stop did not stop it"
+    )
+    saves[0].continue_()
+    expect(page.locator(".lv-toast", has_text="Switched to Beta")).to_be_visible()
+    assert len(streams) == 1  # nothing started after the stop
+    assert runs(page, url, chat) == ["cancelled", "completed"]
+
+
+def test_deleting_while_a_pick_is_held(page: Any, url: str) -> None:
+    chat = open_chat(page, url)
+    saves = hold_saves(page, chat)
     pick(page, "Beta")
     send(page, "which model?")
-    # A round trip to the server: a stream request sent at Enter is out by now.
-    page.evaluate("() => fetch('api/info').then(r => r.text())")
-    assert streams == []  # it would run on the model from before
-    release()
     answered(page, "ran on beta-1")
-    expect(page.locator(CHIP)).to_have_text("Beta")
-    assert len(streams) == 1
-
-
-def test_a_send_left_during_the_wait_still_runs_in_its_chat(
-    page: Any, url: str
-) -> None:
-    chat = open_chat(page, url)
-    release = held(page, f"**/api/sessions/{chat}")
-    pick(page, "Beta")
-    send(page, "sent, then left")
-    page.evaluate("() => window.lovia.newChat()")
-    release()
-    # Its run over first: one that ends while the chat opens is another race.
-    for _ in range(50):
-        runs = page.request.get(f"{url}api/runs/history?session_id={chat}").json()
-        if [r["status"] for r in runs] == ["completed", "completed"]:
-            break
-        page.wait_for_timeout(100)
-    else:
-        pytest.fail(f"the message sent while leaving did not run: {runs}")
-    page.evaluate("id => window.lovia.openSession(id)", chat)
-    expect(page.locator("#transcript .lv-turn.lv-user .lv-body").last).to_have_text(
-        "sent, then left"
-    )
-    answered(page, "ran on beta-1")
-
-
-def test_a_failed_pick_sends_on_the_model_the_chip_shows(page: Any, url: str) -> None:
-    chat = open_chat(page, url)
-    patches: list[Any] = []
-    page.route(
-        f"**/api/sessions/{chat}",
-        lambda route: (
-            patches.append(route)
-            if route.request.method == "PATCH"
-            else route.continue_()
-        ),
-    )
-    pick(page, "Beta")
-    send(page, "and now?")
-    expect(page.locator(CHIP)).to_have_text("Alpha")
-    assert len(patches) == 1
-    patches[0].abort()
+    assert page.request.delete(f"{url}api/sessions/{chat}").ok
+    saves[0].continue_()
     expect(page.locator(".lv-toast.lv-toast-error")).to_be_visible()
-    answered(page, "ran on alpha-1")
-    expect(page.locator(CHIP)).to_have_text("Alpha")
+    gone = page.request.get(f"{url}api/sessions/{chat}").json()
+    assert gone["exists"] is False  # not made again
+    assert all(s["id"] != chat for s in page.request.get(f"{url}api/sessions").json())

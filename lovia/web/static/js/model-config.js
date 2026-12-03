@@ -95,6 +95,18 @@ function followChat(/** @type {string | null} */ id, /** @type {any} */ row) {
 }
 
 /**
+ * Settles once the picks made so far for `chat` are answered, saved or not;
+ * null when none is on its way. A run reads its chat's saved model as it
+ * starts, so a send waits for this first.
+ * @param {string | null} chat
+ * @returns {Promise<void> | null}
+ */
+export function pickInFlight(chat) {
+  const last = chat ? _picks.get(chat) : undefined;
+  return last ? last.sent.then(() => {}, () => {}) : null;
+}
+
+/**
  * The model a new chat's first message asks for; undefined for an open chat
  * (its own applies) or the default. Read by the composer's send.
  */

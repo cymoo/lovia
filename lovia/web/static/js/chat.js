@@ -2,7 +2,7 @@
 import { currentLang, t } from './i18n.js';
 import { store } from './store.js';
 import { draftWorkspaceMode } from './workspace-mode.js';
-import { cfg, chatModelSeesImages, draftChatModel } from './model-config.js';
+import { cfg, chatModelSeesImages, draftChatModel, pickInFlight } from './model-config.js';
 import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from './workspaces.js';
 import { toast } from './toast.js';
 import { api, apiError, basePath, readSSE } from './api.js';
@@ -3178,23 +3178,36 @@ export async function runStream(message, attachments = null, { busy, onAdmit } =
   _streamAbortController = new AbortController();
   _admitting = true; // until the stream's `session` frame
   _stopOnceAdmitted = false;
+  const body = {
+    message,
+    agent: store.agent,
+    // A new chat sends the id its uploads went under: the chat is made with it.
+    session_id: store.sessionId || _draftId,
+    attachments: attachments?.length ? attachments : undefined,
+    context: collectContext(),
+    busy,
+    workspace_mode: draftWorkspaceMode(),
+    workspace: draftWorkspaceRoot(),
+    model: draftChatModel(),
+  };
 
   try {
-    const res = await api.streamChat(
-      {
-        message,
-        agent: store.agent,
-        // A new chat sends the id its uploads went under: the chat is made with it.
-        session_id: store.sessionId || _draftId,
-        attachments: attachments?.length ? attachments : undefined,
-        context: collectContext(),
-        busy,
-        workspace_mode: draftWorkspaceMode(),
-        workspace: draftWorkspaceRoot(),
-        model: draftChatModel(),
-      },
-      { signal: _streamAbortController.signal }
-    );
+    // The run reads the chat's saved model as it starts: a pick still on its
+    // way is saved first, or fails and leaves the model the chip still shows.
+    const picking = pickInFlight(store.sessionId);
+    if (picking) {
+      await picking;
+      if (store.chatEpoch !== streamEpoch) {
+        // Left during the wait: sent all the same, detached, as a send left
+        // mid-request is. The run is started once its headers are in.
+        void api
+          .streamChat(body)
+          .then((res) => res.body?.cancel())
+          .catch(() => {});
+        return outcome;
+      }
+    }
+    const res = await api.streamChat(body, { signal: _streamAbortController.signal });
 
     if (!res.ok || !res.body) {
       terminal = true;

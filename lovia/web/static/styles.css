@@ -6358,7 +6358,7 @@ body.lv-files-resizing {
 .lv-file-modal-body .lv-files-csv thead th {
   top: -18px;
 }
-/* Header cells sort (files.js renderCsv): a plain label until hovered. */
+/* Header cells sort (viewer-body-view.js Csv): a plain label until hovered. */
 .lv-files-csv-sort {
   display: inline-flex;
   align-items: center;

@@ -644,7 +644,8 @@ async function setMode(mode, { restore = true, carry = false } = {}) {
   if (mode !== state.mode) {
     // Each tab keeps what it had open — a diff, a file, a log or a task — and
     // gets it back on its return.
-    if (state.viewing && !carry) parkViewer(state.mode);
+    // A file still looking up its versions shows already: it stays too.
+    if ((state.viewing || state.opening) && !carry) parkViewer(state.mode);
     selectTab(mode);
     // Taken now, whatever happens next: a caller opening something of its
     // own there means the last one is not coming back.
@@ -653,7 +654,7 @@ async function setMode(mode, { restore = true, carry = false } = {}) {
     if (restore && !carry) void unpark(slot);
   } else {
     // A tab is also the way back to its list from a file covering the panel.
-    if (state.viewing && !isWide()) closeViewer();
+    if ((state.viewing || state.opening) && !isWide()) closeViewer();
     selectTab(mode);
   }
   if (filesShown()) clearUnseen();
@@ -672,7 +673,8 @@ const parked = {
 function parkViewer(mode) {
   const f = fileViewing();
   if (mode === 'background') parked.background = viewedGuest();
-  else parked[mode] = f ? { path: f.path, view: f.view, raw: f.raw } : null;
+  else if (f) parked[mode] = { path: f.path, view: f.view, raw: f.raw };
+  else parked[mode] = state.opening ? { path: state.opening.path, raw: false } : null;
   closeViewer({ forget: false });
 }
 

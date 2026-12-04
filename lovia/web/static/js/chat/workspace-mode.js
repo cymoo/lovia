@@ -82,9 +82,14 @@ function label(mode) {
   return named ? t(`cfg.mode${named[0].toUpperCase()}${named.slice(1)}`) : t('mode.default');
 }
 
+/** A mode's icon name. @param {string | null | undefined} mode */
+function glyphName(mode) {
+  return GLYPH[mode || own() || ''] || 'shield-check';
+}
+
 /** @param {string | null | undefined} mode */
 function glyph(mode) {
-  return icon(GLYPH[mode || own() || ''] || 'shield-check', { size: 14 });
+  return icon(glyphName(mode), { size: 14 });
 }
 
 /**
@@ -139,7 +144,7 @@ export function modeChoices() {
 }
 
 export const modeLabel = label;
-export const modeGlyph = glyph;
+export const modeGlyph = glyphName;
 
 function render() {
   if (!_chip) return;

@@ -1596,7 +1596,7 @@ function drawBody() {
     body = { ...body, sort: _sort };
   }
   state.table = body.kind === 'csv'; // no line wrap: a table keeps its cells on one line
-  showBody(body);
+  showBody(body, shownText(v, vd));
 }
 
 /** The table on screen's sort, and what it sorts. */
@@ -1611,10 +1611,27 @@ const bodyActions = {
   loadMore: () => void loadMore(),
 };
 
-/** @param {import('./viewer-model.js').Body} body */
-const showBody = (body) => drawViewerBody(els.viewerBody, body, bodyActions);
+/**
+ * What Copy copies of a file: the text of the body as last drawn. The state
+ * can run ahead of the screen — a restore puts the file back at "Now" while
+ * the version stays drawn until the file is read again.
+ * @type {string | null | undefined}
+ */
+let _drawnText = null;
+
+/**
+ * @param {import('./viewer-model.js').Body} body
+ * @param {string | null | undefined} [text] Its text, for Copy (shownText).
+ */
+const showBody = (body, text = null) => {
+  _drawnText = text;
+  drawViewerBody(els.viewerBody, body, bodyActions);
+};
 /** Nothing in the body: neither what was drawn there nor a guest's content. */
-const clearBody = () => clearViewerBody(els.viewerBody);
+const clearBody = () => {
+  _drawnText = null;
+  clearViewerBody(els.viewerBody);
+};
 
 async function loadMore() {
   const v = fileViewing();
@@ -1761,7 +1778,7 @@ const chromeActions = {
   },
   copy: async () => {
     const v = state.viewing;
-    const content = v ? shownText(v, versionDiff(fileViewing())) : null;
+    const content = v?.guest ? shownText(v, null) : _drawnText;
     if (typeof content !== 'string') return;
     if (await copyToClipboard(content)) toast(t('toast.contentCopied'));
   },

@@ -290,15 +290,6 @@ def test_copy_after_a_restore_copies_the_restored_file(page: Any, site: Site) ->
     expect_clipboard(page, OLD)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "while a restored file's versions are looked up again, Copy copies the "
-        "file as it was before the restore: the restore puts the old view back "
-        "at 'Now' (backToNow) before the new one is drawn, and the body still "
-        "shows the version"
-    ),
-)
 def test_copy_while_a_restored_file_is_read_again_copies_what_is_shown(
     page: Any, site: Site
 ) -> None:

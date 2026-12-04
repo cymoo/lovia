@@ -5007,6 +5007,16 @@ details[open] > summary.lv-sched-group-head svg {
   min-width: 80px;
   justify-content: center;
 }
+/* What Save refused: at the foot's start, beside (never over) its buttons. */
+.lv-sched-form-problem {
+  flex: 1;
+  min-width: 0;
+  align-self: center;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--lv-danger);
+}
 .lv-sched-field {
   display: flex;
   flex-direction: column;
@@ -5064,19 +5074,21 @@ details[open] > summary.lv-sched-group-head svg {
 .lv-sched-panels {
   padding: 14px 16px 12px;
 }
+/* A panel's rows share one label column, as wide as its widest label
+   ("Expression"), so their controls line up. */
 .lv-sched-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(48px, max-content) 1fr;
+  gap: 10px 12px;
 }
 .lv-sched-panel[hidden] {
   display: none;
 }
 .lv-sched-card-row {
   display: grid;
-  grid-template-columns: 48px 1fr;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 12px;
   min-height: 34px;
 }
 .lv-sched-card-label {
@@ -5306,8 +5318,10 @@ details[open] > summary.lv-sched-group-head svg {
   .lv-sched-pair {
     grid-template-columns: 1fr;
   }
-  .lv-sched-card-row {
+  .lv-sched-panel {
     grid-template-columns: 1fr;
+  }
+  .lv-sched-card-row {
     gap: 6px;
   }
 }

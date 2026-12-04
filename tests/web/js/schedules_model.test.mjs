@@ -543,3 +543,13 @@ test('saving an ended schedule runs it again, unless that would end it at once',
   const paused = sched({ active: false });
   assert.equal('active' in /** @type {any} */ (submission(formStart(paused, true, defaults).draft, { ...edit, editing: paused })).body, false);
 });
+
+test('a new one-shot whose moment has passed is refused, as an ended one is', () => {
+  const d = { ...formStart({}, false, defaults).draft, input: 'Remind me', tab: /** @type {const} */ ('once') };
+  assert.deepEqual(submission({ ...d, once: localInput(NOW / 1000 - 60) }, ctx), {
+    problem: 'trigger',
+    text: 'That moment has passed — pick a later one.',
+  });
+  const { body } = /** @type {any} */ (submission({ ...d, once: localInput(NOW / 1000 + DAY) }, ctx));
+  assert.equal(body.trigger_kind, 'at');
+});

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import time
 from typing import Any, Iterator
 from urllib.parse import urlsplit
 
@@ -146,6 +147,132 @@ def test_a_preview_answered_late_never_covers_a_newer_one(
     expect(preview).to_have_text(re.compile(r"^Every day at 12:00 — Next: "))
     release()
     expect(preview).to_have_text(re.compile(r"^Every day at 12:00 — Next: "))
+
+
+class Stale:
+    """The answer to the next GET of ``path``, as the server gave it when
+    asked, handed to the page only on ``release()``: an older answer that
+    lands after a newer one."""
+
+    def __init__(self, page: Any, path: str) -> None:
+        self.page, self.pattern = page, f"**{path}"
+        self.caught: list[tuple[Any, Any]] = []
+        page.route(self.pattern, self._handle)
+
+    def _handle(self, route: Any) -> None:
+        if not self.caught and route.request.method == "GET":
+            self.caught.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    def answered(self) -> None:
+        """Wait until the server has answered the held request."""
+        deadline = time.monotonic() + 5
+        while not self.caught:
+            assert time.monotonic() < deadline, "nothing asked: the test proves nothing"
+            self.page.wait_for_timeout(20)
+
+    def release(self) -> None:
+        route, answer = self.caught[0]
+        route.fulfill(response=answer)
+        self.page.unroute(self.pattern)
+        settle(self.page)
+        settle(self.page)
+
+
+def test_a_delete_answered_after_another_schedule_opened_leaves_it_open(
+    page: Any, site: Site, sched: Schedules
+) -> None:
+    a = sched.add("Alpha task", name="Alpha")
+    b = sched.add("Beta task", name="Beta")
+    open_page(page, site)
+    release = held(page, f"**/api/schedules/{a}")
+    row(page, "Alpha").get_by_role("button", name="More actions").click()
+    menu_item(page, "Delete").click()
+    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="Delete").click()
+    row(page, "Beta").click()
+    expect(page.locator(f"{HEAD} .lv-sched-title")).to_have_text("Beta")
+    release()
+    assert [s["name"] for s in sched.all()] == ["Beta"]
+    expect(page).to_have_url(re.compile(f"view=lovia-schedules/{b}$"))
+    expect(page.locator(f"{HEAD} .lv-sched-title")).to_have_text("Beta")
+
+
+def test_a_create_answered_after_another_schedule_opened_leaves_it_open(
+    page: Any, site: Site, sched: Schedules
+) -> None:
+    b = sched.add("Beta task", name="Beta")
+    open_page(page, site)
+    page.locator(PAGE).get_by_role("button", name="New schedule").click()
+    form = dialog(page)
+    form.get_by_label("Instruction").fill("Water the plants")
+    release = held_once(page, "**/api/schedules", lambda req: req.method == "POST")
+    form.get_by_role("button", name="Create").click()
+    expect(form.get_by_role("button", name="Create")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(page.locator(DIALOG)).to_have_count(0)
+    row(page, "Beta").click()
+    expect(page.locator(f"{HEAD} .lv-sched-title")).to_have_text("Beta")
+    release()
+    assert len(sched.all()) == 2
+    expect(page).to_have_url(re.compile(f"view=lovia-schedules/{b}$"))
+    expect(page.locator(f"{HEAD} .lv-sched-title")).to_have_text("Beta")
+
+
+def test_a_create_answered_where_it_was_asked_opens_the_new_schedule(
+    page: Any, site: Site, sched: Schedules
+) -> None:
+    open_page(page, site)
+    page.locator(PAGE).get_by_role("button", name="New schedule").click()
+    form = dialog(page)
+    form.get_by_label("Instruction").fill("Water the plants")
+    release = held_once(page, "**/api/schedules", lambda req: req.method == "POST")
+    form.get_by_role("button", name="Create").click()
+    page.keyboard.press("Escape")
+    expect(page.locator(DIALOG)).to_have_count(0)
+    release()
+    [made] = sched.all()
+    expect(page).to_have_url(re.compile(f"view=lovia-schedules/{made['id']}$"))
+
+
+def test_a_switch_answered_after_going_back_shows_on_the_list(
+    page: Any, site: Site, sched: Schedules
+) -> None:
+    a = sched.add("Alpha task", name="Alpha")
+    open_page(page, site, a)
+    release = held(page, f"**/api/schedules/{a}")
+    page.locator(HEAD).get_by_role("switch").click()
+    page.locator(".lv-sched-back").click()
+    switch = row(page, "Alpha").get_by_role("switch")
+    expect(switch).to_have_attribute("aria-checked", "true")  # not answered yet
+    release()
+    assert sched.get(a)["active"] is False
+    expect(switch).to_have_attribute("aria-checked", "false")
+    expect(row(page, "Alpha").locator(".lv-sched-standing")).to_have_text("Paused")
+
+
+def test_an_older_list_answered_last_never_covers_a_newer_one(
+    page: Any, site: Site, sched: Schedules, model: Model
+) -> None:
+    a = sched.add("Alpha task", name="Alpha")
+    b = sched.add("Beta task", name="Beta")
+    open_page(page, site)
+    events_open(page)
+    old = Stale(page, "/api/schedules")
+    # A fire redraws the list: that list is held, as the server had it.
+    site.api("POST", f"/api/schedules/{a}/run")
+    old.answered()
+    site.api("PATCH", f"/api/schedules/{b}", {"active": False})
+    # The run's end redraws the list again, from the server as it is now.
+    model.gate.set()
+    beta = row(page, "Beta").get_by_role("switch")
+    expect(beta).to_have_attribute("aria-checked", "false")
+    expect(row(page, "Alpha").locator(".lv-sched-standing")).not_to_have_text(
+        "running now"
+    )
+    old.release()
+    expect(beta).to_have_attribute("aria-checked", "false")
+    expect(row(page, "Beta").locator(".lv-sched-standing")).to_have_text("Paused")
 
 
 def test_run_now_answered_after_its_page_opened_shows_the_run_there(

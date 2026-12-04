@@ -18,6 +18,7 @@ import pytest
 from ._harness import (
     browser,  # noqa: F401  (a fixture)
     expect,
+    held,
 )
 from . import _schedules_site as fx
 from ._schedules_site import (
@@ -35,6 +36,7 @@ from ._schedules_site import (
     menu_item,
     open_page,
     row,
+    settle,
 )
 
 model, site, sched, page = fx.model, fx.site, fx.sched, fx.page  # the fixtures
@@ -299,6 +301,43 @@ def test_the_switch_pauses_and_resumes_without_opening_the_row(
     assert sched.get(sid)["active"] is True
 
 
+def test_the_switch_keeps_the_focus_as_its_row_moves(
+    page: Any, site: Site, sched: Schedules
+) -> None:
+    sched.add("Task", name="Task")
+    sched.add("Other", name="Other", active=False)
+    open_page(page, site)
+    switch = row(page, "Task").get_by_role("switch")
+    switch.click()
+    expect(group(page, "Paused").locator(".lv-sched-row-name")).to_have_text(
+        ["Other", "Task"]
+    )
+    expect(switch).to_be_focused()
+    for key, on, where in (("Space", "true", "Active"), ("Enter", "false", "Paused")):
+        page.keyboard.press(key)
+        expect(switch).to_have_attribute("aria-checked", on)
+        name = group(page, where).locator(".lv-sched-row-name", has_text="Task")
+        expect(name).to_be_visible()
+        expect(switch).to_be_focused()
+
+
+def test_the_switch_leaves_the_focus_put_elsewhere_meanwhile(
+    page: Any, site: Site, sched: Schedules
+) -> None:
+    sid = sched.add("Task", name="Task")
+    sched.add("Other", name="Other", active=False)
+    open_page(page, site)
+    release = held(page, f"**/api/schedules/{sid}")
+    row(page, "Task").get_by_role("switch").click()
+    row(page, "Other").focus()
+    release()
+    expect(group(page, "Paused").locator(".lv-sched-row-name")).to_have_text(
+        ["Other", "Task"]
+    )
+    settle(page)
+    expect(row(page, "Other")).to_be_focused()
+
+
 def test_a_switch_on_a_schedule_deleted_elsewhere_says_so_and_drops_the_row(
     page: Any, site: Site, sched: Schedules
 ) -> None:
@@ -461,13 +500,18 @@ def test_delete_asks_first_and_cancel_keeps_it(
     expect(confirm).to_contain_text(
         "Delete “Doomed” and its run history? The chats it ran in stay."
     )
+    # It says what it does, in the danger look: not "OK".
+    expect(confirm.get_by_role("button")).to_have_text(["Cancel", "Delete"])
+    expect(confirm.get_by_role("button", name="Delete")).to_have_class(
+        re.compile(r"\blv-btn-danger\b")
+    )
     confirm.get_by_role("button", name="Cancel").click()
     expect(confirm).to_have_count(0)
     expect(row(page, "Doomed")).to_be_visible()
     assert sent.of("DELETE") == []
     more(page, "Doomed")
     menu_item(page, "Delete").click()
-    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="OK").click()
+    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="Delete").click()
     expect(row(page, "Doomed")).to_have_count(0)
     expect(row(page, "Kept")).to_be_visible()
     assert len(sent.of("DELETE", sid)) == 1
@@ -484,7 +528,7 @@ def test_deleting_one_already_gone_says_nothing(
     site.api("DELETE", f"/api/schedules/{sid}")
     more(page, "Doomed")
     menu_item(page, "Delete").click()
-    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="OK").click()
+    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="Delete").click()
     expect(row(page, "Doomed")).to_have_count(0)
     expect(row(page, "Kept")).to_be_visible()
     # Now, not "within 5 s": a toast leaves by itself after a while.

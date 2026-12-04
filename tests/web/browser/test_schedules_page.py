@@ -37,6 +37,7 @@ from ._schedules_site import (
     menu_item,
     open_page,
     row,
+    settle,
 )
 
 from .test_sidebar import row as chat_row
@@ -49,6 +50,14 @@ HEAD = f"{PAGE} .lv-sched-head"
 NOTE = f"{PAGE} .lv-sched-note"
 RUNS = f"{PAGE} .lv-sched-run"
 CHIP = "#chat-schedules-btn"
+PROBLEM = ".lv-sched-form-foot .lv-sched-form-problem"  # within the form
+
+
+def no_error_toast(page: Any) -> None:
+    """What the form refuses it says in the form: never in a toast."""
+    settle(page)
+    # Counted now: a toast leaves by itself, so waiting for none proves nothing.
+    assert page.locator(f"{TOAST}.lv-toast-error").count() == 0
 
 
 def stamp(epoch: float) -> str:
@@ -295,7 +304,7 @@ def test_its_menu_has_no_run_now_and_delete_goes_back_to_the_list(
     menu = page.locator(".lv-popup-menu")
     expect(menu.get_by_role("menuitem")).to_have_text(["Edit", "Duplicate", "Delete"])
     menu_item(page, "Delete").click()
-    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="OK").click()
+    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="Delete").click()
     expect(page).to_have_url(re.compile("view=lovia-schedules$"))
     expect(row(page, "Kept")).to_be_visible()
     expect(row(page, "Doomed")).to_have_count(0)
@@ -368,9 +377,8 @@ def test_an_ended_schedule_says_why_and_editing_runs_it_again(
     advanced = form.locator("details.lv-sched-advanced")
     expect(advanced).to_have_attribute("open", "")
     form.get_by_role("button", name="Save").click()
-    expect(page.locator(f"{TOAST}.lv-toast-error")).to_have_text(
-        "Raise “Max fires” to let it run again."
-    )
+    expect(form.locator(PROBLEM)).to_have_text("Raise “Max fires” to let it run again.")
+    no_error_toast(page)
     expect(form).to_be_visible()
     assert sent.of("PATCH") == []
     form.get_by_label("Max fires").fill("5")
@@ -409,9 +417,10 @@ def test_an_ended_one_shot_needs_a_later_time(
         "aria-selected", "true"
     )
     form.get_by_role("button", name="Save").click()
-    expect(page.locator(f"{TOAST}.lv-toast-error")).to_have_text(
-        "That moment has passed — pick a later one."
-    )
+    preview = form.locator(".lv-sched-preview")
+    expect(preview).to_have_text("That moment has passed — pick a later one.")
+    expect(preview).to_have_class(re.compile(r"\blv-error\b"))
+    no_error_toast(page)
     expect(form.locator("details.lv-sched-advanced")).not_to_have_attribute("open", "")
     assert sent.of("PATCH") == []
     form.get_by_role("button", name="Tomorrow 09:00").click()
@@ -439,9 +448,10 @@ def test_an_expired_schedule_needs_a_later_expiry(
     page.locator(NOTE).get_by_role("button", name="Edit to run again").click()
     form = dialog(page)
     form.get_by_role("button", name="Save").click()
-    expect(page.locator(f"{TOAST}.lv-toast-error")).to_have_text(
+    expect(form.locator(PROBLEM)).to_have_text(
         "The expiry has passed — set a later one or clear it."
     )
+    no_error_toast(page)
     expect(form.locator("details.lv-sched-advanced")).to_have_attribute("open", "")
     assert sent.of("PATCH") == []
     form.get_by_label("Expires").fill("")
@@ -507,7 +517,7 @@ def test_deleting_its_schedule_takes_the_button_away(
     page.locator(CHIP).click()
     page.locator(HEAD).get_by_role("button", name="More actions").click()
     menu_item(page, "Delete").click()
-    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="OK").click()
+    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="Delete").click()
     expect(page).to_have_url(re.compile("view=lovia-schedules$"))
     assert sched.all() == []
     chat_row(page, "Home chat").click()

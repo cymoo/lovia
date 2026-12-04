@@ -574,7 +574,8 @@ export function previewText(trig, tab, res, { now = Date.now(), here = -new Date
  * @typedef {{ problem: 'instruction' } | { problem: 'trigger', text: string } | { problem: 'cap' }
  *   | { problem: 'ended', text: string, openAdvanced: boolean }
  *   | { body: Record<string, unknown> }} Submission
- *   'cap': Max fires is not a whole number from 1. 'ended': saving an ended
+ *   'trigger': what to fix in "When" (a new one-shot's moment has passed
+ *   too). 'cap': Max fires is not a whole number from 1. 'ended': saving an ended
  *   schedule would end it again at once; `openAdvanced` when the fix is there.
  */
 
@@ -590,6 +591,8 @@ export function submission(d, { editing, boundTo, agents, workspacesOn, modes, n
   if (!message) return { problem: 'instruction' };
   const trig = trigger(d);
   if ('error' in trig) return { problem: 'trigger', text: trig.error };
+  const passed = trig.kind === 'at' && Number(trig.expr) * 1000 <= now;
+  if (passed && !editing) return { problem: 'trigger', text: t('sched.inPast') };
   const cap = d.maxFires.trim();
   if (cap && !(Number.isInteger(Number(cap)) && Number(cap) >= 1)) return { problem: 'cap' };
   const expiry = fromLocalInput(d.expires);
@@ -607,7 +610,7 @@ export function submission(d, { editing, boundTo, agents, workspacesOn, modes, n
   // again" offers — once nothing would end it again at once.
   if (editing && isDone(editing, now)) {
     const stop =
-      (trig.kind === 'at' && Number(trig.expr) * 1000 <= now && t('sched.inPast')) ||
+      (passed && t('sched.inPast')) ||
       (body.max_fires != null && (editing.fire_count ?? 0) >= Number(body.max_fires) && t('sched.maxFiresHint')) ||
       (body.expires_at != null && Number(body.expires_at) * 1000 <= now && t('sched.expiresPast'));
     if (stop) return { problem: 'ended', text: stop, openAdvanced: trig.kind !== 'at' };

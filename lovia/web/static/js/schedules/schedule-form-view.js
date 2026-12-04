@@ -5,15 +5,16 @@
 //
 // Late answers: a preview answer older than the newest asked is dropped. A
 // save always finishes what it started (closes the dialog, says the
-// schedules changed, opens or redraws the page), even when the form was
-// closed meanwhile.
+// schedules changed, redraws the page), even when the form was closed
+// meanwhile; a new schedule opens only if the page it was made over is
+// still the one open.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
 import { collectContext } from '../core/lovia.js';
 import { store } from '../core/store.js';
-import { openView } from '../core/views.js';
+import { currentView, openView } from '../core/views.js';
 import {
   addWorkspaceDialog,
   canAddWorkspace,
@@ -97,16 +98,35 @@ function CardRow({ label, children }) {
   `;
 }
 
+/** The keys that move along a tab strip: how far, or to which end. */
+const TAB_KEYS = /** @type {Record<string, (at: number, n: number) => number>} */ ({
+  ArrowRight: (at, n) => (at + 1) % n,
+  ArrowLeft: (at, n) => (at + n - 1) % n,
+  Home: () => 0,
+  End: (_at, n) => n - 1,
+});
+
 /**
- * A strip of a few fixed choices (the Files panel's look).
+ * A strip of a few fixed choices (the Files panel's look). One tab stop, the
+ * picked tab; the arrows, Home and End pick another and focus it.
  * @param {{ label: string, options: [string, string][], value: string, onPick: (v: string) => void }} props
  */
 function Tabs({ label, options, value, onPick }) {
+  const onKey = (/** @type {KeyboardEvent} */ e) => {
+    const move = TAB_KEYS[e.key];
+    if (!move) return;
+    e.preventDefault();
+    const strip = /** @type {HTMLElement} */ (e.currentTarget);
+    const next = move(options.findIndex(([v]) => v === value), options.length);
+    onPick(options[next][0]);
+    /** @type {HTMLElement | undefined} */ (strip.querySelectorAll('[role="tab"]')[next])?.focus();
+  };
   return html`
     <div
       class="lv-files-tabs"
       role="tablist"
       aria-label=${label}
+      onKeyDown=${onKey}
     >
       ${options.map(
         ([v, text]) => html`
@@ -114,6 +134,7 @@ function Tabs({ label, options, value, onPick }) {
             key=${v}
             class=${cls('lv-files-tab', v === value && 'lv-active')}
             type="button"
+            tabindex=${v === value ? 0 : -1}
             data-value=${v}
             role="tab"
             aria-selected=${String(v === value)}
@@ -178,8 +199,13 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
     name: nextFieldId(),
     input: nextFieldId(),
   }));
+  // The page it was opened over: a new schedule opens only from there.
+  const [from] = useState(currentView);
   const [draft, setDraft] = useState(start.draft);
   const [preview, setPreview] = useState({ text: '', tone: '' });
+  // What Save refused, said while the draft is the one refused: any change
+  // takes it away.
+  const [problem, setProblem] = useState(/** @type {{ text: string, at: Draft } | null} */ (null));
   const [busy, setBusy] = useState(false);
   const advanced = useRef(/** @type {HTMLDetailsElement | null} */ (null));
   const nodes = useRef(/** @type {Partial<Record<typeof TEXT[number], HTMLInputElement | HTMLTextAreaElement>>} */ ({}));
@@ -293,17 +319,19 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
       modes: !!offer.modes,
     });
     if ('problem' in out) {
+      // Said in the form, never in a toast over its buttons: what "When"
+      // gets wrong in its preview line, the rest beside the buttons.
       if (out.problem === 'instruction') {
-        toast(t('sched.needInstruction'), { type: 'error' });
+        setProblem({ text: t('sched.needInstruction'), at: d });
         nodes.current.input?.focus();
-      } else if (out.problem === 'trigger') {
-        toast(out.text, { type: 'error' });
+      } else if (out.problem === 'trigger' || (out.problem === 'ended' && !out.openAdvanced)) {
+        setPreview({ text: out.text, tone: 'error' });
       } else if (out.problem === 'cap') {
         if (advanced.current) advanced.current.open = true;
         nodes.current.maxFires?.reportValidity();
       } else {
         if (advanced.current) advanced.current.open = out.openAdvanced;
-        toast(out.text, { type: 'error' });
+        setProblem({ text: out.text, at: d });
       }
       return;
     }
@@ -319,9 +347,11 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
       close();
       store.emit('schedules-changed');
       if (editing) onSaved?.();
-      else openView(`${VIEW}/${saved.id}`);
+      else if (currentView() === from) openView(`${VIEW}/${saved.id}`);
     } catch (err) {
-      toast(err.message || t('sched.saveFailed'), { type: 'error' });
+      const text = err.message || t('sched.saveFailed');
+      if (dialog.open) setProblem({ text, at: latest.current });
+      else toast(text, { type: 'error' }); // closed meanwhile
     } finally {
       setBusy(false);
     }
@@ -654,6 +684,15 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
         </details>
       </div>
       <footer class="lv-sched-form-foot">
+        ${problem?.at === d &&
+        html`
+          <p
+            class="lv-sched-form-problem"
+            role="alert"
+          >
+            ${problem.text}
+          </p>
+        `}
         <${Button}
           cls="lv-btn lv-btn-ghost"
           label=${t('sched.cancel')}

@@ -1,319 +1,349 @@
 // voice-settings.js — Settings → Voice input: where a recorded take goes to
 // become text (the `voice` section of config.json), and a one-sentence test
-// through the same route the composer uses.
-
+// through the same route the composer uses. Drawn with Preact; what it
+// decides is voice-pane.js's.
+//
+// The two lists save as they are picked; the typed fields — a custom
+// endpoint's address and key, the model — have a Save, at the foot. A save
+// that succeeds draws the pane anew from what was saved; one that fails
+// leaves the form as typed, to correct and retry.
+import { render } from '../../vendor/preact.js';
+import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
-import {
-  cfg,
-  el,
-  field,
-  formEnd,
-  ghostBtn,
-  input,
-  loadConfig,
-  notice,
-  readOnlyNotice,
-} from './model-config.js';
 import { toast } from '../ui/toast.js';
+import {
+  Field,
+  GhostButton,
+  Notice,
+  ReadOnlyNotice,
+  Select,
+  TextInput,
+  cls,
+  message,
+} from '../ui/form-view.js';
+import { html } from '../ui/preact-html.js';
+import { cfg, loadConfig, nextFieldId } from './model-config.js';
+import {
+  CUSTOM,
+  OFF,
+  connectionOptions,
+  languageOptions,
+  pickBody,
+  saveBody,
+  sentTo,
+  storedConnection,
+  transcribers,
+  voiceDirty,
+} from './voice-pane.js';
 import { SILENCE_DB, captureBlocked, startCapture, toWav } from '../chat/voice-recorder.js';
 
-const OFF = '';
-const CUSTOM = '+custom';
-// What a transcription model tends to be called, to pick them out of a
-// connection's model list.
-const TRANSCRIBES = /transcri|whisper|asr|sense-?voice|voxtral/i;
-const LANGUAGES = ['zh', 'en', 'ja', 'ko', 'de', 'fr', 'es'];
+/** @typedef {import('./voice-pane.js').KeyMode} KeyMode */
 
-function select(options, value) {
-  const node = /** @type {HTMLSelectElement} */ (el('select', 'lv-dialog-input'));
-  for (const [val, label] of options) {
-    const opt = /** @type {HTMLOptionElement} */ (el('option', '', label));
-    opt.value = val;
-    node.appendChild(opt);
-  }
-  node.value = value;
-  return node;
+function VoicePane() {
+  const [config, setConfig] = useState(cfg);
+  const [failed, setFailed] = useState(/** @type {string | null} */ (null));
+  const [drawn, setDrawn] = useState(0);
+  useLayoutEffect(() => {
+    if (!cfg()) loadConfig().then(() => setConfig(cfg()), (err) => setFailed(message(err)));
+  }, []);
+  if (!config && failed) return html`<div class="lv-cfg-error">${failed}</div>`;
+  if (!config) return null;
+  const redraw = () => {
+    setConfig(cfg());
+    setDrawn((n) => n + 1);
+  };
+  return html`
+    <${VoiceForm}
+      key=${drawn}
+      config=${config}
+      redraw=${redraw}
+    />
+  `;
 }
 
-const hostOf = (url) => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-};
+/** @param {{ config: any, redraw: () => void }} props */
+function VoiceForm({ config: c, redraw }) {
+  const voice = c.voice;
+  const stored = storedConnection(voice);
+  const [ids] = useState(() => ({
+    where: nextFieldId(),
+    baseUrl: nextFieldId(),
+    model: nextFieldId(),
+    language: nextFieldId(),
+  }));
+  // What the list shows, and the pick the rest of the form was last drawn
+  // for: a pick that saves itself draws the form once it is saved.
+  const [mode, setMode] = useState(stored);
+  const [synced, setSynced] = useState(stored);
+  const modeNow = useRef(stored);
+  const [baseUrl, setBaseUrl] = useState(voice.base_url ?? '');
+  const [keyMode, setKeyMode] = useState(/** @type {KeyMode} */ (voice.api_key.set ? 'keep' : 'edit'));
+  const [key, setKey] = useState('');
+  const [model, setModel] = useState(voice.model ?? '');
+  const [language, setLanguage] = useState(voice.language ?? OFF);
+  // Held still while it saves: the redraw would drop newer edits.
+  const [inert, setInert] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [known, setKnown] = useState(/** @type {string[]} */ ([]));
+  const fields = {
+    baseUrl: useRef(/** @type {HTMLInputElement | null} */ (null)),
+    key: useRef(/** @type {HTMLInputElement | null} */ (null)),
+    model: useRef(/** @type {HTMLInputElement | null} */ (null)),
+  };
+  const focusKey = useRef(false);
+  /** The models each borrowed connection lists, asked once. @type {import('../../vendor/preact-hooks.js').Ref<Map<string, Promise<string[]>>>} */
+  const listed = useRef(new Map());
 
-/** The Settings → Voice input pane. */
-export function buildVoicePane() {
-  const pane = el('div', 'lv-cfg-pane');
-
-  async function render() {
-    if (!cfg()) {
-      try {
-        await loadConfig();
-      } catch (err) {
-        pane.replaceChildren(el('div', 'lv-cfg-error', String(err.message || err)));
-        return;
-      }
-    }
-    const c = cfg();
-    const voice = c.voice;
-    pane.replaceChildren(el('div', 'lv-cfg-pane-title', t('voice.settingsTitle')));
-    const ro = readOnlyNotice();
-    if (ro) pane.appendChild(ro);
-    // A connection that leads nowhere turned voice input off without a
-    // word anywhere else: say which, so it doesn't read as a lost setting.
-    if (voice.problem) {
-      pane.appendChild(notice(t(`voice.problem.${voice.problem}`, { id: voice.connection })));
-    }
-    const form = el('div', 'lv-cfg-form');
-
-    const lenders = c.models.filter((m) => m.flavor === 'openai');
-    const options = [
-      [OFF, t('voice.off')],
-      ...lenders.map((m) => [m.id, t('voice.borrow', { name: m.display_name })]),
-      [CUSTOM, t('voice.custom')],
-    ];
-    const stored = voice.connection ?? (voice.base_url ? CUSTOM : OFF);
-    // Kept in the list while it is what the file says, so a save of
-    // something else on this page doesn't silently rewrite it.
-    if (voice.connection && !lenders.some((m) => m.id === voice.connection)) {
-      options.splice(1, 0, [voice.connection, voice.connection]);
-    }
-    const where = select(options, stored);
-    const whereField = field(t('voice.connection'), where);
-    // Under the pick: where a recording goes once it is on.
-    const sentTo = el('div', 'lv-cfg-hint');
-    whereField.appendChild(sentTo);
-    form.appendChild(whereField);
-
-    const baseUrl = input(voice.base_url ?? '', { mono: true, placeholder: 'https://api.openai.com/v1' });
-    const baseField = field(t('voice.address'), baseUrl, t('voice.addressHint'));
-    /** @type {'keep' | 'edit' | 'clear'} */
-    let keyMode = voice.api_key.set ? 'keep' : 'edit';
-    const keyIn = input('', { type: 'password', placeholder: t('cfg.apiKeyNone') });
-    const keyBox = el('div', 'lv-cfg-key');
-    const renderKey = () => {
-      keyBox.replaceChildren();
-      if (keyMode === 'keep') {
-        const row = el('div', 'lv-cfg-key-set');
-        row.append(
-          el('span', 'lv-cfg-key-dot'),
-          el('span', 'lv-cfg-key-mask', t('cfg.apiKeySet', { hint: voice.api_key.hint || '' })),
-          ghostBtn(t('cfg.replace'), () => {
-            keyMode = 'edit';
-            renderKey();
-            keyIn.focus();
-          }),
-          ghostBtn(t('cfg.clear'), () => {
-            keyMode = 'clear';
-            renderKey();
-            syncSave();
-          }),
-        );
-        keyBox.appendChild(row);
-      } else if (keyMode === 'clear') {
-        const row = el('div', 'lv-cfg-key-set');
-        row.append(
-          el('span', 'lv-cfg-key-mask', t('cfg.apiKeyNone')),
-          ghostBtn(t('cfg.keep'), () => {
-            keyMode = 'keep';
-            renderKey();
-            syncSave();
-          }),
-        );
-        keyBox.appendChild(row);
-      } else {
-        keyBox.appendChild(keyIn);
-      }
-    };
-    renderKey();
-    const keyField = field(t('cfg.apiKey'), keyBox, t('cfg.apiKeyNote'));
-    form.append(baseField, keyField);
-
-    const model = input(voice.model ?? '', { mono: true, placeholder: 'gpt-transcribe' });
-    const known = /** @type {HTMLDataListElement} */ (el('datalist'));
-    known.id = 'voice-models';
-    model.setAttribute('list', known.id);
-    const modelField = field(t('voice.model'), model, t('voice.modelHint'));
-    modelField.appendChild(known);
-    form.appendChild(modelField);
-
-    const languages = [[OFF, t('voice.languageAuto')], ...LANGUAGES.map((code) => [code, t(`voice.lang.${code}`)])];
-    if (voice.language && !LANGUAGES.includes(voice.language)) {
-      languages.push([voice.language, voice.language]);
-    }
-    const language = select(languages, voice.language ?? OFF);
-    const languageField = field(t('voice.language'), language, t('voice.languageHint'));
-    form.appendChild(languageField);
-
-    // The models the borrowed connection lists, for the model field's
-    // suggestions. Asked once per connection; an endpoint that lists none
-    // just leaves the field free-form.
-    const listed = new Map();
-    async function suggest() {
-      const id = where.value;
-      known.replaceChildren();
-      if (id === OFF || id === CUSTOM) return;
-      if (!listed.has(id)) {
-        listed.set(
-          id,
-          api.testConnection({ profile_id: id }).then(
-            (res) => (res.models ?? []).filter((name) => TRANSCRIBES.test(name)),
-            () => [],
-          ),
-        );
-      }
-      const names = await listed.get(id);
-      if (where.value !== id) return;
-      known.replaceChildren(
-        ...names.map((name) => {
-          const opt = /** @type {HTMLOptionElement} */ (el('option'));
-          opt.value = name;
-          return opt;
-        }),
+  // The model field's suggestions: what the borrowed connection lists. An
+  // endpoint that lists none just leaves the field free-form.
+  async function suggest() {
+    const id = modeNow.current;
+    setKnown([]);
+    if (id === OFF || id === CUSTOM) return;
+    if (!listed.current.has(id)) {
+      listed.current.set(
+        id,
+        api.testConnection({ profile_id: id }).then(
+          (res) => transcribers(res.models ?? []),
+          () => [],
+        ),
       );
     }
-
-    /** Saves ``body``; the pane is drawn again from what was saved. */
-    /**
-     * Saves ``body``, then draws the pane again from what was saved. A failed
-     * save leaves the form as typed, to correct and retry — ``revert`` puts
-     * back a pick that saves itself.
-     * @param {Record<string, string | null>} body
-     * @param {string} [done] a toast on success
-     * @param {() => void} [revert]
-     */
-    const apply = async (body, done = '', revert) => {
-      // Held still while it saves: the redraw would drop newer edits.
-      form.inert = true;
-      try {
-        await api.setVoice(body);
-        await loadConfig();
-      } catch (err) {
-        toast(String(err.message || err), { type: 'error' });
-        form.inert = false;
-        revert?.();
-        syncSave();
-        return;
-      }
-      if (done) toast(done);
-      await render();
-    };
-
-    // The typed fields — a custom endpoint's address and key, the model —
-    // have a Save, at the foot; the two lists save as they are picked.
-    const save = el('button', 'lv-btn lv-btn-primary', t('cfg.save'));
-    save.setAttribute('type', 'button');
-    const actions = el('div', 'lv-cfg-form-actions');
-    const dirty = () =>
-      (where.value === CUSTOM &&
-        (stored !== CUSTOM ||
-          baseUrl.value.trim() !== (voice.base_url ?? '') ||
-          keyMode === 'clear' ||
-          (keyMode === 'edit' && Boolean(keyIn.value)))) ||
-      model.value.trim() !== (voice.model ?? '');
-    const syncSave = () => {
-      actions.hidden = where.value === OFF;
-      save.toggleAttribute('disabled', !c.writable || !dirty());
-    };
-    save.addEventListener('click', () => {
-      /** @type {Record<string, string | null>} */
-      const body = { model: model.value.trim() || null };
-      if (where.value === CUSTOM) {
-        body.connection = null;
-        body.base_url = baseUrl.value.trim() || null;
-        if (keyMode === 'clear') body.api_key = '';
-        else if (keyMode === 'edit' && keyIn.value) body.api_key = keyIn.value;
-      }
-      save.toggleAttribute('disabled', true);
-      void apply(body, t('cfg.saved'));
-    });
-    for (const node of [baseUrl, keyIn, model]) node.addEventListener('input', syncSave);
-
-    const sync = () => {
-      const mode = where.value;
-      const custom = mode === CUSTOM;
-      baseField.hidden = keyField.hidden = !custom;
-      modelField.hidden = languageField.hidden = mode === OFF;
-      const lender = c.models.find((m) => m.id === mode);
-      const url = custom ? baseUrl.value.trim() : lender ? lender.base_url || c.defaults.openai_base_url : '';
-      sentTo.textContent =
-        mode === OFF
-          ? t('voice.offHint')
-          : url
-            ? t('voice.sentTo', { host: hostOf(url) })
-            : t('voice.sentSomewhere');
-      syncSave();
-      void suggest();
-    };
-    where.addEventListener('change', () => {
-      const mode = where.value;
-      // A custom endpoint waits for its address: Save sends it.
-      if (mode === CUSTOM) return sync();
-      // Off keeps the model and language for the next time it is turned on;
-      // a borrowed connection takes the model typed for it.
-      void apply(
-        mode === OFF
-          ? { connection: null, base_url: null, api_key: '' }
-          : { connection: mode, base_url: null, model: model.value.trim() || null },
-        '',
-        () => {
-          where.value = stored;
-          sync();
-        },
-      );
-    });
-    language.addEventListener('change', async () => {
-      try {
-        await api.setVoice({ language: language.value || null });
-        await loadConfig();
-      } catch (err) {
-        toast(String(err.message || err), { type: 'error' });
-        language.value = cfg().voice.language ?? OFF;
-      }
-    });
-    baseUrl.addEventListener('input', sync);
-    sync();
-
-    // The foot, as the Models form's: a sentence to try on the left (once
-    // a connection is saved), Save on the right. Off has neither.
-    if (voice.enabled) actions.appendChild(trial());
-    actions.appendChild(formEnd(save));
-    pane.append(form, actions);
+    const names = await /** @type {Promise<string[]>} */ (listed.current.get(id));
+    if (modeNow.current !== id) return;
+    setKnown(names);
   }
+  const sync = () => {
+    setSynced(modeNow.current);
+    void suggest();
+  };
+  useLayoutEffect(sync, []);
+  useLayoutEffect(() => {
+    if (keyMode === 'edit' && focusKey.current) fields.key.current?.focus(); // Replace
+    focusKey.current = false;
+  }, [keyMode]);
 
-  void render();
-  return pane;
+  /**
+   * Saves `body`; once saved, the pane is drawn anew. A failed save leaves
+   * the form as typed — `revert` puts back a pick that saves itself.
+   * @param {Record<string, string | null>} body @param {string} [done] a toast on success
+   * @param {() => void} [revert]
+   */
+  const apply = async (body, done = '', revert = undefined) => {
+    setInert(true);
+    try {
+      await api.setVoice(body);
+      await loadConfig();
+    } catch (err) {
+      toast(message(err), { type: 'error' });
+      setInert(false);
+      revert?.();
+      setSending(false);
+      return;
+    }
+    if (done) toast(done);
+    redraw();
+  };
+
+  const pickConnection = (/** @type {string} */ next) => {
+    setMode(next);
+    modeNow.current = next;
+    // A custom endpoint waits for its address: Save sends it.
+    if (next === CUSTOM) return sync();
+    void apply(pickBody(next, fields.model.current?.value ?? model), '', () => {
+      setMode(stored);
+      modeNow.current = stored;
+      sync();
+    });
+  };
+  // Not queued: a fix would queue the picks, as Web search does.
+  const pickLanguage = async (/** @type {string} */ next) => {
+    setLanguage(next);
+    try {
+      await api.setVoice({ language: next || null });
+      await loadConfig();
+    } catch (err) {
+      toast(message(err), { type: 'error' });
+      setLanguage(cfg().voice.language ?? OFF);
+    }
+  };
+  // What the fields show now, not only what `input` events said.
+  const form = () => ({
+    mode: modeNow.current,
+    baseUrl: fields.baseUrl.current?.value ?? baseUrl,
+    keyMode,
+    key: fields.key.current?.value ?? key,
+    model: fields.model.current?.value ?? model,
+  });
+  const save = () => {
+    setSending(true);
+    void apply(saveBody(form()), t('cfg.saved'));
+  };
+  const saveOff = sending || !c.writable || !voiceDirty({ mode: synced, baseUrl, keyMode, key, model }, voice, stored);
+
+  const custom = synced === CUSTOM;
+  const keyBox =
+    keyMode === 'keep'
+      ? html`
+          <div class="lv-cfg-key-set">
+            <span class="lv-cfg-key-dot"></span>
+            <span class="lv-cfg-key-mask">${t('cfg.apiKeySet', { hint: voice.api_key.hint || '' })}</span>
+            <${GhostButton}
+              label=${t('cfg.replace')}
+              onClick=${() => {
+                focusKey.current = true;
+                setKeyMode('edit');
+              }}
+            />
+            <${GhostButton}
+              label=${t('cfg.clear')}
+              onClick=${() => setKeyMode('clear')}
+            />
+          </div>
+        `
+      : keyMode === 'clear'
+        ? html`
+            <div class="lv-cfg-key-set">
+              <span class="lv-cfg-key-mask">${t('cfg.apiKeyNone')}</span>
+              <${GhostButton}
+                label=${t('cfg.keep')}
+                onClick=${() => setKeyMode('keep')}
+              />
+            </div>
+          `
+        : html`
+            <${TextInput}
+              ref=${fields.key}
+              type="password"
+              placeholder=${t('cfg.apiKeyNone')}
+              value=${key}
+              onValue=${setKey}
+            />
+          `;
+
+  // A connection that leads nowhere turned voice input off without a word
+  // anywhere else: say which, so it doesn't read as a lost setting.
+  return html`
+    <div class="lv-cfg-pane-title">${t('voice.settingsTitle')}</div>
+    <${ReadOnlyNotice} config=${c} />
+    ${voice.problem && html`<${Notice} text=${t(`voice.problem.${voice.problem}`, { id: voice.connection })} />`}
+    <div
+      class="lv-cfg-form"
+      inert=${inert}
+    >
+      <${Field}
+        label=${t('voice.connection')}
+        id=${ids.where}
+        hint=${sentTo(synced, baseUrl, c, t)}
+      >
+        <${Select}
+          id=${ids.where}
+          options=${connectionOptions(c, t)}
+          value=${mode}
+          onPick=${pickConnection}
+        />
+      <//>
+      <${Field}
+        label=${t('voice.address')}
+        id=${ids.baseUrl}
+        hint=${t('voice.addressHint')}
+        hidden=${!custom}
+      >
+        <${TextInput}
+          ref=${fields.baseUrl}
+          id=${ids.baseUrl}
+          mono=${true}
+          placeholder="https://api.openai.com/v1"
+          value=${baseUrl}
+          onValue=${(/** @type {string} */ v) => {
+            setBaseUrl(v);
+            sync();
+          }}
+        />
+      <//>
+      <${Field}
+        label=${t('cfg.apiKey')}
+        hint=${t('cfg.apiKeyNote')}
+        hidden=${!custom}
+      >
+        <div class="lv-cfg-key">${keyBox}</div>
+      <//>
+      <${Field}
+        label=${t('voice.model')}
+        id=${ids.model}
+        hint=${t('voice.modelHint')}
+        hidden=${synced === OFF}
+        foot=${html`
+          <datalist id="voice-models">
+            ${known.map((name) => html`<option key=${name} value=${name}></option>`)}
+          </datalist>
+        `}
+      >
+        <${TextInput}
+          ref=${fields.model}
+          id=${ids.model}
+          mono=${true}
+          placeholder="gpt-transcribe"
+          list="voice-models"
+          value=${model}
+          onValue=${setModel}
+        />
+      <//>
+      <${Field}
+        label=${t('voice.language')}
+        id=${ids.language}
+        hint=${t('voice.languageHint')}
+        hidden=${synced === OFF}
+      >
+        <${Select}
+          id=${ids.language}
+          options=${languageOptions(voice, t)}
+          value=${language}
+          onPick=${pickLanguage}
+        />
+      <//>
+    </div>
+    <div
+      class="lv-cfg-form-actions"
+      hidden=${synced === OFF}
+    >
+      ${voice.enabled && html`<${Trial} />`}
+      <div class="lv-cfg-form-end">
+        <button
+          class="lv-btn lv-btn-primary"
+          type="button"
+          disabled=${saveOff}
+          onClick=${save}
+        >
+          ${t('cfg.save')}
+        </button>
+      </div>
+    </div>
+  `;
 }
 
 /**
- * "Try a sentence": record, then transcribe through POST /api/transcribe —
- * the microphone, the key, the model and the language in one go, which a
- * look at the endpoint's model list can't vouch for.
+ * "Try a sentence" (once a connection is saved): record, then transcribe
+ * through POST /api/transcribe — the microphone, the key, the model and the
+ * language in one go, which a look at the endpoint's model list can't vouch
+ * for.
  */
-function trial() {
-  const box = el('div', 'lv-cfg-test-row');
-  const btn = el('button', 'lv-btn lv-cfg-test-btn', t('voice.try'));
-  btn.setAttribute('type', 'button');
-  const out = el('span', 'lv-cfg-test-result', t('voice.tryHint'));
-  out.setAttribute('role', 'status');
-  /** @type {import('../chat/voice-recorder.js').Capture | null} */
-  let capture = null;
-  let busy = false;
-  const say = (text, bad = false) => {
-    out.textContent = text;
-    out.classList.toggle('lv-bad', bad);
-  };
+function Trial() {
+  const box = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const [button, setButton] = useState({ label: t('voice.try'), disabled: false });
+  const [out, setOut] = useState({ text: t('voice.tryHint'), bad: false });
+  /** @type {import('../../vendor/preact-hooks.js').Ref<import('../chat/voice-recorder.js').Capture | null>} */
+  const capture = useRef(null);
+  const busy = useRef(false);
+  const say = (/** @type {string} */ text, bad = false) => setOut({ text, bad });
 
   async function stop() {
-    const taken = capture;
+    const taken = capture.current;
     if (!taken) return;
-    capture = null;
-    busy = true;
-    btn.disabled = true;
-    btn.textContent = t('voice.try');
+    capture.current = null;
+    busy.current = true;
+    setButton({ label: t('voice.try'), disabled: true });
     say(t('voice.working'));
     try {
       const { wav, peakDb } = await toWav(await taken.stop());
@@ -324,46 +354,77 @@ function trial() {
       const { text } = await api.transcribe(wav);
       say(String(text ?? '').trim() || t('voice.empty'));
     } catch (err) {
-      say(t('voice.failed', { reason: err?.message || '' }), true);
+      say(t('voice.failed', { reason: /** @type {any} */ (err)?.message || '' }), true);
     } finally {
-      busy = false;
-      btn.disabled = false;
+      busy.current = false;
+      setButton((b) => ({ ...b, disabled: false }));
     }
   }
 
-  btn.addEventListener('click', async () => {
-    if (busy) return;
-    if (capture) return void stop();
+  async function click() {
+    if (busy.current) return;
+    if (capture.current) return void stop();
     const blocked = captureBlocked();
     if (blocked) {
       say(t(blocked === 'insecure' ? 'voice.insecure' : 'voice.unsupported'), true);
       return;
     }
-    busy = true;
+    // Taken now: the element is gone once the pane is closed or drawn anew.
+    const node = box.current;
+    busy.current = true;
     try {
-      capture = await startCapture({ lost: () => void stop() });
+      capture.current = await startCapture({ lost: () => void stop() });
     } catch (err) {
-      say(t('voice.micFailed', { reason: err?.message || err?.name || '' }), true);
+      const e = /** @type {any} */ (err);
+      say(t('voice.micFailed', { reason: e?.message || e?.name || '' }), true);
       return;
     } finally {
-      busy = false;
+      busy.current = false;
     }
     // The pane was closed while the browser asked: nothing to show it in.
-    if (!box.isConnected) {
-      capture.discard();
-      capture = null;
+    if (!node?.isConnected) {
+      capture.current.discard();
+      capture.current = null;
       return;
     }
-    btn.textContent = t('voice.tryStop');
+    setButton((b) => ({ ...b, label: t('voice.tryStop') }));
     say(t('voice.trying'));
     // Settings closed mid-take: no microphone stays open out of sight.
     const watch = setInterval(() => {
-      if (!capture) return clearInterval(watch);
-      if (box.isConnected) return;
-      capture.discard();
-      capture = null;
+      if (!capture.current) return clearInterval(watch);
+      if (node.isConnected) return;
+      capture.current.discard();
+      capture.current = null;
     }, 500);
-  });
-  box.append(btn, out);
-  return box;
+  }
+
+  return html`
+    <div
+      ref=${box}
+      class="lv-cfg-test-row"
+    >
+      <button
+        class="lv-btn lv-cfg-test-btn"
+        type="button"
+        disabled=${button.disabled}
+        onClick=${click}
+      >
+        ${button.label}
+      </button>
+      <span
+        class=${cls('lv-cfg-test-result', out.bad && 'lv-bad')}
+        role="status"
+      >
+        ${out.text}
+      </span>
+    </div>
+  `;
+}
+
+/** The Settings → Voice input pane. @returns {{ node: HTMLElement, dispose: () => void }} */
+export function buildVoicePane() {
+  const node = document.createElement('div');
+  node.className = 'lv-cfg-pane';
+  render(html`<${VoicePane} />`, node);
+  return { node, dispose: () => render(null, node) };
 }

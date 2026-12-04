@@ -16,7 +16,6 @@ import { collectContext } from '../core/lovia.js';
 import { store } from '../core/store.js';
 import { currentView, openView } from '../core/views.js';
 import {
-  addWorkspaceDialog,
   canAddWorkspace,
   scopeRoot,
   workspaceChoices,
@@ -24,6 +23,7 @@ import {
   workspaceName,
   workspacesOn,
 } from '../core/workspaces.js';
+import { addWorkspaceDialog } from '../workspaces/dialogs.js';
 import { modeChoices, modeGlyph, modeLabel } from '../chat/workspace-mode.js';
 import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';

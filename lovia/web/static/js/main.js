@@ -26,6 +26,7 @@ import { initBackground } from './files/background.js';
 import { initModelConfig } from './settings/model-config.js';
 import { initWorkspaceMode } from './chat/workspace-mode.js';
 import { initWorkspaces } from './core/workspaces.js';
+import { initWorkspaceChip } from './workspaces/chip.js';
 import { initAgentChip } from './chat/agent-chip.js';
 import { initProjectMcp } from './settings/project-mcp.js';
 import { initBuiltinCommands } from './chat/builtin-commands.js';
@@ -313,6 +314,7 @@ window.lovia = lovia;
     // Directories: the composer's workspace chip and the sidebar's groups,
     // before the first session list so it draws grouped from the start.
     await initWorkspaces();
+    initWorkspaceChip();
     // After the directories: it asks about the one a draft opens in.
     initProjectMcp();
     // The welcome view rendered before /api/info resolved; an unconfigured

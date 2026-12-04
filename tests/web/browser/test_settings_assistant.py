@@ -28,6 +28,7 @@ from ._settings_site import (
     checked,
     config_file,
     go_to,
+    hold_first,
     open_settings,
     pane,
     pick,
@@ -330,6 +331,26 @@ def test_changes_are_saved_one_at_a_time_in_the_order_made(
     assert (a["search"], a["followups"]) == (False, False)
     expect(switch(page, "Web search")).to_have_attribute("aria-checked", "false")
     assert error_toasts(page) == []
+
+
+def test_a_change_saved_behind_a_refused_one_is_shown_as_saved(
+    page: Any, site: Site
+) -> None:
+    load(page, site.url)
+    open_assistant(page)
+    release = hold_first(page, PUT, status=400, message="the assistant is busy")
+    instructions(page).fill("Typed, not saved.")
+    switch(page, "Web search").click()
+    pick(pane(page), MODE, "Full access")
+    release(2)
+    toasted(page, "the assistant is busy", error=True)
+    a = assistant(page, site)
+    assert (a["search"], a["mode"]) == (True, "trusted")
+    expect(checked(pane(page), MODE)).to_have_text("Full access")
+    expect(commands(page)).to_be_hidden()
+    expect(switch(page, "Web search")).to_have_attribute("aria-checked", "true")
+    expect(instructions(page)).to_have_value("Typed, not saved.")
+    assert error_toasts(page) == ["the assistant is busy"]
 
 
 def test_a_change_answered_after_leaving_the_tab_is_kept(page: Any, site: Site) -> None:

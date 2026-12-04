@@ -81,6 +81,7 @@ function SkillsPane() {
 function SkillsList({ scan, config, save }) {
   /** @type {string[]} */
   const dirs = config.skills.dirs;
+  const off = !config.writable;
   const [path, setPath] = useState('');
   const pathInput = useRef(/** @type {HTMLInputElement | null} */ (null));
   // What the field shows, not only what `input` events said.
@@ -97,6 +98,7 @@ function SkillsList({ scan, config, save }) {
           <${SkillRootRow}
             key=${root.path}
             root=${root}
+            off=${off}
             onRemove=${() => void save(withoutDir(dirs, root.path))}
           />
         `,
@@ -109,6 +111,7 @@ function SkillsList({ scan, config, save }) {
         placeholder=${t('cfg.skillsPathPlaceholder')}
         value=${path}
         onValue=${setPath}
+        disabled=${off}
         onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
           if (e.key !== 'Enter') return;
           e.preventDefault();
@@ -118,6 +121,7 @@ function SkillsList({ scan, config, save }) {
       <button
         class="lv-btn lv-btn-sm"
         type="button"
+        disabled=${off}
         onClick=${submit}
       >
         ${`＋ ${t('cfg.skillsAdd')}`}
@@ -127,14 +131,15 @@ function SkillsList({ scan, config, save }) {
     html`
       <${GhostButton}
         label=${t('cfg.skillsRestore')}
+        disabled=${off}
         onClick=${() => void save(restore)}
       />
     `}
   `;
 }
 
-/** @param {{ root: SkillRoot, onRemove: () => void }} props */
-function SkillRootRow({ root, onRemove }) {
+/** `off`: the config is read-only. @param {{ root: SkillRoot, off: boolean, onRemove: () => void }} props */
+function SkillRootRow({ root, off, onRemove }) {
   return html`
     <div class=${cls('lv-model-row lv-skills-root', !root.exists && 'lv-off')}>
       <div class="lv-model-row-info">
@@ -150,6 +155,7 @@ function SkillRootRow({ root, onRemove }) {
         <${GhostButton}
           label=${t('cfg.skillsRemove')}
           danger=${true}
+          disabled=${off}
           onClick=${onRemove}
         />
       </div>

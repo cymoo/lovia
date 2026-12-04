@@ -496,12 +496,13 @@ def test_a_pick_answered_after_leaving_the_tab_is_kept(page: Any, site: Site) ->
     assert error_toasts(page) == []
 
 
-def test_a_read_only_config_says_so_and_the_server_refuses_a_pick(
+def test_a_read_only_config_says_so_and_offers_nothing_to_change(
     browser: Any,  # noqa: F811  (the fixture)
     tmp_path: Path,
 ) -> None:
+    config = config_file(search={"provider": "tavily"})
     with (
-        serve(tmp_path, config_file(), read_only=True) as ro,
+        serve(tmp_path, config, read_only=True) as ro,
         settings_page(browser, ro) as page,
     ):
         load(page, ro.url)
@@ -509,7 +510,13 @@ def test_a_read_only_config_says_so_and_the_server_refuses_a_pick(
         expect(pane(page).get_by_role("note")).to_contain_text(
             "config.json isn't writable"
         )
-        pick(pane(page), STRIP, "Exa")
-        toasted(page, "writable", error=True)
-        expect(checked(pane(page), STRIP)).to_have_text("Auto")
-        assert saved(page, ro)["search"]["provider"] == "auto"
+        unfold(page)
+        for group in (STRIP, "System proxy"):
+            radios = segment(pane(page), group).locator("input")
+            expect(radios.first).to_be_visible()
+            for radio in radios.all():
+                expect(radio).to_be_disabled()
+        expect(key_input(page)).to_be_disabled()
+        expect(key_button(page, "Save")).to_be_disabled()
+        expect(status(page)).to_have_text("Available")  # a test is no write
+        assert search(page, ro)["provider"] == "tavily"

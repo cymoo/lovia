@@ -488,20 +488,39 @@ def test_a_connection_that_no_longer_exists_is_named_and_kept_in_the_list(
         expect(trial(page)).to_have_count(0)
 
 
-def test_a_read_only_config_says_so_and_the_server_refuses_a_pick(
+def test_a_read_only_config_says_so_and_offers_nothing_to_change(
     browser: Any,  # noqa: F811  (the fixture)
     tmp_path: Path,
 ) -> None:
+    config = config_file(voice={"connection": "alpha", "model": "whisper-1"})
     with (
-        serve(tmp_path, config_file(), read_only=True) as ro,
+        serve(tmp_path, config, read_only=True) as ro,
         settings_page(browser, ro) as page,
     ):
         load(page, ro.url)
         open_voice(page)
         expect(notice(page)).to_contain_text("config.json isn't writable")
-        connection(page).select_option("+custom")
-        address(page).fill(CUSTOM_URL)
-        expect(save_button(page)).to_be_disabled()  # Save is never offered
-        connection(page).select_option("alpha")
-        toasted(page, "writable", error=True)
-        expect(connection(page)).to_have_value("")
+        expect(connection(page)).to_have_value("alpha")
+        for field in (connection(page), model(page), language(page)):
+            expect(field).to_be_disabled()
+        expect(save_button(page)).to_be_disabled()
+        expect(trial(page)).to_be_visible()  # trying it writes nothing
+
+
+def test_a_read_only_custom_endpoint_is_shown_not_edited(
+    browser: Any,  # noqa: F811  (the fixture)
+    tmp_path: Path,
+) -> None:
+    config = config_file(voice={"base_url": CUSTOM_URL, "api_key": KEY})
+    with (
+        serve(tmp_path, config, read_only=True) as ro,
+        settings_page(browser, ro) as page,
+    ):
+        load(page, ro.url)
+        open_voice(page)
+        expect(connection(page)).to_have_value("+custom")
+        expect(address(page)).to_have_value(CUSTOM_URL)
+        expect(address(page)).to_be_disabled()
+        expect(key_box(page).locator(".lv-cfg-key-mask")).to_have_text("Set · sk-…9876")
+        for name in ("Replace", "Clear"):
+            expect(key_box(page).get_by_role("button", name=name)).to_be_disabled()

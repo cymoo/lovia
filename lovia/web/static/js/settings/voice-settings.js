@@ -68,6 +68,7 @@ function VoicePane() {
 function VoiceForm({ config: c, redraw }) {
   const voice = c.voice;
   const stored = storedConnection(voice);
+  const off = !c.writable;
   const [ids] = useState(() => ({
     where: nextFieldId(),
     baseUrl: nextFieldId(),
@@ -190,7 +191,7 @@ function VoiceForm({ config: c, redraw }) {
     setSending(true);
     void apply(saveBody(form()), t('cfg.saved'));
   };
-  const saveOff = sending || !c.writable || !voiceDirty({ mode: synced, baseUrl, keyMode, key, model }, voice, stored);
+  const saveOff = sending || off || !voiceDirty({ mode: synced, baseUrl, keyMode, key, model }, voice, stored);
 
   const custom = synced === CUSTOM;
   const keyBox =
@@ -201,6 +202,7 @@ function VoiceForm({ config: c, redraw }) {
             <span class="lv-cfg-key-mask">${t('cfg.apiKeySet', { hint: voice.api_key.hint || '' })}</span>
             <${GhostButton}
               label=${t('cfg.replace')}
+              disabled=${off}
               onClick=${() => {
                 focusKey.current = true;
                 setKeyMode('edit');
@@ -208,6 +210,7 @@ function VoiceForm({ config: c, redraw }) {
             />
             <${GhostButton}
               label=${t('cfg.clear')}
+              disabled=${off}
               onClick=${() => setKeyMode('clear')}
             />
           </div>
@@ -229,6 +232,7 @@ function VoiceForm({ config: c, redraw }) {
               placeholder=${t('cfg.apiKeyNone')}
               value=${key}
               onValue=${setKey}
+              disabled=${off}
             />
           `;
 
@@ -252,6 +256,7 @@ function VoiceForm({ config: c, redraw }) {
           options=${connectionOptions(c, t)}
           value=${mode}
           onPick=${pickConnection}
+          disabled=${off}
         />
       <//>
       <${Field}
@@ -270,6 +275,7 @@ function VoiceForm({ config: c, redraw }) {
             setBaseUrl(v);
             sync();
           }}
+          disabled=${off}
         />
       <//>
       <${Field}
@@ -298,6 +304,7 @@ function VoiceForm({ config: c, redraw }) {
           list="voice-models"
           value=${model}
           onValue=${setModel}
+          disabled=${off}
         />
       <//>
       <${Field}
@@ -311,6 +318,7 @@ function VoiceForm({ config: c, redraw }) {
           options=${languageOptions(voice, t)}
           value=${language}
           onPick=${pickLanguage}
+          disabled=${off}
         />
       <//>
     </div>

@@ -168,7 +168,7 @@ export function SettingsRow({ label, hint = undefined, group = false, part = und
  * `type`: "password" for a key. `list`: the id of a <datalist> of suggestions.
  * @param {{ id?: string, value: string, onValue: (v: string) => void, mono?: boolean, type?: string,
  *   placeholder?: string, maxlength?: string, inputmode?: string, problem?: string, list?: string,
- *   onKeyDown?: (e: KeyboardEvent) => void,
+ *   disabled?: boolean, onKeyDown?: (e: KeyboardEvent) => void,
  *   ref?: import('../../vendor/preact-hooks.js').Ref<HTMLInputElement | null> }} props
  */
 export function TextInput(props) {
@@ -180,6 +180,7 @@ export function TextInput(props) {
       type=${type}
       placeholder=${placeholder}
       list=${props.list}
+      disabled=${props.disabled}
       onKeyDown=${props.onKeyDown}
       maxlength=${maxlength}
       inputmode=${inputmode}

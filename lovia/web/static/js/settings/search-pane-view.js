@@ -78,6 +78,7 @@ const statusLine = (state, label) => html`
 
 /** @param {{ config: any, redraw: () => void }} props */
 function SearchForm({ config, redraw }) {
+  const off = !config.writable;
   const [provider, setProvider] = useState(/** @type {string} */ (config.search.provider));
   // The pick as it is now, for what runs after an answer.
   const now = useRef(provider);
@@ -191,6 +192,7 @@ function SearchForm({ config, redraw }) {
             <${GhostButton}
               ref=${replaceButton}
               label=${t('cfg.replace')}
+              disabled=${off}
               onClick=${() => {
                 setEditing(true);
                 drawKey();
@@ -198,6 +200,7 @@ function SearchForm({ config, redraw }) {
             />
             <${GhostButton}
               label=${t('cfg.clear')}
+              disabled=${off}
               onClick=${clearKey}
             />
           </div>
@@ -213,10 +216,12 @@ function SearchForm({ config, redraw }) {
               placeholder=${t('search.keyNone')}
               value=${typed}
               onValue=${setTyped}
+              disabled=${off}
               onKeyDown=${(/** @type {KeyboardEvent} */ e) => e.key === 'Enter' && void saveKey()}
             />
             <${GhostButton}
               label=${t('cfg.save')}
+              disabled=${off}
               onClick=${() => void saveKey()}
             />
             ${key.set &&
@@ -237,6 +242,7 @@ function SearchForm({ config, redraw }) {
         options=${[['auto', t('search.auto')], ...SEARCH_SERVICES, ['off', t('search.off')]]}
         value=${provider}
         onPick=${pickService}
+        disabled=${off}
       />
       <div class="lv-cfg-hint lv-search-desc">${aboutService(provider, t)}</div>
       <div hidden=${status.hidden}>
@@ -275,6 +281,7 @@ function SearchForm({ config, redraw }) {
               setTrust(val);
               void apply({ trust_env: trustOf(val) });
             }}
+            disabled=${off}
           />
         <//>
       <//>

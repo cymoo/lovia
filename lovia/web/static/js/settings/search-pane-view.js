@@ -21,6 +21,7 @@ import {
   Segmented,
   TextInput,
   cls,
+  focusLost,
   message,
 } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
@@ -90,6 +91,8 @@ function SearchForm({ config, redraw }) {
   const [trust, setTrust] = useState(() => proxyChoice(config.search.trust_env));
   const [status, setStatus] = useState(/** @type {Status} */ ({ hidden: false }));
   const keyInput = useRef(/** @type {HTMLInputElement | null} */ (null));
+  const replaceButton = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const backToReplace = useRef(false);
   const tested = useRef(0);
   const [queue] = useState(() =>
     saveQueue({
@@ -136,6 +139,13 @@ function SearchForm({ config, redraw }) {
   useLayoutEffect(() => {
     if (editing) keyInput.current?.focus(); // Replace
   }, [editing]);
+  // The field closed by Keep current or a save: focus goes back to the
+  // Replace that opened it, never on to Clear.
+  useLayoutEffect(() => {
+    if (!backToReplace.current || editing) return;
+    backToReplace.current = false;
+    if (focusLost()) replaceButton.current?.focus();
+  });
 
   const pickService = (/** @type {string} */ val) => {
     now.current = val;
@@ -151,6 +161,7 @@ function SearchForm({ config, redraw }) {
     const typedKey = /** @type {HTMLInputElement} */ (keyInput.current).value.trim();
     if (!typedKey) return;
     await apply({ provider: now.current, api_key: typedKey });
+    backToReplace.current = true;
     setEditing(false);
     setTyped('');
     drawKey();
@@ -160,18 +171,25 @@ function SearchForm({ config, redraw }) {
     drawKey();
   };
   const keep = () => {
+    backToReplace.current = true;
     setEditing(false);
     setTyped('');
     drawKey();
   };
 
+  // Keyed: Preact would otherwise reuse the field's buttons for these, and
+  // focus on Keep current would land on Clear.
   const keyRow =
     key.set && !editing
       ? html`
-          <div class="lv-cfg-key-set">
+          <div
+            key="set"
+            class="lv-cfg-key-set"
+          >
             <span class="lv-cfg-key-dot"></span>
             <span class="lv-cfg-key-mask">${t('cfg.apiKeySet', { hint: key.hint || '' })}</span>
             <${GhostButton}
+              ref=${replaceButton}
               label=${t('cfg.replace')}
               onClick=${() => {
                 setEditing(true);
@@ -185,7 +203,10 @@ function SearchForm({ config, redraw }) {
           </div>
         `
       : html`
-          <div class="lv-cfg-key-edit">
+          <div
+            key="edit"
+            class="lv-cfg-key-edit"
+          >
             <${TextInput}
               ref=${keyInput}
               type="password"

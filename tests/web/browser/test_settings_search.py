@@ -329,6 +329,38 @@ def test_a_services_key_is_saved_shown_masked_replaced_and_cleared(
     assert search(page, site)["keys"] == {}
 
 
+def test_keep_current_by_keyboard_puts_focus_back_on_replace(
+    page: Any, site: Site
+) -> None:
+    load(page, site.url)
+    open_search(page)
+    with saving(page):
+        pick(pane(page), STRIP, "Tavily")
+    unfold(page)
+    key_input(page).fill(KEY)
+    with saving(page):
+        key_button(page, "Save").click()
+    sent = writes_to(page, PUT)
+    key_button(page, "Replace").press("Enter")
+    expect(key_input(page)).to_be_focused()
+    key_button(page, "Keep current").focus()
+    key_button(page, "Keep current").press("Enter")
+    expect(pane(page).locator(".lv-cfg-key-mask")).to_have_text("Set · tvl…1234")
+    # Not Clear, where a second Enter would wipe the key unasked.
+    expect(key_button(page, "Replace")).to_be_focused()
+    page.keyboard.press("Enter")  # the button that opened the field, again
+    expect(key_input(page)).to_be_focused()
+    settled(page)
+    assert sent == []
+    assert search(page, site)["keys"]["tavily"]["set"] is True
+    # A key saved by keyboard leaves focus on Replace too.
+    key_input(page).fill("tvly-other-5678")
+    with saving(page):
+        key_input(page).press("Enter")
+    expect(pane(page).locator(".lv-cfg-key-mask")).to_have_text("Set · tvl…5678")
+    expect(key_button(page, "Replace")).to_be_focused()
+
+
 def test_a_key_half_typed_is_not_carried_to_another_service(
     page: Any, site: Site
 ) -> None:

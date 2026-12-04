@@ -18,6 +18,7 @@ import pytest
 from ._files_panel_site import (
     ALT,
     BROWSE,
+    CHANGES,
     CHAT,
     LIST,
     OTHER,
@@ -235,6 +236,38 @@ def test_back_before_a_files_versions_are_known_returns_to_its_row(
     expect(page.locator("#files-viewer-name")).to_have_text("report.md")
     page.click("#files-viewer-back")
     expect(row(page, "report.md")).to_be_focused()
+
+
+def test_escape_before_a_files_versions_are_known_closes_it(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT)
+    with page.expect_request("**/api/originals?*"):
+        held(page, "**/api/originals?*")  # never answered here
+        page.click("#files-refresh")  # asks for the chat's versions anew
+    row(page, "report.md").click()  # opens while they are on their way
+    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
+    page.keyboard.press("Escape")
+    expect(page.locator("#files-viewer")).to_be_hidden()
+    expect(row(page, "report.md")).to_be_focused()
+
+
+def test_a_file_still_looking_up_its_versions_stays_with_its_tab(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT)
+    with page.expect_request("**/api/originals?*"):
+        release = held(page, "**/api/originals?*")
+        page.click("#files-refresh")  # asks for the chat's versions anew
+    row(page, "report.md").click()  # opens while they are on their way
+    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
+    page.click(BROWSE)
+    expect(page.locator("#files-viewer")).to_be_hidden()
+    expect(row(page, "README.md")).to_be_visible()
+    release()  # the versions arrive: report.md waits on its own tab
+    expect(page.locator("#files-viewer")).to_be_hidden()
+    page.click(CHANGES)
+    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
 
 
 def test_a_chat_switch_leaves_the_keyboard_on_the_lists_tab_stop(

@@ -19,7 +19,7 @@ from ._chat_core_site import (
     Step,
     busy,
     fresh_model,  # noqa: F401  (a fixture)
-    held_stream,
+    HeldStream,
     hold,
     model,  # noqa: F401  (a fixture)
     nothing_spins,
@@ -47,13 +47,13 @@ STREAMING = re.compile(r"\blv-streaming\b")
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (shadows the imported fixture)
     with serving_site(tmp_path_factory.mktemp("stop"), config(model.url)) as s:
         yield s
 
 
 @pytest.fixture
-def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the imported fixture)
     with new_page(browser) as fresh:
         yield fresh
 
@@ -61,26 +61,31 @@ def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
 def test_a_stop_while_the_run_is_admitted_stops_it_once_admitted(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     answer = hold()
     model.script("stop-1", Step(gate=answer))
     open_app(page, site.url)
-    release = held_stream(page)
+    held = HeldStream(page)
     send(page, "stop-1: begin")
+    held.caught()
     busy(page)
     expect(stop_button(page)).to_be_visible()
     stop_button(page).click()
     # Nothing to stop yet: the run is not named. The stop waits for it.
     busy(page)
-    release()
+    with page.expect_response("**/api/chat/cancel*", timeout=15_000) as cancelled:
+        held.release()
+    assert cancelled.value.ok
     nothing_spins(page)
-    expect(replies(page)).to_have_count(1)
-    expect(replies(page).first.locator(".lv-body")).to_have_text("Cancelled.")
     chat_id = wait_for_session(page)
     # Stopped on the server, not only left: a reload finds no run to follow.
-    open_app(page, site.url, chat_id)
-    expect(users(page)).to_have_count(1)
+    # What the chat shows is not pinned: a stop that beats the input's
+    # admission saves no turn (unadmitted input is never saved), and the
+    # page may redraw from that.
+    with page.expect_response(f"**/api/sessions/{chat_id}") as loaded:
+        open_app(page, site.url, chat_id)
+    assert loaded.value.json()["active_run_id"] is None
     nothing_spins(page)
     answer.set()
     assert run_status(page, chat_id) == "cancelled"
@@ -89,7 +94,7 @@ def test_a_stop_while_the_run_is_admitted_stops_it_once_admitted(
 def test_a_stop_mid_reply_keeps_what_was_said(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = hold()
     model.script("stop-2", Step(parts=["Partial ", more, "rest."]))
@@ -97,7 +102,10 @@ def test_a_stop_mid_reply_keeps_what_was_said(
     send(page, "stop-2: begin")
     reply = replies(page).first
     expect(reply.locator(".lv-body")).to_have_text("Partial")
-    stop_button(page).click()
+    # Stopped on the server while the rest of the reply is still held.
+    with page.expect_response("**/api/chat/cancel*") as cancelled:
+        stop_button(page).click()
+    assert cancelled.value.ok
     nothing_spins(page)
     expect(reply.locator(".lv-body")).to_have_text("Partial")
     expect(reply).not_to_have_class(STREAMING)
@@ -108,7 +116,7 @@ def test_a_stop_mid_reply_keeps_what_was_said(
     expect(page.locator("#prompt")).to_have_value("")
     # The rest of the reply, should it still come, is not drawn.
     more.set()
-    assert run_status(page, wait_for_session(page)) in ("cancelled", "completed")
+    assert run_status(page, wait_for_session(page)) == "cancelled"
     expect(reply.locator(".lv-body")).to_have_text("Partial")
     nothing_spins(page)
 
@@ -116,7 +124,7 @@ def test_a_stop_mid_reply_keeps_what_was_said(
 def test_the_next_message_after_a_stop_carries_the_chat_on(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = hold()
     model.script(

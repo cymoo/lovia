@@ -44,13 +44,13 @@ EDIT = "Edit & resend"
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (shadows the imported fixture)
     with serving_site(tmp_path_factory.mktemp("edit"), config(model.url)) as s:
         yield s
 
 
 @pytest.fixture
-def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the imported fixture)
     with new_page(browser) as fresh:
         yield fresh
 
@@ -83,7 +83,7 @@ def start_edit(turn: Any) -> Any:
     return turn.get_by_role("textbox", name=EDIT)
 
 
-def user_messages(model: Model, key: str) -> list:  # noqa: F811
+def user_messages(model: Model, key: str) -> list:  # noqa: F811  (shadows the imported fixture)
     last = model.calls(key)[-1]["messages"]
     return [json.dumps(m["content"]) for m in last if m.get("role") == "user"]
 
@@ -103,7 +103,7 @@ def test_only_the_last_message_offers_an_edit(page: Any, site: Site) -> None:
 def test_an_edit_reruns_the_chat_from_the_edited_message(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = hold()
     model.script("edit-2", Step(parts=["Edited ", more, "reply."]))
@@ -151,7 +151,7 @@ def test_an_edit_reruns_the_chat_from_the_edited_message(
 def test_escape_leaves_the_message_as_it_was(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     two_exchanges(page, site, "edit-3")
     last = users(page).nth(1)
@@ -168,7 +168,7 @@ def test_escape_leaves_the_message_as_it_was(
 def test_regenerate_reruns_the_last_message(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     model.script("edit-4", Step(text="Another take."))
     two_exchanges(page, site, "edit-4")

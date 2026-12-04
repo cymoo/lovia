@@ -46,14 +46,14 @@ pytestmark = pytest.mark.browser
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (shadows the imported fixture)
     conf = config(model.url, followups=True)
     with serving_site(tmp_path_factory.mktemp("stream"), conf) as s:
         yield s
 
 
 @pytest.fixture
-def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the imported fixture)
     with new_page(browser) as fresh:
         yield fresh
 
@@ -66,7 +66,7 @@ def row(page: Any, title: str) -> Any:
 def test_a_reply_streams_into_its_own_bubble_and_settles(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = hold()
     model.script("stream-1", Step(parts=["Hello ", more, "world."]))
@@ -108,7 +108,7 @@ def test_a_reply_streams_into_its_own_bubble_and_settles(
 def test_a_settled_reply_offers_follow_ups_that_send(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     model.script("stream-2", Step(text="First answer."), Step(text="Second answer."))
     open_app(page, site.url)
@@ -131,7 +131,7 @@ def test_a_settled_reply_offers_follow_ups_that_send(
 def test_a_new_chat_takes_its_row_in_the_sidebar(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     site.chats()
     held_reply = hold()

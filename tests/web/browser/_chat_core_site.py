@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterator, Optional
@@ -250,23 +251,32 @@ WRAPPED = """(() => {
 })()"""
 
 
-def held_stream(page: Any) -> Callable[[], None]:
-    """Hold the page's next run stream request (``/api/chat/stream``) until
-    the returned function is called: the server admits the run only then.
+class HeldStream:
+    """The page's next run stream request (``/api/chat/stream``), held until
+    :meth:`release`: the server admits the run only then.
 
     Unlike ``held()`` the release waits for the answer's head, not its end:
     a run stream ends when its run does."""
-    waiting: list = []
-    page.route("**/api/chat/stream", lambda route: waiting.append(route))
 
-    def release() -> None:
-        assert waiting, "no run stream was asked for: the test proves nothing"
-        with page.expect_response("**/api/chat/stream"):
-            for route in waiting:
+    def __init__(self, page: Any) -> None:
+        self.page = page
+        self.waiting: list = []
+        page.route("**/api/chat/stream", lambda route: self.waiting.append(route))
+
+    def caught(self) -> None:
+        """Wait (10s at most) until the request is held here."""
+        deadline = time.monotonic() + 10
+        while not self.waiting:
+            assert time.monotonic() < deadline, "no run stream was asked for"
+            # A frame's round trip, during which the route callback runs.
+            self.page.evaluate("() => new Promise(requestAnimationFrame)")
+
+    def release(self) -> None:
+        self.caught()
+        with self.page.expect_response("**/api/chat/stream"):
+            for route in self.waiting:
                 route.continue_()
-        page.unroute("**/api/chat/stream")
-
-    return release
+        self.page.unroute("**/api/chat/stream")
 
 
 def run_status(page: Any, chat_id: str) -> str:

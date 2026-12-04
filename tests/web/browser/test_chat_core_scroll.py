@@ -45,13 +45,13 @@ GAP = """(() => {
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (shadows the imported fixture)
     with serving_site(tmp_path_factory.mktemp("scroll"), config(model.url)) as s:
         yield s
 
 
 @pytest.fixture
-def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the imported fixture)
     with new_page(browser) as fresh:
         yield fresh
 
@@ -79,7 +79,7 @@ def scroll_top(page: Any) -> float:
 def test_the_view_follows_a_reply_until_the_reader_scrolls_up(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     second, third, last = hold(), hold(), hold()
     model.script(

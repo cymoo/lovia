@@ -46,13 +46,13 @@ CONTINUE = "The run was interrupted. Send a message to continue where it stopped
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (shadows the imported fixture)
     with serving_site(tmp_path_factory.mktemp("errors"), config(model.url)) as s:
         yield s
 
 
 @pytest.fixture
-def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the imported fixture)
     with new_page(browser) as fresh:
         yield fresh
 
@@ -84,7 +84,7 @@ def says_why_once(page: Any) -> None:
 def test_a_failed_run_says_why_once_and_how_to_fix_it(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     model.script("errors-1", Step(status=401))
     open_app(page, site.url)
@@ -103,7 +103,7 @@ def test_a_failed_run_says_why_once_and_how_to_fix_it(
 def test_a_reopened_chat_still_says_why_its_run_failed(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     model.script("errors-2", Step(status=401))
     open_app(page, site.url)
@@ -120,7 +120,7 @@ def test_a_reopened_chat_still_says_why_its_run_failed(
 def test_the_next_message_carries_a_failed_chat_on(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     model.script("errors-3", Step(status=401), Step(text="Working again."))
     open_app(page, site.url)

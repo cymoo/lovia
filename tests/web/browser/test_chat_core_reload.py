@@ -51,13 +51,13 @@ ACTIVE = re.compile(r"\blv-active\b")
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (shadows the imported fixture)
     with serving_site(tmp_path_factory.mktemp("reload"), config(model.url)) as s:
         yield s
 
 
 @pytest.fixture
-def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the imported fixture)
     with new_page(browser) as fresh:
         yield fresh
 
@@ -67,7 +67,7 @@ def row(page: Any, title: str) -> Any:
     return page.locator("#sessions-list .lv-session-item").filter(has=name)
 
 
-def mid_run(page: Any, site: Site, model: Model, key: str) -> Any:  # noqa: F811
+def mid_run(page: Any, site: Site, model: Model, key: str) -> Any:  # noqa: F811  (shadows the imported fixture)
     """A run on screen in a new chat, "Before " said and the rest held; the
     Event that lets it go."""
     more = hold()
@@ -94,7 +94,7 @@ def finishes_once(page: Any, key: str) -> None:
 def test_a_reload_mid_run_follows_the_run_to_its_end(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = mid_run(page, site, model, "reload-1")
     chat_id = wait_for_session(page)
@@ -111,7 +111,7 @@ def test_a_reload_mid_run_follows_the_run_to_its_end(
 def test_a_chat_left_mid_run_is_followed_again_on_return(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     site.chats(chat("Elsewhere"))
     more = mid_run(page, site, model, "reload-2")
@@ -142,7 +142,7 @@ def test_a_chat_left_mid_run_is_followed_again_on_return(
 def test_a_dropped_stream_is_picked_up_without_a_second_bubble(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     wrap_streams(page)
     more = mid_run(page, site, model, "reload-3")

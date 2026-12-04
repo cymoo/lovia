@@ -55,13 +55,13 @@ NOTE = "#send-queue .lv-send-queue-note"
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (shadows the imported fixture)
     with serving_site(tmp_path_factory.mktemp("queue"), config(model.url)) as s:
         yield s
 
 
 @pytest.fixture
-def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the imported fixture)
     with new_page(browser) as fresh:
         yield fresh
 
@@ -82,7 +82,7 @@ def texts(page: Any) -> list:
     )
 
 
-def asked(model: Model, key: str, text: str) -> int:  # noqa: F811
+def asked(model: Model, key: str, text: str) -> int:  # noqa: F811  (shadows the imported fixture)
     """How many user messages of ``key``'s last call say ``text``."""
     last = model.calls(key)[-1]["messages"]
     return sum(
@@ -90,7 +90,7 @@ def asked(model: Model, key: str, text: str) -> int:  # noqa: F811
     )
 
 
-def running(page: Any, site: Site, model: Model, key: str, *later: Step) -> Any:  # noqa: F811
+def running(page: Any, site: Site, model: Model, key: str, *later: Step) -> Any:  # noqa: F811  (shadows the imported fixture)
     """A chat whose run is on screen, its reply's first piece shown and the
     rest held; the Event that lets it go."""
     more = hold()
@@ -105,7 +105,7 @@ def running(page: Any, site: Site, model: Model, key: str, *later: Step) -> Any:
 def test_a_steer_joins_the_run_at_its_next_step(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = running(page, site, model, "queue-1", Step(text="Steered answer."))
     steer(page, "also this")
@@ -134,7 +134,7 @@ def test_a_steer_joins_the_run_at_its_next_step(
 def test_queued_messages_run_after_the_run_in_order(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = running(
         page,
@@ -168,7 +168,7 @@ def test_queued_messages_run_after_the_run_in_order(
 def test_a_stopped_run_holds_the_queue_until_the_user_sends_it(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = running(page, site, model, "queue-3", Step(text="Sent by hand."))
     send(page, "after the stop")
@@ -190,12 +190,59 @@ def test_a_stopped_run_holds_the_queue_until_the_user_sends_it(
     expect(page.locator(STRIP)).to_be_hidden()
 
 
+# Notes the runs the page hears end on /api/events (the run_finished that
+# wakes the send queue), and how many of its fetches are in flight.
+WATCH = """(() => {
+    window.__finished = [];
+    const RealES = window.EventSource;
+    window.EventSource = function (url, opts) {
+        const es = new RealES(url, opts);
+        es.addEventListener('run_finished', (e) => {
+            window.__finished.push(JSON.parse(e.data).session_id);
+        });
+        return es;
+    };
+    window.EventSource.prototype = RealES.prototype;
+    window.__inflight = 0;
+    const real = window.fetch.bind(window);
+    window.fetch = (...args) => {
+        window.__inflight += 1;
+        const res = real(...args);
+        res.finally(() => { window.__inflight -= 1; }).catch(() => {});
+        return res;
+    };
+})()"""
+
+
+def woken_and_quiet(page: Any, chat_id: str) -> None:
+    """Wait until the page has heard the chat's run end on /api/events, and
+    every fetch that wake-up started (the queue's check, a send) is done."""
+    page.wait_for_function("(id) => window.__finished.includes(id)", arg=chat_id)
+    page.wait_for_function(
+        """() => new Promise((done) => {
+            // Quiet across a frame and a task: a chain of fetches would
+            // have started its next one meanwhile.
+            const idle = () => window.__inflight === 0;
+            if (!idle()) return done(false);
+            requestAnimationFrame(() => setTimeout(() => done(idle()), 50));
+        })""",
+        polling=100,
+    )
+
+
 def test_a_steer_whose_answer_was_lost_is_not_sent_again(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
+    page.add_init_script(WATCH)
+    streams: list = []
+    page.on(
+        "request",
+        lambda r: streams.append(r) if "/api/chat/stream" in r.url else None,
+    )
     more = running(page, site, model, "queue-4", Step(text="Read it once."))
+    chat_id = wait_for_session(page)
 
     # The server takes the steer; its answer never reaches the page.
     def lose_answer(route: Any) -> None:
@@ -210,10 +257,13 @@ def test_a_steer_whose_answer_was_lost_is_not_sent_again(
     expect(page.locator(ITEMS)).to_have_text(["maybe lost"])
 
     more.set()
+    # The run's end wakes the queue: it sends nothing on its own.
+    woken_and_quiet(page, chat_id)
+    assert len(streams) == 1, [r.url for r in streams]
     expect(replies(page)).to_have_count(2)
     idle(page)
     # The run read it (drawn from what the server says), once; the queue
-    # keeps it for the user to decide, and sends nothing on its own.
+    # keeps it for the user to decide.
     assert texts(page) == [
         ["user", "queue-4: begin"],
         ["assistant", "Working done."],
@@ -221,7 +271,7 @@ def test_a_steer_whose_answer_was_lost_is_not_sent_again(
         ["assistant", "Read it once."],
     ]
     expect(page.locator(NOTE)).to_be_visible()
-    run_status(page, str(page.evaluate("() => window.lovia.state.sessionId")))
+    run_status(page, chat_id)
     expect(users(page)).to_have_count(2)
     assert asked(model, "queue-4", "maybe lost") == 1
     assert len(model.calls("queue-4")) == 2
@@ -230,7 +280,7 @@ def test_a_steer_whose_answer_was_lost_is_not_sent_again(
 def test_a_steer_that_raced_the_runs_end_runs_on_its_own(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     wrap_streams(page)
     more = running(page, site, model, "queue-5", Step(text="Raced reply."))

@@ -8,7 +8,9 @@ import { test } from 'node:test';
 import {
   buildItems,
   buttonState,
+  buttonView,
   createFailureWatch,
+  rowView,
   taskName,
   taskState,
 } from '../../../lovia/web/static/js/files/background-items.js';
@@ -181,4 +183,103 @@ test('a task that runs again may fail again', () => {
   watch.take('s', list(true, 'failed'));
   watch.take('s', list(false, 'failed'));
   assert.deepEqual([...watch.unseen], ['task:a']);
+});
+
+// ---- What the button and the rows show (background-view.js draws it) -----------
+
+test('the button: hidden with nothing, its words and tone otherwise', () => {
+  const none = buttonView(buildItems([], [], undefined), new Set(), null, false);
+  assert.equal(none.shown, false);
+  assert.equal(none.label, 'Background 0');
+  const items = buildItems([cmd('a'), done('b', 2, { started_at: 50 })], [], undefined);
+  const b = buttonView(items, new Set(), null, true);
+  assert.deepEqual(b, {
+    shown: true,
+    parent: null,
+    tone: 'steady',
+    label: '1 running',
+    title: '',
+    expanded: true,
+  });
+  const failed = buttonView(buildItems([done('b', 2)], [], undefined), new Set(['cmd:b']), null, false);
+  assert.equal(failed.tone, 'failed');
+  assert.equal(failed.title, 'A command or task failed');
+  assert.equal(failed.label, 'Background 1');
+});
+
+test('the button names what waits on the user', () => {
+  const asks = (id, kind) => ({ session_id: id, waits_on: { kind } });
+  const one = buildItems([cmd('c')], [task('a')], runs(asks('a', 'question')));
+  assert.equal(buttonView(one, new Set(), null, false).label, '1 awaiting your answer');
+  const two = buildItems([], [task('a'), task('b')], runs(asks('a', 'question'), asks('b', 'approval')));
+  assert.equal(buttonView(two, new Set(), null, false).label, '2 waiting on you');
+});
+
+test('inside a task’s chat the button goes back, unless it has tasks of its own', () => {
+  const home = buttonView(buildItems([cmd('c')], [], undefined), new Set(), 'p', true);
+  assert.deepEqual(home, {
+    shown: true,
+    parent: 'p',
+    tone: '',
+    label: '← Back to main chat',
+    title: '',
+    expanded: false,
+  });
+  assert.equal(buttonView(buildItems([], [], undefined), new Set(), 'p', false).shown, true);
+  const own = buttonView(buildItems([], [task('a')], undefined), new Set(), 'p', false);
+  assert.equal(own.parent, null);
+  assert.equal(own.label, 'Background 1');
+});
+
+test('a running command’s row: its last line, a clock and a stop', () => {
+  const [item] = buildItems([cmd('a', { last_line: '\x1b[1mup\x1b[0m', title: 'Serve' })], [], undefined).live;
+  assert.deepEqual(rowView(item, 'cmd:a', null), {
+    key: 'cmd:a',
+    kind: 'cmd',
+    state: 'running',
+    active: true,
+    name: 'Serve',
+    tooltip: 'run a',
+    code: false,
+    detail: 'up',
+    took: null,
+    clock: 100,
+    stop: 'stop',
+  });
+});
+
+test('an ended command’s row: how it ended, how long it took; untitled as code', () => {
+  const { ended } = buildItems(
+    [done('ok', 0), done('bad', 3), cmd('k', { status: 'killed', ended_by: 'model', ended_at: 170 })],
+    [],
+    undefined,
+  );
+  const rows = Object.fromEntries(ended.map((i) => [i.id, rowView(i, null, null)]));
+  assert.equal(rows.ok.detail, ''); // done: nothing to add
+  assert.equal(rows.ok.code, true);
+  assert.equal(rows.ok.took, '0:10');
+  assert.equal(rows.ok.clock, null);
+  assert.equal(rows.ok.stop, null);
+  assert.equal(rows.bad.detail, 'Failed · exit code 3');
+  assert.equal(rows.k.detail, 'Stopped by the assistant');
+  assert.equal(rows.k.took, '1:10');
+});
+
+test('a task’s row: its step, or how it stands; its stop may ask again', () => {
+  const step = { name: 'read_file', args: { path: 'a.md' } };
+  const busy = buildItems([], [task('a')], runs({ session_id: 'a', started_at: 100, step })).live[0];
+  assert.equal(rowView(busy, null, null).detail, 'Read file a.md');
+  assert.equal(rowView(busy, null, null).clock, 100);
+  assert.equal(rowView(busy, null, 'task:a').stop, 'confirm');
+  assert.equal(rowView(busy, null, 'task:b').stop, 'stop');
+  const asks = buildItems([], [task('a')], runs({ session_id: 'a', pending_approval: {} })).live[0];
+  assert.equal(rowView(asks, null, null).detail, 'Needs approval');
+  assert.equal(rowView(asks, null, null).clock, null); // no clock while it waits
+  const stopping = buildItems([], [task('a', { last_run_status: 'running' })], undefined).live[0];
+  assert.equal(rowView(stopping, null, null).detail, 'Stopping');
+  assert.equal(rowView(stopping, null, null).stop, null);
+  assert.equal(rowView(stopping, null, null).clock, null);
+  const failed = buildItems([], [task('a', { last_run_status: 'failed', last_run_seconds: 5 })], undefined).ended[0];
+  assert.equal(rowView(failed, null, null).detail, 'Failed'); // its time is on the right
+  assert.equal(rowView(failed, null, null).took, '0:05');
 });

@@ -114,15 +114,19 @@ export function SwitchRow({ label, hint = undefined, on, onFlip, disabled = unde
 }
 
 /**
- * A <select> of `[value, label]` options, controlled.
+ * A <select> of `[value, label]` options, controlled. `label`: its name, when
+ * no <label> gives it one.
  * @param {{ options: [string, string][], value: string, onPick: (v: string) => void,
- *   className?: string, id?: string, disabled?: boolean }} props
+ *   className?: string, id?: string, label?: string, hidden?: boolean, disabled?: boolean }} props
  */
-export function Select({ options, value, onPick, className = 'lv-dialog-input', id = undefined, disabled = undefined }) {
+export function Select(props) {
+  const { options, value, onPick, className = 'lv-dialog-input', id, label, hidden = false, disabled } = props;
   return html`
     <select
       class=${className}
       id=${id}
+      aria-label=${label}
+      hidden=${hidden}
       disabled=${disabled}
       value=${value}
       onChange=${(/** @type {any} */ e) => onPick(e.currentTarget.value)}
@@ -161,16 +165,22 @@ export function SettingsRow({ label, hint = undefined, group = false, part = und
 /**
  * A one-line text field, controlled.
  * `problem`: the id of a message under it saying what is wrong, while one shows.
- * @param {{ id: string, value: string, onValue: (v: string) => void, mono?: boolean,
- *   placeholder?: string, maxlength?: string, inputmode?: string, problem?: string }} props
+ * `type`: "password" for a key. `list`: the id of a <datalist> of suggestions.
+ * @param {{ id?: string, value: string, onValue: (v: string) => void, mono?: boolean, type?: string,
+ *   placeholder?: string, maxlength?: string, inputmode?: string, problem?: string, list?: string,
+ *   onKeyDown?: (e: KeyboardEvent) => void,
+ *   ref?: import('../../vendor/preact-hooks.js').Ref<HTMLInputElement | null> }} props
  */
 export function TextInput(props) {
-  const { id, value, onValue, mono = false, placeholder = '', maxlength, inputmode, problem } = props;
+  const { id, value, onValue, mono = false, type = 'text', placeholder = '', maxlength, inputmode, problem } = props;
   return html`
     <input
+      ref=${props.ref}
       class=${cls('lv-dialog-input lv-cfg-input', mono && 'lv-mono', problem && 'lv-invalid')}
-      type="text"
+      type=${type}
       placeholder=${placeholder}
+      list=${props.list}
+      onKeyDown=${props.onKeyDown}
       maxlength=${maxlength}
       inputmode=${inputmode}
       id=${id}
@@ -214,10 +224,11 @@ export function Segmented({ label, options, value, onPick, disabled = false }) {
 /**
  * A folded section: a chevron row naming it and, while folded, saying what
  * is set inside. Starts folded; open or shut is the element's own. Opened,
- * it brings its fields into view.
- * @param {{ title: string, said: string, details: import('../../vendor/preact-hooks.js').Ref<HTMLDetailsElement | null>, children: any }} props
+ * it brings its fields into view, unless `reveal` is false.
+ * @param {{ title: string, said: string, hidden?: boolean, reveal?: boolean,
+ *   details?: import('../../vendor/preact-hooks.js').Ref<HTMLDetailsElement | null>, children: any }} props
  */
-export function Fold({ title, said, details, children }) {
+export function Fold({ title, said, hidden = false, reveal: reveals = true, details = undefined, children }) {
   // As much of the section as fits, its heading kept in sight: down by what
   // hides below (the sticky bar included), at most until the heading is at
   // the top; never up.
@@ -234,7 +245,12 @@ export function Fold({ title, said, details, children }) {
     if (by > 0) box.scrollTop += by;
   };
   return html`
-    <details class="lv-cfg-advanced" ref=${details} onToggle=${reveal}>
+    <details
+      class="lv-cfg-advanced"
+      hidden=${hidden}
+      ref=${details}
+      onToggle=${reveals ? reveal : undefined}
+    >
       <summary>
         ${glyph('chevron-right', 14)}
         <span class="lv-cfg-advanced-title">${title}</span>

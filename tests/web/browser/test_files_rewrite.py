@@ -111,6 +111,9 @@ def test_the_tab_names_get_their_room_back_when_collapse_all_goes(
     open_panel(page, site, CHAT, BROWSE)
     row(page, "docs").click()
     expect(page.locator("#files-collapse")).to_be_visible()
+    # The Changes tab's "+n −n" arrives with the change list; measured before
+    # it, the width found leaves it no room and the names stay cut.
+    expect(page.locator("#files-changes-stat")).to_be_visible()
     width = page.evaluate(FIND_WIDTH)
     assert width is not None, "no width cuts the names only with Collapse all"
     page.evaluate(

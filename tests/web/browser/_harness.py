@@ -119,9 +119,13 @@ def load(page: Any, url: str) -> None:
     )
 
 
-def held(page: Any, pattern: str) -> Callable[[], None]:
+def held(page: Any, pattern: str, *, stub: bool = False) -> Callable[[], None]:
     """Hold every request matching ``pattern`` until the returned function is
-    called: an answer made to arrive late, with no sleeping."""
+    called: an answer made to arrive late, with no sleeping.
+
+    Let go, a request goes to the server, past any stub of the test's own;
+    ``stub=True`` hands it to that stub instead — for an endpoint whose server
+    would ask a live service."""
     waiting: list[Any] = []
     page.route(pattern, lambda route: waiting.append(route))
 
@@ -133,7 +137,7 @@ def held(page: Any, pattern: str) -> Callable[[], None]:
                 route = waiting.pop(0)
                 url = route.request.url
                 with page.expect_response(lambda r, url=url: r.url == url) as answer:
-                    route.continue_()
+                    route.fallback() if stub else route.continue_()
                 answer.value.finished()  # the body too, not only the headers
 
         let_go()

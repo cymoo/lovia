@@ -172,6 +172,21 @@ def test_the_version_bar_is_a_status_naming_the_version(page: Any, site: Site) -
     expect(page.locator(BODY)).to_contain_text("new line")
 
 
+def test_a_picked_version_is_kept_while_another_tab_is_on(
+    page: Any, site: Site
+) -> None:
+    open_chat(page, site, CHAT)
+    open_file(page, "notes.md")
+    pick(page, "Original version")
+    expect(page.locator(BODY)).to_contain_text("old line")
+    page.click("#files-tab-changes")
+    page.click("#files-tab-browse")
+    expect(page.locator(NAME)).to_have_text("notes.md")
+    expect(page.locator(BAR)).to_contain_text("Original version")
+    expect(page.locator(BODY)).to_contain_text("old line")
+    expect(page.locator(BODY)).not_to_contain_text("new line")
+
+
 def test_a_late_versions_text_is_not_drawn_over_now(page: Any, site: Site) -> None:
     open_chat(page, site, CHAT)
     open_file(page, "notes.md")

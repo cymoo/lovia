@@ -260,21 +260,25 @@ export function savedViewing(raw, scope, mode) {
 }
 
 /**
- * @typedef {{ path: string, view?: 'file' | 'diff', raw: boolean }} ParkedFile
+ * @typedef {{ path: string, view?: 'file' | 'diff', raw: boolean, vid?: string }} ParkedFile
+ *   `vid`: the version picked, if any (originals.js's Orig).
  * @typedef {import('./files.js').ViewerGuest} ViewerGuest
  */
 
 /**
  * What a tab keeps while another one is on: Background its guest, a file tab
- * its file as shown — or the file still looking up its versions, which shows
- * already.
+ * its file as shown (its tab, its source, the version picked) — or the file
+ * still looking up its versions, which shows already.
  * @param {'changes' | 'browse' | 'background'} mode
  * @param {{ file: FileView | null, guest: ViewerGuest | null, opening: { path: string } | null }} now
  * @returns {ParkedFile | ViewerGuest | null}
  */
 export function parkSlot(mode, { file, guest, opening }) {
   if (mode === 'background') return guest;
-  if (file) return { path: file.path, view: file.view, raw: file.raw };
+  if (file) {
+    const vid = file.orig?.vid;
+    return { path: file.path, view: file.view, raw: file.raw, ...(vid ? { vid } : {}) };
+  }
   return opening ? { path: opening.path, raw: false } : null;
 }
 

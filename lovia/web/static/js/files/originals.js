@@ -138,7 +138,7 @@ export function keptPaths(entries, root) {
  * What the viewer keeps for `entry`: the version `prev` (the same file's
  * last) had picked, if it is still there, else "Now".
  * @param {Entry} entry
- * @param {Orig | null | undefined} prev
+ * @param {Pick<Orig, 'vid' | 'text'> | null | undefined} prev
  * @returns {Orig}
  */
 export function originalState(entry, prev) {

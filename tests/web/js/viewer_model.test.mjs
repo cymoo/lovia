@@ -251,6 +251,13 @@ test('parkSlot: a file as shown, a file still opening, or the guest', () => {
   assert.equal(parkSlot('background', { file: f, guest, opening: null }), guest);
 });
 
+test('parkSlot: a file keeps the version picked', () => {
+  const f = /** @type {any} */ (file({ orig: orig('v1') }));
+  assert.equal(parkSlot('browse', { file: f, guest: null, opening: null })?.vid, 'v1');
+  const now = /** @type {any} */ (file({ orig: orig(null) }));
+  assert.equal(parkSlot('browse', { file: now, guest: null, opening: null })?.vid, undefined);
+});
+
 test('sourceAgain: a source parked comes back as source, once there is text', () => {
   const slot = { path: 'a.md', raw: true };
   assert.equal(sourceAgain(slot, /** @type {any} */ (file({ content: 'x' }))), true);

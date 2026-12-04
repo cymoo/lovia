@@ -678,7 +678,7 @@ function parkViewer(mode) {
 async function unpark(slot) {
   if (!slot) return;
   if (!('path' in slot)) return openGuest(slot);
-  await openFile(slot.path, { silent: true, view: slot.view });
+  await openFile(slot.path, { silent: true, view: slot.view, vid: slot.vid });
   const v = fileViewing();
   if (v?.path !== slot.path) return;
   // As it was shown: its diff or its source, not just the file. Whether the
@@ -1400,7 +1400,8 @@ async function loadDiff(v) {
 // Returns false when the file couldn't be read (so link-following can retry
 // with a different base); true otherwise. `view` picks diff or file for a
 // file that has both; a silent reopen (an agent write) keeps the one on screen.
-async function openFile(path, { silent = false, view = undefined } = {}) {
+// `vid` picks a version (a parked tab's), if it is still there.
+async function openFile(path, { silent = false, view = undefined, vid = undefined } = {}) {
   const name = basename(path);
   rememberViewing(path);
   coverList();
@@ -1429,9 +1430,9 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     const entry = originals.findEntry(await originals.loadEntries(), path, scopeRoot());
     if (state.opening !== opening) return true; // opened again, or closed, meanwhile
     // Asked in the chat just left: ask again, in this one.
-    if (chat !== store.sessionId) return openFile(path, { silent, view });
+    if (chat !== store.sessionId) return openFile(path, { silent, view, vid });
     same = silent && fileViewing()?.path === path ? fileViewing() : null;
-    orig = entry ? originals.originalState(entry, same?.orig) : null;
+    orig = entry ? originals.originalState(entry, same?.orig ?? (vid ? { vid } : null)) : null;
   }
   const row = state.changes.get(path);
   /** @type {import('./viewer-chrome.js').FileView} */

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import gzip
 import hashlib
 import inspect
 import mimetypes
@@ -14,6 +16,9 @@ from typing import TYPE_CHECKING, Any, Mapping
 try:
     from fastapi import Depends, FastAPI, HTTPException, Request
     from fastapi.staticfiles import StaticFiles
+    from starlette.datastructures import Headers
+    from starlette.staticfiles import NotModifiedResponse
+    from starlette.responses import FileResponse, Response
 except ImportError as exc:  # pragma: no cover - depends on optional env
     from ._deps import raise_missing_web_extra
 
@@ -80,20 +85,86 @@ def _register_web_mimetypes() -> None:
 _register_web_mimetypes()
 
 
+_GZIP_TYPES = ("text/", "application/json", "image/svg+xml")
+_GZIP_MIN = 1024
+
+
+_CONDITIONALS = (b"if-none-match", b"if-modified-since")
+
+
+def _accepts_gzip(header: str) -> bool:
+    for part in header.lower().split(","):
+        name, _, params = part.partition(";")
+        if name.strip() == "gzip":
+            params = params.strip()
+            if not params:
+                return True
+            try:
+                return float(params.removeprefix("q=")) > 0
+            except ValueError:
+                return False
+    return False
+
+
 class _ImmutableStaticFiles(StaticFiles):
-    """``StaticFiles`` that marks successful responses immutable.
+    """``StaticFiles`` that marks successful responses immutable, and gzips text.
 
     Paired with the version-stamped mount path in :func:`create_app`, this gives
     the bundled UI proper cache-busting: assets cache forever, and an upgrade
     changes their URLs so the browser fetches the new module graph with no manual
     cache clear. 404/405 responses are left alone.
+
+    The UI is ~150 unbundled modules plus vendored libraries, about 3x smaller
+    gzipped. Each file is compressed once and kept in memory, keyed by its
+    mtime and size so an edit during development is served fresh.
     """
 
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._gzipped: dict[str, tuple[tuple[int, int], bytes]] = {}
+
     async def get_response(self, path: str, scope: Any) -> Any:
-        response = await super().get_response(path, scope)
-        if getattr(response, "status_code", None) == 200:
-            response.headers["Cache-Control"] = _IMMUTABLE_CACHE
+        request = Headers(scope=scope)
+        # The encoding is chosen first and a conditional request is answered
+        # against that representation, so StaticFiles must not answer it for
+        # the uncompressed file.
+        plain = [(k, v) for k, v in scope["headers"] if k not in _CONDITIONALS]
+        response = await super().get_response(path, {**scope, "headers": plain})
+        if getattr(response, "status_code", None) != 200:
+            return response
+        response.headers["Cache-Control"] = _IMMUTABLE_CACHE
+        response.headers["Vary"] = "Accept-Encoding"
+        if (
+            isinstance(response, FileResponse)
+            and "range" not in request
+            and _accepts_gzip(request.get("accept-encoding", ""))
+        ):
+            response = await self._gzip(response, head=scope["method"] == "HEAD")
+        if self.is_not_modified(response.headers, request):
+            return NotModifiedResponse(response.headers)
         return response
+
+    async def _gzip(self, response: FileResponse, *, head: bool) -> Response:
+        st = response.stat_result
+        ctype = response.headers.get("content-type", "")
+        if st is None or st.st_size < _GZIP_MIN or not ctype.startswith(_GZIP_TYPES):
+            return response
+        key, version = str(response.path), (st.st_mtime_ns, st.st_size)
+        cached = self._gzipped.get(key)
+        if cached is None or cached[0] != version:
+            data = await asyncio.to_thread(Path(response.path).read_bytes)
+            body = await asyncio.to_thread(gzip.compress, data, 6, mtime=0)
+            self._gzipped[key] = cached = (version, body)
+        body = cached[1]
+        # Its own ETag (the file's names the uncompressed bytes), and no byte
+        # ranges: those would count in the uncompressed file.
+        drop = ("content-length", "etag", "accept-ranges")
+        headers = {k: v for k, v in response.headers.items() if k not in drop}
+        etag = response.headers.get("etag", "")
+        if etag.endswith('"'):
+            headers["etag"] = etag[:-1] + '-gzip"'
+        headers |= {"content-encoding": "gzip", "content-length": str(len(body))}
+        return Response(b"" if head else body, headers=headers)
 
 
 class _AssetFiles(StaticFiles):

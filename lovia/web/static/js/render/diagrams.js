@@ -4,10 +4,16 @@
 // "paper" surface (see `.lv-mermaid-diagram` / `.lv-mermaid-sheet` in styles.css),
 // even when the app is in dark mode. mermaid's dark theme needs per-diagram
 // colour micromanagement to stay legible; a light surface sidesteps all of it
-// and reads like an embedded figure. `mermaid` is a global from the CDN
-// <script> in index.html (like marked / hljs / DOMPurify).
+// and reads like an embedded figure. `mermaid` is a global from the vendored
+// script, injected on the first diagram: 2.6 MB most pages never need.
 
 import { icon } from '../ui/icons.js';
+import { loadVendorScript } from './vendor-script.js';
+
+const MERMAID_FILE = 'vendor/mermaid.min.js';
+// Pinned like the template's <script> tags (tests/web/test_vendor_integrity.py).
+const MERMAID_SRI = 'sha384-zkWMJO4sgpPUzyuOgDx8HB/K55glbAwajEpk1Go2NWRuPkPA/wIhoEJTuSkmOYrV';
+const BLOCKS = 'pre > code.language-mermaid';
 
 const FONT =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
@@ -18,6 +24,11 @@ const _cache = new Map(); // diagram source -> rendered SVG
 const _pending = new Map(); // diagram source -> in-flight render (SVG, or null if invalid)
 let _seq = 0;
 let _ready = false;
+// A failed load is not retried: a streaming bubble calls renderMermaid on
+// every flush, and each retry would be another request. Its blocks stay code.
+let _unavailable = false;
+/** @type {WeakSet<Element>} containers that render once mermaid arrives */
+const _waiting = new WeakSet();
 
 function ensureMermaid() {
   if (typeof mermaid === 'undefined') return false;
@@ -89,8 +100,22 @@ function renderSvg(src) {
  * @param {Element} container
  */
 export function renderMermaid(container) {
-  if (!ensureMermaid()) return;
-  container.querySelectorAll('pre > code.language-mermaid').forEach((code) => {
+  if (_unavailable || !container.querySelector(BLOCKS)) return;
+  if (!ensureMermaid()) {
+    if (_waiting.has(container)) return;
+    _waiting.add(container);
+    loadVendorScript(MERMAID_FILE, MERMAID_SRI, 'mermaid').then(
+      () => {
+        _waiting.delete(container);
+        renderMermaid(container);
+      },
+      () => {
+        _unavailable = true;
+      },
+    );
+    return;
+  }
+  container.querySelectorAll(BLOCKS).forEach((code) => {
     const pre = code.parentElement;
     const src = (code.textContent || '').trim();
     if (!src) return;
@@ -103,7 +128,7 @@ export function renderMermaid(container) {
       if (!svg) return;
       // A newer streaming flush may have replaced the original <pre>, so
       // swap whichever live block currently holds this source.
-      container.querySelectorAll('pre > code.language-mermaid').forEach((c) => {
+      container.querySelectorAll(BLOCKS).forEach((c) => {
         if ((c.textContent || '').trim() === src) swapDiagram(c.parentElement, svg);
       });
     });

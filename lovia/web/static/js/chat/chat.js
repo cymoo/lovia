@@ -1727,13 +1727,14 @@ function finalizeCurrentAssistantTurn() {
 /**
  * The turn is over: a card still waiting goes with it (a stop, a failure —
  * its run no longer asks, and a reconnect asks again), but one its run
- * suspended on stays: answering it resumes the run.
+ * suspended on stays, and its request with it: answering it resumes the run.
  */
 function settleApprovals() {
-  for (const entry of store.approvals.values()) {
-    if (!entry.suspended) entry.card?.remove();
+  for (const [id, entry] of store.approvals) {
+    if (entry.suspended && entry.card) continue;
+    entry.card?.remove();
+    store.approvals.delete(id);
   }
-  store.approvals.clear();
 }
 
 /**

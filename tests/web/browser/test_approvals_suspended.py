@@ -38,6 +38,7 @@ from ._harness import (
 
 pytestmark = pytest.mark.browser
 PAUSED = "Paused · approve to continue"
+NOT_SENT = "The decision did not reach the server — try again"
 
 
 @pytest.fixture(scope="module")
@@ -140,8 +141,7 @@ def test_a_failed_answer_to_a_reloaded_paused_card_offers_it_again(
     open_app(page, site.url, wait_for_session(page))
     page.route("**/api/chat/approve", lambda route: route.abort())
     card(page).get_by_role("button", name="Approve").click()
-    toast = "The decision did not reach the server — try again"
-    expect(page.locator(".lv-toast", has_text=toast)).to_be_visible()
+    expect(page.locator(".lv-toast", has_text=NOT_SENT)).to_be_visible()
     expect(card(page)).to_contain_text(PAUSED)
     page.unroute("**/api/chat/approve")
     card(page).get_by_role("button", name="Approve").click()
@@ -168,18 +168,13 @@ def test_another_tab_answering_a_paused_card_resumes_the_run_here_too(
     expect(reply(page)).to_have_text("Made.")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a card that paused while the page watched does not react to its "
-    "own decision until the server answers (the chat forgets its approvals "
-    "when the stream ends)",
-)
 def test_a_card_that_paused_while_watched_goes_at_the_click(
     page: Any,
     site: Site,
     model: Model,  # noqa: F811
 ) -> None:
     gate = paused(page, site, model, "touch p6")
+    idle(page)  # the stream that showed it has ended
     release = held(page, "**/api/chat/approve")
     try:
         card(page).get_by_role("button", name="Approve").click()
@@ -187,3 +182,24 @@ def test_a_card_that_paused_while_watched_goes_at_the_click(
     finally:
         release()
         gate.set()
+    expect(reply(page)).to_have_text("Made.")
+
+
+def test_a_failed_answer_to_a_card_that_paused_while_watched_offers_it_again(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = paused(page, site, model, "touch p7")
+    idle(page)
+    page.route("**/api/chat/approve", lambda route: route.abort())
+    card(page).get_by_role("button", name="Approve").click()
+    expect(page.locator(".lv-toast", has_text=NOT_SENT)).to_be_visible()
+    expect(card(page)).to_contain_text(PAUSED)
+    expect(card(page)).to_have_count(1)
+    page.unroute("**/api/chat/approve")
+    card(page).get_by_role("button", name="Approve").click()
+    expect(card(page)).to_have_count(0)
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")

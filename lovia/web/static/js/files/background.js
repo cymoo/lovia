@@ -6,28 +6,26 @@
 // the live runs); the commands are fetched here, when the server says they
 // changed (`processes_changed`) and when the list comes into view. The only
 // polls are for what no event tells: an open detail's (process-view.js,
-// task-view.js), and the steps of tasks at work while the list is on screen.
-// The list's rules are background-items.js's.
+// task-view.js), and the steps of tasks and last lines of commands at work
+// while the list is on screen.
+// The list's rules are background-items.js's; background-view.js draws them.
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api } from '../core/api.js';
-import { icon } from '../ui/icons.js';
 import { toast } from '../ui/toast.js';
-import { plainText } from './log-text.js';
-import { elapsedNode, fmtElapsed } from '../core/elapsed.js';
 import { loadCurrentTasks, refreshRuns, switchSession } from '../sidebar/sessions.js';
-import { buildItems, buttonState, createFailureWatch } from './background-items.js';
-import { outcomeText, processGuest } from './process-view.js';
-import { CONFIRM_MS, stepLine, taskGuest, taskStatusText } from './task-view.js';
+import { buildItems, buttonView, createFailureWatch } from './background-items.js';
+import { drawButton, drawList } from './background-view.js';
+import { processGuest } from './process-view.js';
+import { taskGuest } from './task-view.js';
 import { openGuest, panelState, setBackgroundCount, setPanel, viewedGuest } from './files.js';
 
-const els = {};
+const els = /** @type {{ wrap?: HTMLElement, list?: HTMLElement }} */ ({});
 let _procs = [];
 let _procsOf = /** @type {string | null} */ (null); // the chat `_procs` is of
 let _seq = 0; // the newest fetch; an older one's answer is stale
 let _endedOpen = false;
-let _armed = /** @type {string | null} */ (null); // the task whose stop asks again
-let _armedTimer = null;
+let _chats = 0; // chats opened: the list of each starts afresh
 const _failures = createFailureWatch();
 
 const items = () =>
@@ -148,68 +146,38 @@ async function stopTask(id) {
   void loadCurrentTasks();
 }
 
-/** A task's stop asks once more: it ends where it is, and reports nothing. */
-function confirmStop(item) {
-  if (_armed !== item.key) return arm(item.key);
-  arm(null);
-  void stopTask(item.id);
-}
+// ---- Drawing ----------------------------------------------------------------------
 
-function arm(key) {
-  clearTimeout(_armedTimer);
-  _armed = key;
-  if (key) _armedTimer = setTimeout(() => arm(null), CONFIRM_MS);
-  renderList();
+function onButton(parent) {
+  if (parent) void switchSession(parent);
+  else setPanel(inView() ? null : 'background');
 }
-
-// ---- The topbar button --------------------------------------------------------
 
 function renderButton() {
-  const { wrap, btn } = els;
-  if (!wrap || !btn) return;
-  const list = items();
-  const total = list.live.length + list.ended.length;
-  const parentId = store.currentParentId;
-  wrap.style.display = total || parentId ? '' : 'none';
-  if (parentId && ![...list.live, ...list.ended].some((i) => i.kind === 'task')) {
-    // Inside a task's chat the slot is the way home, unless that task has
-    // tasks of its own: plain navigation.
-    btn.dataset.parent = parentId;
-    btn.dataset.tone = '';
-    btn.textContent = `← ${t('task.backToParent')}`;
-    btn.removeAttribute('aria-expanded');
-    btn.removeAttribute('aria-controls');
-    return;
-  }
-  delete btn.dataset.parent;
-  btn.setAttribute('aria-controls', 'files-panel');
-  btn.setAttribute('aria-expanded', String(inView()));
-  const { tone, running, waiting, waitsFor } = buttonState(list, _failures.unseen);
-  btn.dataset.tone = tone;
-  const dot = document.createElement('span');
-  dot.className = 'lv-bg-dot';
-  const label = document.createElement('span');
-  // What waits on the user is what the button is for, even among others at
-  // work: named when it is all one thing, in general words when not.
-  const waitKey =
-    waitsFor === 'approval'
-      ? 'bg.waitingApproval'
-      : waitsFor === 'question'
-        ? 'bg.waitingAnswer'
-        : 'bg.waitingYou';
-  label.textContent = waiting
-    ? t(waitKey, { n: waiting })
-    : running
-      ? t('bg.running', { n: running })
-      : t('bg.total', { n: total });
-  const failed = tone === 'failed' ? t('bg.unseenFailure') : '';
-  btn.title = failed;
-  btn.replaceChildren(dot, label);
+  if (!els.wrap) return;
+  const view = buttonView(items(), _failures.unseen, store.currentParentId, inView());
+  drawButton(els.wrap, view, () => onButton(view.parent));
 }
 
-// ---- The list -----------------------------------------------------------------
+/** @type {import('./background-view.js').ListActions} */
+const listActions = {
+  open: (item) => {
+    if (item.kind === 'task') openTask(item);
+    else void openProcess(item.id);
+  },
+  stopCommand,
+  stopTask: (id) => void stopTask(id),
+  toggleEnded: () => {
+    _endedOpen = !_endedOpen;
+    renderList();
+  },
+};
 
-let _lastSig = '';
+function renderList() {
+  if (!els.list || !inView()) return;
+  const props = { items: items(), endedOpen: _endedOpen, active: viewedGuest()?.key ?? null };
+  drawList(els.list, _chats, props, listActions);
+}
 
 function render() {
   const list = items();
@@ -225,169 +193,23 @@ function render() {
   pollSteps(list);
 }
 
-// A task's step changes with no event: ask for the live runs again while a
-// row that shows one is on screen.
+// A task's step and a command's last line change with no event: ask for the
+// live runs, and the commands, again while a row that shows one is on screen.
 const STEPS_MS = 3000;
 let _stepsTimer = null;
+const runningOf = (live, kind) => live.some((i) => i.state === 'running' && i.kind === kind);
 function pollSteps({ live }) {
-  if (_stepsTimer || !onScreen() || !live.some((i) => i.state === 'running' && i.kind === 'task')) {
-    return;
-  }
+  if (_stepsTimer || !onScreen() || !(runningOf(live, 'task') || runningOf(live, 'cmd'))) return;
   _stepsTimer = setTimeout(() => {
     _stepsTimer = null;
-    // Its answer renders; a failed one doesn't, so look again either way.
-    if (onScreen()) void refreshRuns().finally(() => pollSteps(items()));
+    if (!onScreen()) return;
+    const now = items().live;
+    // Their answers render; a failed one doesn't, so look again either way.
+    void Promise.allSettled([
+      runningOf(now, 'task') && refreshRuns(),
+      runningOf(now, 'cmd') && loadProcs(),
+    ]).then(() => pollSteps(items()));
   }, STEPS_MS);
-}
-
-function renderList() {
-  if (!els.list || !inView()) return;
-  const list = items();
-  const active = viewedGuest()?.key ?? null;
-  // A rebuild would drop the hover and the keyboard's place for nothing.
-  const sig = JSON.stringify([store.sessionId, list, _endedOpen, _armed, active]);
-  if (sig === _lastSig) return;
-  _lastSig = sig;
-
-  const focused = els.list.contains(document.activeElement)
-    ? /** @type {HTMLElement} */ (document.activeElement)
-    : null;
-  const at = focused && { key: focused.closest('[data-key]')?.getAttribute('data-key'), part: focused.dataset.part };
-
-  const frag = document.createDocumentFragment();
-  if (!list.live.length && !list.ended.length) {
-    const none = document.createElement('div');
-    none.className = 'lv-files-empty lv-files-empty-first';
-    const title = document.createElement('div');
-    title.className = 'lv-files-empty-title';
-    title.textContent = t('bg.empty');
-    const hint = document.createElement('div');
-    hint.textContent = t('bg.emptyHint');
-    none.append(title, hint);
-    frag.append(none);
-  }
-  if (list.live.length) {
-    const label = document.createElement('div');
-    label.className = 'lv-files-group-label';
-    label.textContent = `${t('bg.groupRunning')} ${list.live.length}`;
-    frag.append(label, ...list.live.map((i) => row(i, active)));
-  }
-  if (list.ended.length) {
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'lv-files-group-label lv-files-group-toggle';
-    toggle.dataset.part = 'ended';
-    toggle.setAttribute('aria-expanded', String(_endedOpen));
-    toggle.innerHTML = icon('chevron-right', { size: 14 });
-    toggle.append(`${t('bg.groupEnded')} ${list.ended.length}`);
-    toggle.addEventListener('click', () => {
-      _endedOpen = !_endedOpen;
-      renderList();
-    });
-    frag.append(toggle);
-    if (_endedOpen) frag.append(...list.ended.map((i) => row(i, active)));
-  }
-  els.list.replaceChildren(frag);
-
-  if (at?.part) {
-    const scope = at.key
-      ? els.list.querySelector(`[data-key="${CSS.escape(at.key)}"]`)
-      : els.list;
-    /** @type {HTMLElement | null | undefined} */ (
-      scope?.querySelector(`[data-part="${at.part}"]`)
-    )?.focus({ preventScroll: true });
-  }
-}
-
-/** The second line: what it is doing, or how it ended — none for an ended
- * one that just finished: its group says it ended, its right edge how long it took. */
-function detailText(item) {
-  if (!item.live && item.state === 'completed') return '';
-  if (item.kind === 'task') {
-    return item.state === 'running' ? stepLine(item.step) : taskStatusText(item, { took: false });
-  }
-  if (item.live) return plainText(item.line);
-  return outcomeText({
-    status: item.endedBy === 'exit' ? 'exited' : 'killed',
-    exit_code: item.exitCode,
-    ended_by: item.endedBy,
-  });
-}
-
-/** @param {import('./background-items.js').BackgroundItem} item */
-function row(item, active) {
-  const el = document.createElement('div');
-  el.className = `lv-bg-row lv-${item.state}`;
-  el.classList.toggle('lv-active', item.key === active);
-  el.dataset.key = item.key;
-
-  const main = document.createElement('button');
-  main.type = 'button';
-  main.className = 'lv-bg-main';
-  main.dataset.part = 'open';
-  // A command's full text on hover, when its title says what it does.
-  main.title = item.command || item.title;
-  const glyph = document.createElement('span');
-  glyph.className = 'lv-bg-icon';
-  glyph.innerHTML = icon(item.kind === 'task' ? 'bot' : 'terminal', { size: 14 });
-  const body = document.createElement('span');
-  body.className = 'lv-bg-body';
-  const head = document.createElement('span');
-  head.className = 'lv-bg-title';
-  // A command with no title of its own shows as code.
-  head.classList.toggle('lv-code', item.kind === 'cmd' && item.title === item.oneLine);
-  const name = document.createElement('span');
-  name.className = 'lv-bg-name';
-  name.textContent = item.title;
-  head.append(name);
-  body.append(head);
-  const detail = detailText(item);
-  if (detail) {
-    const line = document.createElement('span');
-    line.className = 'lv-bg-line';
-    line.textContent = detail;
-    body.append(line);
-  }
-  main.append(glyph, body);
-  main.addEventListener('click', () => {
-    if (item.kind === 'task') openTask(item);
-    else void openProcess(item.id);
-  });
-  el.append(main);
-
-  if (!item.live && item.endedAt && item.startedAt) {
-    const took = document.createElement('span');
-    took.className = 'lv-bg-clock';
-    took.textContent = fmtElapsed(item.endedAt - item.startedAt);
-    el.append(took);
-  }
-  if (item.live && item.state !== 'stopping') {
-    if (item.startedAt && item.state !== 'approval') {
-      const clock = elapsedNode(item.startedAt);
-      clock.classList.add('lv-bg-clock');
-      el.append(clock);
-    }
-    const stop = document.createElement('button');
-    stop.type = 'button';
-    stop.dataset.part = 'stop';
-    const armed = _armed === item.key;
-    stop.className = armed ? 'lv-btn lv-btn-sm lv-btn-danger lv-bg-confirm' : 'lv-btn-icon lv-bg-stop';
-    const label = armed ? t('bg.confirmStop') : t('bg.stop');
-    if (armed) stop.textContent = label;
-    else {
-      stop.innerHTML = icon('square', { size: 13 });
-      stop.title = label;
-      stop.setAttribute('aria-label', label);
-    }
-    stop.addEventListener('click', async () => {
-      if (item.kind === 'task') return confirmStop(item);
-      stop.disabled = true;
-      await stopCommand(item.id);
-      stop.disabled = false;
-    });
-    el.append(stop);
-  }
-  return el;
 }
 
 // ---- Init -----------------------------------------------------------------------
@@ -395,15 +217,11 @@ function row(item, active) {
 /** Wire up the Background tab and its topbar button. */
 export function initBackground() {
   els.wrap = document.getElementById('tasks-wrap');
-  els.btn = document.getElementById('tasks-btn');
   els.list = document.getElementById('background-list');
-  if (!els.btn || !els.list) return;
-
-  els.btn.addEventListener('click', () => {
-    const parent = els.btn.dataset.parent;
-    if (parent) void switchSession(parent);
-    else setPanel(inView() ? null : 'background');
-  });
+  if (!els.wrap || !els.list) return;
+  // The button is drawn into its slot, which Preact takes over whole.
+  els.wrap.replaceChildren();
+  renderButton();
 
   store.on('tasks-changed', render);
   store.on('processes-changed', ({ session_id }) => {
@@ -418,7 +236,7 @@ export function initBackground() {
     if (row && _procsOf === row.id && row.processes_running !== running) void loadProcs();
   });
   const chatChanged = () => {
-    _armed = null;
+    _chats++; // no stop asks again there
     _endedOpen = false;
     render(); // what the chat just left had goes at once
     void loadProcs();

@@ -8,7 +8,7 @@ import { t } from '../core/i18n.js';
 import { IMAGE_EXT } from '../core/util.js';
 import { NO_SORT, csvTable } from './csv.js';
 import { diffShown } from './diff-lines.js';
-import { CSV_EXT, HTML_EXT, MD_EXT, dirname } from './files-list.js';
+import { CSV_EXT, HTML_EXT, MD_EXT, dirname, ext } from './files-list.js';
 
 /**
  * @typedef {import('./viewer-chrome.js').FileView} FileView
@@ -42,9 +42,6 @@ export const NONE = { kind: 'none' };
 
 /** @param {string} text @param {string | null} [download] @returns {Shown} */
 export const note = (text, download = null) => ({ kind: 'note', text, download });
-
-/** @param {string} path */
-export const ext = (path) => (path.split('.').pop() || '').toLowerCase();
 
 /**
  * By extension. SVG rides along as an image in the viewer (workspaceImageUrl
@@ -125,7 +122,7 @@ export function fileShown(f, content, truncated, refs) {
  * @param {string} path
  * @returns {Shown}
  */
-export function diffBody(d, path) {
+function diffBody(d, path) {
   const shown = diffShown(d);
   return 'note' in shown ? note(t(shown.note)) : { kind: 'diff', ...shown, path, size: d.diff.length };
 }
@@ -318,7 +315,7 @@ export function escapeAction({ open, dialog, menu, viewer, phone }) {
 }
 
 /** The panel's width from which the list can stay beside an open file. */
-export const WIDE_W = 720;
+const WIDE_W = 720;
 
 /**
  * `roomy`: wide enough for the list beside a file; `wide`: and the list is

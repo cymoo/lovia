@@ -41,7 +41,6 @@ import { NO_SORT, nextSort } from './csv.js';
 import {
   anchorHeading,
   escapeAction,
-  ext,
   fileKind,
   linkPaths,
   note,
@@ -65,6 +64,7 @@ import {
   changeStat,
   changesList,
   dirname,
+  ext,
   keyMove,
   revealPages,
   shownDirs,
@@ -237,7 +237,7 @@ function syncLayout() {
 }
 
 /** The Changes count shows while the tabs have room for it: names first. */
-export function fitTabs() {
+function fitTabs() {
   if (!els.panel) return;
   els.panel.classList.remove('lv-files-snug');
   // A name gives way inside its tab: the name is what is measured.

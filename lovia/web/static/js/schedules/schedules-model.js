@@ -130,7 +130,7 @@ export function extraFacts(s, env) {
  * @param {Row} s @param {number} [now] milliseconds
  * @returns {{ on: boolean, label: string } | null}
  */
-export function switchOf(s, now = Date.now()) {
+function switchOf(s, now = Date.now()) {
   if (isDone(s, now)) return null;
   return { on: s.active, label: s.active ? t('sched.pause') : t('sched.resume') };
 }

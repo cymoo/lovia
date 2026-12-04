@@ -30,6 +30,7 @@ from ._settings_site import (
     bodies,
     config_file,
     go_to,
+    hold_first,
     open_settings,
     pane,
     refuse,
@@ -250,6 +251,25 @@ def test_the_language_saves_as_picked(page: Any, site: Site) -> None:
     with saving(page):
         language(page).select_option(label="Detect")
     assert bodies(sent)[-1] == {"language": None}
+
+
+def test_language_picks_are_saved_one_at_a_time_in_the_order_made(
+    page: Any, site: Site
+) -> None:
+    load(page, site.url)
+    open_voice(page)
+    borrow_alpha(page)
+    sent = writes_to(page, PUT)
+    release = hold_first(page, PUT)
+    language(page).select_option(label="Japanese")
+    language(page).select_option(label="English")
+    release(2)
+    assert bodies(sent) == [{"language": "ja"}, {"language": "en"}]
+    assert voice(page, site)["language"] == "en"
+    expect(language(page)).to_have_value("en")
+    reopen(page, "Voice input")
+    expect(language(page)).to_have_value("en")
+    assert error_toasts(page) == []
 
 
 def test_a_refused_language_says_why_and_shows_the_saved_one(

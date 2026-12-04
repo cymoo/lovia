@@ -4,9 +4,10 @@
 // decides is voice-pane.js's.
 //
 // The two lists save as they are picked; the typed fields — a custom
-// endpoint's address and key, the model — have a Save, at the foot. A save
-// that succeeds draws the pane anew from what was saved; one that fails
-// leaves the form as typed, to correct and retry.
+// endpoint's address and key, the model — have a Save, at the foot. Saves
+// go one at a time, in the order made. A save that succeeds draws the pane
+// anew from what was saved; one that fails leaves the form as typed, to
+// correct and retry.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
@@ -24,6 +25,7 @@ import {
 } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { cfg, loadConfig, nextFieldId } from './model-config.js';
+import { saveQueue } from './save-queue.js';
 import {
   CUSTOM,
   OFF,
@@ -124,26 +126,38 @@ function VoiceForm({ config: c, redraw }) {
     focusKey.current = false;
   }, [keyMode]);
 
+  // Every save, one at a time: a language picked is saved as picked, and
+  // the form's other saves wait for it (their redraw shows it).
+  const [queue] = useState(() =>
+    saveQueue({
+      failed: (err) => toast(message(err), { type: 'error' }),
+      refresh: loadConfig,
+      redraw: () => setLanguage(cfg().voice.language ?? OFF),
+    }),
+  );
+
   /**
    * Saves `body`; once saved, the pane is drawn anew. A failed save leaves
    * the form as typed — `revert` puts back a pick that saves itself.
    * @param {Record<string, string | null>} body @param {string} [done] a toast on success
    * @param {() => void} [revert]
    */
-  const apply = async (body, done = '', revert = undefined) => {
+  const apply = (body, done = '', revert = undefined) => {
     setInert(true);
-    try {
-      await api.setVoice(body);
-      await loadConfig();
-    } catch (err) {
-      toast(message(err), { type: 'error' });
-      setInert(false);
-      revert?.();
-      setSending(false);
-      return;
-    }
-    if (done) toast(done);
-    redraw();
+    void queue(async () => {
+      try {
+        await api.setVoice(body);
+        await loadConfig();
+      } catch (err) {
+        toast(message(err), { type: 'error' });
+        setInert(false);
+        revert?.();
+        setSending(false);
+        return;
+      }
+      if (done) toast(done);
+      redraw();
+    });
   };
 
   const pickConnection = (/** @type {string} */ next) => {
@@ -157,16 +171,12 @@ function VoiceForm({ config: c, redraw }) {
       sync();
     });
   };
-  // Not queued: a fix would queue the picks, as Web search does.
-  const pickLanguage = async (/** @type {string} */ next) => {
+  const pickLanguage = (/** @type {string} */ next) => {
     setLanguage(next);
-    try {
+    void queue(async () => {
       await api.setVoice({ language: next || null });
       await loadConfig();
-    } catch (err) {
-      toast(message(err), { type: 'error' });
-      setLanguage(cfg().voice.language ?? OFF);
-    }
+    });
   };
   // What the fields show now, not only what `input` events said.
   const form = () => ({

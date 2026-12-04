@@ -342,6 +342,52 @@ def at(path: str) -> Callable[[str], bool]:
     return lambda url: urlsplit(url).path == path
 
 
+def hold_first(
+    page: Any, path: str, *, status: int = 0, message: str = ""
+) -> Callable[[int], None]:
+    """Hold the first write to ``path``; the ones after it go on. The returned
+    ``release(n)`` lets it go — refused with ``status`` and ``message`` when
+    a status is given — and waits until ``n`` writes to ``path`` have been
+    answered: a pick made slow, and the picks made while it is."""
+    first: list[Any] = []
+    answered: list[Any] = []
+
+    def done(r: Any) -> None:
+        if r.method != "GET" and urlsplit(r.url).path == path:
+            answered.append(r)
+
+    def hold(route: Any) -> None:
+        if route.request.method == "GET" or first:
+            route.fallback()
+        else:
+            first.append(route)
+
+    page.on("requestfinished", done)
+    page.route(at(path), hold)
+
+    def turn() -> None:
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 50)))"
+        )
+
+    def release(n: int) -> None:
+        assert first, f"nothing wrote to {path}: the test proves nothing"
+        turn()  # what the page sends meanwhile goes out first
+        if status:
+            error = {"code": "invalid_request", "message": message}
+            first[0].fulfill(status=status, json={"detail": error})
+        else:
+            first[0].continue_()
+        for _ in range(500):
+            if len(answered) >= n:
+                break
+            page.evaluate("() => new Promise((r) => setTimeout(r, 10))")
+        assert len(answered) >= n, f"{len(answered)} of {n} writes answered"
+        turn()
+
+    return release
+
+
 def refuse(
     page: Any, path: str, message: str, *, status: int = 400, method: str = "write"
 ) -> None:

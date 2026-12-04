@@ -95,7 +95,7 @@ import {
 } from './chat-context.js';
 import { renderEmptyState } from './chat-welcome.js';
 import { pollForTitle, stopTitlePolling } from './chat-title.js';
-import { makeAttachChip, makeAttachmentsBlock, queuedAttachments } from './chat-attachments.js';
+import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './chat-attachments.js';
 
 // Moved to the modules above; still exported from here.
 export { highlightCode, initContextRing, renderEmptyState };
@@ -3910,20 +3910,10 @@ function renderAttachTray() {
   store.emit('draft-attachments', _pendingAttachments.filter((a) => a.path).length);
   const tray = document.getElementById('attach-tray');
   if (!tray) return;
-  tray.replaceChildren();
-  if (!_pendingAttachments.length) {
-    tray.hidden = true;
-    return;
-  }
-  tray.hidden = false;
-  _pendingAttachments.forEach((att, i) => {
-    tray.appendChild(
-      makeAttachChip(att, () => {
-        _pendingAttachments.splice(i, 1);
-        renderAttachTray();
-        updateSendEnabled();
-      }),
-    );
+  drawAttachTray(tray, _pendingAttachments, (i) => {
+    _pendingAttachments.splice(i, 1);
+    renderAttachTray();
+    updateSendEnabled();
   });
 }
 

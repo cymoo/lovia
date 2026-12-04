@@ -5,7 +5,8 @@ import { store } from '../core/store.js';
 import { api } from '../core/api.js';
 import { icon } from '../ui/icons.js';
 import { openImageLightbox } from '../ui/ui.js';
-import { formatBytes } from '../core/util.js';
+import { attachmentLabel, attachmentMeta } from './attachment-face.js';
+import { drawTray } from './attach-tray-view.js';
 
 /**
  * Where an attachment's bytes are served: an upload's from its chat's folder
@@ -43,10 +44,10 @@ function previewAttachment(att, image) {
   }
 }
 
-// A file card's insides — icon, name, "EXT · size" — shared by the composer
-// tray and the sent message, so a file looks the same before and after send.
+// A file card's insides — icon, name, "EXT · size" — for the sent message;
+// the composer tray draws the same (attach-tray-view.js), so a file looks the
+// same before and after send.
 function fileCardParts(att) {
-  const label = att.name || att.path || '';
   const ic = document.createElement('span');
   ic.className = 'lv-attach-ic';
   ic.innerHTML = icon(att.kind === 'image' ? 'image' : 'file-text', { size: 18 });
@@ -54,56 +55,32 @@ function fileCardParts(att) {
   info.className = 'lv-attach-info';
   const name = document.createElement('span');
   name.className = 'lv-attach-name';
-  name.textContent = label;
+  name.textContent = attachmentLabel(att);
   const meta = document.createElement('span');
   meta.className = 'lv-attach-meta';
-  const ext = /\.([a-z0-9]{1,5})$/i.exec(label)?.[1].toUpperCase();
-  meta.textContent = [ext, formatBytes(att.size)].filter(Boolean).join(' · ');
+  meta.textContent = attachmentMeta(att);
   info.append(name, meta);
   return [ic, info];
 }
 
-// A tray item: an image is a thumbnail tile that opens the lightbox, any other
-// file a card (name, type, size) that opens in the Files panel — the same
-// targets as the sent message's attachments. Remove floats on the corner.
-export function makeAttachChip(att, onRemove) {
-  const label = att.name || att.path || '';
-  const href = att.uploading ? null : attachmentHref(att);
-  let image = att.kind === 'image' && !!href;
-  const chip = document.createElement('div');
-  chip.className =
-    'lv-attach-chip' + (image ? ' lv-attach-image' : '') + (att.uploading ? ' lv-uploading' : '');
-  chip.title = label;
-  const open = document.createElement('button');
-  open.type = 'button';
-  open.className = 'lv-attach-open';
-  open.disabled = !href;
-  open.setAttribute('aria-label', t('composer.openAttachment', { name: label }));
-  if (image && href) {
-    const img = document.createElement('img');
-    img.className = 'lv-attach-thumb';
-    img.src = href;
-    img.alt = '';
-    // A format the browser can't draw (HEIC, …) falls back to the file card.
-    img.addEventListener('error', () => {
-      image = false;
-      chip.classList.remove('lv-attach-image');
-      img.replaceWith(...fileCardParts(att));
-    });
-    open.appendChild(img);
-  } else {
-    open.append(...fileCardParts(att));
-  }
-  open.addEventListener('click', () => previewAttachment(att, image));
-  chip.appendChild(open);
-  const rm = document.createElement('button');
-  rm.type = 'button';
-  rm.className = 'lv-attach-remove';
-  rm.setAttribute('aria-label', t('composer.removeAttachment'));
-  rm.innerHTML = icon('x', { size: 13 });
-  rm.addEventListener('click', onRemove);
-  chip.appendChild(rm);
-  return chip;
+/**
+ * Draw the composer's tray (#attach-tray) with `atts`, the open chat's; each
+ * chip opens where the sent message's would. `remove(i)`: the chip at `i`
+ * was removed.
+ * @param {HTMLElement} tray
+ * @param {any[]} atts
+ * @param {(i: number) => void} remove
+ */
+export function drawAttachTray(tray, atts, remove) {
+  drawTray(
+    tray,
+    atts.map((att, i) => ({
+      att,
+      href: att.uploading ? null : attachmentHref(att),
+      open: (/** @type {boolean} */ image) => previewAttachment(att, image),
+      remove: () => remove(i),
+    })),
+  );
 }
 
 // Attachment views at the top of a user bubble (live send + history replay):

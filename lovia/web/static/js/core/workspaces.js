@@ -1151,7 +1151,7 @@ export async function initWorkspaces() {
       e.stopPropagation();
       openChipMenu();
     });
-    const mode = document.getElementById('mode-chip');
+    const mode = document.querySelector('.lv-mode-chip-root'); // the mode chip's container
     tools.insertBefore(chip, mode && mode.parentElement === tools ? mode : null);
     _chip = chip;
   }

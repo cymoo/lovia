@@ -3775,6 +3775,10 @@ button.lv-question-option:hover {
 .lv-composer[data-voice] .lv-composer-end {
   flex: 0 0 auto;
 }
+/* Only hold what voice-view.js draws in each of its three places. */
+.lv-voice-root {
+  display: contents;
+}
 
 /* ---- Composer attachments ------------------------------------------------------------ */
 /* The "+" button sits on the composer's left edge, mirroring .lv-btn-send's slot. */
@@ -9286,8 +9290,11 @@ body.lv-files-resizing {
   transform: rotate(45deg);
   opacity: 0.6;
 }
-/* Only holds what model-chip-view.js draws: the chip and its menu. */
-.lv-model-chip-root {
+/* Only hold what model-chip-view.js and menu-chip-view.js draw: a chip and
+   its menu. */
+.lv-model-chip-root,
+.lv-mode-chip-root,
+.lv-agent-chip-root {
   display: contents;
 }
 .lv-model-chip-label {

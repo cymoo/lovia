@@ -7,17 +7,21 @@
 // out with its first message. An existing chat keeps the agent it was created
 // with: the chip only names it. A chat whose agent is gone runs on the
 // default (the server's rule) — the page says so once when it opens.
+//
+// What the chip shows is composer-chips.js's to decide, menu-chip-view.js's
+// to draw; this module keeps the state and follows the store.
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
-import { icon } from '../ui/icons.js';
 import { scopeRoot } from '../core/workspaces.js';
 import { modeLabel } from '../settings/assistant-config.js';
+import { agentChipFace, agentMenuItems, latestAgent } from './composer-chips.js';
+import { drawMenuChip } from './menu-chip-view.js';
 
-/** @type {HTMLButtonElement | null} */
-let _chip = null;
-/** @type {HTMLElement | null} */
-let _menu = null;
+/** The chip's own container, once mounted. @type {HTMLElement | null} */
+let _root = null;
+/** Whether its menu is open. */
+let _open = false;
 /** Whether the person picked the new chat's agent (a project change then leaves it be). */
 let _picked = false;
 
@@ -26,23 +30,7 @@ function info(name) {
   return store.agents.find((/** @type {any} */ a) => a.name === name) || null;
 }
 
-/** The line under an agent in the menu: what it runs on, and how. @param {any} a */
-function facts(a) {
-  return [a.model, a.mode && modeLabel(a.mode)].filter(Boolean).join(' · ');
-}
-
 const defaultAgent = () => store.agents[0]?.name ?? null;
-
-/** The agent the latest chat in `root` used, while it is still served. */
-function lastIn(/** @type {string | null | undefined} */ root) {
-  let best = null;
-  for (const s of store.sessions) {
-    if (root != null && s.workspace_root !== root) continue;
-    if (!info(s.agent)) continue;
-    if (!best || (s.updated_at ?? 0) > (best.updated_at ?? 0)) best = s;
-  }
-  return best?.agent ?? null;
-}
 
 /** @param {string | null} name */
 function setAgent(name) {
@@ -56,79 +44,51 @@ function setAgent(name) {
 function resetDraft() {
   if (store.sessionId) return;
   _picked = false;
-  setAgent(lastIn(scopeRoot()) ?? defaultAgent());
+  setAgent(latestAgent(store.sessions, info, scopeRoot()) ?? defaultAgent());
 }
 
 function render() {
-  if (!_chip) return;
-  _chip.hidden = store.agents.length < 2;
-  const fixed = !!store.sessionId;
-  _chip.classList.toggle('lv-chip-fixed', fixed);
-  _chip.setAttribute('aria-disabled', String(fixed));
-  const text = _chip.querySelector('.lv-model-chip-label');
-  const name = store.agent ?? '';
-  if (text) text.textContent = name;
-  _chip.title = t(fixed ? 'agent.chipFixed' : 'agent.chipTitle', { name });
+  if (!_root) return;
+  const face = agentChipFace(store.agents.length, store.agent, !!store.sessionId, t);
+  drawMenuChip(
+    _root,
+    {
+      id: 'agent-chip',
+      part: 'agent-chip',
+      icon: 'bot',
+      ...face,
+      menu: _open
+        ? { title: t('agent.menuTitle'), items: agentMenuItems(store.agents, store.agent, modeLabel) }
+        : null,
+    },
+    actions,
+  );
 }
 
 function closeMenu() {
-  if (!_menu) return;
-  _menu.remove();
-  _menu = null;
-  _chip?.setAttribute('aria-expanded', 'false');
+  if (!_open) return;
+  _open = false;
+  render();
 }
 
-function openMenu() {
-  if (_menu) return closeMenu();
-  // An existing chat keeps its agent; a new one whose first message is out
-  // already went with the one shown.
-  if (!_chip || store.sessionId || store.streaming) return;
-  const menu = document.createElement('div');
-  menu.className = 'lv-model-chip-menu lv-mode-menu';
-  menu.setAttribute('role', 'menu');
-  const title = document.createElement('div');
-  title.className = 'lv-model-chip-menu-title';
-  title.textContent = t('agent.menuTitle');
-  menu.appendChild(title);
-  for (const a of store.agents) {
-    const on = a.name === store.agent;
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.className = 'lv-model-chip-item lv-mode-item';
-    item.setAttribute('role', 'menuitemradio');
-    item.setAttribute('aria-checked', String(on));
-    const text = document.createElement('span');
-    text.className = 'lv-mode-item-text';
-    const name = document.createElement('span');
-    name.className = 'lv-model-chip-item-name';
-    name.textContent = a.name;
-    text.appendChild(name);
-    const line = facts(a);
-    if (line) {
-      const hint = document.createElement('span');
-      hint.className = 'lv-mode-item-hint';
-      hint.textContent = line;
-      text.appendChild(hint);
-    }
-    item.appendChild(text);
-    if (on) item.insertAdjacentHTML('beforeend', icon('check', { size: 15 }));
-    item.addEventListener('click', () => {
-      closeMenu();
-      _picked = true;
-      setAgent(a.name);
-      document.getElementById('prompt')?.focus();
-    });
-    menu.appendChild(item);
-  }
-  _chip.insertAdjacentElement('afterend', menu);
-  // Over its chip, pulled back in where the bar is narrower (a phone).
-  const room = (menu.offsetParent?.clientWidth ?? Infinity) - menu.offsetWidth;
-  menu.style.left = `${Math.max(0, Math.min(_chip.offsetLeft, room))}px`;
-  menu.style.right = 'auto';
-  _menu = menu;
-  _chip.setAttribute('aria-expanded', 'true');
-  /** @type {HTMLElement | null} */ (menu.querySelector('[aria-checked="true"]'))?.focus();
-}
+/** @type {import('./menu-chip-view.js').MenuChipActions} */
+const actions = {
+  toggle() {
+    if (_open) return closeMenu();
+    // An existing chat keeps its agent; a new one whose first message is out
+    // already went with the one shown.
+    if (!_root || store.sessionId || store.streaming) return;
+    _open = true;
+    render();
+  },
+  close: closeMenu,
+  pick(name) {
+    closeMenu();
+    _picked = true;
+    setAgent(name);
+    document.getElementById('prompt')?.focus();
+  },
+};
 
 /**
  * An opened chat runs on the agent it was created with — or, that one gone,
@@ -148,37 +108,10 @@ function onChatAgent(name) {
  */
 export function initAgentChip() {
   const tools = document.querySelector('.lv-composer-tools');
-  if (tools && !_chip) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.id = 'agent-chip';
-    chip.className = 'lv-model-chip lv-mode-chip';
-    chip.dataset.part = 'agent-chip';
-    chip.setAttribute('aria-haspopup', 'menu');
-    chip.setAttribute('aria-expanded', 'false');
-    const mark = document.createElement('span');
-    mark.className = 'lv-mode-chip-icon';
-    mark.setAttribute('aria-hidden', 'true');
-    mark.innerHTML = icon('bot', { size: 14 });
-    const text = document.createElement('span');
-    text.className = 'lv-model-chip-label';
-    chip.append(mark, text);
-    chip.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openMenu();
-    });
-    tools.appendChild(chip);
-    _chip = chip;
-    document.addEventListener('click', (e) => {
-      if (_menu && !_menu.contains(/** @type {Node} */ (e.target))) closeMenu();
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && _menu) {
-        e.stopPropagation();
-        closeMenu();
-        _chip?.focus();
-      }
-    });
+  if (tools && !_root) {
+    _root = document.createElement('span');
+    _root.className = 'lv-agent-chip-root';
+    tools.appendChild(_root);
   }
   store.on('sync-agent', onChatAgent);
   store.on('session-id', (/** @type {string | null} */ id) => {

@@ -19,6 +19,7 @@ import { Field, Notice, ReadOnlyNotice, Segmented, SwitchRow, message } from '..
 import { html } from '../ui/preact-html.js';
 import { CAPABILITIES, asksForCommands, autoAllow } from './assistant-pane.js';
 import { cfg, loadConfig, nextFieldId, refreshAgents } from './model-config.js';
+import { saveQueue } from './save-queue.js';
 
 /** @param {string} mode */
 export function modeLabel(mode) {
@@ -26,9 +27,10 @@ export function modeLabel(mode) {
 }
 
 /**
- * The form over the config as it was when drawn: a save that succeeds draws
- * nothing, one refused draws it anew from what is saved, keeping what was
- * typed (`draft`).
+ * The form over the config as it was when drawn: saves go one at a time, in
+ * the order made; one that succeeds draws nothing, one refused draws it anew
+ * from what is saved once none is on its way, keeping what was typed
+ * (`draft`).
  */
 function AssistantPane() {
   const [config, setConfig] = useState(cfg);
@@ -69,29 +71,23 @@ function AssistantForm({ config: c, draft, onRefused }) {
   const [allowed, setAllowed] = useState(/** @type {string[]} */ (a.auto_allow));
   const [caps, setCaps] = useState(() => Object.fromEntries(CAPABILITIES.map(([k]) => [k, Boolean(a[k])])));
 
-  // One save at a time, in the order made; a failed one says why and puts
-  // the pane back as saved. A queued one that succeeds after that draws
-  // nothing: a fix would draw the pane anew once the queue is empty.
-  const queue = useRef(Promise.resolve());
+  // A failed save puts the pane back as saved once no save is on its way —
+  // but what was typed stays, to retry.
+  const [queue] = useState(() =>
+    saveQueue({
+      failed: (err) => toast(message(err), { type: 'error' }),
+      refresh: loadConfig,
+      redraw: () => onRefused(area.current ? area.current.value : null),
+    }),
+  );
   /** @param {Record<string, unknown>} body @param {string} [done] a toast on success */
-  const apply = (body, done) => {
-    const node = area.current;
-    queue.current = queue.current.then(async () => {
-      try {
-        await api.updateAssistant(body);
-        await loadConfig();
-        await refreshAgents();
-        if (done) toast(done);
-      } catch (err) {
-        // Back to what is saved — but what was typed stays, to retry.
-        toast(message(err), { type: 'error' });
-        const typedNow = node ? node.value : null;
-        await loadConfig().catch(() => {});
-        onRefused(typedNow);
-      }
+  const apply = (body, done) =>
+    queue(async () => {
+      await api.updateAssistant(body);
+      await loadConfig();
+      await refreshAgents();
+      if (done) toast(done);
     });
-    return queue.current;
-  };
 
   const savePrompt = async () => {
     const node = /** @type {HTMLTextAreaElement} */ (area.current);

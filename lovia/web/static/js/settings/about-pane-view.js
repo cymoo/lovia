@@ -2,17 +2,22 @@
 // config, chat history and memory, and the docs. What it says is
 // about-pane.js's.
 import { render } from '../../vendor/preact.js';
+import { useLayoutEffect, useState } from '../../vendor/preact-hooks.js';
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { html } from '../ui/preact-html.js';
 import { aboutRows } from './about-pane.js';
 import { cfg } from './model-config.js';
 
-// Drawn from the config as it is when the tab opens: a config that arrives
-// later is not shown until the tab is opened again. A fix would redraw on
-// `config-loaded`, as the Models pane does.
+/** Drawn anew on every `config-loaded`: one that arrives after the tab opened too. */
 function AboutPane() {
-  const rows = aboutRows(store.serverInfo, store.canConfigure, cfg(), t);
+  const [config, setConfig] = useState(cfg);
+  useLayoutEffect(() => {
+    const off = store.on('config-loaded', () => setConfig(cfg()));
+    setConfig(cfg()); // what loaded before the listener did
+    return off;
+  }, []);
+  const rows = aboutRows(store.serverInfo, store.canConfigure, config, t);
   return html`
     <div class="lv-cfg-pane-title">${t('settings.tabAbout')}</div>
     <div class="lv-cfg-about">

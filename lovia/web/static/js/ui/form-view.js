@@ -64,10 +64,10 @@ export function Notice({ text }) {
 
 /**
  * An on/off switch, controlled: `onFlip` gets the state asked for.
- * @param {{ on: boolean, onFlip: (on: boolean) => void, label?: string, disabled?: boolean,
- *   ref?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
+ * @param {{ on: boolean, onFlip: (on: boolean) => void, label?: string, title?: string,
+ *   disabled?: boolean, ref?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
  */
-export function Switch({ on, onFlip, label = undefined, disabled = undefined, ref = undefined }) {
+export function Switch({ on, onFlip, label = undefined, title = undefined, disabled = undefined, ref = undefined }) {
   return html`
     <button
       ref=${ref}
@@ -76,6 +76,7 @@ export function Switch({ on, onFlip, label = undefined, disabled = undefined, re
       role="switch"
       aria-checked=${String(on)}
       aria-label=${label}
+      title=${title}
       disabled=${disabled}
       onClick=${() => onFlip(!on)}
     >
@@ -168,7 +169,7 @@ export function SettingsRow({ label, hint = undefined, group = false, part = und
  * `type`: "password" for a key. `list`: the id of a <datalist> of suggestions.
  * @param {{ id?: string, value: string, onValue: (v: string) => void, mono?: boolean, type?: string,
  *   placeholder?: string, maxlength?: string, inputmode?: string, problem?: string, list?: string,
- *   onKeyDown?: (e: KeyboardEvent) => void,
+ *   disabled?: boolean, onKeyDown?: (e: KeyboardEvent) => void,
  *   ref?: import('../../vendor/preact-hooks.js').Ref<HTMLInputElement | null> }} props
  */
 export function TextInput(props) {
@@ -180,6 +181,7 @@ export function TextInput(props) {
       type=${type}
       placeholder=${placeholder}
       list=${props.list}
+      disabled=${props.disabled}
       onKeyDown=${props.onKeyDown}
       maxlength=${maxlength}
       inputmode=${inputmode}
@@ -200,6 +202,8 @@ export function TextInput(props) {
 export function Segmented({ label, options, value, onPick, disabled = false }) {
   // Not ui.js's `seg-` names: a radio group is every radio of one name.
   const [name] = useState(() => `form-seg-${++_segments}`);
+  // `defaultValue`, the attribute: Preact skips a `value` equal to the
+  // property's, and a radio without one reads "on" — so "on" was never set.
   return html`
     <div class="lv-seg-control" role="radiogroup" aria-label=${label}>
       ${options.map(
@@ -208,7 +212,7 @@ export function Segmented({ label, options, value, onPick, disabled = false }) {
             <input
               type="radio"
               name=${name}
-              value=${v}
+              defaultValue=${v}
               checked=${v === value}
               disabled=${disabled}
               onChange=${() => onPick(v)}

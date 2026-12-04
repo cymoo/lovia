@@ -356,7 +356,7 @@ def test_a_save_answered_after_leaving_the_tab_is_shown_on_coming_back(
     assert error_toasts(page) == []
 
 
-def test_a_read_only_config_says_so_and_the_server_refuses_a_change(
+def test_a_read_only_config_says_so_and_offers_nothing_to_change(
     browser: Any,  # noqa: F811  (the fixture)
     tmp_path: Path,
     dirs: Dirs,
@@ -371,6 +371,19 @@ def test_a_read_only_config_says_so_and_the_server_refuses_a_change(
         expect(pane(page).get_by_role("note")).to_contain_text(
             "config.json isn't writable"
         )
-        row(page, dirs.first).get_by_role("button", name="Remove").click()
-        toasted(page, "writable", error=True)
-        expect(rows(page)).to_have_count(4)
+        for path in dirs.listed():
+            expect(
+                row(page, path).get_by_role("button", name="Remove")
+            ).to_be_disabled()
+        expect(path_input(page)).to_be_disabled()
+        expect(add_button(page)).to_be_disabled()
+        expect(restore_button(page)).to_be_disabled()
+        # And look it: dimmed, as the other panes' disabled controls are.
+        expect(add_button(page)).to_have_css("opacity", "0.4")
+        expect(restore_button(page)).to_have_css("opacity", "0.4")
+        expect(path_input(page)).to_have_css("opacity", "0.6")
+        # What each directory holds is still there to read.
+        row(page, dirs.first).locator("summary").click()
+        expect(row(page, dirs.first).locator(".lv-skills-item-name")).to_have_text(
+            ["notes", "review"]
+        )

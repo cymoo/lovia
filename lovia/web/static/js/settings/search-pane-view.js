@@ -5,8 +5,9 @@
 // decides is search-pane.js's.
 //
 // Late answers: saves go one at a time, in the order made; a failed one says
-// why and draws the pane anew from what is saved. A connection test's answer
-// older than the last one asked is dropped.
+// why, and once no save is on its way the pane is drawn anew from what is
+// saved. A connection test's answer older than the last one asked is
+// dropped.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
@@ -20,6 +21,7 @@ import {
   Segmented,
   TextInput,
   cls,
+  focusLost,
   message,
 } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
@@ -34,6 +36,7 @@ import {
   trustOf,
 } from './search-pane.js';
 import { cfg, loadConfig } from './model-config.js';
+import { saveQueue } from './save-queue.js';
 
 /**
  * @typedef {{ hidden: boolean, testing?: boolean,
@@ -75,6 +78,7 @@ const statusLine = (state, label) => html`
 
 /** @param {{ config: any, redraw: () => void }} props */
 function SearchForm({ config, redraw }) {
+  const off = !config.writable;
   const [provider, setProvider] = useState(/** @type {string} */ (config.search.provider));
   // The pick as it is now, for what runs after an answer.
   const now = useRef(provider);
@@ -88,8 +92,16 @@ function SearchForm({ config, redraw }) {
   const [trust, setTrust] = useState(() => proxyChoice(config.search.trust_env));
   const [status, setStatus] = useState(/** @type {Status} */ ({ hidden: false }));
   const keyInput = useRef(/** @type {HTMLInputElement | null} */ (null));
+  const replaceButton = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const backToReplace = useRef(false);
   const tested = useRef(0);
-  const queue = useRef(Promise.resolve());
+  const [queue] = useState(() =>
+    saveQueue({
+      failed: (err) => toast(message(err), { type: 'error' }),
+      refresh: loadConfig,
+      redraw,
+    }),
+  );
 
   const drawKey = () => setKey(savedKey(cfg().search, now.current));
   const sayAdvanced = () => setSaid(advancedSaid(cfg().search, now.current, t));
@@ -113,25 +125,14 @@ function SearchForm({ config, redraw }) {
     setStatus({ hidden, result: testStatus(res, now.current, t) });
   }
 
-  // One save at a time, in the order made; a failed one says why and puts
-  // the pane back as saved. A queued one that succeeds after that draws
-  // nothing: a fix would draw the pane anew once the queue is empty.
   /** @param {{ provider?: string, trust_env?: boolean | null, api_key?: string }} body */
-  const apply = (body) => {
-    queue.current = queue.current.then(async () => {
-      try {
-        await api.setSearch(body);
-        await loadConfig();
-        sayAdvanced();
-        void test();
-      } catch (err) {
-        toast(message(err), { type: 'error' });
-        await loadConfig().catch(() => {});
-        redraw();
-      }
+  const apply = (body) =>
+    queue(async () => {
+      await api.setSearch(body);
+      await loadConfig();
+      sayAdvanced();
+      void test();
     });
-    return queue.current;
-  };
 
   useLayoutEffect(() => {
     void test();
@@ -139,6 +140,13 @@ function SearchForm({ config, redraw }) {
   useLayoutEffect(() => {
     if (editing) keyInput.current?.focus(); // Replace
   }, [editing]);
+  // The field closed by Keep current or a save: focus goes back to the
+  // Replace that opened it, never on to Clear.
+  useLayoutEffect(() => {
+    if (!backToReplace.current || editing) return;
+    backToReplace.current = false;
+    if (focusLost()) replaceButton.current?.focus();
+  });
 
   const pickService = (/** @type {string} */ val) => {
     now.current = val;
@@ -154,6 +162,7 @@ function SearchForm({ config, redraw }) {
     const typedKey = /** @type {HTMLInputElement} */ (keyInput.current).value.trim();
     if (!typedKey) return;
     await apply({ provider: now.current, api_key: typedKey });
+    backToReplace.current = true;
     setEditing(false);
     setTyped('');
     drawKey();
@@ -163,19 +172,27 @@ function SearchForm({ config, redraw }) {
     drawKey();
   };
   const keep = () => {
+    backToReplace.current = true;
     setEditing(false);
     setTyped('');
     drawKey();
   };
 
+  // Keyed: Preact would otherwise reuse the field's buttons for these, and
+  // focus on Keep current would land on Clear.
   const keyRow =
     key.set && !editing
       ? html`
-          <div class="lv-cfg-key-set">
+          <div
+            key="set"
+            class="lv-cfg-key-set"
+          >
             <span class="lv-cfg-key-dot"></span>
             <span class="lv-cfg-key-mask">${t('cfg.apiKeySet', { hint: key.hint || '' })}</span>
             <${GhostButton}
+              ref=${replaceButton}
               label=${t('cfg.replace')}
+              disabled=${off}
               onClick=${() => {
                 setEditing(true);
                 drawKey();
@@ -183,22 +200,28 @@ function SearchForm({ config, redraw }) {
             />
             <${GhostButton}
               label=${t('cfg.clear')}
+              disabled=${off}
               onClick=${clearKey}
             />
           </div>
         `
       : html`
-          <div class="lv-cfg-key-edit">
+          <div
+            key="edit"
+            class="lv-cfg-key-edit"
+          >
             <${TextInput}
               ref=${keyInput}
               type="password"
               placeholder=${t('search.keyNone')}
               value=${typed}
               onValue=${setTyped}
+              disabled=${off}
               onKeyDown=${(/** @type {KeyboardEvent} */ e) => e.key === 'Enter' && void saveKey()}
             />
             <${GhostButton}
               label=${t('cfg.save')}
+              disabled=${off}
               onClick=${() => void saveKey()}
             />
             ${key.set &&
@@ -219,6 +242,7 @@ function SearchForm({ config, redraw }) {
         options=${[['auto', t('search.auto')], ...SEARCH_SERVICES, ['off', t('search.off')]]}
         value=${provider}
         onPick=${pickService}
+        disabled=${off}
       />
       <div class="lv-cfg-hint lv-search-desc">${aboutService(provider, t)}</div>
       <div hidden=${status.hidden}>
@@ -257,6 +281,7 @@ function SearchForm({ config, redraw }) {
               setTrust(val);
               void apply({ trust_env: trustOf(val) });
             }}
+            disabled=${off}
           />
         <//>
       <//>

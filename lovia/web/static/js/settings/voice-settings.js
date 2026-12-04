@@ -4,9 +4,10 @@
 // decides is voice-pane.js's.
 //
 // The two lists save as they are picked; the typed fields — a custom
-// endpoint's address and key, the model — have a Save, at the foot. A save
-// that succeeds draws the pane anew from what was saved; one that fails
-// leaves the form as typed, to correct and retry.
+// endpoint's address and key, the model — have a Save, at the foot. Saves
+// go one at a time, in the order made. A save that succeeds draws the pane
+// anew from what was saved; one that fails leaves the form as typed, to
+// correct and retry.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
@@ -24,6 +25,7 @@ import {
 } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { cfg, loadConfig, nextFieldId } from './model-config.js';
+import { saveQueue } from './save-queue.js';
 import {
   CUSTOM,
   OFF,
@@ -66,6 +68,7 @@ function VoicePane() {
 function VoiceForm({ config: c, redraw }) {
   const voice = c.voice;
   const stored = storedConnection(voice);
+  const off = !c.writable;
   const [ids] = useState(() => ({
     where: nextFieldId(),
     baseUrl: nextFieldId(),
@@ -124,26 +127,38 @@ function VoiceForm({ config: c, redraw }) {
     focusKey.current = false;
   }, [keyMode]);
 
+  // Every save, one at a time: a language picked is saved as picked, and
+  // the form's other saves wait for it (their redraw shows it).
+  const [queue] = useState(() =>
+    saveQueue({
+      failed: (err) => toast(message(err), { type: 'error' }),
+      refresh: loadConfig,
+      redraw: () => setLanguage(cfg().voice.language ?? OFF),
+    }),
+  );
+
   /**
    * Saves `body`; once saved, the pane is drawn anew. A failed save leaves
    * the form as typed — `revert` puts back a pick that saves itself.
    * @param {Record<string, string | null>} body @param {string} [done] a toast on success
    * @param {() => void} [revert]
    */
-  const apply = async (body, done = '', revert = undefined) => {
+  const apply = (body, done = '', revert = undefined) => {
     setInert(true);
-    try {
-      await api.setVoice(body);
-      await loadConfig();
-    } catch (err) {
-      toast(message(err), { type: 'error' });
-      setInert(false);
-      revert?.();
-      setSending(false);
-      return;
-    }
-    if (done) toast(done);
-    redraw();
+    void queue(async () => {
+      try {
+        await api.setVoice(body);
+        await loadConfig();
+      } catch (err) {
+        toast(message(err), { type: 'error' });
+        setInert(false);
+        revert?.();
+        setSending(false);
+        return;
+      }
+      if (done) toast(done);
+      redraw();
+    });
   };
 
   const pickConnection = (/** @type {string} */ next) => {
@@ -157,16 +172,12 @@ function VoiceForm({ config: c, redraw }) {
       sync();
     });
   };
-  // Not queued: a fix would queue the picks, as Web search does.
-  const pickLanguage = async (/** @type {string} */ next) => {
+  const pickLanguage = (/** @type {string} */ next) => {
     setLanguage(next);
-    try {
+    void queue(async () => {
       await api.setVoice({ language: next || null });
       await loadConfig();
-    } catch (err) {
-      toast(message(err), { type: 'error' });
-      setLanguage(cfg().voice.language ?? OFF);
-    }
+    });
   };
   // What the fields show now, not only what `input` events said.
   const form = () => ({
@@ -180,7 +191,7 @@ function VoiceForm({ config: c, redraw }) {
     setSending(true);
     void apply(saveBody(form()), t('cfg.saved'));
   };
-  const saveOff = sending || !c.writable || !voiceDirty({ mode: synced, baseUrl, keyMode, key, model }, voice, stored);
+  const saveOff = sending || off || !voiceDirty({ mode: synced, baseUrl, keyMode, key, model }, voice, stored);
 
   const custom = synced === CUSTOM;
   const keyBox =
@@ -191,6 +202,7 @@ function VoiceForm({ config: c, redraw }) {
             <span class="lv-cfg-key-mask">${t('cfg.apiKeySet', { hint: voice.api_key.hint || '' })}</span>
             <${GhostButton}
               label=${t('cfg.replace')}
+              disabled=${off}
               onClick=${() => {
                 focusKey.current = true;
                 setKeyMode('edit');
@@ -198,6 +210,7 @@ function VoiceForm({ config: c, redraw }) {
             />
             <${GhostButton}
               label=${t('cfg.clear')}
+              disabled=${off}
               onClick=${() => setKeyMode('clear')}
             />
           </div>
@@ -219,6 +232,7 @@ function VoiceForm({ config: c, redraw }) {
               placeholder=${t('cfg.apiKeyNone')}
               value=${key}
               onValue=${setKey}
+              disabled=${off}
             />
           `;
 
@@ -242,6 +256,7 @@ function VoiceForm({ config: c, redraw }) {
           options=${connectionOptions(c, t)}
           value=${mode}
           onPick=${pickConnection}
+          disabled=${off}
         />
       <//>
       <${Field}
@@ -260,6 +275,7 @@ function VoiceForm({ config: c, redraw }) {
             setBaseUrl(v);
             sync();
           }}
+          disabled=${off}
         />
       <//>
       <${Field}
@@ -288,6 +304,7 @@ function VoiceForm({ config: c, redraw }) {
           list="voice-models"
           value=${model}
           onValue=${setModel}
+          disabled=${off}
         />
       <//>
       <${Field}
@@ -301,6 +318,7 @@ function VoiceForm({ config: c, redraw }) {
           options=${languageOptions(voice, t)}
           value=${language}
           onPick=${pickLanguage}
+          disabled=${off}
         />
       <//>
     </div>

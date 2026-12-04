@@ -520,9 +520,20 @@ def test_a_read_only_config_says_so_and_refuses_every_change(
         open_models(page, rows=2)
         notice = pane(page).get_by_role("note")
         expect(notice).to_contain_text("config.json isn't writable")
-        # Refused, by the server or before asking it: either way it says why.
-        row(page, 1).get_by_role("button", name="Make default").click()
-        toasted(page, "writable", error=True)
+        # What would write is not offered; a model still opens, to be read.
+        expect(
+            pane(page).get_by_role("button", name=re.compile(r"\bAdd model$"))
+        ).to_be_disabled()
+        for i in range(2):
+            expect(
+                row(page, i).get_by_role("button", name="Duplicate")
+            ).to_be_disabled()
+        for name in ("Make default", "Delete"):
+            expect(row(page, 1).get_by_role("button", name=name)).to_be_disabled()
+        for role in ("^Vision", "^Aux tasks"):
+            expect(
+                pane(page).get_by_role("combobox", name=re.compile(role))
+            ).to_be_disabled()
         expect(row(page, 0).locator(".lv-badge")).to_have_text(["Default"])
         open_form(page, 0)
         expect(notice).to_contain_text("config.json isn't writable")  # above the form

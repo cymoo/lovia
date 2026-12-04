@@ -15,6 +15,7 @@ import pytest
 from ._harness import (
     browser,  # noqa: F401  (a fixture)
     expect,
+    held,
     load,
     new_page,
     serving,
@@ -83,6 +84,22 @@ def test_about_names_the_version_and_where_everything_is_kept(
     expect(docs_link(page)).to_have_attribute("target", "_blank")
     expect(docs_link(page)).to_have_attribute("rel", "noreferrer")
     expect(pane(page).locator(".lv-cfg-footnote")).to_be_visible()
+
+
+def test_about_opened_before_the_config_arrives_shows_it_once_it_does(
+    page: Any, site: Site
+) -> None:
+    scope = call(site, "GET", "/api/config")["scope"]
+    release = held(page, "**/api/config")
+    load(page, site.url)
+    open_settings(page, "About")
+    expect(labels(page)).to_have_text(["Version", "Config file", "Documentation"])
+    release()
+    expect(labels(page)).to_have_text(
+        ["Version", "Config file", "Chat history", "Memory", "Documentation"]
+    )
+    expect(value(page, "Config file")).to_have_text(scope["label"])
+    expect(value(page, "Chat history")).to_have_text(scope["history"])
 
 
 def test_a_config_not_written_yet_says_so(

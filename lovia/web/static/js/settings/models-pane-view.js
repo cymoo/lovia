@@ -84,10 +84,11 @@ const own = (fn) => (/** @type {MouseEvent} */ e) => {
 };
 
 /**
- * @param {{ row: import('./models-pane.js').RowView, index: number, onOpen: () => void,
+ * `off`: the config is read-only — the row opens, its actions don't.
+ * @param {{ row: import('./models-pane.js').RowView, index: number, off: boolean, onOpen: () => void,
  *   onDuplicated: (id: string) => void, focusOn: (to: FocusTo) => void }} props
  */
-function ModelRow({ row, index, onOpen, onDuplicated, focusOn }) {
+function ModelRow({ row, index, off, onOpen, onDuplicated, focusOn }) {
   const duplicate = own(async () => {
     // A server-side copy (the key never reaches the page): the way to keep
     // a second parameter set — say, thinking off for aux — on one endpoint.
@@ -135,11 +136,11 @@ function ModelRow({ row, index, onOpen, onDuplicated, focusOn }) {
         <div class="lv-model-row-meta">${row.meta}</div>
       </div>
       <div class="lv-model-row-actions">
-        <${GhostButton} label=${t('cfg.duplicate')} onClick=${duplicate} />
+        <${GhostButton} label=${t('cfg.duplicate')} disabled=${off} onClick=${duplicate} />
         ${!row.isDefault &&
         html`
-          <${GhostButton} label=${t('cfg.makeDefault')} onClick=${makeDefaultHere} />
-          <${GhostButton} label=${t('cfg.delete')} danger=${true} onClick=${remove} />
+          <${GhostButton} label=${t('cfg.makeDefault')} disabled=${off} onClick=${makeDefaultHere} />
+          <${GhostButton} label=${t('cfg.delete')} danger=${true} disabled=${off} onClick=${remove} />
         `}
       </div>
       <span class="lv-model-row-chev">›</span>
@@ -179,6 +180,7 @@ function RoleRow({ config, role, label, hint, empty }) {
       </span>
       <select
         class="lv-dialog-input lv-settings-select lv-cfg-role-select"
+        disabled=${!config.writable}
         value=${picked ?? (config.roles[role] || '')}
         onChange=${onChange}
       >
@@ -195,11 +197,12 @@ function RoleRow({ config, role, label, hint, empty }) {
  *   onDuplicated: (id: string) => void, focusOn: (to: FocusTo) => void }} props
  */
 function ModelList({ config, onOpen, onDuplicated, focusOn }) {
+  const off = !config.writable;
   return html`
     <div>
       <div class="lv-cfg-pane-head">
         <span class="lv-cfg-pane-title">${t('cfg.models')}</span>
-        <button class="lv-btn lv-btn-sm" type="button" onClick=${() => onOpen(null)}>
+        <button class="lv-btn lv-btn-sm" type="button" disabled=${off} onClick=${() => onOpen(null)}>
           ${`＋ ${t('cfg.addModel')}`}
         </button>
       </div>
@@ -211,6 +214,7 @@ function ModelList({ config, onOpen, onDuplicated, focusOn }) {
               key=${p.id}
               row=${rowView(config, p)}
               index=${i}
+              off=${off}
               onOpen=${() => onOpen(p.id)}
               onDuplicated=${onDuplicated}
               focusOn=${focusOn}

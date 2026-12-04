@@ -29,6 +29,7 @@ from ._settings_site import (
     checked,
     config_file,
     go_to,
+    hold_first,
     open_settings,
     pane,
     pick,
@@ -328,6 +329,38 @@ def test_a_services_key_is_saved_shown_masked_replaced_and_cleared(
     assert search(page, site)["keys"] == {}
 
 
+def test_keep_current_by_keyboard_puts_focus_back_on_replace(
+    page: Any, site: Site
+) -> None:
+    load(page, site.url)
+    open_search(page)
+    with saving(page):
+        pick(pane(page), STRIP, "Tavily")
+    unfold(page)
+    key_input(page).fill(KEY)
+    with saving(page):
+        key_button(page, "Save").click()
+    sent = writes_to(page, PUT)
+    key_button(page, "Replace").press("Enter")
+    expect(key_input(page)).to_be_focused()
+    key_button(page, "Keep current").focus()
+    key_button(page, "Keep current").press("Enter")
+    expect(pane(page).locator(".lv-cfg-key-mask")).to_have_text("Set · tvl…1234")
+    # Not Clear, where a second Enter would wipe the key unasked.
+    expect(key_button(page, "Replace")).to_be_focused()
+    page.keyboard.press("Enter")  # the button that opened the field, again
+    expect(key_input(page)).to_be_focused()
+    settled(page)
+    assert sent == []
+    assert search(page, site)["keys"]["tavily"]["set"] is True
+    # A key saved by keyboard leaves focus on Replace too.
+    key_input(page).fill("tvly-other-5678")
+    with saving(page):
+        key_input(page).press("Enter")
+    expect(pane(page).locator(".lv-cfg-key-mask")).to_have_text("Set · tvl…5678")
+    expect(key_button(page, "Replace")).to_be_focused()
+
+
 def test_a_key_half_typed_is_not_carried_to_another_service(
     page: Any, site: Site
 ) -> None:
@@ -362,6 +395,16 @@ def test_the_proxy_route_is_saved_as_picked(page: Any, site: Site) -> None:
         pick(pane(page), "System proxy", "Default")
     assert bodies(sent)[-1] == {"trust_env": None}
     assert search(page, site)["trust_env"] is None
+
+
+def test_the_proxy_radios_carry_their_values(page: Any, site: Site) -> None:
+    load(page, site.url)
+    open_search(page)
+    unfold(page)
+    radios = segment(pane(page), "System proxy").locator("input")
+    expect(radios).to_have_count(3)
+    for i, value in enumerate(("default", "off", "on")):
+        expect(radios.nth(i)).to_have_attribute("value", value)
 
 
 # ---- refusals and late answers ----------------------------------------------------
@@ -424,6 +467,22 @@ def test_picks_are_saved_one_at_a_time_in_the_order_made(page: Any, site: Site) 
     assert error_toasts(page) == []
 
 
+def test_a_pick_saved_behind_a_refused_one_is_shown_as_saved(
+    page: Any, site: Site
+) -> None:
+    load(page, site.url)
+    open_search(page)
+    release = hold_first(page, PUT, status=400, message="not this one")
+    pick(pane(page), STRIP, "Exa")
+    pick(pane(page), STRIP, "Tavily")
+    release(2)
+    toasted(page, "not this one", error=True)
+    assert search(page, site)["provider"] == "tavily"
+    expect(checked(pane(page), STRIP)).to_have_text("Tavily")
+    expect(desc(page)).to_contain_text("Your searches go to Tavily.")
+    assert error_toasts(page) == ["not this one"]
+
+
 def test_a_pick_answered_after_leaving_the_tab_is_kept(page: Any, site: Site) -> None:
     load(page, site.url)
     open_search(page)
@@ -437,12 +496,13 @@ def test_a_pick_answered_after_leaving_the_tab_is_kept(page: Any, site: Site) ->
     assert error_toasts(page) == []
 
 
-def test_a_read_only_config_says_so_and_the_server_refuses_a_pick(
+def test_a_read_only_config_says_so_and_offers_nothing_to_change(
     browser: Any,  # noqa: F811  (the fixture)
     tmp_path: Path,
 ) -> None:
+    config = config_file(search={"provider": "tavily"})
     with (
-        serve(tmp_path, config_file(), read_only=True) as ro,
+        serve(tmp_path, config, read_only=True) as ro,
         settings_page(browser, ro) as page,
     ):
         load(page, ro.url)
@@ -450,7 +510,13 @@ def test_a_read_only_config_says_so_and_the_server_refuses_a_pick(
         expect(pane(page).get_by_role("note")).to_contain_text(
             "config.json isn't writable"
         )
-        pick(pane(page), STRIP, "Exa")
-        toasted(page, "writable", error=True)
-        expect(checked(pane(page), STRIP)).to_have_text("Auto")
-        assert saved(page, ro)["search"]["provider"] == "auto"
+        unfold(page)
+        for group in (STRIP, "System proxy"):
+            radios = segment(pane(page), group).locator("input")
+            expect(radios.first).to_be_visible()
+            for radio in radios.all():
+                expect(radio).to_be_disabled()
+        expect(key_input(page)).to_be_disabled()
+        expect(key_button(page, "Save")).to_be_disabled()
+        expect(status(page)).to_have_text("Available")  # a test is no write
+        assert search(page, ro)["provider"] == "tavily"

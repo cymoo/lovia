@@ -1,0 +1,119 @@
+// What Settings' small panes decide: About's rows (about-pane.js),
+// Appearance's looks (looks.js) and Assistant's switches (assistant-pane.js).
+//
+//   node --test tests/web/js/
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { aboutRows } from '../../../lovia/web/static/js/settings/about-pane.js';
+import {
+  CAPABILITIES,
+  asksForCommands,
+  autoAllow,
+} from '../../../lovia/web/static/js/settings/assistant-pane.js';
+import {
+  LOOKS,
+  keptLooks,
+  nothingToReset,
+  readLooks,
+} from '../../../lovia/web/static/js/settings/looks.js';
+
+const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
+
+// ---- About ---------------------------------------------------------------------
+
+const scope = {
+  label: '/home/me/.lovia/config.json',
+  exists: true,
+  history: '/home/me/.lovia/lovia.db',
+  memory: '/home/me/.lovia/memory',
+};
+
+test('About names the version and where everything is kept', () => {
+  const config = { scope, assistant: { memory: true } };
+  assert.deepEqual(aboutRows({ version: '1.2.3' }, true, config, t), [
+    ['cfg.aboutVersion', '1.2.3'],
+    ['cfg.aboutConfig', scope.label],
+    ['cfg.aboutHistory', scope.history],
+    ['cfg.aboutMemory', scope.memory],
+  ]);
+});
+
+test('a config not written yet says so; memory switched off is not listed', () => {
+  const config = { scope: { ...scope, exists: false }, assistant: { memory: false } };
+  assert.deepEqual(aboutRows({ version: '1' }, true, config, t), [
+    ['cfg.aboutVersion', '1'],
+    ['cfg.aboutConfig', `${scope.label} cfg.scopeUnsaved`],
+    ['cfg.aboutHistory', scope.history],
+  ]);
+});
+
+test('before the config arrives, About names the usual file', () => {
+  assert.deepEqual(aboutRows({ version: '1' }, true, null, t), [
+    ['cfg.aboutVersion', '1'],
+    ['cfg.aboutConfig', '.lovia/config.json'],
+  ]);
+});
+
+test('a server without settings: the version only, a dash when unknown', () => {
+  assert.deepEqual(aboutRows(null, false, { scope }, t), [['cfg.aboutVersion', '—']]);
+});
+
+// ---- Appearance -----------------------------------------------------------------
+
+test('a look kept with a value it does not take is at its default', () => {
+  const looks = readLooks({ accent: 'neon', width: 'wide', size: 3 });
+  assert.deepEqual(looks, {
+    accent: 'default',
+    tone: 'default',
+    size: 'default',
+    font: 'default',
+    width: 'wide',
+  });
+  assert.deepEqual(Object.keys(readLooks({})), Object.keys(LOOKS));
+});
+
+test('only the looks off their default are kept', () => {
+  assert.deepEqual(keptLooks({ accent: 'violet', tone: 'default', size: 'lg' }), {
+    accent: 'violet',
+    size: 'lg',
+  });
+  assert.deepEqual(keptLooks(readLooks({})), {});
+});
+
+test('there is something to reset unless the theme and every look are defaults', () => {
+  const plain = readLooks({});
+  assert.equal(nothingToReset('system', plain), true);
+  assert.equal(nothingToReset('dark', plain), false);
+  assert.equal(nothingToReset('system', { ...plain, tone: 'warm' }), false);
+});
+
+// ---- Assistant ------------------------------------------------------------------
+
+test('the commands run without asking keep the server order', () => {
+  const bundles = ['read-only', 'dev-tools'];
+  assert.deepEqual(autoAllow(bundles, ['read-only', 'dev-tools'], 'dev-tools', false), [
+    'read-only',
+  ]);
+  assert.deepEqual(autoAllow(bundles, [], 'dev-tools', true), ['dev-tools']);
+  assert.deepEqual(autoAllow(bundles, ['dev-tools'], 'read-only', true), [
+    'read-only',
+    'dev-tools',
+  ]);
+  // A name the server no longer offers is not sent back.
+  assert.deepEqual(autoAllow(bundles, ['gone', 'dev-tools'], 'read-only', false), ['dev-tools']);
+});
+
+test('the commands are shown in coding mode only', () => {
+  assert.equal(asksForCommands('coding'), true);
+  assert.equal(asksForCommands('trusted'), false);
+  assert.equal(asksForCommands('readonly'), false);
+});
+
+test('the capability switches, in order', () => {
+  assert.deepEqual(
+    CAPABILITIES.map(([key]) => key),
+    ['search', 'memory', 'subagents', 'followups'],
+  );
+});

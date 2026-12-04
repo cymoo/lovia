@@ -2906,6 +2906,10 @@ body.lv-view-open #files-btn {
 
 /* ---- Approvals -------------------------------------------------------------------
    The one card that must interrupt: it blocks the run until a decision. */
+/* Only holds what approval-card-view.js draws: one card. */
+.lv-approval-root {
+  display: contents;
+}
 .lv-approval {
   margin: 14px 0;
   background: var(--lv-surface);

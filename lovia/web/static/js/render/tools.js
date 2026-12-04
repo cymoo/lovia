@@ -28,7 +28,8 @@ import {
   valueEchoed,
   watchToolViews,
 } from './tool-views.js';
-import { copyToClipboard, openImageLightbox } from '../ui/ui.js';
+import { copyToClipboard } from '../ui/copy.js';
+import { openImageLightbox } from '../ui/dialog.js';
 import { cloneTemplate, escapeHtml, highlightIn } from '../core/util.js';
 
 /** @typedef {'running' | 'awaiting' | 'done' | 'error'} ToolStatus */

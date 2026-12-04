@@ -2,7 +2,9 @@
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api, apiError } from '../core/api.js';
-import { closeMenu, closeSidebar, promptDialog, confirmDialog, menuOwner, openMenu } from '../ui/ui.js';
+import { confirmDialog, promptDialog } from '../ui/dialog.js';
+import { closeSidebar } from '../ui/layout.js';
+import { closeMenu, menuOwner, openMenu } from '../ui/menu.js';
 import { toast } from '../ui/toast.js';
 import { createRunNotices } from './run-notices.js';
 import { createAttention } from './attention.js';
@@ -842,7 +844,7 @@ function renderSessions() {
  * The list's view menu: where chats work in folders (`grouped`), a group per
  * folder or one list by date; and which chats — those in use, or the archived.
  * @param {boolean} grouped
- * @returns {(import('../ui/ui.js').MenuItem | null)[]}
+ * @returns {(import('../ui/menu.js').MenuItem | null)[]}
  */
 function viewMenu(grouped) {
   const view = sidebarView();
@@ -920,7 +922,7 @@ export function updateSessionTitle(sessionId, title) {
  * @param {any} s
  * @param {boolean} [fromRow] Opened from the chat's row: focus lost on the
  *   way goes back there (keepFocus).
- * @returns {(import('../ui/ui.js').MenuItem | null)[]}
+ * @returns {(import('../ui/menu.js').MenuItem | null)[]}
  */
 function chatActions(s, fromRow = false) {
   const kept = (/** @type {Promise<unknown>} */ action) =>

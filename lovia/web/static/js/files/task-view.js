@@ -10,7 +10,7 @@ import { store } from '../core/store.js';
 import { api } from '../core/api.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
-import { addCodeBlockControls } from '../ui/ui.js';
+import { addCodeBlockControls } from '../ui/copy.js';
 import { highlightIn, renderMarkdownInto } from '../core/util.js';
 import { Elapsed, useConfirm } from './background-view.js';
 import { summaryWanted, taskBody, taskInfo } from './background-pages.js';

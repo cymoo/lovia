@@ -12,7 +12,7 @@ import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js'
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
-import { confirmDialog } from '../ui/ui.js';
+import { confirmDialog } from '../ui/dialog.js';
 import { workspaceName } from '../core/workspaces.js';
 import { Segmented, Select, cls } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';

@@ -1,6 +1,6 @@
 // chip-view.js — the composer's workspace chip, with Preact. chip.js decides
 // its face (workspace-menus.js) and draws it again on every change; its menu
-// is ui.js's openMenu, which marks the chip expanded while open.
+// is ui/menu.js's openMenu, which marks the chip expanded while open.
 import { render } from '../../vendor/preact.js';
 import { glyph } from '../ui/glyph.js';
 import { cls } from '../ui/form-view.js';

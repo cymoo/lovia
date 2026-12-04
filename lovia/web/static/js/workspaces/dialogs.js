@@ -1,12 +1,12 @@
 // dialogs.js — opens the dialogs that add a directory ("Add a workspace",
 // add-dialog-view.js) and link chats from before chats had one ("Choose a
-// folder", link-dialog-view.js). Each is drawn into ui.js's dialog before it
-// shows, so the dialog opens with its fields in place.
-import { render } from '../../vendor/preact.js';
+// folder", link-dialog-view.js). showDialog draws each before the dialog
+// shows, so it opens with its fields in place. Their buttons go into the
+// dialog's footer, a host they are handed.
 import { api } from '../core/api.js';
 import { workspaceList } from '../core/workspaces.js';
+import { showDialog } from '../ui/dialog.js';
 import { html } from '../ui/preact-html.js';
-import { showDialog } from '../ui/ui.js';
 import { AddWorkspace } from './add-dialog-view.js';
 import { grantRoots } from './dialogs-model.js';
 import { LinkChats } from './link-dialog-view.js';
@@ -30,26 +30,20 @@ export function addWorkspaceDialog() {
     let added = null;
     /** @type {HTMLDialogElement | null} */
     let dialog = null;
-    const body = host('lv-ws-dialog');
     const actions = host('lv-ws-dialog-actions');
-    render(
-      html`
-        <${AddWorkspace}
-          actions=${actions}
-          close=${(/** @type {string} */ value) => dialog?.close(value)}
-          onAdded=${(/** @type {Workspace} */ w) => (added = w)}
-        />
-      `,
-      body,
-    );
     dialog = showDialog({
-      body,
+      body: html`
+        <div class="lv-ws-dialog">
+          <${AddWorkspace}
+            actions=${actions}
+            close=${(/** @type {string} */ value) => dialog?.close(value)}
+            onAdded=${(/** @type {Workspace} */ w) => (added = w)}
+          />
+        </div>
+      `,
       actions,
       stack: true,
-      onClose: () => {
-        render(null, body);
-        resolve(added);
-      },
+      onClose: () => resolve(added),
     });
   });
 }
@@ -79,35 +73,29 @@ export function linkChats(ids) {
     let linked = false;
     /** @type {HTMLDialogElement | null} */
     let dialog = null;
-    const body = host('lv-ws-dialog');
     const actions = host('lv-ws-dialog-actions');
     // Hinted by where one chat's approvals were given — fetched as the
     // dialog opens, so it never waits on them.
     const hints = ids.length === 1 ? grantedRoots(ids[0]) : null;
-    render(
-      html`
-        <${LinkChats}
-          ids=${ids}
-          name=${`ws-link-${Date.now()}`}
-          hints=${hints}
-          actions=${actions}
-          isOpen=${() => !!dialog?.open}
-          close=${(/** @type {string} */ value) => dialog?.close(value)}
-          onLinked=${() => (linked = true)}
-        />
-      `,
-      body,
-    );
     dialog = showDialog({
-      body,
+      body: html`
+        <div class="lv-ws-dialog">
+          <${LinkChats}
+            ids=${ids}
+            name=${`ws-link-${Date.now()}`}
+            hints=${hints}
+            actions=${actions}
+            isOpen=${() => !!dialog?.open}
+            close=${(/** @type {string} */ value) => dialog?.close(value)}
+            onLinked=${() => (linked = true)}
+          />
+        </div>
+      `,
       actions,
-      onClose: () => {
-        render(null, body);
-        resolve(linked);
-      },
+      onClose: () => resolve(linked),
     });
     // Focus the first choice, not the scrollable list around it (which the
     // browser would otherwise pick, and ring).
-    /** @type {HTMLElement | null} */ (body.querySelector('input'))?.focus();
+    /** @type {HTMLElement | null} */ (dialog.querySelector('.lv-ws-dialog input'))?.focus();
   });
 }

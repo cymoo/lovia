@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef } from '../../vendor/preact-hooks.js';
 import { glyph } from '../ui/glyph.js';
 import { cls, focusLost } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
-import { moveMenuFocus } from '../ui/ui.js';
+import { moveMenuFocus } from '../ui/menu.js';
 
 /**
  * @typedef {object} MenuItem

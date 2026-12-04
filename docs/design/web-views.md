@@ -146,7 +146,7 @@ interface LoviaEvents { view: { view: string | null }; }
 
 容器是公开的 `data-part="view"`，部署方可以给它加样式。lovia 每次渲染时在容器里放一个新的子元素交给 `render`，部署方不会拿到上一个视图残留的 DOM。关闭视图时恢复原状。
 
-文件面板在窄屏上会临时收起侧栏（[ui.js:118](../../lovia/web/static/js/ui/ui.js#L118)）；视图打开时文件面板只是被隐藏，这个临时状态保持不变。展开按钮可见，用户随时可以展开。
+文件面板在窄屏上会临时收起侧栏（[layout.js:71](../../lovia/web/static/js/ui/layout.js#L71)）；视图打开时文件面板只是被隐藏，这个临时状态保持不变。展开按钮可见，用户随时可以展开。
 
 ### 3.5 生命周期
 

@@ -334,8 +334,12 @@ function GrantRow({ grant, revoke, gone }) {
   `;
 }
 
-/** @param {{ grants: Grant[], revoke: (grant: Grant) => Promise<boolean> }} props */
-function Grants({ grants, revoke }) {
+/**
+ * The chat's remembered approvals (the grants dialog's body), each with a
+ * Revoke button. `revoke` resolves true once revoked.
+ * @param {{ grants: Grant[], revoke: (grant: Grant) => Promise<boolean> }} props
+ */
+export function Grants({ grants, revoke }) {
   const [gone, setGone] = useState(() => new Set());
   const left = grants.filter((g) => !gone.has(g));
   return html`
@@ -360,15 +364,4 @@ function Grants({ grants, revoke }) {
       ${t('grants.empty')}
     </p>
   `;
-}
-
-/**
- * Draw the chat's remembered approvals into `root` (.lv-grants, the dialog's
- * body), each with a Revoke button. `revoke` resolves true once revoked.
- * @param {HTMLElement} root
- * @param {Grant[]} grants
- * @param {(grant: Grant) => Promise<boolean>} revoke
- */
-export function drawGrants(root, grants, revoke) {
-  render(html`<${Grants} grants=${grants} revoke=${revoke} />`, root);
 }

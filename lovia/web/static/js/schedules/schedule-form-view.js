@@ -30,7 +30,8 @@ import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
-import { openMenu, showDialog } from '../ui/ui.js';
+import { showDialog } from '../ui/dialog.js';
+import { openMenu } from '../ui/menu.js';
 import { Button } from './schedule-parts.js';
 import { WEEK, displayName } from './schedule-time.js';
 import {
@@ -262,7 +263,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
   const close = () => dialog.close();
 
   const pickRoot = (/** @type {MouseEvent} */ e) => {
-    /** @type {(import('../ui/ui.js').MenuItem | null)[]} */
+    /** @type {(import('../ui/menu.js').MenuItem | null)[]} */
     const items = offer.choices.map((/** @type {any} */ w) => ({
       label: workspaceName(w.root),
       icon: icon(workspaceGlyph(w.root), { size: 15 }),

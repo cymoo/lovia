@@ -1,6 +1,6 @@
 // What chat.js shares with the modules split out of it: highlighting, a
 // turn and its bubble, screen-reader announcements, the composer's input.
-import { addCodeBlockControls } from '../ui/ui.js';
+import { addCodeBlockControls } from '../ui/copy.js';
 import { cloneTemplate, formatDateTime, formatTimeSmart, highlightIn } from '../core/util.js';
 import { isStep, placeStep } from './activity.js';
 

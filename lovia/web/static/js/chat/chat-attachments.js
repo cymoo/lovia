@@ -4,7 +4,7 @@ import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api } from '../core/api.js';
 import { icon } from '../ui/icons.js';
-import { openImageLightbox } from '../ui/ui.js';
+import { openImageLightbox } from '../ui/dialog.js';
 import { attachmentLabel, attachmentMeta } from './attachment-face.js';
 import { drawTray } from './attach-tray-view.js';
 

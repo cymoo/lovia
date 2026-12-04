@@ -2,7 +2,10 @@
 import { applyStaticI18n, currentLang, t } from './core/i18n.js';
 import { store } from './core/store.js';
 import { api, configureApi } from './core/api.js';
-import { closeSidebar, initTheme, initSidebarToggle, promptDialog, showDialog, toggleSidebar } from './ui/ui.js';
+import { promptDialog, showDialog } from './ui/dialog.js';
+import { closeSidebar, initSidebarToggle, toggleSidebar } from './ui/layout.js';
+import { initTheme } from './ui/theme.js';
+import { html } from './ui/preact-html.js';
 import {
   detachStream,
   followRun,
@@ -158,29 +161,28 @@ function openShortcutHelp() {
     ['Esc', t('keys.esc')],
     ['?', t('keys.help')],
   ];
-  const body = document.createElement('div');
-  body.className = 'lv-shortcuts-panel';
-  const h = document.createElement('h3');
-  h.textContent = t('keys.title');
-  body.appendChild(h);
-  const list = document.createElement('dl');
-  list.className = 'lv-shortcuts-list';
-  for (const [keys, what] of rows) {
-    const dt = document.createElement('dt');
-    const kbd = document.createElement('kbd');
-    kbd.textContent = keys;
-    dt.appendChild(kbd);
-    const dd = document.createElement('dd');
-    dd.textContent = what;
-    list.append(dt, dd);
-  }
-  body.appendChild(list);
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'lv-btn lv-btn-ghost';
-  close.textContent = t('dialog.close');
-  const dialog = showDialog({ body, actions: close });
-  close.addEventListener('click', () => dialog.close());
+  /** @type {HTMLDialogElement | null} */
+  let dialog = null;
+  dialog = showDialog({
+    body: html`
+      <div class="lv-shortcuts-panel">
+        <h3>${t('keys.title')}</h3>
+        <dl class="lv-shortcuts-list">
+          ${rows.map(
+            ([keys, what]) => html`
+              <dt><kbd>${keys}</kbd></dt>
+              <dd>${what}</dd>
+            `,
+          )}
+        </dl>
+      </div>
+    `,
+    actions: html`
+      <button type="button" class="lv-btn lv-btn-ghost" onClick=${() => dialog?.close()}>
+        ${t('dialog.close')}
+      </button>
+    `,
+  });
 }
 
 function isTyping(target) {

@@ -1,14 +1,15 @@
 // folder-menu.js — a sidebar folder group's menu (its "⋯" and a right-click
 // on its heading) and its new-chat button. session-list-view.js draws the
 // groups; the folder list is core/workspaces.js's. Which actions a folder
-// offers is workspace-menus.js's; ui.js's openMenu draws them.
+// offers is workspace-menus.js's; ui/menu.js's openMenu draws them.
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
 import { icon } from '../ui/icons.js';
 import { message } from '../ui/form-view.js';
-import { confirmDialog, copyToClipboard, promptDialog } from '../ui/ui.js';
+import { copyToClipboard } from '../ui/copy.js';
+import { confirmDialog, promptDialog } from '../ui/dialog.js';
 import { desktopItems } from '../core/desktop.js';
 import { isRemote, pickWorkspace, reloadWorkspaces } from '../core/workspaces.js';
 import { folderActions } from './workspace-menus.js';
@@ -22,7 +23,7 @@ import { folderActions } from './workspace-menus.js';
  * @param {SidebarGroup} group A folder's: not Pinned or Not linked.
  * @param {(action: Promise<unknown>) => void} kept Told of each action as it
  *   starts: focus, which left with the menu, is placed once it is done.
- * @returns {(import('../ui/ui.js').MenuItem | null)[]}
+ * @returns {(import('../ui/menu.js').MenuItem | null)[]}
  */
 export function groupMenu(group, kept) {
   const root = /** @type {string} */ (group.root);

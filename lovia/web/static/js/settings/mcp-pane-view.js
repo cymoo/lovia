@@ -50,7 +50,7 @@ import { cfg, loadConfig, nextFieldId } from './model-config.js';
 import { html } from '../ui/preact-html.js';
 import { store } from '../core/store.js';
 import { toast } from '../ui/toast.js';
-import { confirmDialog } from '../ui/ui.js';
+import { confirmDialog } from '../ui/dialog.js';
 import { formatDateTime, formatTimeSmart } from '../core/util.js';
 import { workspaceName } from '../core/workspaces.js';
 

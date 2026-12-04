@@ -6,7 +6,7 @@ import { cfg, chatModelSeesImages, sendModel } from '../settings/model-config.js
 import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from '../core/workspaces.js';
 import { toast } from '../ui/toast.js';
 import { api, apiError, basePath, readSSE } from '../core/api.js';
-import { copyToClipboard } from '../ui/ui.js';
+import { copyToClipboard } from '../ui/copy.js';
 import {
   forkChat,
   liveTasks,

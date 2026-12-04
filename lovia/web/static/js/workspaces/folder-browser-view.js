@@ -59,6 +59,16 @@ export function useFolderBrowser({ onSubmit, host }) {
   const inflight = useRef(/** @type {AbortController | null} */ (null));
   const timer = useRef(/** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined));
 
+  // Left (the dialog closed): no listing waits to be asked, none on its way is drawn.
+  useLayoutEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      inflight.current?.abort();
+      state.current = asking(state.current);
+    },
+    [],
+  );
+
   const front = () => latest.current.host?.();
   /** Draw `next`, with the rows of what the field holds now. @param {Browse} next */
   const draw = (next) => {
@@ -142,11 +152,13 @@ export function FolderBrowserView({ browser, placeholder, hidden = undefined, ex
   const rows = browseRows(s.typed, s.options);
   const note = listNote(s, browser.front());
 
+  // Only when the highlight or the listing changed: a redraw for anything
+  // else leaves the list where it was scrolled.
   useLayoutEffect(() => {
     /** @type {HTMLElement | null | undefined} */ (list.current?.querySelector('.lv-active'))?.scrollIntoView?.({
       block: 'nearest',
     });
-  });
+  }, [s.active, s.options]);
 
   return html`
     <div class=${cls('lv-ws-path', extraClass)} hidden=${hidden}>

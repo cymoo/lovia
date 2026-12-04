@@ -22,7 +22,6 @@ import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
-import { icon } from '../ui/icons.js';
 import { modeChipFace, modeMenuItems } from './composer-chips.js';
 import { drawMenuChip } from './menu-chip-view.js';
 
@@ -90,11 +89,6 @@ function label(mode) {
 /** A mode's icon name. @param {string | null | undefined} mode */
 function glyphName(mode) {
   return GLYPH[mode || own() || ''] || 'shield-check';
-}
-
-/** @param {string | null | undefined} mode */
-function glyph(mode) {
-  return icon(glyphName(mode), { size: 14 });
 }
 
 /**

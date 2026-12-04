@@ -133,6 +133,24 @@ def test_a_cancelled_rename_changes_nothing(page: Any, site: Site) -> None:
     expect(page.locator(TITLE)).to_have_text("Same name")
 
 
+def test_tab_and_shift_tab_go_round_the_rename_dialog(page: Any, site: Site) -> None:
+    ids = site.chats(chat("Tabbed"))
+    open_app(page, site, ids["Tabbed"])
+    row_menu(page, "Tabbed")
+    pick(page, "Rename")
+    box = dialog(page)
+    field = box.get_by_role("textbox")
+    save = box.get_by_role("button", name="Save")
+    expect(field).to_be_focused()
+    # The prompt focuses its field again on a 100 ms timer; one set later
+    # fires after it, so no key below races that refocus.
+    page.evaluate("new Promise((done) => setTimeout(done, 100))")
+    page.keyboard.press("Shift+Tab")  # past the first control: round to the last
+    expect(save).to_be_focused()
+    page.keyboard.press("Tab")  # past the last: round to the first
+    expect(field).to_be_focused()
+
+
 def test_the_topbar_menu_acts_on_the_open_chat(page: Any, site: Site) -> None:
     ids = site.chats(chat("Open here"), chat("Not this"))
     open_app(page, site, ids["Open here"])

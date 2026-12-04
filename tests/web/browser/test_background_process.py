@@ -331,6 +331,29 @@ def test_a_big_log_of_long_lines_opens_at_its_end_and_shows_what_it_says(
     expect(page.locator(JUMP)).to_be_hidden()
 
 
+def test_closing_the_reader_gives_the_keyboard_back_to_what_opened_it(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    site.start_command(chat, held_command(token(), "read me\\n"), "Reader")
+    page.set_viewport_size({"width": 1400, "height": 900})
+    open_chat(page, site, chat)
+    open_background(page)
+    open_item(page, "Reader")
+    expect_log(page, "read me\n")
+    # The panel is narrow: "Expand view" is folded into "⋯", and its item
+    # goes with the menu.
+    expect(page.locator("#files-fullscreen")).to_be_hidden()
+    page.click("#files-more")
+    page.get_by_role("menuitem", name="Expand view").click()
+    expect(page.locator("#file-modal")).to_have_attribute("open", "")
+    expect(page.locator("#file-modal-body .lv-log")).to_contain_text("read me")
+    page.keyboard.press("Escape")
+    expect(page.locator("#file-modal")).not_to_have_attribute("open", "")
+    expect(page.locator("#files-more")).to_be_focused()
+    expect_log(page, "read me\n")  # the log is back in the page
+
+
 def test_the_page_comes_back_with_its_tab_and_not_after_a_reload(
     page: Any, site: Site
 ) -> None:

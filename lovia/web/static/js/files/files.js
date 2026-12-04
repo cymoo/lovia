@@ -1146,8 +1146,18 @@ async function restoreViewing() {
 function leaveViewer() {
   // A file still looking up its versions is named by its open, not yet viewed.
   const path = fileViewing()?.path ?? state.opening?.path;
+  const guest = viewedGuest()?.key;
   closeViewer();
   if (!focusGone()) return;
+  if (guest) {
+    // A Background row (background-view.js), drawn again as the viewer went;
+    // folded away, the list's first control.
+    const row = els.background.querySelector(`[data-key="${CSS.escape(guest)}"] [data-part="open"]`);
+    /** @type {HTMLElement | null} */ (row ?? els.background.querySelector('[data-part]'))?.focus({
+      preventScroll: true,
+    });
+    return;
+  }
   if (path) findRow(path)?.focus({ preventScroll: true });
   if (focusGone()) focusStop();
 }
@@ -1209,6 +1219,8 @@ export function openGuest(guest) {
   guest.mount();
   drawList(); // a file's row is no longer the open one
   store.emit('viewer-changed');
+  // It covers the row the keyboard was on: the way back is where it goes.
+  if (focusGone()) chromeEl('files-viewer-back')?.focus();
 }
 
 /**
@@ -2167,6 +2179,9 @@ function openMore(anchor) {
   openMenu(anchor, items);
 }
 
+/** What takes the keyboard when the reader closes, if the dialog cannot give it back. @type {HTMLElement | null} */
+let _readerOpener = null;
+
 /** @type {import('./viewer-chrome-view.js').ChromeActions} */
 const chromeActions = {
   back: () => leaveViewer(),
@@ -2203,6 +2218,9 @@ const chromeActions = {
     const v = state.viewing;
     if (!v) return;
     const guest = viewedGuest();
+    // Opened from "⋯", the item went with the menu: the dialog has nothing
+    // to give the keyboard back to on close, so "⋯" is (see the close).
+    _readerOpener = focusGone() ? chromeEl('files-more') : null;
     els.modalName.textContent = v.name || fileViewing()?.path;
     if (guest) guestToReader(guest);
     else syncModal();
@@ -2325,6 +2343,9 @@ export function initFiles() {
       guest.moved();
     }
     els.modalBody.replaceChildren();
+    // Still on a control of the dialog just hidden, if the dialog had nothing to give it to.
+    if (focusGone()) _readerOpener?.focus();
+    _readerOpener = null;
   });
   els.viewerBody.addEventListener('click', (e) => {
     if (zoomImage(e.target)) return;

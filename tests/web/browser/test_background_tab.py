@@ -255,6 +255,62 @@ def test_stop_on_a_task_row_asks_once_more(page: Any, site: Site) -> None:
     expect(line(page, "Dig deep")).to_have_text("Cancelled")
 
 
+def test_escape_takes_back_a_task_rows_confirm_stop_at_once(
+    page: Any, site: Site
+) -> None:
+    chat, gate = new_chat(), site.model.gate()
+    site.spawn(chat, "Hold on", Step(gate=gate, text="Held."))
+    open_chat(page, site, chat)
+    open_background(page)
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url) if "/chat/cancel" in r.url else 0)
+    stop(page, "Hold on").click()
+    expect(stop(page, "Hold on")).to_have_text("Confirm stop")
+    expect(stop(page, "Hold on")).to_be_focused()
+    page.keyboard.press("Escape")
+    # At once: well before the question would lapse on its own (4 s).
+    expect(stop(page, "Hold on")).to_have_attribute("aria-label", "Stop", timeout=1000)
+    expect(stop(page, "Hold on")).to_be_focused()
+    expect(page.locator(TAB)).to_have_class(ACTIVE)  # the panel stays
+    settle(page)
+    assert asked == []
+
+
+def test_after_a_rows_stop_the_keyboard_stays_in_the_list(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    site.start_command(chat, held_command(token(), "a\\n"), "Older")
+    site.start_command(chat, held_command(token(), "b\\n"), "Newer")
+    open_chat(page, site, chat)
+    open_background(page)
+    expect(page.locator(f"{ROWS} .lv-bg-name")).to_have_text(["Newer", "Older"])
+    stop(page, "Newer").click()
+    expect(page.locator(GROUP)).to_have_text(["Running 1", "Ended 1"])
+    # It went to the folded group: the row now in its place has the keyboard.
+    expect(row(page, "Older").locator(".lv-bg-main")).to_be_focused()
+    stop(page, "Older").click()
+    expect(page.locator(GROUP)).to_have_text(["Ended 2"])
+    expect(page.locator(ENDED)).to_be_focused()  # no row left in its place
+
+
+def test_a_page_opened_from_a_row_takes_the_keyboard_and_gives_it_back(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    site.start_command(chat, held_command(token(), "up\\n"), "Keyed")
+    open_chat(page, site, chat)
+    open_background(page)
+    main = row(page, "Keyed").locator(".lv-bg-main")
+    main.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#files-viewer-name")).to_have_text("Keyed")
+    expect(page.locator("#files-viewer-back")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator(LIST)).to_be_visible()
+    expect(main).to_be_focused()
+
+
 def test_a_task_waiting_on_approval_comes_first_and_says_so(
     page: Any, site: Site
 ) -> None:

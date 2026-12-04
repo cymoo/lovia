@@ -204,6 +204,33 @@ def test_a_cancelled_take_can_be_restored(
     assert len(model.takes) == 1
 
 
+def test_a_second_escape_or_a_new_take_lets_a_discarded_one_go(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    open_app(page, site.url)
+    page.click(MIC)
+    recording(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#composer")).to_have_attribute("data-voice", "dropped")
+    page.keyboard.press("Escape")
+    expect(page.locator(LABEL)).to_be_hidden()
+    expect(page.get_by_role("button", name="Restore")).to_be_hidden()
+    assert phase(page) is None
+    # Ctrl+M from a discarded take starts a new one, at the first press.
+    page.keyboard.press("Control+m")
+    recording(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#composer")).to_have_attribute("data-voice", "dropped")
+    page.keyboard.press("Control+m")
+    recording(page)
+    page.keyboard.press("Control+m")
+    expect(page.locator("#prompt")).to_have_value(HEARD)
+    no_take(page)
+    assert len(model.takes) == 1  # neither discarded take was sent
+
+
 def test_a_failed_transcription_says_why_and_retries(
     page: Any,
     site: Site,

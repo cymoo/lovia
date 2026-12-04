@@ -10,6 +10,7 @@ import {
   currentStep,
   isPlanOutput,
   markPlanRow,
+  openPlans,
   parsePlan,
   planLine,
   planListItems,
@@ -17,6 +18,7 @@ import {
   planText,
   resetPlans,
   usePlanView,
+  withPlanOpen,
 } from '../../../lovia/web/static/js/chat/plan.js';
 import { toolLabel, toolViewChain } from '../../../lovia/web/static/js/render/tool-views.js';
 
@@ -161,4 +163,18 @@ test('the plan line shows while work is left, or while the run that finished it 
   const idle = planLine(items('x~.'), false, false, false);
   assert.deepEqual([idle.idle, idle.mark, idle.title, idle.mode], [true, null, 'Show plan', 'idle']);
   assert.equal(planLine(items('x..'), true, false, false).step, 'Next: b');
+});
+
+test('whether the list is open is kept per chat', () => {
+  assert.deepEqual(openPlans(null), []);
+  assert.deepEqual(openPlans('["a", "b"]'), ['a', 'b']);
+  // The one setting for every chat it was before, or anything else: none open.
+  assert.deepEqual(openPlans('1'), []);
+  assert.deepEqual(openPlans('not json'), []);
+  assert.deepEqual(openPlans('[1, "a"]'), ['a']);
+  // Opened goes last; closed goes; only the latest few are kept.
+  assert.deepEqual(withPlanOpen(['a', 'b'], 'a', true), ['b', 'a']);
+  assert.deepEqual(withPlanOpen(['a', 'b'], 'a', false), ['b']);
+  assert.deepEqual(withPlanOpen(['a', 'b'], 'c', false), ['a', 'b']);
+  assert.deepEqual(withPlanOpen(['a', 'b'], 'c', true, 2), ['b', 'c']);
 });

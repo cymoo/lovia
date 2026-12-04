@@ -4278,7 +4278,7 @@ store.on('theme-changed', rerenderComponents);
 
 export function initComposer() {
   initContextRing();
-  initPlan();
+  initPlan(() => store.sessionId);
   initSkillMenu(promptEl);
   initFileMenu(promptEl);
 

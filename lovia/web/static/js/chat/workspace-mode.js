@@ -200,7 +200,14 @@ async function pick(mode) {
   try {
     answer = await api.setSessionMode(id, mode);
   } catch (err) {
-    toast(String(/** @type {Error} */ (err).message || err), { type: 'error' });
+    // Said of the chat it was for: by its title once another is on screen.
+    const title = store.sessions.find((s) => s.id === id)?.title || t('session.newChat');
+    const error = String(/** @type {Error} */ (err).message || err);
+    const text =
+      store.sessionId === id
+        ? t('mode.switchFailedHere', { error })
+        : t('mode.switchFailed', { title, error });
+    toast(text, { type: 'error' });
     return;
   }
   if (store.sessionId !== id) return;

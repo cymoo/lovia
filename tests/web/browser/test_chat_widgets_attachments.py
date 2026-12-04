@@ -114,6 +114,24 @@ def test_an_added_file_waits_in_the_tray_and_can_be_removed(
     expect(page.locator("#send")).to_be_disabled()
 
 
+def test_a_removed_chip_hands_the_focus_on(page: Any, site: Site) -> None:
+    open_app(page, site.url)
+    attach(page, NOTES, {**NOTES, "name": "more.txt"})
+    chips = page.locator(CHIPS)
+    expect(chips.locator(".lv-attach-name")).to_have_text(["notes.txt", "more.txt"])
+    expect(chips.nth(1)).not_to_have_class(re.compile(r"\blv-uploading\b"))
+    remove = chips.get_by_role("button", name="Remove attachment")
+    remove.first.focus()
+    page.keyboard.press("Enter")
+    # To the chip that took its place…
+    expect(chips.locator(".lv-attach-name")).to_have_text(["more.txt"])
+    expect(remove.first).to_be_focused()
+    page.keyboard.press("Enter")
+    # …and with none left, to the prompt.
+    expect(page.locator(TRAY)).to_be_hidden()
+    expect(page.locator("#prompt")).to_be_focused()
+
+
 def test_an_image_shows_as_a_thumbnail(page: Any, site: Site) -> None:
     open_app(page, site.url)
     attach(page, PICTURE)

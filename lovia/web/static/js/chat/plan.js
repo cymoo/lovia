@@ -310,7 +310,9 @@ export function fillPlanRow(node, items) {
 
 // ---- The plan line -----------------------------------------------------------
 
+// The chats whose list is open, most recent last; only the latest are kept.
 const OPEN_KEY = 'lovia.plan.open';
+const OPEN_KEPT = 50;
 const plan = {
   items: /** @type {PlanItem[]} */ ([]),
   live: false,
@@ -321,12 +323,47 @@ const plan = {
   spoken: '',
 };
 
+/**
+ * The chats whose list is open, from what storage holds (anything else, such
+ * as the one setting for every chat this was before: none).
+ * @param {string | null | undefined} raw
+ * @returns {string[]}
+ */
+export function openPlans(raw) {
+  try {
+    const ids = JSON.parse(raw ?? '[]');
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `ids` with chat `id`'s list open or closed: an opened one goes last, the
+ * oldest beyond `kept` go.
+ * @param {string[]} ids
+ * @param {string} id
+ * @param {boolean} open
+ */
+export function withPlanOpen(ids, id, open, kept = OPEN_KEPT) {
+  const rest = ids.filter((other) => other !== id);
+  return open ? [...rest, id].slice(-kept) : rest;
+}
+
 function readOpen() {
   try {
-    return globalThis.localStorage?.getItem(OPEN_KEY) === '1';
+    return openPlans(globalThis.localStorage?.getItem(OPEN_KEY));
   } catch {
-    return false;
+    return [];
   }
+}
+
+/** The chat on screen (null: a new one), as initPlan was told. */
+let chatOnScreen = () => /** @type {string | null} */ (null);
+
+/** Whether the chat on screen has its list open. */
+function isOpen() {
+  return plan.open.includes(chatOnScreen() ?? '');
 }
 
 /**
@@ -387,16 +424,16 @@ let shownLine = null;
 function drawPlan() {
   const root = document.getElementById('plan');
   if (!root) return;
-  const line = planLine(plan.items, plan.live, plan.finished, plan.open);
+  const line = planLine(plan.items, plan.live, plan.finished, isOpen());
   if (line) shownLine = line;
   drawPlanLine(root, { shown: !!line, line: shownLine }, toggle);
 }
 
-/** The line was clicked: open or close the list, for every chat. */
+/** The line was clicked (or Esc pressed in the open list): open or close this chat's list. */
 function toggle() {
-  plan.open = !plan.open;
+  plan.open = withPlanOpen(plan.open, chatOnScreen() ?? '', !isOpen());
   try {
-    globalThis.localStorage?.setItem(OPEN_KEY, plan.open ? '1' : '0');
+    globalThis.localStorage?.setItem(OPEN_KEY, JSON.stringify(plan.open));
   } catch { /* storage off: the choice lasts this page */ }
   // The list takes its height from the conversation above it: keep what
   // the reader sees at the bottom where it is, as the composer growing would.
@@ -406,7 +443,12 @@ function toggle() {
   if (transcript) transcript.scrollTop = transcript.scrollHeight - transcript.clientHeight - below;
 }
 
-/** Draw the plan line (once, at boot): hidden until the chat has a plan. */
-export function initPlan() {
+/**
+ * Draw the plan line (once, at boot): hidden until the chat has a plan.
+ * @param {() => string | null} chat The chat on screen, whose list's open or
+ *   closed is its own.
+ */
+export function initPlan(chat) {
+  chatOnScreen = chat;
   drawPlan();
 }

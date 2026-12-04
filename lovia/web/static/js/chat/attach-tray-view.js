@@ -6,7 +6,7 @@
 import { render } from '../../vendor/preact.js';
 import { useState } from '../../vendor/preact-hooks.js';
 import { glyph } from '../ui/glyph.js';
-import { cls } from '../ui/form-view.js';
+import { cls, focusLost } from '../ui/form-view.js';
 import { t } from '../core/i18n.js';
 import { html } from '../ui/preact-html.js';
 import { attachmentLabel, attachmentMeta, thumbBroken, trayChipFace } from './attachment-face.js';
@@ -93,8 +93,24 @@ function keyOf(att) {
 export function drawTray(tray, chips) {
   tray.hidden = !chips.length;
   const drawing = ++_drawing;
+  // A removed chip takes its focus with it: on to the chip that took its
+  // place, else the prompt.
+  const remove = (/** @type {TrayChip} */ chip, /** @type {number} */ i) => () => {
+    chip.remove();
+    if (!focusLost()) return;
+    const next = /** @type {HTMLElement | undefined} */ (tray.querySelectorAll('.lv-attach-remove')[i]);
+    (next ?? document.getElementById('prompt'))?.focus();
+  };
   render(
-    chips.map((chip) => html`<${Chip} key=${keyOf(chip.att)} chip=${chip} drawing=${drawing} />`),
+    chips.map(
+      (chip, i) => html`
+        <${Chip}
+          key=${keyOf(chip.att)}
+          chip=${{ ...chip, remove: remove(chip, i) }}
+          drawing=${drawing}
+        />
+      `,
+    ),
     tray,
   );
 }

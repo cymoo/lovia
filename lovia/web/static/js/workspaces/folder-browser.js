@@ -95,7 +95,17 @@ export function asking(s) {
 
 /** A remote host not named yet: nothing to ask, nothing to show. @param {Browse} s */
 export function unnamed(s) {
-  return { ...s, options: [], loaded: false, failed: null };
+  return { ...s, options: [], loaded: false, failed: null, active: -1 };
+}
+
+/**
+ * The field's text changed: the rows are the new text's (the way up comes
+ * and goes with it), so the highlight, a place in the old ones, goes. The
+ * same state when nothing is highlighted.
+ * @param {Browse} s
+ */
+export function retyped(s) {
+  return s.active < 0 ? s : { ...s, active: -1 };
 }
 
 /**

@@ -265,6 +265,28 @@ def test_tab_completes_the_first_folder_or_the_highlighted_one(
     expect(path_field(page)).to_be_focused()
 
 
+def test_a_highlight_is_dropped_once_the_rows_change_under_it(
+    page: Any, site: Site
+) -> None:
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    open_add(page, site)
+    extra = site.folders["extra"]
+    type_path(page, extra + "/")
+    page.keyboard.press("ArrowUp")
+    expect(options(page).nth(3)).to_have_attribute("aria-selected", "true")
+    # The next listings never answer: the rows stay the old folders, now
+    # without the way up — one row fewer than the highlight counted on.
+    page.route("**/api/workspaces/dirs*", lambda route: None)
+    path_field(page).press("ControlOrMeta+a")
+    path_field(page).press("Backspace")
+    expect(path_field(page)).to_have_value("")
+    page.keyboard.press("Tab")  # no row highlighted: the first folder
+    expect(path_field(page)).to_have_value(extra + "/alpha/")
+    expect(path_field(page)).to_be_focused()
+    assert errors == []
+
+
 def test_tab_with_no_folder_to_complete_leaves_the_field(page: Any, site: Site) -> None:
     open_add(page, site)
     extra = site.folders["extra"]

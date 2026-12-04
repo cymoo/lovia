@@ -1,6 +1,7 @@
 // UI utilities: theme, sidebar toggle, dialogs.
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
+import { focusLost } from './form-view.js';
 import { icon } from './icons.js';
 
 // ---- Theme -------------------------------------------------------------
@@ -266,7 +267,33 @@ export function initSidebarToggle() {
  */
 
 /**
- * Open a modal `<dialog>`. Backdrop click and Esc both dismiss it.
+ * Tab past the dialog's last control, or Shift+Tab past its first, goes
+ * round to the other end: the browser would leave focus on the page,
+ * inert behind the dialog.
+ * @param {HTMLDialogElement} dialog
+ */
+function keepTabIn(dialog) {
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.defaultPrevented) return;
+    // Checked once the browser has moved focus: it knows the order best.
+    setTimeout(() => {
+      if (!dialog.open || !focusLost()) return;
+      const stops = /** @type {HTMLElement[]} */ ([
+        ...dialog.querySelectorAll('button, input, select, textarea, [tabindex]'),
+      ]).filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
+      let to = e.shiftKey ? stops[stops.length - 1] : stops[0];
+      // A radio stands for its group: the one checked, if any.
+      if (to instanceof HTMLInputElement && to.type === 'radio') {
+        to = dialog.querySelector(`input[name="${CSS.escape(to.name)}"]:checked`) ?? to;
+      }
+      to?.focus();
+    });
+  });
+}
+
+/**
+ * Open a modal `<dialog>`. Backdrop click and Esc both dismiss it. Tab and
+ * Shift+Tab stay inside it.
  * @param {DialogOptions} [opts]
  * @returns {HTMLDialogElement} The live dialog; call `.close(returnValue)` to dismiss.
  */
@@ -322,6 +349,7 @@ export function showDialog({ body, actions, onClose, stack = false } = {}) {
     if (e.target === dialog && pressedOnBackdrop) dialog.close();
   });
 
+  keepTabIn(dialog);
   dialog.showModal();
   return dialog;
 }

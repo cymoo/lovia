@@ -370,6 +370,14 @@ def test_a_proxy_save_answered_after_leaving_general_is_kept(
     assert error_toasts(page) == []
 
 
+def test_the_proxy_radios_carry_their_values(page: Any, site: Site) -> None:
+    load(page, site.url)
+    open_settings(page)
+    radios = segment(pane(page), "System proxy").locator("input")
+    expect(radios.nth(0)).to_have_attribute("value", "on")
+    expect(radios.nth(1)).to_have_attribute("value", "off")
+
+
 def test_proxy_picks_are_saved_one_at_a_time_in_the_order_made(
     page: Any, site: Site
 ) -> None:

@@ -397,6 +397,16 @@ def test_the_proxy_route_is_saved_as_picked(page: Any, site: Site) -> None:
     assert search(page, site)["trust_env"] is None
 
 
+def test_the_proxy_radios_carry_their_values(page: Any, site: Site) -> None:
+    load(page, site.url)
+    open_search(page)
+    unfold(page)
+    radios = segment(pane(page), "System proxy").locator("input")
+    expect(radios).to_have_count(3)
+    for i, value in enumerate(("default", "off", "on")):
+        expect(radios.nth(i)).to_have_attribute("value", value)
+
+
 # ---- refusals and late answers ----------------------------------------------------
 
 

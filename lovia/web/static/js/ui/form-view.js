@@ -200,6 +200,8 @@ export function TextInput(props) {
 export function Segmented({ label, options, value, onPick, disabled = false }) {
   // Not ui.js's `seg-` names: a radio group is every radio of one name.
   const [name] = useState(() => `form-seg-${++_segments}`);
+  // `defaultValue`, the attribute: Preact skips a `value` equal to the
+  // property's, and a radio without one reads "on" — so "on" was never set.
   return html`
     <div class="lv-seg-control" role="radiogroup" aria-label=${label}>
       ${options.map(
@@ -208,7 +210,7 @@ export function Segmented({ label, options, value, onPick, disabled = false }) {
             <input
               type="radio"
               name=${name}
-              value=${v}
+              defaultValue=${v}
               checked=${v === value}
               disabled=${disabled}
               onChange=${() => onPick(v)}

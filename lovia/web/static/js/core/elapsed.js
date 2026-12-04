@@ -33,7 +33,16 @@ export function elapsedNode(startedAt) {
   const span = document.createElement('span');
   span.className = 'lv-elapsed';
   span.dataset.started = String(startedAt);
-  span.textContent = fmtElapsed(Date.now() / 1000 - startedAt);
-  syncTicker();
+  startClock(span);
   return span;
+}
+
+/**
+ * Start a clock drawn elsewhere (a Preact view): `el` is a `.lv-elapsed`
+ * with `data-started`, whose text is the ticker's from now on.
+ * @param {HTMLElement} el
+ */
+export function startClock(el) {
+  el.textContent = fmtElapsed(Date.now() / 1000 - Number(el.dataset.started));
+  syncTicker();
 }

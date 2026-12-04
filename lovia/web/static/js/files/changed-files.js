@@ -2,11 +2,16 @@
 // write_file / edit_file / restore_file calls changed, in first-touch order, each opening in
 // the Files panel. Derived from the reply's own calls — the live stream and a
 // reloaded history both have them — so nothing new is stored. A change made
-// by a shell command isn't seen: the card says what the reply wrote.
+// by a shell command isn't seen: the card says what the reply wrote. The card
+// is a Preact root of its own, drawn whole on every new path; which paths it
+// shows is `visiblePaths`'s.
 
+import { render } from '../../vendor/preact.js';
+import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
-import { icon } from '../ui/icons.js';
+import { glyph } from '../ui/glyph.js';
+import { html } from '../ui/preact-html.js';
 
 /** Paths listed before the rest fold under "N more". */
 const SHOWN = 5;
@@ -61,9 +66,8 @@ export function noteChanged(bubble, name, result) {
 /**
  * @param {Element} bubble
  * @param {string[]} paths
- * @param {string} [focus] the control to focus once drawn (its data-focus)
  */
-function draw(bubble, paths, focus) {
+function draw(bubble, paths) {
   let card = /** @type {HTMLElement | null} */ (
     bubble.querySelector(':scope > .lv-changed')
   );
@@ -78,47 +82,56 @@ function draw(bubble, paths, focus) {
       bubble.querySelector(':scope > .lv-awaiting, :scope > .lv-turn-footer'),
     );
   }
-  // A redraw (a new write, the list opened) keeps the keyboard where it was.
-  const active = /** @type {HTMLElement | null} */ (document.activeElement);
-  focus ??= card.contains(active) ? active?.dataset.focus : undefined;
-  const open = card.dataset.expanded === 'true';
-
+  // The card's own attributes: Preact draws what is inside it.
   const label = t('changed.title', { n: paths.length });
   card.setAttribute('role', 'group');
   card.setAttribute('aria-label', label);
-  const head = document.createElement('div');
-  head.className = 'lv-changed-head';
-  const title = document.createElement('span');
-  title.className = 'lv-changed-title';
-  title.innerHTML = icon('square-pen', { size: 14 });
-  title.append(label);
-  head.append(title);
+  render(html`<${Card} paths=${[...paths]} label=${label} />`, card);
+}
 
-  const list = document.createElement('ul');
-  list.className = 'lv-changed-list';
-  const shown = visiblePaths(paths, open);
-  for (const path of shown) list.appendChild(row(path));
-  if (shown.length < paths.length) {
-    const more = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'lv-changed-more';
-    btn.dataset.focus = 'more';
-    btn.textContent = t('changed.more', { n: paths.length - shown.length });
-    btn.addEventListener('click', () => {
-      /** @type {HTMLElement} */ (card).dataset.expanded = 'true';
-      // The first path it reveals takes the focus the button had.
-      draw(bubble, paths, `path:${paths[shown.length]}`);
-    });
-    more.appendChild(btn);
-    list.appendChild(more);
-  }
-  card.replaceChildren(head, list);
-  if (focus) {
-    /** @type {HTMLElement | null} */ (
-      [...card.querySelectorAll('button')].find((b) => b.dataset.focus === focus) ?? null
+/** @param {{ paths: string[], label: string }} props */
+function Card({ paths, label }) {
+  const [open, setOpen] = useState(false);
+  // The first path "N more" reveals takes the focus the button had.
+  const list = useRef(/** @type {HTMLElement | null} */ (null));
+  const focus = useRef(/** @type {string | null} */ (null));
+  useLayoutEffect(() => {
+    const want = focus.current;
+    focus.current = null;
+    if (!want) return;
+    /** @type {HTMLElement | undefined} */ (
+      [...(list.current?.querySelectorAll('button') ?? [])].find((b) => b.dataset.focus === want)
     )?.focus();
-  }
+  });
+  const shown = visiblePaths(paths, open);
+  const more = () => {
+    focus.current = `path:${paths[shown.length]}`;
+    setOpen(true);
+  };
+  return html`
+    <div class="lv-changed-head">
+      <span class="lv-changed-title">
+        ${glyph('square-pen', 14)}
+        ${label}
+      </span>
+    </div>
+    <ul class="lv-changed-list" ref=${list}>
+      ${shown.map((path) => html`<li key=${`path:${path}`}><${PathButton} path=${path} /></li>`)}
+      ${shown.length < paths.length &&
+      html`
+        <li key="more">
+          <button
+            type="button"
+            class="lv-changed-more"
+            data-focus="more"
+            onClick=${more}
+          >
+            ${t('changed.more', { n: paths.length - shown.length })}
+          </button>
+        </li>
+      `}
+    </ul>
+  `;
 }
 
 /**
@@ -143,27 +156,20 @@ export function splitPath(path) {
 
 /**
  * One path: its folder quiet, its name plain; a click opens it.
- * @param {string} path
+ * @param {{ path: string }} props
  */
-function row(path) {
-  const li = document.createElement('li');
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'lv-changed-path';
-  btn.dataset.focus = `path:${path}`;
-  btn.title = path;
+function PathButton({ path }) {
   const [folder, file] = splitPath(path);
-  if (folder) {
-    const dir = document.createElement('span');
-    dir.className = 'lv-changed-dir';
-    dir.textContent = folder;
-    btn.appendChild(dir);
-  }
-  const name = document.createElement('span');
-  name.className = 'lv-changed-name';
-  name.textContent = file;
-  btn.appendChild(name);
-  btn.addEventListener('click', () => store.emit('open-workspace-file', { path }));
-  li.appendChild(btn);
-  return li;
+  return html`
+    <button
+      type="button"
+      class="lv-changed-path"
+      data-focus=${`path:${path}`}
+      title=${path}
+      onClick=${() => store.emit('open-workspace-file', { path })}
+    >
+      ${folder ? html`<span class="lv-changed-dir">${folder}</span>` : null}
+      <span class="lv-changed-name">${file}</span>
+    </button>
+  `;
 }

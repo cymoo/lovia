@@ -15,7 +15,7 @@ const KEY = 'lovia-appearance';
 const OLD_SIZE_KEY = 'lovia-text-size';
 
 /** Each look's choices in the order shown; every look's default is 'default'. */
-export const LOOKS = {
+const LOOKS = {
   accent: ['default', 'blue', 'violet', 'orange', 'pink', 'graphite'],
   tone: ['default', 'warm', 'cool'],
   size: ['sm', 'default', 'lg'],
@@ -43,7 +43,7 @@ export function appearance() {
 }
 
 /** Put the saved looks on <html>: an attribute per look not at its default. */
-export function applyAppearance(looks = appearance()) {
+function applyAppearance(looks = appearance()) {
   const root = document.documentElement;
   for (const look of Object.keys(LOOKS)) {
     const v = looks[look];

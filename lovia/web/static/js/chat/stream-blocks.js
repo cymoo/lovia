@@ -43,7 +43,7 @@ export function normalize(text) {
  * @param {string} src
  * @returns {{ blocks: { type: string, raw: string }[], defs: boolean }}
  */
-export function lexBlocks(src) {
+function lexBlocks(src) {
   const lexer = new marked.Lexer(marked.defaults);
   const blocks = [];
   for (const t of lexer.blockTokens(src, [])) {
@@ -60,7 +60,7 @@ export function lexBlocks(src) {
  * `2.`, a lone `-` that becomes a setext underline).
  * @param {{ raw: string }[]} blocks
  */
-export function stableCount(blocks) {
+function stableCount(blocks) {
   for (let i = blocks.length - 3; i >= 0; i--) {
     if (blocks[i].raw.endsWith('\n\n')) return i + 1;
   }

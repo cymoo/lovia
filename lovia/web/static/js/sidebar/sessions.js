@@ -1258,7 +1258,7 @@ export async function switchSession(id) {
 }
 
 /** Clear the active session and show the empty new-chat state. */
-export function clearChat() {
+function clearChat() {
   store.sessionId = null;
   store.syncURL(null);
   renderOrigin(null);
@@ -1312,7 +1312,7 @@ async function exportSession(format, id, title = '') {
 // ---- Search --------------------------------------------------------------
 let _searchTimer = null;
 /** Wire up the sidebar chat filter (debounced input → reload; Enter = now). */
-export function initSearch() {
+function initSearch() {
   if (!sessionSearch) return;
   sessionSearch.addEventListener('input', () => {
     _flatLimit = FLAT_PAGE; // a new query starts from its first page

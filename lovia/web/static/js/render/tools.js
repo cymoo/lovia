@@ -225,7 +225,7 @@ export function fillParams(container, args) {
  * @param {string | undefined} args
  * @returns {string | null}
  */
-export function toolPath(args) {
+function toolPath(args) {
   try {
     const p = JSON.parse(args || '{}').path;
     return typeof p === 'string' && p ? p : null;

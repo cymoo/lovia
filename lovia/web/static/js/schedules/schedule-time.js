@@ -151,7 +151,7 @@ export function humanizeCron(expr) {
 }
 
 /** @param {number} secs */
-export function humanizeEvery(secs) {
+function humanizeEvery(secs) {
   const { n, unit } = splitInterval(secs);
   return t(`sched.every.${unit}`, { n });
 }

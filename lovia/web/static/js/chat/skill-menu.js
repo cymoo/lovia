@@ -71,7 +71,7 @@ export function insertSkill(text, name) {
  * @param {SkillInfo[]} skills
  * @returns {SlashItem[]}
  */
-export function slashItems(commands, skills) {
+function slashItems(commands, skills) {
   const taken = new Set(commands.map((c) => c.name));
   return [
     ...commands.map((c) => ({ ...c, command: true })),

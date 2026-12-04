@@ -64,7 +64,7 @@ export function parsePlan(args) {
  * How an item reads: its present-tense form while in progress.
  * @param {PlanItem} item
  */
-export function planLabel(item) {
+function planLabel(item) {
   return item.status === 'in_progress' && item.active_form ? item.active_form : item.content;
 }
 
@@ -202,7 +202,7 @@ const MARK = {
  * @param {PlanItem[]} items
  * @param {'live' | 'idle' | 'snapshot'} [mode]
  */
-export function planList(items, mode = 'snapshot') {
+function planList(items, mode = 'snapshot') {
   const ul = document.createElement('ul');
   ul.className = `lv-plan-list lv-${mode}`;
   const idle = mode === 'idle';

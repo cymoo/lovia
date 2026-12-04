@@ -22,7 +22,6 @@ import { enterToSend, openSettings } from '../settings/settings.js';
 import { readFollowups, writeFollowups, dropFollowups } from './followup-cache.js';
 import {
   cloneTemplate,
-  isImagePath,
   renderMarkdownInto,
   sanitizedFragment,
   spaced,
@@ -494,7 +493,7 @@ function updateRegenButton() {
  *   `origin`: who produced it; left out, the person at this page typed it.
  * @returns {HTMLElement | null} The turn element, or null if the transcript is absent.
  */
-export function appendUserTurn(
+function appendUserTurn(
   text,
   { queued = false, before = null, attachments = null, origin = 'user' } = {},
 ) {
@@ -3143,7 +3142,7 @@ function exitStreamingUI(status = 'detached') {
  *   queue's strip says what happened). `onAdmit` hears the run's id.
  * @returns {Promise<StreamOutcome>}
  */
-export async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
+async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
   const queued = busy === 'reject';
   /** @type {StreamOutcome} */
   const outcome = { admitted: false, refused: null };
@@ -3448,7 +3447,7 @@ export function detachStream() {
  * stop of their own (offerToStopTasks).
  * @returns {Promise<void>}
  */
-export async function cancelStream() {
+async function cancelStream() {
   if (_admitting) {
     // The server is still admitting the run (its run_deps hook may take a
     // moment): there's nothing to stop yet. Stop it once the stream names its

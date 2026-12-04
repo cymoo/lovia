@@ -70,6 +70,24 @@ def test_a_listing_typed_just_before_closing_is_never_asked(
     assert asked == []
 
 
+def test_the_first_and_last_rows_show_the_lists_ends(page: Any, site: Site) -> None:
+    many = site.root / "extra" / "many"
+    for i in range(30):
+        (many / f"d{i:02}").mkdir(parents=True, exist_ok=True)
+    open_add(page, site)
+    type_path(page, str(many.resolve()) + "/")
+    expect(options(page)).to_have_count(31)
+    path_field(page).press("ArrowUp")  # the last row
+    expect(options(page).nth(30)).to_have_attribute("aria-selected", "true")
+    assert (
+        listbox(page).evaluate("e => e.scrollHeight - e.clientHeight - e.scrollTop")
+        == 0
+    )
+    path_field(page).press("ArrowDown")  # round to the first
+    expect(options(page).nth(0)).to_have_attribute("aria-selected", "true")
+    assert listbox(page).evaluate("e => e.scrollTop") == 0
+
+
 def test_a_redraw_leaves_the_list_where_it_was_scrolled(page: Any, site: Site) -> None:
     many = site.root / "extra" / "many"
     for i in range(30):

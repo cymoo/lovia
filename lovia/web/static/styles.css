@@ -1204,6 +1204,14 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The list's padding: a highlighted end row scrolls the list to its end,
+   not short of it by the padding. */
+.lv-ws-path-option:first-child {
+  scroll-margin-top: 3px;
+}
+.lv-ws-path-option:last-child {
+  scroll-margin-bottom: 3px;
+}
 .lv-ws-path-option svg {
   flex-shrink: 0;
   color: var(--lv-muted-2);

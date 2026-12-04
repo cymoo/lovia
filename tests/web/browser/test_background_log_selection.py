@@ -49,7 +49,9 @@ def test_a_selection_in_the_log_survives_more_output_in_its_block(
     page: Any, site: Site
 ) -> None:
     chat, gate = new_chat(), token()
-    site.start_command(chat, held_command(gate, "first line\\n", "second line\\n"), "Talker")
+    site.start_command(
+        chat, held_command(gate, "first line\\n", "second line\\n"), "Talker"
+    )
     open_chat(page, site, chat)
     open_background(page)
     open_item(page, "Talker")

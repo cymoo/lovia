@@ -1,5 +1,6 @@
 """A CSV table's sort in a real browser, from the review of #696: a sort
-moves the rows already drawn, in the panel and in an upload's preview.
+moves the rows already drawn, in the panel and in an upload's preview; and
+the reader's stale header can't sort over a read error.
 
 A real ``lovia web`` with Chromium; ``_files_viewer_site.py`` says what the
 folders hold. Skipped without ``playwright``.
@@ -16,6 +17,7 @@ from ._files_viewer_site import (
     OTHER,
     Site,
     fresh_page,
+    header_action,
     open_chat,
     open_file,
     serving_site,
@@ -26,6 +28,8 @@ from ._harness import (
 )
 
 pytestmark = pytest.mark.browser
+
+READER = "#file-modal-body"
 
 
 @pytest.fixture(scope="module")
@@ -96,3 +100,28 @@ def test_a_sort_moves_an_upload_previews_rows(page: Any, site: Site) -> None:
         }}"""
     )
     sort_by_first_column(page.locator("dialog.lv-file-modal[open] table.lv-files-csv"))
+
+
+def test_the_readers_stale_header_leaves_a_read_error_in_place(
+    page: Any, site: Site
+) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "table.csv")
+    header_action(page, "#files-fullscreen", "Expand view")
+    expect(page.locator(f"{READER} table.lv-files-csv")).to_be_visible()
+    # The file is written to and read again, quietly; the read fails.
+    page.route(
+        "**/api/workspace/file?*path=table.csv*",
+        lambda route: route.fulfill(status=500, json={"detail": "disk gone"}),
+    )
+    page.evaluate(
+        f"""async () => {{
+            const {{ store }} = await ({APP})();
+            store.emit('workspace-file-touched', {{ path: 'table.csv' }});
+        }}"""
+    )
+    expect(page.locator(f"{BODY} .lv-files-note")).to_have_text("disk gone")
+    # The reader still shows the table it mirrored; its header is a stale one.
+    page.locator(f"{READER} th").nth(0).get_by_role("button").click()
+    expect(page.locator(f"{BODY} .lv-files-note")).to_have_text("disk gone")
+    expect(page.locator(f"{READER} .lv-files-note")).to_have_text("disk gone")

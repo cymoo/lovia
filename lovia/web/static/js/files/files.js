@@ -1856,11 +1856,13 @@ export function initFiles() {
   els.modalBody.addEventListener('click', async (e) => {
     const target = e.target instanceof Element ? e.target : null;
     if (zoomImage(target)) return;
-    // A CSV header in the clone sorts the panel's table, then the reader
-    // re-mirrors it.
+    // A CSV header in the clone clicks its live twin in the panel, then the
+    // reader re-mirrors the panel. The clone may be stale (the panel shows a
+    // read error now): no twin, nothing sorted.
     const sortBtn = target?.closest('.lv-files-csv-sort');
     if (sortBtn) {
-      bodyActions.sort([...(sortBtn.closest('tr')?.children || [])].indexOf(sortBtn.parentElement));
+      const col = [...(sortBtn.closest('tr')?.children || [])].indexOf(sortBtn.parentElement);
+      /** @type {HTMLElement | undefined} */ (els.viewerBody.querySelectorAll('.lv-files-csv-sort')[col])?.click();
       syncModal({ keepScroll: true });
       return;
     }

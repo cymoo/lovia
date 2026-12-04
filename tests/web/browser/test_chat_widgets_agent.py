@@ -125,6 +125,33 @@ def test_the_menu_closes_on_escape_and_outside(page: Any, app: App) -> None:
     expect(menu(page)).to_have_count(0)
 
 
+def test_the_menu_answers_the_arrow_keys_and_tab_leaves_it_closed(
+    page: Any, app: App
+) -> None:
+    open_app(page, app.url)
+    page.fill("#prompt", "hi")  # Send, after the chip, takes a Tab
+    chip = page.locator(CHIP)
+    chip.focus()
+    page.keyboard.press("Enter")
+    items = menu(page).get_by_role("menuitemradio")
+    expect(items.nth(0)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(items.nth(1)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(items.nth(0)).to_be_focused()  # round to the top
+    page.keyboard.press("End")
+    expect(items.nth(1)).to_be_focused()
+    page.keyboard.press("Home")
+    expect(items.nth(0)).to_be_focused()
+    # Tab closes it and moves on from the chip.
+    page.keyboard.press("Tab")
+    expect(menu(page)).to_have_count(0)
+    expect(chip).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#send")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(chip).to_be_focused()
+
+
 def test_an_opened_chat_names_its_own_agent(page: Any, app: App) -> None:
     ids = app.chats(chat("On alpha", agent="alpha"), chat("On beta", agent="beta"))
     open_app(page, app.url, ids["On alpha"])

@@ -5,8 +5,9 @@
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef } from '../../vendor/preact-hooks.js';
 import { glyph } from '../ui/glyph.js';
-import { cls } from '../ui/form-view.js';
+import { cls, focusLost } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
+import { moveMenuFocus } from '../ui/ui.js';
 
 /**
  * @typedef {object} MenuItem
@@ -84,9 +85,17 @@ function MenuChip({ view, on }) {
     const onClick = (/** @type {MouseEvent} */ e) => {
       if (!m.contains(/** @type {Node} */ (e.target))) on.close();
     };
+    // As openMenu's menus: arrows, Home and End move; Esc closes back to the
+    // chip; Tab closes and moves on from it.
     const onKey = (/** @type {KeyboardEvent} */ e) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
+      const inside = m.contains(document.activeElement);
+      const items = /** @type {HTMLElement[]} */ ([...m.querySelectorAll('[role="menuitemradio"]')]);
+      if (inside && moveMenuFocus(e, items)) {
+        e.preventDefault();
+        return;
+      }
+      if (e.key !== 'Escape' && !(e.key === 'Tab' && inside)) return;
+      if (e.key === 'Escape') e.stopPropagation();
       on.close();
       chip.current?.focus();
     };
@@ -101,6 +110,15 @@ function MenuChip({ view, on }) {
   const toggle = (/** @type {MouseEvent} */ e) => {
     e.stopPropagation(); // the document's click would close what this opens
     on.toggle();
+  };
+  // The picked item goes with the menu: the chip gets the focus back, unless
+  // the pick put it somewhere.
+  const actions = {
+    ...on,
+    pick(/** @type {string} */ key) {
+      on.pick(key);
+      if (focusLost()) chip.current?.focus();
+    },
   };
 
   return html`
@@ -126,7 +144,7 @@ function MenuChip({ view, on }) {
     html`
       <div ref=${menu} class="lv-model-chip-menu lv-mode-menu" role="menu">
         <div class="lv-model-chip-menu-title">${view.menu.title}</div>
-        ${view.menu.items.map((item) => html`<${Item} key=${item.key} item=${item} on=${on} />`)}
+        ${view.menu.items.map((item) => html`<${Item} key=${item.key} item=${item} on=${actions} />`)}
       </div>
     `}
   `;

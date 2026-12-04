@@ -557,16 +557,13 @@ export function openMenu(at, items, { align = 'end', owner } = {}) {
   opener?.setAttribute('aria-expanded', 'true');
 
   const onKey = (/** @type {KeyboardEvent} */ e) => {
-    const i = buttons.indexOf(/** @type {HTMLElement} */ (document.activeElement));
-    const n = buttons.length;
-    const go = { ArrowDown: i + 1, ArrowUp: i - 1 + n, Home: 0, End: n - 1 }[e.key];
-    if (go !== undefined) buttons[go % n]?.focus();
-    else if (e.key === 'Escape' || e.key === 'Tab') {
+    if (!moveMenuFocus(e, buttons)) {
+      if (e.key !== 'Escape' && e.key !== 'Tab') return;
       close();
       restoreFocus?.focus();
       // Tab then moves on from the opener, as if the menu had never been there.
       if (e.key === 'Tab') return;
-    } else return;
+    }
     // Claimed here — and Esc must not also cancel a dialog the menu sits in.
     e.preventDefault();
     e.stopPropagation();
@@ -594,6 +591,22 @@ export function openMenu(at, items, { align = 'end', owner } = {}) {
   _closeMenu = close;
   _menuOwner = owner;
   return close;
+}
+
+/**
+ * A menu's arrow keys: ArrowDown / ArrowUp (wrapping), Home and End move the
+ * focus among `items`. The menus that aren't openMenu's use it too.
+ * @param {KeyboardEvent} e
+ * @param {HTMLElement[]} items
+ * @returns {boolean} Whether `e` was one of them (the caller claims it).
+ */
+export function moveMenuFocus(e, items) {
+  const i = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+  const n = items.length;
+  const go = { ArrowDown: i + 1, ArrowUp: i - 1 + n, Home: 0, End: n - 1 }[e.key];
+  if (go === undefined) return false;
+  items[go % n]?.focus();
+  return true;
 }
 
 /** Whether a popup menu is open (Esc belongs to it, not to the run). */

@@ -281,3 +281,89 @@ def test_a_new_chat_follows_the_default_set_in_settings_unless_picked(
         expect(page.locator(LABEL)).to_have_text(FULL)  # picked: it stays
     finally:
         site.api("PUT", "/api/config/assistant", {"mode": "coding"})
+
+
+def test_the_menu_answers_the_arrow_keys_and_tab_leaves_it_closed(
+    page: Any, site: Site
+) -> None:
+    open_app(page, site.url)
+    page.focus(CHIP)
+    page.keyboard.press("Enter")
+    items = menu(page).get_by_role("menuitemradio")
+    expect(items.nth(1)).to_be_focused()  # the mode in effect
+    page.keyboard.press("ArrowDown")
+    expect(items.nth(2)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(items.nth(0)).to_be_focused()  # round to the top
+    page.keyboard.press("ArrowUp")
+    expect(items.nth(2)).to_be_focused()
+    page.keyboard.press("Home")
+    expect(items.nth(0)).to_be_focused()
+    page.keyboard.press("End")
+    expect(items.nth(2)).to_be_focused()
+    # Tab closes it and moves on from the chip, as if it had not been open.
+    page.keyboard.press("Tab")
+    expect(menu(page)).to_have_count(0)
+    expect(page.locator(CHIP)).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#model-chip")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator(CHIP)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(items.nth(1)).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(menu(page)).to_have_count(0)
+    expect(page.locator(CHIP)).not_to_be_focused()
+    # The arrow keys are the menu's only while it is open.
+    page.focus("#prompt")
+    page.keyboard.type("ab")
+    page.keyboard.press("Home")
+    page.keyboard.type("x")
+    expect(page.locator("#prompt")).to_have_value("xab")
+
+
+def test_a_pick_gives_the_focus_back_to_the_chip(page: Any, site: Site) -> None:
+    ids = site.chats(chat("Picked"))
+    open_app(page, site.url)
+    page.focus(CHIP)
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")  # a new chat's
+    expect(menu(page)).to_have_count(0)
+    expect(page.locator(CHIP)).to_be_focused()
+    open_app(page, site.url, ids["Picked"])
+    pick(page, FULL)  # an open chat's
+    expect(page.locator(".lv-toast", has_text="Switched to")).to_be_visible()
+    expect(page.locator(CHIP)).to_be_focused()
+
+
+def test_a_failed_switch_names_the_chat_it_was_for(page: Any, site: Site) -> None:
+    ids = site.chats(chat("Offline"), chat("Elsewhere"))
+    open_app(page, site.url, ids["Offline"])
+    expect(page.locator(LABEL)).to_have_text(EDIT)
+    patch = f"**/api/sessions/{ids['Offline']}"
+    page.route(
+        patch,
+        lambda route: (
+            route.abort() if route.request.method == "PATCH" else route.continue_()
+        ),
+    )
+    pick(page, VIEW)
+    errors = page.locator(".lv-toast.lv-toast-error")
+    expect(errors).to_have_text(["Couldn’t change the mode of this chat"])
+    page.unroute(patch)
+    # Failed after the chat was left: said by its title, on the chat now open.
+    waiting: list = []
+    page.route(
+        patch,
+        lambda route: (
+            waiting.append(route)
+            if route.request.method == "PATCH"
+            else route.continue_()
+        ),
+    )
+    pick(page, VIEW)
+    page.evaluate("id => window.lovia.openSession(id)", ids["Elsewhere"])
+    expect(page.locator("#chat-title")).to_have_text("Elsewhere")
+    assert waiting, "the switch was not asked for"
+    waiting.pop().abort()
+    expect(errors.last).to_have_text("Couldn’t change the mode of “Offline”")
+    expect(page.locator(LABEL)).to_have_text(EDIT)

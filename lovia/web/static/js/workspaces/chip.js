@@ -1,6 +1,8 @@
 // chip.js — the composer's workspace chip and its menu: where a new chat
 // starts (a pick), or where the open chat works. The state is
-// core/workspaces.js's; this module draws it and answers its seam.
+// core/workspaces.js's; what the chip shows and a click does is
+// workspace-menus.js's, chip-view.js draws it. This module answers core's
+// seam and draws again on every change.
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
@@ -17,92 +19,80 @@ import {
   workspaceName,
   workspacesOn,
 } from '../core/workspaces.js';
-import { newChatIn } from './folder-menu.js';
+import { drawWorkspaceChip } from './chip-view.js';
 import { addWorkspaceDialog, linkChats } from './dialogs.js';
+import { newChatIn } from './folder-menu.js';
+import { chipClick, chipFace, pickOrder } from './workspace-menus.js';
 
-/** @typedef {import('../core/workspaces.js').Workspace} Workspace */
-
-/** @type {HTMLButtonElement | null} */
-let _chip = null;
+/** The chip's own container, once mounted. @type {HTMLElement | null} */
+let _root = null;
 /** The draft holds attachments (uploaded into its directory). */
 let _draftHasFiles = false;
 
-function renderChip() {
-  const _list = workspaceList();
-  if (!_chip || !_list) return;
+/** What the chip is about: the open chat's folder, or the draft's. */
+function where() {
   const id = store.sessionId;
-  const root = id ? chatRoot(id) : draftRoot();
-  const label = /** @type {HTMLElement} */ (_chip.querySelector('.lv-ws-chip-label'));
-  const glyph = /** @type {HTMLElement} */ (_chip.querySelector('.lv-ws-chip-icon'));
-  _chip.hidden = !!id && root === undefined; // not known yet
-  _chip.classList.toggle('lv-unlinked', !!id && root === null && !!_list.can_add);
-  _chip.classList.toggle('lv-fixed', !!id && !!root);
-  const unlinked = _chip.classList.contains('lv-unlinked');
-  const where = unlinked ? 'triangle-alert' : workspaceGlyph(root);
-  glyph.innerHTML = icon(where, { size: 14 });
-  label.textContent = root ? workspaceName(root) : t('ws.unassociated');
-  const locked = !id && _draftHasFiles;
-  _chip.setAttribute('aria-disabled', String(locked));
-  _chip.title = unlinked
-    ? t('ws.chipUnassociated')
-    : locked
-      ? t('ws.chipLocked')
-      : id
-        ? t('ws.chipFixed', { path: root || '' })
-        : t('ws.chipTitle', { path: root || '' });
+  return { chat: !!id, root: id ? chatRoot(id) : draftRoot() };
 }
 
-function openChipMenu() {
-  const _list = workspaceList();
-  if (!_chip || !_list) return;
-  const id = store.sessionId;
-  if (id) {
-    const root = chatRoot(id);
-    if (root === null && _list.can_add) {
-      linkChats([id]);
-      return;
-    }
-    if (!root) return;
+function draw() {
+  const list = workspaceList();
+  if (!_root || !list) return;
+  const face = chipFace({
+    ...where(),
+    canAdd: !!list.can_add,
+    filesHeld: _draftHasFiles,
+    name: workspaceName,
+    glyph: workspaceGlyph,
+  });
+  drawWorkspaceChip(_root, face, openChipMenu);
+}
+
+/** @param {HTMLElement} chip */
+function openChipMenu(chip) {
+  const list = workspaceList();
+  if (!list) return;
+  const { chat, root } = where();
+  const click = chipClick({
+    chat,
+    root,
+    canAdd: !!list.can_add,
+    streaming: store.streaming,
+    filesHeld: _draftHasFiles,
+  });
+  if (click === 'link') {
+    void linkChats([/** @type {string} */ (store.sessionId)]);
+  } else if (click === 'new-chat') {
+    const own = /** @type {string} */ (root);
     openMenu(
-      _chip,
-      [{ label: t('ws.newChat'), icon: icon('square-pen', { size: 15 }), onSelect: () => newChatIn(root) }],
+      chip,
+      [{ label: t('ws.newChat'), icon: icon('square-pen', { size: 15 }), onSelect: () => newChatIn(own) }],
       { align: 'start' },
     );
-    return;
-  }
-  // The first message is out and the chat not created yet: it went with
-  // the draft's directory, so a pick now would be silently lost.
-  if (store.streaming) return;
-  if (_draftHasFiles) {
+  } else if (click === 'locked') {
     toast(t('ws.chipLocked'));
-    return;
+  } else if (click === 'pick') {
+    const current = draftRoot();
+    const groups = sidebarGroups(store.sessions.filter((s) => !s.parent_id)) || [];
+    /** @type {(import('../ui/ui.js').MenuItem | null)[]} */
+    const items = pickOrder(groups, list.workspaces).map((w) => ({
+      label: workspaceName(w.root),
+      icon: icon(workspaceGlyph(w.root), { size: 15 }),
+      checked: w.root === current,
+      onSelect: () => pickWorkspace(w.root),
+    }));
+    if (list.can_add) {
+      items.push(null, {
+        label: t('ws.add'),
+        icon: icon('plus', { size: 15 }),
+        onSelect: async () => {
+          const added = await addWorkspaceDialog();
+          if (added) pickWorkspace(added.root);
+        },
+      });
+    }
+    openMenu(chip, items, { align: 'start' });
   }
-  const current = draftRoot();
-  // In the sidebar's order: where the person last worked comes first.
-  const groups = sidebarGroups(store.sessions.filter((s) => !s.parent_id)) || [];
-  const listed = _list.workspaces;
-  const ordered = [
-    ...groups.map((g) => g.workspace).filter((w) => !!w),
-    ...listed.filter((w) => !groups.some((g) => g.root === w.root)),
-  ];
-  /** @type {(import('../ui/ui.js').MenuItem | null)[]} */
-  const items = /** @type {Workspace[]} */ (ordered).map((w) => ({
-    label: workspaceName(w.root),
-    icon: icon(workspaceGlyph(w.root), { size: 15 }),
-    checked: w.root === current,
-    onSelect: () => pickWorkspace(w.root),
-  }));
-  if (_list.can_add) {
-    items.push(null, {
-      label: t('ws.add'),
-      icon: icon('plus', { size: 15 }),
-      onSelect: async () => {
-        const added = await addWorkspaceDialog();
-        if (added) pickWorkspace(added.root);
-      },
-    });
-  }
-  openMenu(_chip, items, { align: 'start' });
 }
 
 /**
@@ -113,27 +103,16 @@ function openChipMenu() {
 export function initWorkspaceChip() {
   if (!workspacesOn()) return;
   const tools = document.querySelector('.lv-composer-tools');
-  if (tools) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.id = 'workspace-chip';
-    chip.className = 'lv-model-chip lv-ws-chip';
-    chip.setAttribute('aria-haspopup', 'menu');
-    chip.setAttribute('aria-expanded', 'false');
-    chip.innerHTML =
-      '<span class="lv-ws-chip-icon" aria-hidden="true"></span><span class="lv-ws-chip-label lv-model-chip-label"></span>';
-    chip.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openChipMenu();
-    });
+  if (tools && !_root) {
+    _root = document.createElement('span');
+    _root.className = 'lv-ws-chip-root';
     const mode = document.querySelector('.lv-mode-chip-root'); // the mode chip's container
-    tools.insertBefore(chip, mode && mode.parentElement === tools ? mode : null);
-    _chip = chip;
+    tools.insertBefore(_root, mode && mode.parentElement === tools ? mode : null);
   }
-  setWorkspaceUI({ drawChip: renderChip, link: linkChats });
+  setWorkspaceUI({ drawChip: draw, link: linkChats });
   store.on('draft-attachments', (/** @type {number} */ n) => {
     _draftHasFiles = n > 0;
-    renderChip();
+    draw();
   });
-  renderChip();
+  draw();
 }

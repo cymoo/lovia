@@ -9308,11 +9308,12 @@ body.lv-files-resizing {
   transform: rotate(45deg);
   opacity: 0.6;
 }
-/* Only hold what model-chip-view.js and menu-chip-view.js draw: a chip and
-   its menu. */
+/* Only hold what model-chip-view.js, menu-chip-view.js and
+   workspaces/chip-view.js draw: a chip (and its menu). */
 .lv-model-chip-root,
 .lv-mode-chip-root,
-.lv-agent-chip-root {
+.lv-agent-chip-root,
+.lv-ws-chip-root {
   display: contents;
 }
 .lv-model-chip-label {

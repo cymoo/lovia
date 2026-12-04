@@ -1,28 +1,24 @@
 // appearance.js — Settings → Appearance: how this browser draws lovia. Theme
 // (ui.js keeps it), and a few looks kept in localStorage as one object:
 // accent, background tone, message text size, message font, chat width.
+// What it decides is looks.js's; the pane is drawn with Preact.
 //
 // Each look is an attribute on <html> (`data-lv-accent="blue"`), set only
 // when it isn't the default, and styles.css maps it to tokens — so a page
 // that never opened this tab carries no attribute, and a deployer's own
 // tokens still decide its defaults. index.html sets them before first paint
 // (its inline script mirrors applyAppearance below).
+import { render } from '../../vendor/preact.js';
+import { useState } from '../../vendor/preact-hooks.js';
 import { t } from '../core/i18n.js';
 import { setThemePref, syncThemeColor, themePref } from '../ui/ui.js';
+import { Segmented, SettingsGroup, SettingsRow } from '../ui/form-view.js';
+import { html } from '../ui/preact-html.js';
+import { DEFAULT, LOOKS, keptLooks, nothingToReset, readLooks } from './looks.js';
 
 const KEY = 'lovia-appearance';
 // Until this tab existed, General kept the text size under its own key.
 const OLD_SIZE_KEY = 'lovia-text-size';
-
-/** Each look's choices in the order shown; every look's default is 'default'. */
-const LOOKS = {
-  accent: ['default', 'blue', 'violet', 'orange', 'pink', 'graphite'],
-  tone: ['default', 'warm', 'cool'],
-  size: ['sm', 'default', 'lg'],
-  font: ['default', 'serif'],
-  width: ['default', 'wide'],
-};
-const DEFAULT = 'default';
 
 /** @returns {Record<string, string>} The saved looks, unknown values dropped. */
 export function appearance() {
@@ -33,13 +29,7 @@ export function appearance() {
   } catch {
     /* unreadable: every look at its default */
   }
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [look, values] of Object.entries(LOOKS)) {
-    const v = saved[look];
-    out[look] = typeof v === 'string' && values.includes(v) ? v : DEFAULT;
-  }
-  return out;
+  return readLooks(saved);
 }
 
 /** Put the saved looks on <html>: an attribute per look not at its default. */
@@ -55,11 +45,7 @@ function applyAppearance(looks = appearance()) {
 
 /** @param {Record<string, string>} looks */
 function save(looks) {
-  /** @type {Record<string, string>} */
-  const kept = {};
-  for (const look of Object.keys(LOOKS)) {
-    if (looks[look] && looks[look] !== DEFAULT) kept[look] = looks[look];
-  }
+  const kept = keptLooks(looks);
   try {
     if (Object.keys(kept).length) localStorage.setItem(KEY, JSON.stringify(kept));
     else localStorage.removeItem(KEY);
@@ -91,152 +77,172 @@ let _groups = 0;
 /**
  * A row of radio choices drawn as the caller likes — swatches, preview
  * cards. Native radios underneath, so arrow keys move between them.
- * @param {string} label The group's accessible name.
- * @param {string[]} values
- * @param {string} value
- * @param {(v: string) => HTMLElement} draw The visible face of one choice.
- * @param {(v: string) => void} onChange
- * @param {string} className
+ * @param {{ label: string, values: string[], value: string, face: (v: string) => any,
+ *   onPick: (v: string) => void, className: string }} props
  */
-function choices(label, values, value, draw, onChange, className) {
-  const name = `lv-look-${++_groups}`;
-  const group = document.createElement('div');
-  group.className = className;
-  group.setAttribute('role', 'radiogroup');
-  group.setAttribute('aria-label', label);
-  for (const v of values) {
-    const opt = document.createElement('label');
-    opt.className = 'lv-look-choice';
-    opt.dataset.value = v;
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = name;
-    radio.value = v;
-    radio.checked = v === value;
-    radio.addEventListener('change', () => {
-      if (radio.checked) onChange(v);
-    });
-    opt.append(radio, draw(v));
-    group.appendChild(opt);
-  }
-  return group;
+function Choices({ label, values, value, face, onPick, className }) {
+  const [name] = useState(() => `lv-look-${++_groups}`);
+  return html`
+    <div
+      class=${className}
+      role="radiogroup"
+      aria-label=${label}
+    >
+      ${values.map(
+        (v) => html`
+          <label
+            key=${v}
+            class="lv-look-choice"
+            data-value=${v}
+          >
+            <input
+              type="radio"
+              name=${name}
+              value=${v}
+              checked=${v === value}
+              onChange=${(/** @type {any} */ e) => e.currentTarget.checked && onPick(v)}
+            />
+            ${face(v)}
+          </label>
+        `,
+      )}
+    </div>
+  `;
 }
 
-/** A tiny window in a theme: sidebar, two lines of text, the composer. */
-function thumb(mode) {
-  const win = document.createElement('span');
-  win.className = 'lv-theme-thumb';
-  win.dataset.mode = mode;
-  win.innerHTML =
-    '<span class="lv-theme-thumb-side"></span>' +
-    '<span class="lv-theme-thumb-main"><i></i><i></i><i></i><b></b></span>';
-  return win;
+/** A tiny window in a theme: sidebar, two lines of text, the composer. @param {string} mode */
+const thumb = (mode) => html`
+  <span
+    class="lv-theme-thumb"
+    data-mode=${mode}
+  >
+    <span class="lv-theme-thumb-side"></span>
+    <span class="lv-theme-thumb-main"><i></i><i></i><i></i><b></b></span>
+  </span>
+`;
+
+/** @param {string} mode */
+const themeCard = (mode) => html`
+  <span class="lv-theme-card">
+    <span class="lv-theme-card-pic">
+      ${mode === 'system' ? [thumb('light'), thumb('dark')] : thumb(mode)}
+    </span>
+    <span class="lv-theme-card-name">${t(`settings.theme${mode[0].toUpperCase()}${mode.slice(1)}`)}</span>
+  </span>
+`;
+
+/** Reset draws the looks anew, at their defaults. */
+function AppearancePane() {
+  const [drawn, setDrawn] = useState(0);
+  return html`
+    <${Looks}
+      key=${drawn}
+      onReset=${() => setDrawn((n) => n + 1)}
+    />
+  `;
 }
 
-/**
- * The Appearance pane. `row(label, control, hint)` and `group(...rows)` are
- * settings.js's, so this pane looks like its neighbours.
- * @param {{ row: (label: string, control: HTMLElement, hint?: string) => HTMLElement, group: (...rows: HTMLElement[]) => HTMLElement, segmented: Function }} kit
- */
-export function buildAppearancePane({ row, group, segmented }) {
-  const panel = document.createElement('div');
-  panel.className = 'lv-settings-panel';
-
-  const draw = () => {
-    const looks = appearance();
-    const set = (look) => (v) => {
-      save({ ...appearance(), [look]: v });
-      syncReset();
-    };
-
-    const theme = choices(
-      t('settings.theme'),
-      ['light', 'dark', 'system'],
-      themePref(),
-      (mode) => {
-        const face = document.createElement('span');
-        face.className = 'lv-theme-card';
-        const pic = document.createElement('span');
-        pic.className = 'lv-theme-card-pic';
-        if (mode === 'system') pic.append(thumb('light'), thumb('dark'));
-        else pic.append(thumb(mode));
-        const name = document.createElement('span');
-        name.className = 'lv-theme-card-name';
-        name.textContent = t(`settings.theme${mode[0].toUpperCase()}${mode.slice(1)}`);
-        face.append(pic, name);
-        return face;
-      },
-      (mode) => {
-        setThemePref(mode);
-        syncReset();
-      },
-      'lv-theme-cards',
-    );
-
-    const swatches = (look, title) =>
-      choices(
-        title,
-        LOOKS[look],
-        looks[look],
-        (v) => {
-          const dot = document.createElement('span');
-          dot.className = `lv-swatch lv-swatch-${look}`;
-          dot.dataset.value = v;
-          dot.title = t(`settings.look.${look}.${v}`);
-          return dot;
-        },
-        set(look),
-        'lv-swatches',
-      );
-
-    const seg = (look, title) => {
-      const ctl = segmented(
-        LOOKS[look].map((v) => [v, t(`settings.look.${look}.${v}`)]),
-        looks[look],
-        set(look),
-      );
-      ctl.setAttribute('aria-label', title);
-      return ctl;
-    };
-
-    const reset = document.createElement('button');
-    reset.type = 'button';
-    reset.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-look-reset';
-    reset.textContent = t('settings.look.reset');
-    reset.addEventListener('click', () => {
-      setThemePref('system');
-      save({});
-      draw();
-    });
-    const syncReset = () => {
-      const now = appearance();
-      reset.hidden = themePref() === 'system' && Object.keys(LOOKS).every((k) => now[k] === DEFAULT);
-    };
-    syncReset();
-
-    // Swatches name their choice in a tooltip; the row says the current one.
-    const named = (look, title) => {
-      const r = row(title, swatches(look, title), t(`settings.look.${look}.${appearance()[look]}`));
-      r.querySelector('.lv-swatches')?.addEventListener('change', () => {
-        const hint = r.querySelector('.lv-settings-hint');
-        if (hint) hint.textContent = t(`settings.look.${look}.${appearance()[look]}`);
-      });
-      return r;
-    };
-
-    const themeRow = row(t('settings.theme'), theme);
-    themeRow.classList.add('lv-settings-row-theme');
-    panel.replaceChildren(
-      group(themeRow),
-      group(named('accent', t('settings.look.accent')), named('tone', t('settings.look.tone'))),
-      group(
-        row(t('settings.textSize'), seg('size', t('settings.textSize'))),
-        row(t('settings.look.font'), seg('font', t('settings.look.font')), t('settings.look.fontHint')),
-        row(t('settings.look.width'), seg('width', t('settings.look.width')), t('settings.look.widthHint')),
-      ),
-      reset,
-    );
+/** @param {{ onReset: () => void }} props */
+function Looks({ onReset }) {
+  // What each control shows: as picked. What is kept (the swatches' hints,
+  // Reset) is read back from storage.
+  const [picked, setPicked] = useState(
+    () => /** @type {Record<string, string>} */ ({ theme: themePref(), ...appearance() }),
+  );
+  const kept = appearance();
+  const pick = (/** @type {string} */ look) => (/** @type {string} */ v) => {
+    save({ ...appearance(), [look]: v });
+    setPicked((p) => ({ ...p, [look]: v }));
   };
-  draw();
-  return panel;
+  const pickTheme = (/** @type {string} */ mode) => {
+    setThemePref(mode);
+    setPicked((p) => ({ ...p, theme: mode }));
+  };
+  const reset = () => {
+    setThemePref('system');
+    save({});
+    onReset();
+  };
+
+  // Swatches name their choice in a tooltip; the row says the current one.
+  const swatches = (/** @type {string} */ look, /** @type {string} */ title) => html`
+    <${SettingsRow}
+      label=${title}
+      hint=${t(`settings.look.${look}.${kept[look]}`)}
+      group=${true}
+    >
+      <${Choices}
+        label=${title}
+        values=${LOOKS[look]}
+        value=${picked[look]}
+        className="lv-swatches"
+        onPick=${pick(look)}
+        face=${(/** @type {string} */ v) => html`
+          <span
+            class=${`lv-swatch lv-swatch-${look}`}
+            data-value=${v}
+            title=${t(`settings.look.${look}.${v}`)}
+          ></span>
+        `}
+      />
+    <//>
+  `;
+  const seg = (/** @type {string} */ look, /** @type {string} */ title, /** @type {string} */ hint) => html`
+    <${SettingsRow}
+      label=${title}
+      hint=${hint}
+      group=${true}
+    >
+      <${Segmented}
+        label=${title}
+        options=${LOOKS[look].map((v) => [v, t(`settings.look.${look}.${v}`)])}
+        value=${picked[look]}
+        onPick=${pick(look)}
+      />
+    <//>
+  `;
+
+  return html`
+    <${SettingsGroup}>
+      <${SettingsRow}
+        label=${t('settings.theme')}
+        group=${true}
+        extra="lv-settings-row-theme"
+      >
+        <${Choices}
+          label=${t('settings.theme')}
+          values=${['light', 'dark', 'system']}
+          value=${picked.theme}
+          className="lv-theme-cards"
+          onPick=${pickTheme}
+          face=${themeCard}
+        />
+      <//>
+    <//>
+    <${SettingsGroup}>
+      ${swatches('accent', t('settings.look.accent'))}
+      ${swatches('tone', t('settings.look.tone'))}
+    <//>
+    <${SettingsGroup}>
+      ${seg('size', t('settings.textSize'), undefined)}
+      ${seg('font', t('settings.look.font'), t('settings.look.fontHint'))}
+      ${seg('width', t('settings.look.width'), t('settings.look.widthHint'))}
+    <//>
+    <button
+      type="button"
+      class="lv-btn lv-btn-ghost lv-btn-sm lv-look-reset"
+      hidden=${nothingToReset(themePref(), kept)}
+      onClick=${reset}
+    >
+      ${t('settings.look.reset')}
+    </button>
+  `;
+}
+
+/** The Appearance pane. @returns {{ node: HTMLElement, dispose: () => void }} */
+export function buildAppearancePane() {
+  const node = document.createElement('div');
+  node.className = 'lv-settings-panel';
+  render(html`<${AppearancePane} />`, node);
+  return { node, dispose: () => render(null, node) };
 }

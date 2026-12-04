@@ -25,7 +25,7 @@ const POLL_MS = 3000;
  *   onStop: () => void, onOpen: () => void }} props
  */
 function Info({ item, onStop, onOpen }) {
-  const [armed, arm] = useConfirm();
+  const [armed, arm, onConfirmKey] = useConfirm();
   const stop = () => {
     if (!armed) return arm(true);
     arm(null);
@@ -45,6 +45,7 @@ function Info({ item, onStop, onOpen }) {
             type="button"
             class=${armed ? 'lv-btn lv-btn-ghost lv-btn-sm lv-btn-danger' : 'lv-btn lv-btn-ghost lv-btn-sm'}
             onClick=${stop}
+            onKeyDown=${onConfirmKey}
           >
             ${armed ? t('bg.confirmStop') : [glyph('square', 12), t('bg.stop')]}
           </button>

@@ -1,7 +1,8 @@
 // assistant-config.js — the Settings "Assistant" pane: how the assistant
 // behaves in every chat — its custom instructions, the permission mode a new
 // chat starts in, and its switches. Like the Models pane it edits the
-// server's config.json and exists only with features.settings.
+// server's config.json and exists only with features.settings. Drawn with
+// Preact; what it decides is assistant-pane.js's.
 //
 // These are where a new chat starts; a chat picks its own mode in the
 // composer. A switch or the mode is saved as it is flipped; the instructions,
@@ -9,217 +10,225 @@
 // already streaming keeps the settings it started with. The way lovia web was started may fix
 // the permissions (--readonly, --no-workspace); the server refuses changing
 // them then, and the form leaves them out.
+import { render } from '../../vendor/preact.js';
+import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
-import { segmented } from '../ui/ui.js';
-import {
-  cfg,
-  el,
-  field,
-  loadConfig,
-  notice,
-  readOnlyNotice,
-  refreshAgents,
-} from './model-config.js';
-
-/**
- * An on/off switch for a form row; `value()` reads it back.
- * @param {boolean} checked
- */
-function switchControl(checked) {
-  const sw = el('button', 'lv-switch');
-  sw.setAttribute('type', 'button');
-  sw.setAttribute('role', 'switch');
-  sw.setAttribute('aria-checked', String(checked));
-  sw.appendChild(el('span', 'lv-switch-knob'));
-  sw.addEventListener('click', () => {
-    if (sw.hasAttribute('disabled')) return;
-    sw.setAttribute('aria-checked', String(sw.getAttribute('aria-checked') !== 'true'));
-    sw.dispatchEvent(new Event('change'));
-  });
-  return { node: sw, value: () => sw.getAttribute('aria-checked') === 'true' };
-}
-
-/** A labelled switch row (label and hint left, switch right). */
-function switchRow(labelText, control, hintText) {
-  const row = el('div', 'lv-cfg-switch-row');
-  const text = el('div', 'lv-cfg-switch-text');
-  text.appendChild(el('span', 'lv-cfg-label', labelText));
-  if (hintText) text.appendChild(el('div', 'lv-cfg-hint', hintText));
-  control.setAttribute('aria-label', labelText);
-  row.append(text, control);
-  // The whole row toggles, as on the General page.
-  row.addEventListener('click', (e) => {
-    if (!control.contains(/** @type {Node} */ (e.target))) control.click();
-  });
-  return row;
-}
+import { Field, Notice, ReadOnlyNotice, Segmented, SwitchRow, message } from '../ui/form-view.js';
+import { html } from '../ui/preact-html.js';
+import { CAPABILITIES, asksForCommands, autoAllow } from './assistant-pane.js';
+import { cfg, loadConfig, nextFieldId, refreshAgents } from './model-config.js';
 
 /** @param {string} mode */
 export function modeLabel(mode) {
   return t(`cfg.mode${mode[0].toUpperCase()}${mode.slice(1)}`);
 }
 
-export function buildAssistantPane() {
-  const pane = el('div', 'lv-cfg-pane');
-  /** Instructions typed and not saved, carried through a redraw. @type {string | null} */
-  let draft = null;
+/**
+ * The form over the config as it was when drawn: a save that succeeds draws
+ * nothing, one refused draws it anew from what is saved, keeping what was
+ * typed (`draft`).
+ */
+function AssistantPane() {
+  const [config, setConfig] = useState(cfg);
+  const [failed, setFailed] = useState(/** @type {string | null} */ (null));
+  const [drawn, setDrawn] = useState({ n: 0, draft: /** @type {string | null} */ (null) });
+  useLayoutEffect(() => {
+    if (!cfg()) loadConfig().then(() => setConfig(cfg()), (err) => setFailed(message(err)));
+  }, []);
+  if (!config && failed) return html`<div class="lv-cfg-error">${failed}</div>`;
+  if (!config) return html`<div class="lv-cfg-hint">…</div>`;
+  const refused = (/** @type {string | null} */ draft) => {
+    setConfig(cfg());
+    setDrawn((d) => ({ n: d.n + 1, draft }));
+  };
+  return html`
+    <${ReadOnlyNotice} config=${config} />
+    <${AssistantForm}
+      key=${drawn.n}
+      config=${config}
+      draft=${drawn.draft}
+      onRefused=${refused}
+    />
+  `;
+}
 
-  async function render() {
-    if (!cfg()) {
-      pane.replaceChildren(el('div', 'lv-cfg-hint', '…'));
+/** @param {{ config: any, draft: string | null, onRefused: (draft: string | null) => void }} props */
+function AssistantForm({ config: c, draft, onRefused }) {
+  const perms = c.permissions;
+  const a = c.assistant;
+  const off = !c.writable;
+  const [id] = useState(nextFieldId);
+  const area = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
+  const [typed, setTyped] = useState(() => draft ?? (a.instructions || ''));
+  /** Whether Save is off: nothing typed that differs from what is saved. */
+  const unchanged = (/** @type {string} */ text) => off || text === (cfg().assistant.instructions || '');
+  const [saveOff, setSaveOff] = useState(() => unchanged(typed));
+  const [mode, setMode] = useState(/** @type {string} */ (a.mode));
+  const [allowed, setAllowed] = useState(/** @type {string[]} */ (a.auto_allow));
+  const [caps, setCaps] = useState(() => Object.fromEntries(CAPABILITIES.map(([k]) => [k, Boolean(a[k])])));
+
+  // One save at a time, in the order made; a failed one says why and puts
+  // the pane back as saved. A queued one that succeeds after that draws
+  // nothing: a fix would draw the pane anew once the queue is empty.
+  const queue = useRef(Promise.resolve());
+  /** @param {Record<string, unknown>} body @param {string} [done] a toast on success */
+  const apply = (body, done) => {
+    const node = area.current;
+    queue.current = queue.current.then(async () => {
       try {
+        await api.updateAssistant(body);
         await loadConfig();
+        await refreshAgents();
+        if (done) toast(done);
       } catch (err) {
-        pane.replaceChildren(el('div', 'lv-cfg-error', String(err.message || err)));
-        return;
+        // Back to what is saved — but what was typed stays, to retry.
+        toast(message(err), { type: 'error' });
+        const typedNow = node ? node.value : null;
+        await loadConfig().catch(() => {});
+        onRefused(typedNow);
       }
-    }
-    pane.replaceChildren(renderForm());
-    const ro = readOnlyNotice();
-    if (ro) pane.prepend(ro);
-  }
-
-  function renderForm() {
-    const c = cfg();
-    const perms = c.permissions;
-    const a = c.assistant;
-    const box = el('div');
-    const head = el('div', 'lv-cfg-pane-head');
-    head.appendChild(el('span', 'lv-cfg-pane-title', t('settings.tabAssistant')));
-    box.append(head, el('div', 'lv-cfg-hint lv-skills-intro', t('assistant.intro')));
-    // Sections divided by a rule, switch lists on a card: the schedule
-    // form's layout.
-    const form = el('div', 'lv-cfg-form lv-assistant-form');
-    const section = () => form.appendChild(el('section', 'lv-assistant-section'));
-    /** A grey card around a mode note or a list of switch rows. @param {HTMLElement[]} rows */
-    const card = (...rows) => {
-      const c = el('div', 'lv-assistant-card');
-      c.append(...rows);
-      return c;
-    };
-
-    // One save at a time, in the order made; a failed one says why and puts
-    // the pane back as saved.
-    let queue = Promise.resolve();
-    /** @param {Record<string, unknown>} body @param {string} [done] a toast on success */
-    const apply = (body, done) => {
-      queue = queue.then(async () => {
-        try {
-          await api.updateAssistant(body);
-          await loadConfig();
-          await refreshAgents();
-          if (done) toast(done);
-        } catch (err) {
-          // Back to what is saved — but what was typed stays, to retry.
-          toast(String(err.message || err), { type: 'error' });
-          draft = prompt.value;
-          await loadConfig().catch(() => {});
-          render();
-        }
-      });
-      return queue;
-    };
-
-    const prompt = /** @type {HTMLTextAreaElement} */ (el('textarea', 'lv-dialog-input lv-cfg-input'));
-    prompt.rows = 5;
-    prompt.value = draft ?? (a.instructions || '');
-    draft = null;
-    prompt.placeholder = t('cfg.instructionsPlaceholder');
-    const promptField = field(t('cfg.instructions'), prompt, t('cfg.instructionsHint'));
-    // Typed text has a Save, live once it differs from what is saved.
-    const savePrompt = el('button', 'lv-btn lv-btn-sm lv-btn-primary', t('cfg.save'));
-    savePrompt.setAttribute('type', 'button');
-    const syncPrompt = () => {
-      savePrompt.toggleAttribute('disabled', !c.writable || prompt.value === (cfg().assistant.instructions || ''));
-    };
-    prompt.addEventListener('input', syncPrompt);
-    savePrompt.addEventListener('click', async () => {
-      savePrompt.toggleAttribute('disabled', true);
-      await apply({ instructions: prompt.value }, t('cfg.savedNextRun'));
-      syncPrompt();
     });
-    syncPrompt();
-    const promptActions = el('div', 'lv-cfg-inline-actions');
-    promptActions.appendChild(savePrompt);
-    promptField.appendChild(promptActions);
-    section().appendChild(promptField);
+    return queue.current;
+  };
 
-    // ---- permissions (left out when the launch fixed them): the mode's
-    // tabs over a card that says what it allows
-    let mode = a.mode;
-    /** @type {Map<string, () => boolean>} */
-    const bundles = new Map();
-    const runs = section();
-    if (perms.lock) {
-      runs.appendChild(notice(t(`cfg.wsLock_${perms.lock}`)));
-    } else {
-      const modeHint = el('div', 'lv-assistant-card-note');
-      const modeCtl = segmented(
-        perms.modes.map((/** @type {string} */ m) => [m, modeLabel(m)]),
-        mode,
-        (/** @type {string} */ val) => {
-          mode = val;
-          sync();
-          void apply({ mode: val });
-        },
-      );
-      const group = el('div', 'lv-assistant-card-group');
-      group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', t('cfg.autoAllow'));
-      group.appendChild(el('div', 'lv-assistant-card-head', t('cfg.autoAllow')));
-      for (const name of perms.bundles) {
-        const sw = switchControl(a.auto_allow.includes(name));
-        bundles.set(name, sw.value);
-        sw.node.addEventListener('change', () => {
-          void apply({ auto_allow: [...bundles].filter(([, on]) => on()).map(([n]) => n) });
-        });
-        group.appendChild(switchRow(t(`cfg.bundle_${name}`), sw.node, t(`cfg.bundleHint_${name}`)));
-      }
-      const modeField = field(t('assistant.mode'), modeCtl);
-      modeField.appendChild(card(modeHint, group));
-      runs.appendChild(modeField);
-      // Auto-allowed commands mean something in coding mode only: the other
-      // modes never ask (trusted) or never run one (read-only). Hidden there,
-      // not greyed — a dimmed list reads as a setting that still applies.
-      // Its choices are kept, and saved, either way.
-      const sync = () => {
-        modeHint.textContent = t('assistant.modeHint', { mode: t(`cfg.modeHint_${mode}`) });
-        group.hidden = mode !== 'coding';
-      };
-      sync();
-    }
+  const savePrompt = async () => {
+    const node = /** @type {HTMLTextAreaElement} */ (area.current);
+    setSaveOff(true);
+    await apply({ instructions: node.value }, t('cfg.savedNextRun'));
+    setSaveOff(unchanged(node.value));
+  };
+  const pickMode = (/** @type {string} */ val) => {
+    setMode(val);
+    void apply({ mode: val });
+  };
+  const flipBundle = (/** @type {string} */ name) => (/** @type {boolean} */ on) => {
+    const next = autoAllow(perms.bundles, allowed, name, on);
+    setAllowed(next);
+    void apply({ auto_allow: next });
+  };
+  const flipCap = (/** @type {string} */ name) => (/** @type {boolean} */ on) => {
+    setCaps((now) => ({ ...now, [name]: on }));
+    void apply({ [name]: on });
+  };
 
-    /** A switch that saves ``name`` as it is flipped. @param {string} name */
-    const saving = (name) => {
-      const sw = switchControl(Boolean(a[name]));
-      sw.node.addEventListener('change', () => void apply({ [name]: sw.value() }));
-      return sw;
-    };
-    const search = saving('search');
-    const memory = saving('memory');
-    const subagents = saving('subagents');
-    const followups = saving('followups');
-    const abilities = card(
-      switchRow(t('assistant.search'), search.node, t('assistant.searchHint')),
-      switchRow(t('cfg.memory'), memory.node, t('cfg.memoryHint')),
-      switchRow(t('cfg.subagents'), subagents.node, t('cfg.subagentsHint')),
-      switchRow(t('cfg.followups'), followups.node, t('cfg.followupsHint')),
-    );
-    section().appendChild(field(t('assistant.abilities'), abilities));
+  const saveRow = html`
+    <div class="lv-cfg-inline-actions">
+      <button
+        class="lv-btn lv-btn-sm lv-btn-primary"
+        type="button"
+        disabled=${saveOff}
+        onClick=${savePrompt}
+      >
+        ${t('cfg.save')}
+      </button>
+    </div>
+  `;
+  // The permissions, left out when the launch fixed them: the mode's tabs
+  // over a card that says what it allows.
+  const permissions = perms.lock
+    ? html`<${Notice} text=${t(`cfg.wsLock_${perms.lock}`)} />`
+    : html`
+        <${Field} label=${t('assistant.mode')}>
+          <${Segmented}
+            label=${t('assistant.mode')}
+            options=${perms.modes.map((/** @type {string} */ m) => [m, modeLabel(m)])}
+            value=${mode}
+            onPick=${pickMode}
+            disabled=${off}
+          />
+          <div class="lv-assistant-card">
+            <div class="lv-assistant-card-note">
+              ${t('assistant.modeHint', { mode: t(`cfg.modeHint_${mode}`) })}
+            </div>
+            <div
+              class="lv-assistant-card-group"
+              role="group"
+              aria-label=${t('cfg.autoAllow')}
+              hidden=${!asksForCommands(mode)}
+            >
+              <div class="lv-assistant-card-head">${t('cfg.autoAllow')}</div>
+              ${perms.bundles.map(
+                (/** @type {string} */ name) => html`
+                  <${SwitchRow}
+                    key=${name}
+                    label=${t(`cfg.bundle_${name}`)}
+                    hint=${t(`cfg.bundleHint_${name}`)}
+                    on=${allowed.includes(name)}
+                    onFlip=${flipBundle(name)}
+                    disabled=${off}
+                  />
+                `,
+              )}
+            </div>
+          </div>
+        <//>
+      `;
 
-    if (!c.writable) {
-      for (const ctl of form.querySelectorAll('input, textarea, select, button')) {
-        ctl.toggleAttribute('disabled', true);
-      }
-    }
+  // Sections divided by a rule, switch lists on a card: the schedule form's
+  // layout.
+  return html`
+    <div>
+      <div class="lv-cfg-pane-head">
+        <span class="lv-cfg-pane-title">${t('settings.tabAssistant')}</span>
+      </div>
+      <div class="lv-cfg-hint lv-skills-intro">${t('assistant.intro')}</div>
+      <div class="lv-cfg-form lv-assistant-form">
+        <section class="lv-assistant-section">
+          <${Field}
+            label=${t('cfg.instructions')}
+            id=${id}
+            hint=${t('cfg.instructionsHint')}
+            foot=${saveRow}
+          >
+            <textarea
+              ref=${area}
+              class="lv-dialog-input lv-cfg-input"
+              rows="5"
+              placeholder=${t('cfg.instructionsPlaceholder')}
+              id=${id}
+              disabled=${off}
+              value=${typed}
+              onInput=${(/** @type {any} */ e) => {
+                const text = e.currentTarget.value;
+                setTyped(text);
+                setSaveOff(unchanged(text));
+              }}
+            ></textarea>
+          <//>
+        </section>
+        <section class="lv-assistant-section">
+          ${permissions}
+        </section>
+        <section class="lv-assistant-section">
+          <${Field} label=${t('assistant.abilities')}>
+            <div class="lv-assistant-card">
+              ${CAPABILITIES.map(
+                ([name, label, hint]) => html`
+                  <${SwitchRow}
+                    key=${name}
+                    label=${t(label)}
+                    hint=${t(hint)}
+                    on=${caps[name]}
+                    onFlip=${flipCap(name)}
+                    disabled=${off}
+                  />
+                `,
+              )}
+            </div>
+          <//>
+        </section>
+      </div>
+      ${c.writable && html`<div class="lv-cfg-footnote">${t('cfg.appliesNextRun')}</div>`}
+    </div>
+  `;
+}
 
-    box.append(form);
-    if (c.writable) box.appendChild(el('div', 'lv-cfg-footnote', t('cfg.appliesNextRun')));
-    return box;
-  }
-
-  render();
-  return pane;
+/** @returns {{ node: HTMLElement, dispose: () => void }} */
+export function buildAssistantPane() {
+  const node = document.createElement('div');
+  node.className = 'lv-cfg-pane';
+  render(html`<${AssistantPane} />`, node);
+  return { node, dispose: () => render(null, node) };
 }

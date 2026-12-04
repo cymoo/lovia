@@ -53,11 +53,25 @@ export function createLogBlocks({ maxLines = 5000 } = {}) {
       i += part.length;
       total += part.length;
     }
-    while (blocks.length > 1 && total - blocks[0].lines >= maxLines) {
+  }
+
+  /** Keep to maxLines shown, the tail counted: whole blocks go from the top,
+   * then the first one's first lines. */
+  function trim() {
+    const keep = maxLines - (tail ? 1 : 0);
+    while (blocks.length > 1 && total - blocks[0].lines >= keep) {
       total -= blocks[0].lines;
       blocks.shift();
       trimmed = true;
     }
+    const first = blocks[0];
+    if (total <= keep || !first) return;
+    let cut = 0;
+    for (let n = total - keep; n > 0; n--) cut = first.text.indexOf('\n', cut) + 1;
+    first.text = first.text.slice(cut);
+    first.lines -= total - keep;
+    total = keep;
+    trimmed = true;
   }
 
   return {
@@ -66,6 +80,7 @@ export function createLogBlocks({ maxLines = 5000 } = {}) {
       const out = lineText.feed(chunk);
       addLines(out.lines);
       tail = out.tail;
+      trim();
       appends++;
     },
     /** `n` characters are missing here: at the start, or between two pages. */
@@ -78,6 +93,7 @@ export function createLogBlocks({ maxLines = 5000 } = {}) {
       tail = '';
       const note = t('log.gap', { n: n.toLocaleString() });
       blocks.push({ id: ++ids, kind: 'gap', text: note, lines: 0, sealed: true });
+      trim();
     },
     /** @returns {LogShown} */
     shown() {

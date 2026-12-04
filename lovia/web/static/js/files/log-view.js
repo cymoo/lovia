@@ -60,14 +60,28 @@ export function Log({ log, place }) {
 
   useLayoutEffect(() => {
     const box = place === null ? null : scroller();
-    if (!box) return;
+    const log = el.current;
+    if (!box || !log) return;
+    const atEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END;
     const onScroll = () => {
-      following.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END;
+      following.current = atEnd();
       setAway(!following.current);
     };
+    // A block that comes into view is laid out then, a frame or more after
+    // the scroll that brought it, and may stand taller than its lines said:
+    // the end moves with no scroll to tell. Go after it, or say it is away.
+    const resized = new ResizeObserver(() => {
+      if (following.current) toEnd();
+      else setAway(!atEnd());
+    });
+    resized.observe(log);
+    resized.observe(box);
     box.addEventListener('scroll', onScroll, { passive: true });
     if (following.current) toEnd();
-    return () => box.removeEventListener('scroll', onScroll);
+    return () => {
+      box.removeEventListener('scroll', onScroll);
+      resized.disconnect();
+    };
   }, [place]);
   useLayoutEffect(() => {
     if (log.appends && following.current) toEnd();

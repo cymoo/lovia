@@ -211,6 +211,21 @@ def test_copy_command_copy_log_and_download(page: Any, site: Site) -> None:
     assert href.endswith(f"/api/sessions/{chat}/processes/{proc['process_id']}/log")
 
 
+def test_the_viewers_more_menu_copies_the_command(page: Any, site: Site) -> None:
+    chat = new_chat()
+    command = "printf 'gamma\\n'"
+    site.start_command(chat, command, "Menu copy")
+    open_chat(page, site, chat)
+    open_background(page)
+    unfold_ended(page)
+    open_item(page, "Menu copy")
+    expect_log(page, "gamma\n")
+    page.click("#files-more")  # the guest's own entry, under what folded there
+    page.get_by_role("menuitem", name="Copy command").click()
+    expect(page.locator(".lv-toast")).to_contain_text("Content copied")
+    expect_clipboard(page, command)
+
+
 def test_a_command_without_output_says_so(page: Any, site: Site) -> None:
     chat = new_chat()
     site.start_command(chat, "true", "Nothing to say")
@@ -273,6 +288,85 @@ def test_a_long_log_says_what_it_left_out_and_follows_its_end(
     page.click(JUMP)
     expect(page.locator(JUMP)).to_be_hidden()
     assert body.evaluate(at_end)
+
+
+_SETTLED = """sel => new Promise((ok) => {
+    // The scroller's height unchanged for ten frames in a row: what late
+    // layout there was (blocks coming into view) is over.
+    const el = document.querySelector(sel);
+    let last = -1, same = 0, frames = 0;
+    const tick = () => {
+        same = el.scrollHeight === last ? same + 1 : 0;
+        last = el.scrollHeight;
+        if (same >= 10 || ++frames > 300) return ok(frames);
+        requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+})"""
+
+_LINES_SHOWN = """() => {
+    const log = document.querySelector('#files-viewer-body .lv-log');
+    const text = [...log.querySelectorAll(':scope > .lv-log-block')]
+        .map((b) => b.textContent).join('');
+    return text.replace(/\\n$/, '').split('\\n').length;
+}"""
+
+
+def test_a_big_log_of_long_lines_opens_at_its_end_and_shows_what_it_says(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    # 13,000 lines of 92 characters, wrapped in the panel: the blocks out of
+    # view stand for one row a line, and come into view taller than that.
+    words = " ".join(["abcdefghij"] * 7) + " abcdefghi"
+    command = (
+        f"awk 'BEGIN {{ for (i = 1; i <= 13000; i++) "
+        f'printf "line %05d {words}\\n", i }}\''
+    )
+    site.start_command(chat, command, "Long lines")
+    open_chat(page, site, chat)
+    open_background(page)
+    unfold_ended(page)
+    open_item(page, "Long lines")
+    expect(page.locator(LOG_NOTE)).to_contain_text("Showing the newest 5,000 lines")
+    page.wait_for_function(f"() => ({_LOG_TEXT})()?.endsWith('line 13000 {words}\\n')")
+    page.evaluate(_SETTLED, BODY)
+    body = page.locator(BODY)
+    left = "el => el.scrollHeight - el.scrollTop - el.clientHeight"
+    assert body.evaluate(left) < 24
+    expect(page.locator(JUMP)).to_be_hidden()
+    # As many lines as the note says, not a block's worth more.
+    assert page.evaluate(_LINES_SHOWN) == 5000
+    # Away from the end, the way back shows.
+    body.evaluate("el => { el.scrollTop = el.scrollHeight / 2; }")
+    expect(page.locator(JUMP)).to_be_visible()
+    page.click(JUMP)
+    page.evaluate(_SETTLED, BODY)
+    assert body.evaluate(left) < 24
+    expect(page.locator(JUMP)).to_be_hidden()
+
+
+def test_closing_the_reader_gives_the_keyboard_back_to_what_opened_it(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    site.start_command(chat, held_command(token(), "read me\\n"), "Reader")
+    page.set_viewport_size({"width": 1400, "height": 900})
+    open_chat(page, site, chat)
+    open_background(page)
+    open_item(page, "Reader")
+    expect_log(page, "read me\n")
+    # The panel is narrow: "Expand view" is folded into "⋯", and its item
+    # goes with the menu.
+    expect(page.locator("#files-fullscreen")).to_be_hidden()
+    page.click("#files-more")
+    page.get_by_role("menuitem", name="Expand view").click()
+    expect(page.locator("#file-modal")).to_have_attribute("open", "")
+    expect(page.locator("#file-modal-body .lv-log")).to_contain_text("read me")
+    page.keyboard.press("Escape")
+    expect(page.locator("#file-modal")).not_to_have_attribute("open", "")
+    expect(page.locator("#files-more")).to_be_focused()
+    expect_log(page, "read me\n")  # the log is back in the page
 
 
 def test_the_page_comes_back_with_its_tab_and_not_after_a_reload(

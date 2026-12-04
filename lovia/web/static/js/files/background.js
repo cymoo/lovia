@@ -6,7 +6,8 @@
 // the live runs); the commands are fetched here, when the server says they
 // changed (`processes_changed`) and when the list comes into view. The only
 // polls are for what no event tells: an open detail's (process-view.js,
-// task-view.js), and the steps of tasks at work while the list is on screen.
+// task-view.js), and the steps of tasks and last lines of commands at work
+// while the list is on screen.
 // The list's rules are background-items.js's; background-view.js draws them.
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
@@ -192,18 +193,22 @@ function render() {
   pollSteps(list);
 }
 
-// A task's step changes with no event: ask for the live runs again while a
-// row that shows one is on screen.
+// A task's step and a command's last line change with no event: ask for the
+// live runs, and the commands, again while a row that shows one is on screen.
 const STEPS_MS = 3000;
 let _stepsTimer = null;
+const runningOf = (live, kind) => live.some((i) => i.state === 'running' && i.kind === kind);
 function pollSteps({ live }) {
-  if (_stepsTimer || !onScreen() || !live.some((i) => i.state === 'running' && i.kind === 'task')) {
-    return;
-  }
+  if (_stepsTimer || !onScreen() || !(runningOf(live, 'task') || runningOf(live, 'cmd'))) return;
   _stepsTimer = setTimeout(() => {
     _stepsTimer = null;
-    // Its answer renders; a failed one doesn't, so look again either way.
-    if (onScreen()) void refreshRuns().finally(() => pollSteps(items()));
+    if (!onScreen()) return;
+    const now = items().live;
+    // Their answers render; a failed one doesn't, so look again either way.
+    void Promise.allSettled([
+      runningOf(now, 'task') && refreshRuns(),
+      runningOf(now, 'cmd') && loadProcs(),
+    ]).then(() => pollSteps(items()));
   }, STEPS_MS);
 }
 

@@ -164,6 +164,24 @@ def test_stop_on_a_tasks_page_asks_once_more(page: Any, site: Site) -> None:
     expect(page.locator(ANSWER_HEAD)).to_have_count(0)  # its last words: no report
 
 
+def test_escape_takes_back_a_tasks_page_confirm_stop_and_keeps_the_page(
+    page: Any, site: Site
+) -> None:
+    chat, gate = new_chat(), site.model.gate()
+    site.spawn(chat, "Wait here", Step(gate=gate, text="Waited."))
+    open_chat(page, site, chat)
+    open_background(page)
+    open_item(page, "Wait here")
+    stop = page.locator(ACTIONS).locator("button").first
+    stop.click()
+    expect(stop).to_have_text("Confirm stop")
+    page.keyboard.press("Escape")
+    # At once (the question lapses on its own after 4 s), and the page stays.
+    expect(stop).to_have_text("Stop", timeout=1000)
+    expect(stop).to_be_focused()
+    expect(page.locator(NAME)).to_contain_text("Wait here")
+
+
 def test_open_full_chat_goes_to_the_tasks_chat_and_back(page: Any, site: Site) -> None:
     chat = new_chat()
     task = site.spawn(chat, "Report back", Step(text="Reported."))

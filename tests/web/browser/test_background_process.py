@@ -259,7 +259,15 @@ def test_a_long_log_says_what_it_left_out_and_follows_its_end(
     at_end = "el => el.scrollHeight - el.scrollTop - el.clientHeight < 24"
     page.wait_for_function(f"() => ({at_end})(document.querySelector('{BODY}'))")
     expect(page.locator(JUMP)).to_be_hidden()
-    body.evaluate("el => { el.scrollTop = 0; }")
+    # Pages still arriving pull the log back to its end, so scroll up until
+    # one stays: on a slow runner the last page can land after the first try.
+    page.wait_for_function(
+        f"""() => {{
+            const body = document.querySelector('{BODY}');
+            body.scrollTop = 0;
+            return !document.querySelector('{JUMP}').hidden;
+        }}"""
+    )
     expect(page.locator(JUMP)).to_be_visible()
     expect(page.locator(JUMP)).to_have_text("Jump to latest")
     page.click(JUMP)

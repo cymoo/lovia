@@ -3,7 +3,7 @@
 // drawSessionList again on every change. The components keep no state but
 // the pager button a group's focus follows: a redraw is a diff, so a row,
 // the "⋯" a menu was opened from and focus stay put. The menus themselves are ui.js's openMenu; what they offer comes from
-// sessions.js (a chat's, the view's) and workspaces.js (a folder's).
+// sessions.js (a chat's, the view's) and workspaces/folder-menu.js (a folder's).
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef } from '../../vendor/preact-hooks.js';
 import { glyph } from '../ui/glyph.js';
@@ -12,14 +12,9 @@ import { html } from '../ui/preact-html.js';
 import { rowTip } from './session-list.js';
 import { openMenu } from '../ui/ui.js';
 import { shortAge } from '../core/util.js';
-import {
-  groupMenu,
-  hostLabel,
-  linkChats,
-  newChatIn,
-  workspaceGlyph,
-  workspaceName,
-} from '../core/workspaces.js';
+import { hostLabel, workspaceGlyph, workspaceName } from '../core/workspaces.js';
+import { groupMenu, newChatIn } from '../workspaces/folder-menu.js';
+import { linkChats } from '../workspaces/dialogs.js';
 
 /**
  * @typedef {import('./session-list.js').RowView} RowView

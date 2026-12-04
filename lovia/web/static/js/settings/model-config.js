@@ -1,6 +1,7 @@
-// model-config.js — the Settings "Search"/"Skills"/"About" panes (Models is
-// models-pane-view.js), the imperative form helpers the other Settings panes
-// share (the Preact ones are form-view.js's), the
+// model-config.js — the Settings "Search"/"Skills" panes (Models is
+// models-pane-view.js, About about-pane-view.js), the imperative form
+// helpers the other Settings panes share (the Preact ones are
+// form-view.js's), the
 // composer model chip, and the first-run setup hero. All of it exists only when
 // /api/info reports features.settings (the CLI's default agent); embedder
 // servers render none of this.
@@ -604,44 +605,6 @@ export function buildSkillsPane() {
   }
 
   render();
-  return pane;
-}
-
-// ---- About pane -----------------------------------------------------------
-
-export function buildAboutPane() {
-  const pane = el('div', 'lv-cfg-pane');
-  pane.appendChild(el('div', 'lv-cfg-pane-title', t('settings.tabAbout')));
-  const rows = el('div', 'lv-cfg-about');
-  const row = (label, value) => {
-    const r = el('div', 'lv-cfg-about-row');
-    r.appendChild(el('span', 'lv-cfg-about-label', label));
-    if (value instanceof HTMLElement) r.appendChild(value);
-    else r.appendChild(el('span', 'lv-cfg-about-value', value));
-    return r;
-  };
-  rows.appendChild(row(t('cfg.aboutVersion'), store.serverInfo?.version || '—'));
-  if (store.canConfigure) {
-    const scope = cfg()?.scope;
-    rows.appendChild(
-      row(
-        t('cfg.aboutConfig'),
-        scope ? `${scope.label}${scope.exists ? '' : ` ${t('cfg.scopeUnsaved')}`}` : '.lovia/config.json',
-      ),
-    );
-    // Where the rest is kept, for backing it up.
-    if (scope?.history) rows.appendChild(row(t('cfg.aboutHistory'), scope.history));
-    if (scope?.memory && cfg()?.assistant.memory) rows.appendChild(row(t('cfg.aboutMemory'), scope.memory));
-  }
-  const link = /** @type {HTMLAnchorElement} */ (el('a', 'lv-cfg-about-link', 'github.com/cymoo/lovia'));
-  link.href = 'https://github.com/cymoo/lovia';
-  link.target = '_blank';
-  link.rel = 'noreferrer';
-  rows.appendChild(row(t('cfg.aboutDocs'), link));
-  pane.appendChild(rows);
-  if (store.canConfigure) {
-    pane.appendChild(el('div', 'lv-cfg-footnote', t('cfg.aboutConfigNote')));
-  }
   return pane;
 }
 

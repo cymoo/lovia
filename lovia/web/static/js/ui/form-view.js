@@ -1,7 +1,7 @@
-// The parts of a Settings form drawn with Preact, shared by the panes that
-// are components (models-pane-view.js, mcp-pane-view.js). The same markup as
-// model-config.js's imperative builders, which the other panes still use.
-import { useState } from '../../vendor/preact-hooks.js';
+// The parts of a Settings form drawn with Preact, shared by the Settings
+// panes: the server's forms (`lv-cfg-` names) and this browser's rows
+// (`lv-settings-` names, General and Appearance).
+import { useRef, useState } from '../../vendor/preact-hooks.js';
 import { glyph } from './glyph.js';
 import { t } from '../core/i18n.js';
 import { html } from './preact-html.js';
@@ -25,10 +25,12 @@ export const focusLost = () => {
 
 /**
  * A label over its control, and a hint under it. `id`: the control it names.
- * `aside`: drawn beside the label, on its row.
- * @param {{ label: string, id?: string, hint?: string, aside?: any, hidden?: boolean, children?: any }} props
+ * `aside`: drawn beside the label, on its row. `foot`: under the hint.
+ * @param {{ label: string, id?: string, hint?: string, aside?: any, foot?: any, hidden?: boolean,
+ *   children?: any }} props
  */
-export function Field({ label, id = undefined, hint = undefined, aside = undefined, hidden = false, children }) {
+export function Field(props) {
+  const { label, id = undefined, hint = undefined, aside = undefined, foot = null, hidden = false, children } = props;
   const name = html`
     <label class="lv-cfg-label" for=${id}>
       ${label}
@@ -46,7 +48,113 @@ export function Field({ label, id = undefined, hint = undefined, aside = undefin
         : name}
       ${children}
       ${hint && html`<div class="lv-cfg-hint">${hint}</div>`}
+      ${foot}
     </div>
+  `;
+}
+
+/** A plain note above a form. @param {{ text: string }} props */
+export function Notice({ text }) {
+  return html`
+    <div class="lv-cfg-notice" role="note">
+      ${text}
+    </div>
+  `;
+}
+
+/**
+ * An on/off switch, controlled: `onFlip` gets the state asked for.
+ * @param {{ on: boolean, onFlip: (on: boolean) => void, label?: string, disabled?: boolean,
+ *   ref?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
+ */
+export function Switch({ on, onFlip, label = undefined, disabled = undefined, ref = undefined }) {
+  return html`
+    <button
+      ref=${ref}
+      class="lv-switch"
+      type="button"
+      role="switch"
+      aria-checked=${String(on)}
+      aria-label=${label}
+      disabled=${disabled}
+      onClick=${() => onFlip(!on)}
+    >
+      <span class="lv-switch-knob"></span>
+    </button>
+  `;
+}
+
+/**
+ * A form's switch on a row of its own: label and hint on the left, the
+ * switch on the right. A click anywhere on the row flips it.
+ * @param {{ label: string, hint?: string, on: boolean, onFlip: (on: boolean) => void,
+ *   disabled?: boolean }} props
+ */
+export function SwitchRow({ label, hint = undefined, on, onFlip, disabled = undefined }) {
+  const sw = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const onClick = (/** @type {MouseEvent} */ e) => {
+    const node = sw.current;
+    if (node && !node.contains(/** @type {Node} */ (e.target))) node.click();
+  };
+  return html`
+    <div class="lv-cfg-switch-row" onClick=${onClick}>
+      <div class="lv-cfg-switch-text">
+        <span class="lv-cfg-label">${label}</span>
+        ${hint ? html`<div class="lv-cfg-hint">${hint}</div>` : null}
+      </div>
+      <${Switch}
+        ref=${sw}
+        on=${on}
+        onFlip=${onFlip}
+        label=${label}
+        disabled=${disabled}
+      />
+    </div>
+  `;
+}
+
+/**
+ * A <select> of `[value, label]` options, controlled.
+ * @param {{ options: [string, string][], value: string, onPick: (v: string) => void,
+ *   className?: string, id?: string, disabled?: boolean }} props
+ */
+export function Select({ options, value, onPick, className = 'lv-dialog-input', id = undefined, disabled = undefined }) {
+  return html`
+    <select
+      class=${className}
+      id=${id}
+      disabled=${disabled}
+      value=${value}
+      onChange=${(/** @type {any} */ e) => onPick(e.currentTarget.value)}
+    >
+      ${options.map(([v, text]) => html`<option key=${v} value=${v}>${text}</option>`)}
+    </select>
+  `;
+}
+
+/** Settings rows that belong together, on one card. @param {{ children?: any }} props */
+export function SettingsGroup({ children }) {
+  return html`<div class="lv-settings-group">${children}</div>`;
+}
+
+/**
+ * A row of this browser's settings: its name, a hint under it, its control
+ * at the end. A <label>, so a click on the text works the control — unless
+ * that is a radio group (`group`), whose every click a label would forward
+ * to its first radio.
+ * @param {{ label: string, hint?: string, group?: boolean, part?: string, extra?: string,
+ *   children?: any }} props
+ */
+export function SettingsRow({ label, hint = undefined, group = false, part = undefined, extra = undefined, children }) {
+  const Row = group ? 'div' : 'label';
+  return html`
+    <${Row} class=${cls('lv-settings-row', extra)} data-part=${part}>
+      <span class="lv-settings-text">
+        <span class="lv-settings-label">${label}</span>
+        ${hint ? html`<span class="lv-settings-hint">${hint}</span>` : null}
+      </span>
+      ${children}
+    </${Row}>
   `;
 }
 
@@ -179,9 +287,5 @@ export function BackButton({ onClick }) {
  */
 export function ReadOnlyNotice({ config }) {
   if (config.writable !== false) return null;
-  return html`
-    <div class="lv-cfg-notice" role="note">
-      ${t('cfg.readOnly', { file: config.scope.label })}
-    </div>
-  `;
+  return html`<${Notice} text=${t('cfg.readOnly', { file: config.scope.label })} />`;
 }

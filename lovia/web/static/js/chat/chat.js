@@ -96,6 +96,7 @@ import {
 import { renderEmptyState } from './chat-welcome.js';
 import { pollForTitle, stopTitlePolling } from './chat-title.js';
 import { noteEvent, openStream, requestStop, streamEnd } from './run-session.js';
+import { createHistory, loadEarlier, loadHistory, refetchedHistory } from './history-window.js';
 import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './chat-attachments.js';
 
 // Moved to the modules above; still exported from here.
@@ -925,7 +926,7 @@ function decideApproval(id, outcome, title) {
   // What the history drew under itself is answered: a redraw asks the server
   // what waits now, so the card does not come back (nor, on a send that
   // failed, stay away) — and one already asking is from before the answer.
-  _historyStale = true;
+  _history.stale = true;
   _viewVersion++;
   entry.outcome = outcome;
   entry.title = title ?? (ranAfter(outcome) ? '' : outcomeText(outcome));
@@ -1055,7 +1056,7 @@ function findQuestionNode(id) {
 function settleQuestion(node, answer) {
   if (!node || node.classList.contains('lv-resolved')) return;
   // As an answered approval: a redraw asks the server, none uses an older answer.
-  _historyStale = true;
+  _history.stale = true;
   _viewVersion++;
   node.classList.add('lv-resolved');
   const head = node.querySelector('.lv-question-head');
@@ -1556,7 +1557,7 @@ function describeMessage(turn) {
   let ref = /** @type {HTMLElement | null} */ (user)?.dataset.ref ?? null;
   if (!user && turn.dataset.question) {
     // Its question is above the rendered window: the history still has it.
-    const cached = _historyEntries.filter((e) => e.role === 'user');
+    const cached = _history.entries.filter((e) => e.role === 'user');
     ref = cached[Number(turn.dataset.question)]?.ref ?? null;
   }
   const bubble = turn.querySelector('.lv-bubble');
@@ -1666,7 +1667,7 @@ function stampRefs(refs) {
   const skip = refs.length - users.length;
   // A turn the snapshot rendered is in the history "Load earlier" redraws
   // from too, at its absolute ordinal (live ones aren't): name it there.
-  const cached = _historyEntries.filter((e) => e.role === 'user');
+  const cached = _history.entries.filter((e) => e.role === 'user');
   users.forEach((node, i) => {
     const turn = /** @type {HTMLElement} */ (node);
     turn.dataset.ref = refs[skip + i];
@@ -1874,59 +1875,24 @@ function resumePendingResend() {
 }
 
 // ---- History rendering --------------------------------------------------
-// The transcript renders a bounded tail of the history; earlier chunks load
-// on demand. Full replay of a months-long chat froze the tab on open — the
-// DOM cost, not the fetch, is the bottleneck (entries are already in hand).
-const HISTORY_PAGE = 150; // entries per window step
-let _historyEntries = [];
-let _historyStart = 0; // index of the first rendered entry
-// What the session says sits under its history (its `waiting` or
-// `last_error`), drawn again with every window: it comes and goes stale with
-// the entries, never on its own. Null draws nothing (a snapshot, a rewind).
-/** @type {{ active_run_id?: string | null, waiting?: any, last_error?: any } | null} */
-let _historyTail = null;
-// Turns streamed live since the history loaded aren't in _historyEntries, so
-// "load earlier" refetches before it redraws; until a run starts, the copy in
-// hand is the history and a chat of thousands of entries needn't travel again.
-let _historyStale = false;
+// The history in hand and the window of it on screen (history-window.js).
+const _history = createHistory();
 // Any run activity — another tab's run in this chat, a reconnect's catch-up —
 // may have grown the history behind this copy's back.
 store.on('runs-changed', () => {
-  _historyStale = true;
+  _history.stale = true;
 });
-
-// Snap a window start back onto the nearest user turn so the window opens on
-// a whole turn — but never further back than a page, and never forward: a
-// tool loop longer than a page (an agentic chat's normal shape) has no user
-// turn to find, and snapping forward to the next one after the loop both
-// shrank the first window to the last exchange and left "load earlier" with
-// nowhere to go. Mid-turn starts render fine: results are paired from the
-// full history, and an orphan result at the start is skipped.
-function alignHistoryStart(idx) {
-  if (idx <= 0) return 0;
-  idx = Math.min(idx, _historyEntries.length - 1);
-  const floor = Math.max(0, idx - HISTORY_PAGE);
-  for (let i = idx; i >= floor; i--) {
-    if (_historyEntries[i].role === 'user') return i;
-  }
-  return idx;
-}
 
 /**
  * Replace the transcript with a session's history entries (paged internally).
  * @param {any[]} entries Transcript entries from the session API.
- * @param {{ active_run_id?: string | null, waiting?: any, last_error?: any } | null} [tail]
+ * @param {import('./history-window.js').HistoryTail | null} [tail]
  *   The session detail the entries came in: what its last run left under
  *   them is drawn too (drawHistoryTail).
  */
 export function renderHistory(entries, tail = null) {
-  _historyEntries = Array.isArray(entries) ? entries : [];
-  _historyTail = tail;
-  // A re-attach snapshot renders mid-run: the live tail keeps arriving after
-  // it, so that copy is stale from the start.
-  _historyStale = !!store.streaming;
-  _historyStart = alignHistoryStart(_historyEntries.length - HISTORY_PAGE);
-  emitHistoryTouches(_historyEntries);
+  loadHistory(_history, entries, tail, { streaming: !!store.streaming });
+  emitHistoryTouches(_history.entries);
   renderHistoryWindow({ stickBottom: true });
 }
 
@@ -1972,7 +1938,7 @@ function syncLoadEarlier() {
 // stale — even if a whole run began and ended while it was out.
 let _viewVersion = 0;
 
-// "Load earlier" redraws the whole window from _historyEntries, so when a run
+// "Load earlier" redraws the whole window from the history in hand, so when a run
 // has streamed turns since they were fetched it refetches them first: those
 // turns aren't in the snapshot and would vanish. History only grows at the
 // tail, so the window's start index holds across the refetch. A redraw
@@ -1982,7 +1948,7 @@ async function loadEarlierHistory() {
   const el = document.getElementById('transcript');
   const sessionId = store.sessionId;
   if (!el || !sessionId || store.streaming) return;
-  if (_historyStale) {
+  if (_history.stale) {
     const btn = /** @type {HTMLButtonElement | null} */ (
       el.querySelector('.lv-load-earlier')
     );
@@ -2014,16 +1980,11 @@ async function loadEarlierHistory() {
     const superseded =
       store.chatEpoch !== epoch || store.sessionId !== sessionId || _viewVersion !== version;
     if (!data || superseded) return;
-    _historyEntries = Array.isArray(data.entries) ? data.entries : [];
-    _historyTail = data;
-    // Still stale: a refetch right after Stop can land before the
-    // interrupted run is persisted, so only a full redraw (renderHistory)
-    // vouches for the copy. Clamp, too — such a refetch is shorter.
-    _historyStart = Math.min(_historyStart, _historyEntries.length);
+    refetchedHistory(_history, data.entries, data);
   }
   const prevHeight = el.scrollHeight;
   const prevTop = el.scrollTop;
-  _historyStart = alignHistoryStart(_historyStart - HISTORY_PAGE);
+  loadEarlier(_history);
   renderHistoryWindow({ stickBottom: false });
   // Keep the viewport anchored on the content it was showing.
   requestAnimationFrame(() => {
@@ -2036,7 +1997,7 @@ function renderHistoryWindow({ stickBottom }) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return;
   _viewVersion++;
-  const entries = _historyEntries;
+  const { entries, start } = _history;
   // Swapping the transcript collapses scrollHeight and snaps scrollTop to 0,
   // firing a 'scroll' event the handler would misread as the user scrolling up
   // — which disables sticky-bottom. Guard the swap exactly like scrollDown()
@@ -2122,21 +2083,21 @@ function renderHistoryWindow({ stickBottom }) {
   // window may start mid-transcript.
   _userTurnCount = entries.filter((e) => e.role === 'user').length;
   let userIdx = entries
-    .slice(0, _historyStart)
+    .slice(0, start)
     .filter((e) => e.role === 'user').length;
 
-  if (_historyStart > 0) {
+  if (start > 0) {
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-load-earlier';
-    more.textContent = t('chat.loadEarlier', { n: _historyStart });
+    more.textContent = t('chat.loadEarlier', { n: start });
     more.addEventListener('click', loadEarlierHistory);
     transcriptEl.appendChild(more);
     syncLoadEarlier(); // a re-attach snapshot draws it mid-run
   }
 
   let currentBubble = null;
-  for (const it of entries.slice(_historyStart)) {
+  for (const it of entries.slice(start)) {
     if (it.role === 'user') {
       currentBubble = null;
       if (it.timestamp) {
@@ -2259,11 +2220,12 @@ function renderHistoryWindow({ stickBottom }) {
  * all of that afresh.
  */
 function drawHistoryTail() {
-  if (!_historyTail || _historyTail.active_run_id || store.streaming) return;
-  const { waiting, last_error: lastError } = _historyTail;
+  const tail = _history.tail;
+  if (!tail || tail.active_run_id || store.streaming) return;
+  const { waiting, last_error: lastError } = tail;
   if (waiting) showWaitingCard(waiting);
   else if (lastError) showLastError(lastError);
-  else maybeRestoreFollowups(_historyEntries);
+  else maybeRestoreFollowups(_history.entries);
 }
 
 // ---- Scroll ------------------------------------------------------------
@@ -3045,7 +3007,7 @@ async function* readStream(res, flags) {
 function enterStreamingUI() {
   store.streaming = true;
   _viewVersion++; // the run draws new turns
-  _historyStale = true;
+  _history.stale = true;
   syncAttachButton();
   syncLoadEarlier();
   document.getElementById('reconnect-row')?.remove(); // superseded by a live stream

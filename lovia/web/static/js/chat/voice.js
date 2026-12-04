@@ -166,7 +166,11 @@ function tick() {
 async function start(by) {
   if (!roots || live || busyElsewhere()) return;
   const chat = composerChat({ mint: true });
-  if (!chat || kept.has(chat)) return;
+  if (!chat) return;
+  // A new take replaces a discarded one; one still working or failed waits.
+  const prior = kept.get(chat);
+  if (prior?.phase === 'dropped') forget(prior);
+  else if (prior) return;
   const blocked = captureBlocked();
   if (blocked) {
     toast(t(blocked === 'insecure' ? 'voice.insecure' : 'voice.unsupported'), {
@@ -350,15 +354,18 @@ function onKeyDown(e) {
     return;
   }
   if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-  const phase = shown()?.phase;
-  if (phase !== 'asking' && phase !== 'recording' && phase !== 'working') return;
+  const take = shown();
+  const phase = take?.phase;
+  if (phase !== 'asking' && phase !== 'recording' && phase !== 'working' && phase !== 'dropped') return;
   if (document.querySelector('dialog[open]')) return;
   // Only from the composer or neutral ground: Esc pressed in a menu or a
   // search box is meant for that.
   const ae = document.activeElement;
   if (ae && ae !== document.body && !composer()?.contains(ae)) return;
   e.preventDefault();
-  cancel();
+  // A second Esc lets the discarded take go for good.
+  if (take && phase === 'dropped') forget(take);
+  else cancel();
 }
 
 function onKeyUp(e) {

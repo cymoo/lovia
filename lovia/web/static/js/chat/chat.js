@@ -1982,15 +1982,37 @@ async function loadEarlierHistory() {
     if (!data || superseded) return;
     refetchedHistory(_history, data.entries, data);
   }
-  const prevHeight = el.scrollHeight;
-  const prevTop = el.scrollTop;
+  const anchor = viewAnchor(el);
   loadEarlier(_history);
   renderHistoryWindow({ stickBottom: false });
-  // Keep the viewport anchored on the content it was showing.
+  // Keep the viewport anchored on the turn it was showing. Not by the height
+  // the redraw added: offscreen turns (content-visibility) count a
+  // placeholder height there, not the one they lay out at.
   requestAnimationFrame(() => {
-    el.scrollTop = el.scrollHeight - prevHeight + prevTop;
+    const turn = anchor && el.querySelector(`.lv-turn[data-user-turn="${anchor.turn}"]`);
+    if (turn) {
+      el.scrollTop += turn.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
+    }
     _lastScrollTop = el.scrollTop;
   });
+}
+
+/**
+ * The user turn the reader is at — the last one starting at or above the
+ * view's top, else the first — and where it sits relative to that top.
+ * @param {HTMLElement} el The transcript.
+ * @returns {{ turn: string, offset: number } | null}
+ */
+function viewAnchor(el) {
+  const top = el.getBoundingClientRect().top;
+  /** @type {{ turn: string, offset: number } | null} */
+  let found = null;
+  for (const turn of el.querySelectorAll('.lv-turn.lv-user[data-user-turn]')) {
+    const offset = turn.getBoundingClientRect().top - top;
+    if (found && offset > 0) break;
+    found = { turn: /** @type {HTMLElement} */ (turn).dataset.userTurn ?? '', offset };
+  }
+  return found;
 }
 
 function renderHistoryWindow({ stickBottom }) {
@@ -2408,6 +2430,11 @@ async function applyEvent({ event, data }, stream) {
       // The run this view follows (stream.runId, set by noteEvent) is what a
       // message queued now waits on.
       _runUsage = null;
+      // A run that failed for good offered "send a message to continue" (and
+      // its settings): a run admitted in this chat has answered that offer.
+      for (const hint of document.querySelectorAll('#transcript .lv-continue-hint')) {
+        hint.parentElement?.remove();
+      }
       if (data.run_id) store.shownRuns.add(data.run_id); // its outcome is on screen
       updateSendEnabled(); // a message can queue behind it now
       _onAdmit?.(data.run_id);
@@ -3936,8 +3963,12 @@ async function steerNow(message, attachments = []) {
   // Raced the run's end: keep the bubble muted and deliver the message
   // as its own turn once the stream settles — the next run re-injects it
   // (drainPendingResend) or it seeds a fresh run (resumePendingResend).
-  if (outcome === 'refused') _pendingResend.push({ message, attachments, node });
-  else if (outcome === 'unknown' && sid) {
+  if (outcome === 'refused') {
+    _pendingResend.push({ message, attachments, node });
+    // The refusal came after the stream had settled, so its end won't seed
+    // the run: send it now, as its own run.
+    if (!store.streaming && store.sessionId === sid) resumePendingResend();
+  } else if (outcome === 'unknown' && sid) {
     parkUnsure(sid, node, { text: message, attachments }, after);
   }
 }

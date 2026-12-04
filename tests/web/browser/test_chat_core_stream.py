@@ -1,0 +1,154 @@
+"""A message's run as the chat draws it (``chat/chat.js``): the user's
+bubble, the reply streaming into its own bubble, and once the run is done
+the reply's footer, the follow-up questions and the chat's row in the
+sidebar.
+
+The model is a stub in this process (``_chat_core_site.py``) that streams
+its reply in pieces and holds between them while a test looks. Skipped
+without ``playwright``.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Iterator
+
+import pytest
+
+from ._chat_core_site import (
+    FOLLOWUPS,
+    Model,
+    Step,
+    busy,
+    fresh_model,  # noqa: F401  (a fixture)
+    hold,
+    model,  # noqa: F401  (a fixture)
+    replies,
+    stop_button,
+    users,
+)
+from ._chat_widgets_site import (
+    Site,
+    config,
+    idle,
+    open_app,
+    send,
+    serving_site,
+    wait_for_session,
+)
+from ._harness import (
+    browser,  # noqa: F401  (a fixture)
+    expect,
+    new_page,
+)
+
+pytestmark = pytest.mark.browser
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (shadows the imported fixture)
+    conf = config(model.url, followups=True)
+    with serving_site(tmp_path_factory.mktemp("stream"), conf) as s:
+        yield s
+
+
+@pytest.fixture
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the imported fixture)
+    with new_page(browser) as fresh:
+        yield fresh
+
+
+def row(page: Any, title: str) -> Any:
+    name = page.locator(".lv-session-title", has_text=re.compile(f"^{title}$"))
+    return page.locator("#sessions-list .lv-session-item").filter(has=name)
+
+
+def test_a_reply_streams_into_its_own_bubble_and_settles(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    more = hold()
+    model.script("stream-1", Step(parts=["Hello ", more, "world."]))
+    open_app(page, site.url)
+    send(page, "stream-1: say hello")
+
+    expect(users(page)).to_have_count(1)
+    expect(users(page).first.locator(".lv-body")).to_have_text("stream-1: say hello")
+    expect(replies(page)).to_have_count(1)
+    reply = replies(page).first
+    # The first piece is on screen while the rest is held.
+    expect(reply.locator(".lv-body")).to_have_text("Hello")
+    busy(page)
+    expect(stop_button(page)).to_be_visible()
+    expect(page.locator("#prompt")).to_have_attribute(
+        "placeholder", "Send after this run…"
+    )
+    expect(reply.locator(".lv-btn-copy")).to_have_count(0)
+
+    more.set()
+    expect(reply.locator(".lv-body")).to_have_text("Hello world.")
+    idle(page)
+    expect(stop_button(page)).to_be_hidden()
+    expect(page.locator("#prompt")).to_have_attribute("placeholder", "Send a message…")
+    expect(replies(page)).to_have_count(1)  # one bubble, start to end
+    expect(reply).not_to_have_class(re.compile(r"\blv-streaming\b"))
+    # Its footer: when, the tokens it took, a copy of the reply.
+    footer = reply.locator(".lv-turn-footer")
+    expect(footer.locator(".lv-timestamp")).not_to_be_empty()
+    expect(footer.locator(".lv-usage")).to_have_text("1.2k tok")
+    expect(footer.get_by_role("button", name="Copy message")).to_have_count(1)
+    # The user's own message can be edited, the reply regenerated.
+    expect(users(page).first.get_by_role("button", name="Edit & resend")).to_have_count(
+        1
+    )
+    expect(reply.get_by_role("button", name="Regenerate response")).to_have_count(1)
+
+
+def test_a_settled_reply_offers_follow_ups_that_send(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    model.script("stream-2", Step(text="First answer."), Step(text="Second answer."))
+    open_app(page, site.url)
+    send(page, "stream-2: begin")
+    idle(page)
+    chips = page.get_by_role("group", name="Suggested follow-ups").get_by_role("button")
+    expect(chips).to_have_text(list(FOLLOWUPS))
+
+    chips.first.click()
+    expect(users(page)).to_have_count(2)
+    expect(users(page).nth(1).locator(".lv-body")).to_have_text(FOLLOWUPS[0])
+    expect(replies(page).nth(1).locator(".lv-body")).to_have_text("Second answer.")
+    idle(page)
+    # One group, for the latest reply.
+    expect(page.get_by_role("group", name="Suggested follow-ups")).to_have_count(1)
+    expect(page.locator("#transcript > #followups")).to_be_visible()
+    expect(page.locator("#transcript > :last-child")).to_have_id("followups")
+
+
+def test_a_new_chat_takes_its_row_in_the_sidebar(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    site.chats()
+    held_reply = hold()
+    model.script("stream-3", Step(gate=held_reply))
+    open_app(page, site.url)
+    expect(page.locator("#sessions-list .lv-session-item")).to_have_count(0)
+    send(page, "stream-3: a new chat")
+    chat_id = wait_for_session(page)
+    # On the list while its first run is still going, marked as running.
+    expect(page.locator("#sessions-list .lv-session-item")).to_have_count(1)
+    first = page.locator("#sessions-list .lv-session-item").first
+    expect(first).to_have_class(re.compile(r"\blv-active\b"))
+    expect(first).to_have_class(re.compile(r"\blv-running\b"))
+    assert page.url.endswith(f"session={chat_id}")
+
+    held_reply.set()
+    idle(page)
+    expect(row(page, "A title")).to_have_count(1)
+    expect(row(page, "A title")).not_to_have_class(re.compile(r"\blv-running\b"))
+    expect(page.locator("#chat-title")).to_have_text("A title")

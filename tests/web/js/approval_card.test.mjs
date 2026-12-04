@@ -154,6 +154,19 @@ test('the tray keeps what it shows, replaces a reused id, adds at the end', () =
   assert.deepEqual(nextTray(items, new Map()), { items: [], added: [] });
 });
 
+test('a tray card offered again starts from what it held, for its request only', () => {
+  const task = { id: 't1', title: '' };
+  const call = { id: 'k1', name: 'shell', arguments: '{"command": "ls"}' };
+  const draft = { picked: ['shell:ls'], typed: 'why' };
+  const want = new Map([['t1:k1', { task, call }]]);
+  const { items } = nextTray([], want, new Map([[JSON.stringify(call), draft]]));
+  assert.equal(items[0].draft, draft);
+  const reused = { ...call, arguments: '{"command": "pwd"}' };
+  const other = nextTray([], new Map([['t1:k1', { task, call: reused }]]), new Map([[JSON.stringify(call), draft]]));
+  assert.equal(other.items[0].draft, null);
+  assert.equal(nextTray([], want).items[0].draft, null);
+});
+
 test('a tray card says whose it is', () => {
   const run = (task) =>
     nextTray([], new Map([['k', { task, call: { id: 'c', name: 'shell', arguments: '{"command": "ls"}' } }]]))

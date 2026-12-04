@@ -764,10 +764,11 @@ function resetChatView() {
 
 /**
  * @param {{ id: string, name: string, arguments: string, reason?: string, scopes?: string[], granted?: boolean, expires_at?: number | null }} call
- * @param {{ restored?: boolean }} [opts] `restored`: drawn with the chat's
- *   history, not just asked — no announcement, no focus.
+ * @param {{ restored?: boolean, draft?: import('./approval-card.js').CardDraft | null }} [opts]
+ *   `restored`: drawn with the chat's history, not just asked — no
+ *   announcement, no focus. `draft`: what the card starts from.
  */
-function appendApproval(call, { restored = false } = {}) {
+function appendApproval(call, { restored = false, draft = null } = {}) {
   if (!store.bubble) return;
   const scopes = call.scopes ?? [];
   // Newest wins: a provider may reuse a call id across turns, and a frame is
@@ -801,19 +802,23 @@ function appendApproval(call, { restored = false } = {}) {
     // approval_resolved already in (a send whose response was lost after
     // the server acted) — nor once the chat or the request on screen is
     // another. A resolution arriving after this restore removes the card.
-    failed: (err) => {
-      if (err.code === 'approval_not_found') return;
+    // It comes back as the person left it.
+    failed: (err, left) => {
+      if (err.code === 'approval_not_found') {
+        node.remove(); // gone at the click, unless the chat no longer held it
+        return;
+      }
       const entry = store.approvals.get(call.id);
       if (store.sessionId !== sessionId || entry?.call !== call || entry.settled) return;
       findToolNode(call.id)?.querySelector('summary > .lv-tool-approval')?.remove();
       toast(t('approval.notSent'), { type: 'error' });
       const bubble = store.bubble;
       if (entry.suspended) store.bubble = entry.bubble ?? bubble;
-      appendApproval(call, { restored: !!entry.suspended });
+      appendApproval(call, { restored: !!entry.suspended, draft: left });
       if (entry.suspended) suspendApproval(call.id);
       store.bubble = bubble;
     },
-  });
+  }, draft);
   const entry = store.approvals.get(call.id);
   entry.card = node;
   entry.bubble = store.bubble;
@@ -1714,11 +1719,24 @@ function finalizeCurrentAssistantTurn() {
   store.body = null;
   store.rawText = '';
   store.toolNodes.clear();
-  store.approvals.clear();
+  settleApprovals();
   store.reasoningNode = null;
   store.reasoningText = '';
   store.reasoningStart = 0;
   store.reasoningEnd = 0;
+}
+
+/**
+ * The turn is over: a card still waiting goes with it (a stop, a failure —
+ * its run no longer asks, and a reconnect asks again), but one its run
+ * suspended on stays, and its request with it: answering it resumes the run.
+ */
+function settleApprovals() {
+  for (const [id, entry] of store.approvals) {
+    if (entry.suspended && entry.card) continue;
+    entry.card?.remove();
+    store.approvals.delete(id);
+  }
 }
 
 /**
@@ -3312,7 +3330,7 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
  *   was consumed (however it ended), 'norun' when there was nothing to attach
  *   to, 'error' when the attach request itself failed.
  */
-export async function runReconnect(sessionId) {
+async function runReconnect(sessionId) {
   enterStreamingUI();
   startAssistantTurn();
   // The run began before this page did: its start is on the live-run row.
@@ -3395,6 +3413,27 @@ export async function runReconnect(sessionId) {
     }
   }
   return outcome;
+}
+
+/**
+ * Follow the chat's run on screen (a chat opened while it runs, a card's
+ * answer that resumed it). One gone by the time the page asks — it ended, or
+ * suspended, after the view on screen was fetched — left that view short of
+ * its end: the chat is drawn again as it now stands.
+ * @param {string} sessionId
+ */
+export async function followRun(sessionId) {
+  if (store.streaming) return;
+  if ((await runReconnect(sessionId)) !== 'norun') return;
+  const epoch = store.chatEpoch;
+  let data;
+  try {
+    data = await api.getSession(sessionId);
+  } catch {
+    return;
+  }
+  if (store.chatEpoch !== epoch || store.sessionId !== sessionId || store.streaming) return;
+  store.emit('render-history', data.entries || [], data);
 }
 
 /** Reset the chat view to the empty new-session state; detaches from any live run (which keeps streaming server-side). */

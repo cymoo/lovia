@@ -83,9 +83,10 @@ export function scopeReach(scope) {
  * then be left out — so the common case stays one click, and a broad scope
  * (`python`, `git`) need not ride along with harmless ones.
  * @param {string[]} scopes the request's own, in its order
+ * @param {string[]} [from] picked before: a card offered again keeps its pick
  */
-export function scopePick(scopes) {
-  const picked = new Set();
+export function scopePick(scopes, from = []) {
+  const picked = new Set(from.filter((s) => scopes.includes(s)));
   return {
     /** @returns {'none' | 'some' | 'all'} */
     state() {

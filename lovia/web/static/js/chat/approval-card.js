@@ -24,6 +24,13 @@ import {
  */
 
 /**
+ * What the person left on a card: the scopes picked, the reason typed. A
+ * card offered again, its decision having never reached the server, starts
+ * from it.
+ * @typedef {{ picked: string[], typed: string }} CardDraft
+ */
+
+/**
  * What a card shows. The question leads; the server's reason (only when
  * something stands out) goes under it; the call itself stays visible below,
  * because a summary can be wrong and the arguments cannot.
@@ -130,9 +137,10 @@ export function rememberedFace(res, kept) {
  * One card in the tray: a task's request, by `${task}:${call}`, with what it
  * shows. Whose it is leads the card (`title`, and its name `label`):
  * otherwise it reads as the chat's own. `n`: no other item's, so a request
- * asked again under a reused id is drawn as another card.
+ * asked again under a reused id is drawn as another card. `draft`: what the
+ * card starts from.
  * @typedef {{ n: number, key: string, task: any, call: ApprovalCall, request: string,
- *   face: CardFace, title: string, label: string }} TrayItem
+ *   face: CardFace, title: string, label: string, draft: CardDraft | null }} TrayItem
  */
 
 let _items = 0;
@@ -146,9 +154,11 @@ let _items = 0;
  * megabytes, and the runs snapshot refreshes on every run's status.
  * @param {TrayItem[]} items
  * @param {Map<string, { task: any, call: ApprovalCall }>} want
+ * @param {Map<string, CardDraft>} [drafts] by request: what a card offered
+ *   again starts from
  * @returns {{ items: TrayItem[], added: TrayItem[] }}
  */
-export function nextTray(items, want) {
+export function nextTray(items, want, drafts = new Map()) {
   const kept = items.filter((item) => {
     const wanted = want.get(item.key);
     return wanted && item.request === JSON.stringify(wanted.call);
@@ -160,7 +170,9 @@ export function nextTray(items, want) {
     const face = cardFace(call);
     const title = taskName(task);
     const label = `${t('task.approvalFrom')} ${title}: ${face.heading}`;
-    added.push({ n: ++_items, key, task, call, request: JSON.stringify(call), face, title, label });
+    const request = JSON.stringify(call);
+    const draft = drafts.get(request) ?? null;
+    added.push({ n: ++_items, key, task, call, request, face, title, label, draft });
   }
   return { items: [...kept, ...added], added };
 }

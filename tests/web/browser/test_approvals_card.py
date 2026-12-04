@@ -602,11 +602,6 @@ def test_a_mode_switch_decides_a_waiting_card(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a stop leaves the card with buttons that do nothing (the chat "
-    "forgets its approvals when the stream ends)",
-)
 def test_a_stop_takes_the_waiting_card(
     page: Any,
     site: Site,
@@ -615,4 +610,44 @@ def test_a_stop_takes_the_waiting_card(
     asked(page, site, model, shell("touch st.txt"))
     page.click("#stop")
     idle(page)
-    expect(card(page)).to_have_count(0, timeout=2000)
+    expect(card(page)).to_have_count(0)
+
+
+def test_a_failed_decision_keeps_what_the_card_was_given(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    asked(page, site, model, shell("touch kp1 && mkdir -p kp2"), Turn(text="Made."))
+    sent = decisions(page)
+    ask = card(page)
+    always = ask.get_by_role("group", name=ALWAYS)
+    ask.get_by_role("textbox", name=REASON).fill("only\nthe touch")
+    always.get_by_role("button", name="mkdir *").click()
+    page.route("**/api/chat/approve", lambda route: route.abort())
+
+    def as_left() -> None:
+        expect(ask.get_by_role("textbox", name=REASON)).to_have_value("only\nthe touch")
+        expect(always.get_by_role("button", name="mkdir *")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        expect(always.get_by_role("button", name="touch *")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+        expect(always.get_by_role("checkbox")).to_be_checked(indeterminate=True)
+
+    with page.expect_event("requestfailed"):
+        ask.get_by_role("button", name="Approve").click()
+    expect(page.locator(".lv-toast", has_text=NOT_SENT).first).to_be_visible()
+    as_left()
+    with page.expect_event("requestfailed"):
+        ask.get_by_role("textbox", name=REASON).press("Control+Enter")
+    as_left()
+    page.unroute("**/api/chat/approve")
+    ask.get_by_role("button", name="Approve").click()
+    expect(reply(page)).to_have_text("Made.")
+    assert [(d["decision"], d["scopes"]) for d in sent] == [
+        ("approve", ["shell:mkdir"]),
+        ("deny", []),
+        ("approve", ["shell:mkdir"]),
+    ]

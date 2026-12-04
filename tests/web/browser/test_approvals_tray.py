@@ -164,6 +164,31 @@ def test_a_failed_decision_offers_the_tasks_card_again(
     expect(reports(page)).to_have_count(1)
 
 
+def test_a_failed_decision_keeps_what_the_tasks_card_was_given(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    started(page, site, model, "ETA")
+    eta = offer(page, "ETA")
+    why = eta.get_by_role("textbox", name="Reason for denying (optional)")
+    always = eta.get_by_role("checkbox", name="Always allow in this chat:")
+    why.fill("not this one")
+    always.check()
+    page.route("**/api/chat/approve", lambda route: route.abort())
+    eta.get_by_role("button", name="Approve").click()
+    toast = "The decision did not reach the server — try again"
+    expect(page.locator(".lv-toast", has_text=toast)).to_be_visible()
+    expect(why).to_have_value("not this one")
+    expect(always).to_be_checked()
+    page.unroute("**/api/chat/approve")
+    sent = decisions(page)
+    eta.get_by_role("button", name="Approve").click()
+    expect(page.locator(TRAY)).to_be_hidden()
+    expect(reports(page)).to_have_count(1)
+    assert [(d["remember"], d["scopes"]) for d in sent] == [(True, ["shell:touch"])]
+
+
 def test_a_reload_offers_a_waiting_tasks_card_again(
     page: Any,
     site: Site,

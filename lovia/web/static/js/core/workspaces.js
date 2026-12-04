@@ -1119,11 +1119,13 @@ function noteRoot(id, root) {
  * whose chats don't pick a directory.
  */
 export async function initWorkspaces() {
-  if (_list || !store.serverInfo?.features?.workspace_switch) return;
+  // The CLI before a model is configured has no agent to pick for: nothing
+  // to ask (the page reloads once one is).
+  if (_list || !store.serverInfo?.features?.workspace_switch || !store.configured) return;
   try {
     _list = await api.listWorkspaces();
   } catch {
-    return; // e.g. the CLI before a model is configured: nothing to pick yet
+    return;
   }
   try {
     _picked = sessionStorage.getItem(PICK_KEY);

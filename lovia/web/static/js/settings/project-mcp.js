@@ -29,7 +29,8 @@ async function openSettingsOn(/** @type {Listing} */ listing) {
 }
 
 async function refresh() {
-  if (!store.canConfigure) return;
+  // Not configured yet: no agent, so no project to ask about.
+  if (!store.canConfigure || !store.configured) return;
   const mine = ++_asked;
   let listing = null;
   try {

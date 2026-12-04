@@ -167,3 +167,21 @@ def test_a_server_with_no_model_shows_the_setup_instead(page: Any, bare: Site) -
     page.evaluate("() => window.lovia.newChat()")
     expect(page.locator("#transcript .lv-setup-hero")).to_have_count(1)
     expect(page.locator(WELCOME)).to_have_count(0)
+
+
+def test_a_server_with_no_model_is_not_asked_what_it_cannot_serve(
+    page: Any, bare: Site
+) -> None:
+    errors: list = []
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    failed: list = []
+    page.on("response", lambda r: failed.append(r.url) if r.status >= 400 else None)
+    open_app(page, bare.url)
+    expect(page.locator("#transcript .lv-setup-hero")).to_have_count(1)
+    page.evaluate("() => window.lovia.newChat()")  # asks for its project again
+    expect(page.locator("#transcript .lv-setup-hero")).to_have_count(1)
+    # No directory to pick, no project's servers: no agent to ask for. (One
+    # more round trip, so the answers to what was asked before are in.)
+    page.evaluate("() => fetch('/api/info').then(r => r.json())")
+    assert failed == []
+    assert errors == []

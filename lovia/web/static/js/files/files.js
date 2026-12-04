@@ -37,10 +37,24 @@ import { icon } from '../ui/icons.js';
 import { isRemote, scopeRoot } from '../core/workspaces.js';
 import { desktopItems } from '../core/desktop.js';
 import { diffLanguage, diffSource } from '../render/diff.js';
-import { sortRows } from '../render/tables.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { sandboxFrame } from '../render/sandbox.js';
 import * as originals from './originals.js';
+import { NO_SORT, csvOrder, csvTable, nextSort } from './csv.js';
+import { diffShown } from './diff-lines.js';
+import {
+  escapeAction,
+  ext,
+  fileKind,
+  linkPaths,
+  openedOn,
+  panelLayout,
+  parkSlot,
+  savedViewing,
+  shownText,
+  sourceAgain,
+  viewKey,
+} from './viewer-model.js';
 import { diffBase, hasChange, viewerChrome } from './viewer-chrome.js';
 import { drawViewerChrome } from './viewer-chrome-view.js';
 import {
@@ -72,12 +86,6 @@ import {
   renderMarkdownInto,
   workspaceImageUrl,
 } from '../core/util.js';
-
-// IMAGE_EXT (browser-renderable image previews, mirroring the server's
-// PREVIEW_IMAGE_EXT) is shared from util.js — the chat transcript needs it too.
-// SVG rides along in the viewer (see workspaceImageUrl) but stays out of the
-// set itself: as an attachment it is a file, not something a model can read.
-const CSV_MAX_ROWS = 500;
 
 const els = {};
 const state = {
@@ -137,8 +145,6 @@ const fileViewing = () =>
   state.viewing && !state.viewing.guest
     ? /** @type {import('./viewer-chrome.js').FileView} */ (state.viewing)
     : null;
-
-const ext = (path) => (path.split('.').pop() || '').toLowerCase();
 
 // Sum of edit revisions for a path (same relative/absolute matching as
 // isTouched); 0 = never touched this chat → cacheable bare URL.
@@ -229,14 +235,13 @@ function initResizer() {
 // (`lv-files-wide`) — unless the header's toggle hid it: then the panel works
 // as a narrow one. Width is the panel's own, so a ResizeObserver decides — not
 // the viewport.
-const WIDE_W = 720;
 const isWide = () => els.panel.classList.contains('lv-files-wide');
 
 function syncLayout() {
-  const roomy = els.panel.clientWidth >= WIDE_W;
+  const { roomy, wide } = panelLayout(els.panel.clientWidth, state.listBeside);
   fitTabs();
   els.panel.classList.toggle('lv-files-roomy', roomy);
-  els.panel.classList.toggle('lv-files-wide', roomy && state.listBeside);
+  els.panel.classList.toggle('lv-files-wide', wide);
 }
 
 /** The Changes count shows while the tabs have room for it: names first. */
@@ -662,7 +667,7 @@ async function setMode(mode, { restore = true, carry = false } = {}) {
   await refresh();
 }
 
-/** @typedef {{ path: string, view?: string, raw: boolean }} ParkedFile */
+/** @typedef {import('./viewer-model.js').ParkedFile} ParkedFile */
 /** What each tab had open while another one was on. */
 const parked = {
   changes: /** @type {ParkedFile | null} */ (null),
@@ -670,11 +675,11 @@ const parked = {
   background: /** @type {ViewerGuest | null} */ (null),
 };
 
+/** @param {'changes' | 'browse' | 'background'} mode */
 function parkViewer(mode) {
-  const f = fileViewing();
-  if (mode === 'background') parked.background = viewedGuest();
-  else if (f) parked[mode] = { path: f.path, view: f.view, raw: f.raw };
-  else parked[mode] = state.opening ? { path: state.opening.path, raw: false } : null;
+  parked[mode] = /** @type {any} */ (
+    parkSlot(mode, { file: fileViewing(), guest: viewedGuest(), opening: state.opening })
+  );
   closeViewer({ forget: false });
 }
 
@@ -687,7 +692,7 @@ async function unpark(slot) {
   if (v?.path !== slot.path) return;
   // As it was shown: its diff or its source, not just the file. Whether the
   // diff came or went meanwhile, the tab's own refresh asks.
-  if (slot.raw && !v.raw && typeof v.content === 'string') {
+  if (sourceAgain(slot, v)) {
     v.raw = true;
     renderViewerContent();
   }
@@ -1119,15 +1124,11 @@ async function restoreViewing() {
     }
   };
   const raw = stored();
-  let saved = null;
-  try {
-    saved = JSON.parse(raw || 'null');
-  } catch {
-    /* unreadable: nothing to restore */
-  }
-  if (saved?.scope !== scope || typeof saved.path !== 'string') return;
+  const saved = savedViewing(raw, scope, state.mode);
+  if (!saved) return;
   // Back on the tab it was open on: another one is waiting for it there.
-  const tab = saved.tab === 'browse' || saved.tab === 'changes' ? saved.tab : state.mode;
+  // (A listing landed: a file tab is on.)
+  const tab = /** @type {'changes' | 'browse'} */ (saved.tab);
   // Still this chat's restore, and no file opened or closed meanwhile: a
   // reload's draft asks too, and may hear after the chat did.
   const current = () => _restoredScope === key && stored() === raw;
@@ -1298,60 +1299,13 @@ function bodyWrapper() {
   return { turn, body };
 }
 
-// Minimal quote-aware CSV/TSV parser (v1: good enough for assistant output).
-function parseDelimited(text, delim) {
-  const rows = [];
-  let row = [];
-  let field = '';
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"') {
-        if (text[i + 1] === '"') { field += '"'; i++; }
-        else quoted = false;
-      } else field += c;
-    } else if (c === '"') {
-      quoted = true;
-    } else if (c === delim) {
-      row.push(field); field = '';
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(field); field = '';
-      rows.push(row); row = [];
-    } else {
-      field += c;
-    }
-    if (rows.length > CSV_MAX_ROWS) break;
-  }
-  if (field !== '' || row.length) { row.push(field); rows.push(row); }
-  return rows;
-}
-
 function renderCsv(content, delim) {
   const { turn, body } = bodyWrapper();
-  const rows = parseDelimited(content, delim);
-  if (rows.length < 2) return null; // not table-shaped — fall back to text
+  const parsed = csvTable(content, delim);
+  if (!parsed) return null; // not table-shaped — fall back to text
   const table = document.createElement('table');
   table.className = 'lv-files-csv';
-  const data = rows.slice(1, CSV_MAX_ROWS + 1);
-  const width = rows[0].length;
-  // A column is numeric when every filled cell parses as a number: those sort
-  // by value (string collation gets "1.5" vs "1.25" and negatives wrong) and
-  // align right. An empty cell sorts last either way (sortRows' nulls).
-  const isNum = (/** @type {string} */ c) => c.trim() !== '' && Number.isFinite(Number(c));
-  const numeric = Array.from({ length: width }, (_, i) => {
-    const filled = data.map((r) => r[i] ?? '').filter((c) => c.trim() !== '');
-    return filled.length > 0 && filled.every(isNum);
-  });
-  const keys = data.map((r, n) => [
-    ...Array.from({ length: width }, (_, i) => {
-      const c = r[i] ?? '';
-      if (c.trim() === '') return null;
-      return numeric[i] ? Number(c) : c;
-    }),
-    n, // the row's own index, to put its <tr> back in sorted order
-  ]);
+  const { rows: data, numeric, head } = parsed;
   const trs = data.map((r) => {
     const tr = document.createElement('tr');
     r.forEach((cell, i) => {
@@ -1365,15 +1319,11 @@ function renderCsv(content, delim) {
   const tbody = document.createElement('tbody');
   tbody.append(...trs);
 
-  // Header cells sort: ascending → descending → the file's own order, as the
-  // chat's data tables do (tables.js, whose sortRows this reuses).
-  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-  let sortCol = -1;
-  /** @type {1 | -1} */
-  let sortDir = 1;
+  // Header cells sort (csv.js).
+  let sort = NO_SORT;
   const thead = document.createElement('thead');
   const headTr = document.createElement('tr');
-  const ths = rows[0].map((name, i) => {
+  const ths = head.map((name, i) => {
     const th = document.createElement('th');
     th.scope = 'col';
     if (numeric[i]) th.className = 'lv-num';
@@ -1388,13 +1338,10 @@ function renderCsv(content, delim) {
     arrow.setAttribute('aria-hidden', 'true');
     btn.append(label, arrow);
     btn.addEventListener('click', () => {
-      if (sortCol !== i) [sortCol, sortDir] = [i, 1];
-      else if (sortDir === 1) sortDir = -1;
-      else sortCol = -1;
-      const order = sortCol < 0 ? keys : sortRows(keys, sortCol, sortDir, collator);
-      tbody.replaceChildren(...order.map((k) => trs[/** @type {number} */ (k[width])]));
+      sort = nextSort(sort, i);
+      tbody.replaceChildren(...csvOrder(parsed, sort).map((n) => trs[n]));
       ths.forEach((h, j) => {
-        const dir = j === sortCol ? sortDir : 0;
+        const dir = j === sort.col ? sort.dir : 0;
         if (dir) h.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
         else h.removeAttribute('aria-sort');
         /** @type {HTMLElement} */ (h.querySelector('.lv-sort-arrow')).textContent =
@@ -1678,29 +1625,15 @@ function renderVersion(v, vid, diff) {
   appendFileBody({ ...v, content: got.value, truncated: false });
 }
 
-/** The text a view shows, for Copy. */
-function shownText(v) {
-  if (v.guest) return v.guest.text();
-  const vid = v.view === 'diff' ? versionDiff(v) : v.orig?.vid;
-  if (vid) {
-    const got = v.view === 'diff' ? v.orig.diff : v.orig.text;
-    const value = got?.vid === vid ? got.value : null;
-    return v.view === 'diff' ? value?.diff : value;
-  }
-  return v.view === 'diff' ? v.diff?.diff : v.content;
-}
-
 /**
- * What the viewer shows now, as a token: the chat, the file on screen (by
- * identity), its tab and what that tab is drawn from (a version id, git, or
- * the live file). An answer is drawn only while the token it was asked
- * under still holds — the "same file and same version" rule of the design.
+ * What the viewer shows now, as a token (viewKey), while `v` is the file on
+ * screen. An answer asked for under it is drawn only while it still holds.
+ * @param {import('./viewer-chrome.js').FileView} v
  * @returns {string | null}
  */
 function shownKey(v) {
   if (!v || state.viewing !== v) return null;
-  const from = v.view === 'diff' ? versionDiff(v) ?? 'git' : v.orig?.vid ?? 'live';
-  return `${store.sessionId}|${v.view}|${from}`;
+  return viewKey(v, store.sessionId, versionDiff(v));
 }
 const stillShown = (v, key) => key !== null && shownKey(v) === key;
 
@@ -1722,15 +1655,11 @@ async function loadDiff(v) {
   renderViewerContent();
 }
 
-const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
-// The header lines worth showing: the rest (index, ---/+++) repeat the path.
-const DIFF_META = /^(rename from|rename to|old mode|new mode|deleted file mode|new file mode) /;
-
 function renderDiff(d, path) {
-  if (d.binary) return viewerNote(t('files.diffBinary'));
-  if (!d.diff.trim()) return viewerNote(t('files.diffEmpty'));
+  const shown = diffShown(d);
+  if ('note' in shown) return viewerNote(t(shown.note));
   const box = document.createElement('div');
-  if (d.truncated) box.appendChild(viewerNote(t('files.diffCut')));
+  if (shown.cut) box.appendChild(viewerNote(t('files.diffCut')));
   const frame = document.createElement('div');
   frame.className = 'lv-files-diff'; // scrolls sideways; the rows inside share one width
   const lines = document.createElement('div');
@@ -1753,33 +1682,8 @@ function renderDiff(d, path) {
     row.appendChild(code);
     lines.appendChild(row);
   };
-  let oldN = 0;
-  let newN = 0;
-  let inHunk = false; // before the first @@ are git's headers (diff --git, index, ---, +++)
-  for (const text of d.diff.split('\n')) {
-    const m = HUNK.exec(text);
-    // A rename git didn't pair up diffs as two files: the second's headers
-    // follow the first's last hunk.
-    if (text.startsWith('diff --git ')) inHunk = false;
-    else if (m) {
-      [oldN, newN, inHunk] = [Number(m[1]), Number(m[2]), true];
-      line('lv-hunk', null, null, text);
-    } else if (!inHunk && DIFF_META.test(text)) {
-      // What a pure rename or a mode change consists of: it has no hunk.
-      line('lv-hunk', null, null, text);
-    } else if (!inHunk || !text || text.startsWith('\\')) {
-      // a header, the closing newline, "\ No newline at end of file"
-    } else if (text[0] === '+') {
-      line('lv-add', null, newN++, text, true);
-    } else if (text[0] === '-') {
-      line('lv-del', oldN++, null, text, true);
-    } else {
-      line('', oldN++, newN++, text, true);
-    }
-  }
-  // Nothing git said is worth a row (a header shape not foreseen): say so,
-  // rather than an empty box.
-  if (!lines.childElementCount) return viewerNote(t('files.diffEmpty'));
+  const cls = { hunk: 'lv-hunk', add: 'lv-add', del: 'lv-del', same: '' };
+  for (const l of shown.lines) line(cls[l.kind], l.old, l.new, l.text, l.kind !== 'hunk');
   box.appendChild(frame);
   return box;
 }
@@ -1808,19 +1712,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   const opening = (state.opening = { path });
   renderChrome();
 
-  const e = ext(path);
-  /** @type {import('./viewer-chrome.js').FileKind} */
-  const kind = IMAGE_EXT.has(e) || e === 'svg'
-    ? 'image'
-    : e === 'pdf'
-      ? 'pdf'
-      : HTML_EXT.has(e)
-        ? 'html'
-        : MD_EXT.has(e)
-          ? 'md'
-          : CSV_EXT.has(e)
-            ? 'csv'
-            : 'text';
+  const kind = fileKind(path);
   let same = silent && fileViewing()?.path === path ? fileViewing() : null;
   let orig = null;
   if (originals.originalsOn()) {
@@ -1834,20 +1726,17 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   }
   const row = state.changes.get(path);
   /** @type {import('./viewer-chrome.js').FileView} */
-  const v = { path, kind, name, raw: same?.raw ?? false, view: view ?? same?.view ?? 'file', orig };
+  const v = { path, kind, name, raw: same?.raw ?? false, view: /** @type {'file' | 'diff'} */ ('file'), orig };
   const vd = versionDiff(v);
-  // One decision, the one syncViewerViews checks: never a diff without a
-  // change to show, so no reopen it makes can come back here to flip it.
-  const change = hasChange(v, row, state.git);
-  // A deleted file has only its diff — unless a version is on screen, or a
-  // write-back just made it again (the list's word is stale then).
-  if (!change) v.view = 'file';
-  else if (row?.status === 'deleted' && !orig?.vid && !(orig && view === 'file')) v.view = 'diff';
-  // A text file opens on its change from a version when the server can diff
-  // it; a picked version keeps it.
-  else if (v.view === 'diff' && vd && !same) {
-    v.view = originals.canCompare(orig, kind, row?.base, row?.size) ? 'diff' : 'file';
-  }
+  v.view = openedOn({
+    asked: view,
+    same,
+    change: hasChange(v, row, state.git),
+    row,
+    orig,
+    vd,
+    comparable: !!orig && !!vd && originals.canCompare(orig, kind, row?.base, row?.size),
+  });
   const shown = v.view;
   // The last diff stays up while a fresh one loads: an agent's edits don't strobe it.
   v.diff = shown === 'diff' && !vd ? same?.diff : undefined;
@@ -1943,8 +1832,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
 }
 
 // Links inside rendered markdown: keep the user in the app. Externals open a
-// new tab; relative hrefs open in the viewer — resolved against the current
-// file's directory first, then (authors often mean root-relative) the root.
+// new tab; relative hrefs open in the viewer (linkPaths says where).
 async function followViewerLink(href) {
   const base = dirname(fileViewing()?.path || '');
   // A link in a task's report: the file opens on a file tab, and the task
@@ -1953,19 +1841,9 @@ async function followViewerLink(href) {
     if (!state.available) return; // no files to open
     void setMode(state.fileMode, { restore: false });
   }
-  const joined = href.startsWith('/')
-    ? href.slice(1)
-    : (base ? `${base}/` : '') + href;
-  const parts = [];
-  for (const part of joined.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') parts.pop();
-    else parts.push(part);
-  }
-  const fileRelative = parts.join('/');
-  const rootRelative = href.replace(/^\.?\//, '');
-  if (await openFile(fileRelative)) return;
-  if (rootRelative !== fileRelative) await openFile(rootRelative);
+  const [first, then] = linkPaths(base, href);
+  if (await openFile(first)) return;
+  if (then) await openFile(then);
 }
 
 /** Mirror the panel viewer into the reader dialog.
@@ -2210,7 +2088,7 @@ const chromeActions = {
   },
   copy: async () => {
     const v = state.viewing;
-    const content = v ? shownText(v) : null;
+    const content = v ? shownText(v, versionDiff(fileViewing())) : null;
     if (typeof content !== 'string') return;
     if (await copyToClipboard(content)) toast(t('toast.contentCopied'));
   },
@@ -2366,13 +2244,16 @@ export function initFiles() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !state.open) return;
-    // An open dialog (the reader, a lightbox) or menu ("⋯") owns Escape — it
-    // closes itself — otherwise one keypress would close the viewer under it too.
-    if (document.querySelector('dialog[open]') || menuOpen()) return;
-    // A file still looking up its versions shows already: it closes too.
-    if (state.viewing || state.opening) leaveViewer();
-    else if (window.matchMedia('(max-width: 720px)').matches) setOpen(false);
+    if (e.key !== 'Escape') return;
+    const act = escapeAction({
+      open: state.open,
+      dialog: !!document.querySelector('dialog[open]'),
+      menu: menuOpen(),
+      viewer: !!(state.viewing || state.opening),
+      phone: isPhone(),
+    });
+    if (act === 'leave') leaveViewer();
+    else if (act === 'close') setOpen(false);
   });
 
   store.on('agents-loaded', updateVisibility);

@@ -220,6 +220,21 @@ export function viewKey(v, session, vd) {
 }
 
 /**
+ * The heading a document's `#slug` link names, by the slug of its text as
+ * GitHub makes it: the sanitizer drops an id that names a DOM property
+ * (`#title`), so marked's ids can't be relied on.
+ * @template {{ textContent: string | null }} H
+ * @param {Iterable<H>} headings
+ * @param {string} slug
+ * @returns {H | undefined}
+ */
+export function anchorHeading(headings, slug) {
+  const slugOf = (/** @type {string} */ s) =>
+    s.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+  return [...headings].find((h) => slugOf(h.textContent || '') === slug.toLowerCase());
+}
+
+/**
  * Where a relative link in a document leads: against the document's own
  * folder first, then (authors often mean root-relative) the root.
  * @param {string} base The document's folder ('' at the root).

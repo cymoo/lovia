@@ -14,6 +14,7 @@ import {
   NONE,
   escapeAction,
   fileKind,
+  anchorHeading,
   linkPaths,
   openedOn,
   panelLayout,
@@ -215,6 +216,14 @@ test('viewKey: the chat, the tab and what the tab is drawn from', () => {
 });
 
 // ---- links, the reload, parking -----------------------------------------------------------
+
+test('anchorHeading: the heading whose text slugs to the link', () => {
+  const hs = ['Title', 'Read me: first!', '你好，世界', 'Title'].map((textContent) => ({ textContent }));
+  assert.equal(anchorHeading(hs, 'title'), hs[0]);
+  assert.equal(anchorHeading(hs, 'read-me-first'), hs[1]);
+  assert.equal(anchorHeading(hs, '你好世界'), hs[2]);
+  assert.equal(anchorHeading(hs, 'nowhere'), undefined);
+});
 
 test('linkPaths: beside the document first, then from the root', () => {
   assert.deepEqual(linkPaths('docs', 'README.md'), ['docs/README.md', 'README.md']);

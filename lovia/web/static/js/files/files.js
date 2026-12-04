@@ -39,6 +39,7 @@ import { renderMermaid } from '../render/diagrams.js';
 import * as originals from './originals.js';
 import { NO_SORT, nextSort } from './csv.js';
 import {
+  anchorHeading,
   escapeAction,
   ext,
   fileKind,
@@ -1545,6 +1546,12 @@ async function followViewerLink(href) {
   if (then) await openFile(then);
 }
 
+/** A `#slug` link: to its heading, in the document it is in. @param {Element} a */
+function toHeading(a) {
+  const headings = a.closest('.lv-body')?.querySelectorAll('h1, h2, h3, h4, h5, h6') ?? [];
+  anchorHeading(headings, (a.getAttribute('href') || '').slice(1))?.scrollIntoView({ block: 'start' });
+}
+
 /**
  * Mirror the viewer into the reader dialog.
  *
@@ -1904,6 +1911,11 @@ export function initFiles() {
       syncModal({ keepScroll: true });
       return;
     }
+    const anchor = target?.closest('a[href^="#"]');
+    if (anchor) {
+      e.preventDefault();
+      return toHeading(anchor);
+    }
     const a = target?.closest('a[data-ws-path]');
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
@@ -1941,7 +1953,7 @@ export function initFiles() {
       if (/^https?:/i.test(href)) window.open(href, '_blank', 'noopener');
       return; // other schemes (mailto: etc.) — ignore inside the viewer
     }
-    if (href.startsWith('#')) return;
+    if (href.startsWith('#')) return toHeading(a);
     followViewerLink(href);
   });
 

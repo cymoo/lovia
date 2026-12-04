@@ -139,6 +139,33 @@ def test_a_closed_lightbox_gives_the_keyboard_back_to_its_image(
     expect(image).to_be_focused()
 
 
+ANCHORS = (
+    "# Title\n\n[to the end](#the-end)\n\n"
+    + "filler\n\n" * 120
+    + "## The end\n\n[back up](#title)\n"
+)
+
+
+def test_an_anchor_scrolls_to_its_heading_in_the_viewer_and_the_reader(
+    page: Any, site: Site
+) -> None:
+    (site.ws / "anchors.md").write_text(ANCHORS)
+    try:
+        open_chat(page, site, OTHER)
+        open_file(page, "anchors.md")
+        page.locator(RICH).get_by_role("link", name="to the end").click()
+        expect(page.locator(f"{RICH} h2")).to_be_in_viewport()
+        page.locator(RICH).get_by_role("link", name="back up").click()
+        expect(page.locator(f"{RICH} h1")).to_be_in_viewport()  # #title: no id kept
+        header_action(page, "#files-fullscreen", "Expand view")
+        reader = page.locator("#file-modal-body")
+        reader.get_by_role("link", name="to the end").click()
+        expect(reader.locator("h2")).to_be_in_viewport()
+        assert "#" not in page.url
+    finally:
+        (site.ws / "anchors.md").unlink()
+
+
 def test_an_image_opens_large_and_escape_closes_only_that(
     page: Any, site: Site
 ) -> None:

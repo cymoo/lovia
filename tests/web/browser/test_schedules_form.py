@@ -467,7 +467,9 @@ def test_a_page_in_another_zone_is_told_the_server_time(
 
 
 @pytest.mark.parametrize("width", [1500, 420])
-@pytest.mark.parametrize(("locale", "label"), [("en-US", "Expression"), ("zh-CN", "表达式")])
+@pytest.mark.parametrize(
+    ("locale", "label"), [("en-US", "Expression"), ("zh-CN", "表达式")]
+)
 def test_the_cron_label_shows_whole_beside_its_input(
     browser: Any,  # noqa: F811  (the fixture)
     site: Site,

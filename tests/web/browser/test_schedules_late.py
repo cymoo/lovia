@@ -206,9 +206,7 @@ def test_a_create_answered_after_another_schedule_opened_leaves_it_open(
     page.locator(PAGE).get_by_role("button", name="New schedule").click()
     form = dialog(page)
     form.get_by_label("Instruction").fill("Water the plants")
-    release = held_once(
-        page, "**/api/schedules", lambda req: req.method == "POST"
-    )
+    release = held_once(page, "**/api/schedules", lambda req: req.method == "POST")
     form.get_by_role("button", name="Create").click()
     expect(form.get_by_role("button", name="Create")).to_be_disabled()
     page.keyboard.press("Escape")
@@ -228,9 +226,7 @@ def test_a_create_answered_where_it_was_asked_opens_the_new_schedule(
     page.locator(PAGE).get_by_role("button", name="New schedule").click()
     form = dialog(page)
     form.get_by_label("Instruction").fill("Water the plants")
-    release = held_once(
-        page, "**/api/schedules", lambda req: req.method == "POST"
-    )
+    release = held_once(page, "**/api/schedules", lambda req: req.method == "POST")
     form.get_by_role("button", name="Create").click()
     page.keyboard.press("Escape")
     expect(page.locator(DIALOG)).to_have_count(0)

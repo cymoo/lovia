@@ -1262,10 +1262,16 @@ function viewerErrorText(err) {
 function zoomImage(target) {
   const img = target instanceof Element ? target.closest('img') : null;
   if (!img || img.closest('a[href]')) return false;
-  openImageLightbox(img.currentSrc || img.src, {
+  const box = openImageLightbox(img.currentSrc || img.src, {
     alt: img.alt,
     // The file's own image downloads the file; an embedded one, itself.
     downloadHref: img.classList.contains('lv-files-img') ? downloadLink().href : img.src,
+  });
+  // A clicked image took no focus, so the dialog has none to give back: the image takes it.
+  box?.addEventListener('close', () => {
+    if (!focusLost() || !img.isConnected) return;
+    img.tabIndex = -1;
+    img.focus({ preventScroll: true });
   });
   return true;
 }
@@ -1880,8 +1886,12 @@ export function initFiles() {
     const sortBtn = target?.closest('.lv-files-csv-sort');
     if (sortBtn) {
       const col = [...(sortBtn.closest('tr')?.children || [])].indexOf(sortBtn.parentElement);
-      /** @type {HTMLElement | undefined} */ (els.viewerBody.querySelectorAll('.lv-files-csv-sort')[col])?.click();
+      const nth = (/** @type {HTMLElement} */ root) =>
+        /** @type {HTMLElement | undefined} */ (root.querySelectorAll('.lv-files-csv-sort')[col]);
+      nth(els.viewerBody)?.click();
       syncModal({ keepScroll: true });
+      // The button went with the old copy: its twin in the new one takes the keyboard.
+      if (focusLost()) nth(els.modalBody)?.focus();
       return;
     }
     const copyBtn = target?.closest('.lv-btn-copy-code');

@@ -126,6 +126,19 @@ def test_a_web_link_opens_a_tab_of_its_own_and_an_anchor_stays(
     expect(page.locator(f"{RICH} h1")).to_have_text("Title")
 
 
+def test_a_closed_lightbox_gives_the_keyboard_back_to_its_image(
+    page: Any, site: Site
+) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "doc.md")
+    image = page.locator(f"{RICH} img")
+    image.click()
+    expect(page.locator(LIGHTBOX)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(LIGHTBOX)).to_have_count(0)
+    expect(image).to_be_focused()
+
+
 def test_an_image_opens_large_and_escape_closes_only_that(
     page: Any, site: Site
 ) -> None:
@@ -320,6 +333,21 @@ def test_the_reader_sorts_the_table_and_the_panel_with_it(
     page.keyboard.press("Escape")
     expect(page.locator("#file-modal")).not_to_have_attribute("open", "")
     expect(column(page, 1)).to_have_text(["a", "b", "c"])  # sorted under it too
+
+
+def test_a_sort_in_the_reader_keeps_the_keyboard_on_its_header(
+    page: Any, site: Site
+) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "table.csv")
+    header_action(page, "#files-fullscreen", "Expand view")
+    in_reader = page.locator(f"{READER} table.lv-files-csv tbody td:nth-child(1)")
+    page.locator(f"{READER} th").nth(0).get_by_role("button").focus()
+    page.keyboard.press("Enter")
+    expect(in_reader).to_have_text(["a", "b", "c"])
+    expect(page.locator(f"{READER} th").nth(0).get_by_role("button")).to_be_focused()
+    page.keyboard.press("Enter")  # and it sorts on
+    expect(in_reader).to_have_text(["c", "b", "a"])
 
 
 def test_the_reader_loads_more_and_follows_a_link(page: Any, site: Site) -> None:

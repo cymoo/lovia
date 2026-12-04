@@ -712,6 +712,7 @@ export async function copyCodeBlock(btn) {
  * backdrop, and focus handling come for free.
  * @param {string} src Image URL.
  * @param {{ alt?: string, downloadHref?: string | null }} [opts]
+ * @returns {HTMLDialogElement | null} The lightbox, open.
  */
 export function openImageLightbox(src, { alt = '', downloadHref = null } = {}) {
   const dialog = document.createElement('dialog');
@@ -719,7 +720,7 @@ export function openImageLightbox(src, { alt = '', downloadHref = null } = {}) {
   // showModal is somehow unavailable, degrade to opening the image directly.
   if (typeof dialog.showModal !== 'function') {
     window.open(src, '_blank', 'noopener');
-    return;
+    return null;
   }
   dialog.className = 'lv-lightbox';
 
@@ -765,4 +766,5 @@ export function openImageLightbox(src, { alt = '', downloadHref = null } = {}) {
   dialog.addEventListener('close', () => dialog.remove());
   document.body.appendChild(dialog);
   dialog.showModal();
+  return dialog;
 }

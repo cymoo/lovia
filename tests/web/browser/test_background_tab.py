@@ -36,6 +36,7 @@ from ._background_site import (
     settle,
     token,
     unfold_ended,
+    wait_for,
 )
 from ._files_panel_site import nothing_newer
 from ._harness import (
@@ -253,6 +254,21 @@ def test_stop_on_a_task_row_asks_once_more(page: Any, site: Site) -> None:
     expect(page.locator(GROUP)).to_have_text(["Ended 1"])
     unfold_ended(page)
     expect(line(page, "Dig deep")).to_have_text("Cancelled")
+
+
+def test_a_running_commands_row_shows_its_newest_line_as_it_prints(
+    page: Any, site: Site
+) -> None:
+    chat, first, second = new_chat(), token(), token()
+    command = f"printf 'one\\n'; {wait_for(first)}; printf 'two\\n'; {wait_for(second)}"
+    site.start_command(chat, command, "Printer")
+    open_chat(page, site, chat)
+    open_background(page)
+    expect(line(page, "Printer")).to_have_text("one")
+    site.release(first)
+    # No event tells of output: the list asks again while it is on screen.
+    expect(line(page, "Printer")).to_have_text("two", timeout=10_000)
+    site.release(second)
 
 
 def test_escape_takes_back_a_task_rows_confirm_stop_at_once(

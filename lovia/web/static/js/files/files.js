@@ -23,7 +23,6 @@ import { store } from '../core/store.js';
 import { api, apiError } from '../core/api.js';
 import {
   CHAT_MIN_W,
-  addCodeBlockControls,
   copyCodeBlock,
   copyToClipboard,
   menuOpen,
@@ -36,17 +35,15 @@ import { toast } from '../ui/toast.js';
 import { icon } from '../ui/icons.js';
 import { isRemote, scopeRoot } from '../core/workspaces.js';
 import { desktopItems } from '../core/desktop.js';
-import { diffLanguage, diffSource } from '../render/diff.js';
 import { renderMermaid } from '../render/diagrams.js';
-import { sandboxFrame } from '../render/sandbox.js';
 import * as originals from './originals.js';
-import { NO_SORT, csvOrder, csvTable, nextSort } from './csv.js';
-import { diffShown } from './diff-lines.js';
+import { NO_SORT, nextSort } from './csv.js';
 import {
   escapeAction,
   ext,
   fileKind,
   linkPaths,
+  note,
   openedOn,
   panelLayout,
   parkSlot,
@@ -54,13 +51,13 @@ import {
   shownText,
   sourceAgain,
   viewKey,
+  viewerBody,
 } from './viewer-model.js';
+import { clearViewerBody, drawViewerBody } from './viewer-body-view.js';
+import { previewUpload } from './upload-preview.js';
 import { diffBase, hasChange, viewerChrome } from './viewer-chrome.js';
 import { drawViewerChrome } from './viewer-chrome-view.js';
 import {
-  CSV_EXT,
-  HTML_EXT,
-  MD_EXT,
   TREE_PAGE,
   ancestorsOf,
   basename,
@@ -79,13 +76,7 @@ import {
 import { drawFilesButton, drawFilter, drawPanelHead } from './files-head-view.js';
 import { drawFilesList } from './files-list-view.js';
 import { focusLost } from '../ui/form-view.js';
-import {
-  highlightIn,
-  IMAGE_EXT,
-  normalizeRel,
-  renderMarkdownInto,
-  workspaceImageUrl,
-} from '../core/util.js';
+import { IMAGE_EXT, normalizeRel, workspaceImageUrl } from '../core/util.js';
 
 const els = {};
 const state = {
@@ -1171,7 +1162,7 @@ function closeViewer({ forget = true } = {}) {
   state.viewing = null;
   els.viewer.classList.add('lv-hidden');
   els.panel.classList.remove('lv-viewing');
-  els.viewerBody.replaceChildren();
+  clearBody();
   renderChrome();
   drawList(); // drop the active highlight
   store.emit('viewer-changed');
@@ -1216,7 +1207,8 @@ export function openGuest(guest) {
   state.viewing = { name: guest.name, guest };
   els.viewerInfo.replaceChildren(guest.info);
   renderViewerContent();
-  els.viewerBody.replaceChildren(guest.content);
+  clearBody();
+  els.viewerBody.append(guest.content);
   guest.mount();
   drawList(); // a file's row is no longer the open one
   store.emit('viewer-changed');
@@ -1278,208 +1270,6 @@ function zoomImage(target) {
   return true;
 }
 
-function viewerNote(text, action) {
-  const note = document.createElement('div');
-  note.className = 'lv-files-note';
-  const span = document.createElement('span');
-  span.textContent = text;
-  note.appendChild(span);
-  if (action) note.appendChild(action);
-  return note;
-}
-
-// Markdown/CSV reuse the transcript's typography by rendering inside the same
-// .lv-turn > .lv-body wrapper the chat uses (see styles.css).
-function bodyWrapper() {
-  const turn = document.createElement('div');
-  turn.className = 'lv-turn';
-  const body = document.createElement('div');
-  body.className = 'lv-body';
-  turn.appendChild(body);
-  return { turn, body };
-}
-
-function renderCsv(content, delim) {
-  const { turn, body } = bodyWrapper();
-  const parsed = csvTable(content, delim);
-  if (!parsed) return null; // not table-shaped — fall back to text
-  const table = document.createElement('table');
-  table.className = 'lv-files-csv';
-  const { rows: data, numeric, head } = parsed;
-  const trs = data.map((r) => {
-    const tr = document.createElement('tr');
-    r.forEach((cell, i) => {
-      const td = document.createElement('td');
-      td.textContent = cell;
-      if (numeric[i]) td.className = 'lv-num';
-      tr.appendChild(td);
-    });
-    return tr;
-  });
-  const tbody = document.createElement('tbody');
-  tbody.append(...trs);
-
-  // Header cells sort (csv.js).
-  let sort = NO_SORT;
-  const thead = document.createElement('thead');
-  const headTr = document.createElement('tr');
-  const ths = head.map((name, i) => {
-    const th = document.createElement('th');
-    th.scope = 'col';
-    if (numeric[i]) th.className = 'lv-num';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'lv-files-csv-sort';
-    btn.title = t('files.sortBy', { col: name });
-    const label = document.createElement('span');
-    label.textContent = name;
-    const arrow = document.createElement('span');
-    arrow.className = 'lv-sort-arrow';
-    arrow.setAttribute('aria-hidden', 'true');
-    btn.append(label, arrow);
-    btn.addEventListener('click', () => {
-      sort = nextSort(sort, i);
-      tbody.replaceChildren(...csvOrder(parsed, sort).map((n) => trs[n]));
-      ths.forEach((h, j) => {
-        const dir = j === sort.col ? sort.dir : 0;
-        if (dir) h.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
-        else h.removeAttribute('aria-sort');
-        /** @type {HTMLElement} */ (h.querySelector('.lv-sort-arrow')).textContent =
-          dir === 1 ? '↑' : dir === -1 ? '↓' : '';
-      });
-    });
-    th.append(btn);
-    headTr.appendChild(th);
-    return th;
-  });
-  thead.appendChild(headTr);
-  table.append(thead, tbody);
-  body.appendChild(table);
-  return turn;
-}
-
-function renderText(content, path) {
-  const pre = document.createElement('pre');
-  const code = document.createElement('code');
-  const e = ext(path);
-  // No language class → highlightIn skips it. Paginated text never gets this
-  // big, but the HTML source view arrives unpaginated via /raw.
-  if (content.length <= 200_000 && e && /^[a-z0-9]+$/.test(e)) code.className = `language-${e}`;
-  code.textContent = content;
-  pre.appendChild(code);
-  // highlightIn queries `pre code` within a container — use a throwaway one.
-  const holder = document.createElement('div');
-  holder.appendChild(pre);
-  highlightIn(holder);
-  return pre;
-}
-
-// ---- Upload preview -------------------------------------------------------------
-// A chat's upload, previewed over the chat the way an image opens in the
-// lightbox — not in the panel, which is the workspace, and an upload is not in
-// it. A dialog of its own, in the reader's look: the reader proper mirrors the
-// panel's viewer. Read whole (a chat's folder has no paged read); past
-// PREVIEW_MAX_BYTES, or not text (a NUL early on), it is a download.
-const PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
-
-/** @param {{ name: string, url: string, download: string }} file */
-async function previewUpload({ name, url, download }) {
-  const button = (/** @type {string} */ tag, label, glyph) => {
-    const b = document.createElement(tag);
-    b.className = 'lv-btn-icon';
-    b.title = label;
-    b.setAttribute('aria-label', label);
-    b.innerHTML = icon(glyph, { size: 16 });
-    return b;
-  };
-  const dialog = document.createElement('dialog');
-  dialog.className = 'lv-file-modal';
-  dialog.setAttribute('aria-label', name);
-  const head = document.createElement('div');
-  head.className = 'lv-file-modal-head';
-  const title = document.createElement('span');
-  title.className = 'lv-file-modal-name';
-  title.textContent = name;
-  title.title = name;
-  const dl = /** @type {HTMLAnchorElement} */ (button('a', t('files.download'), 'download'));
-  dl.href = download;
-  dl.setAttribute('download', '');
-  const close = button('button', t('lightbox.close'), 'x');
-  close.setAttribute('type', 'button');
-  close.addEventListener('click', () => dialog.close());
-  head.append(title, dl, close);
-  const frame = document.createElement('div');
-  frame.className = 'lv-file-modal-body';
-  const body = document.createElement('div');
-  body.className = 'lv-files-viewer-body';
-  frame.appendChild(body);
-  dialog.append(head, frame);
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.close(); // backdrop click
-  });
-  dialog.addEventListener('close', () => dialog.remove());
-  document.body.appendChild(dialog);
-  dialog.showModal();
-
-  const e = ext(name);
-  if (e === 'pdf') {
-    // The browser's own viewer, sandboxed from the page (as in the panel).
-    const embed = document.createElement('embed');
-    embed.className = 'lv-files-frame';
-    embed.type = 'application/pdf';
-    embed.src = url;
-    body.replaceChildren(embed);
-    return;
-  }
-  let text = null;
-  try {
-    const res = await fetch(download);
-    if (!res.ok) throw await apiError(res);
-    if (Number(res.headers.get('content-length')) > PREVIEW_MAX_BYTES) {
-      void res.body?.cancel();
-    } else {
-      text = await res.text();
-      if (text.length > PREVIEW_MAX_BYTES || text.slice(0, 1024).includes('\0')) text = null;
-    }
-  } catch (err) {
-    body.replaceChildren(viewerNote(err?.message || t('files.readFailed')));
-    return;
-  }
-  if (text === null) {
-    const get = document.createElement('a');
-    get.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    get.textContent = t('files.download');
-    get.href = download;
-    get.setAttribute('download', '');
-    body.replaceChildren(viewerNote(t('files.binary'), get));
-    return;
-  }
-  if (MD_EXT.has(e)) {
-    const { turn, body: md } = bodyWrapper();
-    // A relative ref names another upload: they sit side by side, one folder,
-    // no subfolders — so `diagram.png` is this URL's sibling, never a
-    // workspace file of that name.
-    const folder = url.slice(0, url.lastIndexOf('/') + 1);
-    const refUrl = (/** @type {string} */ ref, /** @type {boolean} */ dl) => {
-      const sibling = normalizeRel(ref);
-      if (!sibling || sibling.includes('/') || ref.startsWith('/')) return null;
-      return `${folder}${encodeURIComponent(sibling)}${dl ? '?download=1' : ''}`;
-    };
-    renderMarkdownInto(md, text, { refUrl });
-    highlightIn(md);
-    addCodeBlockControls(md);
-    body.replaceChildren(turn);
-    renderMermaid(md);
-  } else if (HTML_EXT.has(e)) {
-    body.replaceChildren(
-      sandboxFrame(text, { title: name, className: 'lv-files-frame lv-files-frame--html' }),
-    );
-  } else {
-    const table = CSV_EXT.has(e) ? renderCsv(text, e === 'tsv' ? '\t' : ',') : null;
-    body.replaceChildren(table || renderText(text, name));
-  }
-}
-
 // ---- Diff ---------------------------------------------------------------------
 // A file this chat changed shows its change since the chat first changed it
 // (the version kept then), in git or not; else, in git, a changed tracked
@@ -1508,7 +1298,7 @@ function syncViewerViews() {
   // version picked, or git's change map came late): draw the right one.
   if (v?.view === 'diff' && v.base !== undefined && v.base !== (vd ?? 'git')) {
     if (!vd && !v.diff) {
-      els.viewerBody.replaceChildren();
+      clearBody();
       void loadDiff(v);
     } else renderViewerContent();
   }
@@ -1580,52 +1370,6 @@ const viewHooks = {
 };
 
 /**
- * A version (originals.js) in place of the file: version `vid`'s content as
- * the file's own would show, or (`diff`) its diff against the file now.
- * @param {import('./viewer-chrome.js').FileView} v
- * @param {string} vid
- * @param {boolean} diff
- */
-function renderVersion(v, vid, diff) {
-  const o = v.orig;
-  const ver = o.items.find((i) => i.version.id === vid)?.version;
-  const key = shownKey(v);
-  const again = () => {
-    if (!stillShown(v, key)) return;
-    syncViewerViews(); // an empty diff takes Undo away
-    renderViewerContent();
-  };
-  // Nothing kept: the bar says why.
-  if (!ver?.kept) return void els.viewerBody.appendChild(viewerNote(t('originals.nothing')));
-  if (!diff && (v.kind === 'image' || v.kind === 'pdf')) {
-    els.viewerBody.appendChild(originals.originalMedia(v));
-    return;
-  }
-  if (!diff && originals.tooBigToShow(ver)) {
-    els.viewerBody.appendChild(viewerNote(t('originals.tooBig')));
-    return;
-  }
-  const got = originals.fetched(o, diff, vid, again);
-  if (!got) return; // on its way
-  if (got.error) {
-    els.viewerBody.appendChild(viewerNote(got.error.message || t('files.readFailed')));
-    return;
-  }
-  if (diff) {
-    const d = got.value;
-    const text = d.binary || (d.truncated && !d.diff) ? 'originals.noDiff' : !d.diff.trim() ? 'originals.same' : null;
-    if (text) return void els.viewerBody.appendChild(viewerNote(t(text)));
-    els.viewerBody.appendChild(renderDiff(d, v.path));
-    return;
-  }
-  if (got.value === null) {
-    els.viewerBody.appendChild(viewerNote(t('files.binary')));
-    return;
-  }
-  appendFileBody({ ...v, content: got.value, truncated: false });
-}
-
-/**
  * What the viewer shows now, as a token (viewKey), while `v` is the file on
  * screen. An answer asked for under it is drawn only while it still holds.
  * @param {import('./viewer-chrome.js').FileView} v
@@ -1645,47 +1389,12 @@ async function loadDiff(v) {
     const old = state.changes.get(v.path)?.old_path || undefined;
     diff = await api.workspaceDiff({ agent: store.agent, path: v.path, old });
   } catch (err) {
-    if (stillShown(v, key)) {
-      els.viewerBody.replaceChildren(viewerNote(err?.message || t('files.diffFailed')));
-    }
+    if (stillShown(v, key)) showBody(note(err?.message || t('files.diffFailed')));
     return;
   }
   if (!stillShown(v, key)) return; // another file, tab or version took the viewer
   v.diff = diff;
   renderViewerContent();
-}
-
-function renderDiff(d, path) {
-  const shown = diffShown(d);
-  if ('note' in shown) return viewerNote(t(shown.note));
-  const box = document.createElement('div');
-  if (shown.cut) box.appendChild(viewerNote(t('files.diffCut')));
-  const frame = document.createElement('div');
-  frame.className = 'lv-files-diff'; // scrolls sideways; the rows inside share one width
-  const lines = document.createElement('div');
-  lines.className = 'lv-files-diff-rows';
-  frame.appendChild(lines);
-  const lang = diffLanguage(path, d.diff.length);
-  const line = (cls, oldN, newN, text, isCode = false) => {
-    const row = document.createElement('div');
-    row.className = cls ? `lv-diff-line ${cls}` : 'lv-diff-line';
-    for (const n of [oldN, newN]) {
-      const num = document.createElement('span');
-      num.className = 'lv-diff-n';
-      num.textContent = n === null ? '' : String(n);
-      row.appendChild(num);
-    }
-    const code = document.createElement('span');
-    code.className = 'lv-diff-code';
-    if (isCode) code.append(text[0], diffSource(text.slice(1), lang));
-    else code.textContent = text;
-    row.appendChild(code);
-    lines.appendChild(row);
-  };
-  const cls = { hunk: 'lv-hunk', add: 'lv-add', del: 'lv-del', same: '' };
-  for (const l of shown.lines) line(cls[l.kind], l.old, l.new, l.text, l.kind !== 'hunk');
-  box.appendChild(frame);
-  return box;
 }
 
 // Returns false when the file couldn't be read (so link-following can retry
@@ -1697,7 +1406,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   coverList();
   if (viewedGuest()) {
     dropGuest();
-    els.viewerBody.replaceChildren();
+    clearBody();
     state.viewing = null;
     store.emit('viewer-changed');
   }
@@ -1705,7 +1414,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     // While this file's versions are looked up, nothing of the last one's —
     // its restore least of all — stays under this file's name.
     state.viewing = null;
-    els.viewerBody.replaceChildren();
+    clearBody();
   }
   // The header names the file at once; its folder is in the tooltip, and
   // "⋯" shows it in the tree.
@@ -1752,34 +1461,24 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   }
   if (shown === 'diff') {
     if (v.diff) renderViewerContent();
-    else els.viewerBody.replaceChildren();
+    else clearBody();
     await loadDiff(v);
     return true;
   }
 
+  const rev = revOf(path);
+  const fresh = rev ? `&v=${rev}` : '';
   if (kind === 'image') {
-    const img = document.createElement('img');
-    img.className = 'lv-files-img';
-    img.alt = name;
-    const rev = revOf(path);
     // SVG included: workspaceImageUrl asks for the form that renders in an
     // <img> and downloads on navigation (util.js) — script-inert either way.
-    img.src = workspaceImageUrl(store.agent, path) + (rev ? `&v=${rev}` : '');
-    els.viewerBody.replaceChildren(img);
+    showBody({ kind: 'image', src: workspaceImageUrl(store.agent, path) + fresh, alt: name });
     return true;
   }
-
   if (kind === 'pdf') {
     // The browser's PDF viewer renders in its own sandbox; /raw serves PDFs
     // inline for exactly this embed (older servers answer 415 — the header's
     // download link still works).
-    const embed = document.createElement('embed');
-    embed.className = 'lv-files-frame';
-    embed.type = 'application/pdf';
-    const rev = revOf(path);
-    embed.src =
-      api.workspaceRawUrl({ agent: store.agent, path }) + (rev ? `&v=${rev}` : '');
-    els.viewerBody.replaceChildren(embed);
+    showBody({ kind: 'pdf', src: api.workspaceRawUrl({ agent: store.agent, path }) + fresh });
     return true;
   }
 
@@ -1793,7 +1492,7 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
       if (!res.ok) throw await apiError(res);
       text = await res.text();
     } catch (err) {
-      if (stillShown(v, key)) els.viewerBody.replaceChildren(viewerNote(viewerErrorText(err)));
+      if (stillShown(v, key)) showBody(note(viewerErrorText(err)));
       return false;
     }
     if (!stillShown(v, key)) return true;
@@ -1806,20 +1505,13 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
   try {
     data = await api.workspaceFile({ agent: store.agent, path });
   } catch (err) {
-    if (stillShown(v, key)) els.viewerBody.replaceChildren(viewerNote(viewerErrorText(err)));
+    if (stillShown(v, key)) showBody(note(viewerErrorText(err)));
     return false;
   }
   if (!stillShown(v, key)) return true; // something else is on screen meanwhile
 
   if (data.binary) {
-    const dl = document.createElement('a');
-    dl.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    dl.textContent = t('files.download');
-    dl.href = api.workspaceRawUrl({ agent: store.agent, path, download: true });
-    dl.setAttribute('download', '');
-    els.viewerBody.replaceChildren(
-      viewerNote(t('files.binary'), dl),
-    );
+    showBody(note(t('files.binary'), api.workspaceRawUrl({ agent: store.agent, path, download: true })));
     return true;
   }
 
@@ -1846,17 +1538,15 @@ async function followViewerLink(href) {
   if (then) await openFile(then);
 }
 
-/** Mirror the panel viewer into the reader dialog.
+/**
+ * Mirror the viewer into the reader dialog.
  *
  * A clone, not a move: the panel keeps its own DOM (and listeners) intact, so
  * closing the reader can never leave it blank. Markdown, CSV, text, and
  * images all clone faithfully; the interactive controls inside — "load
  * more", a code block's Copy, a CSV header's sort, an image's zoom — are
- * delegated back to the panel above. A diagram still rendering when the panel
- * was cloned renders into the copy too.
- */
-/**
- * Mirror the viewer into the reader.
+ * delegated back to the panel's (initFiles). A diagram still rendering when
+ * the panel was cloned renders into the copy too.
  * @param {{ keepScroll?: boolean }} [o] The same page, grown or re-sorted:
  *   the reader stays where it was read to (the copy is its scroller).
  */
@@ -1875,73 +1565,56 @@ function renderViewerContent() {
   renderChrome();
 }
 
+/**
+ * Draw the file's body from the state (viewer-model.js decides,
+ * viewer-body-view.js draws). A load, an error or the wait drawn by the
+ * request that met it stays until this draws again.
+ */
 function drawBody() {
   if (!state.viewing) return;
   els.viewerBody.classList.toggle('lv-nowrap', !state.wrap);
   const v = fileViewing();
   if (!v) return; // a guest draws itself
-  els.viewerBody.replaceChildren();
-  state.table = false;
   const vd = v.view === 'diff' ? versionDiff(v) : null;
   if (v.view === 'diff') v.base = vd ?? 'git'; // what syncViewerViews checks
-  if (vd) return renderVersion(v, vd, true);
-  if (v.view !== 'diff' && v.orig?.vid) return renderVersion(v, v.orig.vid, false);
-  if (v.view === 'diff') {
-    if (!v.diff) return; // still loading
-    els.viewerBody.appendChild(renderDiff(v.diff, v.path));
-    return;
+  let body = viewerBody(v, vd, {
+    agent: store.agent,
+    got: (vid, diff) => {
+      const key = shownKey(v);
+      return originals.fetched(/** @type {import('./originals.js').Orig} */ (v.orig), diff, vid, () => {
+        if (!stillShown(v, key)) return;
+        syncViewerViews(); // an empty diff takes Undo away
+        renderViewerContent();
+      });
+    },
+    media: () => originals.mediaUrl(v),
+    tooBig: originals.tooBigToShow,
+  });
+  if (body.kind === 'csv') {
+    // A sort holds while the table is the same one: the same file on screen, the same text.
+    if (_sort.of !== v || _sort.source !== body.source) _sort = { of: v, source: body.source, ...NO_SORT };
+    body = { ...body, sort: _sort };
   }
-  appendFileBody(v);
-
-  // Where the shown lines run out, so reading on is one click from there.
-  if (v.truncated) {
-    const more = document.createElement('button');
-    more.type = 'button';
-    // The class marks it for the reader modal, whose cloned copy delegates
-    // back to this same loadMore (a clone carries no listeners of its own).
-    more.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-files-load-more';
-    more.textContent = t('files.loadMore');
-    more.addEventListener('click', loadMore);
-    els.viewerBody.appendChild(
-      viewerNote(t('files.showingLines', { end: v.end, total: v.totalLines }), more),
-    );
-  }
+  state.table = body.kind === 'csv'; // no line wrap: a table keeps its cells on one line
+  showBody(body);
 }
 
-/**
- * The file itself, as its kind and the raw toggle say.
- * @param {import('./viewer-chrome.js').FileView} v
- */
-function appendFileBody(v) {
-  if (v.kind === 'md' && !v.raw) {
-    const { turn, body } = bodyWrapper();
-    // Images resolve like the links below: against the document's own
-    // directory first, then the workspace root.
-    renderMarkdownInto(body, v.content, { agent: store.agent, base: dirname(v.path) });
-    highlightIn(body);
-    addCodeBlockControls(body); // language + Copy, as in the chat
-    els.viewerBody.appendChild(turn);
-    renderMermaid(body); // attached first: a cached diagram swaps only into a live <pre>
-    return;
-  }
-  if (v.kind === 'html' && !v.raw) {
-    // Agent-authored HTML: an opaque origin that can't touch the parent DOM,
-    // the token cookie or storage, and can't navigate itself away.
-    els.viewerBody.appendChild(
-      sandboxFrame(v.content, { title: v.name, className: 'lv-files-frame lv-files-frame--html' }),
-    );
-    return;
-  }
-  if (v.kind === 'csv' && !v.truncated) {
-    const table = renderCsv(v.content, ext(v.path) === 'tsv' ? '\t' : ',');
-    if (table) {
-      state.table = true; // no line wrap: a table keeps its cells on one line
-      els.viewerBody.appendChild(table);
-      return;
-    }
-  }
-  els.viewerBody.appendChild(renderText(v.content, v.path));
-}
+/** The table on screen's sort, and what it sorts. */
+let _sort = { of: /** @type {object | null} */ (null), source: '', ...NO_SORT };
+
+/** @type {import('./viewer-body-view.js').BodyActions} */
+const bodyActions = {
+  sort: (col) => {
+    _sort = { ..._sort, ...nextSort(_sort, col) };
+    drawBody();
+  },
+  loadMore: () => void loadMore(),
+};
+
+/** @param {import('./viewer-model.js').Body} body */
+const showBody = (body) => drawViewerBody(els.viewerBody, body, bodyActions);
+/** Nothing in the body: neither what was drawn there nor a guest's content. */
+const clearBody = () => clearViewerBody(els.viewerBody);
 
 async function loadMore() {
   const v = fileViewing();
@@ -2183,13 +1856,11 @@ export function initFiles() {
   els.modalBody.addEventListener('click', async (e) => {
     const target = e.target instanceof Element ? e.target : null;
     if (zoomImage(target)) return;
-    // A CSV header in the clone sorts the panel's table (the one with the
-    // listeners), then the reader re-mirrors it.
+    // A CSV header in the clone sorts the panel's table, then the reader
+    // re-mirrors it.
     const sortBtn = target?.closest('.lv-files-csv-sort');
     if (sortBtn) {
-      const col = [...(sortBtn.closest('tr')?.children || [])].indexOf(sortBtn.parentElement);
-      /** @type {HTMLElement | undefined} */
-      ([...els.viewerBody.querySelectorAll('.lv-files-csv-sort')][col])?.click();
+      bodyActions.sort([...(sortBtn.closest('tr')?.children || [])].indexOf(sortBtn.parentElement));
       syncModal({ keepScroll: true });
       return;
     }
@@ -2290,7 +1961,7 @@ export function initFiles() {
     if (open && originals.originalsOn()) {
       if (open.orig) {
         open.orig = null;
-        els.viewerBody.replaceChildren();
+        clearBody();
         syncViewerViews();
       }
       void openFile(open.path, { silent: true });

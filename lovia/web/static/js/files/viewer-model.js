@@ -23,7 +23,7 @@ import { CSV_EXT, HTML_EXT, MD_EXT, dirname } from './files-list.js';
  *
  * @typedef {{ kind: 'none' }
  *   | { kind: 'note', text: string, download?: string | null }
- *   | { kind: 'diff', lines: import('./diff-lines.js').DiffLine[], cut: boolean, path: string }
+ *   | { kind: 'diff', lines: import('./diff-lines.js').DiffLine[], cut: boolean, path: string, size: number }
  *   | { kind: 'image', src: string, alt: string }
  *   | { kind: 'pdf', src: string }
  *   | { kind: 'md', text: string, refs: MarkdownRefs }
@@ -127,7 +127,7 @@ export function fileShown(f, content, truncated, refs) {
  */
 export function diffBody(d, path) {
   const shown = diffShown(d);
-  return 'note' in shown ? note(t(shown.note)) : { kind: 'diff', ...shown, path };
+  return 'note' in shown ? note(t(shown.note)) : { kind: 'diff', ...shown, path, size: d.diff.length };
 }
 
 /**

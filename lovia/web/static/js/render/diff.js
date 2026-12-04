@@ -86,20 +86,27 @@ export function diffLanguage(path, size) {
 }
 
 /**
- * One diff line's source, without its sign. Each line is highlighted on its
- * own: a construct spanning lines (a block comment, a template string) loses
- * its colour past the first, but a diff holds no whole file to read one from.
+ * One diff line's source, without its sign, highlighted as markup — hljs
+ * escapes the source it returns, so it is safe as such. Each line is
+ * highlighted on its own: a construct spanning lines (a block comment, a
+ * template string) loses its colour past the first, but a diff holds no
+ * whole file to read one from.
+ * @param {string} text
+ * @param {string} lang From diffLanguage.
+ */
+export function highlightLine(text, lang) {
+  return hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+}
+
+/**
+ * One diff line's source, without its sign, as an element.
  * @param {string} text
  * @param {string | null} lang From diffLanguage.
  */
-export function diffSource(text, lang) {
+function diffSource(text, lang) {
   const src = document.createElement('span');
-  if (lang && hljs) {
-    // hljs escapes the source it returns: safe as markup.
-    src.innerHTML = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
-  } else {
-    src.textContent = text;
-  }
+  if (lang && hljs) src.innerHTML = highlightLine(text, lang);
+  else src.textContent = text;
   return src;
 }
 

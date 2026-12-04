@@ -4,7 +4,7 @@
 // and while a version is picked a bar under the header says so and offers
 // to go back, download it or restore it. files.js asks through the exports
 // below; the viewer's chrome (viewer-chrome.js) decides what of this shows,
-// and files.js draws the content with its own renderers. With /api/info's
+// and the viewer's body (viewer-model.js) what of a version's content. With /api/info's
 // features.originals off nothing here runs: no request, no element.
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
@@ -335,25 +335,14 @@ const contentUrl = (o, vid, download = false) =>
 export const versionUrl = (o, vid) => contentUrl(o, vid, true);
 
 /**
- * The picked version of an image or PDF, as the browser shows the file's own.
- * @param {any} v The viewer's file (files.js's `state.viewing`).
+ * Where the picked version of an image or PDF is, for the browser to show it
+ * as it shows the file's own.
+ * @param {{ path: string, orig: Orig | null }} v The viewer's file.
  */
-export function originalMedia(v) {
+export function mediaUrl(v) {
   const o = /** @type {Orig} */ (v.orig);
-  const vid = /** @type {string} */ (o.vid);
-  if (v.kind === 'pdf') {
-    const embed = document.createElement('embed');
-    embed.className = 'lv-files-frame';
-    embed.type = 'application/pdf';
-    embed.src = contentUrl(o, vid);
-    return embed;
-  }
-  const img = document.createElement('img');
-  img.className = 'lv-files-img';
-  img.alt = v.name;
   // An SVG is served only as a download — inert in an <img> all the same.
-  img.src = contentUrl(o, vid, v.path.toLowerCase().endsWith('.svg'));
-  return img;
+  return contentUrl(o, /** @type {string} */ (o.vid), v.path.toLowerCase().endsWith('.svg'));
 }
 
 /**

@@ -205,6 +205,54 @@ def test_the_open_list_stays_open_across_a_reload(
     expect(page.locator("#plan-list")).to_be_hidden()
 
 
+def test_escape_closes_the_open_list(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    planned(page, site, model, [Step(todos=ONE_DONE), Step()])
+    toggle = page.locator("#plan-toggle")
+    toggle.click()
+    expect(page.locator("#plan-list")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#plan-list")).to_be_hidden()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(toggle).to_be_focused()
+    # From inside the list (a scroller takes the focus), back to the line.
+    toggle.click()
+    page.locator("#plan-list").evaluate("el => { el.tabIndex = -1; el.focus(); }")
+    page.keyboard.press("Escape")
+    expect(page.locator("#plan-list")).to_be_hidden()
+    expect(toggle).to_be_focused()
+
+
+def test_each_chat_keeps_its_list_open_or_closed(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    first = planned(page, site, model, [Step(todos=ONE_DONE), Step()])
+    second = planned(page, site, model, [Step(todos=THREE), Step()])
+    toggle = page.locator("#plan-toggle")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.click()
+    expect(page.locator("#plan-list")).to_be_visible()
+    page.evaluate("id => window.lovia.openSession(id)", first)
+    expect(page.locator(STEP)).to_have_text("Write")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#plan-list")).to_be_hidden()
+    page.evaluate("id => window.lovia.openSession(id)", second)
+    expect(page.locator(STEP)).to_have_text("Read")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    # And so after a reload.
+    open_app(page, site.url, first)
+    expect(page.locator(STEP)).to_have_text("Write")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    open_app(page, site.url, second)
+    expect(page.locator(STEP)).to_have_text("Read")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+
+
 def test_each_chat_shows_its_own_plan(
     page: Any,
     site: Site,

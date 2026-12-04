@@ -5,6 +5,7 @@
 // and the line's container: its children are drawn here, its own hidden and
 // classes set from the view.
 import { render } from '../../vendor/preact.js';
+import { useRef } from '../../vendor/preact-hooks.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
 
@@ -27,13 +28,24 @@ function Mark({ mark }) {
 /** @param {{ view: PlanLineView, toggle: () => void }} props */
 function PlanLine({ view, toggle }) {
   const { line } = view;
+  const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
   // Hidden, the list goes; the line keeps what it last said.
   const list = view.shown && line ? line.list : [];
+  // Esc on the line or in the open list closes it, back to the line — and is
+  // nothing else's (voice input's cancel, the Files viewer's).
+  const onKey = (/** @type {KeyboardEvent} */ e) => {
+    if (e.key !== 'Escape' || !line?.open || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggle();
+    button.current?.focus();
+  };
   return html`
     <div
       id="plan-list"
       class="lv-plan-body"
       hidden=${!line?.open}
+      onKeyDown=${onKey}
     >
       ${line &&
       view.shown &&
@@ -51,6 +63,7 @@ function PlanLine({ view, toggle }) {
       `}
     </div>
     <button
+      ref=${button}
       id="plan-toggle"
       class="lv-plan-line"
       type="button"
@@ -58,6 +71,7 @@ function PlanLine({ view, toggle }) {
       aria-controls="plan-list"
       title=${line?.title}
       onClick=${toggle}
+      onKeyDown=${onKey}
     >
       <${Mark} mark=${line?.mark ?? null} />
       <span class="lv-plan-step">${line?.step}</span>

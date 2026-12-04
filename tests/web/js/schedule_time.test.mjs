@@ -6,14 +6,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-// The page in English whatever this machine's locale (i18n.js reads the
-// picked language from localStorage as it loads, before the browser's).
-Object.defineProperty(globalThis, 'localStorage', {
-  configurable: true,
-  value: { getItem: (/** @type {string} */ k) => (k === 'lovia-lang' ? 'en' : null), setItem() {} },
-});
-
-const {
+import './_english.mjs';
+import {
   dailyCron,
   describeTrigger,
   displayName,
@@ -24,7 +18,7 @@ const {
   splitInterval,
   statusOf,
   unitSeconds,
-} = await import('../../../lovia/web/static/js/schedules/schedule-time.js');
+} from '../../../lovia/web/static/js/schedules/schedule-time.js';
 
 test('a daily cron reads back into days and a time', () => {
   assert.deepEqual(parseDaily('0 9 * * 1-5'), { days: [1, 2, 3, 4, 5], hour: 9, minute: 0 });

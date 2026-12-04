@@ -12,12 +12,14 @@
 // reword, reorder, and write statuses into the text), and a guess misleads.
 //
 // chat.js marks each plan update's card here (live and replay alike): by its
-// outcome, never by its tool's name.
+// outcome, never by its tool's name. The line is drawn by plan-view.js; the
+// rows stay plain DOM inside the tool card.
 
 import { relabelStep } from './activity.js';
 import { t } from '../core/i18n.js';
 import { icon } from '../ui/icons.js';
 import { defaultView, setDefaultView } from '../render/tool-views.js';
+import { drawPlanLine } from './plan-view.js';
 
 /**
  * @typedef {{ content: string, status: 'pending' | 'in_progress' | 'completed',
@@ -183,42 +185,104 @@ export function usePlanView(name) {
   });
 }
 
-// ---- DOM -------------------------------------------------------------------
+// ---- What the plan line and the lists show ------------------------------------
 
+/** Each status's mark: a glyph's name, or null for none (its ring is drawn in CSS). */
 const MARK = {
-  completed: () => icon('check', { size: 13 }),
-  in_progress: () => icon('loader-circle', { size: 13 }), // spun by CSS while live
-  pending: () => '', // its ring is drawn in CSS
+  completed: 'check',
+  in_progress: 'loader-circle', // spun by CSS while live
+  pending: null,
 };
 
 /**
- * The list, each item with its status mark. `mode` says what it shows:
+ * @typedef {{ status: PlanItem['status'], current: boolean, mark: string | null,
+ *   text: string }} PlanListItem
+ * @typedef {'live' | 'idle' | 'snapshot'} PlanListMode
+ */
+
+/**
+ * The list's items, each with its status mark. `mode` says what it shows:
  * - `live`: the plan a run is working through — the step in progress spins,
  *   as the plan line's does;
  * - `idle`: the plan with no run at it — that step waits like the line says
- *   (the ring, its task's words), still the current one (lv-current);
+ *   (the ring, its task's words), still the current one (`current`);
  * - `snapshot`: the plan as of one update in a reply — that step was the
  *   current one then, so a still dot, not a spinner frozen mid-turn.
  * @param {PlanItem[]} items
- * @param {'live' | 'idle' | 'snapshot'} [mode]
+ * @param {PlanListMode} mode
+ * @returns {PlanListItem[]}
  */
-function planList(items, mode = 'snapshot') {
-  const ul = document.createElement('ul');
-  ul.className = `lv-plan-list lv-${mode}`;
+export function planListItems(items, mode) {
   const idle = mode === 'idle';
-  for (const item of items) {
-    const current = item.status === 'in_progress';
-    const status = idle && current ? 'pending' : item.status;
+  return items.map((item) => {
+    const now = item.status === 'in_progress';
+    const status = idle && now ? 'pending' : item.status;
+    return {
+      status,
+      current: idle && now,
+      mark: mode === 'snapshot' && now ? 'circle-dot' : MARK[status],
+      text: idle ? item.content : planLabel(item),
+    };
+  });
+}
+
+/**
+ * The plan line for the chat's plan, or null while it is hidden: shown
+ * while work is left, and while a run that finished the plan goes on.
+ * @param {PlanItem[]} items
+ * @param {boolean} live Whether a run is going in the chat.
+ * @param {boolean} finished Whether the run going now finished the plan.
+ * @param {boolean} open Whether its list is open.
+ */
+export function planLine(items, live, finished, open) {
+  const step = currentStep(items);
+  if (!items.length || (!step && !(live && finished))) return null;
+  const done = items.filter((item) => item.status === 'completed').length;
+  // A still spinner reads as stalled: with no run going, the step waits, so
+  // it gets the waiting ring (the open list draws it the same).
+  const status = !step ? 'completed' : live && !step.next ? 'in_progress' : 'pending';
+  return {
+    idle: !live,
+    done: !step,
+    mark: MARK[status],
+    // The present-tense form only while a run is at it: an idle plan's step
+    // reads as the task it is.
+    step: !step
+      ? t('plan.allDone')
+      : step.next
+        ? t('plan.next', { text: step.item.content })
+        : live
+          ? planLabel(step.item)
+          : step.item.content,
+    count: `${done}/${items.length}`,
+    open,
+    title: open ? t('plan.hide') : t('plan.show'),
+    list: planListItems(items, live ? 'live' : 'idle'),
+    mode: /** @type {PlanListMode} */ (live ? 'live' : 'idle'),
+  };
+}
+
+// ---- DOM -------------------------------------------------------------------
+
+/**
+ * A reply's row body: the list as of one update. Drawn into the tool card
+ * tools.js owns, where a stylesheet rule needs it as the result box's own
+ * child, so it is built here rather than by a Preact root; plan-view.js
+ * draws the plan line's list the same.
+ * @param {PlanItem[]} items
+ */
+function planList(items) {
+  const ul = document.createElement('ul');
+  ul.className = 'lv-plan-list lv-snapshot';
+  for (const item of planListItems(items, 'snapshot')) {
     const li = document.createElement('li');
-    li.className = `lv-plan-item lv-${status}`;
-    if (idle && current) li.classList.add('lv-current');
+    li.className = `lv-plan-item lv-${item.status}`;
     const mark = document.createElement('span');
     mark.className = 'lv-plan-mark';
-    mark.innerHTML =
-      mode === 'snapshot' && current ? icon('circle-dot', { size: 13 }) : MARK[status]();
+    mark.innerHTML = item.mark ? icon(item.mark, { size: 13 }) : '';
     const text = document.createElement('span');
     text.className = 'lv-plan-text';
-    text.textContent = idle ? item.content : planLabel(item);
+    text.textContent = item.text;
     li.append(mark, text);
     ul.append(li);
   }
@@ -241,7 +305,7 @@ export function fillPlanRow(node, items) {
   box.querySelector(':scope > .lv-plan-list')?.remove();
   // A cleared plan has no list: its result text says so (styles.css shows
   // the text unless a list stands in for it).
-  if (items.length) box.append(planList(items, 'snapshot'));
+  if (items.length) box.append(planList(items));
 }
 
 // ---- The plan line -----------------------------------------------------------
@@ -313,59 +377,36 @@ function announce(text) {
   }, 30);
 }
 
+/**
+ * The plan line as last shown: a hidden line keeps it, as it keeps its list
+ * open or closed. null: not shown yet.
+ * @type {ReturnType<typeof planLine>}
+ */
+let shownLine = null;
+
 function drawPlan() {
   const root = document.getElementById('plan');
-  const line = document.getElementById('plan-toggle');
-  const body = document.getElementById('plan-list');
-  if (!root || !line || !body) return;
-  const { items, live } = plan;
-  const step = currentStep(items);
-  if (!items.length || (!step && !(live && plan.finished))) {
-    root.hidden = true;
-    body.replaceChildren();
-    return;
-  }
-  root.hidden = false;
-  root.classList.toggle('lv-idle', !live);
-  root.classList.toggle('lv-done', !step);
-  const done = items.filter((item) => item.status === 'completed').length;
-  // A still spinner reads as stalled: with no run going, the step waits, so
-  // it gets the waiting ring (the open list draws it the same).
-  const status = !step ? 'completed' : live && !step.next ? 'in_progress' : 'pending';
-  /** @type {HTMLElement} */ (line.querySelector('.lv-plan-mark')).innerHTML = MARK[status]();
-  // The present-tense form only while a run is at it: an idle plan's step
-  // reads as the task it is.
-  /** @type {HTMLElement} */ (line.querySelector('.lv-plan-step')).textContent = !step
-    ? t('plan.allDone')
-    : step.next
-      ? t('plan.next', { text: step.item.content })
-      : live
-        ? planLabel(step.item)
-        : step.item.content;
-  /** @type {HTMLElement} */ (line.querySelector('.lv-plan-count')).textContent = `${done}/${items.length}`;
-  line.setAttribute('aria-expanded', String(plan.open));
-  line.title = plan.open ? t('plan.hide') : t('plan.show');
-  body.hidden = !plan.open;
-  body.replaceChildren(planList(items, live ? 'live' : 'idle'));
-  const now = /** @type {HTMLElement | null} */ (body.querySelector('.lv-in_progress, .lv-current'));
-  if (plan.open && now) {
-    // A long list scrolls itself (never the page) to the step in progress.
-    body.scrollTop = now.offsetTop - (body.clientHeight - now.offsetHeight) / 2;
-  }
+  if (!root) return;
+  const line = planLine(plan.items, plan.live, plan.finished, plan.open);
+  if (line) shownLine = line;
+  drawPlanLine(root, { shown: !!line, line: shownLine }, toggle);
 }
 
-/** Wire the plan line's toggle (once, at boot). */
+/** The line was clicked: open or close the list, for every chat. */
+function toggle() {
+  plan.open = !plan.open;
+  try {
+    globalThis.localStorage?.setItem(OPEN_KEY, plan.open ? '1' : '0');
+  } catch { /* storage off: the choice lasts this page */ }
+  // The list takes its height from the conversation above it: keep what
+  // the reader sees at the bottom where it is, as the composer growing would.
+  const transcript = document.getElementById('transcript');
+  const below = transcript ? transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight : 0;
+  drawPlan();
+  if (transcript) transcript.scrollTop = transcript.scrollHeight - transcript.clientHeight - below;
+}
+
+/** Draw the plan line (once, at boot): hidden until the chat has a plan. */
 export function initPlan() {
-  document.getElementById('plan-toggle')?.addEventListener('click', () => {
-    plan.open = !plan.open;
-    try {
-      globalThis.localStorage?.setItem(OPEN_KEY, plan.open ? '1' : '0');
-    } catch { /* storage off: the choice lasts this page */ }
-    // The list takes its height from the conversation above it: keep what
-    // the reader sees at the bottom where it is, as the composer growing would.
-    const transcript = document.getElementById('transcript');
-    const below = transcript ? transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight : 0;
-    drawPlan();
-    if (transcript) transcript.scrollTop = transcript.scrollHeight - transcript.clientHeight - below;
-  });
+  drawPlan();
 }

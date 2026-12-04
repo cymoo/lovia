@@ -3397,6 +3397,10 @@ button.lv-question-option:hover {
 .lv-turn.lv-user.lv-report .lv-turn-footer {
   display: none;
 }
+/* Only holds what notice-card-view.js draws: one card. */
+.lv-notice-root {
+  display: contents;
+}
 .lv-report-card {
   margin: 0;
 }

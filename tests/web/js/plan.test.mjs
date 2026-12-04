@@ -11,6 +11,8 @@ import {
   isPlanOutput,
   markPlanRow,
   parsePlan,
+  planLine,
+  planListItems,
   planSummary,
   planText,
   resetPlans,
@@ -122,4 +124,41 @@ test('a plan row is a marked card, whatever its tool is called', () => {
   assert.equal(summary(tool(12, args)), null); // same id, another card
   resetPlans();
   assert.equal(summary(tool(11, args)), null);
+});
+
+test('a list marks its step by what it shows: live, idle or a snapshot', () => {
+  const plan = [
+    { content: 'Read', status: 'completed', active_form: null },
+    { content: 'Write', status: 'in_progress', active_form: 'Writing' },
+    { content: 'Ship', status: 'pending', active_form: null },
+  ];
+  const marks = (mode) => planListItems(plan, mode).map((i) => [i.status, i.current, i.mark, i.text]);
+  assert.deepEqual(marks('live'), [
+    ['completed', false, 'check', 'Read'],
+    ['in_progress', false, 'loader-circle', 'Writing'],
+    ['pending', false, null, 'Ship'],
+  ]);
+  // No run at it: the step waits, under its task's words, still the current one.
+  assert.deepEqual(marks('idle')[1], ['pending', true, null, 'Write']);
+  // As of one update: a still dot, not a spinner.
+  assert.deepEqual(marks('snapshot')[1], ['in_progress', false, 'circle-dot', 'Writing']);
+});
+
+test('the plan line shows while work is left, or while the run that finished it goes on', () => {
+  assert.equal(planLine([], true, false, false), null);
+  assert.equal(planLine(items('xx'), false, true, false), null); // finished, no run
+  assert.equal(planLine(items('xx'), true, false, false), null); // done before this run
+  const done = planLine(items('xx'), true, true, false);
+  assert.equal(done.done, true);
+  assert.equal(done.step, 'Plan complete');
+  assert.equal(done.mark, 'check');
+  const live = planLine(items('x~.'), true, false, true);
+  assert.deepEqual(
+    [live.idle, live.done, live.mark, live.step, live.count, live.title, live.mode],
+    [false, false, 'loader-circle', 'b', '1/3', 'Hide plan', 'live'],
+  );
+  // No run going: the step waits (a ring), the list is idle.
+  const idle = planLine(items('x~.'), false, false, false);
+  assert.deepEqual([idle.idle, idle.mark, idle.title, idle.mode], [true, null, 'Show plan', 'idle']);
+  assert.equal(planLine(items('x..'), true, false, false).step, 'Next: b');
 });

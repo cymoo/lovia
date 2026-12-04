@@ -3254,6 +3254,13 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
     if (queued && !outcome.admitted) return outcome;
     if (err.name === 'AbortError') {
       cancelled = true;
+      // The stop's word on a card still waiting never reaches this page,
+      // which stopped reading: settle the card as that word would.
+      for (const [id, entry] of store.approvals) {
+        if (entry.card && !entry.suspended) {
+          resolveApproval({ id, approved: false, cause: 'cancel' });
+        }
+      }
       ensureBody();
       if (!store.rawText) store.rawText = t('chat.cancelled');
       flushRender(true);

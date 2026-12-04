@@ -613,6 +613,23 @@ def test_a_stop_takes_the_waiting_card(
     expect(card(page)).to_have_count(0)
 
 
+def test_a_stop_leaves_the_waiting_calls_row_as_stopped(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    asked(page, site, model, shell("touch sr.txt"))
+    page.click("#stop")
+    idle(page)
+    expect(card(page)).to_have_count(0)
+    expect(rows(page)).to_have_count(1)
+    expect(rows(page).first).to_have_attribute("data-status", "error")
+    expect(badge(rows(page).first)).to_have_text("Stopped")
+    expect(rows(page).first.locator(".lv-tool-result")).to_have_text(
+        "The run was stopped"
+    )
+
+
 def test_a_failed_decision_keeps_what_the_card_was_given(
     page: Any,
     site: Site,

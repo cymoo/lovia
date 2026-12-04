@@ -85,14 +85,6 @@ def test_a_link_to_an_image_opens_it_in_the_viewer(page: Any, site: Site) -> Non
     expect(page.locator(f"{BODY} img.lv-files-img")).to_have_attribute("alt", "pic.png")
 
 
-LINK_DOWNLOADS = (
-    "a relative Markdown link to a text file downloads it: the viewer's click "
-    "handler (since #637) skips a[download], which the renderer sets on every "
-    "workspace link that is not an image or a PDF"
-)
-
-
-@pytest.mark.xfail(strict=True, reason=LINK_DOWNLOADS)
 def test_a_relative_link_opens_its_file_in_the_viewer(page: Any, site: Site) -> None:
     open_chat(page, site, OTHER)
     open_file(page, "doc.md")
@@ -105,7 +97,6 @@ def test_a_relative_link_opens_its_file_in_the_viewer(page: Any, site: Site) -> 
     expect(page.locator(f"{RICH} h1")).to_have_text("Title")
 
 
-@pytest.mark.xfail(strict=True, reason=LINK_DOWNLOADS)
 def test_a_link_missing_beside_its_file_reads_from_the_root(
     page: Any, site: Site
 ) -> None:
@@ -185,6 +176,15 @@ def test_a_binary_file_offers_its_download_instead(page: Any, site: Site) -> Non
     expect(link).to_have_attribute("href", re.compile(r"path=blob\.bin.*download="))
     for off in ("#files-copy", "#files-wrap-toggle", "#files-md-toggle"):
         expect(page.locator(off)).to_have_class(re.compile(HIDDEN))
+
+
+def test_a_binary_files_download_link_downloads(page: Any, site: Site) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "blob.bin")
+    with page.expect_download() as got:
+        page.locator(f"{BODY} .lv-files-note").get_by_role("link").click()
+    assert got.value.suggested_filename == "blob.bin"
+    expect(page.locator(NAME)).to_have_text("blob.bin")
 
 
 def test_code_is_highlighted_by_its_extension(page: Any, site: Site) -> None:

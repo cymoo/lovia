@@ -1902,10 +1902,11 @@ export function initFiles() {
     if (zoomImage(e.target)) return;
     const a = e.target.closest('a[href]');
     if (!a || !els.viewerBody.contains(a)) return;
-    if (a.hasAttribute('download')) return; // a download link, not a reference
     // `wsPath` is the reference as authored: the renderer points the href at
     // the raw endpoint (which is what a new tab or the reader dialog needs),
-    // but in the panel a workspace file opens in the viewer instead.
+    // but in the panel a workspace file opens in the viewer instead. A
+    // download link without one — a binary's — downloads.
+    if (a.hasAttribute('download') && !a.dataset.wsPath) return;
     const href = a.dataset.wsPath || a.getAttribute('href') || '';
     e.preventDefault();
     if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {

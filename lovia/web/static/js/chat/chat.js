@@ -3330,7 +3330,7 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
  *   was consumed (however it ended), 'norun' when there was nothing to attach
  *   to, 'error' when the attach request itself failed.
  */
-export async function runReconnect(sessionId) {
+async function runReconnect(sessionId) {
   enterStreamingUI();
   startAssistantTurn();
   // The run began before this page did: its start is on the live-run row.
@@ -3413,6 +3413,27 @@ export async function runReconnect(sessionId) {
     }
   }
   return outcome;
+}
+
+/**
+ * Follow the chat's run on screen (a chat opened while it runs, a card's
+ * answer that resumed it). One gone by the time the page asks — it ended, or
+ * suspended, after the view on screen was fetched — left that view short of
+ * its end: the chat is drawn again as it now stands.
+ * @param {string} sessionId
+ */
+export async function followRun(sessionId) {
+  if (store.streaming) return;
+  if ((await runReconnect(sessionId)) !== 'norun') return;
+  const epoch = store.chatEpoch;
+  let data;
+  try {
+    data = await api.getSession(sessionId);
+  } catch {
+    return;
+  }
+  if (store.chatEpoch !== epoch || store.sessionId !== sessionId || store.streaming) return;
+  store.emit('render-history', data.entries || [], data);
 }
 
 /** Reset the chat view to the empty new-session state; detaches from any live run (which keeps streaming server-side). */

@@ -5,11 +5,11 @@ import { api, configureApi } from './core/api.js';
 import { closeSidebar, initTheme, initSidebarToggle, promptDialog, showDialog, toggleSidebar } from './ui/ui.js';
 import {
   detachStream,
+  followRun,
   initComposer,
   renderEmptyState,
   renderHistory,
   resetChatForNewSession,
-  runReconnect,
   sendText,
   setDraft,
 } from './chat/chat.js';
@@ -124,9 +124,7 @@ store.on('render-history', (entries, tail) => renderHistory(entries, tail));
 
 store.on('reset-chat-view', resetChatForNewSession);
 
-store.on('reconnect', (sessionId) => {
-  if (!store.streaming) runReconnect(sessionId);
-});
+store.on('reconnect', (sessionId) => void followRun(sessionId));
 
 // A server restart drops the event stream, so its reconnect is the moment to
 // ask whether the server came back on another build; a return to the tab

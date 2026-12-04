@@ -12,6 +12,7 @@ depend on how fast the run ends. Skipped without ``playwright``.
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any, Iterator
 
 import pytest
@@ -148,6 +149,34 @@ def test_a_failed_answer_to_a_reloaded_paused_card_offers_it_again(
     expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
     gate.set()
     expect(reply(page)).to_have_text("Made.")
+
+
+def test_a_resumed_run_that_ends_before_the_page_follows_it_is_shown(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    model.script(shell("touch p9"), Turn(text="Made."))
+    open_app(page, site.url)
+    send(page, "go")
+    expect(card(page)).to_contain_text(PAUSED)
+    chat_id = wait_for_session(page)
+    open_app(page, site.url, chat_id)
+    release = held(page, "**/api/chat/reconnect*")
+    with page.expect_request("**/api/chat/reconnect*"):
+        card(page).get_by_role("button", name="Approve").click()
+    # The resumed run ends before the page's reconnect reaches the server.
+    # Waiting on the page, not only sleeping: the held request reaches its
+    # route only while Playwright runs.
+    deadline = time.monotonic() + 10
+    while True:
+        page.wait_for_timeout(100)
+        if not site.api("GET", f"/api/sessions/{chat_id}")["active_run_id"]:
+            break
+        assert time.monotonic() < deadline, "the resumed run did not end"
+    release()
+    expect(reply(page)).to_have_text("Made.")
+    idle(page)
 
 
 def test_another_tab_answering_a_paused_card_resumes_the_run_here_too(

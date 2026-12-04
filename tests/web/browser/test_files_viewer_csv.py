@@ -102,6 +102,50 @@ def test_a_sort_moves_an_upload_previews_rows(page: Any, site: Site) -> None:
     sort_by_first_column(page.locator("dialog.lv-file-modal[open] table.lv-files-csv"))
 
 
+def sort_descending_keeps_every_line(table: Any) -> None:
+    """Sort by ``n`` down: the row that was last (``c``) comes first, and every
+    row above the last keeps its line to the next (Chromium doesn't match
+    ``:last-child`` again on a row a sort moved)."""
+    sort_n = table.locator("th").nth(1).get_by_role("button")
+    sort_n.click()
+    sort_n.click()
+    expect(table.locator("tbody td:nth-child(1)")).to_have_text(["c", "b", "a"])
+    lines = table.evaluate(
+        """t => [...t.querySelectorAll('tbody tr')].map(
+            (tr) => getComputedStyle(tr.cells[0]).borderBottomWidth)"""
+    )
+    assert lines[:-1] == ["1px", "1px"], lines
+
+
+def test_a_sorted_tables_rows_keep_their_lines(page: Any, site: Site) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "table.csv")
+    sort_descending_keeps_every_line(page.locator(f"{BODY} table.lv-files-csv"))
+
+
+def test_a_sorted_upload_previews_rows_keep_their_lines(page: Any, site: Site) -> None:
+    open_chat(page, site, OTHER)
+    preview_table_csv(page)
+    sort_descending_keeps_every_line(
+        page.locator("dialog.lv-file-modal[open] table.lv-files-csv")
+    )
+
+
+def preview_table_csv(page: Any) -> None:
+    """``table.csv`` previewed as a chat's upload is."""
+    page.evaluate(
+        f"""async () => {{
+            const {{ store, api }} = await ({APP})();
+            const path = 'table.csv';
+            store.emit('preview-upload', {{
+                name: path,
+                url: api.workspaceRawUrl({{ agent: store.agent, path }}),
+                download: api.workspaceRawUrl({{ agent: store.agent, path, download: true }}),
+            }});
+        }}"""
+    )
+
+
 def test_the_readers_stale_header_leaves_a_read_error_in_place(
     page: Any, site: Site
 ) -> None:

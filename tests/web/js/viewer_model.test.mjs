@@ -14,6 +14,7 @@ import {
   NONE,
   escapeAction,
   fileKind,
+  anchorHeading,
   linkPaths,
   openedOn,
   panelLayout,
@@ -216,6 +217,14 @@ test('viewKey: the chat, the tab and what the tab is drawn from', () => {
 
 // ---- links, the reload, parking -----------------------------------------------------------
 
+test('anchorHeading: the heading whose text slugs to the link', () => {
+  const hs = ['Title', 'Read me: first!', '你好，世界', 'Title'].map((textContent) => ({ textContent }));
+  assert.equal(anchorHeading(hs, 'title'), hs[0]);
+  assert.equal(anchorHeading(hs, 'read-me-first'), hs[1]);
+  assert.equal(anchorHeading(hs, '你好世界'), hs[2]);
+  assert.equal(anchorHeading(hs, 'nowhere'), undefined);
+});
+
 test('linkPaths: beside the document first, then from the root', () => {
   assert.deepEqual(linkPaths('docs', 'README.md'), ['docs/README.md', 'README.md']);
   assert.deepEqual(linkPaths('docs', '../doc.md'), ['doc.md', '../doc.md']);
@@ -249,6 +258,13 @@ test('parkSlot: a file as shown, a file still opening, or the guest', () => {
   });
   assert.equal(parkSlot('browse', { file: null, guest, opening: null }), null);
   assert.equal(parkSlot('background', { file: f, guest, opening: null }), guest);
+});
+
+test('parkSlot: a file keeps the version picked', () => {
+  const f = /** @type {any} */ (file({ orig: orig('v1') }));
+  assert.equal(parkSlot('browse', { file: f, guest: null, opening: null })?.vid, 'v1');
+  const now = /** @type {any} */ (file({ orig: orig(null) }));
+  assert.equal(parkSlot('browse', { file: now, guest: null, opening: null })?.vid, undefined);
 });
 
 test('sourceAgain: a source parked comes back as source, once there is text', () => {

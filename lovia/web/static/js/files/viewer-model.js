@@ -220,6 +220,21 @@ export function viewKey(v, session, vd) {
 }
 
 /**
+ * The heading a document's `#slug` link names, by the slug of its text as
+ * GitHub makes it: the sanitizer drops an id that names a DOM property
+ * (`#title`), so marked's ids can't be relied on.
+ * @template {{ textContent: string | null }} H
+ * @param {Iterable<H>} headings
+ * @param {string} slug
+ * @returns {H | undefined}
+ */
+export function anchorHeading(headings, slug) {
+  const slugOf = (/** @type {string} */ s) =>
+    s.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+  return [...headings].find((h) => slugOf(h.textContent || '') === slug.toLowerCase());
+}
+
+/**
  * Where a relative link in a document leads: against the document's own
  * folder first, then (authors often mean root-relative) the root.
  * @param {string} base The document's folder ('' at the root).
@@ -260,21 +275,25 @@ export function savedViewing(raw, scope, mode) {
 }
 
 /**
- * @typedef {{ path: string, view?: 'file' | 'diff', raw: boolean }} ParkedFile
+ * @typedef {{ path: string, view?: 'file' | 'diff', raw: boolean, vid?: string }} ParkedFile
+ *   `vid`: the version picked, if any (originals.js's Orig).
  * @typedef {import('./files.js').ViewerGuest} ViewerGuest
  */
 
 /**
  * What a tab keeps while another one is on: Background its guest, a file tab
- * its file as shown — or the file still looking up its versions, which shows
- * already.
+ * its file as shown (its tab, its source, the version picked) — or the file
+ * still looking up its versions, which shows already.
  * @param {'changes' | 'browse' | 'background'} mode
  * @param {{ file: FileView | null, guest: ViewerGuest | null, opening: { path: string } | null }} now
  * @returns {ParkedFile | ViewerGuest | null}
  */
 export function parkSlot(mode, { file, guest, opening }) {
   if (mode === 'background') return guest;
-  if (file) return { path: file.path, view: file.view, raw: file.raw };
+  if (file) {
+    const vid = file.orig?.vid;
+    return { path: file.path, view: file.view, raw: file.raw, ...(vid ? { vid } : {}) };
+  }
   return opening ? { path: opening.path, raw: false } : null;
 }
 

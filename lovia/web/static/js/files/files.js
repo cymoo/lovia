@@ -39,6 +39,7 @@ import { renderMermaid } from '../render/diagrams.js';
 import * as originals from './originals.js';
 import { NO_SORT, nextSort } from './csv.js';
 import {
+  anchorHeading,
   escapeAction,
   ext,
   fileKind,
@@ -678,7 +679,7 @@ function parkViewer(mode) {
 async function unpark(slot) {
   if (!slot) return;
   if (!('path' in slot)) return openGuest(slot);
-  await openFile(slot.path, { silent: true, view: slot.view });
+  await openFile(slot.path, { silent: true, view: slot.view, vid: slot.vid });
   const v = fileViewing();
   if (v?.path !== slot.path) return;
   // As it was shown: its diff or its source, not just the file. Whether the
@@ -1262,10 +1263,16 @@ function viewerErrorText(err) {
 function zoomImage(target) {
   const img = target instanceof Element ? target.closest('img') : null;
   if (!img || img.closest('a[href]')) return false;
-  openImageLightbox(img.currentSrc || img.src, {
+  const box = openImageLightbox(img.currentSrc || img.src, {
     alt: img.alt,
     // The file's own image downloads the file; an embedded one, itself.
     downloadHref: img.classList.contains('lv-files-img') ? downloadLink().href : img.src,
+  });
+  // A clicked image took no focus, so the dialog has none to give back: the image takes it.
+  box?.addEventListener('close', () => {
+    if (!focusLost() || !img.isConnected) return;
+    img.tabIndex = -1;
+    img.focus({ preventScroll: true });
   });
   return true;
 }
@@ -1400,7 +1407,8 @@ async function loadDiff(v) {
 // Returns false when the file couldn't be read (so link-following can retry
 // with a different base); true otherwise. `view` picks diff or file for a
 // file that has both; a silent reopen (an agent write) keeps the one on screen.
-async function openFile(path, { silent = false, view = undefined } = {}) {
+// `vid` picks a version (a parked tab's), if it is still there.
+async function openFile(path, { silent = false, view = undefined, vid = undefined } = {}) {
   const name = basename(path);
   rememberViewing(path);
   coverList();
@@ -1429,9 +1437,9 @@ async function openFile(path, { silent = false, view = undefined } = {}) {
     const entry = originals.findEntry(await originals.loadEntries(), path, scopeRoot());
     if (state.opening !== opening) return true; // opened again, or closed, meanwhile
     // Asked in the chat just left: ask again, in this one.
-    if (chat !== store.sessionId) return openFile(path, { silent, view });
+    if (chat !== store.sessionId) return openFile(path, { silent, view, vid });
     same = silent && fileViewing()?.path === path ? fileViewing() : null;
-    orig = entry ? originals.originalState(entry, same?.orig) : null;
+    orig = entry ? originals.originalState(entry, same?.orig ?? (vid ? { vid } : null)) : null;
   }
   const row = state.changes.get(path);
   /** @type {import('./viewer-chrome.js').FileView} */
@@ -1538,6 +1546,12 @@ async function followViewerLink(href) {
   if (then) await openFile(then);
 }
 
+/** A `#slug` link: to its heading, in the document it is in. @param {Element} a */
+function toHeading(a) {
+  const headings = a.closest('.lv-body')?.querySelectorAll('h1, h2, h3, h4, h5, h6') ?? [];
+  anchorHeading(headings, (a.getAttribute('href') || '').slice(1))?.scrollIntoView({ block: 'start' });
+}
+
 /**
  * Mirror the viewer into the reader dialog.
  *
@@ -1596,7 +1610,7 @@ function drawBody() {
     body = { ...body, sort: _sort };
   }
   state.table = body.kind === 'csv'; // no line wrap: a table keeps its cells on one line
-  showBody(body);
+  showBody(body, shownText(v, vd));
 }
 
 /** The table on screen's sort, and what it sorts. */
@@ -1611,10 +1625,27 @@ const bodyActions = {
   loadMore: () => void loadMore(),
 };
 
-/** @param {import('./viewer-model.js').Body} body */
-const showBody = (body) => drawViewerBody(els.viewerBody, body, bodyActions);
+/**
+ * What Copy copies of a file: the text of the body as last drawn. The state
+ * can run ahead of the screen — a restore puts the file back at "Now" while
+ * the version stays drawn until the file is read again.
+ * @type {string | null | undefined}
+ */
+let _drawnText = null;
+
+/**
+ * @param {import('./viewer-model.js').Body} body
+ * @param {string | null | undefined} [text] Its text, for Copy (shownText).
+ */
+const showBody = (body, text = null) => {
+  _drawnText = text;
+  drawViewerBody(els.viewerBody, body, bodyActions);
+};
 /** Nothing in the body: neither what was drawn there nor a guest's content. */
-const clearBody = () => clearViewerBody(els.viewerBody);
+const clearBody = () => {
+  _drawnText = null;
+  clearViewerBody(els.viewerBody);
+};
 
 async function loadMore() {
   const v = fileViewing();
@@ -1761,7 +1792,7 @@ const chromeActions = {
   },
   copy: async () => {
     const v = state.viewing;
-    const content = v ? shownText(v, versionDiff(fileViewing())) : null;
+    const content = v?.guest ? shownText(v, null) : _drawnText;
     if (typeof content !== 'string') return;
     if (await copyToClipboard(content)) toast(t('toast.contentCopied'));
   },
@@ -1862,8 +1893,12 @@ export function initFiles() {
     const sortBtn = target?.closest('.lv-files-csv-sort');
     if (sortBtn) {
       const col = [...(sortBtn.closest('tr')?.children || [])].indexOf(sortBtn.parentElement);
-      /** @type {HTMLElement | undefined} */ (els.viewerBody.querySelectorAll('.lv-files-csv-sort')[col])?.click();
+      const nth = (/** @type {HTMLElement} */ root) =>
+        /** @type {HTMLElement | undefined} */ (root.querySelectorAll('.lv-files-csv-sort')[col]);
+      nth(els.viewerBody)?.click();
       syncModal({ keepScroll: true });
+      // The button went with the old copy: its twin in the new one takes the keyboard.
+      if (focusLost()) nth(els.modalBody)?.focus();
       return;
     }
     const copyBtn = target?.closest('.lv-btn-copy-code');
@@ -1875,6 +1910,11 @@ export function initFiles() {
       await loadMore();
       syncModal({ keepScroll: true });
       return;
+    }
+    const anchor = target?.closest('a[href^="#"]');
+    if (anchor) {
+      e.preventDefault();
+      return toHeading(anchor);
     }
     const a = target?.closest('a[data-ws-path]');
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -1902,17 +1942,18 @@ export function initFiles() {
     if (zoomImage(e.target)) return;
     const a = e.target.closest('a[href]');
     if (!a || !els.viewerBody.contains(a)) return;
-    if (a.hasAttribute('download')) return; // a download link, not a reference
     // `wsPath` is the reference as authored: the renderer points the href at
     // the raw endpoint (which is what a new tab or the reader dialog needs),
-    // but in the panel a workspace file opens in the viewer instead.
+    // but in the panel a workspace file opens in the viewer instead. A
+    // download link without one — a binary's — downloads.
+    if (a.hasAttribute('download') && !a.dataset.wsPath) return;
     const href = a.dataset.wsPath || a.getAttribute('href') || '';
     e.preventDefault();
     if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
       if (/^https?:/i.test(href)) window.open(href, '_blank', 'noopener');
       return; // other schemes (mailto: etc.) — ignore inside the viewer
     }
-    if (href.startsWith('#')) return;
+    if (href.startsWith('#')) return toHeading(a);
     followViewerLink(href);
   });
 

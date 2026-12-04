@@ -172,6 +172,21 @@ def test_the_version_bar_is_a_status_naming_the_version(page: Any, site: Site) -
     expect(page.locator(BODY)).to_contain_text("new line")
 
 
+def test_a_picked_version_is_kept_while_another_tab_is_on(
+    page: Any, site: Site
+) -> None:
+    open_chat(page, site, CHAT)
+    open_file(page, "notes.md")
+    pick(page, "Original version")
+    expect(page.locator(BODY)).to_contain_text("old line")
+    page.click("#files-tab-changes")
+    page.click("#files-tab-browse")
+    expect(page.locator(NAME)).to_have_text("notes.md")
+    expect(page.locator(BAR)).to_contain_text("Original version")
+    expect(page.locator(BODY)).to_contain_text("old line")
+    expect(page.locator(BODY)).not_to_contain_text("new line")
+
+
 def test_a_late_versions_text_is_not_drawn_over_now(page: Any, site: Site) -> None:
     open_chat(page, site, CHAT)
     open_file(page, "notes.md")
@@ -290,15 +305,6 @@ def test_copy_after_a_restore_copies_the_restored_file(page: Any, site: Site) ->
     expect_clipboard(page, OLD)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "while a restored file's versions are looked up again, Copy copies the "
-        "file as it was before the restore: the restore puts the old view back "
-        "at 'Now' (backToNow) before the new one is drawn, and the body still "
-        "shows the version"
-    ),
-)
 def test_copy_while_a_restored_file_is_read_again_copies_what_is_shown(
     page: Any, site: Site
 ) -> None:

@@ -6338,16 +6338,31 @@ body.lv-files-resizing {
 .lv-files-viewer-body .lv-turn .lv-body table.lv-files-csv {
   display: table;
   overflow: visible;
-  margin: 0;
+  margin: 0 0 -1px;
+  border: 0;
+  border-radius: 0;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 12.5px;
+}
+/* The box draws the table's rounded border and clips the last row's line
+   (the table's -1px margin puts it outside): no `:last-child`, which
+   Chromium doesn't match again on a row a sort moved. `clip`, not `hidden`:
+   no scroller of its own, so the header still sticks to the pane. */
+.lv-files-viewer-body .lv-turn .lv-files-csv-box {
+  width: fit-content;
+  border: 1px solid var(--lv-border);
+  border-radius: var(--lv-radius);
+  overflow: clip;
 }
 .lv-turn .lv-body .lv-files-csv :is(th, td) {
   min-width: 0;
   padding: 4px 12px;
   line-height: 1.5;
   white-space: nowrap;
+}
+.lv-turn .lv-body .lv-files-csv tbody td {
+  border-bottom: 1px solid var(--lv-border);
 }
 .lv-turn .lv-body .lv-files-csv thead th {
   position: sticky;
@@ -6384,12 +6399,6 @@ body.lv-files-resizing {
 }
 .lv-files-csv th.lv-num .lv-files-csv-sort {
   justify-content: flex-end;
-}
-.lv-files-csv thead th:first-child {
-  border-top-left-radius: var(--lv-radius);
-}
-.lv-files-csv thead th:last-child {
-  border-top-right-radius: var(--lv-radius);
 }
 /* Wraps by default; the wrap toggle's "off" (.lv-nowrap, below) keeps lines
    whole and scrolls sideways. */

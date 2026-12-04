@@ -85,14 +85,6 @@ def test_a_link_to_an_image_opens_it_in_the_viewer(page: Any, site: Site) -> Non
     expect(page.locator(f"{BODY} img.lv-files-img")).to_have_attribute("alt", "pic.png")
 
 
-LINK_DOWNLOADS = (
-    "a relative Markdown link to a text file downloads it: the viewer's click "
-    "handler (since #637) skips a[download], which the renderer sets on every "
-    "workspace link that is not an image or a PDF"
-)
-
-
-@pytest.mark.xfail(strict=True, reason=LINK_DOWNLOADS)
 def test_a_relative_link_opens_its_file_in_the_viewer(page: Any, site: Site) -> None:
     open_chat(page, site, OTHER)
     open_file(page, "doc.md")
@@ -105,7 +97,6 @@ def test_a_relative_link_opens_its_file_in_the_viewer(page: Any, site: Site) -> 
     expect(page.locator(f"{RICH} h1")).to_have_text("Title")
 
 
-@pytest.mark.xfail(strict=True, reason=LINK_DOWNLOADS)
 def test_a_link_missing_beside_its_file_reads_from_the_root(
     page: Any, site: Site
 ) -> None:
@@ -133,6 +124,46 @@ def test_a_web_link_opens_a_tab_of_its_own_and_an_anchor_stays(
     assert page.url.startswith(site.url) and "#" not in page.url
     expect(page.locator(NAME)).to_have_text("doc.md")
     expect(page.locator(f"{RICH} h1")).to_have_text("Title")
+
+
+def test_a_closed_lightbox_gives_the_keyboard_back_to_its_image(
+    page: Any, site: Site
+) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "doc.md")
+    image = page.locator(f"{RICH} img")
+    image.click()
+    expect(page.locator(LIGHTBOX)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(LIGHTBOX)).to_have_count(0)
+    expect(image).to_be_focused()
+
+
+ANCHORS = (
+    "# Title\n\n[to the end](#the-end)\n\n"
+    + "filler\n\n" * 120
+    + "## The end\n\n[back up](#title)\n"
+)
+
+
+def test_an_anchor_scrolls_to_its_heading_in_the_viewer_and_the_reader(
+    page: Any, site: Site
+) -> None:
+    (site.ws / "anchors.md").write_text(ANCHORS)
+    try:
+        open_chat(page, site, OTHER)
+        open_file(page, "anchors.md")
+        page.locator(RICH).get_by_role("link", name="to the end").click()
+        expect(page.locator(f"{RICH} h2")).to_be_in_viewport()
+        page.locator(RICH).get_by_role("link", name="back up").click()
+        expect(page.locator(f"{RICH} h1")).to_be_in_viewport()  # #title: no id kept
+        header_action(page, "#files-fullscreen", "Expand view")
+        reader = page.locator("#file-modal-body")
+        reader.get_by_role("link", name="to the end").click()
+        expect(reader.locator("h2")).to_be_in_viewport()
+        assert "#" not in page.url
+    finally:
+        (site.ws / "anchors.md").unlink()
 
 
 def test_an_image_opens_large_and_escape_closes_only_that(
@@ -185,6 +216,15 @@ def test_a_binary_file_offers_its_download_instead(page: Any, site: Site) -> Non
     expect(link).to_have_attribute("href", re.compile(r"path=blob\.bin.*download="))
     for off in ("#files-copy", "#files-wrap-toggle", "#files-md-toggle"):
         expect(page.locator(off)).to_have_class(re.compile(HIDDEN))
+
+
+def test_a_binary_files_download_link_downloads(page: Any, site: Site) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "blob.bin")
+    with page.expect_download() as got:
+        page.locator(f"{BODY} .lv-files-note").get_by_role("link").click()
+    assert got.value.suggested_filename == "blob.bin"
+    expect(page.locator(NAME)).to_have_text("blob.bin")
 
 
 def test_code_is_highlighted_by_its_extension(page: Any, site: Site) -> None:
@@ -320,6 +360,21 @@ def test_the_reader_sorts_the_table_and_the_panel_with_it(
     page.keyboard.press("Escape")
     expect(page.locator("#file-modal")).not_to_have_attribute("open", "")
     expect(column(page, 1)).to_have_text(["a", "b", "c"])  # sorted under it too
+
+
+def test_a_sort_in_the_reader_keeps_the_keyboard_on_its_header(
+    page: Any, site: Site
+) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "table.csv")
+    header_action(page, "#files-fullscreen", "Expand view")
+    in_reader = page.locator(f"{READER} table.lv-files-csv tbody td:nth-child(1)")
+    page.locator(f"{READER} th").nth(0).get_by_role("button").focus()
+    page.keyboard.press("Enter")
+    expect(in_reader).to_have_text(["a", "b", "c"])
+    expect(page.locator(f"{READER} th").nth(0).get_by_role("button")).to_be_focused()
+    page.keyboard.press("Enter")  # and it sorts on
+    expect(in_reader).to_have_text(["c", "b", "a"])
 
 
 def test_the_reader_loads_more_and_follows_a_link(page: Any, site: Site) -> None:

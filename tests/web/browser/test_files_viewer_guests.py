@@ -109,6 +109,21 @@ def test_a_link_in_a_tasks_report_opens_on_a_file_tab_and_the_task_waits(
     expect(page.locator(NAME)).to_have_text(task["title"])
 
 
+def test_a_link_to_a_note_in_a_tasks_report_opens_it_in_the_viewer(
+    page: Any, site: Site
+) -> None:
+    chat, name = new_chat(), f"note-{token()}.md"
+    (site.ws / name).write_text("# Noted\n")
+    site.spawn(chat, "Note it", Step(text=f"Wrote [the note]({name})."))
+    open_chat(page, site, chat)
+    open_background(page)
+    unfold_ended(page)
+    open_item(page, "Note it")
+    page.locator(BODY).get_by_role("link", name="the note").click()
+    expect(page.locator(NAME)).to_have_text(name)
+    expect(page.locator(f"{BODY} .lv-turn .lv-body h1")).to_have_text("Noted")
+
+
 def test_a_cards_file_opened_over_a_log_leaves_the_log_on_its_tab(
     page: Any, site: Site
 ) -> None:

@@ -237,6 +237,20 @@ def test_back_before_a_files_versions_are_known_returns_to_its_row(
     expect(row(page, "report.md")).to_be_focused()
 
 
+def test_escape_before_a_files_versions_are_known_closes_it(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT)
+    with page.expect_request("**/api/originals?*"):
+        held(page, "**/api/originals?*")  # never answered here
+        page.click("#files-refresh")  # asks for the chat's versions anew
+    row(page, "report.md").click()  # opens while they are on their way
+    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
+    page.keyboard.press("Escape")
+    expect(page.locator("#files-viewer")).to_be_hidden()
+    expect(row(page, "report.md")).to_be_focused()
+
+
 def test_a_chat_switch_leaves_the_keyboard_on_the_lists_tab_stop(
     page: Any, site: Site
 ) -> None:

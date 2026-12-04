@@ -2347,7 +2347,8 @@ export function initFiles() {
     // An open dialog (the reader, a lightbox) or menu ("⋯") owns Escape — it
     // closes itself — otherwise one keypress would close the viewer under it too.
     if (document.querySelector('dialog[open]') || menuOpen()) return;
-    if (state.viewing) leaveViewer();
+    // A file still looking up its versions shows already: it closes too.
+    if (state.viewing || state.opening) leaveViewer();
     else if (window.matchMedia('(max-width: 720px)').matches) setOpen(false);
   });
 

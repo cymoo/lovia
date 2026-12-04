@@ -96,16 +96,53 @@ jobs:
       - name: JS unit tests (node --test)
         run: node --test tests/web/js/*.test.mjs
 
+  # Whether a pull request touches anything the browser suite can see. Pushes
+  # to main and manual runs always say yes, so main keeps the full run.
+  browser-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          # The merge commit and its first parent, the base it was merged onto.
+          fetch-depth: 2
+      - id: diff
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only HEAD^1 HEAD)
+          echo "$files"
+          # Nearly every PR bumps the version line in these two; only a change
+          # beyond it (a dependency) counts.
+          deps=$(git diff -U0 HEAD^1 HEAD -- pyproject.toml uv.lock \
+            | grep -E '^[-+][^-+]' | grep -vE '^[-+]version = ' || true)
+          if [ -n "$deps" ] || echo "$files" | grep -qE '^(lovia/web/|lovia/workspace/|tests/web/browser/|tests/conftest\.py$|tests/web/conftest\.py$|\.github/workflows/ci\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # The web UI in a real browser (tests/web/browser): what the Files viewer
   # shows as files, chats and late answers come and go, and the extension
   # contract (window.lovia, template blocks) on example 33's script. They
   # assert only what a user sees, so they hold across a rewrite of the page's
   # code. Playwright is installed here only: the other jobs skip these tests.
+  # Split four ways by test file, round-robin over the sorted names, so each
+  # shard takes about a quarter of the ~20-minute suite.
   test-web-browser:
+    needs: browser-changes
+    if: needs.browser-changes.outputs.run == 'true'
     runs-on: ubuntu-latest
-    # The suite takes 15–30 minutes; a hung test would otherwise hold the
-    # job for GitHub's six hours.
-    timeout-minutes: 45
+    # A hung test would otherwise hold the job for GitHub's six hours.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -116,8 +153,12 @@ jobs:
           uv sync --extra dev --extra mcp --extra web
           uv pip install "playwright>=1.49,<2"
           uv run --no-sync playwright install --with-deps chromium
-      - name: Pytest (Chromium)
-        run: uv run --no-sync pytest tests/web/browser
+      - name: Pytest (Chromium, shard ${{ matrix.shard }} of 4)
+        run: |
+          files=$(printf '%s\n' tests/web/browser/test_*.py | LC_ALL=C sort \
+            | awk -v n=4 -v k=${{ matrix.shard }} '(NR - 1) % n == k')
+          echo "$files"
+          uv run --no-sync pytest $files
 
   # Validate the docs build on pull requests so broken links and anchors are
   # caught before merge. No deployment here (that is the `docs` job below), so

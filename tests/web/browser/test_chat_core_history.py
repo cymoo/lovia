@@ -1,6 +1,7 @@
 """A long chat (``chat/chat.js``): it opens on its latest turns, "Show
-earlier messages" brings the older ones in above, waits out a run, and keeps both the turns streamed since the chat
-was loaded (#297) and what its last run left under it (#578).
+earlier messages" brings the older ones in above with the view kept where it
+was, waits out a run, and keeps both the turns streamed since the chat was
+loaded (#297) and what its last run left under it (#578).
 
 Chats are seeded into ``lovia web``'s database; the model is a stub in this
 process (``_chat_core_site.py``). Skipped without ``playwright``.
@@ -82,6 +83,7 @@ def test_a_long_chat_opens_on_its_latest_turns_and_loads_the_rest(
     expect(earlier(page)).to_be_enabled()
 
     earlier(page).scroll_into_view_if_needed()
+    at = top_of(page, "history-1 question 25")
     earlier(page).click()
     expect(users(page)).to_have_count(EXCHANGES)
     expect(users(page).first.locator(".lv-body")).to_have_text("history-1 question 0")
@@ -90,10 +92,42 @@ def test_a_long_chat_opens_on_its_latest_turns_and_loads_the_rest(
     )
     expect(replies(page)).to_have_count(EXCHANGES)
     expect(earlier(page)).to_have_count(0)
-    # The view is moved past what came in, not left at its top nor sent to
-    # the bottom. Where exactly it lands is not pinned: it overshoots today.
+    # The view stays on what it showed: the turn that was at the top is
+    # where it was, with what came in above it, out of view.
+    stays_at(page, "history-1 question 25", at)
     expect(users(page).first).not_to_be_in_viewport()
     expect(replies(page).last).not_to_be_in_viewport()
+
+
+# Where the user turn saying `text` starts, below the transcript's top.
+TOP_OF = """(text) => {
+    const view = document.getElementById('transcript');
+    const turn = [...view.querySelectorAll('.lv-turn.lv-user')]
+        .find((t) => t.querySelector('.lv-body')?.textContent.trim() === text);
+    return turn ? turn.getBoundingClientRect().top - view.getBoundingClientRect().top : null;
+}"""
+
+
+def top_of(page: Any, text: str) -> float:
+    at = page.evaluate(TOP_OF, text)
+    assert at is not None, f"no turn says {text!r}"
+    return float(at)
+
+
+def stays_at(page: Any, text: str, at: float) -> None:
+    """Wait (3s at most) until that turn is back where it was, give or take
+    a pixel."""
+    try:
+        page.wait_for_function(
+            f"([text, at]) => {{ const now = ({TOP_OF})(text); "
+            "return now !== null && Math.abs(now - at) <= 1; }",
+            arg=[text, at],
+            timeout=3000,
+        )
+    except Exception as err:  # Playwright's TimeoutError
+        raise AssertionError(
+            f"{text!r} was {at:.0f}px below the top, now {top_of(page, text):.0f}px"
+        ) from err
 
 
 def test_loading_earlier_waits_out_a_run(

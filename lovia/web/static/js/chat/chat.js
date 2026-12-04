@@ -1985,16 +1985,37 @@ async function loadEarlierHistory() {
   const anchor = viewAnchor(el);
   loadEarlier(_history);
   renderHistoryWindow({ stickBottom: false });
-  // Keep the viewport anchored on the turn it was showing. Not by the height
-  // the redraw added: offscreen turns (content-visibility) count a
-  // placeholder height there, not the one they lay out at.
-  requestAnimationFrame(() => {
-    const turn = anchor && el.querySelector(`.lv-turn[data-user-turn="${anchor.turn}"]`);
-    if (turn) {
-      el.scrollTop += turn.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
-    }
+  if (anchor) holdAnchor(el, anchor);
+}
+
+// What the reader scrolls the transcript with (a script's scrollTop is not).
+const READER_SCROLLS = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
+
+/**
+ * Keep the turn the reader was at where it was, over the next frames: not by
+ * the height the redraw added, nor through the browser's own anchoring. An
+ * assistant turn off screen counts a placeholder height (content-visibility)
+ * until it is laid out, and the browser keeps the reply above the turn still
+ * while it shrinks to its own. Let go once the reader scrolls.
+ * @param {HTMLElement} el The transcript.
+ * @param {{ turn: string, offset: number }} anchor
+ */
+function holdAnchor(el, anchor) {
+  const turn = el.querySelector(`.lv-turn[data-user-turn="${anchor.turn}"]`);
+  if (!turn) return;
+  let frames = 30; // the turns near the view lay out within a few
+  const letGo = () => {
+    frames = 0;
+    for (const type of READER_SCROLLS) el.removeEventListener(type, letGo);
+  };
+  for (const type of READER_SCROLLS) el.addEventListener(type, letGo, { passive: true });
+  const hold = () => {
+    if (frames-- <= 0 || !turn.isConnected) return letGo();
+    el.scrollTop += turn.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
     _lastScrollTop = el.scrollTop;
-  });
+    requestAnimationFrame(hold);
+  };
+  requestAnimationFrame(hold);
 }
 
 /**

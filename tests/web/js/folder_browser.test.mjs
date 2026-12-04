@@ -56,8 +56,8 @@ test('arrows move the highlight around the rows', () => {
   assert.equal(keyAction(s, '/a/', 'ArrowDown', false).active, 0);
   assert.equal(keyAction({ ...s, active: 2 }, '/a/', 'ArrowDown', false).active, 0); // wraps
   assert.equal(keyAction({ ...s, active: 0 }, '/a/', 'ArrowUp', false).active, 2);
-  // From no highlight, ArrowUp lands one short of the last row (as it always did).
-  assert.equal(keyAction(s, '/a/', 'ArrowUp', false).active, 1);
+  // From no highlight, ArrowUp lands on the last row.
+  assert.equal(keyAction(s, '/a/', 'ArrowUp', false).active, 2);
   assert.equal(keyAction({ ...BROWSE }, '/', 'ArrowDown', false), null); // no rows
 });
 

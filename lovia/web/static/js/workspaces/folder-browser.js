@@ -76,7 +76,8 @@ export function keyAction(s, typed, key, shift) {
   if (key === 'ArrowDown' || key === 'ArrowUp') {
     if (!all.length) return null;
     const n = all.length;
-    return { active: (s.active + (key === 'ArrowDown' ? 1 : n - 1) + n) % n };
+    if (s.active < 0) return { active: key === 'ArrowDown' ? 0 : n - 1 };
+    return { active: (s.active + (key === 'ArrowDown' ? 1 : n - 1)) % n };
   }
   if (key === 'Tab' && !shift && (s.active >= 0 || s.options.length)) {
     return { take: s.active >= 0 ? all[s.active].path : s.options[0] };

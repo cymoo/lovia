@@ -64,10 +64,10 @@ export function Notice({ text }) {
 
 /**
  * An on/off switch, controlled: `onFlip` gets the state asked for.
- * @param {{ on: boolean, onFlip: (on: boolean) => void, label?: string, disabled?: boolean,
- *   ref?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
+ * @param {{ on: boolean, onFlip: (on: boolean) => void, label?: string, title?: string,
+ *   disabled?: boolean, ref?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
  */
-export function Switch({ on, onFlip, label = undefined, disabled = undefined, ref = undefined }) {
+export function Switch({ on, onFlip, label = undefined, title = undefined, disabled = undefined, ref = undefined }) {
   return html`
     <button
       ref=${ref}
@@ -76,6 +76,7 @@ export function Switch({ on, onFlip, label = undefined, disabled = undefined, re
       role="switch"
       aria-checked=${String(on)}
       aria-label=${label}
+      title=${title}
       disabled=${disabled}
       onClick=${() => onFlip(!on)}
     >

@@ -1,4 +1,4 @@
-// The model's context: the ring in the top bar (how full it is, with a
+// The model's context: the ring in the composer (how full it is, with a
 // detail popover), and the card a compaction leaves in the transcript.
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
@@ -6,15 +6,10 @@ import { api } from '../core/api.js';
 import { chatModelInfo } from '../settings/model-config.js';
 import { cloneTemplate } from '../core/util.js';
 import { appendBubbleContent } from './chat-dom.js';
+import { contextFill, formatTokens, meterFace, popoverRows } from './context-meter.js';
+import { drawContextRing } from './context-ring-view.js';
 
-// Compact, human-readable token count: 950, 18.2k, 240k, 1.3M.
-export function formatTokens(n) {
-  if (typeof n !== 'number' || !isFinite(n)) return null;
-  if (n < 1000) return String(n);
-  if (n < 100000) return `${(n / 1000).toFixed(1)}k`;
-  if (n < 1000000) return `${Math.round(n / 1000)}k`;
-  return `${(n / 1000000).toFixed(1)}M`;
-}
+export { contextFill, formatTokens };
 
 // ---- Context ring --------------------------------------------------------
 // How full the model's context is: the run's last_input_tokens IS the prompt
@@ -24,22 +19,39 @@ export function formatTokens(n) {
 // (usage.context_window: configured, endpoint-reported, or learned from an
 // overflow), else the page-load guess (AgentInfo / the chat's model pick).
 // Hidden until usage is known; hides again on chat switches. Clicking the
-// ring opens a detail popover (tokens, cache split, model).
+// ring opens a detail popover (tokens, cache split, model). What they say is
+// context-meter.js's to decide, context-ring-view.js's to draw.
 let _lastUsage = null; // the most recent run's usage dict, for the popover
 // The window the chat's runs reported, and the model it belongs to: it wins
 // over the page-load guess until the chat moves to another model.
 let _runWindow = null;
+/**
+ * The ring and its popover, once wired up. A replacement page may leave the
+ * popover out: the ring still shows. @type {{ ring: HTMLElement, popover: HTMLElement | null } | null}
+ */
+let _els = null;
+/** What the ring shows: hidden keeps the last face drawn. */
+let _ring = {
+  shown: false,
+  /** @type {ReturnType<typeof meterFace> | null} */
+  face: null,
+};
+/** The popover: open, and its rows as filled when it opened or last followed a run. */
+let _popover = {
+  open: false,
+  /** @type {ReturnType<typeof popoverRows>} */
+  rows: [],
+};
+
+function draw() {
+  if (_els) drawContextRing(_els.ring, _els.popover, { ..._ring, ..._popover });
+}
 
 /** Remember the window a call or run record reports, for the current model. */
 export function noteRunWindow(usage) {
   if (usage?.context_window) {
     _runWindow = { model: contextModel().model, window: usage.context_window };
   }
-}
-
-// The prompt size of the run's final model call — the context-fill numerator.
-export function contextFill(usage) {
-  return usage?.last_input_tokens ?? usage?.input_tokens;
 }
 
 /**
@@ -55,8 +67,7 @@ function contextModel() {
 }
 
 export function updateContextMeter(usage) {
-  const el = document.getElementById('context-ring');
-  if (!el) return;
+  if (!_els) return;
   const window_ = contextModel().window;
   const fill = contextFill(usage);
   if (!fill) {
@@ -68,83 +79,38 @@ export function updateContextMeter(usage) {
   _staleMeterSessions.delete(store.sessionId);
   // Unknown window (provider advertises none): a neutral ring with no fill —
   // the popover still serves the token/cache detail.
-  const pct = window_ ? Math.min(100, Math.round((fill / window_) * 100)) : null;
-  el.classList.remove('lv-hidden');
-  el.classList.toggle('lv-nowin', pct == null);
-  el.classList.toggle('lv-warn', pct != null && pct >= 70 && pct < 90);
-  el.classList.toggle('lv-danger', pct != null && pct >= 90);
-  const detail = pct != null
-    ? t('context.meter', { used: formatTokens(fill), window: formatTokens(window_), pct })
-    : t('context.meterNoWindow', { used: formatTokens(fill) });
-  el.title = detail;
-  el.setAttribute('aria-label', detail); // keep assistive tech in sync
-  // pathLength="100" on the circle → the dash array speaks percentages.
-  /** @type {SVGElement} */ (
-    el.querySelector('.lv-context-ring-fill')
-  ).style.strokeDasharray = `${pct ?? 0} 100`;
-  if (!document.getElementById('context-popover')?.hidden) fillContextPopover();
+  _ring = { shown: true, face: meterFace(fill, window_, t) };
+  if (_popover.open) _popover = { open: true, rows: contextRows() };
+  draw();
 }
 
 export function hideContextMeter() {
   _lastUsage = null;
   _runWindow = null;
-  document.getElementById('context-ring')?.classList.add('lv-hidden');
-  toggleContextPopover(false);
+  _ring = { ..._ring, shown: false };
+  _popover = { ..._popover, open: false };
+  draw();
 }
 
-function fillContextPopover() {
-  const rows = document.querySelector('#context-popover .lv-context-popover-rows');
-  if (!rows) return;
+/** The popover's rows for the usage and model as they are now. */
+function contextRows() {
   const { model, window: window_ } = contextModel();
-  const u = _lastUsage || {};
-  const fill = contextFill(u);
-  const pct = window_ && fill != null
-    ? Math.min(100, Math.round((fill / window_) * 100))
-    : null;
-  const entries = [
-    [t('ctx.context'), pct != null
-      ? `${formatTokens(fill)} / ${formatTokens(window_)} · ${pct}%`
-      : formatTokens(fill), true],
-    [t('ctx.model'), model, false],
-    [t('ctx.input'), formatTokens(u.input_tokens), false],
-    [t('ctx.output'), formatTokens(u.output_tokens), false],
-    [t('ctx.cacheRead'), formatTokens(u.cache_read_tokens), false],
-    [t('ctx.cacheWrite'), formatTokens(u.cache_write_tokens), false],
-  ];
-  rows.replaceChildren(
-    ...entries
-      .filter(([, v]) => v != null)
-      .map(([k, v, head]) => {
-        const row = document.createElement('div');
-        row.className = 'lv-context-popover-row' + (head ? ' lv-context-popover-head' : '');
-        const key = document.createElement('span');
-        key.className = 'lv-k';
-        key.textContent = k;
-        const val = document.createElement('span');
-        val.className = 'lv-v';
-        val.textContent = v;
-        val.title = v;
-        row.append(key, val);
-        return row;
-      }),
-  );
+  return popoverRows(_lastUsage, model, window_, t);
 }
 
-function toggleContextPopover(open) {
-  const pop = document.getElementById('context-popover');
-  const ring = document.getElementById('context-ring');
-  if (!pop || !ring) return;
-  const show = open ?? pop.hidden;
-  if (show) fillContextPopover();
-  pop.hidden = !show;
-  ring.setAttribute('aria-expanded', String(show));
+/** Open or close the popover; open, it lists the usage as it is now. @param {boolean} open */
+function setPopover(open) {
+  _popover = open ? { open, rows: contextRows() } : { ..._popover, open };
+  draw();
 }
 
-/** Wire up the context-usage ring in the top bar and its details popover. */
+/** Wire up the context-usage ring in the composer and its details popover. */
 export function initContextRing() {
   const ring = document.getElementById('context-ring');
-  const pop = document.getElementById('context-popover');
-  if (!ring || !pop) return;
+  const popover = document.getElementById('context-popover');
+  if (!ring) return;
+  _els = { ring, popover };
+  if (!popover) return;
   // A model switch refetches the agent list; the ring's denominator (the
   // window the NEXT message runs against) and the popover's model row must
   // follow it instead of showing the previous model's math.
@@ -153,13 +119,13 @@ export function initContextRing() {
   });
   ring.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleContextPopover();
+    setPopover(!_popover.open);
   });
   document.addEventListener('click', (e) => {
-    if (!pop.hidden && !pop.contains(/** @type {Node} */ (e.target))) toggleContextPopover(false);
+    if (_popover.open && !popover.contains(/** @type {Node} */ (e.target))) setPopover(false);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !pop.hidden) toggleContextPopover(false);
+    if (e.key === 'Escape' && _popover.open) setPopover(false);
   });
 }
 

@@ -4,8 +4,9 @@
 // Loaded only where the server can transcribe (main.js, on
 // features.transcription), and the rest of the page does not know it exists:
 // it reaches the composer through chat.js's general exports (insertText,
-// appendDraft, composerChat, gateSend), builds its own controls, and marks
-// the composer form with data-voice for the stylesheet. Nothing imports it.
+// appendDraft, composerChat, gateSend), draws its own controls
+// (voice-view.js, from voice-take.js's decisions), and marks the composer
+// form with data-voice for the stylesheet. Nothing imports it.
 //
 // A take is 'asking' (for the microphone) → 'recording' → 'working'
 // (converting and transcribing) → gone, or 'failed' / 'dropped' on the way.
@@ -15,11 +16,12 @@
 import { api } from '../core/api.js';
 import { appendDraft, composerChat, gateSend, insertText } from './chat.js';
 import { t } from '../core/i18n.js';
-import { icon } from '../ui/icons.js';
 import { lovia } from '../core/lovia.js';
 import { store } from '../core/store.js';
 import { toast } from '../ui/toast.js';
 import { SILENCE_DB, captureBlocked, startCapture, toWav } from './voice-recorder.js';
+import { clockFace, meantClick, micError, takeFace } from './voice-take.js';
+import { drawVoice, paintWave } from './voice-view.js';
 
 // A press this long is "hold to talk": letting go ends the take. Shorter is
 // a tap, and the take runs until ✓.
@@ -64,8 +66,10 @@ let ticker;
 let levels = [];
 /** @type {(() => void)[]} */
 let teardown = [];
-/** @type {ReturnType<typeof build> | null} */
-let ui = null;
+/** The controls' containers, while voice is on. @type {import('./voice-view.js').VoiceRoots | null} */
+let roots = null;
+/** What the clock last said: it moves only while a take records. */
+let clock = { text: '', warn: false };
 
 const composer = () => /** @type {HTMLFormElement | null} */ (document.getElementById('composer'));
 const shown = () => live ?? kept.get(composerChat() ?? '') ?? null;
@@ -73,153 +77,78 @@ const busyElsewhere = () => !!document.querySelector('dialog[open]') || !!lovia.
 
 // ---- controls -------------------------------------------------------------
 
-function button(cls, name, label, onClick) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = cls;
-  b.innerHTML = icon(name, { size: 18, stroke: 2 });
-  b.title = label;
-  b.setAttribute('aria-label', label);
-  b.addEventListener('click', onClick);
-  return b;
-}
-
+/** Where the controls go: the microphone before Stop, the strip before the
+ * bar's sending end, ✓ and the rest after Send. */
 function build() {
   const end = document.querySelector('[data-part="composer-end"]');
   const bar = document.querySelector('.lv-composer-bar');
   if (!end || !bar) return null;
+  const root = () => {
+    const span = document.createElement('span');
+    span.className = 'lv-voice-root';
+    return span;
+  };
+  const made = { mic: root(), strip: root(), end: root() };
+  end.insertBefore(made.mic, document.getElementById('stop'));
+  bar.insertBefore(made.strip, end);
+  end.append(made.end);
+  return made;
+}
 
-  const mic = button('lv-voice-mic', 'mic', t('voice.mic'), (e) => {
+/** @type {import('./voice-view.js').VoiceActions} */
+const actions = {
+  micClick(e) {
     if (e.detail === 0) void start(null); // the keyboard; a pointer began on pointerdown
-  });
-  mic.addEventListener('pointerdown', (e) => {
+  },
+  micDown(e) {
     if (e.button !== 0) return;
     e.preventDefault(); // keep the focus where it was: this button is about to give way
     void start('pointer');
-  });
-  mic.addEventListener('contextmenu', (e) => e.preventDefault()); // a long press on touch
-  end.insertBefore(mic, document.getElementById('stop'));
-
-  const strip = document.createElement('div');
-  strip.className = 'lv-voice-strip';
-  strip.setAttribute('role', 'status');
-  const cancelBtn = button('lv-voice-btn', 'x', t('voice.cancel'), () => cancel());
-  const wave = document.createElement('canvas');
-  wave.className = 'lv-voice-wave';
-  wave.setAttribute('aria-hidden', 'true');
-  const label = document.createElement('span');
-  label.className = 'lv-voice-label';
-  const clock = document.createElement('span');
-  clock.className = 'lv-voice-clock';
-  strip.append(cancelBtn, wave, label, clock);
-  bar.insertBefore(strip, end);
-
-  // ✓ appears where the microphone was. On touch, the click of the very tap
-  // that began the take is hit-tested when the finger lifts — and lands here.
-  // A click from the keyboard is always meant: no click count and no pointer
-  // type (a touch click has no count either; an older Safari's has no type).
-  const meant = (e) => (e.detail === 0 && !e.pointerType) || performance.now() - pressEnded > 350;
-  const done = button('lv-voice-btn lv-voice-done', 'check', t('voice.done'), (e) => {
-    if (meant(e)) void finish(false);
-  });
-  const send = button('lv-btn-send lv-voice-send', 'arrow-up', t('voice.send'), (e) => {
-    if (meant(e)) void finish(true);
-  });
-  for (const b of [done, send]) {
-    // Enter held down on the microphone repeats onto ✓, which took the focus.
-    b.addEventListener('keydown', (e) => {
-      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
-    });
-  }
-  const text = (cls, key, onClick) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `lv-btn lv-btn-ghost ${cls}`;
-    b.textContent = t(key);
-    b.addEventListener('click', onClick);
-    return b;
-  };
-  const retry = text('lv-voice-retry', 'voice.retry', () => {
+  },
+  cancel: () => cancel(),
+  // ✓ and ↑ appear where the microphone was: a tap that began the take may
+  // land on them when it lifts (meantClick).
+  done(e) {
+    if (meantClick(e, performance.now() - pressEnded)) void finish(false);
+  },
+  send(e) {
+    if (meantClick(e, performance.now() - pressEnded)) void finish(true);
+  },
+  retry() {
     const take = shown();
     if (take?.phase === 'failed') void work(take);
-  });
-  const restore = text('lv-voice-restore', 'voice.restore', () => {
+  },
+  restore() {
     const take = shown();
     if (take?.phase !== 'dropped') return;
     clearTimeout(take.timer);
     void work(take);
-  });
-  end.append(done, send, retry, restore);
-
-  return { mic, strip, cancelBtn, wave, label, clock, done, send, retry, restore };
-}
+  },
+};
 
 function render() {
   const form = composer();
-  if (!ui || !form) return;
-  const take = shown();
-  const phase = take?.phase;
-  if (phase) form.dataset.voice = phase;
-  else delete form.dataset.voice;
-  ui.cancelBtn.hidden = phase === 'dropped';
-  ui.wave.hidden = ui.clock.hidden = phase !== 'recording';
-  ui.done.hidden = ui.send.hidden = phase !== 'recording';
-  ui.retry.hidden = !(phase === 'failed' && take?.retry);
-  ui.restore.hidden = phase !== 'dropped';
-  ui.label.hidden = !phase || phase === 'recording';
-  ui.label.textContent =
-    phase === 'failed'
-      ? (take?.error ?? '')
-      : phase
-        ? t({ asking: 'voice.asking', working: 'voice.working', dropped: 'voice.dropped' }[phase] ?? '')
-        : '';
-  ui.label.classList.toggle('lv-voice-error', phase === 'failed');
+  if (!roots || !form) return;
+  drawVoice(form, roots, { face: takeFace(shown(), t), clock }, actions);
 }
 
 // ---- the meter and the clock ------------------------------------------------
 
-const clockText = (seconds) => {
-  const s = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
 function drawWave() {
-  if (!ui) return;
-  const { wave } = ui;
-  const dpr = window.devicePixelRatio || 1;
-  const w = wave.clientWidth;
-  const h = wave.clientHeight;
-  if (!w || !h) return;
-  if (wave.width !== w * dpr || wave.height !== h * dpr) {
-    wave.width = w * dpr;
-    wave.height = h * dpr;
-  }
-  const g = wave.getContext('2d');
-  if (!g) return;
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, w, h);
-  g.fillStyle = getComputedStyle(wave).color;
-  const step = 5;
-  const count = Math.floor(w / step);
-  const recent = levels.slice(-count);
-  recent.forEach((level, i) => {
-    const bar = Math.max(2, level * h);
-    const x = w - (recent.length - i) * step;
-    g.fillRect(x, (h - bar) / 2, 3, bar);
-  });
+  const wave = roots?.strip.querySelector('.lv-voice-wave');
+  if (wave instanceof HTMLCanvasElement) paintWave(wave, levels);
 }
 
 function tick() {
   const take = live;
-  if (!ui || take?.phase !== 'recording' || !take.capture) return;
+  if (!roots || take?.phase !== 'recording' || !take.capture) return;
   const seconds = (performance.now() - take.capture.startedAt) / 1000;
   if (seconds >= maxSeconds) {
     void finish(false); // into the composer, never sent: nobody chose to
     return;
   }
-  const warn = seconds >= maxSeconds - WARN_SECONDS;
-  ui.clock.textContent = warn ? `-${clockText(maxSeconds - seconds + 1)}` : clockText(seconds);
-  ui.clock.classList.toggle('lv-voice-warn', warn);
+  clock = clockFace(seconds, maxSeconds, WARN_SECONDS);
+  render();
   const level = take.capture.level();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
     // A level that holds still: every bar the same height, no scrolling.
@@ -233,17 +162,9 @@ function tick() {
 
 // ---- a take's life -------------------------------------------------------------
 
-function micError(err) {
-  const name = err?.name;
-  if (name === 'NotAllowedError' || name === 'SecurityError') return t('voice.denied');
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') return t('voice.noDevice');
-  if (name === 'NotReadableError') return t('voice.micBusy');
-  return t('voice.micFailed', { reason: err?.message || name || '' });
-}
-
 /** @param {'key' | 'pointer' | null} by What is being held down, if anything is. */
 async function start(by) {
-  if (!ui || live || busyElsewhere()) return;
+  if (!roots || live || busyElsewhere()) return;
   const chat = composerChat({ mint: true });
   if (!chat || kept.has(chat)) return;
   const blocked = captureBlocked();
@@ -270,7 +191,7 @@ async function start(by) {
     if (live !== take) return;
     live = press = null;
     render();
-    toast(micError(err), { type: 'error', timeout: 6000 });
+    toast(micError(err, t), { type: 'error', timeout: 6000 });
     return;
   }
   // Cancelled, or the chat was left, while the browser was still asking: a
@@ -285,7 +206,9 @@ async function start(by) {
   render();
   // Enter on ✓ is "done"; the composer's own send key means the same while
   // a take records (the send gate below), so the focus needn't be guarded.
-  ui.done.focus({ preventScroll: true });
+  /** @type {HTMLElement | null} */ (roots.end.querySelector('.lv-voice-done'))?.focus({
+    preventScroll: true,
+  });
   clearInterval(ticker);
   ticker = setInterval(tick, TICK_MS);
   tick();
@@ -470,9 +393,9 @@ export function enable(seconds) {
   // A little short of the service's limit: the clock here and the length
   // of the file it gets don't agree to the frame.
   maxSeconds = Math.min(seconds > 10 ? seconds - 3 : MAX_SECONDS, MAX_SECONDS);
-  if (ui) return;
-  ui = build();
-  if (!ui) return;
+  if (roots) return;
+  roots = build();
+  if (!roots) return;
   listen(document, 'keydown', onKeyDown);
   listen(window, 'keyup', onKeyUp);
   listen(window, 'pointerup', () => release('pointer'));
@@ -508,7 +431,7 @@ export function enable(seconds) {
 
 /** Take it out again, dropping whatever was in flight. */
 export function disable() {
-  if (!ui) return;
+  if (!roots) return;
   live?.capture?.discard();
   live = press = null;
   clearInterval(ticker);
@@ -520,8 +443,9 @@ export function disable() {
   kept.clear();
   teardown.forEach((off) => off());
   teardown = [];
-  Object.values(ui).forEach((el) => el.remove());
-  ui = null;
   const form = composer();
-  if (form) delete form.dataset.voice;
+  if (form) drawVoice(form, roots, null, actions);
+  Object.values(roots).forEach((el) => el.remove());
+  roots = null;
+  clock = { text: '', warn: false };
 }

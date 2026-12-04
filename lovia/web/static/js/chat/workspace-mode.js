@@ -15,16 +15,20 @@
 // guaranteed order. Each carries the chat's workspace_mode_rev, which the
 // server bumps on every switch: the chip takes a report only when its
 // revision is higher than the one it shows. That one rule orders them all.
+//
+// What the chip and its menu show is composer-chips.js's to decide (with the
+// names and caps below), menu-chip-view.js's to draw.
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
-import { icon } from '../ui/icons.js';
+import { modeChipFace, modeMenuItems } from './composer-chips.js';
+import { drawMenuChip } from './menu-chip-view.js';
 
-/** @type {HTMLButtonElement | null} */
-let _chip = null;
-/** @type {HTMLElement | null} */
-let _menu = null;
+/** The chip's own container, once mounted. @type {HTMLElement | null} */
+let _root = null;
+/** Whether its menu is open. */
+let _open = false;
 /** The mode the new (unsaved) chat on screen will start in. */
 let _draft = /** @type {string | null} */ (null);
 /** Whether the person picked the draft (a Settings change then leaves it be). */
@@ -87,11 +91,6 @@ function glyphName(mode) {
   return GLYPH[mode || own() || ''] || 'shield-check';
 }
 
-/** @param {string | null | undefined} mode */
-function glyph(mode) {
-  return icon(glyphName(mode), { size: 14 });
-}
-
 /**
  * What a chat storing `mode` runs in here: itself when offered, else the
  * widest offered mode below it (the server's rule).
@@ -147,25 +146,34 @@ export const modeLabel = label;
 export const modeGlyph = glyphName;
 
 function render() {
-  if (!_chip) return;
+  if (!_root) return;
   const stored = shown();
   const runs = effective(stored);
-  _chip.hidden = stored === undefined && !!store.sessionId;
-  const text = _chip.querySelector('.lv-model-chip-label');
-  if (text) text.textContent = label(runs);
-  const mark = _chip.querySelector('.lv-mode-chip-icon');
-  if (mark) mark.innerHTML = glyph(runs);
-  _chip.title =
-    stored && runs !== stored
-      ? t('mode.capped', { mode: label(stored), runs: label(runs) })
-      : t('mode.chipTitle', { mode: label(runs) });
+  const info = offer();
+  // No stored mode runs in the agent's own, which the chip names too.
+  const menu =
+    _open && info
+      ? {
+          title: t(store.sessionId ? 'mode.menuTitle' : 'mode.newChatTitle'),
+          items: modeMenuItems(info.modes, runs || own(), label, glyphName, t),
+        }
+      : null;
+  drawMenuChip(
+    _root,
+    {
+      id: 'mode-chip',
+      icon: glyphName(runs),
+      ...modeChipFace(stored, runs, !!store.sessionId, label, t),
+      menu,
+    },
+    actions,
+  );
 }
 
 function closeMenu() {
-  if (!_menu) return;
-  _menu.remove();
-  _menu = null;
-  _chip?.setAttribute('aria-expanded', 'false');
+  if (!_open) return;
+  _open = false;
+  render();
 }
 
 /** @param {string} mode */
@@ -207,57 +215,20 @@ async function pick(mode) {
   toast(t(key, { mode: label(mode) }));
 }
 
-function openMenu() {
-  if (_menu) return closeMenu();
-  const info = offer();
-  if (!info || !_chip) return;
-  // A new chat's first message is out and its chat not created yet: it was
-  // sent with the draft's mode, so a pick now would be silently lost.
-  if (!store.sessionId && store.streaming) return;
-  const menu = document.createElement('div');
-  menu.className = 'lv-model-chip-menu lv-mode-menu';
-  menu.setAttribute('role', 'menu');
-  const title = document.createElement('div');
-  title.className = 'lv-model-chip-menu-title';
-  title.textContent = t(store.sessionId ? 'mode.menuTitle' : 'mode.newChatTitle');
-  menu.appendChild(title);
-  // No stored mode runs in the agent's own, which the chip names too.
-  const current = effective(shown()) || own();
-  for (const mode of info.modes) {
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.className = 'lv-model-chip-item lv-mode-item';
-    item.setAttribute('role', 'menuitemradio');
-    item.setAttribute('aria-checked', String(mode === current));
-    item.setAttribute('aria-label', label(mode));
-    const mark = document.createElement('span');
-    mark.className = 'lv-mode-item-icon';
-    mark.setAttribute('aria-hidden', 'true');
-    mark.innerHTML = glyph(mode);
-    const text = document.createElement('span');
-    text.className = 'lv-mode-item-text';
-    const name = document.createElement('span');
-    name.className = 'lv-model-chip-item-name';
-    name.textContent = label(mode);
-    const hint = document.createElement('span');
-    hint.className = 'lv-mode-item-hint';
-    hint.textContent = t(`cfg.modeHint_${mode}`);
-    text.append(name, hint);
-    item.append(mark, text);
-    if (mode === current) item.insertAdjacentHTML('beforeend', icon('check', { size: 15 }));
-    item.addEventListener('click', () => pick(mode));
-    menu.appendChild(item);
-  }
-  _chip.insertAdjacentElement('afterend', menu);
-  // Opens over its chip, wherever the bar put it — pulled back in where the
-  // bar is narrower than the menu reaches (a phone).
-  const room = (menu.offsetParent?.clientWidth ?? Infinity) - menu.offsetWidth;
-  menu.style.left = `${Math.max(0, Math.min(_chip.offsetLeft, room))}px`;
-  menu.style.right = 'auto';
-  _menu = menu;
-  _chip.setAttribute('aria-expanded', 'true');
-  /** @type {HTMLElement | null} */ (menu.querySelector('[aria-checked="true"]'))?.focus();
-}
+/** @type {import('./menu-chip-view.js').MenuChipActions} */
+const actions = {
+  toggle() {
+    if (_open) return closeMenu();
+    if (!offer() || !_root) return;
+    // A new chat's first message is out and its chat not created yet: it was
+    // sent with the draft's mode, so a pick now would be silently lost.
+    if (!store.sessionId && store.streaming) return;
+    _open = true;
+    render();
+  },
+  close: closeMenu,
+  pick: (mode) => void pick(mode),
+};
 
 /** A new chat starts from the default: a pick was for the chat it started. */
 function resetDraft() {
@@ -304,37 +275,11 @@ export function initWorkspaceMode() {
   const info = offer();
   // The composer bar's left side, with what else shapes the next message.
   const tools = document.querySelector('.lv-composer-tools');
-  if (!info || !tools || _chip) return;
+  if (!info || !tools || _root) return;
   _draft = defaultMode();
-  const chip = document.createElement('button');
-  chip.type = 'button';
-  chip.id = 'mode-chip';
-  chip.className = 'lv-model-chip lv-mode-chip';
-  chip.setAttribute('aria-haspopup', 'menu');
-  chip.setAttribute('aria-expanded', 'false');
-  const mark = document.createElement('span');
-  mark.className = 'lv-mode-chip-icon';
-  mark.setAttribute('aria-hidden', 'true');
-  const text = document.createElement('span');
-  text.className = 'lv-model-chip-label';
-  chip.append(mark, text);
-  chip.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openMenu();
-  });
-  tools.appendChild(chip);
-  _chip = chip;
-
-  document.addEventListener('click', (e) => {
-    if (_menu && !_menu.contains(/** @type {Node} */ (e.target))) closeMenu();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && _menu) {
-      e.stopPropagation();
-      closeMenu();
-      _chip?.focus();
-    }
-  });
+  _root = document.createElement('span');
+  _root.className = 'lv-mode-chip-root';
+  tools.appendChild(_root);
 
   store.on('session-id', (/** @type {string | null} */ id) => onSessionId(id));
   // A list snapshot — the first load, or the one after an event-stream

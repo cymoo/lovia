@@ -26,8 +26,9 @@ import { announce, promptEl } from './chat-dom.js';
  * the server confirms; `remembered` once the server has saved what "always
  * allow" picked; `resumed`, when given, once the answer resumed a run
  * suspended on the card; `failed`, when given, if the decision never reached
- * the server.
- * @typedef {{ decided: (decision: 'approve' | 'deny', reason: string) => void, remembered: (text: string) => void, resumed?: () => void, failed?: (err: Error & { code?: string }) => void }} CardHooks
+ * the server, with what the card held at the click.
+ * @typedef {import('./approval-card.js').CardDraft} CardDraft
+ * @typedef {{ decided: (decision: 'approve' | 'deny', reason: string) => void, remembered: (text: string) => void, resumed?: () => void, failed?: (err: Error & { code?: string }, draft: CardDraft) => void }} CardHooks
  */
 
 /**
@@ -54,7 +55,7 @@ async function answer(call, sessionId, hooks, decision, picked, typed) {
     else if (said) toast(said.text, { type: 'error' });
   } catch (err) {
     console.error(err);
-    hooks.failed?.(/** @type {Error & { code?: string }} */ (err));
+    hooks.failed?.(/** @type {Error & { code?: string }} */ (err), { picked, typed });
   }
 }
 
@@ -69,17 +70,18 @@ const _pausers = new WeakMap();
  * @param {{ id: string, name: string, arguments: string, reason?: string, scopes?: string[], expires_at?: number | null }} call
  * @param {string} sessionId
  * @param {CardHooks} hooks
+ * @param {CardDraft | null} [draft] What the card starts from.
  * @returns {HTMLElement} The card's root, holding the card as its only child.
  */
-export function buildApprovalCard(call, sessionId, hooks) {
+export function buildApprovalCard(call, sessionId, hooks, draft = null) {
   const root = document.createElement('span');
   root.className = 'lv-approval-root';
   const face = cardFace(call);
   /** @type {import('./approval-card-view.js').Decide} */
   const decide = (decision, picked, typed) =>
     void answer(call, sessionId, hooks, decision, picked, typed);
-  drawApprovalCard(root, face, { paused: false, decide });
-  _pausers.set(root, () => drawApprovalCard(root, face, { paused: true, decide }));
+  drawApprovalCard(root, face, { paused: false, decide, draft });
+  _pausers.set(root, () => drawApprovalCard(root, face, { paused: true, decide, draft }));
   return root;
 }
 
@@ -108,6 +110,11 @@ let _trayItems = [];
  * @type {Map<string, string>}
  */
 const _trayDecided = new Map();
+/**
+ * What a card whose decision failed held, by request, until the tray offers
+ * it again. @type {Map<string, CardDraft>}
+ */
+const _trayDrafts = new Map();
 
 function drawTray() {
   if (!taskTray) return;
@@ -131,10 +138,11 @@ function decideInTray(item, decision, picked, typed, box) {
     remembered: (/** @type {string} */ text) => toast(text),
     // Still waiting, as far as anyone knows: offer it again — unless the
     // server says it is no longer pending (answered elsewhere, timed out).
-    failed: (/** @type {Error & { code?: string }} */ err) => {
+    failed: (/** @type {Error & { code?: string }} */ err, /** @type {CardDraft} */ draft) => {
       if (err.code === 'approval_not_found') return;
       _trayDecided.delete(task.id);
       toast(t('approval.notSent'), { type: 'error' });
+      _trayDrafts.set(item.request, draft);
       renderTaskApprovals();
     },
   };
@@ -149,7 +157,8 @@ function renderTaskApprovals() {
     store.sessionId,
     _trayDecided,
   );
-  const { items, added } = nextTray(_trayItems, want);
+  const { items, added } = nextTray(_trayItems, want, _trayDrafts);
+  _trayDrafts.clear(); // offered again now, or no longer wanted
   _trayItems = items;
   drawTray();
   // Said, not focused: whoever is typing in the composer keeps the keyboard.

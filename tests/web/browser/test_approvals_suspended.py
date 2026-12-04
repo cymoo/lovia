@@ -203,3 +203,28 @@ def test_a_failed_answer_to_a_card_that_paused_while_watched_offers_it_again(
     expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
     gate.set()
     expect(reply(page)).to_have_text("Made.")
+
+
+def test_a_failed_answer_to_a_paused_card_keeps_what_it_was_given(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = paused(page, site, model, "touch p8")
+    open_app(page, site.url, wait_for_session(page))
+    ask = card(page)
+    why = ask.get_by_role("textbox", name="Reason for denying (optional)")
+    always = ask.get_by_role("checkbox", name="Always allow in this chat:")
+    why.fill("not yet")
+    always.check()
+    page.route("**/api/chat/approve", lambda route: route.abort())
+    ask.get_by_role("button", name="Deny").click()
+    expect(page.locator(".lv-toast", has_text=NOT_SENT)).to_be_visible()
+    expect(ask).to_contain_text(PAUSED)
+    expect(why).to_have_value("not yet")
+    expect(always).to_be_checked()
+    page.unroute("**/api/chat/approve")
+    ask.get_by_role("button", name="Deny").click()
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")
+    assert model.results() == ["Tool shell was not approved: not yet"]

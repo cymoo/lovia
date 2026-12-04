@@ -135,24 +135,33 @@ function From({ title, open }) {
  * @property {string} label The card's name.
  * @property {boolean} [paused] Its run stopped to wait for it: answering resumes it.
  * @property {{ title: string, open: () => void } | null} [from] Whose it is, in the tray.
+ * @property {import('./approval-card.js').CardDraft | null} [draft] What it starts from.
  * @property {Decide} decide
  */
 
+/** @param {HTMLTextAreaElement} box */
+function fit(box) {
+  box.style.height = 'auto';
+  box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
+}
+
 /** @param {CardProps} props */
-function ApprovalCard({ face, label, paused = false, from = null, decide }) {
+function ApprovalCard({ face, label, paused = false, from = null, draft = null, decide }) {
   const card = useRef(/** @type {HTMLDivElement | null} */ (null));
   const why = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
-  const [pick] = useState(() => scopePick(face.scopes));
+  const [pick] = useState(() => scopePick(face.scopes, draft?.picked));
+  // Set once, not bound: the box is the person's from here on.
+  useLayoutEffect(() => {
+    if (!draft?.typed || !why.current) return;
+    why.current.value = draft.typed;
+    fit(why.current);
+  }, []);
   /** @param {'approve' | 'deny'} decision */
   const resolve = (decision) => {
     if (!card.current?.isConnected) return; // already decided
     decide(decision, pick.picked(), why.current?.value ?? '');
   };
-  const grow = (/** @type {any} */ e) => {
-    const box = e.currentTarget;
-    box.style.height = 'auto';
-    box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
-  };
+  const grow = (/** @type {any} */ e) => fit(e.currentTarget);
   // ⌘/Ctrl+Enter denies with the reason; a plain Enter is a new line.
   const denyKey = (/** @type {KeyboardEvent} */ e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
@@ -230,14 +239,21 @@ function ApprovalCard({ face, label, paused = false, from = null, decide }) {
 
 /**
  * Draw the card `face` shows into `root`, a container of its own; drawing
- * again (paused) keeps what was picked and typed.
+ * again (paused) keeps what was picked and typed. `draft`: what a new card
+ * starts from.
  * @param {HTMLElement} root
  * @param {import('./approval-card.js').CardFace} face
- * @param {{ paused: boolean, decide: Decide }} props
+ * @param {{ paused: boolean, decide: Decide, draft?: import('./approval-card.js').CardDraft | null }} props
  */
-export function drawApprovalCard(root, face, { paused, decide }) {
+export function drawApprovalCard(root, face, { paused, decide, draft = null }) {
   render(
-    html`<${ApprovalCard} face=${face} label=${face.heading} paused=${paused} decide=${decide} />`,
+    html`<${ApprovalCard}
+      face=${face}
+      label=${face.heading}
+      paused=${paused}
+      draft=${draft}
+      decide=${decide}
+    />`,
     root,
   );
 }
@@ -263,6 +279,7 @@ function TrayItem({ item, on }) {
         face=${item.face}
         label=${item.label}
         from=${{ title: item.title, open: () => on.open(item) }}
+        draft=${item.draft}
         decide=${(/** @type {'approve' | 'deny'} */ d, /** @type {string[]} */ p, /** @type {string} */ r) =>
           on.decide(item, d, p, r, /** @type {HTMLElement} */ (box.current))}
       />

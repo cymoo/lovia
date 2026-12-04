@@ -764,10 +764,11 @@ function resetChatView() {
 
 /**
  * @param {{ id: string, name: string, arguments: string, reason?: string, scopes?: string[], granted?: boolean, expires_at?: number | null }} call
- * @param {{ restored?: boolean }} [opts] `restored`: drawn with the chat's
- *   history, not just asked — no announcement, no focus.
+ * @param {{ restored?: boolean, draft?: import('./approval-card.js').CardDraft | null }} [opts]
+ *   `restored`: drawn with the chat's history, not just asked — no
+ *   announcement, no focus. `draft`: what the card starts from.
  */
-function appendApproval(call, { restored = false } = {}) {
+function appendApproval(call, { restored = false, draft = null } = {}) {
   if (!store.bubble) return;
   const scopes = call.scopes ?? [];
   // Newest wins: a provider may reuse a call id across turns, and a frame is
@@ -801,7 +802,8 @@ function appendApproval(call, { restored = false } = {}) {
     // approval_resolved already in (a send whose response was lost after
     // the server acted) — nor once the chat or the request on screen is
     // another. A resolution arriving after this restore removes the card.
-    failed: (err) => {
+    // It comes back as the person left it.
+    failed: (err, left) => {
       if (err.code === 'approval_not_found') {
         node.remove(); // gone at the click, unless the chat no longer held it
         return;
@@ -812,11 +814,11 @@ function appendApproval(call, { restored = false } = {}) {
       toast(t('approval.notSent'), { type: 'error' });
       const bubble = store.bubble;
       if (entry.suspended) store.bubble = entry.bubble ?? bubble;
-      appendApproval(call, { restored: !!entry.suspended });
+      appendApproval(call, { restored: !!entry.suspended, draft: left });
       if (entry.suspended) suspendApproval(call.id);
       store.bubble = bubble;
     },
-  });
+  }, draft);
   const entry = store.approvals.get(call.id);
   entry.card = node;
   entry.bubble = store.bubble;

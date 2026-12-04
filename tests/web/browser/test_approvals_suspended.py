@@ -1,0 +1,189 @@
+"""Approval cards nobody answered in time (``chat/chat-approvals.js``,
+suspended by ``chat/chat.js``): the run pauses on the card, the card stays
+and says so, and answering it — at once, after a reload, or from another
+tab — resumes the run.
+
+The server suspends an unanswered card after a second here instead of a
+minute (``_approvals_site.py``). The model's turn after the answer is held
+until the page follows the resumed run, so what the page shows doesn't
+depend on how fast the run ends. Skipped without ``playwright``.
+"""
+
+from __future__ import annotations
+
+import threading
+from typing import Any, Iterator
+
+import pytest
+
+from ._approvals_site import (
+    Model,
+    Turn,
+    card,
+    coding,
+    decisions,
+    fresh_model,  # noqa: F401  (a fixture)
+    model,  # noqa: F401  (a fixture)
+    rows,
+    serving_site,
+    shell,
+)
+from ._chat_widgets_site import Site, idle, open_app, send, wait_for_session
+from ._harness import (
+    browser,  # noqa: F401  (a fixture)
+    expect,
+    held,
+    new_page,
+)
+
+pytestmark = pytest.mark.browser
+PAUSED = "Paused · approve to continue"
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+    root = tmp_path_factory.mktemp("suspended")
+    with serving_site(root, coding(model.url), suspend_after=1) as s:
+        yield s
+
+
+@pytest.fixture
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+    with new_page(browser) as fresh:
+        yield fresh
+
+
+def paused(page: Any, site: Site, model: Model, command: str) -> threading.Event:  # noqa: F811
+    """A new chat whose run paused on a card for ``command``; the gate its
+    next model turn waits on."""
+    gate = threading.Event()
+    model.script(shell(command), Turn(text="Made.", gate=gate))
+    open_app(page, site.url)
+    send(page, "go")
+    expect(card(page)).to_contain_text(PAUSED)
+    return gate
+
+
+def reply(page: Any) -> Any:
+    return page.locator("#transcript .lv-turn.lv-assistant .lv-body").last
+
+
+def test_an_unanswered_card_pauses_its_run_and_approving_resumes_it(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = paused(page, site, model, "touch p1")
+    idle(page)  # the run is no longer going
+    ask = card(page)
+    expect(ask.locator("pre")).to_have_text("touch p1")
+    expect(ask.get_by_role("button", name="Approve")).to_be_enabled()
+    sent = decisions(page)
+    ask.get_by_role("button", name="Approve").click()
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")
+    expect(card(page)).to_have_count(0)
+    expect(rows(page).first.locator(".lv-tool-result")).to_have_text(
+        "exit code: 0\n(no output)"
+    )
+    assert [d["decision"] for d in sent] == ["approve"]
+
+
+def test_a_reload_finds_the_paused_card_under_the_history(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = paused(page, site, model, "touch p2")
+    open_app(page, site.url, wait_for_session(page))
+    ask = card(page)
+    expect(ask).to_contain_text(PAUSED)
+    expect(ask.locator("pre")).to_have_text("touch p2")
+    expect(ask).to_have_count(1)
+    # Drawn with the history, not just asked: the keyboard stays put.
+    expect(ask).not_to_be_focused()
+    sent = decisions(page)
+    ask.get_by_role("button", name="Approve").click()
+    expect(card(page)).to_have_count(0)
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")
+    assert [d["decision"] for d in sent] == ["approve"]
+
+
+def test_denying_a_paused_card_resumes_the_run_with_the_reason(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = paused(page, site, model, "touch p3")
+    open_app(page, site.url, wait_for_session(page))
+    ask = card(page)
+    ask.get_by_role("textbox", name="Reason for denying (optional)").fill("not now")
+    ask.get_by_role("button", name="Deny").click()
+    expect(card(page)).to_have_count(0)
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")
+    denial = "Tool shell was not approved: not now"
+    expect(rows(page).first.locator(".lv-tool-result")).to_have_text(denial)
+    assert model.results() == [denial]
+
+
+def test_a_failed_answer_to_a_reloaded_paused_card_offers_it_again(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = paused(page, site, model, "touch p4")
+    open_app(page, site.url, wait_for_session(page))
+    page.route("**/api/chat/approve", lambda route: route.abort())
+    card(page).get_by_role("button", name="Approve").click()
+    toast = "The decision did not reach the server — try again"
+    expect(page.locator(".lv-toast", has_text=toast)).to_be_visible()
+    expect(card(page)).to_contain_text(PAUSED)
+    page.unroute("**/api/chat/approve")
+    card(page).get_by_role("button", name="Approve").click()
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")
+
+
+def test_another_tab_answering_a_paused_card_resumes_the_run_here_too(
+    browser: Any,  # noqa: F811
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = paused(page, site, model, "touch p5")
+    with new_page(browser) as other:
+        open_app(other, site.url, wait_for_session(page))
+        expect(card(other)).to_contain_text(PAUSED)
+        card(other).get_by_role("button", name="Approve").click()
+        expect(card(other)).to_have_count(0)
+    expect(card(page)).to_have_count(0)
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="a card that paused while the page watched does not react to its "
+    "own decision until the server answers (the chat forgets its approvals "
+    "when the stream ends)",
+)
+def test_a_card_that_paused_while_watched_goes_at_the_click(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = paused(page, site, model, "touch p6")
+    release = held(page, "**/api/chat/approve")
+    try:
+        card(page).get_by_role("button", name="Approve").click()
+        expect(card(page)).to_have_count(0, timeout=2000)
+    finally:
+        release()
+        gate.set()

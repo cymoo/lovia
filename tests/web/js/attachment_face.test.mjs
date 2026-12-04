@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import {
   attachmentLabel,
   attachmentMeta,
+  thumbBroken,
   trayChipFace,
 } from '../../../lovia/web/static/js/chat/attachment-face.js';
 
@@ -42,4 +43,10 @@ test('an image shows as a thumbnail once its bytes are served, and while it draw
   // A format the browser can't draw: a card that still opens.
   assert.equal(trayChipFace(image, '/raw/dot.png', true).image, false);
   assert.equal(trayChipFace({ name: 'a.txt', kind: 'file' }, '/raw/a.txt', false).image, false);
+});
+
+test('a thumbnail that failed is tried again when the tray draws again', () => {
+  assert.equal(thumbBroken(null, 1), false);
+  assert.equal(thumbBroken(3, 3), true); // the drawing it failed in: the card
+  assert.equal(thumbBroken(3, 4), false); // another upload drew the tray: the image again
 });

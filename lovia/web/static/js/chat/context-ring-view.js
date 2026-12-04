@@ -33,7 +33,7 @@ function Rows({ rows }) {
 /**
  * Draw the ring and its popover as `view` says.
  * @param {HTMLElement} ring #context-ring
- * @param {HTMLElement} popover #context-popover
+ * @param {HTMLElement | null} popover #context-popover
  * @param {RingView} view
  */
 export function drawContextRing(ring, popover, view) {
@@ -47,6 +47,7 @@ export function drawContextRing(ring, popover, view) {
     /** @type {SVGElement} */ (ring.querySelector('.lv-context-ring-fill')).style.strokeDasharray =
       `${face.pct ?? 0} 100`;
   }
+  if (!popover) return; // a replacement page may leave it out
   ring.setAttribute('aria-expanded', String(view.open));
   popover.hidden = !view.open;
   const rows = popover.querySelector('.lv-context-popover-rows');

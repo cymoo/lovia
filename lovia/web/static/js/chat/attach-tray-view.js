@@ -9,7 +9,7 @@ import { glyph } from '../ui/glyph.js';
 import { cls } from '../ui/form-view.js';
 import { t } from '../core/i18n.js';
 import { html } from '../ui/preact-html.js';
-import { attachmentLabel, attachmentMeta, trayChipFace } from './attachment-face.js';
+import { attachmentLabel, attachmentMeta, thumbBroken, trayChipFace } from './attachment-face.js';
 
 /**
  * @typedef {object} TrayChip
@@ -32,11 +32,12 @@ function FileCard({ att }) {
   `;
 }
 
-/** @param {{ chip: TrayChip }} props */
-function Chip({ chip }) {
-  // A format the browser can't draw (HEIC, …) falls back to the file card.
-  const [broken, setBroken] = useState(false);
-  const face = trayChipFace(chip.att, chip.href, broken);
+/** @param {{ chip: TrayChip, drawing: number }} props */
+function Chip({ chip, drawing }) {
+  // A format the browser can't draw (HEIC, …) falls back to the file card,
+  // until the tray draws again.
+  const [failedIn, setFailedIn] = useState(/** @type {number | null} */ (null));
+  const face = trayChipFace(chip.att, chip.href, thumbBroken(failedIn, drawing));
   return html`
     <div
       class=${cls('lv-attach-chip', face.image && 'lv-attach-image', face.uploading && 'lv-uploading')}
@@ -55,7 +56,7 @@ function Chip({ chip }) {
                 class="lv-attach-thumb"
                 src=${chip.href}
                 alt=""
-                onError=${() => setBroken(true)}
+                onError=${() => setFailedIn(drawing)}
               />
             `
           : html`<${FileCard} att=${chip.att} />`}
@@ -75,6 +76,8 @@ function Chip({ chip }) {
 /** Each attachment's own key: a chip keeps its state while others come and go. */
 const _keys = new WeakMap();
 let _nextKey = 0;
+/** The tray's drawings so far: a failed thumbnail is tried again in the next. */
+let _drawing = 0;
 /** @param {object} att */
 function keyOf(att) {
   if (!_keys.has(att)) _keys.set(att, ++_nextKey);
@@ -89,8 +92,9 @@ function keyOf(att) {
  */
 export function drawTray(tray, chips) {
   tray.hidden = !chips.length;
+  const drawing = ++_drawing;
   render(
-    chips.map((chip) => html`<${Chip} key=${keyOf(chip.att)} chip=${chip} />`),
+    chips.map((chip) => html`<${Chip} key=${keyOf(chip.att)} chip=${chip} drawing=${drawing} />`),
     tray,
   );
 }

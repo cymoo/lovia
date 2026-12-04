@@ -22,6 +22,17 @@ export function attachmentMeta(att) {
 }
 
 /**
+ * Whether a thumbnail the browser could not draw still counts as broken: only
+ * in the tray drawing it failed in. Each drawing tries it again (another file
+ * added, one removed), as when every drawing built its chips anew.
+ * @param {number | null} failedIn The drawing its thumbnail failed in; null: none.
+ * @param {number} drawing The tray's drawing now.
+ */
+export function thumbBroken(failedIn, drawing) {
+  return failedIn === drawing;
+}
+
+/**
  * A tray chip: an image with bytes to show is a thumbnail tile, unless the
  * browser could not draw it (`broken`); anything else a file card. Nothing
  * opens while it uploads.

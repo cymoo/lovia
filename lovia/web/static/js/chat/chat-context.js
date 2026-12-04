@@ -25,7 +25,10 @@ let _lastUsage = null; // the most recent run's usage dict, for the popover
 // The window the chat's runs reported, and the model it belongs to: it wins
 // over the page-load guess until the chat moves to another model.
 let _runWindow = null;
-/** The ring and its popover, once wired up. @type {{ ring: HTMLElement, popover: HTMLElement } | null} */
+/**
+ * The ring and its popover, once wired up. A replacement page may leave the
+ * popover out: the ring still shows. @type {{ ring: HTMLElement, popover: HTMLElement | null } | null}
+ */
 let _els = null;
 /** What the ring shows: hidden keeps the last face drawn. */
 let _ring = {
@@ -105,8 +108,9 @@ function setPopover(open) {
 export function initContextRing() {
   const ring = document.getElementById('context-ring');
   const popover = document.getElementById('context-popover');
-  if (!ring || !popover) return;
+  if (!ring) return;
   _els = { ring, popover };
+  if (!popover) return;
   // A model switch refetches the agent list; the ring's denominator (the
   // window the NEXT message runs against) and the popover's model row must
   // follow it instead of showing the previous model's math.

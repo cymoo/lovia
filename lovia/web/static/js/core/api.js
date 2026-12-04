@@ -506,6 +506,21 @@ export const api = {
       signal,
     }).then(_json);
   },
+  // Whether an upload is still there: a new chat's go once a day passes
+  // without the chat being created. Not knowing (offline, a 5xx) counts as
+  // there — the send will say.
+  /** @param {string} sessionId @param {string} name @returns {Promise<boolean>} */
+  attachmentExists: async (sessionId, name) => {
+    try {
+      const res = await request(
+        `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(name)}`,
+      );
+      void res.body?.cancel(); // the answer's status is all it needs
+      return res.status !== 404;
+    } catch {
+      return true;
+    }
+  },
   // One attachment's bytes, by the name its upload returned (a fork's reach
   // its source's: they share the folder).
   /** @param {string} sessionId @param {string} name @param {{ download?: boolean }} [opts] */

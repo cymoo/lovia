@@ -9,8 +9,8 @@
 // and draws; the pages are schedules-view.js's, the form
 // schedule-form-view.js's, what they say schedules-model.js's.
 //
-// Late answers: a draw that lands after its view was left draws nothing.
-// Draws are not ordered among themselves: the last to land is shown.
+// Late answers: a draw that lands after its view was left draws nothing,
+// nor does one begun before the newest drawn (an older list landing last).
 import { render } from '../../vendor/preact.js';
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
@@ -48,8 +48,13 @@ function renderView(root, { path }) {
   let alive = true;
   let limit = HISTORY_PAGE;
   let timer = 0;
+  let asked = 0; // loads begun
+  let shown = 0; // the newest load drawn
 
   async function draw() {
+    const mine = ++asked;
+    // Still worth drawing: this view is open, and nothing newer is drawn.
+    const current = () => alive && mine > shown;
     let data;
     try {
       data = await load();
@@ -59,8 +64,9 @@ function renderView(root, { path }) {
       }
       return;
     }
-    if (!alive) return;
+    if (!current()) return;
     if (!id) {
+      shown = mine;
       render(html`<${ListPage} data=${data} env=${env()} refresh=${refresh} />`, root);
       return;
     }
@@ -70,7 +76,8 @@ function renderView(root, { path }) {
       return;
     }
     const history = await api.scheduleRuns(id, { limit }).catch(() => null);
-    if (!alive) return;
+    if (!current()) return;
+    shown = mine;
     const more = () => {
       limit = nextLimit(limit);
       refresh();

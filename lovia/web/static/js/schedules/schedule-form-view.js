@@ -5,15 +5,16 @@
 //
 // Late answers: a preview answer older than the newest asked is dropped. A
 // save always finishes what it started (closes the dialog, says the
-// schedules changed, opens or redraws the page), even when the form was
-// closed meanwhile.
+// schedules changed, redraws the page), even when the form was closed
+// meanwhile; a new schedule opens only if the page it was made over is
+// still the one open.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
 import { collectContext } from '../core/lovia.js';
 import { store } from '../core/store.js';
-import { openView } from '../core/views.js';
+import { currentView, openView } from '../core/views.js';
 import {
   addWorkspaceDialog,
   canAddWorkspace,
@@ -178,6 +179,8 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
     name: nextFieldId(),
     input: nextFieldId(),
   }));
+  // The page it was opened over: a new schedule opens only from there.
+  const [from] = useState(currentView);
   const [draft, setDraft] = useState(start.draft);
   const [preview, setPreview] = useState({ text: '', tone: '' });
   const [busy, setBusy] = useState(false);
@@ -319,7 +322,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
       close();
       store.emit('schedules-changed');
       if (editing) onSaved?.();
-      else openView(`${VIEW}/${saved.id}`);
+      else if (currentView() === from) openView(`${VIEW}/${saved.id}`);
     } catch (err) {
       toast(err.message || t('sched.saveFailed'), { type: 'error' });
     } finally {

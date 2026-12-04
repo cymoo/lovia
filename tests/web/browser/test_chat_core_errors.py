@@ -2,7 +2,7 @@
 reply under the message it failed on, with the way to the model settings
 when the cause is fixed there, and the line saying the next message carries
 on; reopening the chat still says why (#576), and the next message does
-carry on (#560).
+carry on (#560), taking the offer to carry on off the failed reply.
 
 The model is a stub in this process (``_chat_core_site.py``) that refuses
 a call with 401, as a provider does a wrong API key. Skipped without
@@ -19,7 +19,9 @@ import pytest
 from ._chat_core_site import (
     Model,
     Step,
+    busy,
     fresh_model,  # noqa: F401  (a fixture)
+    hold,
     model,  # noqa: F401  (a fixture)
     nothing_spins,
     replies,
@@ -139,3 +141,29 @@ def test_the_next_message_carries_a_failed_chat_on(
     last = model.calls("errors-3")[-1]["messages"]
     said = " ".join(json.dumps(m["content"]) for m in last if m.get("role") == "user")
     assert 0 <= said.find("errors-3: begin") < said.find("try again"), said
+
+
+def test_the_offer_to_carry_on_goes_once_a_message_does(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    answer = hold()
+    model.script("errors-4", Step(status=401), Step(parts=["On ", answer, "again."]))
+    open_app(page, site.url)
+    send(page, "errors-4: begin")
+    idle(page)
+    hint = page.locator("#transcript .lv-continue-hint")
+    expect(hint).to_have_text(CONTINUE)
+    settings = page.locator("#transcript").get_by_role("button", name="Model settings")
+    expect(settings).to_be_visible()
+
+    send(page, "carry on")
+    # Taken up while the run goes, not only once it is done.
+    busy(page)
+    expect(hint).to_have_count(0)
+    expect(settings).to_have_count(0)
+    answer.set()
+    expect(replies(page).last.locator(".lv-body")).to_have_text("On again.")
+    idle(page)
+    expect(hint).to_have_count(0)

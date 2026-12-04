@@ -2,7 +2,7 @@
 Enter) joins the run, a queued message (Enter) runs after it in order, a
 run the user stopped holds the queue, a steer whose answer was lost is
 never sent again on its own, and a message steered just as the run ended
-still runs.
+still runs, even when the refusal comes after the page saw the run end.
 
 The model is a stub in this process (``_chat_core_site.py``) that holds its
 replies while a test sends. Skipped without ``playwright``.
@@ -309,3 +309,40 @@ def test_a_steer_that_raced_the_runs_end_runs_on_its_own(
     ]
     expect(users(page).nth(1)).not_to_have_class(QUEUED)
     assert asked(model, "queue-5", "just in time") == 1
+
+
+def test_a_steer_refused_after_the_page_saw_the_run_end_runs_on_its_own(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    more = running(page, site, model, "queue-6", Step(text="Late reply."))
+    chat_id = wait_for_session(page)
+    # The steer's request waits while the run ends and the page settles: its
+    # refusal comes after the stream it raced is gone.
+    held: list = []
+    page.route("**/api/chat/inject", lambda route: held.append(route))
+    steer(page, "late refusal")
+    expect(users(page).nth(1)).to_have_class(QUEUED)
+    for _ in range(100):  # a frame's round trip each, while the route takes it
+        if held:
+            break
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+    more.set()
+    assert run_status(page, chat_id) == "completed"
+    idle(page)
+    assert len(held) == 1
+    with page.expect_response("**/api/chat/inject") as answer:
+        held[0].continue_()
+    assert answer.value.json() == {"accepted": False}
+
+    expect(replies(page)).to_have_count(2)
+    idle(page)
+    assert texts(page) == [
+        ["user", "queue-6: begin"],
+        ["assistant", "Working done."],
+        ["user", "late refusal"],
+        ["assistant", "Late reply."],
+    ]
+    expect(users(page).nth(1)).not_to_have_class(QUEUED)
+    assert asked(model, "queue-6", "late refusal") == 1

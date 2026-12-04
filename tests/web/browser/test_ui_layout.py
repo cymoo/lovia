@@ -173,6 +173,23 @@ def test_the_divider_sets_the_sidebars_width_and_keeps_it(
     width_becomes(page, start)
 
 
+def test_quick_arrow_presses_each_count_and_the_last_is_kept(
+    page: Any, site: Site
+) -> None:
+    site.chats(chat("Listed"))
+    open_app(page, site)
+    start = width(page)
+    divider = page.get_by_role("separator", name=re.compile("^Resize sidebar"))
+    divider.focus()
+    # Pressed faster than the columns' transition: none waits for the last.
+    for _ in range(3):
+        page.keyboard.press("ArrowRight")
+    width_becomes(page, start + 72)
+    assert stored(page, "lovia-sidebar-w") == str(int(start + 72))
+    reload(page, site)
+    width_becomes(page, start + 72)
+
+
 def test_a_theme_kept_by_an_earlier_visit_applies_on_load(
     page: Any, site: Site
 ) -> None:

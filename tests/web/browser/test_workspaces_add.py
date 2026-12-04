@@ -429,6 +429,39 @@ def test_any_other_failure_shows_the_servers_words(page: Any, site: Site) -> Non
     expect(error(page)).to_have_text("the disk is on fire")
 
 
+def test_a_failed_add_puts_focus_back_in_the_field(page: Any, site: Site) -> None:
+    open_add(page, site)
+    answers = [
+        (web_error("workspace_exists", "already listed"), 409),
+        (web_error("boom", "the disk is on fire"), 500),
+    ]
+
+    def refuse(body: dict[str, Any], status: int) -> Callable[[Any], None]:
+        return lambda route: (
+            fulfil_json(route, body, status)
+            if route.request.method == "POST"
+            else route.continue_()
+        )
+
+    for body, status in answers:
+        page.unroute("**/api/workspaces")
+        page.route("**/api/workspaces", refuse(body, status))
+        path_field(page).fill(site.folders["extra"] + "/beta")
+        add_button(page).click()  # off while it waits: focus fell from it
+        expect(error(page)).to_have_text(body["detail"]["message"])
+        expect(path_field(page)).to_be_focused()
+
+
+def test_tab_and_shift_tab_go_round_the_dialog(page: Any, site: Site) -> None:
+    open_add(page, site)
+    page.keyboard.press("Shift+Tab")
+    expect(tab(page, "Local")).to_be_focused()
+    page.keyboard.press("Shift+Tab")  # past the first control: round to the last
+    expect(add_button(page)).to_be_focused()
+    page.keyboard.press("Tab")  # past the last: round to the first
+    expect(tab(page, "Local")).to_be_focused()
+
+
 def test_add_waits_for_its_answer_with_the_button_off(page: Any, site: Site) -> None:
     open_add(page, site)
     path_field(page).fill(site.folders["extra"] + "/beta")

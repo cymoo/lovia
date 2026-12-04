@@ -5,6 +5,7 @@
 import { render } from '../../vendor/preact.js';
 import { api } from '../core/api.js';
 import { workspaceList } from '../core/workspaces.js';
+import { focusLost } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { showDialog } from '../ui/ui.js';
 import { AddWorkspace } from './add-dialog-view.js';
@@ -18,6 +19,31 @@ function host(className) {
   const el = document.createElement('div');
   el.className = className;
   return el;
+}
+
+/**
+ * Tab past the dialog's last control, or Shift+Tab past its first, goes
+ * round to the other end: the browser would leave focus on the page,
+ * inert behind the dialog.
+ * @param {HTMLDialogElement} dialog
+ */
+function keepTabIn(dialog) {
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.defaultPrevented) return;
+    // Checked once the browser has moved focus: it knows the order best.
+    setTimeout(() => {
+      if (!dialog.open || !focusLost()) return;
+      const stops = /** @type {HTMLElement[]} */ ([
+        ...dialog.querySelectorAll('button, input, select, textarea, [tabindex]'),
+      ]).filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
+      let to = e.shiftKey ? stops[stops.length - 1] : stops[0];
+      // A radio stands for its group: the one checked, if any.
+      if (to instanceof HTMLInputElement && to.type === 'radio') {
+        to = dialog.querySelector(`input[name="${CSS.escape(to.name)}"]:checked`) ?? to;
+      }
+      to?.focus();
+    });
+  });
 }
 
 /**
@@ -51,6 +77,7 @@ export function addWorkspaceDialog() {
         resolve(added);
       },
     });
+    keepTabIn(dialog);
   });
 }
 
@@ -106,6 +133,7 @@ export function linkChats(ids) {
         resolve(linked);
       },
     });
+    keepTabIn(dialog);
     // Focus the first choice, not the scrollable list around it (which the
     // browser would otherwise pick, and ring).
     /** @type {HTMLElement | null} */ (body.querySelector('input'))?.focus();

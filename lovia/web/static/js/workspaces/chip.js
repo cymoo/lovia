@@ -6,6 +6,7 @@
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
+import { focusLost } from '../ui/form-view.js';
 import { icon } from '../ui/icons.js';
 import { openMenu } from '../ui/ui.js';
 import {
@@ -74,12 +75,20 @@ function openChipMenu(chip) {
   } else if (click === 'pick') {
     const current = draftRoot();
     const groups = sidebarGroups(store.sessions.filter((s) => !s.parent_id)) || [];
+    // Focus was on the item, gone with the menu (an add's dialog gives it
+    // back there on close): back to the chip.
+    const refocus = () => {
+      if (focusLost()) chip.focus();
+    };
     /** @type {(import('../ui/ui.js').MenuItem | null)[]} */
     const items = pickOrder(groups, list.workspaces).map((w) => ({
       label: workspaceName(w.root),
       icon: icon(workspaceGlyph(w.root), { size: 15 }),
       checked: w.root === current,
-      onSelect: () => pickWorkspace(w.root),
+      onSelect: () => {
+        pickWorkspace(w.root);
+        refocus();
+      },
     }));
     if (list.can_add) {
       items.push(null, {
@@ -88,6 +97,7 @@ function openChipMenu(chip) {
         onSelect: async () => {
           const added = await addWorkspaceDialog();
           if (added) pickWorkspace(added.root);
+          refocus();
         },
       });
     }

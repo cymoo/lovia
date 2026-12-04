@@ -133,7 +133,8 @@ export function useFolderBrowser({ onSubmit, host }) {
       timer.current = setTimeout(fetchNow, 120);
     },
     focused: () => {
-      if (!state.current.loaded) void fetchNow();
+      // Why a host can't be reached stays said: focus alone changes nothing.
+      if (!state.current.loaded && !state.current.failed) void fetchNow();
     },
     key: (e) => {
       const field = input.current;

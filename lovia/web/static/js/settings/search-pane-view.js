@@ -5,8 +5,9 @@
 // decides is search-pane.js's.
 //
 // Late answers: saves go one at a time, in the order made; a failed one says
-// why and draws the pane anew from what is saved. A connection test's answer
-// older than the last one asked is dropped.
+// why, and once no save is on its way the pane is drawn anew from what is
+// saved. A connection test's answer older than the last one asked is
+// dropped.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
@@ -34,6 +35,7 @@ import {
   trustOf,
 } from './search-pane.js';
 import { cfg, loadConfig } from './model-config.js';
+import { saveQueue } from './save-queue.js';
 
 /**
  * @typedef {{ hidden: boolean, testing?: boolean,
@@ -89,7 +91,13 @@ function SearchForm({ config, redraw }) {
   const [status, setStatus] = useState(/** @type {Status} */ ({ hidden: false }));
   const keyInput = useRef(/** @type {HTMLInputElement | null} */ (null));
   const tested = useRef(0);
-  const queue = useRef(Promise.resolve());
+  const [queue] = useState(() =>
+    saveQueue({
+      failed: (err) => toast(message(err), { type: 'error' }),
+      refresh: loadConfig,
+      redraw,
+    }),
+  );
 
   const drawKey = () => setKey(savedKey(cfg().search, now.current));
   const sayAdvanced = () => setSaid(advancedSaid(cfg().search, now.current, t));
@@ -113,25 +121,14 @@ function SearchForm({ config, redraw }) {
     setStatus({ hidden, result: testStatus(res, now.current, t) });
   }
 
-  // One save at a time, in the order made; a failed one says why and puts
-  // the pane back as saved. A queued one that succeeds after that draws
-  // nothing: a fix would draw the pane anew once the queue is empty.
   /** @param {{ provider?: string, trust_env?: boolean | null, api_key?: string }} body */
-  const apply = (body) => {
-    queue.current = queue.current.then(async () => {
-      try {
-        await api.setSearch(body);
-        await loadConfig();
-        sayAdvanced();
-        void test();
-      } catch (err) {
-        toast(message(err), { type: 'error' });
-        await loadConfig().catch(() => {});
-        redraw();
-      }
+  const apply = (body) =>
+    queue(async () => {
+      await api.setSearch(body);
+      await loadConfig();
+      sayAdvanced();
+      void test();
     });
-    return queue.current;
-  };
 
   useLayoutEffect(() => {
     void test();

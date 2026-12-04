@@ -29,6 +29,7 @@ from ._settings_site import (
     checked,
     config_file,
     go_to,
+    hold_first,
     open_settings,
     pane,
     pick,
@@ -422,6 +423,22 @@ def test_picks_are_saved_one_at_a_time_in_the_order_made(page: Any, site: Site) 
     expect(checked(pane(page), STRIP)).to_have_text("Tavily")
     expect(desc(page)).to_contain_text("Your searches go to Tavily.")
     assert error_toasts(page) == []
+
+
+def test_a_pick_saved_behind_a_refused_one_is_shown_as_saved(
+    page: Any, site: Site
+) -> None:
+    load(page, site.url)
+    open_search(page)
+    release = hold_first(page, PUT, status=400, message="not this one")
+    pick(pane(page), STRIP, "Exa")
+    pick(pane(page), STRIP, "Tavily")
+    release(2)
+    toasted(page, "not this one", error=True)
+    assert search(page, site)["provider"] == "tavily"
+    expect(checked(pane(page), STRIP)).to_have_text("Tavily")
+    expect(desc(page)).to_contain_text("Your searches go to Tavily.")
+    assert error_toasts(page) == ["not this one"]
 
 
 def test_a_pick_answered_after_leaving_the_tab_is_kept(page: Any, site: Site) -> None:

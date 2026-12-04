@@ -6,7 +6,7 @@ import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { startClock } from '../core/elapsed.js';
 import { t } from '../core/i18n.js';
-import { cls } from '../ui/form-view.js';
+import { cls, focusLost } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
 import { rowView } from './background-items.js';
@@ -35,9 +35,10 @@ export function Elapsed({ since, extra = undefined }) {
 
 /**
  * A stop that asks once more: `arm(key)` asks it for `key` until the second
- * click or CONFIRM_MS; `arm(null)` drops the question.
+ * click, Escape on it (`onKeyDown`, its button's) or CONFIRM_MS; `arm(null)`
+ * drops the question.
  * @template T
- * @returns {[T | null, (key: T | null) => void]}
+ * @returns {[T | null, (key: T | null) => void, (e: KeyboardEvent) => void]}
  */
 export function useConfirm() {
   const [armed, setArmed] = useState(/** @type {T | null} */ (null));
@@ -48,7 +49,14 @@ export function useConfirm() {
     setArmed(key);
     if (key !== null) timer.current = setTimeout(() => setArmed(null), CONFIRM_MS);
   };
-  return [armed, arm];
+  const onKeyDown = (/** @type {KeyboardEvent} */ e) => {
+    if (e.key !== 'Escape' || armed === null) return;
+    // Claimed here: not also the viewer's or the panel's Escape.
+    e.preventDefault();
+    e.stopPropagation();
+    arm(null);
+  };
+  return [armed, arm, onKeyDown];
 }
 
 // ---- The topbar button ----------------------------------------------------------
@@ -124,30 +132,82 @@ export function drawList(root, chat, props, on) {
   render(html`<${List} key=${chat} root=${root} ...${props} on=${on} />`, root);
 }
 
-/** Where the keyboard is in the list, if it is: its row's key, and which control. */
+/**
+ * @typedef {object} FocusAt Where the keyboard is (or was) in the list.
+ * @property {string | null} key Its row's, or null for a control of the list's own.
+ * @property {string} part Which control (`data-part`).
+ * @property {number} index Its row's place among the rows drawn; -1 for none.
+ */
+
+const rowsOf = (/** @type {HTMLElement} */ root) => [...root.querySelectorAll('[data-key]')];
+
+/** @returns {FocusAt | null} */
 function focusAt(/** @type {HTMLElement} */ root) {
   const el = document.activeElement;
   if (!(el instanceof HTMLElement) || !root.contains(el) || !el.dataset.part) return null;
-  return { key: el.closest('[data-key]')?.getAttribute('data-key'), part: el.dataset.part };
+  const row = el.closest('[data-key]');
+  return {
+    key: row?.getAttribute('data-key') ?? null,
+    part: el.dataset.part,
+    index: row ? rowsOf(root).indexOf(row) : -1,
+  };
+}
+
+/**
+ * Put the keyboard back at `at`: that control of that row; else that row's
+ * open; else (the row moved away, into a folded group or out of the list)
+ * the row now in its place, or the last; else that control of the list.
+ * `stay`: the row counts only where it was.
+ */
+function focusBack(/** @type {HTMLElement} */ root, /** @type {FocusAt} */ at, stay = false) {
+  const rows = rowsOf(root);
+  let row = at.key ? root.querySelector(`[data-key="${CSS.escape(at.key)}"]`) : null;
+  if (stay && row && rows.indexOf(row) !== at.index) row = null;
+  if (!row && at.index >= 0) row = rows[Math.min(at.index, rows.length - 1)] ?? null;
+  const to = row
+    ? (row.querySelector(`[data-part="${at.part}"]`) ?? row.querySelector('[data-part="open"]'))
+    : (root.querySelector(`[data-part="${at.part}"]`) ?? root.querySelector('[data-part]'));
+  /** @type {HTMLElement | null} */ (to)?.focus({ preventScroll: true });
 }
 
 /** @param {ListProps & { root: HTMLElement, on: ListActions }} props */
 function List({ root, items, endedOpen, active, on }) {
-  const [armed, arm] = useConfirm();
+  const [armed, arm, onConfirmKey] = useConfirm();
   // A row is made anew when its state changes (its look hangs on it), and
   // moves between the groups: the keyboard goes back where it was. Read here,
   // before this draw changes the list.
   const at = focusAt(root);
+  // A command's stop ended with the keyboard lost (its button was disabled
+  // while it waited): the row in its place takes it, at the first draw that
+  // can give it, unless the user put it somewhere meanwhile.
+  const owed = useRef(/** @type {FocusAt | null} */ (null));
   useLayoutEffect(() => {
-    if (!at || root.contains(document.activeElement)) return;
-    const scope = at.key ? root.querySelector(`[data-key="${CSS.escape(at.key)}"]`) : root;
-    /** @type {HTMLElement | null | undefined} */ (
-      scope?.querySelector(`[data-part="${at.part}"]`)
-    )?.focus({ preventScroll: true });
+    const drop = () => {
+      owed.current = null;
+    };
+    document.addEventListener('pointerdown', drop, true);
+    document.addEventListener('focusin', drop);
+    return () => {
+      document.removeEventListener('pointerdown', drop, true);
+      document.removeEventListener('focusin', drop);
+    };
+  }, []);
+  const payOwed = () => {
+    if (owed.current && focusLost()) focusBack(root, owed.current, true);
+  };
+  useLayoutEffect(() => {
+    if (at && !root.contains(document.activeElement)) focusBack(root, at);
+    payOwed();
   });
 
   const stop = (/** @type {BackgroundItem} */ item) => {
-    if (item.kind !== 'task') return on.stopCommand(item.id);
+    if (item.kind !== 'task') {
+      const index = rowsOf(root).findIndex((r) => r.getAttribute('data-key') === item.key);
+      return on.stopCommand(item.id).then(() => {
+        owed.current = { key: item.key, part: 'open', index };
+        payOwed();
+      });
+    }
     // A task's stop asks once more: it ends where it is, and reports nothing.
     if (armed !== item.key) return arm(item.key);
     arm(null);
@@ -159,6 +219,7 @@ function List({ root, items, endedOpen, active, on }) {
       row=${rowView(item, active, armed)}
       onOpen=${() => on.open(item)}
       onStop=${() => stop(item)}
+      onConfirmKey=${onConfirmKey}
     />
   `;
   const { live, ended } = items;
@@ -195,9 +256,9 @@ function List({ root, items, endedOpen, active, on }) {
 
 /**
  * @param {{ row: import('./background-items.js').RowView, onOpen: () => void,
- *   onStop: () => Promise<void> | void }} props
+ *   onStop: () => Promise<void> | void, onConfirmKey: (e: KeyboardEvent) => void }} props
  */
-function Row({ row, onOpen, onStop }) {
+function Row({ row, onOpen, onStop, onConfirmKey }) {
   // A command's stop waits for its answer.
   const [busy, setBusy] = useState(false);
   const stop = async () => {
@@ -242,6 +303,7 @@ function Row({ row, onOpen, onStop }) {
           aria-label=${confirm ? undefined : t('bg.stop')}
           disabled=${busy}
           onClick=${stop}
+          onKeyDown=${confirm ? onConfirmKey : undefined}
         >
           ${confirm ? t('bg.confirmStop') : glyph('square', 13)}
         </button>

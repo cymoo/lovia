@@ -199,10 +199,14 @@ async function pick(mode) {
   let answer;
   try {
     answer = await api.setSessionMode(id, mode);
-  } catch {
+  } catch (err) {
     // Said of the chat it was for: by its title once another is on screen.
     const title = store.sessions.find((s) => s.id === id)?.title || t('session.newChat');
-    const text = store.sessionId === id ? t('mode.switchFailedHere') : t('mode.switchFailed', { title });
+    const error = String(/** @type {Error} */ (err).message || err);
+    const text =
+      store.sessionId === id
+        ? t('mode.switchFailedHere', { error })
+        : t('mode.switchFailed', { title, error });
     toast(text, { type: 'error' });
     return;
   }

@@ -9,6 +9,7 @@ Skipped without ``playwright``.
 
 from __future__ import annotations
 
+import re
 import threading
 from typing import Any, Iterator
 
@@ -340,15 +341,21 @@ def test_a_failed_switch_names_the_chat_it_was_for(page: Any, site: Site) -> Non
     open_app(page, site.url, ids["Offline"])
     expect(page.locator(LABEL)).to_have_text(EDIT)
     patch = f"**/api/sessions/{ids['Offline']}"
+    refused = {"detail": {"code": "mode_not_offered", "message": "Not offered here"}}
     page.route(
         patch,
         lambda route: (
-            route.abort() if route.request.method == "PATCH" else route.continue_()
+            route.fulfill(status=409, json=refused)
+            if route.request.method == "PATCH"
+            else route.continue_()
         ),
     )
     pick(page, VIEW)
     errors = page.locator(".lv-toast.lv-toast-error")
-    expect(errors).to_have_text(["Couldn’t change the mode of this chat"])
+    # The server's own reason stays in what is said.
+    expect(errors).to_have_text(
+        ["Couldn’t change the mode of this chat: Not offered here"]
+    )
     page.unroute(patch)
     # Failed after the chat was left: said by its title, on the chat now open.
     waiting: list = []
@@ -365,5 +372,7 @@ def test_a_failed_switch_names_the_chat_it_was_for(page: Any, site: Site) -> Non
     expect(page.locator("#chat-title")).to_have_text("Elsewhere")
     assert waiting, "the switch was not asked for"
     waiting.pop().abort()
-    expect(errors.last).to_have_text("Couldn’t change the mode of “Offline”")
+    expect(errors.last).to_have_text(
+        re.compile(r"^Couldn’t change the mode of “Offline”: ")
+    )
     expect(page.locator(LABEL)).to_have_text(EDIT)

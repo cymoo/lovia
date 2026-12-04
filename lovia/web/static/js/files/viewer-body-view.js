@@ -91,7 +91,7 @@ function Csv({ table, sort, onSort }) {
   );
   return html`
     <div class="lv-turn">
-      <div class="lv-body">
+      <div class="lv-body lv-files-csv-box">
         <table class="lv-files-csv">
           <thead>
             <tr>

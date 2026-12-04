@@ -26,7 +26,10 @@ function load({ folded = [] } = {}) {
   };
   // Values cross the vm realm: compare them as plain JSON.
   context.plain = (v) => JSON.parse(JSON.stringify(v));
-  runInNewContext(`${source}\nglobalThis.setList = (l) => { _list = l; };\nglobalThis.groups = (chats) => plain(sidebarGroups(chats));`, context);
+  runInNewContext(
+    `${source}\nglobalThis.setList = (l) => { _list = l; };\nglobalThis.setPicked = (r) => { _picked = r; };\nglobalThis.groups = (chats) => plain(sidebarGroups(chats));`,
+    context,
+  );
   return context;
 }
 
@@ -135,4 +138,65 @@ test('remoteKey: a host and a typed path make the key the server stores', () => 
   for (const path of ['srv/app', './app', '', '~user/app']) {
     assert.equal(remoteKey('ssh://box', path), null, path);
   }
+});
+
+test('workspaceName: the list name, the catch-all word, else the last segment', () => {
+  const c = load();
+  c.setList({
+    workspaces: [
+      { ...ws('/home', 'default'), name: 'Home base' },
+      { ...ws('/srv/gen', 'general'), name: 'workspace' },
+      ws('/a'),
+    ],
+    default: '/home',
+    can_add: true,
+  });
+  assert.equal(c.workspaceName('/home'), 'Home base');
+  assert.equal(c.workspaceName('/srv/gen'), 'ws.general'); // never its folder's name
+  assert.equal(c.workspaceName('/a'), 'a');
+  // Not listed (a task chat's, a removed one's): the folder's own name.
+  assert.equal(c.workspaceName('/srv/repos/app/'), 'app');
+  assert.equal(c.workspaceName('ssh://box/srv/app'), 'app');
+  assert.equal(c.workspaceName('/'), '/');
+  for (const none of [null, undefined, '']) assert.equal(c.workspaceName(none), 'ws.unassociated');
+  // In a group, the label is the same name.
+  assert.deepEqual(c.groups([]).map((g) => g.label), ['Home base', 'ws.general', 'a']);
+});
+
+test('workspaceGlyph: a chat bubble for the catch-all, a server for a remote one', () => {
+  const c = load();
+  c.setList({ workspaces: [ws('/home', 'default'), ws('/gen', 'general')], default: '/home', can_add: true });
+  assert.equal(c.workspaceGlyph('/gen'), 'message-circle');
+  assert.equal(c.workspaceGlyph('/home'), 'folder');
+  assert.equal(c.workspaceGlyph('/elsewhere'), 'folder');
+  assert.equal(c.workspaceGlyph('docker://api/app'), 'server');
+  assert.equal(c.workspaceGlyph(null), 'folder');
+});
+
+test('draftWorkspaceRoot: the tab pick while it is offered, else the agent own', () => {
+  const c = load();
+  assert.equal(c.draftWorkspaceRoot(), undefined); // a server without directories
+  c.setList({ workspaces: [ws('/home', 'default'), ws('/a')], default: '/home', can_add: true });
+  assert.equal(c.draftWorkspaceRoot(), '/home');
+  c.setPicked('/a');
+  assert.equal(c.draftWorkspaceRoot(), '/a');
+  c.setPicked('/removed'); // picked, then removed from the list
+  assert.equal(c.draftWorkspaceRoot(), '/home');
+  // An open chat keeps its own: nothing for a draft to ask.
+  c.store.sessionId = 'abc';
+  assert.equal(c.draftWorkspaceRoot(), undefined);
+});
+
+test('the pinned and not-linked groups fold under keys of their own', () => {
+  const c = load({ folded: ['\u0000pinned', '\u0000unlinked'] });
+  c.setList({ workspaces: [ws('/home', 'default')], default: '/home', can_add: true });
+  const groups = c.groups([{ ...chat('1', '/home'), pinned: true }, chat('2', null)]);
+  assert.deepEqual(
+    groups.map((g) => [g.kind, g.label, g.collapsed]),
+    [
+      ['pinned', 'nav.group.pinned', true],
+      ['default', 'home', false],
+      ['unlinked', 'ws.unassociated', true],
+    ],
+  );
 });

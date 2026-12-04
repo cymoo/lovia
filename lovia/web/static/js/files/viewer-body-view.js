@@ -8,7 +8,7 @@
 // its controls are delegated back from the clone by class: keep
 // `lv-files-csv-sort` and `lv-files-load-more`.
 import { render } from '../../vendor/preact.js';
-import { useLayoutEffect, useRef } from '../../vendor/preact-hooks.js';
+import { useLayoutEffect, useMemo, useRef } from '../../vendor/preact-hooks.js';
 import { t } from '../core/i18n.js';
 import { addCodeBlockControls } from '../ui/ui.js';
 import { glyph } from '../ui/glyph.js';
@@ -83,6 +83,12 @@ function Code({ text, lang }) {
  */
 function Csv({ table, sort, onSort }) {
   const num = (/** @type {number} */ i) => (table.numeric[i] ? 'lv-num' : undefined);
+  // One vnode per row, kept while the table is the same: Preact skips a
+  // component whose vnode it drew last time, so a sort only moves the rows.
+  const rows = useMemo(
+    () => table.rows.map((cells, n) => html`<${Row} key=${n} cells=${cells} numeric=${table.numeric} />`),
+    [table],
+  );
   return html`
     <div class="lv-turn">
       <div class="lv-body">
@@ -114,19 +120,20 @@ function Csv({ table, sort, onSort }) {
             </tr>
           </thead>
           <tbody>
-            ${csvOrder(table, sort).map(
-              (n) => html`
-                <tr key=${n}>
-                  ${table.rows[n].map((cell, i) => html`<td class=${num(i)}>${cell}</td>`)}
-                </tr>
-              `,
-            )}
+            ${csvOrder(table, sort).map((n) => rows[n])}
           </tbody>
         </table>
       </div>
     </div>
   `;
 }
+
+/** @param {{ cells: string[], numeric: boolean[] }} props */
+const Row = ({ cells, numeric }) => html`
+  <tr>
+    ${cells.map((cell, i) => html`<td class=${numeric[i] ? 'lv-num' : undefined}>${cell}</td>`)}
+  </tr>
+`;
 
 /**
  * A diff's rows, old and new line numbers beside each; scrolls sideways, the

@@ -1,0 +1,98 @@
+"""A CSV table's sort in a real browser, from the review of #696: a sort
+moves the rows already drawn, in the panel and in an upload's preview.
+
+A real ``lovia web`` with Chromium; ``_files_viewer_site.py`` says what the
+folders hold. Skipped without ``playwright``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterator
+
+import pytest
+
+from ._files_viewer_site import (
+    BODY,
+    OTHER,
+    Site,
+    fresh_page,
+    open_chat,
+    open_file,
+    serving_site,
+)
+from ._harness import (
+    browser,  # noqa: F401  (a fixture)
+    expect,
+)
+
+pytestmark = pytest.mark.browser
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
+    with serving_site(tmp_path_factory) as served:
+        yield served
+
+
+@pytest.fixture
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (the fixture)
+    with fresh_page(browser, site) as fresh:
+        yield fresh
+
+
+# The app's own modules, as the page loaded them: the same store.
+APP = """async () => {
+    const main = document.querySelector('script[type=module][src*="main.js"]').src;
+    const { store } = await import(new URL('core/store.js', main).href);
+    const { api } = await import(new URL('core/api.js', main).href);
+    return { store, api };
+}"""
+
+
+def sort_by_first_column(table: Any) -> None:
+    """Sort by the first column, and check the sort only moved the rows: the
+    element of the first row (``b``) is still in the table, and Preact
+    compared none of the cells again (Preact's public ``options.diffed``
+    hook, chained so the hooks' own keeps running)."""
+    first = table.locator("tbody td:nth-child(1)")
+    expect(first).to_have_text(["b", "a", "c"])
+    table.locator("tbody tr").first.evaluate("tr => { tr.__tagged = true; }")
+    table.page.evaluate(
+        """async () => {
+            const main = document.querySelector('script[type=module][src*="main.js"]').src;
+            const { options } = await import(new URL('../vendor/preact.js', main).href);
+            const prev = options.diffed;
+            window.__cells = 0;
+            options.diffed = (vnode) => {
+                if (vnode.type === 'td') window.__cells++;
+                prev?.(vnode);
+            };
+        }"""
+    )
+    table.locator("th").nth(0).get_by_role("button").click()
+    expect(first).to_have_text(["a", "b", "c"])
+    kept = "t => [...t.querySelectorAll('tbody tr')].some((tr) => tr.__tagged)"
+    assert table.evaluate(kept), "the sort drew the rows anew"
+    assert table.page.evaluate("() => window.__cells") == 0, "the sort diffed the cells"
+
+
+def test_a_sort_moves_the_panels_rows(page: Any, site: Site) -> None:
+    open_chat(page, site, OTHER)
+    open_file(page, "table.csv")
+    sort_by_first_column(page.locator(f"{BODY} table.lv-files-csv"))
+
+
+def test_a_sort_moves_an_upload_previews_rows(page: Any, site: Site) -> None:
+    open_chat(page, site, OTHER)
+    page.evaluate(
+        f"""async () => {{
+            const {{ store, api }} = await ({APP})();
+            const path = 'table.csv';
+            store.emit('preview-upload', {{
+                name: path,
+                url: api.workspaceRawUrl({{ agent: store.agent, path }}),
+                download: api.workspaceRawUrl({{ agent: store.agent, path, download: true }}),
+            }});
+        }}"""
+    )
+    sort_by_first_column(page.locator("dialog.lv-file-modal[open] table.lv-files-csv"))

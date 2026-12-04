@@ -61,13 +61,28 @@ export function parseDelimited(text, delim) {
 
 const isNum = (/** @type {string} */ c) => c.trim() !== '' && Number.isFinite(Number(c));
 
+/** The last text parsed, and its table. */
+let last = { text: '', delim: '', table: /** @type {CsvTable | null} */ (null) };
+
 /**
  * `text` as a table, or null when it is not table-shaped (a header alone).
+ * The same text gives the same table, parsed once: a header's sort draws the
+ * table again, and the view keeps the rows it drew for it (viewer-body-view.js Csv).
  * @param {string} text
  * @param {string} delim
  * @returns {CsvTable | null}
  */
 export function csvTable(text, delim) {
+  if (last.text !== text || last.delim !== delim) last = { text, delim, table: parseTable(text, delim) };
+  return last.table;
+}
+
+/**
+ * @param {string} text
+ * @param {string} delim
+ * @returns {CsvTable | null}
+ */
+function parseTable(text, delim) {
   const parsed = parseDelimited(text, delim);
   if (parsed.length < 2) return null;
   const head = parsed[0];

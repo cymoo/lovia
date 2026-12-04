@@ -41,6 +41,16 @@ test('csvTable needs a row under its header', () => {
   assert.deepEqual(table?.rows, [['1', 'x']]);
 });
 
+test('csvTable parses a text once: a sort draws the same table again', () => {
+  const text = 'n\n2\n1\n';
+  const table = csvTable(text, ',');
+  assert.ok(table);
+  assert.equal(csvTable(text, ','), table);
+  assert.equal(csvTable(`${'n\n2\n'}1\n`, ','), table); // equal text, not just the same string
+  assert.notEqual(csvTable(text, '\t'), table); // another delimiter, another table
+  assert.notEqual(csvTable('n\n3\n', ','), table);
+});
+
 test('a column is numeric when every filled cell is a number', () => {
   const table = csvTable('n,name,mixed,empty\n1.5,a,1,\n-2,b,x,\n,c,3,\n', ',');
   assert.deepEqual(table?.numeric, [true, false, false, false]);

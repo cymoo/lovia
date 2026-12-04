@@ -9,3 +9,4 @@ type EffectCallback = () => void | (() => void);
 export function useState<S>(initial: S | (() => S)): [S, StateUpdater<S>];
 export function useRef<T>(initial: T): Ref<T>;
 export function useLayoutEffect(effect: EffectCallback, deps?: readonly unknown[]): void;
+export function useMemo<T>(factory: () => T, deps: readonly unknown[]): T;

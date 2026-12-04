@@ -802,7 +802,10 @@ function appendApproval(call, { restored = false } = {}) {
     // the server acted) — nor once the chat or the request on screen is
     // another. A resolution arriving after this restore removes the card.
     failed: (err) => {
-      if (err.code === 'approval_not_found') return;
+      if (err.code === 'approval_not_found') {
+        node.remove(); // gone at the click, unless the chat no longer held it
+        return;
+      }
       const entry = store.approvals.get(call.id);
       if (store.sessionId !== sessionId || entry?.call !== call || entry.settled) return;
       findToolNode(call.id)?.querySelector('summary > .lv-tool-approval')?.remove();
@@ -1714,11 +1717,23 @@ function finalizeCurrentAssistantTurn() {
   store.body = null;
   store.rawText = '';
   store.toolNodes.clear();
-  store.approvals.clear();
+  settleApprovals();
   store.reasoningNode = null;
   store.reasoningText = '';
   store.reasoningStart = 0;
   store.reasoningEnd = 0;
+}
+
+/**
+ * The turn is over: a card still waiting goes with it (a stop, a failure —
+ * its run no longer asks, and a reconnect asks again), but one its run
+ * suspended on stays: answering it resumes the run.
+ */
+function settleApprovals() {
+  for (const entry of store.approvals.values()) {
+    if (!entry.suspended) entry.card?.remove();
+  }
+  store.approvals.clear();
 }
 
 /**

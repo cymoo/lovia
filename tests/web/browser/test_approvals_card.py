@@ -600,11 +600,6 @@ def test_a_mode_switch_decides_a_waiting_card(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a stop leaves the card with buttons that do nothing (the chat "
-    "forgets its approvals when the stream ends)",
-)
 def test_a_stop_takes_the_waiting_card(
     page: Any,
     site: Site,
@@ -613,4 +608,4 @@ def test_a_stop_takes_the_waiting_card(
     asked(page, site, model, shell("touch st.txt"))
     page.click("#stop")
     idle(page)
-    expect(card(page)).to_have_count(0, timeout=2000)
+    expect(card(page)).to_have_count(0)

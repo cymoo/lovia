@@ -17,6 +17,7 @@ try:
     from fastapi import Depends, FastAPI, HTTPException, Request
     from fastapi.staticfiles import StaticFiles
     from starlette.datastructures import Headers
+    from starlette.staticfiles import NotModifiedResponse
     from starlette.responses import FileResponse, Response
 except ImportError as exc:  # pragma: no cover - depends on optional env
     from ._deps import raise_missing_web_extra
@@ -88,11 +89,20 @@ _GZIP_TYPES = ("text/", "application/json", "image/svg+xml")
 _GZIP_MIN = 1024
 
 
+_CONDITIONALS = (b"if-none-match", b"if-modified-since")
+
+
 def _accepts_gzip(header: str) -> bool:
     for part in header.lower().split(","):
-        name, _, q = part.partition(";")
+        name, _, params = part.partition(";")
         if name.strip() == "gzip":
-            return q.replace(" ", "") not in ("q=0", "q=0.0", "q=0.00", "q=0.000")
+            params = params.strip()
+            if not params:
+                return True
+            try:
+                return float(params.removeprefix("q=")) > 0
+            except ValueError:
+                return False
     return False
 
 
@@ -114,22 +124,27 @@ class _ImmutableStaticFiles(StaticFiles):
         self._gzipped: dict[str, tuple[tuple[int, int], bytes]] = {}
 
     async def get_response(self, path: str, scope: Any) -> Any:
-        response = await super().get_response(path, scope)
+        request = Headers(scope=scope)
+        # The encoding is chosen first and a conditional request is answered
+        # against that representation, so StaticFiles must not answer it for
+        # the uncompressed file.
+        plain = [(k, v) for k, v in scope["headers"] if k not in _CONDITIONALS]
+        response = await super().get_response(path, {**scope, "headers": plain})
         if getattr(response, "status_code", None) != 200:
             return response
         response.headers["Cache-Control"] = _IMMUTABLE_CACHE
         response.headers["Vary"] = "Accept-Encoding"
-        headers = Headers(scope=scope)
         if (
             isinstance(response, FileResponse)
-            and scope["method"] == "GET"
-            and "range" not in headers
-            and _accepts_gzip(headers.get("accept-encoding", ""))
+            and "range" not in request
+            and _accepts_gzip(request.get("accept-encoding", ""))
         ):
-            return await self._gzip(response)
+            response = await self._gzip(response, head=scope["method"] == "HEAD")
+        if self.is_not_modified(response.headers, request):
+            return NotModifiedResponse(response.headers)
         return response
 
-    async def _gzip(self, response: FileResponse) -> Response:
+    async def _gzip(self, response: FileResponse, *, head: bool) -> Response:
         st = response.stat_result
         ctype = response.headers.get("content-type", "")
         if st is None or st.st_size < _GZIP_MIN or not ctype.startswith(_GZIP_TYPES):
@@ -140,14 +155,16 @@ class _ImmutableStaticFiles(StaticFiles):
             data = await asyncio.to_thread(Path(response.path).read_bytes)
             body = await asyncio.to_thread(gzip.compress, data, 6, mtime=0)
             self._gzipped[key] = cached = (version, body)
-        # No ETag: the file's ETag names the uncompressed bytes. Last-Modified still
-        # lets a revalidation answer 304.
-        keep = {
-            k: v
-            for k, v in response.headers.items()
-            if k not in ("content-length", "etag")
-        }
-        return Response(cached[1], headers={**keep, "content-encoding": "gzip"})
+        body = cached[1]
+        # Its own ETag (the file's names the uncompressed bytes), and no byte
+        # ranges: those would count in the uncompressed file.
+        drop = ("content-length", "etag", "accept-ranges")
+        headers = {k: v for k, v in response.headers.items() if k not in drop}
+        etag = response.headers.get("etag", "")
+        if etag.endswith('"'):
+            headers["etag"] = etag[:-1] + '-gzip"'
+        headers |= {"content-encoding": "gzip", "content-length": str(len(body))}
+        return Response(b"" if head else body, headers=headers)
 
 
 class _AssetFiles(StaticFiles):

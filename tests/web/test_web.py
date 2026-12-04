@@ -1522,8 +1522,9 @@ def test_static_assets_are_gzipped_when_the_browser_accepts_it(tmp_path) -> None
 
     from lovia.web.app import _ImmutableStaticFiles
 
-    (tmp_path / "big.js").write_text("export const x = 1;\n" * 200)
-    (tmp_path / "small.js").write_text("export {};\n")
+    big = b"export const x = 1;\n" * 200  # bytes: no newline translation on Windows
+    (tmp_path / "big.js").write_bytes(big)
+    (tmp_path / "small.js").write_bytes(b"export {};\n")
     app = FastAPI()
     app.mount("/s", _ImmutableStaticFiles(directory=str(tmp_path)))
     c = TestClient(app)
@@ -1535,29 +1536,50 @@ def test_static_assets_are_gzipped_when_the_browser_accepts_it(tmp_path) -> None
     assert "immutable" in r.headers["cache-control"]
     assert r.headers["vary"] == "Accept-Encoding"
     assert int(r.headers["content-length"]) < 200  # 4,000 bytes of one line, compressed
-    assert r.text == (tmp_path / "big.js").read_text()  # httpx decoded it
+    assert "accept-ranges" not in r.headers  # ranges would count uncompressed bytes
+    assert r.content == big  # httpx decoded it
 
     plain = c.get("/s/big.js", headers={"accept-encoding": "identity"})
     assert "content-encoding" not in plain.headers
     assert plain.headers["content-length"] == "4000"
-    refused = c.get("/s/big.js", headers={"accept-encoding": "gzip;q=0"})
-    assert "content-encoding" not in refused.headers
+    assert plain.headers["etag"] != r.headers["etag"]  # two representations, two tags
+    for refused in ("gzip;q=0", "gzip; q=0.", "br"):
+        res = c.get("/s/big.js", headers={"accept-encoding": refused})
+        assert "content-encoding" not in res.headers, refused
     assert "content-encoding" not in c.get("/s/small.js", headers=gz).headers
     ranged = c.get("/s/big.js", headers={**gz, "range": "bytes=0-9"})
-    assert "content-encoding" not in ranged.headers
+    assert ranged.status_code == 206 and "content-encoding" not in ranged.headers
+
+    # HEAD describes the same representation GET sends.
+    head = c.head("/s/big.js", headers=gz)
+    assert head.headers["content-encoding"] == "gzip"
+    assert head.headers["content-length"] == r.headers["content-length"]
+    assert head.headers["etag"] == r.headers["etag"]
+
+    # A revalidation is answered for the representation the encoding picks,
+    # with its cache headers.
+    match = c.get("/s/big.js", headers={**gz, "if-none-match": r.headers["etag"]})
+    assert match.status_code == 304
+    assert match.headers["vary"] == "Accept-Encoding"
+    assert "immutable" in match.headers["cache-control"]
+    other = c.get("/s/big.js", headers={**gz, "if-none-match": plain.headers["etag"]})
+    assert other.status_code == 200 and other.headers["content-encoding"] == "gzip"
+    since = {**gz, "if-modified-since": r.headers["last-modified"]}
+    assert c.get("/s/big.js", headers=since).status_code == 304
+    plain_match = {
+        "accept-encoding": "identity",
+        "if-none-match": plain.headers["etag"],
+    }
+    assert c.get("/s/big.js", headers=plain_match).status_code == 304
 
     # An edit while the server runs (development) is served fresh, not the
     # copy compressed before it.
-    (tmp_path / "big.js").write_text("export const y = 2;\n" * 300)
+    (tmp_path / "big.js").write_bytes(b"export const y = 2;\n" * 300)
     st = (tmp_path / "big.js").stat()
     os.utime(tmp_path / "big.js", ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
     again = c.get("/s/big.js", headers=gz)
     assert again.headers["content-encoding"] == "gzip"
-    assert again.text == "export const y = 2;\n" * 300
-    # A revalidation still answers 304 (Last-Modified is kept; ETag is not).
-    assert "etag" not in again.headers
-    since = {**gz, "if-modified-since": again.headers["last-modified"]}
-    assert c.get("/s/big.js", headers=since).status_code == 304
+    assert again.content == b"export const y = 2;\n" * 300
 
 
 def test_build_api_router_is_embeddable() -> None:

@@ -155,7 +155,11 @@ function initSidebarResizer() {
     /* storage off: the width lasts for this page */
   }
   if (saved) applySidebarWidth(saved);
-  const width = () => sidebar.getBoundingClientRect().width;
+  // The width set, not the one drawn: the column eases to it, so mid-way the
+  // drawn one is still the old.
+  const width = () =>
+    parseFloat(document.documentElement.style.getPropertyValue('--lv-sidebar-w')) ||
+    sidebar.getBoundingClientRect().width;
   widthDivider(handle, {
     width,
     apply: (px) => applySidebarWidth(px, true),

@@ -156,6 +156,9 @@ def test_ctrl_m_starts_and_ends_a_take(
     model: Model,  # noqa: F811
 ) -> None:
     open_app(page, site.url)
+    # The key works once the microphone is on the page: voice arrives with
+    # the config, after the app's start.
+    expect(page.locator(MIC)).to_be_visible()
     page.keyboard.press("Control+m")
     recording(page)
     page.keyboard.press("Control+m")

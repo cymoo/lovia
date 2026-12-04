@@ -2413,8 +2413,9 @@ async function applyEvent({ event, data }, stream) {
       _onAdmit?.(data.run_id);
       _onAdmit = null;
       // The run is registered now: a stop clicked while it was being admitted
-      // can reach it.
-      if (stopDue) cancelStream();
+      // can reach it — unless a listener above switched chats meanwhile,
+      // which detached this stream: leaving isn't stopping.
+      if (stopDue && _stream === stream) cancelStream();
       break;
     }
 

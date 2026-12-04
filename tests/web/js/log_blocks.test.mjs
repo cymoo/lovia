@@ -50,10 +50,30 @@ test('past the most lines, whole blocks go from the top, and it says so', () => 
   const shown = log.shown();
   assert.deepEqual(
     shown.blocks.map((b) => b.lines),
-    [100, 100, 100],
+    [50, 100, 100],
   );
-  assert.match(shown.blocks[0].text, /^l100\n/);
+  assert.match(shown.blocks[0].text, /^l150\n/);
   assert.equal(shown.note, 'Showing the newest 250 lines; download for all that is kept');
+});
+
+test('it shows exactly as many lines as it says, the unfinished one counted', () => {
+  const log = createLogBlocks({ maxLines: 250 });
+  const count = () => {
+    const s = log.shown();
+    const listed = s.blocks.reduce((n, b) => n + b.lines, 0);
+    // What shows: each block's text, line by line, then the tail.
+    assert.equal(s.blocks.map((b) => b.text).join('').split('\n').length - 1, listed);
+    return listed + (s.tail ? 1 : 0);
+  };
+  log.append(`${lines(0, 253)}half`);
+  assert.equal(count(), 250);
+  assert.match(log.shown().blocks[0].text, /^l4\n/);
+  log.append(` done\n${lines(253, 37)}`);
+  assert.equal(count(), 250);
+  assert.match(log.text(), /l289\n$/);
+  log.gap(10);
+  log.append(lines(290, 1));
+  assert.equal(count(), 250);
 });
 
 test('what the server no longer has: before the first line a note, later a gap', () => {

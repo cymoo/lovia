@@ -275,6 +275,62 @@ def test_a_long_log_says_what_it_left_out_and_follows_its_end(
     assert body.evaluate(at_end)
 
 
+_SETTLED = """sel => new Promise((ok) => {
+    // The scroller's height unchanged for ten frames in a row: what late
+    // layout there was (blocks coming into view) is over.
+    const el = document.querySelector(sel);
+    let last = -1, same = 0, frames = 0;
+    const tick = () => {
+        same = el.scrollHeight === last ? same + 1 : 0;
+        last = el.scrollHeight;
+        if (same >= 10 || ++frames > 300) return ok(frames);
+        requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+})"""
+
+_LINES_SHOWN = """() => {
+    const log = document.querySelector('#files-viewer-body .lv-log');
+    const text = [...log.querySelectorAll(':scope > .lv-log-block')]
+        .map((b) => b.textContent).join('');
+    return text.replace(/\\n$/, '').split('\\n').length;
+}"""
+
+
+def test_a_big_log_of_long_lines_opens_at_its_end_and_shows_what_it_says(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    # 13,000 lines of 92 characters, wrapped in the panel: the blocks out of
+    # view stand for one row a line, and come into view taller than that.
+    words = " ".join(["abcdefghij"] * 7) + " abcdefghi"
+    command = (
+        f"awk 'BEGIN {{ for (i = 1; i <= 13000; i++) "
+        f'printf "line %05d {words}\\n", i }}\''
+    )
+    site.start_command(chat, command, "Long lines")
+    open_chat(page, site, chat)
+    open_background(page)
+    unfold_ended(page)
+    open_item(page, "Long lines")
+    expect(page.locator(LOG_NOTE)).to_contain_text("Showing the newest 5,000 lines")
+    page.wait_for_function(f"() => ({_LOG_TEXT})()?.endsWith('line 13000 {words}\\n')")
+    page.evaluate(_SETTLED, BODY)
+    body = page.locator(BODY)
+    left = "el => el.scrollHeight - el.scrollTop - el.clientHeight"
+    assert body.evaluate(left) < 24
+    expect(page.locator(JUMP)).to_be_hidden()
+    # As many lines as the note says, not a block's worth more.
+    assert page.evaluate(_LINES_SHOWN) == 5000
+    # Away from the end, the way back shows.
+    body.evaluate("el => { el.scrollTop = el.scrollHeight / 2; }")
+    expect(page.locator(JUMP)).to_be_visible()
+    page.click(JUMP)
+    page.evaluate(_SETTLED, BODY)
+    assert body.evaluate(left) < 24
+    expect(page.locator(JUMP)).to_be_hidden()
+
+
 def test_the_page_comes_back_with_its_tab_and_not_after_a_reload(
     page: Any, site: Site
 ) -> None:

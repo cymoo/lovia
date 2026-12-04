@@ -41,8 +41,17 @@ model, site, sched, page = fx.model, fx.site, fx.sched, fx.page  # the fixtures
 pytestmark = pytest.mark.browser
 
 PREVIEW = ".lv-sched-preview"  # within the form
+PROBLEM = ".lv-sched-form-foot .lv-sched-form-problem"  # within the form
 ERROR_TOAST = f"{TOAST}.lv-toast-error"
 NEXT3 = re.compile(r"^Next: [^·]+ · [^·]+ · [^·]+$")
+ERROR = re.compile(r"\blv-error\b")
+
+
+def no_error_toast(page: Any) -> None:
+    """What the form refuses it says in the form: never in a toast."""
+    settle(page)
+    # Counted now: a toast leaves by itself, so waiting for none proves nothing.
+    assert page.locator(ERROR_TOAST).count() == 0
 
 
 def new_form(page: Any, site: Site) -> Any:
@@ -107,10 +116,38 @@ def test_create_without_an_instruction_says_so(
     form.get_by_label("Name").fill("Nameless")
     form.get_by_label("Instruction").fill("   ")
     create(form)
-    expect(page.locator(ERROR_TOAST)).to_have_text("Write an instruction first")
+    expect(form.locator(PROBLEM)).to_have_text("Write an instruction first")
     expect(form.get_by_label("Instruction")).to_be_focused()
     expect(form).to_be_visible()
+    no_error_toast(page)
     assert sent.of("POST") == []
+
+
+def test_a_problem_shows_beside_the_buttons_until_fixed_or_left(
+    page: Any, site: Site, sched: Schedules
+) -> None:
+    form = new_form(page, site)
+    create(form)
+    problem = form.locator(PROBLEM)
+    expect(problem).to_have_text("Write an instruction first")
+    expect(problem).to_have_attribute("role", "alert")
+    # In the footer, clear of its buttons.
+    box = problem.bounding_box()
+    for name in ("Cancel", "Create"):
+        button = form.locator(".lv-sched-form-foot").get_by_role("button", name=name)
+        b = button.bounding_box()
+        assert box["x"] + box["width"] <= b["x"] or b["x"] + b["width"] <= box["x"]
+    no_error_toast(page)
+    form.get_by_label("Instruction").fill("W")
+    expect(problem).to_have_count(0)  # fixed: gone
+    form.get_by_label("Instruction").fill("")
+    create(form)
+    expect(problem).to_have_text("Write an instruction first")
+    page.keyboard.press("Escape")
+    expect(page.locator(DIALOG)).to_have_count(0)
+    page.locator(PAGE).get_by_role("button", name="New schedule").click()
+    expect(dialog(page).locator(PROBLEM)).to_have_count(0)  # left: gone
+    no_error_toast(page)
 
 
 def test_cancel_the_cross_and_escape_send_nothing(
@@ -173,7 +210,9 @@ def test_daily_days_and_presets_make_the_cron_sent(
     expect(preview).to_have_class(re.compile(r"\blv-muted\b"))
     form.get_by_label("Instruction").fill("Water the plants")
     create(form)
-    expect(page.locator(ERROR_TOAST)).to_have_text("Pick at least one day")
+    expect(preview).to_have_text("Pick at least one day")
+    expect(preview).to_have_class(ERROR)
+    no_error_toast(page)
     assert sent.of("POST") == []
     form.get_by_role("button", name="Every day").click()
     expect(pressed(form)).to_have_count(7)
@@ -214,11 +253,19 @@ def test_once_needs_a_time_and_warns_of_a_past_one(
     expect(preview).to_have_class(re.compile(r"\blv-muted\b"))
     form.get_by_label("Instruction").fill("Remind me")
     create(form)
-    expect(page.locator(ERROR_TOAST)).to_have_text("Pick a date and time")
+    expect(preview).to_have_text("Pick a date and time")
+    expect(preview).to_have_class(ERROR)
+    no_error_toast(page)
     assert sent.of("POST") == []
     when.fill("2020-01-02T03:04")
     expect(preview).to_have_text("That moment has passed — pick a later one.")
     expect(preview).to_have_class(re.compile(r"\blv-error\b"))
+    # Nor is a moment passed sent: the preview said so already.
+    create(form)
+    expect(preview).to_have_text("That moment has passed — pick a later one.")
+    expect(form).to_be_visible()
+    no_error_toast(page)
+    assert sent.of("POST") == []
     when.fill("2031-03-04T09:00")
     expect(preview).to_have_text("Next: 2031-03-04 09:00")
     expect(preview).not_to_have_class(re.compile(r"\blv-error\b"))
@@ -270,7 +317,9 @@ def test_interval_counts_in_the_unit_picked(
         expect(preview).to_have_text("Enter a whole number")
     form.get_by_label("Instruction").fill("Poll it")
     create(form)
-    expect(page.locator(ERROR_TOAST)).to_have_text("Enter a whole number")
+    expect(preview).to_have_text("Enter a whole number")
+    expect(preview).to_have_class(ERROR)
+    no_error_toast(page)
     assert sent.of("POST") == []
     every.fill("2")
     tab(form, "hours").click()
@@ -348,9 +397,10 @@ def test_a_cron_the_server_refuses_is_said_and_not_saved(
     expect(preview).to_have_class(re.compile(r"\blv-error\b"))
     form.get_by_label("Instruction").fill("Do it")
     create(form)
-    expect(page.locator(ERROR_TOAST)).to_contain_text(
+    expect(form.locator(PROBLEM)).to_contain_text(
         "invalid cron expression 'every morning'"
     )
+    no_error_toast(page)
     expect(form).to_be_visible()
     expect(form.get_by_role("button", name="Create")).to_be_enabled()
     assert len(sent.of("POST", "/api/schedules")) == 1
@@ -414,6 +464,75 @@ def test_a_page_in_another_zone_is_told_the_server_time(
         expect(preview).to_have_text(re.compile(re.escape(note) + "$"))
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("width", [1500, 420])
+@pytest.mark.parametrize(("locale", "label"), [("en-US", "Expression"), ("zh-CN", "表达式")])
+def test_the_cron_label_shows_whole_beside_its_input(
+    browser: Any,  # noqa: F811  (the fixture)
+    site: Site,
+    sched: Schedules,
+    width: int,
+    locale: str,
+    label: str,
+) -> None:
+    context = browser.new_context(
+        viewport={"width": width, "height": 900}, locale=locale
+    )
+    context.set_default_timeout(5000)
+    try:
+        page = context.new_page()
+        open_page(page, site)
+        page.locator(f"{PAGE} .lv-sched-head .lv-btn-primary").click()
+        form = dialog(page)
+        form.get_by_role("tablist").first.get_by_role("tab").nth(3).click()
+        name = form.locator(".lv-sched-card-label", has_text=label)
+        expect(name).to_be_visible()
+        assert name.evaluate("(el) => el.scrollWidth <= el.clientWidth"), "clipped"
+        a, b = name.bounding_box(), form.locator("input.lv-mono").bounding_box()
+        apart = (
+            a["x"] + a["width"] <= b["x"]
+            or b["x"] + b["width"] <= a["x"]
+            or a["y"] + a["height"] <= b["y"]
+            or b["y"] + b["height"] <= a["y"]
+        )
+        assert apart, f"the label {a} is under its input {b}"
+    finally:
+        context.close()
+
+
+# ---- the tabs by key -------------------------------------------------------------------
+
+
+def test_the_when_tabs_move_by_arrows_home_and_end(
+    page: Any, site: Site, sched: Schedules
+) -> None:
+    form = new_form(page, site)
+    tabs = form.get_by_role("tablist", name="When").get_by_role("tab")
+    # One stop for the strip: the tab picked.
+    assert tabs.evaluate_all("(els) => els.map((el) => el.tabIndex)") == [-1, 0, -1, -1]
+    form.get_by_label("Instruction").focus()
+    page.keyboard.press("Tab")
+    expect(tab(form, "Daily")).to_be_focused()
+    for key, name in (
+        ("ArrowRight", "Interval"),
+        ("End", "Cron"),
+        ("ArrowRight", "Once"),  # round from the last
+        ("ArrowLeft", "Cron"),  # and from the first
+        ("Home", "Once"),
+        ("ArrowLeft", "Cron"),
+        ("ArrowLeft", "Interval"),
+    ):
+        page.keyboard.press(key)
+        expect(tab(form, name)).to_be_focused()
+        expect(tab(form, name)).to_have_attribute("aria-selected", "true")
+    expect(form.locator("input[type=number]").first).to_be_visible()  # its panel
+    assert tabs.evaluate_all("(els) => els.map((el) => el.tabIndex)") == [-1, -1, 0, -1]
+    # The unit strip too.
+    tab(form, "minutes").focus()
+    page.keyboard.press("ArrowRight")
+    expect(tab(form, "hours")).to_be_focused()
+    expect(tab(form, "hours")).to_have_attribute("aria-selected", "true")
 
 
 # ---- where it runs -------------------------------------------------------------------

@@ -211,6 +211,21 @@ def test_copy_command_copy_log_and_download(page: Any, site: Site) -> None:
     assert href.endswith(f"/api/sessions/{chat}/processes/{proc['process_id']}/log")
 
 
+def test_the_viewers_more_menu_copies_the_command(page: Any, site: Site) -> None:
+    chat = new_chat()
+    command = "printf 'gamma\\n'"
+    site.start_command(chat, command, "Menu copy")
+    open_chat(page, site, chat)
+    open_background(page)
+    unfold_ended(page)
+    open_item(page, "Menu copy")
+    expect_log(page, "gamma\n")
+    page.click("#files-more")  # the guest's own entry, under what folded there
+    page.get_by_role("menuitem", name="Copy command").click()
+    expect(page.locator(".lv-toast")).to_contain_text("Content copied")
+    expect_clipboard(page, command)
+
+
 def test_a_command_without_output_says_so(page: Any, site: Site) -> None:
     chat = new_chat()
     site.start_command(chat, "true", "Nothing to say")

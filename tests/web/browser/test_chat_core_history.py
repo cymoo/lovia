@@ -1,0 +1,155 @@
+"""A long chat (``chat/chat.js``): it opens on its latest turns, "Show
+earlier messages" brings the older ones in above without moving what is on
+screen, waits out a run, and keeps both the turns streamed since the chat
+was loaded (#297) and what its last run left under it (#578).
+
+Chats are seeded into ``lovia web``'s database; the model is a stub in this
+process (``_chat_core_site.py``). Skipped without ``playwright``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterator
+
+import pytest
+
+from ._chat_core_site import (
+    Model,
+    Step,
+    busy,
+    fresh_model,  # noqa: F401  (a fixture)
+    hold,
+    model,  # noqa: F401  (a fixture)
+    replies,
+    users,
+)
+from ._chat_widgets_site import (
+    Site,
+    chat,
+    config,
+    idle,
+    open_app,
+    send,
+    serving_site,
+)
+from ._harness import (
+    browser,  # noqa: F401  (a fixture)
+    expect,
+    new_page,
+)
+
+pytestmark = pytest.mark.browser
+EXCHANGES = 100  # 200 entries: the first window shows the last 150
+EARLIER = "Show earlier messages (50)"
+AUTH = "Authentication with the model provider failed — check the API key and base URL."
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+    with serving_site(tmp_path_factory.mktemp("history"), config(model.url)) as s:
+        yield s
+
+
+@pytest.fixture
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+    with new_page(browser) as fresh:
+        yield fresh
+
+
+def long_chat(page: Any, site: Site, key: str) -> None:
+    """A chat of ``EXCHANGES`` answered questions, open."""
+    runs = [
+        [{"user": f"{key} question {i}"}, {"assistant": f"Answer {i}."}]
+        for i in range(EXCHANGES)
+    ]
+    ids = site.chats(chat("Long", *runs))
+    open_app(page, site.url, ids["Long"])
+    expect(page.locator("#chat-title")).to_have_text("Long")
+
+
+def earlier(page: Any) -> Any:
+    return page.get_by_role("button", name=EARLIER)
+
+
+def test_a_long_chat_opens_on_its_latest_turns_and_loads_the_rest(
+    page: Any,
+    site: Site,
+) -> None:
+    long_chat(page, site, "history-1")
+    expect(users(page)).to_have_count(75)
+    expect(users(page).first.locator(".lv-body")).to_have_text("history-1 question 25")
+    expect(replies(page).last.locator(".lv-body")).to_have_text("Answer 99.")
+    expect(replies(page).last).to_be_in_viewport()  # opened at the bottom
+    expect(earlier(page)).to_be_enabled()
+
+    earlier(page).click()
+    expect(users(page)).to_have_count(EXCHANGES)
+    expect(users(page).first.locator(".lv-body")).to_have_text("history-1 question 0")
+    expect(users(page).nth(25).locator(".lv-body")).to_have_text(
+        "history-1 question 25"
+    )
+    expect(replies(page)).to_have_count(EXCHANGES)
+    expect(earlier(page)).to_have_count(0)
+    # Not back at the bottom: the reader stays among the older turns.
+    expect(replies(page).last).not_to_be_in_viewport()
+
+
+def test_loading_earlier_waits_out_a_run(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    long_chat(page, site, "history-2")
+    more = hold()
+    model.script("history-2", Step(parts=["Live ", more, "reply."]))
+    send(page, "one more")
+    busy(page)
+    expect(earlier(page)).to_be_disabled()
+    expect(earlier(page)).to_have_attribute(
+        "title", "Available once the answer is done"
+    )
+    more.set()
+    idle(page)
+    expect(earlier(page)).to_be_enabled()
+
+
+def test_loading_earlier_keeps_the_turns_streamed_since_the_chat_opened(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    long_chat(page, site, "history-3")
+    model.script("history-3", Step(text="Fresh reply."))
+    send(page, "a new question")
+    expect(replies(page).last.locator(".lv-body")).to_have_text("Fresh reply.")
+    idle(page)
+
+    earlier(page).click()
+    expect(users(page)).to_have_count(EXCHANGES + 1)
+    expect(users(page).first.locator(".lv-body")).to_have_text("history-3 question 0")
+    expect(users(page).last.locator(".lv-body")).to_have_text("a new question")
+    expect(replies(page).last.locator(".lv-body")).to_have_text("Fresh reply.")
+    expect(replies(page)).to_have_count(EXCHANGES + 1)
+
+
+def test_loading_earlier_keeps_why_the_last_run_failed(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    long_chat(page, site, "history-4")
+    model.script("history-4", Step(status=401))
+    send(page, "this one fails")
+    idle(page)
+    expect(page.locator("#transcript .lv-error-notice")).to_have_count(1)
+
+    open_app(page, site.url, str(page.evaluate("() => window.lovia.state.sessionId")))
+    notice = page.locator("#transcript .lv-error-notice")
+    expect(notice).to_have_count(1)
+    earlier(page).click()
+    expect(users(page)).to_have_count(EXCHANGES + 1)
+    expect(notice).to_have_count(1)
+    expect(notice.locator(".lv-error-notice-main > div").first).to_have_text(AUTH)
+    # Under the message it failed on, last.
+    expect(page.locator("#transcript > .lv-turn").last).to_contain_text(AUTH)
+    expect(page.locator("#transcript .lv-retry-row")).to_have_count(1)

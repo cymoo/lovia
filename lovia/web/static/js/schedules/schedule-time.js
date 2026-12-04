@@ -153,6 +153,7 @@ export function humanizeCron(expr) {
 /** @param {number} secs */
 function humanizeEvery(secs) {
   const { n, unit } = splitInterval(secs);
+  if (unit === 'day' && n === 1) return t('cron.everyDay');
   return t(`sched.every.${unit}`, { n });
 }
 

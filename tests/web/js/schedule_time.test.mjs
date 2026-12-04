@@ -6,7 +6,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
+// The page in English whatever this machine's locale (i18n.js reads the
+// picked language from localStorage as it loads, before the browser's).
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: { getItem: (/** @type {string} */ k) => (k === 'lovia-lang' ? 'en' : null), setItem() {} },
+});
+
+const {
   dailyCron,
   describeTrigger,
   displayName,
@@ -17,7 +24,7 @@ import {
   splitInterval,
   statusOf,
   unitSeconds,
-} from '../../../lovia/web/static/js/schedules/schedule-time.js';
+} = await import('../../../lovia/web/static/js/schedules/schedule-time.js');
 
 test('a daily cron reads back into days and a time', () => {
   assert.deepEqual(parseDaily('0 9 * * 1-5'), { days: [1, 2, 3, 4, 5], hour: 9, minute: 0 });
@@ -73,6 +80,8 @@ test('a moment is as near as worth saying', () => {
 test('a trigger and a name for the list', () => {
   const base = { id: 's', input: 'x', active: true, next_fire: 0 };
   assert.equal(describeTrigger({ ...base, trigger_kind: 'every', trigger_expr: '1800' }), 'Every 30 min');
+  assert.equal(describeTrigger({ ...base, trigger_kind: 'every', trigger_expr: '86400' }), 'Every day');
+  assert.equal(describeTrigger({ ...base, trigger_kind: 'every', trigger_expr: '172800' }), 'Every 2 days');
   assert.equal(describeTrigger({ ...base, trigger_kind: 'cron', trigger_expr: '0 9 * * 1-5' }), 'Weekdays at 09:00');
   assert.equal(describeTrigger({ ...base, trigger_kind: 'cron', trigger_expr: '0 9 * 1 *' }), 'cron 0 9 * 1 *');
   const s = { ...base, trigger_kind: 'every', trigger_expr: '60' };

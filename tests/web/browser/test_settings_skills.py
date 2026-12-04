@@ -378,6 +378,10 @@ def test_a_read_only_config_says_so_and_offers_nothing_to_change(
         expect(path_input(page)).to_be_disabled()
         expect(add_button(page)).to_be_disabled()
         expect(restore_button(page)).to_be_disabled()
+        # And look it: dimmed, as the other panes' disabled controls are.
+        expect(add_button(page)).to_have_css("opacity", "0.4")
+        expect(restore_button(page)).to_have_css("opacity", "0.4")
+        expect(path_input(page)).to_have_css("opacity", "0.6")
         # What each directory holds is still there to read.
         row(page, dirs.first).locator("summary").click()
         expect(row(page, dirs.first).locator(".lv-skills-item-name")).to_have_text(

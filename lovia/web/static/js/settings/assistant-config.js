@@ -27,7 +27,7 @@ import {
  * An on/off switch for a form row; `value()` reads it back.
  * @param {boolean} checked
  */
-export function switchControl(checked) {
+function switchControl(checked) {
   const sw = el('button', 'lv-switch');
   sw.setAttribute('type', 'button');
   sw.setAttribute('role', 'switch');

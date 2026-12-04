@@ -46,7 +46,7 @@ export function notificationsEnabled() {
 
 // ---- Completion sound -----------------------------------------------------
 /** @returns {boolean} Whether the completion sound is enabled (off by default). */
-export function soundEnabled() {
+function soundEnabled() {
   return localStorage.getItem(SOUND_KEY) === '1';
 }
 
@@ -112,7 +112,7 @@ function field(labelText, control, hint) {
 }
 
 /** Rows that belong together, on one card. @param {(HTMLElement | null)[]} rows */
-export function settingsGroup(...rows) {
+function settingsGroup(...rows) {
   const card = document.createElement('div');
   card.className = 'lv-settings-group';
   card.append(...rows.filter((r) => r !== null));

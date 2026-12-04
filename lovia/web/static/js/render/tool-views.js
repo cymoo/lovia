@@ -33,7 +33,7 @@ import { Registry } from '../core/registry.js';
  */
 
 /** The name a fallback view registers under: every tool without its own. */
-export const ANY_TOOL = '*';
+const ANY_TOOL = '*';
 /** The component kind tools.js draws a view's `render` / `snapshot` under. */
 export const TOOL_VIEW_KIND = 'lovia.tool-view';
 const FIELDS = ['summary', 'render', 'snapshot'];

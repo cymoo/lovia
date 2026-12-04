@@ -17,9 +17,9 @@ import { toast } from '../ui/toast.js';
 import { escapeHtml } from '../core/util.js';
 
 // About a screenful inside a chat card; no nested scroll area.
-export const PAGE_SIZE = 20;
+const PAGE_SIZE = 20;
 // Small tables read at a glance; the filter box is clutter below this.
-export const FILTER_MIN_ROWS = 10;
+const FILTER_MIN_ROWS = 10;
 
 /** @typedef {string | number | boolean | null} Cell */
 /** @typedef {{ title: string, columns: string[], rows: unknown[][] }} Table */

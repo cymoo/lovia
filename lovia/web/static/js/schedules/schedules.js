@@ -737,7 +737,7 @@ function drawChip(b, glyph, text) {
  * copy, or the chat it should continue).
  * @param {{ editing?: Row | null, preset?: Partial<Row> | null, onSaved?: () => void }} opts
  */
-export function openScheduleForm({ editing = null, preset = null, onSaved } = {}) {
+function openScheduleForm({ editing = null, preset = null, onSaved } = {}) {
   const src = editing ?? preset ?? {};
   const form = /** @type {HTMLFormElement} */ (el('form', 'lv-sched-form'));
   form.noValidate = true;

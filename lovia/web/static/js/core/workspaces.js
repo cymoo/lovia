@@ -142,15 +142,6 @@ function chatRoot(id) {
   return _rootOf.has(id) ? _rootOf.get(id) : undefined;
 }
 
-/**
- * Whether `row` (a chat) must be linked to a directory before it continues:
- * it predates directories, on a server where chats may work elsewhere.
- * @param {{ workspace_root?: string | null, parent_id?: string | null } | undefined} row
- */
-export function needsLink(row) {
-  return !!(_list?.can_add && row && row.workspace_root == null);
-}
-
 /** The directory a new chat starts in: this tab's pick, if still offered. */
 function draftRoot() {
   if (_picked && entry(_picked)) return _picked;
@@ -366,7 +357,7 @@ async function removeWorkspace(group) {
 }
 
 /** Refetch the list and redraw what shows it. */
-export async function reloadList() {
+async function reloadList() {
   try {
     _list = await api.listWorkspaces();
   } catch {

@@ -285,6 +285,15 @@ export function runView(r) {
 }
 
 /**
+ * Whether the folded instruction hides some of its text, so "Show all" is
+ * offered: its content is taller than its box, past rounding.
+ * @param {number} scrollHeight @param {number} clientHeight
+ */
+export function overflows(scrollHeight, clientHeight) {
+  return scrollHeight > clientHeight + 2;
+}
+
+/**
  * Whether the history offers more: it filled its page, and may grow.
  * @param {any[]} history @param {number} limit
  */

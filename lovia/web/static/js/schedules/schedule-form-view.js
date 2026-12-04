@@ -29,6 +29,7 @@ import { icon } from '../ui/icons.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
 import { openMenu, showDialog } from '../ui/ui.js';
+import { Button } from './schedule-parts.js';
 import { WEEK, displayName } from './schedule-time.js';
 import {
   DAY_PRESETS,
@@ -59,24 +60,6 @@ const nextFieldId = () => `sched-field-${++_fieldIds}`;
 
 /** @param {...(string | false | null | undefined)} names */
 const cls = (...names) => names.filter(Boolean).join(' ');
-
-/**
- * A button: its glyph, if any, and its label (the list's and a schedule's
- * page's too).
- * @param {{ label: string, onClick: (e: MouseEvent) => void, glyph?: string | null, cls?: string }} props
- */
-export function Button({ label, onClick, glyph: name = null, cls = 'lv-btn lv-btn-ghost lv-btn-sm' }) {
-  return html`
-    <button
-      class=${cls}
-      type="button"
-      onClick=${onClick}
-    >
-      ${name && glyph(name, 14)}
-      <span>${label}</span>
-    </button>
-  `;
-}
 
 /**
  * A labelled field: label (with "optional" when it is), control, hint.

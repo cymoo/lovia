@@ -15,12 +15,14 @@ import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
 import { confirmDialog, openMenu } from '../ui/ui.js';
 import { describeTrigger, displayName } from './schedule-time.js';
-import { Button, openScheduleForm } from './schedule-form-view.js';
+import { openScheduleForm } from './schedule-form-view.js';
+import { Button } from './schedule-parts.js';
 import {
   VIEW,
   facts,
   groups,
   moreRuns,
+  overflows,
   pageView,
   rowView,
   runView,
@@ -350,8 +352,10 @@ function RunLine({ r }) {
 }
 
 /**
- * The instruction, folded past a dozen lines: "Show all" while it overflows.
- * Keyed by its text, so an edited one is measured again.
+ * The instruction, folded past a dozen lines: "Show all" while it overflows,
+ * measured again whenever its box changes size (a narrower window wraps it
+ * onto more lines). Unfolded, it stays so until its text changes: it is
+ * keyed by its text.
  * @param {{ text: string }} props
  */
 function Prompt({ text }) {
@@ -359,11 +363,14 @@ function Prompt({ text }) {
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const node = box.current;
-      if (node && node.scrollHeight > node.clientHeight + 2) setLong(true);
+    const node = box.current;
+    if (!node) return;
+    // Observing calls back once at the start too: the first measure.
+    const watch = new ResizeObserver(() => {
+      if (!node.classList.contains('lv-open')) setLong(overflows(node.scrollHeight, node.clientHeight));
     });
-    return () => cancelAnimationFrame(frame);
+    watch.observe(node);
+    return () => watch.disconnect();
   }, []);
   return html`
     <div

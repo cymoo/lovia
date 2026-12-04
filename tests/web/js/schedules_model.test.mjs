@@ -4,9 +4,16 @@
 //   node --test tests/web/js/
 
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 
-import {
+// The page in English whatever this machine's locale (i18n.js reads the
+// picked language from localStorage as it loads, before the browser's).
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: { getItem: (/** @type {string} */ k) => (k === 'lovia-lang' ? 'en' : null), setItem() {} },
+});
+
+const {
   DAY_PRESETS,
   advancedSummary,
   byChat,
@@ -30,12 +37,17 @@ import {
   templates,
   toggleDay,
   trigger,
+  overflows,
   withTab,
-} from '../../../lovia/web/static/js/schedules/schedules-model.js';
+} = await import('../../../lovia/web/static/js/schedules/schedules-model.js');
 
 const HOUR = 3600;
 const DAY = 86400;
 const NOW = new Date(2026, 10, 14, 10, 0).getTime(); // a Saturday, 10:00 local
+// The clock stands at NOW: what reads it (a moment in words) reads that.
+mock.timers.enable({ apis: ['Date'], now: NOW });
+// Numbers as this machine writes them (a count of tokens).
+const n = (/** @type {number} */ x) => x.toLocaleString();
 const at = (/** @type {number[]} */ ...parts) => new Date(...parts).getTime() / 1000;
 
 /** A schedule as the API lists it: every two days, active. */
@@ -212,8 +224,14 @@ test('its head and its note: running, ended (and why), or none', () => {
     hint: null,
   });
   // A pending one-shot: its trigger says when.
-  const pending = pageView({ ...shot, active: true, trigger_expr: String(at(2031, 2, 4, 9, 0)) }, none, NOW);
-  assert.equal(pending.sub, 'Once, 2031-03-04 09:00');
+  const pending = pageView({ ...shot, active: true, trigger_expr: String(at(2026, 10, 14, 12, 0)) }, none, NOW);
+  assert.equal(pending.sub, 'Once, today 12:00');
+});
+
+test('"Show all" while the folded instruction hides some of its text', () => {
+  assert.equal(overflows(400, 269), true);
+  assert.equal(overflows(271, 269), false); // rounding
+  assert.equal(overflows(120, 120), false);
 });
 
 test('a run: what it did, how long, what it cost, its chat', () => {
@@ -222,7 +240,7 @@ test('a run: what it did, how long, what it cost, its chat', () => {
   assert.equal(ok.glyph, 'check');
   assert.equal(ok.label, 'Succeeded');
   assert.equal(ok.whenTitle, '2026-11-14 09:00:00');
-  assert.equal(ok.detail, '12s · 1,234 tokens');
+  assert.equal(ok.detail, `12s · ${n(1234)} tokens`);
   assert.equal(ok.detailTitle, undefined);
   assert.equal(ok.chat, 'c');
   assert.equal(runView({ status: 'cancelled', started_at: started, finished_at: started + 150 }).detail, '3 min');

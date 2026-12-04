@@ -180,7 +180,7 @@ def test_search_starts_on_auto_and_says_which_service_answered(
 
 
 def test_while_a_test_runs_it_says_so(page: Any, site: Site) -> None:
-    release = held(page, at(TEST))
+    release = held(page, at(TEST), stub=True)  # never the live service
     load(page, site.url)
     open_search(page)
     expect(status(page)).to_have_text("Testing…")

@@ -57,9 +57,10 @@ def paused(page: Any, site: Site, model: Model, command: str) -> threading.Event
     """A new chat whose run paused on a card for ``command``; the gate its
     next model turn waits on."""
     gate = threading.Event()
+    opener = model.fresh()
     model.script(shell(command), Turn(text="Made.", gate=gate))
     open_app(page, site.url)
-    send(page, "go")
+    send(page, opener)
     expect(card(page)).to_contain_text(PAUSED)
     return gate
 

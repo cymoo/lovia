@@ -63,9 +63,20 @@ class Model:
     url: str = ""
     server: Any = None
     ids: Any = field(default_factory=itertools.count)
+    openers: Any = field(default_factory=itertools.count)
+    opener: str = ""  # see fresh()
 
     def script(self, *turns: Turn, lane: str = "main") -> None:
         self.lanes[lane] = list(turns)
+
+    def fresh(self) -> str:
+        """A first message no other chat started with: from now on only the
+        chat it starts takes the main lane's turns (call it before scripting
+        them). A run of an earlier test's
+        chat that calls late (the server outlives each test) is answered
+        "Done." instead of taking a turn meant for this one."""
+        self.opener = f"go #{next(self.openers)}."
+        return self.opener
 
     def start(self) -> None:
         model = self
@@ -135,7 +146,8 @@ class Model:
     def lane_of(self, body: dict) -> str:
         users = [m for m in body.get("messages", []) if m.get("role") == "user"]
         first = json.dumps(users[0].get("content")) if users else ""
-        return next((k for k in self.lanes if k != "main" and k in first), "main")
+        lane = next((k for k in self.lanes if k != "main" and k in first), "main")
+        return "stale" if lane == "main" and self.opener not in first else lane
 
     def reset(self) -> None:
         """Let every held call go (a failed test may leave one waiting),
@@ -147,6 +159,7 @@ class Model:
         self.gates.clear()
         self.lanes.clear()
         self.bodies.clear()
+        self.opener = ""
 
     def results(self) -> list:
         """The tool results the main lane's longest call was sent, in order."""

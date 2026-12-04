@@ -1,49 +1,112 @@
 // One subagent task in the panel's viewer: what it was asked, what it is
 // doing, what it reported — not its transcript, which is a chat of its own,
 // one button away. The viewer is files.js's; this is a guest in it (see
-// `openGuest`).
+// `openGuest`): its header block and its body are Preact roots of their own,
+// drawn from the state kept here. What they say is background-pages.js's.
+import { render } from '../../vendor/preact.js';
+import { useLayoutEffect, useRef } from '../../vendor/preact-hooks.js';
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api } from '../core/api.js';
-import { icon } from '../ui/icons.js';
+import { glyph } from '../ui/glyph.js';
+import { html } from '../ui/preact-html.js';
 import { addCodeBlockControls } from '../ui/ui.js';
 import { highlightIn, renderMarkdownInto } from '../core/util.js';
-import { builtinSummary } from '../render/builtin-views.js';
-import { toolLabel } from '../render/tool-views.js';
-import { elapsedNode, fmtElapsed } from '../core/elapsed.js';
+import { Elapsed, useConfirm } from './background-view.js';
+import { summaryWanted, taskBody, taskInfo } from './background-pages.js';
 
 // While the task is at work and on screen: its step is told by no event.
 const POLL_MS = 3000;
-// How long a stop waits for its second click.
-export const CONFIRM_MS = 4000;
-
-/** A tool call as one line: "Read file a.md", as its card reads. */
-export function stepLine(step) {
-  return step ? builtinSummary(step.name, step.args) || toolLabel(step.name) : t('chat.thinking');
-}
-
-const OUTCOME = {
-  completed: 'task.completed',
-  failed: 'task.failed',
-  stopped: 'task.cancelled',
-  interrupted: 'task.interrupted',
-};
 
 /**
- * How a task stands, in a word or two.
- * @param {import('./background-items.js').BackgroundItem} item
- * @param {{ took?: boolean }} [opts] `took: false` leaves out how long it ran.
+ * The header block: how it stands, its stop (which asks once more: the task
+ * ends where it is, and reports nothing) and the way to its chat.
+ * @param {{ item: import('./background-items.js').BackgroundItem,
+ *   onStop: () => void, onOpen: () => void }} props
  */
-export function taskStatusText(item, { took: withTook = true } = {}) {
-  if (item.state === 'approval') {
-    return t(item.waitsFor === 'question' ? 'bg.needsAnswer' : 'task.needsApproval');
-  }
-  if (item.live) return t(item.state === 'stopping' ? 'bg.stopping' : 'task.running');
-  const took =
-    withTook && item.endedAt && item.startedAt
-      ? ` · ${fmtElapsed(item.endedAt - item.startedAt)}`
-      : '';
-  return t(OUTCOME[item.state] || 'task.completed') + took;
+function Info({ item, onStop, onOpen }) {
+  const [armed, arm] = useConfirm();
+  const stop = () => {
+    if (!armed) return arm(true);
+    arm(null);
+    onStop();
+  };
+  const i = taskInfo(item);
+  return html`
+    <div class="lv-proc-info-meta">
+      <span class=${i.danger ? 'lv-danger' : undefined}>
+        ${i.status}
+        ${i.clock !== null && [' ', html`<${Elapsed} since=${i.clock} />`]}
+      </span>
+      <span class="lv-proc-info-actions">
+        ${i.stop &&
+        html`
+          <button
+            type="button"
+            class=${armed ? 'lv-btn lv-btn-ghost lv-btn-sm lv-btn-danger' : 'lv-btn lv-btn-ghost lv-btn-sm'}
+            onClick=${stop}
+          >
+            ${armed ? t('bg.confirmStop') : [glyph('square', 12), t('bg.stop')]}
+          </button>
+        `}
+        <button
+          type="button"
+          class="lv-btn lv-btn-ghost lv-btn-sm"
+          onClick=${onOpen}
+        >
+          ${glyph('external-link', 12)}
+          ${t('bg.openChat')}
+        </button>
+      </span>
+    </div>
+  `;
+}
+
+/**
+ * Its report, or how it failed. The report is Markdown, drawn as a reply is,
+ * into an element Preact leaves alone; drawn again only when it changes,
+ * which keeps the selection and the scroll.
+ * @param {{ answer: NonNullable<import('./background-pages.js').TaskBody['answer']> }} props
+ */
+function Answer({ answer }) {
+  const body = useRef(/** @type {HTMLElement | null} */ (null));
+  useLayoutEffect(() => {
+    const el = /** @type {HTMLElement} */ (body.current);
+    if (answer.error) {
+      el.textContent = answer.text;
+      return;
+    }
+    // A relative image or link is a file of the task's agent's workspace.
+    renderMarkdownInto(el, answer.text, { agent: answer.agent || undefined });
+    highlightIn(el);
+    addCodeBlockControls(el);
+  }, [answer.text]);
+  // The transcript's typography, as a Markdown file in the viewer.
+  return html`
+    <div class="lv-files-group-label lv-task-answer-head">${answer.head}</div>
+    <div class="lv-turn">
+      <div class="lv-body" ref=${body}></div>
+    </div>
+  `;
+}
+
+/**
+ * @param {{ note: { text: string, hidden: boolean },
+ *   body: import('./background-pages.js').TaskBody }} props
+ */
+function Body({ note, body }) {
+  // Whether the prompt is open is the <details>' own.
+  return html`
+    <div class="lv-proc-note" hidden=${note.hidden}>${note.text}</div>
+    <details class="lv-task-prompt">
+      <summary>${t('bg.prompt')}</summary>
+      <div class="lv-task-prompt-body">${body.prompt}</div>
+    </details>
+    <div class="lv-task-step" hidden=${body.stepHidden}>${body.step}</div>
+    <div>
+      ${body.answer && html`<${Answer} answer=${body.answer} />`}
+    </div>
+  `;
 }
 
 /**
@@ -57,111 +120,23 @@ export function taskGuest(first, { stop, open }) {
   // Whether the last summary that came was of the task at work: an ended
   // task is asked until one of it as ended has come.
   let fetchedLive = /** @type {boolean | null} */ (null);
+  let note = { text: '', hidden: true };
+  // The body as last drawn: when its summary comes while it is shown, and
+  // when the list tells of the task without a change of state.
+  let body = taskBody(item, null);
+  let mounts = 0; // each time on screen, its stop starts unasked
 
-  // ---- the header block
   const info = document.createElement('div');
   info.className = 'lv-proc-info';
-  const status = document.createElement('div');
-  status.className = 'lv-proc-info-meta';
-  info.append(status);
-  const stopBtn = document.createElement('button');
-  stopBtn.type = 'button';
-  stopBtn.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-  let armed = null;
-  const disarm = () => {
-    clearTimeout(armed);
-    armed = null;
-    stopBtn.classList.remove('lv-btn-danger');
-    stopBtn.innerHTML = icon('square', { size: 12 });
-    stopBtn.append(t('bg.stop'));
-  };
-  disarm();
-  stopBtn.addEventListener('click', () => {
-    if (!armed) {
-      stopBtn.classList.add('lv-btn-danger');
-      stopBtn.textContent = t('bg.confirmStop');
-      armed = setTimeout(disarm, CONFIRM_MS);
-      return;
-    }
-    disarm();
-    void stop(item.id);
-  });
-  const openBtn = document.createElement('button');
-  openBtn.type = 'button';
-  openBtn.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-  openBtn.innerHTML = icon('external-link', { size: 12 });
-  openBtn.append(t('bg.openChat'));
-  openBtn.addEventListener('click', () => open(item.id));
-
-  function renderInfo() {
-    const how = document.createElement('span');
-    how.textContent = taskStatusText(item);
-    how.classList.toggle('lv-danger', item.failed);
-    status.replaceChildren(how);
-    if (item.state === 'running' && item.startedAt) {
-      how.append(' ', elapsedNode(item.startedAt));
-    }
-    const buttons = document.createElement('span');
-    buttons.className = 'lv-proc-info-actions';
-    if (item.live && item.state !== 'stopping') buttons.append(stopBtn);
-    buttons.append(openBtn);
-    status.append(buttons);
-  }
-  renderInfo();
-
-  // ---- the body
   const content = document.createElement('div');
   content.className = 'lv-task-detail';
-  const prompt = document.createElement('details');
-  prompt.className = 'lv-task-prompt';
-  const promptHead = document.createElement('summary');
-  promptHead.textContent = t('bg.prompt');
-  const promptBody = document.createElement('div');
-  promptBody.className = 'lv-task-prompt-body';
-  prompt.append(promptHead, promptBody);
-  const step = document.createElement('div');
-  step.className = 'lv-task-step';
-  const answer = document.createElement('div');
-  const note = document.createElement('div');
-  note.className = 'lv-proc-note';
-  note.hidden = true;
-  content.append(note, prompt, step, answer);
-
-  function renderBody() {
-    if (!summary) return;
-    // Before the first checkpoint the transcript has nothing yet: the title
-    // is the prompt's start.
-    promptBody.textContent = summary.prompt || item.title;
-    step.hidden = item.state !== 'running';
-    step.textContent = stepLine(summary.step);
-    renderAnswer();
+  const onStop = () => void stop(item.id);
+  const onOpen = () => open(item.id);
+  function draw() {
+    render(html`<${Info} key=${mounts} item=${item} onStop=${onStop} onOpen=${onOpen} />`, info);
+    render(html`<${Body} note=${note} body=${body} />`, content);
   }
-
-  let shownAnswer = /** @type {string | null} */ (null);
-  function renderAnswer() {
-    const text = summary.error || summary.report || '';
-    if (text === shownAnswer) return; // keep the selection and the scroll
-    shownAnswer = text;
-    answer.replaceChildren();
-    if (!text) return;
-    const head = document.createElement('div');
-    head.className = 'lv-files-group-label lv-task-answer-head';
-    head.textContent = t(summary.error ? 'task.failed' : 'bg.report');
-    // The transcript's typography, as a Markdown file in the viewer.
-    const turn = document.createElement('div');
-    turn.className = 'lv-turn';
-    const body = document.createElement('div');
-    body.className = 'lv-body';
-    turn.append(body);
-    if (summary.error) body.textContent = summary.error;
-    else {
-      // A relative image or link is a file of the task's agent's workspace.
-      renderMarkdownInto(body, text, { agent: item.agent || undefined });
-      highlightIn(body);
-      addCodeBlockControls(body);
-    }
-    answer.append(head, turn);
-  }
+  draw();
 
   // ---- loading
   let mounted = false;
@@ -184,15 +159,16 @@ export function taskGuest(first, { stop, open }) {
       const asked = item.live;
       summary = await api.sessionSummary(item.id);
       fetchedLive = asked;
-      note.hidden = true;
-      if (mounted) renderBody();
+      note = { ...note, hidden: true };
+      // A late summary of a page no longer shown is not drawn.
+      if (mounted) body = taskBody(item, summary);
     } catch (err) {
       gone = err?.status === 404;
-      note.textContent = gone ? t('bg.taskGone') : err?.message || t('bg.logFailed');
-      note.hidden = false;
+      note = { text: gone ? t('bg.taskGone') : err?.message || t('bg.logFailed'), hidden: false };
     } finally {
       busy = false;
     }
+    draw();
     if (!mounted || gone) return;
     if (again) {
       again = false;
@@ -202,8 +178,7 @@ export function taskGuest(first, { stop, open }) {
   }
   function poll() {
     clearTimeout(timer);
-    // An ended task is polled only until its summary has come.
-    if (!mounted || (!item.live && fetchedLive === false)) return;
+    if (!mounted || !summaryWanted(item, fetchedLive)) return;
     timer = setTimeout(() => {
       if (document.hidden || !shown()) poll();
       else void load();
@@ -227,6 +202,8 @@ export function taskGuest(first, { stop, open }) {
     text: () => summary?.report || summary?.error || summary?.prompt || item.title,
     mount() {
       mounted = true;
+      mounts++;
+      draw();
       document.addEventListener('visibilitychange', onVisible);
       offPanel = store.on('panel-changed', onVisible);
       void load();
@@ -236,7 +213,6 @@ export function taskGuest(first, { stop, open }) {
     unmount() {
       mounted = false;
       clearTimeout(timer);
-      disarm();
       document.removeEventListener('visibilitychange', onVisible);
       offPanel?.();
     },
@@ -244,9 +220,9 @@ export function taskGuest(first, { stop, open }) {
     update(next) {
       const moved = next.state !== item.state || next.live !== item.live;
       item = next;
-      renderInfo();
+      if (!(moved && mounted)) body = taskBody(item, summary);
+      draw();
       if (moved && mounted) void load();
-      else renderBody();
     },
   };
 }

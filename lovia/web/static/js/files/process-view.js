@@ -1,33 +1,88 @@
 // One background command in the panel's viewer: what it was, how it stands,
 // and its log — fetched by pages, followed while more may come. The viewer is
-// files.js's; this is a guest in it (see `openGuest`).
+// files.js's; this is a guest in it (see `openGuest`): its header block and
+// its body are Preact roots of their own, drawn from the state kept here.
+// What they say is background-pages.js's.
+import { render } from '../../vendor/preact.js';
+import { useState } from '../../vendor/preact-hooks.js';
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api } from '../core/api.js';
-import { icon } from '../ui/icons.js';
+import { glyph } from '../ui/glyph.js';
+import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
 import { copyToClipboard } from '../ui/ui.js';
 import { formatDateTime } from '../core/util.js';
-import { createLogView } from './log-view.js';
-import { elapsedNode, fmtElapsed } from '../core/elapsed.js';
+import { Elapsed } from './background-view.js';
+import { PAGE_CHARS, POLL_MAX_MS, POLL_MS, processInfo, readPage } from './background-pages.js';
+import { createLogBlocks } from './log-blocks.js';
+import { Log } from './log-view.js';
 
-const PAGE_CHARS = 256 * 1024; // the server's cap
-const POLL_MS = 1000;
-const POLL_MAX_MS = 5000;
+/**
+ * The header block: the command, then where, when and how it stands.
+ * @param {{ p: any, onStop: () => Promise<void> }} props
+ */
+function Info({ p, onStop }) {
+  // The stop waits for its answer.
+  const [busy, setBusy] = useState(false);
+  const stop = async () => {
+    setBusy(true);
+    await onStop();
+    setBusy(false);
+  };
+  const copy = async () => {
+    if (await copyToClipboard(p.command)) toast(t('toast.contentCopied'));
+  };
+  const i = processInfo(p);
+  return html`
+    <div class="lv-proc-info-cmd">
+      <code>${p.command}</code>
+      <button
+        type="button"
+        class="lv-btn-icon"
+        title=${t('bg.copyCommand')}
+        aria-label=${t('bg.copyCommand')}
+        onClick=${copy}
+      >
+        ${glyph('copy', 13)}
+      </button>
+    </div>
+    <div class="lv-proc-info-meta">
+      ${i.cwd !== null &&
+      html`
+        <span class="lv-proc-info-cwd" title=${i.cwd}>${i.cwd}</span>
+      `}
+      ${i.startedAt !== null && html`<span>${formatDateTime(i.startedAt, { seconds: true })}</span>`}
+      <span class=${i.danger ? 'lv-danger' : undefined}>
+        ${i.how}
+        ${i.running && [' ', html`<${Elapsed} since=${i.startedAt} />`]}
+      </span>
+      ${i.running &&
+      html`
+        <button
+          type="button"
+          class="lv-btn lv-btn-ghost lv-btn-sm"
+          disabled=${busy}
+          onClick=${stop}
+        >
+          ${glyph('square', 12)}
+          ${t('bg.stop')}
+        </button>
+      `}
+    </div>
+  `;
+}
 
-/** "Exited with code 1", "Stopped by you", … for a command that is over. */
-export function outcomeText(p) {
-  if (p.status === 'exited') {
-    return p.exit_code === 0 ? t('bg.exitOk') : t('bg.exitCode', { code: p.exit_code ?? '?' });
-  }
-  const key = {
-    user: 'bg.endedByUser',
-    model: 'bg.endedByModel',
-    shutdown: 'bg.endedByShutdown',
-    closed: 'bg.endedByClosed',
-    lost: 'bg.endedByLost',
-  }[p.ended_by];
-  return t(key || 'bg.stopped');
+/**
+ * What the page says instead of a log (no output, gone, failed), and the log.
+ * @param {{ note: { text: string, hidden: boolean }, log: import('./log-blocks.js').LogShown,
+ *   place: number | null }} props
+ */
+function Body({ note, log, place }) {
+  return html`
+    <div class="lv-proc-note" hidden=${note.hidden}>${note.text}</div>
+    <${Log} log=${log} place=${place} />
+  `;
 }
 
 /**
@@ -38,71 +93,20 @@ export function outcomeText(p) {
  */
 export function processGuest(sessionId, proc, { stop }) {
   let p = proc;
-  const log = createLogView();
-  const status = document.createElement('div');
-  status.className = 'lv-proc-note';
-  status.hidden = true;
-  const content = document.createElement('div');
-  content.append(status, log.el);
+  const log = createLogBlocks();
+  let note = { text: '', hidden: true };
+  let place = /** @type {number | null} */ (null); // see log-view.js's Log
+  let places = 0;
 
-  // ---- the header block
   const info = document.createElement('div');
   info.className = 'lv-proc-info';
-  const command = document.createElement('div');
-  command.className = 'lv-proc-info-cmd';
-  const code = document.createElement('code');
-  code.textContent = p.command;
-  const copy = document.createElement('button');
-  copy.type = 'button';
-  copy.className = 'lv-btn-icon';
-  copy.title = t('bg.copyCommand');
-  copy.setAttribute('aria-label', copy.title);
-  copy.innerHTML = icon('copy', { size: 13 });
-  copy.addEventListener('click', async () => {
-    if (await copyToClipboard(p.command)) toast(t('toast.contentCopied'));
-  });
-  command.append(code, copy);
-  const meta = document.createElement('div');
-  meta.className = 'lv-proc-info-meta';
-  const stopBtn = document.createElement('button');
-  stopBtn.type = 'button';
-  stopBtn.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-  stopBtn.innerHTML = icon('square', { size: 12 });
-  stopBtn.append(t('bg.stop'));
-  stopBtn.addEventListener('click', async () => {
-    stopBtn.disabled = true;
-    await stop(p.process_id);
-    stopBtn.disabled = false;
-  });
-  info.append(command, meta);
-
-  function renderInfo() {
-    const bits = [];
-    if (p.cwd) {
-      const cwd = document.createElement('span');
-      cwd.className = 'lv-proc-info-cwd';
-      cwd.textContent = p.cwd;
-      cwd.title = p.cwd;
-      bits.push(cwd);
-    }
-    if (p.started_at) {
-      const when = document.createElement('span');
-      when.textContent = formatDateTime(p.started_at, { seconds: true });
-      bits.push(when);
-    }
-    const how = document.createElement('span');
-    if (p.status === 'running') {
-      how.append(t('task.running'), ' ', elapsedNode(p.started_at));
-    } else {
-      const took = p.ended_at ? ` · ${fmtElapsed(p.ended_at - p.started_at)}` : '';
-      how.textContent = outcomeText(p) + took;
-      how.classList.toggle('lv-danger', p.status === 'exited' && p.exit_code !== 0);
-    }
-    bits.push(how);
-    meta.replaceChildren(...bits);
-    if (p.status === 'running') meta.append(stopBtn);
+  const content = document.createElement('div');
+  const onStop = () => stop(p.process_id);
+  function draw() {
+    render(html`<${Info} p=${p} onStop=${onStop} />`, info);
+    render(html`<${Body} note=${note} log=${log.shown()} place=${place} />`, content);
   }
-  renderInfo();
+  draw();
 
   // ---- the log: one fetch at a time, the next one timed by the last
   let next = 0;
@@ -132,18 +136,18 @@ export function processGuest(sessionId, proc, { stop }) {
         after: next,
         limit: PAGE_CHARS,
       });
+      // A late page of a log no longer on screen draws nothing.
       if (!mounted) return;
-      status.hidden = true;
-      // Offsets count characters as the server does, not UTF-16 units.
-      const start = Math.max(next, page.base);
-      if (start > next) log.gap(start - next);
+      note = { ...note, hidden: true };
+      const read = readPage(next, delay, page);
+      if (read.gap > 0) log.gap(read.gap);
       if (page.text) log.append(page.text);
-      next = page.next;
-      over = page.eof;
-      if (over && !next) say(t('bg.noOutput'));
-      delay = page.text ? POLL_MS : Math.min(delay * 2, POLL_MAX_MS);
-      // A page cut by the cap has more right behind it.
-      schedule(page.text && page.next - start >= PAGE_CHARS ? 0 : delay);
+      next = read.next;
+      over = read.over;
+      if (read.noOutput) note = { text: t('bg.noOutput'), hidden: false };
+      delay = read.delay;
+      draw();
+      schedule(read.wait);
     } catch (err) {
       if (!mounted) return;
       if (err?.status === 404) {
@@ -159,8 +163,14 @@ export function processGuest(sessionId, proc, { stop }) {
   }
 
   function say(message) {
-    status.textContent = message;
-    status.hidden = false;
+    note = { text: message, hidden: false };
+    draw();
+  }
+
+  /** The log is put somewhere (null: taken away), and follows its scroll. */
+  function placed(on) {
+    place = on ? ++places : null;
+    draw();
   }
 
   const onVisible = () => {
@@ -179,18 +189,18 @@ export function processGuest(sessionId, proc, { stop }) {
     text: () => log.text(),
     mount() {
       mounted = true;
-      log.watch();
+      placed(true);
       document.addEventListener('visibilitychange', onVisible);
       offPanel = store.on('panel-changed', onVisible);
       schedule(0);
     },
-    moved: () => log.watch(),
-    leaving: () => log.unwatch(),
+    moved: () => placed(true),
+    leaving: () => placed(false),
     unmount() {
       mounted = false;
       clearTimeout(timer);
       timer = null;
-      log.unwatch();
+      placed(false);
       document.removeEventListener('visibilitychange', onVisible);
       offPanel?.();
     },
@@ -198,7 +208,7 @@ export function processGuest(sessionId, proc, { stop }) {
     update(row) {
       const ended = p.status === 'running' && row.status !== 'running';
       p = row;
-      renderInfo();
+      draw();
       if (ended && mounted && !over && !busy) schedule(0);
     },
   };

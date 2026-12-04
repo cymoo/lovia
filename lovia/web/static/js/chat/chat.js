@@ -82,7 +82,7 @@ import {
   setTurnTimestamp,
 } from './chat-dom.js';
 import { appendUserText } from './chat-notices.js';
-import { buildApprovalCard, setApprovalBadge } from './chat-approvals.js';
+import { buildApprovalCard, pauseApprovalCard, setApprovalBadge } from './chat-approvals.js';
 import {
   _staleMeterSessions,
   appendContextCompacted,
@@ -837,10 +837,7 @@ function suspendApproval(id) {
   const entry = store.approvals.get(id);
   if (!entry?.card || entry.suspended) return false;
   entry.suspended = true;
-  const note = document.createElement('span');
-  note.className = 'lv-approval-paused';
-  note.textContent = t('approval.paused');
-  entry.card.querySelector('.lv-approval-actions')?.prepend(note);
+  pauseApprovalCard(entry.card);
   return true;
 }
 
@@ -999,7 +996,7 @@ function resolveApproval(data) {
 // the controls. Only from neutral ground: the page body, or the composer
 // while it's empty. Any other focus — a search box, a dialog, a composer
 // holding a draft — is somebody's work in progress.
-/** @param {HTMLElement} node */
+/** @param {HTMLElement} node The card's root (buildApprovalCard). */
 function focusApprovalCard(node) {
   if (document.querySelector('dialog[open]')) return;
   const ae = document.activeElement;
@@ -1008,7 +1005,8 @@ function focusApprovalCard(node) {
     ae === document.body ||
     (ae === promptEl && !promptEl.value.trim());
   if (!neutral) return;
-  node.focus({ preventScroll: true }); // scrollDown() already owns the viewport
+  // scrollDown() already owns the viewport.
+  /** @type {HTMLElement} */ (node.firstElementChild).focus({ preventScroll: true });
 }
 
 // ---- ask_human: interactive question card ------------------------------

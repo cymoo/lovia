@@ -60,10 +60,11 @@ def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
 
 def asked(page: Any, site: Site, model: Model, *turns: Turn) -> Any:  # noqa: F811
     """A new chat whose run asks the first of ``turns``; its card."""
+    opener = model.fresh()
     model.script(*turns)
     open_app(page, site.url)
     listen(page)
-    send(page, "go")
+    send(page, opener)
     first = page.locator("#transcript .lv-approval")
     expect(first).to_be_visible()
     return first
@@ -320,9 +321,10 @@ def test_a_draft_in_the_composer_keeps_the_keyboard(
     model: Model,  # noqa: F811
 ) -> None:
     gate = threading.Event()
+    opener = model.fresh()
     model.script(Turn(calls=[("shell", {"command": "touch dr"})], gate=gate))
     open_app(page, site.url)
-    send(page, "go")
+    send(page, opener)
     expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
     prompt = page.locator("#prompt")
     prompt.fill("half a thought")

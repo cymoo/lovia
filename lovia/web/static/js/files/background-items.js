@@ -1,6 +1,10 @@
 // What runs (or ran) behind a chat, as one list: its subagent tasks (chats of
 // their own) and its background commands. The two keep their own data models;
-// this is where they meet. Pure: background.js draws the result.
+// this is where they meet. Pure: background-view.js draws the result.
+import { t } from '../core/i18n.js';
+import { fmtElapsed } from '../core/elapsed.js';
+import { plainText } from './log-text.js';
+import { outcomeText, stepLine, taskStatusText } from './background-pages.js';
 
 /**
  * @typedef {object} BackgroundItem
@@ -192,5 +196,105 @@ export function createFailureWatch(now = () => Date.now() / 1000) {
     seen() {
       unseen.clear();
     },
+  };
+}
+
+/**
+ * @typedef {object} ButtonView The topbar button.
+ * @property {boolean} shown
+ * @property {string | null} parent Inside a task's chat: the chat it goes back to.
+ * @property {ReturnType<typeof buttonState>['tone'] | ''} tone
+ * @property {string} label
+ * @property {string} title
+ * @property {boolean} expanded Whether the tab it opens is on.
+ */
+
+/**
+ * @param {{ live: BackgroundItem[], ended: BackgroundItem[] }} items
+ * @param {Set<string>} unseen Keys of failures not seen yet.
+ * @param {string | null | undefined} parentId The chat's parent, for a task's chat.
+ * @param {boolean} inView Whether the Background tab is on.
+ * @returns {ButtonView}
+ */
+export function buttonView(items, unseen, parentId, inView) {
+  const total = items.live.length + items.ended.length;
+  const shown = !!(total || parentId);
+  if (parentId && ![...items.live, ...items.ended].some((i) => i.kind === 'task')) {
+    // Inside a task's chat the slot is the way home, unless that task has
+    // tasks of its own: plain navigation.
+    const label = `← ${t('task.backToParent')}`;
+    return { shown, parent: parentId, tone: '', label, title: '', expanded: false };
+  }
+  const { tone, running, waiting, waitsFor } = buttonState(items, unseen);
+  // What waits on the user is what the button is for, even among others at
+  // work: named when it is all one thing, in general words when not.
+  const waitKey =
+    waitsFor === 'approval'
+      ? 'bg.waitingApproval'
+      : waitsFor === 'question'
+        ? 'bg.waitingAnswer'
+        : 'bg.waitingYou';
+  const label = waiting
+    ? t(waitKey, { n: waiting })
+    : running
+      ? t('bg.running', { n: running })
+      : t('bg.total', { n: total });
+  const title = tone === 'failed' ? t('bg.unseenFailure') : '';
+  return { shown, parent: null, tone, label, title, expanded: inView };
+}
+
+/**
+ * @typedef {object} RowView A row of the list.
+ * @property {string} key
+ * @property {'task' | 'cmd'} kind
+ * @property {BackgroundItem['state']} state
+ * @property {boolean} active Its page is the one open.
+ * @property {string} name
+ * @property {string} tooltip A command's full text, when its name says what it does.
+ * @property {boolean} code A command with no name of its own: shown as code.
+ * @property {string} detail The second line ('' for none).
+ * @property {string | null} took How long an ended one ran.
+ * @property {number | null} clock Since when a live one runs (Unix seconds).
+ * @property {'stop' | 'confirm' | null} stop Its stop, or the stop asking once more.
+ */
+
+/**
+ * The second line: what it is doing, or how it ended — none for an ended
+ * one that just finished: its group says it ended, its right edge how long it took.
+ * @param {BackgroundItem} item
+ */
+function detailText(item) {
+  if (!item.live && item.state === 'completed') return '';
+  if (item.kind === 'task') {
+    return item.state === 'running' ? stepLine(item.step) : taskStatusText(item, { took: false });
+  }
+  if (item.live) return plainText(item.line);
+  return outcomeText({
+    status: item.endedBy === 'exit' ? 'exited' : 'killed',
+    exit_code: item.exitCode,
+    ended_by: item.endedBy,
+  });
+}
+
+/**
+ * @param {BackgroundItem} item
+ * @param {string | null} active The key of the item whose page is open.
+ * @param {string | null} armed The key of the task whose stop asks once more.
+ * @returns {RowView}
+ */
+export function rowView(item, active, armed) {
+  const stoppable = item.live && item.state !== 'stopping';
+  return {
+    key: item.key,
+    kind: item.kind,
+    state: item.state,
+    active: item.key === active,
+    name: item.title,
+    tooltip: item.command || item.title,
+    code: item.kind === 'cmd' && item.title === item.oneLine,
+    detail: detailText(item),
+    took: !item.live && item.endedAt && item.startedAt ? fmtElapsed(item.endedAt - item.startedAt) : null,
+    clock: stoppable && item.startedAt && item.state !== 'approval' ? item.startedAt : null,
+    stop: stoppable ? (armed === item.key ? 'confirm' : 'stop') : null,
   };
 }

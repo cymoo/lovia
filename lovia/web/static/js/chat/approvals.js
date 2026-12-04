@@ -1,6 +1,6 @@
-// Approvals: the words on the card and on the badge it leaves. The card
-// itself lives in chat.js (it is woven into the bubble and the composer);
-// what it says is decided here.
+// Approvals: the words on the card and on the badge it leaves. The card is
+// drawn by approval-card-view.js and placed by chat.js; what it says is
+// decided here.
 
 import { deferredTarget } from '../render/builtin-views.js';
 import { currentLang, t } from '../core/i18n.js';

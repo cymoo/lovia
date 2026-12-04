@@ -4,6 +4,7 @@
 // stays focused and an open menu keeps its anchor. The body
 // (#files-viewer-body) is files.js's own and is never touched here.
 import { render } from '../../vendor/preact.js';
+import { cls } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { markupLabel, t } from '../core/i18n.js';
 import { html } from '../ui/preact-html.js';
@@ -25,9 +26,6 @@ import { formatTimeSmart } from '../core/util.js';
  * @property {() => void} restore
  * @property {() => void} now
  */
-
-/** @param {...(string | false | null)} names */
-const cls = (...names) => names.filter(Boolean).join(' ');
 
 /** @param {import('./viewer-chrome.js').Chrome['name']} name */
 function nameParts(name) {

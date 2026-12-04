@@ -25,6 +25,7 @@ import {
 } from '../core/workspaces.js';
 import { addWorkspaceDialog } from '../workspaces/dialogs.js';
 import { modeChoices, modeGlyph, modeLabel } from '../chat/workspace-mode.js';
+import { cls } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';
 import { html } from '../ui/preact-html.js';
@@ -58,9 +59,6 @@ const TEXT = /** @type {const} */ (['name', 'input', 'once', 'time', 'every', 'c
 
 let _fieldIds = 0;
 const nextFieldId = () => `sched-field-${++_fieldIds}`;
-
-/** @param {...(string | false | null | undefined)} names */
-const cls = (...names) => names.filter(Boolean).join(' ');
 
 /**
  * A labelled field: label (with "optional" when it is), control, hint.

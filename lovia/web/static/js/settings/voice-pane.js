@@ -14,7 +14,7 @@ export const CUSTOM = '+custom';
 // What a transcription model tends to be called, to pick them out of a
 // connection's model list.
 const TRANSCRIBES = /transcri|whisper|asr|sense-?voice|voxtral/i;
-export const LANGUAGES = ['zh', 'en', 'ja', 'ko', 'de', 'fr', 'es'];
+const LANGUAGES = ['zh', 'en', 'ja', 'ko', 'de', 'fr', 'es'];
 
 /** The connection as config.json has it: a model's, a custom endpoint, or off. @param {any} voice */
 export const storedConnection = (voice) => voice.connection ?? (voice.base_url ? CUSTOM : OFF);

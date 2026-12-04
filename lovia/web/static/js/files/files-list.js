@@ -84,7 +84,7 @@ export const basename = (path) => path.split('/').pop() || path;
 /** @param {string} path */
 export const dirname = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 /** @param {string} path */
-const ext = (path) => (path.split('.').pop() || '').toLowerCase();
+export const ext = (path) => (path.split('.').pop() || '').toLowerCase();
 
 /** 'a/b/c' → ['a', 'a/b']: the folders above a path. @param {string} path */
 export function ancestorsOf(path) {

@@ -28,15 +28,6 @@ function syncTicker() {
   }, 1000);
 }
 
-/** A clock running since `startedAt` (Unix seconds). */
-export function elapsedNode(startedAt) {
-  const span = document.createElement('span');
-  span.className = 'lv-elapsed';
-  span.dataset.started = String(startedAt);
-  startClock(span);
-  return span;
-}
-
 /**
  * Start a clock drawn elsewhere (a Preact view): `el` is a `.lv-elapsed`
  * with `data-started`, whose text is the ticker's from now on.

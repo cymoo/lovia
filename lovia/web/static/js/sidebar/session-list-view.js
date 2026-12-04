@@ -8,6 +8,7 @@
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef } from '../../vendor/preact-hooks.js';
 import { glyph } from '../ui/glyph.js';
+import { cls } from '../ui/form-view.js';
 import { t } from '../core/i18n.js';
 import { html } from '../ui/preact-html.js';
 import { rowTip } from './session-list.js';
@@ -39,9 +40,6 @@ import { linkChats } from '../workspaces/dialogs.js';
  * @property {() => void} loadMore
  * @property {() => void} addFolder
  */
-
-/** @param {...(string | false | null | undefined)} names */
-const cls = (...names) => names.filter(Boolean).join(' ');
 
 /**
  * Opens `menu` under the button pressed.

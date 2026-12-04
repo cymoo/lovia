@@ -57,12 +57,13 @@ def started(page: Any, site: Site, model: Model, *tasks: str) -> str:  # noqa: F
     spawns = [
         ("spawn_subagent", {"prompt": f"{name}: make the file"}) for name in tasks
     ]
+    opener = model.fresh()
     model.script(Turn(calls=spawns), Turn(text="Started."))
     for name in tasks:
         model.script(shell(f"touch {name}"), Turn(text=f"{name} done."), lane=name)
     open_app(page, site.url)
     listen(page)
-    send(page, "go")
+    send(page, opener)
     return wait_for_session(page)
 
 

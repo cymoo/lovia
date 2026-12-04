@@ -2437,8 +2437,12 @@ async function applyEvent({ event, data }, stream) {
       // screen is this chat's now, and the next new chat mints its own.
       // Re-keyed first: setting sessionId re-checks the attach button,
       // which would otherwise shelve this tray as the draft's.
-      if (data.session_id === _draftId) _draftId = null;
+      if (data.session_id === _draftId) {
+        _draftId = null;
+        dropStoredTray('new'); // its chips are this chat's now (saved below)
+      }
       _trayKey = data.session_id;
+      saveTrays();
       store.sessionId = data.session_id;
       if (_shownRun) _shownRun.sessionId = data.session_id;
       store.syncURL(data.session_id);
@@ -3648,7 +3652,7 @@ function pruneDrafts() {
     const stale = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (!key?.startsWith(DRAFT_PREFIX)) continue;
+      if (!key?.startsWith(DRAFT_PREFIX) && !key?.startsWith(TRAY_PREFIX)) continue;
       try {
         const { ts } = JSON.parse(localStorage.getItem(key) || '{}');
         if (!ts || ts < cutoff) stale.push(key);
@@ -3674,8 +3678,8 @@ store.on('reset-chat-view', () => {
   swapTray();
   syncAttachButton(); // back on the default model, which no event announces
 });
-// Every chat was deleted: drafts of chats this page never listed go too; a
-// new chat's stays.
+// Every chat was deleted: drafts and trays of chats this page never listed
+// go too; a new chat's stay.
 store.on('sessions-all-deleted', () => {
   const keep = DRAFT_PREFIX + 'new';
   if (_draftPendingKey && _draftPendingKey !== keep) {
@@ -3683,11 +3687,14 @@ store.on('sessions-all-deleted', () => {
     _draftTimer = null;
     _draftPendingKey = null;
   }
+  for (const key of [..._trays.keys()]) if (key !== 'new') _trays.delete(key);
   try {
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
     for (const key of keys) {
-      if (key?.startsWith(DRAFT_PREFIX) && key !== keep) localStorage.removeItem(key);
+      const draft = key?.startsWith(DRAFT_PREFIX) && key !== keep;
+      const tray = key?.startsWith(TRAY_PREFIX) && key !== TRAY_PREFIX + 'new';
+      if (draft || tray) localStorage.removeItem(key);
     }
   } catch { /* storage unavailable */ }
 });
@@ -3703,7 +3710,11 @@ store.on('session-deleted', (id) => {
     localStorage.removeItem(DRAFT_PREFIX + id);
   } catch { /* ignore */ }
   dropFollowups(id);
-  _trays.delete(id); // its uploads went with it
+  // Its uploads went with it: the tray on screen too, before the reset that
+  // follows would keep it for the chat.
+  _trays.delete(id);
+  if (_trayKey === id) _pendingAttachments = [];
+  dropStoredTray(id);
 });
 
 // ---- Attachments -------------------------------------------------------
@@ -3725,6 +3736,63 @@ let _trayKey = 'new';
 /** @type {string | null} */
 let _draftId = null;
 
+// Each tray outlives a reload, apart from the text draft: a slash command
+// clears the text and keeps the tray. One localStorage slot per chat ('new'
+// for the new chat's), written on every change; an upload still in flight
+// is lost with the page.
+const TRAY_PREFIX = 'lovia-tray:';
+
+/** Write the trays this page holds, dropping the empty ones' slots. */
+function saveTrays() {
+  try {
+    for (const [key, tray] of [[_trayKey, _pendingAttachments], ..._trays]) {
+      const items = tray.filter((/** @type {any} */ a) => !a.uploading);
+      if (items.length) {
+        localStorage.setItem(TRAY_PREFIX + key, JSON.stringify({ items, ts: Date.now() }));
+      } else {
+        localStorage.removeItem(TRAY_PREFIX + key);
+      }
+    }
+  } catch { /* storage unavailable: a tray lasts as long as the page */ }
+}
+
+/** @param {string} key */
+function dropStoredTray(key) {
+  try {
+    localStorage.removeItem(TRAY_PREFIX + key);
+  } catch { /* ignore */ }
+}
+
+/**
+ * The tray `key` held before the page loaded. The new chat's names the id
+ * its uploads went under, which its first send must create it with. Each
+ * upload is checked: the server sweeps a new chat's after a day unclaimed.
+ * @param {string} key
+ * @returns {any[]}
+ */
+function restoreTray(key) {
+  /** @type {any[]} */
+  let items = [];
+  try {
+    const kept = JSON.parse(localStorage.getItem(TRAY_PREFIX + key) || 'null')?.items;
+    if (Array.isArray(kept)) items = kept;
+  } catch { /* corrupt or unavailable: an empty tray */ }
+  if (key === 'new') _draftId ??= items.find((a) => a.owner)?.owner ?? null;
+  void dropSwept(items);
+  return items;
+}
+
+/** Take out of the trays the restored uploads the server no longer has. */
+async function dropSwept(/** @type {any[]} */ items) {
+  const uploads = items.filter((a) => a.owner);
+  const there = await Promise.all(uploads.map((a) => api.attachmentExists(a.owner, a.name)));
+  const gone = uploads.filter((_, i) => !there[i]);
+  if (!gone.length) return;
+  gone.forEach(forgetChip);
+  renderAttachTray();
+  updateSendEnabled();
+}
+
 function mintChatId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16)); // randomUUID needs https
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -3743,7 +3811,7 @@ function swapTray() {
   if (key === _trayKey) return;
   if (_pendingAttachments.length) _trays.set(_trayKey, _pendingAttachments);
   else _trays.delete(_trayKey);
-  _pendingAttachments = _trays.get(key) || [];
+  _pendingAttachments = _trays.get(key) || restoreTray(key);
   _trays.delete(key);
   _trayKey = key;
   renderAttachTray();
@@ -3890,7 +3958,9 @@ function sendableAttachments(say = true) {
   return sendable;
 }
 
+// Every change to a tray draws it: saved here too.
 function renderAttachTray() {
+  saveTrays();
   // A workspace file attached from the panel lives in the draft's directory:
   // the workspace chip locks on it. Uploads live with the chat, anywhere.
   store.emit('draft-attachments', _pendingAttachments.filter((a) => a.path).length);
@@ -4367,6 +4437,12 @@ export function initComposer() {
   });
   pruneDrafts();
   restoreDraft(); // the new-chat draft; a URL-restored session re-restores on switch
+  // Likewise its tray (unless a switch came first and brought the chat's).
+  if (!_pendingAttachments.length) {
+    _pendingAttachments = restoreTray(_trayKey);
+    renderAttachTray();
+    updateSendEnabled();
+  }
   promptEl?.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || coarsePointer) return;
     // ⌥/Alt+Enter mid-run: steer this message instead of queuing it,

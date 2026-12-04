@@ -6,12 +6,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 
-// The page in English whatever this machine's locale (i18n.js reads the
-// picked language from localStorage as it loads, before the browser's).
-Object.defineProperty(globalThis, 'localStorage', {
-  configurable: true,
-  value: { getItem: (/** @type {string} */ k) => (k === 'lovia-lang' ? 'en' : null), setItem() {} },
-});
+import './_english.mjs';
 
 const {
   DAY_PRESETS,

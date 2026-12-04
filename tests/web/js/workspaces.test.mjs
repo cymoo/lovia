@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
+import './_english.mjs';
+
 import { shortAge } from '../../../lovia/web/static/js/core/util.js';
 
 const source = readFileSync(new URL('../../../lovia/web/static/js/core/workspaces.js', import.meta.url), 'utf8')

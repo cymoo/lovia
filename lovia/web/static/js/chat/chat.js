@@ -95,6 +95,7 @@ import {
 } from './chat-context.js';
 import { renderEmptyState } from './chat-welcome.js';
 import { pollForTitle, stopTitlePolling } from './chat-title.js';
+import { noteEvent, openStream, requestStop, streamEnd } from './run-session.js';
 import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './chat-attachments.js';
 
 // Moved to the modules above; still exported from here.
@@ -1767,10 +1768,6 @@ function markRejected(node, reason) {
   node.querySelector('.lv-bubble')?.appendChild(note);
 }
 
-// Whether the run on screen has begun a turn: before that, its input has not
-// passed the agent's input guardrails, and a refusal leaves it unstored.
-let _turnStarted = false;
-
 /**
  * The run's own input was refused before its first turn: the server kept no
  * such turn, so its bubble is none either — muted, with no ref, edit or
@@ -1856,7 +1853,7 @@ async function drainPendingResend() {
     // Still no live run — the next finally retries.
     if (outcome === 'refused') _pendingResend.push({ message, attachments, node });
     else if (outcome === 'unknown') {
-      parkUnsure(sid, node, { text: message, attachments }, _shownRunId);
+      parkUnsure(sid, node, { text: message, attachments }, shownRunId());
     }
   }
 }
@@ -2361,32 +2358,17 @@ if (transcriptEl) {
 }
 
 // ---- SSE ---------------------------------------------------------------
-// True while the most recent SSE event was `error`. If the stream then ends
-// (no `done`), the failure was terminal — offer a Retry; a mid-run tool error
-// is followed by more events, which reset this.
-let _lastEventWasError = false;
+// The stream on screen (run-session.js): what it has seen of its run. Each
+// runStream/runReconnect opens its own and hands it to the events it reads;
+// this is the one Stop, the queue and the Stop tooltip look at. Null when no
+// stream is on screen.
+/** @type {import('./run-session.js').StreamState | null} */
+let _stream = null;
 
-// True once this stream produced at least one `done` (an auto-chaining run
-// emits one per leg). Read in the stream's finally to tell "the run answered"
-// from "cancelled or died", which is what gates the follow-up chips.
-let _sawDone = false;
-
-// True once this stream's run suspended on a card (`suspended`): it
-// ended on purpose, waiting for the card's answer.
-let _sawSuspended = false;
-
-// This stream's latest event: a run that answered ends on `done`, while an
-// auto-chained one that broke off after a leg's `done` ends on something else.
-let _lastEvent = '';
-
-// This stream's last assistant text, for the follow-up cache signature. It
-// can't be read off store.rawText in the finally: `message_completed` clears
-// that as each model turn lands, long before `done` — so the finally always
-// saw '' and every cache write was silently skipped. Taken from the event
-// payload instead, which is the same joined turn text the server persists
-// (sse.py `_entries_to_dict` / transcript.py `entries_to_messages`), so this
-// signature matches the one `tailSig` recomputes from reloaded history.
-let _lastReply = '';
+/** The run the view streams, once its `session` frame names it: what a message queued now waits on. */
+function shownRunId() {
+  return _stream?.runId ?? null;
+}
 
 // ---- Waiting on the model ------------------------------------------------
 // From a send (and each model call's turn_started) until the model's first
@@ -2427,17 +2409,22 @@ function syncAwaiting() {
   }
 }
 
-/** @param {{ event: string, data: any }} ev */
-async function handleEvent(ev) {
+/**
+ * @param {{ event: string, data: any }} ev
+ * @param {import('./run-session.js').StreamState} stream The stream it came on.
+ */
+async function handleEvent(ev, stream) {
   if (MODEL_RESPONDED.has(ev.event)) _awaiting = null;
-  await applyEvent(ev);
+  await applyEvent(ev, stream);
   syncAwaiting();
 }
 
-/** @param {{ event: string, data: any }} ev */
-async function applyEvent({ event, data }) {
-  _lastEventWasError = event === 'error';
-  _lastEvent = event;
+/**
+ * @param {{ event: string, data: any }} ev
+ * @param {import('./run-session.js').StreamState} stream
+ */
+async function applyEvent({ event, data }, stream) {
+  const stopDue = noteEvent(stream, event, data);
   switch (event) {
     case 'session': {
       const known = store.sessions.some((s) => s.id === data.session_id);
@@ -2456,9 +2443,8 @@ async function applyEvent({ event, data }) {
       // Surface it in the sidebar right away — with its provisional title —
       // instead of waiting for the run to finish.
       if (!known) loadSessions();
-      // The run this view follows, by the id its lifecycle events carry: what
-      // a message queued now waits on.
-      _shownRunId = data.run_id ?? null;
+      // The run this view follows (stream.runId, set by noteEvent) is what a
+      // message queued now waits on.
       _runUsage = null;
       if (data.run_id) store.shownRuns.add(data.run_id); // its outcome is on screen
       updateSendEnabled(); // a message can queue behind it now
@@ -2466,11 +2452,7 @@ async function applyEvent({ event, data }) {
       _onAdmit = null;
       // The run is registered now: a stop clicked while it was being admitted
       // can reach it.
-      _admitting = false;
-      if (_stopOnceAdmitted) {
-        _stopOnceAdmitted = false;
-        cancelStream();
-      }
+      if (stopDue) cancelStream();
       break;
     }
 
@@ -2529,9 +2511,6 @@ async function applyEvent({ event, data }) {
       if (store.body && store.rawText) flushRender(true);
       store.body = null;
       store.rawText = '';
-      // Remember the answer before it's gone — a tool-call-only turn carries no
-      // text, so keep the last turn that actually said something.
-      if (data.message?.content) _lastReply = data.message.content;
       if (!store.reasoningNode && data.message?.reasoning && store.bubble) {
         ensureReasoning();
         store.reasoningText = data.message.reasoning;
@@ -2677,8 +2656,7 @@ async function applyEvent({ event, data }) {
     case 'suspended':
       // The run stops at this call (a card or a question nobody answered in
       // time) and the stream ends with no `done`: neither a dropped
-      // connection to recover nor a reply to follow up on.
-      _sawSuspended = true;
+      // connection to recover nor a reply to follow up on (noteEvent).
       if (!suspendApproval(data.id) && !suspendQuestion(data.id)) {
         noteToolWaiting(data.id);
       }
@@ -2692,7 +2670,6 @@ async function applyEvent({ event, data }) {
     }
 
     case 'turn_started':
-      _turnStarted = true;
       _awaiting = { text: '' };
       break;
 
@@ -2718,7 +2695,9 @@ async function applyEvent({ event, data }) {
       // `message` can arrive empty (older servers didn't fall back for
       // message-less exceptions); the class name in `type` beats a bare ⚠️.
       const message = data.message || data.type;
-      if (data.code === 'guardrail' && !_turnStarted) forgetRefusedInput();
+      // Before the run's first turn its input has not passed the agent's
+      // input guardrails, and a refusal leaves it unstored.
+      if (data.code === 'guardrail' && !stream.turnStarted) forgetRefusedInput();
       _lastErrorCode = IMAGES_REFUSED.test(data.hint ?? '') ? 'images_refused' : (data.code ?? '');
       appendErrorNotice(data.hint ? `${message} — ${data.hint}` : message, _lastErrorCode);
       break;
@@ -2738,7 +2717,6 @@ async function applyEvent({ event, data }) {
       break;
 
     case 'done': {
-      _sawDone = true;
       if (_shownRun) _shownRun.usage = data?.usage ?? null;
       _dropRecoveries = 0; // the connection proved healthy — re-arm recovery
       _runUsage = null; // `done` names no window: the calls' one stands
@@ -2925,20 +2903,9 @@ async function fetchFollowups(sessionId, replyText = '') {
 const stopBtn = document.getElementById('stop');
 const composer = /** @type {HTMLFormElement | null} */ (document.getElementById('composer'));
 let _streamAbortController = null;
-// From a send until its stream's `session` frame, the server is admitting the
-// run, and a stop waits for it (see cancelStream).
-let _admitting = false;
-let _stopOnceAdmitted = false;
-// The run the view streams, once its `session` frame names it (null before,
-// and after the stream ends): what a message queued now waits on.
-/** @type {string | null} */
-let _shownRunId = null;
-// runStream's ear for that frame: its run was admitted.
+// runStream's ear for its `session` frame: its run was admitted.
 /** @type {((runId: string) => void) | null} */
 let _onAdmit = null;
-// When the run on screen started (epoch seconds; 0: unknown), for the Stop
-// button's tooltip: how long it's gone on, there when wanted, never on screen.
-let _runStartedAt = 0;
 
 // Below this a run's duration is noise, not worth a footer whisper.
 const DURATION_MIN_S = 10;
@@ -3051,24 +3018,6 @@ function runEnded(status) {
 }
 
 /**
- * How a stream that stayed on screen to its end went. Order matters: an
- * auto-chained run says `done` once per leg, so an earlier leg's answer must
- * not hide a later stop or failure.
- * @param {{ cancelled: boolean, readFailed: boolean, terminal: boolean }} flags
- *   `readFailed`: reading the stream itself failed (the connection broke), as
- *   opposed to the run reporting an error or the page failing on an event.
- * @returns {'done' | 'error' | 'cancelled' | 'detached' | 'waiting'}
- */
-function runStatus({ cancelled, readFailed, terminal }) {
-  if (cancelled) return 'cancelled';
-  if (readFailed) return 'detached'; // the run may go on server-side
-  if (terminal || _lastEventWasError) return 'error';
-  if (_sawSuspended) return 'waiting'; // on its card: answering it resumes the run
-  if (_lastEvent === 'done') return 'done';
-  return 'detached'; // ended mid-run without a failure: the connection dropped
-}
-
-/**
  * The stream's events, marking `flags.readFailed` when reading the body
  * fails — a broken connection — rather than handling an event.
  * @param {Response} res
@@ -3119,11 +3068,10 @@ function enterStreamingUI() {
 /** @param {'done' | 'error' | 'cancelled' | 'detached' | 'waiting'} [status] How the run shown went. */
 function exitStreamingUI(status = 'detached') {
   store.streaming = false;
-  _shownRunId = null;
+  _stream = null;
   _awaiting = null;
   syncAwaiting();
   scrollBtn?.classList.remove('lv-live');
-  _runStartedAt = 0;
   syncAttachButton();
   syncLoadEarlier();
   if (stopBtn) stopBtn.style.display = 'none';
@@ -3170,19 +3118,15 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
   stopTitlePolling();
   clearFollowups(); // the previous turn's suggestions are answered or abandoned
   _dropRecoveries = 0; // a fresh user action re-arms auto-recovery
+  // Admitting until its `session` frame: a Stop waits for that.
+  const stream = openStream({ startedAt: Date.now() / 1000 });
+  _stream = stream;
   enterStreamingUI();
   startAssistantTurn();
   _awaiting = { text: '' }; // dots from the send, not from the first frame
   syncAwaiting();
   _lastErrorCode = '';
-  _runStartedAt = Date.now() / 1000;
   const streamEpoch = store.chatEpoch;
-  _lastEventWasError = false;
-  _turnStarted = false;
-  _sawDone = false;
-  _sawSuspended = false;
-  _lastEvent = '';
-  _lastReply = '';
   // Set on every path that already surfaced a failure (or a deliberate abort),
   // so the finally's dropped-connection check doesn't fire on top of it.
   let terminal = false;
@@ -3191,8 +3135,6 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
 
   _resumeAutoScroll();
   _streamAbortController = new AbortController();
-  _admitting = true; // until the stream's `session` frame
-  _stopOnceAdmitted = false;
 
   try {
     const res = await api.streamChat(
@@ -3242,7 +3184,7 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
         _streamAbortController?.abort();
         return outcome;
       }
-      await handleEvent(ev);
+      await handleEvent(ev, stream);
     }
   } catch (err) {
     // A session switch / new chat detaches by bumping the epoch and aborting
@@ -3283,50 +3225,61 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
     // If a switch superseded this stream, its DOM/UI now belong to another view;
     // do only the connection-local cleanup above and skip the rest.
     if (store.chatEpoch === streamEpoch) {
-      _admitting = false; // e.g. refused: no session frame came
-      _stopOnceAdmitted = false;
-      if (store.body && store.rawText) {
-        store.body.dataset.raw = store.rawText; // store raw markdown for copy
-        flushRender(true);
-      }
-      // Stream ended right after an `error` event → the failure was terminal
-      // (a recovered tool error is followed by more events): the next
-      // message continues the run.
-      if (_lastEventWasError && store.bubble) appendContinueRow();
-      // Clean EOF with no `done` and no surfaced failure: the connection
-      // dropped mid-run and the reply on screen may be missing its tail.
-      const dropped = !terminal && !_lastEventWasError && !_sawDone && !_sawSuspended;
-      if (dropped && !store.sessionId && store.bubble) {
-        // Nothing persisted to reconnect to — surface it as a failure.
-        appendErrorNotice(t('chat.connectionLost'));
-        restorePrompt(message);
-        announce(t('a11y.runFailed'), { assertive: true });
-      }
-      finalizeCurrentAssistantTurn();
-      // Un-mute any queued bubbles the server dropped (an errored/cancelled run
-      // doesn't auto-chain) so they read as sent — the user can resend.
-      flushQueuedTurns();
-      exitStreamingUI(runStatus({ cancelled, readFailed: flags.readFailed, terminal }));
-      _streamAbortController = null;
-      // A new chat's title is generated server-side just after the first turn —
-      // poll for it (bounded). Other turns only need one refresh so the session
-      // jumps to the top of the list.
-      if (store.titlePending) {
-        pollForTitle(store.sessionId);
-      } else {
-        loadSessions();
-      }
-      if (dropped && store.sessionId) {
-        recoverDroppedStream(store.sessionId);
-      } else if (!resumePendingResend() && _sawDone && !_lastEventWasError) {
-        // Only after a run that actually answered: a cancel or a terminal
-        // failure has nothing to follow up on.
-        announce(t('a11y.replyDone'));
-        fetchFollowups(store.sessionId, _lastReply);
-      }
+      settleStream(stream, { cancelled, readFailed: flags.readFailed, terminal }, {
+        sessionId: store.sessionId,
+        message,
+      });
     }
   }
   return outcome;
+}
+
+/**
+ * The end of a stream that stayed on screen (runStream, runReconnect): its
+ * reply settles, the composer goes idle, and what comes next is started —
+ * a recovery for a dropped connection, a message that raced the run's end,
+ * or the follow-up chips.
+ * @param {import('./run-session.js').StreamState} stream
+ * @param {{ cancelled: boolean, readFailed: boolean, terminal: boolean }} how
+ * @param {{ sessionId: string | null, message?: string }} opts `message`: the
+ *   send's own text (runStream), restored when nothing persisted.
+ */
+function settleStream(stream, how, { sessionId, message }) {
+  if (store.body && store.rawText) {
+    store.body.dataset.raw = store.rawText; // store raw markdown for copy
+    flushRender(true);
+  }
+  const end = streamEnd(stream, how);
+  // The next message continues a run that failed for good.
+  if (end.failed && store.bubble) appendContinueRow();
+  if (end.dropped && !sessionId && store.bubble && message !== undefined) {
+    // Nothing persisted to reconnect to — surface it as a failure.
+    appendErrorNotice(t('chat.connectionLost'));
+    restorePrompt(message);
+    announce(t('a11y.runFailed'), { assertive: true });
+  }
+  finalizeCurrentAssistantTurn();
+  // Un-mute any queued bubbles the server dropped (an errored/cancelled run
+  // doesn't auto-chain) so they read as sent — the user can resend.
+  flushQueuedTurns();
+  exitStreamingUI(end.status);
+  _streamAbortController = null;
+  // A new chat's title is generated server-side just after the first turn —
+  // poll for it (bounded). Other turns only need one refresh so the session
+  // jumps to the top of the list.
+  if (message !== undefined && store.titlePending) {
+    pollForTitle(sessionId);
+  } else {
+    loadSessions();
+  }
+  if (end.dropped && sessionId) {
+    recoverDroppedStream(sessionId);
+  } else if (!resumePendingResend() && end.answered) {
+    // Only after a run that actually answered: a cancel or a terminal
+    // failure has nothing to follow up on.
+    announce(t('a11y.replyDone'));
+    fetchFollowups(sessionId, stream.lastReply);
+  }
 }
 
 /**
@@ -3338,17 +3291,16 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
  *   to, 'error' when the attach request itself failed.
  */
 async function runReconnect(sessionId) {
+  // A run to reconnect to is admitted and past its input's check. It began
+  // before this page did: its start is on the live-run row.
+  const stream = openStream({
+    attach: true,
+    startedAt: store.runsBySession?.get(sessionId)?.started_at ?? 0,
+  });
+  _stream = stream;
   enterStreamingUI();
   startAssistantTurn();
-  // The run began before this page did: its start is on the live-run row.
-  _runStartedAt = store.runsBySession?.get(sessionId)?.started_at ?? 0;
   const streamEpoch = store.chatEpoch;
-  _lastEventWasError = false;
-  _turnStarted = true; // a run to reconnect to is past its input's check
-  _sawDone = false;
-  _sawSuspended = false;
-  _lastEvent = '';
-  _lastReply = '';
   let terminal = false; // see runStream — gates the dropped-connection check
   let cancelled = false;
   const flags = { readFailed: false };
@@ -3381,7 +3333,7 @@ async function runReconnect(sessionId) {
         _streamAbortController?.abort();
         return 'attached';
       }
-      await handleEvent(ev);
+      await handleEvent(ev, stream);
     }
   } catch (err) {
     if (store.chatEpoch !== streamEpoch) return 'attached'; // detached by a switch — not an error
@@ -3399,24 +3351,7 @@ async function runReconnect(sessionId) {
     cancelRender();
     // A switch superseded this reconnect: its DOM/UI belong to another view now.
     if (store.chatEpoch === streamEpoch) {
-      if (store.body && store.rawText) {
-        store.body.dataset.raw = store.rawText;
-        flushRender(true);
-      }
-      // A resumed run that failed again: the next message continues it.
-      if (_lastEventWasError && store.bubble) appendContinueRow();
-      const dropped = !terminal && !_lastEventWasError && !_sawDone && !_sawSuspended;
-      finalizeCurrentAssistantTurn();
-      flushQueuedTurns();
-      exitStreamingUI(runStatus({ cancelled, readFailed: flags.readFailed, terminal }));
-      _streamAbortController = null;
-      loadSessions();
-      if (dropped) {
-        recoverDroppedStream(sessionId);
-      } else if (!resumePendingResend() && _sawDone && !_lastEventWasError) {
-        announce(t('a11y.replyDone'));
-        fetchFollowups(sessionId, _lastReply);
-      }
+      settleStream(stream, { cancelled, readFailed: flags.readFailed, terminal }, { sessionId });
     }
   }
   return outcome;
@@ -3475,11 +3410,11 @@ export function detachStream() {
   //    replay from the server mailbox on reconnect; an un-accepted one is dropped);
   //  - the plan line (only renderHistory rebuilds it — a failed switch won't);
   //  - any in-flight follow-up request, whose chips would land in the new view;
-  //  - a stop waiting for the run's admission: leaving isn't stopping.
+  //  - the stream on screen, with any stop waiting for its admission:
+  //    leaving isn't stopping.
   _queuedTurns = [];
   _pendingResend = [];
-  _admitting = false;
-  _stopOnceAdmitted = false;
+  _stream = null;
   clearPlanView();
   clearFollowups();
   if (store.streaming) exitStreamingUI();
@@ -3492,18 +3427,14 @@ export function detachStream() {
  * @returns {Promise<void>}
  */
 async function cancelStream() {
-  if (_admitting) {
-    // The server is still admitting the run (its run_deps hook may take a
-    // moment): there's nothing to stop yet. Stop it once the stream names its
-    // session — aborting now would only detach from the run about to start.
-    _stopOnceAdmitted = true;
-    return;
-  }
+  // The server may still be admitting the run (its run_deps hook may take a
+  // moment): the stop then waits for the stream's `session` frame.
+  if (requestStop(_stream) === 'held') return;
   // Whatever its record says once the stop lands (#322): messages queued
   // behind it wait for the user, not for a `completed`. A reconnect shows
   // Stop before its stream names the run (and the abort below means it never
   // will): the chat's live-run row names it then.
-  const runId = _shownRunId ?? store.runsBySession?.get(store.sessionId ?? '')?.run_id;
+  const runId = _stream?.runId ?? store.runsBySession?.get(store.sessionId ?? '')?.run_id;
   if (runId) sendQueue.markStopped(runId);
   if (_streamAbortController) _streamAbortController.abort();
   const sid = store.sessionId;
@@ -3887,7 +3818,7 @@ function updateSendEnabled() {
     // What Send does now, said on the button too: the placeholder that says
     // it is gone once there is text. Queuing waits for the run to be named.
     sendBtn.hidden = !(hasContent || waiting);
-    sendBtn.disabled = !hasContent || waiting || !_shownRunId;
+    sendBtn.disabled = !hasContent || waiting || !shownRunId();
     sendBtn.title = t(waiting ? 'composer.waitUploads' : 'composer.queueTip');
     sendBtn.setAttribute('aria-label', t('composer.queueSend'));
   } else {
@@ -4037,7 +3968,7 @@ export async function sendText(message) {
 async function steerNow(message, attachments = []) {
   _resumeAutoScroll();
   const sid = store.sessionId;
-  const after = _shownRunId;
+  const after = shownRunId();
   const { node, outcome } = await steer(message, attachments);
   // Raced the run's end: keep the bubble muted and deliver the message
   // as its own turn once the stream settles — the next run re-injects it
@@ -4509,7 +4440,7 @@ export function initComposer() {
       if (!message && !attachments.length) return;
       // A message queues behind the run on screen, which its stream names
       // as it is admitted: until then it stays put (Send is disabled).
-      if (queue && !(store.sessionId && _shownRunId)) return;
+      if (queue && !(store.sessionId && shownRunId())) return;
       promptEl.value = '';
       autoresize();
       _pendingAttachments = [];
@@ -4517,7 +4448,7 @@ export function initComposer() {
       updateSendEnabled();
       clearDraft();
       if (queue) {
-        sendQueue.enqueue(store.sessionId, message, _shownRunId, attachments);
+        sendQueue.enqueue(store.sessionId, message, shownRunId(), attachments);
         return;
       }
       await steerNow(message, attachments);
@@ -4553,8 +4484,9 @@ export function initComposer() {
   const refreshStopTip = () => {
     if (!stopBtn) return;
     const tip = t('composer.stopTip');
-    stopBtn.title = _runStartedAt
-      ? `${t('chat.runningFor', { d: formatDuration(Date.now() / 1000 - _runStartedAt) })} · ${tip}`
+    const startedAt = _stream?.startedAt ?? 0;
+    stopBtn.title = startedAt
+      ? `${t('chat.runningFor', { d: formatDuration(Date.now() / 1000 - startedAt) })} · ${tip}`
       : tip;
   };
   stopBtn?.addEventListener('mouseenter', refreshStopTip);

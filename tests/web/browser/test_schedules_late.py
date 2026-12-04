@@ -189,7 +189,7 @@ def test_a_delete_answered_after_another_schedule_opened_leaves_it_open(
     release = held(page, f"**/api/schedules/{a}")
     row(page, "Alpha").get_by_role("button", name="More actions").click()
     menu_item(page, "Delete").click()
-    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="OK").click()
+    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="Delete").click()
     row(page, "Beta").click()
     expect(page.locator(f"{HEAD} .lv-sched-title")).to_have_text("Beta")
     release()

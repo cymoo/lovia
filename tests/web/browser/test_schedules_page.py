@@ -304,7 +304,7 @@ def test_its_menu_has_no_run_now_and_delete_goes_back_to_the_list(
     menu = page.locator(".lv-popup-menu")
     expect(menu.get_by_role("menuitem")).to_have_text(["Edit", "Duplicate", "Delete"])
     menu_item(page, "Delete").click()
-    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="OK").click()
+    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="Delete").click()
     expect(page).to_have_url(re.compile("view=lovia-schedules$"))
     expect(row(page, "Kept")).to_be_visible()
     expect(row(page, "Doomed")).to_have_count(0)
@@ -517,7 +517,7 @@ def test_deleting_its_schedule_takes_the_button_away(
     page.locator(CHIP).click()
     page.locator(HEAD).get_by_role("button", name="More actions").click()
     menu_item(page, "Delete").click()
-    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="OK").click()
+    page.locator("dialog.lv-custom-dialog").get_by_role("button", name="Delete").click()
     expect(page).to_have_url(re.compile("view=lovia-schedules$"))
     assert sched.all() == []
     chat_row(page, "Home chat").click()

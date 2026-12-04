@@ -9,6 +9,7 @@ import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { currentView, openView } from '../core/views.js';
 import { switchSession } from '../sidebar/sessions.js';
+import { focusLost } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';
 import { html } from '../ui/preact-html.js';
@@ -72,7 +73,8 @@ async function runNow(s, done) {
 
 /** @param {Row} s */
 async function remove(s) {
-  if (!(await confirmDialog(t('sched.deleteConfirm', { name: displayName(s) })))) return;
+  const ask = t('sched.deleteConfirm', { name: displayName(s) });
+  if (!(await confirmDialog(ask, { confirm: t('sched.delete'), danger: true }))) return;
   try {
     await api.deleteSchedule(s.id);
   } catch (err) {
@@ -114,10 +116,14 @@ function moreMenu(at, s, done, { run = true } = {}) {
 
 // ---- parts --------------------------------------------------------------------
 
-/** @param {{ on: boolean, label: string, onChange: (on: boolean) => void }} props */
-function Switch({ on, label, onChange }) {
+/**
+ * @param {{ on: boolean, label: string, onChange: (on: boolean) => void,
+ *   btn?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
+ */
+function Switch({ on, label, onChange, btn = undefined }) {
   return html`
     <button
+      ref=${btn}
       class="lv-switch"
       type="button"
       role="switch"
@@ -164,9 +170,24 @@ function MoreButton({ label, onClick, cls }) {
 // Whether Ended is unfolded: kept across redraws and pages.
 let _doneOpen = false;
 
+// A row's switch answered: the row moves to the other group, drawn anew, and
+// the focus it had falls to the page. The schedule whose switch gets it back,
+// tried on every list drawn from then on while focus is lost (never waiting
+// on a request); dropped when the user presses or focuses anywhere, or the
+// list is left.
+let _aim = /** @type {string | null} */ (null);
+/** What the aim last focused: its own focus is not the user's move. */
+let _aimed = /** @type {EventTarget | null} */ (null);
+
 /** @param {{ s: Row, data: Data, env: Env, refresh: () => void }} props */
 function ScheduleRow({ s, data, env, refresh }) {
   const row = rowView(s, data.firing, env);
+  const sw = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  useLayoutEffect(() => {
+    if (_aim !== s.id || !sw.current || !focusLost()) return;
+    _aimed = sw.current;
+    sw.current.focus();
+  });
   const open = () => openView(`${VIEW}/${s.id}`);
   const onKey = (/** @type {KeyboardEvent} */ e) => {
     if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -226,9 +247,13 @@ function ScheduleRow({ s, data, env, refresh }) {
         ${row.toggle &&
         html`
           <${Switch}
+            btn=${sw}
             on=${row.toggle.on}
             label=${row.toggle.label}
-            onChange=${(/** @type {boolean} */ on) => setActive(s, on)}
+            onChange=${async (/** @type {boolean} */ on) => {
+              await setActive(s, on);
+              _aim = s.id; // before the redraw it asked for (150 ms on)
+            }}
           />
         `}
         <${MoreButton}
@@ -274,6 +299,21 @@ function EmptyState() {
 
 /** @param {{ data: Data, env: Env, refresh: () => void }} props */
 export function ListPage({ data, env, refresh }) {
+  useLayoutEffect(() => {
+    const drop = () => {
+      _aim = null;
+    };
+    const moved = (/** @type {FocusEvent} */ e) => {
+      if (e.target !== _aimed) drop();
+    };
+    document.addEventListener('pointerdown', drop, true);
+    document.addEventListener('focusin', moved);
+    return () => {
+      drop();
+      document.removeEventListener('pointerdown', drop, true);
+      document.removeEventListener('focusin', moved);
+    };
+  }, []);
   const g = groups(data.rows, data.firing);
   const rows = (/** @type {Row[]} */ list) =>
     list.map((s) => html`<${ScheduleRow} key=${s.id} s=${s} data=${data} env=${env} refresh=${refresh} />`);

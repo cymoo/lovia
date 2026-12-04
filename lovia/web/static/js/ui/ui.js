@@ -327,11 +327,13 @@ export function showDialog({ body, actions, onClose, stack = false } = {}) {
 }
 
 /**
- * A modal OK/Cancel confirm.
+ * A modal OK/Cancel confirm. `confirm` names the OK button by what it does
+ * ("Delete"), in the danger look when `danger`.
  * @param {string} message
+ * @param {{ confirm?: string, danger?: boolean }} [opts]
  * @returns {Promise<boolean>} Resolves true on OK, false on Cancel/Esc/backdrop.
  */
-export function confirmDialog(message) {
+export function confirmDialog(message, { confirm = undefined, danger = false } = {}) {
   return new Promise((resolve) => {
     const body = document.createElement('p');
     body.style.margin = '0';
@@ -347,8 +349,8 @@ export function confirmDialog(message) {
     cancelBtn.addEventListener('click', () => dialog.close('cancel'));
 
     const okBtn = document.createElement('button');
-    okBtn.className = 'lv-btn lv-btn-primary';
-    okBtn.textContent = t('dialog.ok');
+    okBtn.className = danger ? 'lv-btn lv-btn-danger' : 'lv-btn lv-btn-primary';
+    okBtn.textContent = confirm ?? t('dialog.ok');
     okBtn.addEventListener('click', () => dialog.close('ok'));
 
     actions.appendChild(cancelBtn);

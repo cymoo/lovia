@@ -601,6 +601,10 @@ function clearList() {
  * until its listing lands (or something else draws it).
  */
 function selectTab(mode) {
+  // Until this tab's own list is drawn (its listing may take a moment, cold
+  // after a reload), the rows on screen are the last tab's: a click on one
+  // would open what that tab listed. They stay, inert, rather than blank.
+  if (mode !== state.mode && mode !== 'background') els.list.inert = true;
   state.mode = mode;
   if (mode !== 'background') state.fileMode = mode;
   _mapSeq++; // a Browse map ask still out predates whatever this tab loads
@@ -905,6 +909,7 @@ function drawList({ pinned = null } = {}) {
     _rows = view.kind === 'changes' || view.kind === 'tree' ? view.rows : [];
     moveStop(_drawnStop); // the tab stop as last drawn, so Preact's diff applies to it
     drawFilesList(els.list, view, listActions);
+    els.list.inert = false; // this tab's rows now (see selectTab)
     _drawnStop = 'stop' in view && view.stop !== null ? rowByHead(view.stop) : null;
     // A row drawn afresh, or moved (which blurs it), loses focus: the
     // keyboard stays on the same row, by its head — or, the row gone (another

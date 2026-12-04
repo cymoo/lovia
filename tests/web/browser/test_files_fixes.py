@@ -162,6 +162,29 @@ def test_the_panels_tab_is_kept_across_a_reload(page: Any, site: Site) -> None:
     expect(page.locator(BROWSE)).to_have_attribute("aria-selected", "true")
 
 
+def test_the_last_tabs_rows_open_nothing_until_the_new_tabs_list_is_in(
+    page: Any, site: Site
+) -> None:
+    # #697: after a reload Changes is cold, and the tree stayed on screen,
+    # live, under the Changes tab: a click there opened the whole file.
+    open_panel(page, site, CHAT, BROWSE)
+    load(page, f"{site.url}?session={CHAT}")
+    expect(names(page)).to_have_text(ROOT)
+    release = held(page, f"**/api/workspace/changes?*session={CHAT}*")
+    with page.expect_request("**/api/workspace/changes*"):
+        page.click(CHANGES)
+    stale = row(page, "report.md")
+    expect(stale).to_be_visible()  # the tree's rows wait, rather than blank
+    box = stale.bounding_box()
+    assert box is not None
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    release()
+    expect(names(page)).to_have_text(["summary.md", "report.md"])
+    expect(page.locator("#files-viewer-name")).to_be_hidden()
+    row(page, "report.md").click()  # the change list's own row works
+    expect(page.locator("#files-viewer-name")).to_have_text("report.md")
+
+
 # ---- Focus ------------------------------------------------------------------------
 
 

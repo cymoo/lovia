@@ -386,6 +386,74 @@ def test_remove_takes_the_folder_and_its_chats_out_of_the_sidebar(
     titles(page.locator(LIST)).to_have_text(["In other"])
 
 
+# ---- where focus goes after an action -------------------------------------------
+
+
+def test_focus_comes_back_to_the_folders_menu_button_after_rename(
+    page: Any, site: Site
+) -> None:
+    site.chats()
+    open_app(page, site)
+
+    def rename(name: str, how: str) -> None:
+        group_menu(page, name)
+        menu(page).get_by_role("menuitem", name="Rename").click()
+        field = dialog(page).get_by_role("textbox")
+        expect(field).to_be_focused()
+        if how == "cancel":
+            dialog(page).get_by_role("button", name="Cancel").click()
+        else:
+            field.fill(how)
+            field.press("Enter")
+        no_dialog(page)
+
+    rename("other", "cancel")
+    expect(more(page, "other")).to_be_focused()
+    rename("other", "Client work")
+    names(page).to_have_text(["ws", "Client work", "Chats"])
+    expect(more(page, "Client work")).to_be_focused()
+    page.route(
+        "**/api/workspaces",
+        lambda route: (
+            fulfil_json(route, web_error("workspace_not_found", "no such entry"), 404)
+            if route.request.method == "PATCH"
+            else route.continue_()
+        ),
+    )
+    rename("Client work", "Nope")
+    toasted(page, "no such entry", error=True)
+    expect(more(page, "Client work")).to_be_focused()
+
+
+def test_focus_comes_back_to_the_folders_menu_button_after_copy_path(
+    page: Any, site: Site
+) -> None:
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    site.chats()
+    open_app(page, site)
+    group_menu(page, "other")
+    menu(page).get_by_role("menuitem", name="Copy path").click()
+    toasted(page, "Path copied")
+    expect(more(page, "other")).to_be_focused()
+
+
+def test_after_remove_focus_goes_to_the_folder_in_its_place(
+    page: Any, site: Site
+) -> None:
+    site.chats()
+    open_app(page, site)
+    group_menu(page, "other")
+    menu(page).get_by_role("menuitem", name="Remove from list").click()
+    dialog(page).get_by_role("button", name="Cancel").click()
+    no_dialog(page)
+    expect(more(page, "other")).to_be_focused()
+    group_menu(page, "other")
+    menu(page).get_by_role("menuitem", name="Remove from list").click()
+    dialog(page).get_by_role("button", name="OK").click()
+    names(page).to_have_text(["ws", "Chats"])
+    expect(head(page, "Chats").locator(".lv-ws-group-toggle")).to_be_focused()
+
+
 def test_a_failed_remove_says_why_and_keeps_the_folder(page: Any, site: Site) -> None:
     site.chats()
     open_app(page, site)

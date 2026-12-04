@@ -20,19 +20,22 @@ import { folderActions } from './workspace-menus.js';
  * copy path, the desktop's actions, remove. A new chat there is the button
  * beside the "⋯".
  * @param {SidebarGroup} group A folder's: not Pinned or Not linked.
+ * @param {(action: Promise<unknown>) => void} kept Told of each action as it
+ *   starts: focus, which left with the menu, is placed once it is done.
  * @returns {(import('../ui/ui.js').MenuItem | null)[]}
  */
-export function groupMenu(group) {
+export function groupMenu(group, kept) {
   const root = /** @type {string} */ (group.root);
   const can = folderActions(group);
+  const desktop = desktopItems({ path: '.', isDir: true, root, remote: isRemote(root) });
   return [
     ...(can.rename
-      ? [{ label: t('session.rename'), icon: icon('pencil', { size: 15 }), onSelect: () => void renameWorkspace(group) }]
+      ? [{ label: t('session.rename'), icon: icon('pencil', { size: 15 }), onSelect: () => kept(renameWorkspace(group)) }]
       : []),
-    { label: t('ws.copyPath'), icon: icon('copy', { size: 15 }), onSelect: () => void copyPath(root) },
-    ...desktopItems({ path: '.', isDir: true, root, remote: isRemote(root) }),
+    { label: t('ws.copyPath'), icon: icon('copy', { size: 15 }), onSelect: () => kept(copyPath(root)) },
+    ...desktop.map((item) => ({ ...item, onSelect: () => kept(Promise.resolve(item.onSelect())) })),
     ...(can.remove
-      ? [null, { label: t('ws.remove'), icon: icon('x', { size: 15 }), danger: true, onSelect: () => void removeWorkspace(group) }]
+      ? [null, { label: t('ws.remove'), icon: icon('x', { size: 15 }), danger: true, onSelect: () => kept(removeWorkspace(group)) }]
       : []),
   ];
 }

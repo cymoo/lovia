@@ -210,6 +210,22 @@ def test_a_cancelled_add_from_the_chip_keeps_the_pick(page: Any, site: Site) -> 
     expect(chip(page)).to_have_text("ws")
 
 
+def test_focus_comes_back_to_the_chip_after_its_menu(page: Any, site: Site) -> None:
+    site.chats()
+    open_app(page, site)
+    chip(page).click()
+    menu(page).get_by_role("menuitemradio", name="other").click()
+    expect(chip(page)).to_have_text("other")
+    expect(chip(page)).to_be_focused()
+    # The add it opened, left with Esc.
+    chip(page).click()
+    menu(page).get_by_role("menuitem", name="Add workspace…").click()
+    expect(heading(page)).to_have_text("Add a workspace")
+    page.keyboard.press("Escape")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    expect(chip(page)).to_be_focused()
+
+
 # ---- a chat that has a folder -------------------------------------------------
 
 

@@ -301,6 +301,29 @@ def test_a_refused_link_shows_the_servers_words(page: Any, site: Site) -> None:
     expect(link_button(page)).to_be_enabled()
 
 
+def test_a_failed_link_puts_focus_back_on_what_was_picked(
+    page: Any, site: Site
+) -> None:
+    site.chats(chat("Old chat", where=None))
+    open_app(page, site)
+    page.route(
+        "**/api/sessions/associate",
+        lambda r: fulfil_json(r, web_error("boom", "the disk is on fire"), 500),
+    )
+    open_link(page)
+    choice(page, "other").check()
+    link_button(page).click()  # off while it waits: focus fell from it
+    expect(error(page)).to_have_text("the disk is on fire")
+    expect(choice(page, "other")).to_be_focused()
+    # Another folder: its field, where the path is fixed.
+    choice(page, "Another folder…").check()
+    field = box(page).get_by_role("combobox")
+    field.fill(site.folders["extra"] + "/beta")
+    link_button(page).click()
+    expect(error(page)).to_have_text("the disk is on fire")
+    expect(field).to_be_focused()
+
+
 def test_link_waits_for_its_answer_with_the_button_off(page: Any, site: Site) -> None:
     site.chats(chat("Old chat", where=None))
     open_app(page, site)

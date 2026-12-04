@@ -5,8 +5,9 @@ intranets, offline, and in regions where public CDNs are unreachable. All
 are optional at runtime: if one fails to load, the UI falls back to
 escaped plain text and skips highlighting/diagrams/charts.
 
-ECharts is not in `templates/index.html`: `js/render/charts.js` injects it on the
-first chart, pinned by its own `integrity` constant.
+ECharts and mermaid are not in `templates/index.html`: `js/render/charts.js`
+injects ECharts on the first chart and `js/render/diagrams.js` injects mermaid
+on the first diagram, each pinned by its own `integrity` constant.
 
 Preact is not a script tag either, nor optional: it is an ES module that
 `js/files/viewer-chrome-view.js` imports by relative path (`../../vendor/preact.js`),
@@ -46,8 +47,8 @@ unchanged. `htm.d.ts` types its one export. The module carries no notice:
 | `htm.js` | htm | 3.1.1 | Apache-2.0 | `dist/htm.mjs` in the npm package (the same file as `examples/web_extensions/vendor/htm.js`) |
 
 Integrity (sha384 — the same values pinned as `integrity=` attributes on
-the script tags in `templates/index.html`, or for ECharts as `ECHARTS_SRI`
-in `js/render/charts.js`):
+the script tags in `templates/index.html`, or for ECharts and mermaid as
+`ECHARTS_SRI` in `js/render/charts.js` and `MERMAID_SRI` in `js/render/diagrams.js`):
 
 ```
 purify.min.js     sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3

@@ -1493,7 +1493,9 @@ def test_ui_true_serves_bundled_page_and_static() -> None:
     resp = c.get("/")
     page = resp.text
     assert "<html" in page.lower()
-    assert "mermaid" in page.lower()  # diagram rendering library is bundled in
+    assert "vendor/marked.min.js" in page  # the markdown renderer is bundled in
+    # Mermaid (2.6 MB) loads on the first diagram, not with every page.
+    assert "mermaid.min.js" not in page
     # The shell must revalidate so a new build's version-stamped asset URLs are
     # picked up right after an upgrade (see _asset_token in app.py).
     assert resp.headers["cache-control"] == "no-cache"
@@ -1511,6 +1513,51 @@ def test_ui_true_serves_bundled_page_and_static() -> None:
     favicon = c.get(f"/static/{token}/favicon.svg")
     assert favicon.status_code == 200
     assert favicon.headers["content-type"].startswith("image/svg+xml")
+
+
+def test_static_assets_are_gzipped_when_the_browser_accepts_it(tmp_path) -> None:
+    import os
+
+    from fastapi import FastAPI
+
+    from lovia.web.app import _ImmutableStaticFiles
+
+    (tmp_path / "big.js").write_text("export const x = 1;\n" * 200)
+    (tmp_path / "small.js").write_text("export {};\n")
+    app = FastAPI()
+    app.mount("/s", _ImmutableStaticFiles(directory=str(tmp_path)))
+    c = TestClient(app)
+    gz = {"accept-encoding": "gzip, deflate, br"}
+
+    r = c.get("/s/big.js", headers=gz)
+    assert r.headers["content-encoding"] == "gzip"
+    assert r.headers["content-type"].startswith("text/javascript")
+    assert "immutable" in r.headers["cache-control"]
+    assert r.headers["vary"] == "Accept-Encoding"
+    assert int(r.headers["content-length"]) < 200  # 4,000 bytes of one line, compressed
+    assert r.text == (tmp_path / "big.js").read_text()  # httpx decoded it
+
+    plain = c.get("/s/big.js", headers={"accept-encoding": "identity"})
+    assert "content-encoding" not in plain.headers
+    assert plain.headers["content-length"] == "4000"
+    refused = c.get("/s/big.js", headers={"accept-encoding": "gzip;q=0"})
+    assert "content-encoding" not in refused.headers
+    assert "content-encoding" not in c.get("/s/small.js", headers=gz).headers
+    ranged = c.get("/s/big.js", headers={**gz, "range": "bytes=0-9"})
+    assert "content-encoding" not in ranged.headers
+
+    # An edit while the server runs (development) is served fresh, not the
+    # copy compressed before it.
+    (tmp_path / "big.js").write_text("export const y = 2;\n" * 300)
+    st = (tmp_path / "big.js").stat()
+    os.utime(tmp_path / "big.js", ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    again = c.get("/s/big.js", headers=gz)
+    assert again.headers["content-encoding"] == "gzip"
+    assert again.text == "export const y = 2;\n" * 300
+    # A revalidation still answers 304 (Last-Modified is kept; ETag is not).
+    assert "etag" not in again.headers
+    since = {**gz, "if-modified-since": again.headers["last-modified"]}
+    assert c.get("/s/big.js", headers=since).status_code == 304
 
 
 def test_build_api_router_is_embeddable() -> None:

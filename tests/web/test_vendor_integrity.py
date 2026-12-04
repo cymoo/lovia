@@ -22,7 +22,10 @@ VENDOR = WEB / "static" / "vendor"
 TEMPLATE = WEB / "templates" / "index.html"
 MANIFEST = VENDOR / "README.md"
 # Loaded on demand by a module (not a template <script>), which pins the hash.
-LAZY = {"echarts.min.js": WEB / "static" / "js" / "render" / "charts.js"}
+LAZY = {
+    "echarts.min.js": WEB / "static" / "js" / "render" / "charts.js",
+    "mermaid.min.js": WEB / "static" / "js" / "render" / "diagrams.js",
+}
 # ES modules imported by relative path: a static import takes no integrity,
 # so the manifest's hash is their only pin. Each with one module importing it.
 MODULES = {

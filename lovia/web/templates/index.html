@@ -47,14 +47,13 @@
        on intranets and behind firewalls. `integrity` guards against
        corrupted/tampered vendor files; tests/web/test_vendor_integrity.py
        keeps these hashes, the files, and the README manifest in sync.
-       `defer` keeps the 2.6 MB mermaid bundle off the first paint; all four
-       stay optional — if one fails to load (or fails its hash), chat.js
-       falls back to escaped plain text and skips highlighting/diagrams
-       instead of dying. -->
+       All three stay optional — if one fails to load (or fails its hash),
+       chat.js falls back to escaped plain text and skips highlighting
+       instead of dying. Mermaid and ECharts are not here: their renderers
+       inject them on the first diagram or chart. -->
   <script defer src="{{ url_for('static', path='vendor/purify.min.js').path }}" integrity="sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3"></script>
   <script defer src="{{ url_for('static', path='vendor/marked.min.js').path }}" integrity="sha384-QsSpx6a0USazT7nK7w8qXDgpSAPhFsb2XtpoLFQ5+X2yFN6hvCKnwEzN8M5FWaJb"></script>
   <script defer src="{{ url_for('static', path='vendor/highlight.min.js').path }}" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp"></script>
-  <script defer src="{{ url_for('static', path='vendor/mermaid.min.js').path }}" integrity="sha384-zkWMJO4sgpPUzyuOgDx8HB/K55glbAwajEpk1Go2NWRuPkPA/wIhoEJTuSkmOYrV"></script>
   <!-- Extension blocks (head, sidebar_header, sidebar_nav, sidebar_footer,
        topbar_actions, composer_actions, welcome, body_end) are filled by a
        ChatUI override that extends "lovia/index.html". The public contract is

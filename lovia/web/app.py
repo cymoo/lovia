@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import gzip
 import hashlib
 import inspect
 import mimetypes
@@ -14,6 +16,8 @@ from typing import TYPE_CHECKING, Any, Mapping
 try:
     from fastapi import Depends, FastAPI, HTTPException, Request
     from fastapi.staticfiles import StaticFiles
+    from starlette.datastructures import Headers
+    from starlette.responses import FileResponse, Response
 except ImportError as exc:  # pragma: no cover - depends on optional env
     from ._deps import raise_missing_web_extra
 
@@ -80,20 +84,70 @@ def _register_web_mimetypes() -> None:
 _register_web_mimetypes()
 
 
+_GZIP_TYPES = ("text/", "application/json", "image/svg+xml")
+_GZIP_MIN = 1024
+
+
+def _accepts_gzip(header: str) -> bool:
+    for part in header.lower().split(","):
+        name, _, q = part.partition(";")
+        if name.strip() == "gzip":
+            return q.replace(" ", "") not in ("q=0", "q=0.0", "q=0.00", "q=0.000")
+    return False
+
+
 class _ImmutableStaticFiles(StaticFiles):
-    """``StaticFiles`` that marks successful responses immutable.
+    """``StaticFiles`` that marks successful responses immutable, and gzips text.
 
     Paired with the version-stamped mount path in :func:`create_app`, this gives
     the bundled UI proper cache-busting: assets cache forever, and an upgrade
     changes their URLs so the browser fetches the new module graph with no manual
     cache clear. 404/405 responses are left alone.
+
+    The UI is ~150 unbundled modules plus vendored libraries, about 3x smaller
+    gzipped. Each file is compressed once and kept in memory, keyed by its
+    mtime and size so an edit during development is served fresh.
     """
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._gzipped: dict[str, tuple[tuple[int, int], bytes]] = {}
 
     async def get_response(self, path: str, scope: Any) -> Any:
         response = await super().get_response(path, scope)
-        if getattr(response, "status_code", None) == 200:
-            response.headers["Cache-Control"] = _IMMUTABLE_CACHE
+        if getattr(response, "status_code", None) != 200:
+            return response
+        response.headers["Cache-Control"] = _IMMUTABLE_CACHE
+        response.headers["Vary"] = "Accept-Encoding"
+        headers = Headers(scope=scope)
+        if (
+            isinstance(response, FileResponse)
+            and scope["method"] == "GET"
+            and "range" not in headers
+            and _accepts_gzip(headers.get("accept-encoding", ""))
+        ):
+            return await self._gzip(response)
         return response
+
+    async def _gzip(self, response: FileResponse) -> Response:
+        st = response.stat_result
+        ctype = response.headers.get("content-type", "")
+        if st is None or st.st_size < _GZIP_MIN or not ctype.startswith(_GZIP_TYPES):
+            return response
+        key, version = str(response.path), (st.st_mtime_ns, st.st_size)
+        cached = self._gzipped.get(key)
+        if cached is None or cached[0] != version:
+            data = await asyncio.to_thread(Path(response.path).read_bytes)
+            body = await asyncio.to_thread(gzip.compress, data, 6, mtime=0)
+            self._gzipped[key] = cached = (version, body)
+        # No ETag: the file's ETag names the uncompressed bytes. Last-Modified still
+        # lets a revalidation answer 304.
+        keep = {
+            k: v
+            for k, v in response.headers.items()
+            if k not in ("content-length", "etag")
+        }
+        return Response(cached[1], headers={**keep, "content-encoding": "gzip"})
 
 
 class _AssetFiles(StaticFiles):

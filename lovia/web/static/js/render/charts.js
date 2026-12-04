@@ -17,7 +17,7 @@
 
 import { registerRenderer } from './components.js';
 import { csvBlob, figure, save, staticFigure } from './figure.js';
-import { pageConfig } from '../core/page-config.js';
+import { loadVendorScript } from './vendor-script.js';
 import { escapeHtml } from '../core/util.js';
 
 // Same as SERIES_TYPES in lovia/web/charts.py (a test keeps them equal).
@@ -229,30 +229,9 @@ export function optionRows(option) {
 
 // ---- Loading ----------------------------------------------------------------
 
-/** @type {Promise<any> | null} */
-let _loading = null;
-
-function staticBase() {
-  const base = pageConfig.static_base;
-  return typeof base === 'string' ? base : '/static/';
-}
-
 /** @returns {Promise<any>} The ECharts global, injected on first use. */
 function loadEcharts() {
-  if (typeof echarts !== 'undefined') return Promise.resolve(echarts);
-  _loading ??= new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = staticBase() + ECHARTS_FILE;
-    s.integrity = ECHARTS_SRI;
-    s.onload = () =>
-      typeof echarts !== 'undefined' ? resolve(echarts) : reject(new Error('ECharts did not load'));
-    s.onerror = () => {
-      _loading = null; // a later chart may retry (e.g. after a network blip)
-      reject(new Error('could not load ECharts'));
-    };
-    document.head.append(s);
-  });
-  return _loading;
+  return loadVendorScript(ECHARTS_FILE, ECHARTS_SRI, 'echarts');
 }
 
 // ---- Theme --------------------------------------------------------------------

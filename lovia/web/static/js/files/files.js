@@ -21,16 +21,10 @@
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api, apiError } from '../core/api.js';
-import {
-  CHAT_MIN_W,
-  copyCodeBlock,
-  copyToClipboard,
-  menuOpen,
-  openImageLightbox,
-  openMenu,
-  setSidebarAutoCollapsed,
-  widthDivider,
-} from '../ui/ui.js';
+import { copyCodeBlock, copyToClipboard } from '../ui/copy.js';
+import { openImageLightbox } from '../ui/dialog.js';
+import { CHAT_MIN_W, isPhone, setSidebarAutoCollapsed, widthDivider } from '../ui/layout.js';
+import { menuOpen, openMenu } from '../ui/menu.js';
 import { toast } from '../ui/toast.js';
 import { icon } from '../ui/icons.js';
 import { isRemote, scopeRoot } from '../core/workspaces.js';
@@ -155,7 +149,6 @@ function revOf(path) {
 const WIDTH_KEY = 'lovia-files-w';
 const MIN_W = 300;
 
-const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
 const panelWidth = () => els.panel.getBoundingClientRect().width;
 
 /**
@@ -174,7 +167,7 @@ function applyWidth(px, beside = false) {
 // Three columns need room. When the panel opens (or the window shrinks) on a
 // viewport too tight for sidebar + panel + a comfortable chat column, it
 // claims the sidebar's space; the claim is released on close or once there
-// is room, and beaten by an explicit expand (the two layers live in ui.js).
+// is room, and beaten by an explicit expand (the two layers live in ui/layout.js).
 // A divider drag never claims — the user is arranging the columns, and each
 // drag stops short of the chat column instead — but may give the room back.
 // `release` only lets go.
@@ -1702,7 +1695,7 @@ function openMore(anchor) {
     return !b.classList.contains('lv-hidden') && !b.getClientRects().length;
   };
   const f = fileViewing();
-  /** @type {(import('../ui/ui.js').MenuItem | null)[]} */
+  /** @type {(import('../ui/menu.js').MenuItem | null)[]} */
   const items = [];
   if (f && folded('files-md-toggle')) {
     items.push({

@@ -1,5 +1,5 @@
 // appearance.js — Settings → Appearance: how this browser draws lovia. Theme
-// (ui.js keeps it), and a few looks kept in localStorage as one object:
+// (ui/theme.js keeps it), and a few looks kept in localStorage as one object:
 // accent, background tone, message text size, message font, chat width.
 // What it decides is looks.js's; the pane is drawn with Preact.
 //
@@ -11,7 +11,7 @@
 import { render } from '../../vendor/preact.js';
 import { useState } from '../../vendor/preact-hooks.js';
 import { t } from '../core/i18n.js';
-import { setThemePref, syncThemeColor, themePref } from '../ui/ui.js';
+import { setThemePref, syncThemeColor, themePref } from '../ui/theme.js';
 import { Segmented, SettingsGroup, SettingsRow } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { DEFAULT, LOOKS, keptLooks, nothingToReset, readLooks } from './looks.js';

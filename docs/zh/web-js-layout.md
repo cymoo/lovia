@@ -123,7 +123,7 @@
 | `js/toast.js` | `js/ui/toast.js` |
 | `js/tool-views.js` | `js/render/tool-views.js` |
 | `js/tools.js` | `js/render/tools.js` |
-| `js/ui.js` | `js/ui/ui.js` |
+| `js/ui.js` | `js/ui/ui.js`；0.9.362 起拆为 `js/ui/theme.js`、`layout.js`（侧栏与栏宽）、`dialog.js`、`menu.js` 和 `copy.js` |
 | `js/util.js` | `js/core/util.js` |
 | `js/viewer-chrome-view.js` | `js/files/viewer-chrome-view.js` |
 | `js/viewer-chrome.js` | `js/files/viewer-chrome.js` |

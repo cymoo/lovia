@@ -10,7 +10,7 @@
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useMemo, useRef } from '../../vendor/preact-hooks.js';
 import { t } from '../core/i18n.js';
-import { addCodeBlockControls } from '../ui/ui.js';
+import { addCodeBlockControls } from '../ui/copy.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
 import { highlightIn, renderMarkdownInto } from '../core/util.js';

@@ -8,7 +8,7 @@ import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
 import { focusLost } from '../ui/form-view.js';
 import { icon } from '../ui/icons.js';
-import { openMenu } from '../ui/ui.js';
+import { openMenu } from '../ui/menu.js';
 import {
   chatRoot,
   draftRoot,
@@ -80,7 +80,7 @@ function openChipMenu(chip) {
     const refocus = () => {
       if (focusLost()) chip.focus();
     };
-    /** @type {(import('../ui/ui.js').MenuItem | null)[]} */
+    /** @type {(import('../ui/menu.js').MenuItem | null)[]} */
     const items = pickOrder(groups, list.workspaces).map((w) => ({
       label: workspaceName(w.root),
       icon: icon(workspaceGlyph(w.root), { size: 15 }),

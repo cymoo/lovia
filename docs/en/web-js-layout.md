@@ -132,7 +132,7 @@ does something you need, ask for it on `window.lovia` instead.
 | `js/toast.js` | `js/ui/toast.js` |
 | `js/tool-views.js` | `js/render/tool-views.js` |
 | `js/tools.js` | `js/render/tools.js` |
-| `js/ui.js` | `js/ui/ui.js` |
+| `js/ui.js` | `js/ui/ui.js`; since 0.9.362 split into `js/ui/theme.js`, `layout.js` (the sidebar and column widths), `dialog.js`, `menu.js` and `copy.js` |
 | `js/util.js` | `js/core/util.js` |
 | `js/viewer-chrome-view.js` | `js/files/viewer-chrome-view.js` |
 | `js/viewer-chrome.js` | `js/files/viewer-chrome.js` |

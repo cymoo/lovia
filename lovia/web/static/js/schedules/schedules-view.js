@@ -14,7 +14,8 @@ import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
-import { confirmDialog, openMenu } from '../ui/ui.js';
+import { confirmDialog } from '../ui/dialog.js';
+import { openMenu } from '../ui/menu.js';
 import { describeTrigger, displayName } from './schedule-time.js';
 import { openScheduleForm } from './schedule-form-view.js';
 import { Button } from './schedule-parts.js';
@@ -100,7 +101,7 @@ function duplicate(s) {
  * @param {{ run?: boolean }} [opts]
  */
 function moreMenu(at, s, done, { run = true } = {}) {
-  /** @type {(import('../ui/ui.js').MenuItem | null)[]} */
+  /** @type {(import('../ui/menu.js').MenuItem | null)[]} */
   const items = [];
   if (run) {
     items.push({ label: t('sched.runNow'), icon: icon('play', { size: 15 }), onSelect: () => runNow(s, done) });

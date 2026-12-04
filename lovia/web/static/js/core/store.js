@@ -60,7 +60,7 @@ export const store = {
   // generated server-side, so the chat view knows to poll for it.
   titlePending: false,
   // The RESOLVED theme on screen (light/dark). 'system' (or nothing) stored
-  // means "follow the OS"; ui.js owns preference handling after boot.
+  // means "follow the OS"; ui/theme.js owns preference handling after boot.
   theme: (() => {
     const saved = localStorage.getItem("lovia-theme");
     if (saved === "light" || saved === "dark") return saved;

@@ -195,12 +195,12 @@ export function TextInput(props) {
 }
 
 /**
- * A radio group drawn as a segmented strip (ui.js's `segmented`).
+ * A radio group drawn as a segmented strip.
  * @param {{ label: string, options: [string, string][], value: string,
  *   onPick: (v: string) => void, disabled?: boolean }} props
  */
 export function Segmented({ label, options, value, onPick, disabled = false }) {
-  // Not ui.js's `seg-` names: a radio group is every radio of one name.
+  // A name of its own: a radio group is every radio of one name.
   const [name] = useState(() => `form-seg-${++_segments}`);
   // `defaultValue`, the attribute: Preact skips a `value` equal to the
   // property's, and a radio without one reads "on" — so "on" was never set.

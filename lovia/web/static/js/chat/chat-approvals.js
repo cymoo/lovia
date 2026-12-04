@@ -6,8 +6,8 @@ import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api } from '../core/api.js';
 import { toast } from '../ui/toast.js';
-import { showDialog } from '../ui/ui.js';
-import { render } from '../../vendor/preact.js';
+import { showDialog } from '../ui/dialog.js';
+import { html } from '../ui/preact-html.js';
 import { switchSession } from '../sidebar/sessions.js';
 import {
   badgeFace,
@@ -17,7 +17,7 @@ import {
   rememberedFace,
   trayAnnouncement,
 } from './approval-card.js';
-import { drawApprovalCard, drawGrants, drawTaskTray } from './approval-card-view.js';
+import { Grants, drawApprovalCard, drawTaskTray } from './approval-card-view.js';
 import { pendingTaskApprovals } from './approvals.js';
 import { announce, promptEl } from './chat-dom.js';
 
@@ -210,9 +210,7 @@ export async function showGrants() {
     toast(err.message || t('grants.loadFailed'), { type: 'error' });
     return;
   }
-  const body = document.createElement('div');
-  body.className = 'lv-grants';
-  drawGrants(body, grants, async (grant) => {
+  const revoke = async (/** @type {import('./approval-card.js').Grant} */ grant) => {
     try {
       await api.revokeGrant(store.sessionId, grant.scope, grant.context);
       return true;
@@ -220,11 +218,19 @@ export async function showGrants() {
       toast(err.message || t('grants.revokeFailed'), { type: 'error' });
       return false;
     }
+  };
+  /** @type {HTMLDialogElement | null} */
+  let dialog = null;
+  dialog = showDialog({
+    body: html`
+      <div class="lv-grants">
+        <${Grants} grants=${grants} revoke=${revoke} />
+      </div>
+    `,
+    actions: html`
+      <button type="button" class="lv-btn lv-btn-primary" onClick=${() => dialog?.close()}>
+        ${t('dialog.close')}
+      </button>
+    `,
   });
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'lv-btn lv-btn-primary';
-  close.textContent = t('dialog.close');
-  const dialog = showDialog({ body, actions: close, onClose: () => render(null, body) });
-  close.addEventListener('click', () => dialog.close());
 }

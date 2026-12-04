@@ -31,7 +31,7 @@
           document.documentElement.setAttribute('data-lv-' + k, a[k]);
         }
       }
-      // Likewise the dragged sidebar width (js/ui/ui.js), so it doesn't slide
+      // Likewise the dragged sidebar width (js/ui/layout.js), so it doesn't slide
       // from the default on every load.
       var w = parseInt(localStorage.getItem('lovia-sidebar-w'), 10);
       if (w > 0) document.documentElement.style.setProperty('--lv-sidebar-w', w + 'px');

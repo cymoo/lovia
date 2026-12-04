@@ -9,7 +9,7 @@
 // shell.js's.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
-import { showDialog } from '../ui/ui.js';
+import { showDialog } from '../ui/dialog.js';
 import { t, languages, langPref, setLangPref } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
 import { store } from '../core/store.js';
@@ -390,31 +390,28 @@ export function openSettings(initialTab = 'general', opts = {}) {
   const ids = tabGroups({ memory, configure: store.canConfigure });
   const groups = ids.map((group) => group.map((id) => ({ id, label: t(tabLabel(id)), build: builds[id] })));
 
-  const shell = document.createElement('div');
-  shell.className = 'lv-settings-shell';
   /** @type {HTMLDialogElement | null} */
   let dialog = null;
-  render(
-    html`
-      <${SettingsShell}
-        groups=${groups}
-        start=${startTab(ids, initialTab)}
-        onClose=${() => dialog?.close()}
-      />
+  dialog = showDialog({
+    body: html`
+      <div class="lv-settings-shell">
+        <${SettingsShell}
+          groups=${groups}
+          start=${startTab(ids, initialTab)}
+          onClose=${() => dialog?.close()}
+        />
+      </div>
     `,
-    shell,
-  );
-  dialog = showDialog({ body: shell });
+  });
   dialog.classList.add('lv-dialog-xl');
   // Escape in a tab's form is its Back; the next Escape closes Settings. The
   // browser sends `cancel` to the top modal only, wherever focus is.
   dialog.addEventListener('cancel', (e) => {
-    const back = /** @type {HTMLElement | null} */ (shell.querySelector('#settings-pane .lv-cfg-back'));
+    const back = /** @type {HTMLElement | null} */ (dialog?.querySelector('#settings-pane .lv-cfg-back'));
     if (!back || !e.cancelable) return;
     e.preventDefault();
     back.click();
   });
-  dialog.addEventListener('close', () => render(null, shell));
   return dialog;
 }
 

@@ -9,7 +9,8 @@
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
-import { confirmDialog, openMenu } from '../ui/ui.js';
+import { confirmDialog } from '../ui/dialog.js';
+import { openMenu } from '../ui/menu.js';
 import { toast } from '../ui/toast.js';
 import { formatTimeSmart, normalizeRel } from '../core/util.js';
 import { isRemote, scopeRoot } from '../core/workspaces.js';

@@ -44,7 +44,7 @@ import {
 import { html } from '../ui/preact-html.js';
 import { store } from '../core/store.js';
 import { toast } from '../ui/toast.js';
-import { confirmDialog } from '../ui/ui.js';
+import { confirmDialog } from '../ui/dialog.js';
 
 /** @typedef {import('./models-pane.js').Draft} Draft */
 /** @typedef {{ name: 'list' } | { name: 'form', id: string | null, key: number }} View */

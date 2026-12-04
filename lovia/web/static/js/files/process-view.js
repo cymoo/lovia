@@ -11,7 +11,7 @@ import { api } from '../core/api.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
-import { copyToClipboard } from '../ui/ui.js';
+import { copyToClipboard } from '../ui/copy.js';
 import { formatDateTime } from '../core/util.js';
 import { Elapsed } from './background-view.js';
 import { PAGE_CHARS, POLL_MAX_MS, POLL_MS, processInfo, readPage } from './background-pages.js';

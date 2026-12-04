@@ -12,6 +12,7 @@
 
 import { registerRenderer } from './components.js';
 import { csvBlob, figure, save, staticFigure } from './figure.js';
+import { copyToClipboard } from '../ui/copy.js';
 import { icon } from '../ui/icons.js';
 import { toast } from '../ui/toast.js';
 import { escapeHtml } from '../core/util.js';
@@ -176,8 +177,6 @@ function renderTable(el, props, ctx) {
   let view = rows;
 
   const copy = tool(L.copy, '', async () => {
-    // Loaded on use: ui.js reads `window` at import, which the node tests lack.
-    const { copyToClipboard } = await import('../ui/ui.js');
     await copyToClipboard(toTsv([columns, ...view]));
     toast(L.copied);
   });

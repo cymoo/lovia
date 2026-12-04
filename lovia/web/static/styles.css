@@ -1339,7 +1339,7 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
   background: linear-gradient(to right, transparent, var(--lv-row-bg));
   pointer-events: none;
 }
-/* ---- Popup menu (ui.js openMenu) ---------------------------------------- */
+/* ---- Popup menu (ui/menu.js openMenu) ----------------------------------- */
 .lv-popup-menu {
   position: fixed;
   inset: auto;
@@ -1385,6 +1385,10 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
 .lv-popup-menu-item.lv-danger:hover,
 .lv-popup-menu-item.lv-danger:focus-visible {
   background: var(--lv-danger-soft);
+}
+/* Holds an item's icon markup; the icon itself is the flex item. */
+.lv-popup-menu-icon {
+  display: contents;
 }
 .lv-popup-menu-label {
   flex: 1;
@@ -4489,6 +4493,13 @@ dialog.lv-custom-dialog::backdrop {
 }
 .lv-dialog-body p {
   margin: 0 0 14px;
+}
+/* What confirmDialog and promptDialog ask (ui/dialog.js). */
+.lv-dialog-body .lv-dialog-ask {
+  margin: 0;
+}
+.lv-dialog-ask + .lv-dialog-input {
+  margin-top: 8px;
 }
 .lv-dialog-input {
   width: 100%;
@@ -9054,7 +9065,7 @@ body.lv-files-resizing {
   font-size: 12px;
   font-family: var(--lv-mono);
 }
-/* Segmented control (ui.js segmented): a pill track of native radios, the
+/* Segmented control (form-view.js Segmented): a pill track of native radios, the
    chosen one raised — the files-panel tabs' look. */
 .lv-seg-control {
   display: inline-flex;

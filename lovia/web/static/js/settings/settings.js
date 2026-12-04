@@ -17,8 +17,11 @@ import { glyph } from '../ui/glyph.js';
 import { api } from '../core/api.js';
 import { Segmented, Select, SettingsGroup, SettingsRow, Switch, cls, message } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
-import { buildSearchPane, buildSkillsPane, cfg, loadConfig } from './model-config.js';
+import { cfg, loadConfig } from './model-config.js';
+import { saveQueue } from './save-queue.js';
 import { buildAboutPane } from './about-pane-view.js';
+import { buildSearchPane } from './search-pane-view.js';
+import { buildSkillsPane } from './skills-pane-view.js';
 import { buildModelsPane } from './models-pane-view.js';
 import { buildAssistantPane } from './assistant-config.js';
 import { mcpPane } from './mcp-config.js';
@@ -182,9 +185,9 @@ function GeneralPane() {
 
 /**
  * General's server rows — Keep awake, System proxy: config.json, so only
- * where Settings edits it; saved as picked. Drawn from the config as it was
- * when drawn: a save that succeeds draws nothing, one refused draws them
- * anew from what is saved.
+ * where Settings edits it; saved as picked, one at a time. Drawn from the
+ * config as it was when drawn: a save that succeeds draws nothing, one
+ * refused draws them anew from what is saved once no save is on its way.
  */
 function ServerRows() {
   const [config, setConfig] = useState(cfg);
@@ -214,29 +217,26 @@ function ServerRows() {
 function ServerRowsOf({ config, redraw }) {
   const [proxy, setProxy] = useState(() => proxyPick(config));
   const [awake, setAwake] = useState(() => !!config.keep_awake?.on);
-  // A fix for picks made faster than they are saved would queue them here,
-  // as Web search does.
-  const pickProxy = async (/** @type {string} */ val) => {
+  const [save] = useState(() =>
+    saveQueue({
+      failed: (err) => toast(message(err), { type: 'error' }),
+      refresh: loadConfig,
+      redraw, // back to what is saved
+    }),
+  );
+  const pickProxy = (/** @type {string} */ val) => {
     setProxy(val);
-    try {
+    void save(async () => {
       await api.setProxy({ trust_env: val === 'on' });
       await loadConfig();
-    } catch (err) {
-      toast(message(err), { type: 'error' });
-      await loadConfig().catch(() => {});
-      redraw(); // back to what is saved
-    }
+    });
   };
-  const flipAwake = async (/** @type {boolean} */ on) => {
+  const flipAwake = (/** @type {boolean} */ on) => {
     setAwake(on);
-    try {
+    void save(async () => {
       await api.setKeepAwake({ on });
-    } catch (err) {
-      toast(message(err), { type: 'error' });
-      setAwake(!on);
-      return;
-    }
-    await loadConfig().catch(() => {}); // saved either way
+      await loadConfig().catch(() => {}); // saved either way
+    });
   };
   // Keep awake, first: only where the server's machine can be kept from
   // sleeping.

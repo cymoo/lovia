@@ -11,6 +11,7 @@ import { exportSessionHtml, exportFilename } from '../chat/export.js';
 import { notificationsEnabled, playCompletionSound } from '../settings/settings.js';
 import { canAddWorkspace, setCollapsed, sidebarGroups } from '../core/workspaces.js';
 import { addWorkspaceDialog } from '../workspaces/dialogs.js';
+import { groupMenu } from '../workspaces/folder-menu.js';
 import { closeView, currentView, openView } from '../core/views.js';
 import { OPEN_SESSION_EVENT } from '../render/builtin-views.js';
 import { GROUP_PAGE, drawKey, firstLoaded, focusAfter, labelView, listBody, listed } from './session-list.js';
@@ -733,6 +734,31 @@ function rowTarget(before, id) {
   return to ? rowButton(to, '.lv-session-main') : listControl();
 }
 
+/** The groups drawn, in order. */
+function groupEls() {
+  return /** @type {HTMLElement[]} */ ([...(sessionsList?.querySelectorAll('.lv-ws-group') ?? [])]);
+}
+
+/**
+ * After a folder group's action, focus lost on the way (the menu closed, a
+ * dialog did) goes back to the group's "⋯" — or, once the group has left the
+ * list, to the heading of the group in its place, or a control always there.
+ * @param {Promise<unknown>} action
+ * @param {string} key The group's.
+ */
+async function keepGroupFocus(action, key) {
+  const before = groupEls().map((el) => el.dataset.key ?? '');
+  await action;
+  aimFocus(() => {
+    const groups = groupEls();
+    const to = focusAfter(before, key, groups.map((el) => el.dataset.key ?? ''));
+    const head = groups.find((el) => el.dataset.key === to)?.querySelector('.lv-ws-group-head');
+    if (!head) return listControl();
+    const more = to === key ? head.querySelector('[aria-haspopup="menu"]') : null;
+    return /** @type {HTMLElement | null} */ (more ?? head.querySelector('.lv-ws-group-toggle'));
+  });
+}
+
 /** No row to focus: the first group's toggle, else New chat. @returns {HTMLElement | null} */
 function listControl() {
   const toggle = /** @type {HTMLElement | null | undefined} */ (
@@ -747,6 +773,8 @@ const _listActions = {
   open: (id) => void switchSession(id),
   /** @param {any} s */
   chatMenu: (s) => chatActions(s, true),
+  /** @param {import('../core/workspaces.js').SidebarGroup} g */
+  groupMenu: (g) => groupMenu(g, (action) => void keepGroupFocus(action, g.key)),
   /** @param {boolean} grouped */
   viewMenu: (grouped) => viewMenu(grouped),
   /** @param {string} key @param {boolean} fold */

@@ -14,6 +14,7 @@ import {
   workspaceList,
   workspaceName,
 } from '../core/workspaces.js';
+import { focusLost } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
 import { OTHER, linkChoices, linkRoot, pathPlaceholder } from './dialogs-model.js';
@@ -56,6 +57,11 @@ export function LinkChats({ ids, name, hints, actions, isOpen, close, onLinked }
     } catch (err) {
       fail(folderError(err));
       setBusy(false);
+      // Focus fell from the button while it was off: on to what was picked.
+      if (focusLost()) {
+        const at = picked === OTHER ? browser.input.current : group.current?.querySelector('input:checked');
+        /** @type {HTMLElement | null | undefined} */ (at)?.focus();
+      }
       return;
     }
     for (const sid of answer.associated || []) noteRoot(sid, answer.root);

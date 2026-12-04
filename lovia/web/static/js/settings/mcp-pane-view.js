@@ -21,6 +21,7 @@ import {
   GhostButton,
   ReadOnlyNotice,
   Segmented,
+  Switch,
   cls,
   focusLost,
   message,
@@ -114,37 +115,32 @@ function TestingLine() {
 }
 
 /**
- * An on/off switch. A flip shows until its write is answered; then the
- * switch says what the config does.
+ * A server's on/off switch. A flip shows until its write is answered; then
+ * the switch says what the config does.
  * @param {{ on: boolean, label: string, title?: string, disabled: boolean,
  *   onFlip: (on: boolean) => Promise<void> }} props
  */
-function Switch({ on, label, title = undefined, disabled, onFlip }) {
+function ServerSwitch({ on, label, title = undefined, disabled, onFlip }) {
   const [flipped, setFlipped] = useState(/** @type {boolean | null} */ (null));
   const flips = useRef(0);
   const shown = flipped ?? on;
-  const flip = async () => {
+  const flip = async (/** @type {boolean} */ next) => {
     const mine = ++flips.current;
-    setFlipped(!shown);
+    setFlipped(next);
     try {
-      await onFlip(!shown);
+      await onFlip(next);
     } finally {
       if (flips.current === mine) setFlipped(null);
     }
   };
   return html`
-    <button
-      class="lv-switch"
-      type="button"
-      role="switch"
-      aria-checked=${String(shown)}
-      aria-label=${label}
+    <${Switch}
+      on=${shown}
+      onFlip=${flip}
+      label=${label}
       title=${title}
       disabled=${disabled}
-      onClick=${flip}
-    >
-      <span class="lv-switch-knob"></span>
-    </button>
+    />
   `;
 }
 
@@ -300,7 +296,7 @@ function ServerRow({ server: s, writable, testing, here = undefined, actions }) 
           />
         `}
       </div>
-      <${Switch}
+      <${ServerSwitch}
         on=${row.on}
         label=${row.switchLabel}
         title=${t(row.on ? 'mcp.turnOff' : 'mcp.turnOn')}
@@ -335,7 +331,7 @@ function OwnRow({ server: s, writable, actions }) {
           <pre class="lv-mcp-entry">${row.entry}</pre>
         </details>
       </div>
-      <${Switch}
+      <${ServerSwitch}
         on=${row.on}
         label=${t('pmcp.switch', { name: s.name })}
         disabled=${row.switchOff}

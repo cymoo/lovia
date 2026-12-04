@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js'
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
 import { reloadWorkspaces, workspaceList, workspaceName } from '../core/workspaces.js';
-import { cls } from '../ui/form-view.js';
+import { cls, focusLost } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
 import {
@@ -76,6 +76,8 @@ export function AddWorkspace({ actions, close, onAdded }) {
       if ('text' in failure) fail(failure.text);
       else if (front() === at) browser.showUnreachable(err);
       setBusy(null);
+      // Focus fell from the button while it was off: on to the path to fix.
+      if (focusLost()) browser.input.current?.focus();
       return;
     }
     onAdded(added);

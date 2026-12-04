@@ -85,6 +85,13 @@ test('scope pick: a chip clicked first picks just itself; strangers are ignored'
   assert.equal(pick.state(), 'none');
 });
 
+test('scope pick: a card offered again starts from its pick, strangers left out', () => {
+  const pick = scopePick(['shell:pwd', 'shell:git'], ['shell:git', 'shell:rm']);
+  assert.equal(pick.state(), 'some');
+  assert.deepEqual(pick.picked(), ['shell:git']);
+  assert.equal(scopePick(['shell:pwd'], ['shell:pwd']).state(), 'all');
+});
+
 test('picked scopes read as a list', () => {
   assert.equal(scopeList(['shell:pwd', 'shell:git']), 'pwd and git');
   assert.equal(scopeList(['read:~/notes']), 'read ~/notes');

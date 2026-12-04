@@ -19,6 +19,7 @@ import {
   listFailed,
   listNote,
   listed,
+  retyped,
   stepInto,
   unnamed,
 } from './folder-browser.js';
@@ -103,11 +104,16 @@ export function useFolderBrowser({ onSubmit, host }) {
     inflight.current?.abort();
     draw(cleared(state.current, failed));
   };
+  const retype = () => {
+    const next = retyped(state.current);
+    if (next !== state.current) draw(next);
+  };
   /** @param {string} path */
   const take = (path) => {
     const field = input.current;
     if (!field) return;
     field.value = stepInto(path);
+    retype();
     field.focus();
     void fetchNow();
   };
@@ -122,11 +128,13 @@ export function useFolderBrowser({ onSubmit, host }) {
     showUnreachable: clear,
     take,
     typed: () => {
+      retype();
       clearTimeout(timer.current);
       timer.current = setTimeout(fetchNow, 120);
     },
     focused: () => {
-      if (!state.current.loaded) void fetchNow();
+      // Why a host can't be reached stays said: focus alone changes nothing.
+      if (!state.current.loaded && !state.current.failed) void fetchNow();
     },
     key: (e) => {
       const field = input.current;

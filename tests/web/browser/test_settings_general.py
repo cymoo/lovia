@@ -28,6 +28,7 @@ from ._settings_site import (
     checked,
     config_file,
     go_to,
+    hold_first,
     open_settings,
     pane,
     pick,
@@ -366,6 +367,32 @@ def test_a_proxy_save_answered_after_leaving_general_is_kept(
     assert saved(page, site)["proxy"]["trust_env"] is False
     go_to(page, "General")
     expect(checked(pane(page), "System proxy")).to_have_text("Direct")
+    assert error_toasts(page) == []
+
+
+def test_the_proxy_radios_carry_their_values(page: Any, site: Site) -> None:
+    load(page, site.url)
+    open_settings(page)
+    radios = segment(pane(page), "System proxy").locator("input")
+    expect(radios.nth(0)).to_have_attribute("value", "on")
+    expect(radios.nth(1)).to_have_attribute("value", "off")
+
+
+def test_proxy_picks_are_saved_one_at_a_time_in_the_order_made(
+    page: Any, site: Site
+) -> None:
+    load(page, site.url)
+    open_settings(page)
+    sent = writes_to(page, "/api/config/proxy")
+    release = hold_first(page, "/api/config/proxy")
+    pick(pane(page), "System proxy", "Direct")
+    pick(pane(page), "System proxy", "Use proxy")
+    release(2)
+    assert bodies(sent) == [{"trust_env": False}, {"trust_env": True}]
+    assert saved(page, site)["proxy"]["trust_env"] is True
+    expect(checked(pane(page), "System proxy")).to_have_text("Use proxy")
+    reopen(page)
+    expect(checked(pane(page), "System proxy")).to_have_text("Use proxy")
     assert error_toasts(page) == []
 
 

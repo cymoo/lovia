@@ -83,11 +83,6 @@ const autoresize = () => {
 };
 
 /**
- * Put `text` in the composer for the user to edit and send — what a starter
- * prompt does, and window.lovia.setDraft.
- * @param {string} text
- */
-/**
  * Whether the caret is on the textarea's first displayed line (`up`) or its
  * last — counting the lines a long paragraph wraps into, not just its line
  * breaks. A hidden copy with the textarea's text width and type measures the
@@ -127,6 +122,11 @@ function caretOnEdgeLine(ta, up) {
   return onEdge;
 }
 
+/**
+ * Put `text` in the composer for the user to edit and send — what a starter
+ * prompt does, and window.lovia.setDraft.
+ * @param {string} text
+ */
 export function setDraft(text) {
   if (!promptEl) return;
   promptEl.value = String(text ?? '');

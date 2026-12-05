@@ -2,22 +2,45 @@
 import { currentLang, t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { draftWorkspaceMode } from './composer/workspace-mode.js';
-import { cfg } from '../settings/config.js';
 import { sendModel } from './composer/model-chip.js';
 import { draftWorkspaceRoot, ensureLinked } from '../core/workspaces.js';
 import { toast } from '../ui/toast.js';
 import { api, apiError, basePath, readSSE } from '../core/api.js';
-import { copyToClipboard } from '../ui/copy.js';
-import { forkChat, loadSessions } from '../sidebar/sessions.js';
+import { loadSessions } from '../sidebar/sessions.js';
 import { offerToStopTasks } from '../sidebar/run-watch.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, noteChanged } from './changed-files.js';
 import { icon } from '../ui/icons.js';
-import { openSettings } from '../settings/settings.js';
-import { readFollowups, writeFollowups, dropFollowups } from './followup-cache.js';
+import { clearFollowups, fetchFollowups, initFollowups, maybeRestoreFollowups } from './followups.js';
+import { frameErrorCode, humanizeError, waitingErrorCode } from './run-errors.js';
 import {
-  cloneTemplate,
+  addMessageActions,
+  formatDuration,
+  initMessageFooter,
+  renderAllMessageActions,
+  renderMessageActions,
+  stampDuration,
+  updateEditButton,
+  updateRegenButton,
+} from './message-footer.js';
+import {
+  QUESTION_TOOL,
+  buildQuestionCard,
+  findQuestionNode,
+  focusQuestionCard,
+  settleQuestion,
+  suspendQuestion,
+} from './question-card.js';
+import {
+  continueRow,
+  errorNotice,
+  mcpNotice,
+  reconnectRow,
+  rejectedNote,
+  toolWaitingNote,
+} from './notice-rows.js';
+import {
   renderMarkdownInto,
   sanitizedFragment,
   toDate,
@@ -57,7 +80,6 @@ import {
   usePlanView,
 } from './plan.js';
 import { collectContext } from '../core/lovia.js';
-import { messageActionButtons, watchMessageActions } from './message-actions.js';
 import {
   configureComponents,
   rerenderComponents,
@@ -338,165 +360,7 @@ async function rewindTo(node, message) {
   runStream(message); // fire-and-forget: its own finally restores the UI
   return true;
 }
-
-/**
- * Put the edit affordance on the LAST message the user wrote, and nowhere else.
- *
- * Editing rewinds to just before the message and drops everything after it —
- * destructively, in the store. On the tail that is exactly "regenerate, but
- * with changes": it costs the one reply you are looking at (and what its
- * background tasks reported since). On an older
- * message the same hover icon silently discards every turn since, and the
- * tool calls it discards have already touched the workspace, so the surviving
- * transcript no longer describes what happened. Non-destructive editing of
- * arbitrary history needs branching (issue #150), not a confirm dialog.
- *
- * Same lifecycle as updateRegenButton.
- */
-function updateEditButton() {
-  document.querySelectorAll('.lv-btn-edit').forEach((b) => b.remove());
-  if (!store.canRewind || store.streaming || !store.sessionId || viewOnly()) return;
-  const transcriptEl = document.getElementById('transcript');
-  if (!transcriptEl) return;
-  // Confirmed turns only: a queued bubble has no ordinal to rewind to yet.
-  // A task's report is a user turn nobody wrote: the last one the user did
-  // write stays editable past it. The reports go with the rewind — the tasks
-  // behind them were started by the reply being replaced.
-  const users = transcriptEl.querySelectorAll(
-    '.lv-turn.lv-user[data-user-turn]:not(.lv-report)',
-  );
-  const last = /** @type {HTMLElement | undefined} */ (users[users.length - 1]);
-  if (last) addEditButton(last);
-}
-
-function addEditButton(node) {
-  if (!store.canRewind || viewOnly()) return;
-  const bubble = node.querySelector('.lv-bubble');
-  const footer = bubble?.querySelector(':scope > .lv-turn-footer');
-  if (!footer || footer.querySelector('.lv-btn-edit')) return;
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'lv-btn-edit';
-  btn.title = t('chat.edit');
-  btn.setAttribute('aria-label', t('chat.edit'));
-  btn.innerHTML = icon('pencil', { size: 15 });
-  btn.addEventListener('click', () => startEditUserTurn(node));
-  footer.appendChild(btn);
-}
-
-// Swap the bubble's text for an inline editor; sending rewinds to just
-// before this message and re-runs the edited text as a fresh turn.
-function startEditUserTurn(node) {
-  if (store.streaming) {
-    toast(t('chat.editBusy'), { type: 'error' });
-    return;
-  }
-  const bubble = node.querySelector('.lv-bubble');
-  const body = bubble?.querySelector('.lv-body');
-  if (!bubble || !body || node.dataset.userTurn == null) return;
-  if (bubble.querySelector('.lv-edit-area')) return; // already editing
-
-  const wrap = document.createElement('div');
-  wrap.className = 'lv-edit-area';
-  const ta = document.createElement('textarea');
-  ta.value = body.textContent;
-  ta.rows = 1;
-  ta.setAttribute('aria-label', t('chat.edit'));
-  // As tall as its text (the CSS caps it), so nothing scrolls out of sight.
-  const fit = () => {
-    ta.style.height = 'auto';
-    ta.style.height = `${ta.scrollHeight}px`;
-  };
-  ta.addEventListener('input', fit);
-  const actions = document.createElement('div');
-  actions.className = 'lv-edit-actions';
-  const hint = document.createElement('span');
-  hint.className = 'lv-edit-hint';
-  // Reports that landed since go with the rewind, whichever reply started
-  // their tasks: say so before they do.
-  let reports = false;
-  for (let n = node.nextElementSibling; n && !reports; n = n.nextElementSibling) {
-    reports = n.classList.contains('lv-report');
-  }
-  hint.textContent = t(reports ? 'chat.editHintReports' : 'chat.editHint');
-  const cancelBtn = document.createElement('button');
-  cancelBtn.type = 'button';
-  cancelBtn.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-  cancelBtn.textContent = t('dialog.cancel');
-  const sendBtn = document.createElement('button');
-  sendBtn.type = 'button';
-  sendBtn.className = 'lv-btn lv-btn-primary lv-btn-sm';
-  sendBtn.textContent = t('chat.send');
-  actions.append(hint, cancelBtn, sendBtn);
-  wrap.append(ta, actions);
-
-  const restore = () => {
-    wrap.remove();
-    body.style.display = '';
-  };
-  const commit = async () => {
-    const text = ta.value.trim();
-    if (!text) return;
-    sendBtn.disabled = true;
-    // Stopping a run is cooperative, so a rewind right after Esc waits for
-    // whatever tool was mid-flight — say so rather than looking hung.
-    sendBtn.textContent = t('chat.stopping');
-    // On success the whole transcript re-renders (editor included); only a
-    // failure leaves this editor alive — re-enable it for another try.
-    if (!(await rewindTo(node, text))) {
-      sendBtn.disabled = false;
-      sendBtn.textContent = t('chat.send');
-    }
-  };
-  cancelBtn.addEventListener('click', restore);
-  sendBtn.addEventListener('click', commit);
-  ta.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') restore();
-    else if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      commit();
-    }
-  });
-
-  body.style.display = 'none';
-  bubble.insertBefore(wrap, body);
-  fit();
-  ta.focus();
-  ta.setSelectionRange(ta.value.length, ta.value.length);
-}
-
-// One floating regenerate action on the last assistant turn: rewind to just
-// before the last user message and re-run it verbatim.
-function updateRegenButton() {
-  document.querySelector('.lv-btn-regen')?.remove();
-  if (!store.canRewind || store.streaming || !store.sessionId || viewOnly()) return;
-  const transcriptEl = document.getElementById('transcript');
-  if (!transcriptEl) return;
-  const turns = transcriptEl.querySelectorAll('.lv-turn');
-  const last = turns[turns.length - 1];
-  if (!last || !last.classList.contains('lv-assistant')) return;
-  // What the runner sent back on the way is part of the answer being redone:
-  // the turn to send again is the one before it.
-  const users = transcriptEl.querySelectorAll(
-    '.lv-turn.lv-user[data-user-turn]:not(.lv-runtime)',
-  );
-  const lastUser = /** @type {HTMLElement} */ (users[users.length - 1]);
-  // A task's report is not the user's to send again: sent from here it would
-  // be recorded as their own message.
-  if (!lastUser || lastUser.classList.contains('lv-report')) return;
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'lv-btn-regen';
-  btn.title = t('chat.regenerate');
-  btn.setAttribute('aria-label', t('chat.regenerate'));
-  btn.innerHTML = icon('refresh-cw', { size: 15 });
-  btn.addEventListener('click', () => {
-    if (store.streaming) return;
-    const text = lastUser.querySelector('.lv-body')?.textContent?.trim();
-    if (text) rewindTo(lastUser, text);
-  });
-  ensureFooter(last.querySelector('.lv-bubble'))?.appendChild(btn);
-}
+// The edit pencil and regenerate that call it: message-footer.js.
 
 // ---- Render helpers ----------------------------------------------------
 /**
@@ -864,19 +728,6 @@ function suspendApproval(id) {
 }
 
 /**
- * The run stopped at its ask_human call `id` to wait for the answer: the
- * question card stays, says so, and answering it resumes the run.
- * @param {string} id
- */
-function suspendQuestion(id) {
-  const node = findQuestionNode(id);
-  if (!node || node.classList.contains('lv-resolved')) return false;
-  const head = node.querySelector('.lv-question-head');
-  if (head) head.textContent = t('question.paused');
-  return true;
-}
-
-/**
  * The run stopped at another tool's call `id`, which put its answer off
  * (the CI, a review): there is no card to answer, so say what waits and that
  * a message resumes it.
@@ -889,9 +740,7 @@ function noteToolWaiting(id, name) {
   const bubble = row?.closest('.lv-bubble')
     ?? [...document.querySelectorAll('#transcript .lv-turn:not(.lv-user) .lv-bubble')].pop();
   if (!bubble || bubble.querySelector('.lv-run-waiting')) return;
-  const note = document.createElement('div');
-  note.className = 'lv-run-waiting';
-  note.textContent = t('run.toolWaiting', { name: name || row?.dataset.tool || '' });
+  const note = toolWaitingNote(name || row?.dataset.tool || '');
   appendBubbleContent(/** @type {HTMLElement} */ (bubble), note);
 }
 
@@ -1027,182 +876,8 @@ function focusApprovalCard(node) {
   /** @type {HTMLElement} */ (node.firstElementChild).focus({ preventScroll: true });
 }
 
-// ---- ask_human: interactive question card ------------------------------
-// The run is parked on the ask_human tool call; this card answers it over
-// POST /api/chat/answer. The plain tool card still shows the raw call — this
-// card is the interaction, resolved either by the user or by the call's
-// result event (an answer echoed back, or a timeout/cancel error).
-const QUESTION_TOOL = 'ask_human';
-
-function parseQuestion(args) {
-  try {
-    const obj = JSON.parse(args);
-    if (obj && typeof obj.question === 'string') {
-      const options = Array.isArray(obj.options)
-        ? obj.options
-            .map((o) => ({
-              label: String(o?.label ?? ''),
-              description: String(o?.description ?? ''),
-            }))
-            .filter((o) => o.label)
-        : [];
-      return {
-        question: obj.question,
-        options,
-        multi: !!obj.multi_select && options.length > 0,
-      };
-    }
-  } catch { /* not a question payload */ }
-  return null;
-}
-
-function findQuestionNode(id) {
-  const escaped = window.CSS?.escape ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&');
-  return /** @type {HTMLElement | null} */ (
-    document.querySelector(`#transcript .lv-question[data-call-id="${escaped}"]`)
-  );
-}
-
-/** Freeze the card into its answered/expired end state. */
-function settleQuestion(node, answer) {
-  if (!node || node.classList.contains('lv-resolved')) return;
-  // As an answered approval: a redraw asks the server, none uses an older answer.
-  invalidateView();
-  node.classList.add('lv-resolved');
-  const head = node.querySelector('.lv-question-head');
-  if (head) head.textContent = answer != null ? t('question.answered') : t('question.expired');
-  node.querySelector('.lv-question-options')?.remove();
-  node.querySelector('.lv-question-free')?.remove();
-  if (answer != null && answer.trim()) {
-    const echo = document.createElement('div');
-    echo.className = 'lv-question-answer';
-    echo.textContent = answer;
-    node.querySelector('.lv-question-text')?.after(echo);
-  }
-}
-
-/**
- * Build the interactive card for a parked ask_human call, or null when the
- * arguments don't parse as a question. Shared by the live event path
- * (appendQuestion) and the history/snapshot renderer, so a reloaded or
- * re-attached tab can still answer a question that is waiting server-side.
- */
-function buildQuestionCard(call) {
-  const q = parseQuestion(call.arguments);
-  if (!q) return null; // malformed args — the plain tool card still shows the call
-
-  const node = cloneTemplate('tmpl-question');
-  node.dataset.callId = call.id || '';
-  node.querySelector('.lv-question-head').textContent = t('question.waiting');
-  node.querySelector('.lv-question-text').textContent = q.question;
-  const optionsBox = node.querySelector('.lv-question-options');
-  const form = node.querySelector('.lv-question-free');
-  const input = /** @type {HTMLTextAreaElement} */ (
-    node.querySelector('.lv-question-input')
-  );
-  const send = node.querySelector('.lv-question-send');
-  send.textContent = t('question.send');
-  input.placeholder = q.options.length
-    ? t('question.placeholderWithOptions')
-    : t('question.placeholder');
-  input.setAttribute('aria-label', t('question.answerLabel'));
-
-  const submit = async (answer) => {
-    if (node.classList.contains('lv-resolved')) return;
-    try {
-      const sessionId = store.sessionId;
-      const res = await api.answer({ session_id: sessionId, answer });
-      if (res.ok) {
-        settleQuestion(node, answer);
-        // The answer resumed the run suspended on the question: follow it.
-        const body = await res.json().catch(() => null);
-        if (body?.resumed && store.sessionId === sessionId) {
-          store.emit('reconnect', sessionId);
-        }
-      } else if (res.status === 404) {
-        // Nothing pending anymore (timed out / cancelled / answered from
-        // another tab): freeze as expired; the stream's tool result tells
-        // the story.
-        settleQuestion(node, null);
-      } else {
-        throw new Error(String(res.status));
-      }
-    } catch (err) {
-      // Transient failure (network, 5xx): the question is still parked
-      // server-side, so keep the card interactive for a retry.
-      console.error(err);
-      toast(t('question.sendFailed'), { type: 'error' });
-    }
-  };
-
-  const optionRow = (opt, el) => {
-    const text = document.createElement('span');
-    text.className = 'lv-question-option-label';
-    text.textContent = opt.label;
-    el.append(text);
-    if (opt.description) {
-      const desc = document.createElement('span');
-      desc.className = 'lv-question-option-desc';
-      desc.textContent = opt.description;
-      el.append(desc);
-    }
-  };
-
-  if (q.multi) {
-    const boxes = [];
-    for (const opt of q.options) {
-      const row = document.createElement('label');
-      row.className = 'lv-question-option lv-multi';
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.value = opt.label;
-      boxes.push(box);
-      row.append(box);
-      optionRow(opt, row);
-      optionsBox.append(row);
-    }
-    const pick = document.createElement('button');
-    pick.type = 'button';
-    pick.className = 'lv-btn lv-btn-primary lv-question-pick';
-    pick.textContent = t('question.sendSelected');
-    // Multi-select convention: chosen labels joined with newlines (labels
-    // are schema-enforced single-line + unique, so the join is lossless).
-    pick.addEventListener('click', () => {
-      const chosen = boxes.filter((b) => b.checked).map((b) => b.value);
-      if (chosen.length) submit(chosen.join('\n'));
-    });
-    optionsBox.append(pick);
-  } else {
-    for (const opt of q.options) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'lv-question-option';
-      btn.setAttribute(
-        'aria-label',
-        opt.description ? `${opt.label} — ${opt.description}` : opt.label,
-      );
-      optionRow(opt, btn);
-      btn.addEventListener('click', () => submit(opt.label));
-      optionsBox.append(btn);
-    }
-  }
-
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const text = input.value.trim();
-    if (text) submit(text);
-  });
-  input.addEventListener('keydown', (e) => {
-    // Enter sends, Shift+Enter breaks the line; never during IME composition.
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      const text = input.value.trim();
-      if (text) submit(text);
-    }
-  });
-  return node;
-}
-
+// ---- ask_human: the question card is question-card.js's ------------------
+// Drawn here at the cursor, as an approval card is.
 function appendQuestion(call) {
   if (!store.bubble) return;
   // A resumed run re-announces the parked call (same reconciliation as
@@ -1218,21 +893,6 @@ function appendQuestion(call) {
   // The run is now parked on the user — same signals as an approval card.
   announce(t('a11y.questionAsked'), { assertive: true });
   focusQuestionCard(node);
-}
-
-// Same neutral-ground rule as focusApprovalCard: put the keyboard on the
-// question only when nothing else holds focus (the page body, or an empty
-// composer) — never yank it from a search box, dialog, or draft.
-function focusQuestionCard(node) {
-  if (document.querySelector('dialog[open]')) return;
-  const ae = document.activeElement;
-  const neutral =
-    !ae ||
-    ae === document.body ||
-    (ae === promptEl && !promptEl.value.trim());
-  if (!neutral) return;
-  const target = node.querySelector('.lv-question-option, .lv-question-input');
-  /** @type {HTMLElement | null} */ (target)?.focus({ preventScroll: true });
 }
 
 // The streamed run's usage so far: each model call's (`message_completed`)
@@ -1251,50 +911,17 @@ function addCallUsage(call) {
   updateContextMeter(_runUsage);
 }
 
-// The error codes a person fixes in the model settings, not by waiting.
-const SETTINGS_FIXABLE = new Set(['provider_auth', 'network', 'images_refused']);
-// lovia's own hint on a refused request that carried images, by its first
-// sentence (runtime/model_turn.py): shown as `images_refused`, a code of this
-// page's, so it is said in the reader's language.
-const IMAGES_REFUSED = /(^|hint: )This request carried images/;
+// ---- A run's errors: what they say is run-errors.js's ---------------------
 /** The code of the run's last `error` event, for the continue row's offer. */
 let _lastErrorCode = '';
 
 /**
- * Under a run that ended on an error: the chat's next message continues it
- * (the server resumes an interrupted run with it), plus the settings that
- * may fix the cause. No Retry: re-sending a message would start the work
- * over, and the page may hold another chat's last message.
+ * Under a run that ended on an error, the continue row (notice-rows.js).
  * @param {{ quiet?: boolean }} [opts] `quiet`: no announcement (history).
  */
 function appendContinueRow({ quiet = false } = {}) {
   if (!store.bubble) return;
-  const node = document.createElement('div');
-  node.className = 'lv-retry-row';
-  // A task's chat takes no message: the notice above is all there is to say.
-  if (!viewOnly()) {
-    const hint = document.createElement('span');
-    hint.className = 'lv-continue-hint';
-    hint.textContent = t('chat.sendToContinue');
-    node.appendChild(hint);
-  }
-  if (store.canConfigure && SETTINGS_FIXABLE.has(_lastErrorCode)) {
-    const settings = document.createElement('button');
-    settings.type = 'button';
-    settings.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    settings.textContent = t('chat.openModelSettings');
-    settings.addEventListener('click', () => openSettings('models'));
-    node.appendChild(settings);
-  }
-  // Out of turns: the limit is file-only, and that page says where.
-  if (store.canConfigure && _lastErrorCode === 'max_turns') {
-    const limit = document.createElement('button');
-    limit.type = 'button';
-    limit.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    limit.textContent = t('chat.changeTurnLimit');
-    limit.addEventListener('click', () => openSettings('assistant'));
-    node.appendChild(limit);
-  }
+  const node = continueRow(_lastErrorCode);
   if (node.firstChild) appendBubbleContent(store.bubble, node);
   if (!quiet) announce(t('a11y.runFailed'), { assertive: true });
 }
@@ -1329,11 +956,7 @@ function showInterrupted(waiting) {
     startAssistantTurn();
     store.turnNode?.classList.remove('lv-streaming');
   }
-  const reason = waiting.reason ?? '';
-  // The stored text is the exception's own, its hint folded in.
-  _lastErrorCode = IMAGES_REFUSED.test(waiting.error ?? '')
-    ? 'images_refused'
-    : waiting.code || (reason === 'max_turns' || reason === 'budget' ? reason : '');
+  _lastErrorCode = waitingErrorCode(waiting);
   appendErrorNotice(waiting.error || t('chat.runStopped'), _lastErrorCode);
   appendContinueRow({ quiet: true });
 }
@@ -1347,325 +970,32 @@ function showLastError(error) {
   showInterrupted({ reason: 'error', error: error.message, code: error.code });
 }
 
-// ---- Error humanizing ---------------------------------------------------
-// Raw provider/network errors ("429 Too Many Requests", "Failed to fetch")
-// mean nothing to most users. Map the recognizable ones onto a sentence that
-// says what happened and what to do; the original text stays visible in
-// small print — friendly must never mean information destroyed.
-// The server classifies what it can (lovia/web/errors.py); the patterns below
-// cover what it can't (quota wording) and servers that send no code.
-/** @type {Record<string, string>} */
-const ERROR_CODE_HINTS = {
-  server_token: t('err.serverToken'),
-  rate_limited: t('err.rateLimit'),
-  provider_auth: t('err.auth'),
-  overloaded: t('err.overloaded'),
-  timeout: t('err.timeout'),
-  // The server's `network` is lovia → provider; err.network (below) is the
-  // browser → lovia leg.
-  network: t('err.providerNetwork'),
-  images_refused: t('err.imagesRefused'),
-};
-/** @type {Array<[RegExp, string]>} */
-const ERROR_HINTS = [
-  [/rate.?limit|too many requests|\b429\b/i, t('err.rateLimit')],
-  [/unauthorized|forbidden|api.?key|authenticat|\b401\b|\b403\b/i, t('err.auth')],
-  [/quota|billing|insufficient|credit/i, t('err.quota')],
-  [/overloaded|service unavailable|\b529\b|\b503\b/i, t('err.overloaded')],
-  [/timed?.?out|timeout/i, t('err.timeout')],
-  [/failed to fetch|networkerror|load failed|fetch failed/i, t('err.network')],
-];
-
-// The friendly sentence for a raw error, or null when it's unrecognized
-// (callers then show the raw message alone).
 /**
- * @param {unknown} message
- * @param {string} [code] the server's error code, when it sent one
- */
-function humanizeError(message, code) {
-  if (code && ERROR_CODE_HINTS[code]) return ERROR_CODE_HINTS[code];
-  const msg = String(message ?? '');
-  for (const [re, hint] of ERROR_HINTS) {
-    if (re.test(msg)) return hint;
-  }
-  return null;
-}
-
-// A run-level error that the run itself recovers from — most commonly a tool
-// raising, which lovia feeds back to the model to handle. Show it as a quiet
-// inline notice (no Retry: re-sending the whole turn doesn't retry the tool,
-// and the model usually copes on its own).
-/**
+ * An error notice (notice-rows.js) at the cursor.
  * @param {string} message
  * @param {string} [code]
  */
 function appendErrorNotice(message, code) {
   if (!store.bubble) return;
-  const note = document.createElement('div');
-  note.className = 'lv-error-notice';
-  note.innerHTML = icon('triangle-alert', { size: 15, cls: 'lv-error-notice-icon' });
-  const main = document.createElement('div');
-  main.className = 'lv-error-notice-main';
-  const hint = humanizeError(message, code);
-  const head = document.createElement('div');
-  head.textContent = hint ?? String(message);
-  main.appendChild(head);
-  if (hint) {
-    // The raw error, one click away: friendly never means destroyed.
-    const detail = document.createElement('details');
-    detail.className = 'lv-error-notice-detail';
-    const summary = document.createElement('summary');
-    summary.textContent = t('chat.errorDetails');
-    const raw = document.createElement('div');
-    raw.textContent = String(message);
-    detail.append(summary, raw);
-    main.appendChild(detail);
-  }
-  note.appendChild(main);
-  appendBubbleContent(store.bubble, note);
+  appendBubbleContent(store.bubble, errorNotice(message, code));
   // Begin a fresh body so any recovery text doesn't merge into the pre-error one.
   closeBody();
   scrollDown();
 }
 
-// Settings → MCP servers this run started without (it goes on, minus their
-// tools): which ones, why on demand, and the way to the page that fixes it.
-// Each failure arrives as it happens; one run's gather in one note.
-/** @type {WeakMap<HTMLElement, { name: string, error: string }[]>} */
-const _mcpNoted = new WeakMap();
-
+/** The MCP servers this run started without, in one note per reply (notice-rows.js). */
 function appendMcpUnavailable(/** @type {{ servers: { name: string, error: string }[] }} */ data) {
   if (!store.bubble || !data?.servers?.length) return;
   const bubble = /** @type {HTMLElement} */ (store.bubble);
   const existing = /** @type {HTMLElement | null} */ (bubble.querySelector('.lv-mcp-notice'));
-  const servers = [...(existing ? _mcpNoted.get(existing) || [] : []), ...data.servers];
-  const note = existing || document.createElement('div');
-  _mcpNoted.set(note, servers);
-  note.className = 'lv-mcp-notice';
-  note.setAttribute('role', 'status');
-  note.innerHTML = icon('triangle-alert', { size: 15, cls: 'lv-mcp-notice-icon' });
-  const main = document.createElement('div');
-  main.className = 'lv-mcp-notice-main';
-  const head = document.createElement('div');
-  head.textContent = t('chat.mcpUnavailable', { names: servers.map((s) => s.name).join(', ') });
-  const detail = document.createElement('details');
-  detail.className = 'lv-error-notice-detail';
-  const summary = document.createElement('summary');
-  summary.textContent = t('chat.errorDetails');
-  const why = document.createElement('div');
-  why.textContent = servers.map((s) => `${s.name}: ${s.error}`).join('\n');
-  detail.append(summary, why);
-  main.append(head, detail);
-  if (store.canConfigure) {
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-mcp-notice-open';
-    open.textContent = t('chat.mcpSettings');
-    open.addEventListener('click', () => openSettings('mcp'));
-    main.appendChild(open);
-  }
-  note.appendChild(main);
+  const note = mcpNotice(existing, data.servers);
   if (!existing) appendBubbleContent(store.bubble, note);
 }
 
-function cleanMarkdownForCopy(markdown) {
-  const lines = markdown.trim().split('\n');
-  let openFence = null;
-  const cleaned = [];
-  const markdownBoundary = /^(---+|\*\*\*+|___+|#{1,6}\s|[-*+]\s|\d+\.\s|>\s|\|.*\|)/;
-  const nextNonEmpty = (start) => {
-    for (let i = start; i < lines.length; i++) {
-      const text = lines[i].trim();
-      if (text) return text;
-    }
-    return '';
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    const match = trimmed.match(/^(```+|~~~+)(.*)$/);
-    const marker = match?.[1];
-    if (!marker) {
-      cleaned.push(line);
-      continue;
-    }
-
-    if (!openFence) {
-      const info = (match?.[2] || '').trim();
-      const next = nextNonEmpty(i + 1);
-      if (!info && (!next || markdownBoundary.test(next))) continue;
-      openFence = marker;
-      cleaned.push(line);
-    } else if (
-      marker[0] === openFence[0] &&
-      marker.length >= openFence.length
-    ) {
-      cleaned.push(line);
-      openFence = null;
-    } else {
-      cleaned.push(line);
-    }
-  }
-  if (openFence && /^```+\s*$/.test(cleaned[cleaned.length - 1]?.trim() || '')) {
-    cleaned.pop();
-  }
-  return cleaned.join('\n').trim();
-}
-
-// A bubble's text as Markdown: what copy puts on the clipboard.
-function bubbleMarkdown(bubble) {
-  const bodies = Array.from(bubble.children).filter((node) =>
-    node.classList?.contains('lv-body')
-  );
-  return cleanMarkdownForCopy(bodies
-    .map((body) => body.dataset.raw || body.textContent || '')
-    .map((text) => text.trim())
-    .filter(Boolean)
-    .join('\n\n'));
-}
-
-// The footer's copy button, then the deployer's message actions.
-function addMessageActions(bubble) {
-  if (!bubble) return;
-  for (const node of bubble.querySelectorAll(':scope > .lv-btn-copy, :scope > .lv-turn-footer > .lv-btn-copy')) {
-    node.remove();
-  }
-  const footer = ensureFooter(bubble);
-  addCopyButton(footer, bubbleMarkdown(bubble));
-  renderMessageActions(bubble);
-}
-
-function addCopyButton(footer, markdown) {
-  if (!markdown) return;
-  const btn = cloneTemplate('tmpl-copy-btn');
-  btn.title = t('chat.copy');
-  btn.setAttribute('aria-label', t('chat.copy'));
-  btn.addEventListener('click', async () => {
-    const ok = await copyToClipboard(markdown);
-    if (ok) {
-      btn.innerHTML = icon('check', { size: 15 });
-      btn.classList.add('lv-copied');
-      setTimeout(() => {
-        btn.innerHTML = icon('copy', { size: 15 });
-        btn.classList.remove('lv-copied');
-      }, 1500);
-    }
-  });
-  footer?.appendChild(btn);
-}
-
-/**
- * A turn as message actions see it. A reply carries the ref of the user
- * message it answers: the nearest confirmed user turn above it.
- * @param {HTMLElement} turn
- * @returns {LoviaMessageRef}
- */
-function describeMessage(turn) {
-  const role = turn.classList.contains('lv-user') ? 'user' : 'assistant';
-  let user = /** @type {Element | null} */ (turn);
-  while (user && !user.matches('.lv-turn.lv-user:not(.lv-queued)')) user = user.previousElementSibling;
-  let ref = /** @type {HTMLElement | null} */ (user)?.dataset.ref ?? null;
-  if (!user && turn.dataset.question) {
-    // Its question is above the rendered window: the history still has it.
-    const cached = viewHistory.entries.filter((e) => e.role === 'user');
-    ref = cached[Number(turn.dataset.question)]?.ref ?? null;
-  }
-  const bubble = turn.querySelector('.lv-bubble');
-  return Object.freeze({
-    sessionId: store.sessionId,
-    ref,
-    role,
-    text: bubble ? bubbleMarkdown(bubble) : '',
-  });
-}
-
-// (Re)draw a settled turn's message actions, right after its copy button. A
-// queued or still-streaming turn gets none yet; its settling draws them.
-function renderMessageActions(bubble) {
-  const turn = /** @type {HTMLElement | null} */ (bubble?.closest('.lv-turn'));
-  const footer = bubble?.querySelector(':scope > .lv-turn-footer');
-  if (!turn || !footer) return;
-  renderBranchButton(turn, footer);
-  let box = footer.querySelector(':scope > .lv-msg-actions');
-  const settled = !turn.matches('.lv-queued, .lv-streaming');
-  const buttons = settled ? messageActionButtons(() => describeMessage(turn), turn) : [];
-  if (!buttons.length) {
-    box?.remove();
-    return;
-  }
-  if (!box) {
-    box = document.createElement('span');
-    box.className = 'lv-msg-actions';
-    box.setAttribute('data-part', 'message-actions');
-  }
-  box.replaceChildren(...buttons);
-  const anchor =
-    footer.querySelector(':scope > .lv-btn-copy') ?? footer.querySelector(':scope > .lv-timestamp');
-  if (anchor) anchor.after(box);
-  else footer.prepend(box);
-}
-
-/**
- * Where a branch from this reply cuts: the server cuts *before* a user
- * message, so it is the next user turn's ref — `null` past the tail, a copy of
- * the whole chat. `undefined` while that turn has no ref: its run is still
- * going, or held its refs frame back (they arrive with the next history load).
- * @param {HTMLElement} turn
- * @returns {string | null | undefined}
- */
-function branchCut(turn) {
-  let next = turn.nextElementSibling;
-  // (A refused bubble is no turn of the chat: it never gets a ref.)
-  while (next && !next.matches('.lv-turn.lv-user:not(.lv-rejected)')) {
-    next = next.nextElementSibling;
-  }
-  if (!next) return null;
-  return /** @type {HTMLElement} */ (next).dataset.ref || undefined;
-}
-
-/**
- * "Branch in new chat" on a settled reply whose cut is known (`branchCut`):
- * the new chat keeps everything up to and including it. Redrawn when a user
- * turn lands after the reply (appendUserTurn) and when refs arrive (stampRefs).
- * @param {HTMLElement} turn
- * @param {Element} footer
- */
-function renderBranchButton(turn, footer) {
-  footer.querySelector(':scope > .lv-btn-branch')?.remove();
-  if (!turn.matches('.lv-turn.lv-assistant:not(.lv-streaming)') || branchCut(turn) === undefined) {
-    return;
-  }
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'lv-btn-branch';
-  btn.title = t('chat.branch');
-  btn.setAttribute('aria-label', t('chat.branch'));
-  btn.innerHTML = icon('git-branch', { size: 15 });
-  btn.addEventListener('click', async () => {
-    const source = store.sessionId;
-    const cut = branchCut(turn); // asked again: the turns may have moved on
-    if (!source || cut === undefined) return;
-    btn.disabled = true;
-    await forkChat(source, cut);
-    btn.disabled = false;
-  });
-  const anchor = footer.querySelector(':scope > .lv-btn-copy');
-  if (anchor) anchor.after(btn);
-  else footer.append(btn);
-}
-
-function renderAllMessageActions(from = null) {
-  const transcriptEl = document.getElementById('transcript');
-  const turns = transcriptEl?.querySelectorAll(':scope > .lv-turn') ?? [];
-  let on = !from;
-  for (const turn of turns) {
-    on ||= turn === from;
-    if (on) renderMessageActions(turn.querySelector('.lv-bubble'));
-  }
-}
-
-watchMessageActions(() => renderAllMessageActions());
+// ---- A turn's footer: message-footer.js -----------------------------------
+// Its edit pencil and regenerate rewind through rewindTo above; it redraws
+// the message actions when the registered ones change (registered here).
+initMessageFooter({ rewindTo });
 
 // A run named its user turns (the `refs` frame, just before `done`): they are
 // the last confirmed ones on screen. Stamp them, then redraw the actions of
@@ -1766,10 +1096,7 @@ function markRejected(node, reason) {
   node.querySelector('.lv-withdraw-btn')?.remove();
   delete node.dataset.injectId;
   node.classList.add('lv-rejected');
-  const note = document.createElement('div');
-  note.className = 'lv-rejected-note';
-  note.textContent = `${t('chat.inputRejected')} ${reason}`;
-  node.querySelector('.lv-bubble')?.appendChild(note);
+  node.querySelector('.lv-bubble')?.appendChild(rejectedNote(reason));
 }
 
 /**
@@ -2527,7 +1854,7 @@ async function applyEvent({ event, data }, stream) {
       // Before the run's first turn its input has not passed the agent's
       // input guardrails, and a refusal leaves it unstored.
       if (data.code === 'guardrail' && !stream.turnStarted) forgetRefusedInput();
-      _lastErrorCode = IMAGES_REFUSED.test(data.hint ?? '') ? 'images_refused' : (data.code ?? '');
+      _lastErrorCode = frameErrorCode(data);
       appendErrorNotice(data.hint ? `${message} — ${data.hint}` : message, _lastErrorCode);
       break;
     }
@@ -2569,198 +1896,14 @@ async function applyEvent({ event, data }, stream) {
   }
 }
 
-// ---- Follow-up chips ---------------------------------------------------
-// Questions the user might ask next, offered once a run settles. Fetched from
-// the stream's finally rather than on the `done` event: an auto-chaining run
-// emits one `done` per leg inside a single stream, and we want one suggestion
-// call per stream, not per leg.
-//
-// The chips live at the tail of the transcript, outside any turn, so sending
-// anything simply removes them (see runStream) and a history re-render drops
-// them with the rest of the DOM. A successful fetch also caches them per
-// session (followup-cache.js) so a refresh or a switch away can repaint the
-// same chips without spending another call — see maybeRestoreFollowups.
-let _followupController = null;
-
-// Longest reply prefix folded into the cache signature. The server derives its
-// suggestions from only the first ~1200 chars of the reply (followups.py
-// `_MAX_REPLY`), so a wider window could never change the outcome — and a
-// bounded hash keeps the cost fixed no matter how large the reply is.
-const _SIG_MAX = 4096;
-
-// FNV-1a over a bounded reply prefix → a short, stable signature string.
-function hashReply(text) {
-  let h = 0x811c9dc5;
-  const n = Math.min(text.length, _SIG_MAX);
-  for (let i = 0; i < n; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(36);
-}
-
-/**
- * Signature of a transcript's final exchange — what the follow-up cache keys
- * on. Mirrors the server's `_last_exchange`: the reply is the last non-empty
- * assistant message. Returns null when the tail isn't a settled reply — a
- * trailing unanswered user turn, or no reply at all — so cached chips are never
- * restored where the server itself would have produced none.
- * @param {any[]} entries
- * @returns {string | null}
- */
-function tailSig(entries) {
-  if (!Array.isArray(entries)) return null;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const text = contentText(entries[i].content).trim();
-    if (!text) continue; // tool traffic / empty turns carry no exchange
-    if (entries[i].role === 'assistant') return hashReply(text);
-    if (entries[i].role === 'user') return null; // an unanswered turn trails
-  }
-  return null;
-}
-
-/**
- * Whether follow-up chips are wanted: the server makes them, and — where this
- * page reads the server's settings — Settings → Assistant hasn't turned them
- * off (the server would answer none then, and cached ones are stale).
- */
-function followupsOn() {
-  // Nor in a task's chat, which takes no message to follow up with.
-  return store.canSuggest && cfg()?.assistant?.followups !== false && !viewOnly();
-}
-
-/**
- * Repaint cached follow-up chips for the current session if they still match
- * its tail. Silent on every miss (no cache, stale signature, or feature off),
- * which shows nothing — exactly the pre-cache behaviour.
- * @param {any[]} entries The session's transcript, as just loaded.
- */
-function maybeRestoreFollowups(entries) {
-  if (!followupsOn()) return;
-  const sig = tailSig(entries);
-  if (!sig) return;
-  const items = readFollowups(store.sessionId, sig);
-  if (items) renderFollowups(items);
-}
-
-function clearFollowups() {
-  _followupController?.abort();
-  _followupController = null;
-  document.getElementById('followups')?.remove();
-}
-
-function renderFollowups(items) {
-  const transcriptEl = document.getElementById('transcript');
-  if (!transcriptEl || !items?.length) return;
-  // One group at a time: fresh chips may land on cached ones a redraw restored.
-  document.getElementById('followups')?.remove();
-  const wrap = document.createElement('div');
-  wrap.className = 'lv-followups';
-  wrap.id = 'followups';
-  // A plain <div> has no implicit role, so an aria-label on it has nothing to
-  // attach to and most screen readers drop it. `group` gives the label
-  // somewhere to land and announces the chips as one region of controls.
-  wrap.setAttribute('role', 'group');
-  wrap.setAttribute('aria-label', t('chat.followups'));
-  for (const text of items) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    // `.lv-chip` is the shared pill *look*; the behaviour class must NOT be
-    // `.lv-empty-example`, whose delegated handler on #transcript fills the
-    // composer — a follow-up sends instead, and wearing both fired both.
-    btn.className = 'lv-chip lv-followup';
-    btn.textContent = text;
-    btn.addEventListener('click', async () => {
-      // Unlike a starter prompt (which only fills the composer), a follow-up
-      // sends: one click is the whole point of the affordance.
-      if (!store.streaming && !(await ensureLinked())) return;
-      document.getElementById('empty-state')?.remove();
-      appendUserTurn(text);
-      runStream(text); // fire-and-forget; clearFollowups runs at its head
-    });
-    wrap.appendChild(btn);
-  }
-  transcriptEl.appendChild(wrap);
-  scrollDown();
-}
-
-/**
- * Ask the server what the user might want next, render the chips, and cache
- * them against the reply they answer. Silent on every failure — no chips is
- * the neutral outcome.
- * @param {string} sessionId
- * @param {string} [replyText] The reply just produced, for the cache signature.
- */
-async function fetchFollowups(sessionId, replyText = '') {
-  // Checked before the fetch, so turning them off spends nothing.
-  if (!followupsOn() || !sessionId) return;
-  clearFollowups();
-  const epoch = store.chatEpoch;
-  const controller = new AbortController();
-  _followupController = controller;
-  try {
-    const data = await api.getFollowups(sessionId, { signal: controller.signal });
-    // The suggester thinks for a second or two — long enough for the user to
-    // switch chats or start the next turn. Those chips belong to a view that
-    // has moved on.
-    if (
-      store.chatEpoch !== epoch ||
-      store.sessionId !== sessionId ||
-      store.streaming
-    ) {
-      return;
-    }
-    renderFollowups(data?.followups);
-    // Persist so a refresh or a trip through another session repaints these
-    // without another call. Keyed by the (trimmed) reply, matching what
-    // maybeRestoreFollowups recomputes from stored history — a later turn
-    // changes the tail, misses, and regenerates.
-    const reply = replyText.trim();
-    if (reply && data?.followups?.length) {
-      writeFollowups(sessionId, hashReply(reply), data.followups);
-    }
-  } catch {
-    /* aborted, offline, or the suggester declined — show nothing */
-  } finally {
-    if (_followupController === controller) _followupController = null;
-  }
-}
-
-// switchSession asks us to repaint cached chips once it has settled history in
-// place (and isn't about to reconnect to a live run, which produces its own).
+// ---- Follow-up chips: followups.js ---------------------------------------
 
 // ---- Streaming ---------------------------------------------------------
 let _streamAbortController = null;
 // runStream's ear for its `session` frame: its run was admitted.
 /** @type {((runId: string) => void) | null} */
 let _onAdmit = null;
-
-// Below this a run's duration is noise, not worth a footer whisper.
-const DURATION_MIN_S = 10;
-
-/** @param {number} sec */
-function formatDuration(sec) {
-  const s = Math.max(0, Math.round(sec));
-  if (s < 60) return t('dur.s', { s });
-  if (s < 3600) return t('dur.ms', { m: Math.floor(s / 60), s: s % 60 });
-  return t('dur.hm', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
-}
-
-/**
- * Whisper how long the run took in its answer's footer, after the timestamp.
- * @param {Element | null} bubble
- * @param {number} sec
- */
-function stampDuration(bubble, sec) {
-  if (!bubble || sec < DURATION_MIN_S) return;
-  const footer = ensureFooter(bubble);
-  if (!footer || footer.querySelector(':scope > .lv-duration')) return;
-  const span = document.createElement('span');
-  span.className = 'lv-duration';
-  span.textContent = formatDuration(sec);
-  span.title = t('chat.took', { d: span.textContent });
-  footer.querySelector(':scope > .lv-timestamp')?.after(span);
-}
+// How long a run took, in its answer's footer: message-footer.js.
 
 // ---- Dropped-stream recovery ---------------------------------------------
 // A clean SSE EOF without a `done` (and no error event) means the connection
@@ -2805,16 +1948,11 @@ async function recoverDroppedStream(sessionId) {
   resumePendingResend();
 }
 
-// The give-up affordance: a manual "Reconnect" at the transcript tail.
+// The give-up affordance (notice-rows.js), at the transcript tail.
 function appendReconnectRow(sessionId) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl || document.getElementById('reconnect-row')) return;
-  const node = cloneTemplate('tmpl-retry');
-  node.id = 'reconnect-row';
-  const btn = node.querySelector('.lv-retry-btn');
-  btn.textContent = t('chat.reconnect');
-  btn.addEventListener('click', () => {
-    node.remove();
+  const node = reconnectRow(() => {
     _dropRecoveries = 0;
     recoverDroppedStream(sessionId);
   });
@@ -3279,12 +2417,6 @@ async function cancelStream() {
 // bindComposer below, by the queue it draws.
 
 /**
- * Send a text-only user message as the composer would — queued into a live
- * run, or as a fresh turn — without touching the draft or pending
- * attachments. The composer and UI components (`ctx.send`) share it.
- * @param {string} message Trimmed, non-empty.
- */
-/**
  * Send `message` as the user — or, mid-run, queue it for the run's next turn.
  * Shared by UI components' ctx.send and window.lovia.send.
  * @param {string} message
@@ -3496,7 +2628,12 @@ bindComposer({
   queue: sendQueue,
   steerQueued,
 });
-store.on('session-deleted', (id) => dropFollowups(id));
+initFollowups({
+  send: (text) => {
+    appendUserTurn(text);
+    runStream(text); // fire-and-forget; clearFollowups runs at its head
+  },
+});
 
 // Every wake-up goes through the queue's one pump, which asks the server
 // afresh: the view's own stream ending (after its cleanup), any run starting

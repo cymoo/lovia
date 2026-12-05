@@ -3,8 +3,8 @@ import { currentLang, t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { draftWorkspaceMode } from './composer/workspace-mode.js';
 import { cfg } from '../settings/config.js';
-import { chatModelSeesImages, sendModel } from './composer/model-chip.js';
-import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from '../core/workspaces.js';
+import { sendModel } from './composer/model-chip.js';
+import { draftWorkspaceRoot, ensureLinked } from '../core/workspaces.js';
 import { toast } from '../ui/toast.js';
 import { api, apiError, basePath, readSSE } from '../core/api.js';
 import { copyToClipboard } from '../ui/copy.js';
@@ -14,15 +14,13 @@ import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, noteChanged } from './changed-files.js';
 import { icon } from '../ui/icons.js';
-import { enterToSend, openSettings } from '../settings/settings.js';
+import { openSettings } from '../settings/settings.js';
 import { readFollowups, writeFollowups, dropFollowups } from './followup-cache.js';
 import {
   cloneTemplate,
   renderMarkdownInto,
   sanitizedFragment,
-  spaced,
   toDate,
-  uploadFailedText,
 } from '../core/util.js';
 import {
   STALE_TOOLS,
@@ -43,9 +41,6 @@ import {
 } from './approvals/approvals.js';
 import { BlockStream } from './stream-blocks.js';
 import { createSendQueue } from './composer/send-queue.js';
-import { initSkillMenu } from './composer/skill-menu.js';
-import { findCommand, runCommand } from './composer/commands.js';
-import { initFileMenu } from './composer/file-menu.js';
 import { removeStep } from './activity.js';
 import { initReadOnlyComposer, viewOnly } from './read-only.js';
 import {
@@ -100,15 +95,12 @@ import {
   refetchedHistory,
 } from './history-window.js';
 import {
-  draftAdopted,
   draftId,
   forgetUserTurn,
   invalidateView,
   mintChatId,
-  mintDraftId,
   nextUserTurn,
   noteRedraw,
-  restoreDraftId,
   setUserTurns,
   viewHistory,
   viewVersion,
@@ -123,7 +115,9 @@ import {
   swapLanded,
   viewAnchor,
 } from './chat-scroll.js';
-import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './composer/chat-attachments.js';
+import { makeAttachmentsBlock } from './composer/chat-attachments.js';
+import { attachmentPayload } from './composer/composer-attachments.js';
+import { bindComposer, initComposer, updateSendEnabled } from './composer/composer.js';
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
 // The same test as the files-changed card, so the two never disagree: a call
@@ -2261,17 +2255,14 @@ async function applyEvent({ event, data }, stream) {
   switch (event) {
     case 'session': {
       const known = store.sessions.some((s) => s.id === data.session_id);
-      // The new chat took the draft's id (and its uploads): the tray on
-      // screen is this chat's now, and the next new chat mints its own.
-      // Re-keyed first: setting sessionId re-checks the attach button,
-      // which would otherwise shelve this tray as the draft's.
-      if (data.session_id === draftId) {
-        draftAdopted();
-        dropStoredTray('new'); // its chips are this chat's now (saved below)
-      }
-      _trayKey = data.session_id;
-      saveTrays();
-      if (!store.sessionId) adoptNewDraft(data.session_id);
+      // Before the chat on screen takes the id — setting sessionId runs its
+      // listeners at once, which look for the chat's draft and tray under
+      // it: the composer moves a new chat's there first (`wasNew`).
+      store.emit('run-admitted', {
+        sessionId: data.session_id,
+        runId: data.run_id,
+        wasNew: !store.sessionId,
+      });
       store.sessionId = data.session_id;
       if (_shownRun) _shownRun.sessionId = data.session_id;
       store.syncURL(data.session_id);
@@ -2739,8 +2730,6 @@ async function fetchFollowups(sessionId, replyText = '') {
 // place (and isn't about to reconnect to a live run, which produces its own).
 
 // ---- Streaming ---------------------------------------------------------
-const stopBtn = document.getElementById('stop');
-const composer = /** @type {HTMLFormElement | null} */ (document.getElementById('composer'));
 let _streamAbortController = null;
 // runStream's ear for its `session` frame: its run was admitted.
 /** @type {((runId: string) => void) | null} */
@@ -2877,24 +2866,15 @@ async function* readStream(res, flags) {
   }
 }
 
-// While a run streams, Stop takes the Send circle's place; Send comes back —
-// as a queue control — the moment there's text to queue (updateSendEnabled),
-// and pressing Enter queues it for the next turn/run. The placeholder is what
-// makes queuing discoverable.
+// A stream is on screen from here to exitStreamingUI. The composer hears
+// 'streaming-changed' (composer.js): Stop takes Send's place, and back.
 function enterStreamingUI() {
   store.streaming = true;
   invalidateView(); // the run draws new turns
-  syncAttachButton();
   syncLoadEarlier();
   document.getElementById('reconnect-row')?.remove(); // superseded by a live stream
-  if (stopBtn) {
-    stopBtn.style.display = '';
-    stopBtn.title = t('composer.stopTip');
-  }
   scrollBtn?.classList.add('lv-live');
-  if (promptEl) promptEl.placeholder = t('composer.queuePlaceholder');
-  renderQueue(); // its Steer buttons need a live run
-  updateSendEnabled();
+  store.emit('streaming-changed', true);
   // Keep screen readers from re-announcing every 60 ms streaming re-render;
   // they pick the transcript back up once the turn settles.
   document.getElementById('transcript')?.setAttribute('aria-busy', 'true');
@@ -2910,15 +2890,8 @@ function exitStreamingUI(status = 'detached') {
   _awaiting = null;
   syncAwaiting();
   scrollBtn?.classList.remove('lv-live');
-  syncAttachButton();
   syncLoadEarlier();
-  if (stopBtn) stopBtn.style.display = 'none';
-  if (promptEl) {
-    promptEl.placeholder = t('composer.placeholder');
-    promptEl.focus();
-  }
-  renderQueue(); // no live run: no Steer
-  updateSendEnabled();
+  store.emit('streaming-changed', false); // the composer idles, and takes the focus
   document.getElementById('transcript')?.setAttribute('aria-busy', 'false');
   updateRegenButton();
   updateEditButton();
@@ -3301,574 +3274,10 @@ async function cancelStream() {
 }
 
 // ---- Composer ----------------------------------------------------------
-const sendBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById('send'));
-const autoresize = () => {
-  if (!promptEl) return;
-  promptEl.style.height = 'auto';
-  promptEl.style.height = Math.min(promptEl.scrollHeight, window.innerHeight * 0.3) + 'px';
-};
+// The box, its draft and tray, and the queue's strip are composer/composer.js
+// and its two leaves; what it asks of the chat is the hub handed to
+// bindComposer below, by the queue it draws.
 
-/**
- * Put `text` in the composer for the user to edit and send — what a starter
- * prompt does, and window.lovia.setDraft.
- * @param {string} text
- */
-/**
- * Whether the caret is on the textarea's first displayed line (`up`) or its
- * last — counting the lines a long paragraph wraps into, not just its line
- * breaks. A hidden copy with the textarea's text width and type measures the
- * text up to the caret, carried to the end of the word it is in (a word
- * wraps whole, so a cut word could fit a line the real one doesn't).
- * @param {HTMLTextAreaElement} ta
- * @param {boolean} up
- */
-function caretOnEdgeLine(ta, up) {
-  const text = ta.value;
-  const caret = up ? ta.selectionStart : ta.selectionEnd;
-  const head = text.slice(0, caret) + (text.slice(caret).match(/^\S*/)?.[0] ?? '');
-  const cs = getComputedStyle(ta);
-  const copy = document.createElement('div');
-  for (const p of /** @type {const} */ ([
-    'paddingLeft', 'paddingRight', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
-    'letterSpacing', 'wordSpacing', 'lineHeight', 'tabSize', 'overflowWrap', 'wordBreak',
-  ])) copy.style[p] = cs[p];
-  Object.assign(copy.style, {
-    position: 'absolute',
-    visibility: 'hidden',
-    left: '-9999px',
-    top: '0',
-    boxSizing: 'border-box',
-    width: `${ta.clientWidth}px`, // the text's width: no border, no scrollbar
-    whiteSpace: 'pre-wrap',
-  });
-  document.body.appendChild(copy);
-  // The trailing space gives a final empty line (text ending in a line
-  // break) its height; a space never wraps on its own.
-  const height = (s) => {
-    copy.textContent = `${s} `;
-    return copy.offsetHeight;
-  };
-  const onEdge = up ? height(head) <= height('') : height(head) >= height(text);
-  copy.remove();
-  return onEdge;
-}
-
-export function setDraft(text) {
-  if (!promptEl) return;
-  promptEl.value = String(text ?? '');
-  autoresize();
-  updateSendEnabled();
-  saveDraftSoon();
-  promptEl.focus();
-}
-
-/**
- * Insert `text` at the composer's caret (over a selection), spaced from the
- * words around it. Undoable, and the composer follows as if it were typed.
- * Takes the focus only from neutral ground — the page body, or the composer
- * itself: a search box or a dialog is somebody's work in progress, and there
- * the text goes in without an undo step.
- * @param {string} text
- */
-export function insertText(text) {
-  if (!promptEl || !text) return;
-  const { selectionStart: start, selectionEnd: end, value } = promptEl;
-  const padded = spaced(value.slice(0, start), text, value.slice(end));
-  const ae = document.activeElement;
-  if (!ae || ae === document.body || composer?.contains(ae)) {
-    promptEl.focus();
-    // Deprecated and irreplaceable: the one insertion the undo stack records.
-    if (document.execCommand('insertText', false, padded)) return;
-  }
-  promptEl.setRangeText(padded, start, end, 'end');
-  promptEl.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-/**
- * Add `text` to the end of the draft of a chat that is not on screen.
- * @param {string} chatId As `composerChat` named it.
- * @param {string} text
- * @returns {boolean} False when the browser keeps no drafts.
- */
-export function appendDraft(chatId, text) {
-  const key = DRAFT_PREFIX + (chatId === draftId ? 'new' : chatId);
-  try {
-    const kept = JSON.parse(localStorage.getItem(key) || '{}').text || '';
-    const draft = kept + spaced(kept, text, '');
-    localStorage.setItem(key, JSON.stringify({ text: draft, ts: Date.now() }));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The id of the chat the composer writes to. A new chat has none until its
- * first send; `mint` gives it the one that send will then create it with
- * (as an upload does), so work begun in the draft stays with its chat.
- * @param {{ mint?: boolean }} [opts]
- * @returns {string | null}
- */
-export function composerChat({ mint = false } = {}) {
-  return mint ? attachOwner() : store.sessionId || draftId;
-}
-
-/** @type {Set<() => boolean>} */
-const _sendGates = new Set();
-/**
- * Stand in front of the composer's submit — Enter, the send button, a steer.
- * `gate` is asked first each time; returning true takes the submit, which
- * then sends nothing.
- * @param {() => boolean} gate
- * @returns {() => void} Removes it.
- */
-export function gateSend(gate) {
-  _sendGates.add(gate);
-  return () => _sendGates.delete(gate);
-}
-
-// ---- Drafts --------------------------------------------------------------
-// The composer's unsent text survives reloads and follows its chat: one
-// localStorage slot per session (plus one for the new-chat state), written on
-// a short debounce and cleared the moment the text is actually sent/queued.
-const DRAFT_PREFIX = 'lovia-draft:';
-const DRAFT_TTL_MS = 14 * 24 * 3600 * 1000; // drafts this stale get pruned at boot
-const DRAFT_DEBOUNCE_MS = 250;
-
-const draftKey = () => DRAFT_PREFIX + (store.sessionId || 'new');
-let _draftTimer = null;
-let _draftPendingKey = null; // captured at typing time — a switch must not retarget it
-
-function saveDraftSoon() {
-  _draftPendingKey = draftKey();
-  clearTimeout(_draftTimer);
-  _draftTimer = setTimeout(flushDraft, DRAFT_DEBOUNCE_MS);
-}
-
-function flushDraft() {
-  clearTimeout(_draftTimer);
-  _draftTimer = null;
-  const key = _draftPendingKey;
-  _draftPendingKey = null;
-  if (!key) return;
-  const text = promptEl?.value ?? '';
-  try {
-    if (text.trim()) {
-      localStorage.setItem(key, JSON.stringify({ text, ts: Date.now() }));
-    } else {
-      localStorage.removeItem(key);
-    }
-  } catch { /* storage unavailable — drafts degrade off */ }
-}
-
-// After a send: the pending timer must not resurrect the just-sent text.
-function clearDraft() {
-  clearTimeout(_draftTimer);
-  _draftTimer = null;
-  _draftPendingKey = null;
-  try {
-    localStorage.removeItem(draftKey());
-  } catch { /* ignore */ }
-}
-
-/**
- * The new chat is chat `id` now (its first run was admitted): what the box
- * holds — typed since the send, or left by a command picked from the `/`
- * menu — is this chat's draft. The new-chat slot is every tab's, so it is
- * let go of only when it holds this box's text, not another tab's.
- * @param {string} id
- */
-function adoptNewDraft(id) {
-  const from = DRAFT_PREFIX + 'new';
-  if (_draftPendingKey === from) _draftPendingKey = DRAFT_PREFIX + id;
-  const text = promptEl?.value ?? '';
-  try {
-    if (text.trim()) {
-      localStorage.setItem(DRAFT_PREFIX + id, JSON.stringify({ text, ts: Date.now() }));
-    }
-    if (JSON.parse(localStorage.getItem(from) || '{}').text === text) {
-      localStorage.removeItem(from);
-    }
-  } catch { /* storage unavailable or corrupt */ }
-}
-
-function restoreDraft() {
-  if (!promptEl) return;
-  let text = '';
-  try {
-    const raw = localStorage.getItem(draftKey());
-    if (raw) text = JSON.parse(raw).text || '';
-  } catch { /* corrupt or unavailable — start blank */ }
-  promptEl.value = text;
-  autoresize();
-  updateSendEnabled();
-}
-
-function pruneDrafts() {
-  try {
-    const cutoff = Date.now() - DRAFT_TTL_MS;
-    const stale = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key?.startsWith(DRAFT_PREFIX) && !key?.startsWith(TRAY_PREFIX)) continue;
-      try {
-        const { ts } = JSON.parse(localStorage.getItem(key) || '{}');
-        if (!ts || ts < cutoff) stale.push(key);
-      } catch {
-        stale.push(key);
-      }
-    }
-    stale.forEach((k) => localStorage.removeItem(k));
-  } catch { /* storage unavailable */ }
-}
-
-// Save under the chat being left (the pending key points there), then load
-// the one being entered. Registered here, next to the state it manages.
-store.on('session-switched', () => {
-  flushDraft();
-  restoreDraft();
-  swapTray();
-  syncAttachButton(); // its model may see images, or not
-});
-store.on('reset-chat-view', () => {
-  flushDraft();
-  restoreDraft();
-  swapTray();
-  syncAttachButton(); // back on the default model, which no event announces
-});
-// Every chat was deleted: drafts and trays of chats this page never listed
-// go too; a new chat's stay.
-store.on('sessions-all-deleted', () => {
-  const keep = DRAFT_PREFIX + 'new';
-  if (_draftPendingKey && _draftPendingKey !== keep) {
-    clearTimeout(_draftTimer);
-    _draftTimer = null;
-    _draftPendingKey = null;
-  }
-  for (const key of [..._trays.keys()]) if (key !== 'new') _trays.delete(key);
-  try {
-    const keys = [];
-    for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
-    for (const key of keys) {
-      const draft = key?.startsWith(DRAFT_PREFIX) && key !== keep;
-      const tray = key?.startsWith(TRAY_PREFIX) && key !== TRAY_PREFIX + 'new';
-      if (draft || tray) localStorage.removeItem(key);
-    }
-  } catch { /* storage unavailable */ }
-});
-store.on('session-deleted', (id) => {
-  // A write still pending for it would put the draft back (the reset that
-  // follows flushes it).
-  if (_draftPendingKey === DRAFT_PREFIX + id) {
-    clearTimeout(_draftTimer);
-    _draftTimer = null;
-    _draftPendingKey = null;
-  }
-  try {
-    localStorage.removeItem(DRAFT_PREFIX + id);
-  } catch { /* ignore */ }
-  dropFollowups(id);
-  // Its uploads went with it: the tray on screen too, before the reset that
-  // follows would keep it for the chat.
-  _trays.delete(id);
-  if (_trayKey === id) _pendingAttachments = [];
-  dropStoredTray(id);
-});
-
-// ---- Attachments -------------------------------------------------------
-// The "+" button, paste, and drag-drop upload images/files into the chat's
-// attachment folder (POST /api/sessions/{id}/attachments); they ride the next
-// send as ChatRequest.attachments, by name. A new chat uploads under an id
-// minted here, which its first send then creates the chat with. The Files
-// panel's "attach" adds a workspace file by path instead. Gated on the agent
-// having a workspace — the same switch as the Files panel. Mid-run they ride
-// a queued message (a run of its own) or a steer (InjectRequest.attachments).
-// Uploads { name, mime, kind, size, owner }, workspace files { path, root, … }
-// (+ uploading?).
-let _pendingAttachments = [];
-// The trays of the chats left with something in them, by chat id ('new' for
-// the new-chat draft): an upload can only go with its own chat's messages.
-const _trays = new Map();
-let _trayKey = 'new';
-// The id the new chat's uploads go under is draftId (chat-view-state.js).
-
-// Each tray outlives a reload, apart from the text draft: a slash command
-// clears the text and keeps the tray. One localStorage slot per chat ('new'
-// for the new chat's), written on every change; an upload still in flight
-// is lost with the page.
-const TRAY_PREFIX = 'lovia-tray:';
-
-/** Write the trays this page holds, dropping the empty ones' slots. */
-function saveTrays() {
-  try {
-    for (const [key, tray] of [[_trayKey, _pendingAttachments], ..._trays]) {
-      const items = tray.filter((/** @type {any} */ a) => !a.uploading);
-      if (items.length) {
-        localStorage.setItem(TRAY_PREFIX + key, JSON.stringify({ items, ts: Date.now() }));
-      } else {
-        localStorage.removeItem(TRAY_PREFIX + key);
-      }
-    }
-  } catch { /* storage unavailable: a tray lasts as long as the page */ }
-}
-
-/** @param {string} key */
-function dropStoredTray(key) {
-  try {
-    localStorage.removeItem(TRAY_PREFIX + key);
-  } catch { /* ignore */ }
-}
-
-/**
- * The tray `key` held before the page loaded. The new chat's names the id
- * its uploads went under, which its first send must create it with. Each
- * upload is checked: the server sweeps a new chat's after a day unclaimed.
- * @param {string} key
- * @returns {any[]}
- */
-function restoreTray(key) {
-  /** @type {any[]} */
-  let items = [];
-  try {
-    const kept = JSON.parse(localStorage.getItem(TRAY_PREFIX + key) || 'null')?.items;
-    if (Array.isArray(kept)) items = kept;
-  } catch { /* corrupt or unavailable: an empty tray */ }
-  if (key === 'new') restoreDraftId(items.find((a) => a.owner)?.owner ?? null);
-  void dropSwept(items);
-  return items;
-}
-
-/** Take out of the trays the restored uploads the server no longer has. */
-async function dropSwept(/** @type {any[]} */ items) {
-  const uploads = items.filter((a) => a.owner);
-  const there = await Promise.all(uploads.map((a) => api.attachmentExists(a.owner, a.name)));
-  const gone = uploads.filter((_, i) => !there[i]);
-  if (!gone.length) return;
-  gone.forEach(forgetChip);
-  renderAttachTray();
-  updateSendEnabled();
-}
-
-/** The chat an upload made now belongs to. */
-function attachOwner() {
-  if (store.sessionId) return store.sessionId;
-  return mintDraftId();
-}
-
-/** The chat on screen changed: put its tray in the composer, keep the last one's. */
-function swapTray() {
-  const key = store.sessionId || 'new';
-  if (key === _trayKey) return;
-  if (_pendingAttachments.length) _trays.set(_trayKey, _pendingAttachments);
-  else _trays.delete(_trayKey);
-  _pendingAttachments = _trays.get(key) || restoreTray(key);
-  _trays.delete(key);
-  _trayKey = key;
-  renderAttachTray();
-  updateSendEnabled();
-}
-
-/** Whether any tray still holds `chip` (the user may have removed it). */
-function heldChip(chip) {
-  return [_pendingAttachments, ..._trays.values()].some((tray) => tray.includes(chip));
-}
-
-/** Take `chip` out of whichever tray holds it (an upload may end after a switch). */
-function forgetChip(chip) {
-  for (const tray of [_pendingAttachments, ..._trays.values()]) {
-    const i = tray.indexOf(chip);
-    if (i >= 0) tray.splice(i, 1);
-  }
-}
-
-// Whether the agent takes attachments at all: any file with a workspace (its
-// tools read them), images alone with a model that sees them and no workspace
-// — the model the chat picked, if it picked one.
-function attachEnabled() {
-  if (viewOnly()) return false;
-  const agent = store.agents.find((a) => a.name === store.agent);
-  return !!(agent?.workspace || (chatModelSeesImages() ?? agent?.vision));
-}
-
-// Whether it takes files besides images: only a workspace has tools to read them.
-function filesAllowed() {
-  return !!store.agents.find((a) => a.name === store.agent)?.workspace;
-}
-
-// The images a model takes inline (lovia/web/media.py MODEL_IMAGE_MIME).
-const MODEL_IMAGE_RE = /\.(png|jpe?g|gif|webp)$/i;
-const MODEL_IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
-/** @type {HTMLInputElement | null} */
-let _attachInput = null;
-
-// Past this size a paste stops being a message and starts being a document.
-const PASTE_ATTACH_CHARS = 4000;
-const PASTE_ATTACH_LINES = 60;
-
-function pastedTextFile(text) {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  const stamp =
-    `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}` +
-    `-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-  return new File([text], `pasted-${stamp}.txt`, { type: 'text/plain' });
-}
-
-function pendingReady() {
-  return _pendingAttachments.filter((a) => !a.uploading && (a.path || a.owner));
-}
-
-/** What ChatRequest.attachments carries for the tray's chips: an upload by name. */
-function attachmentPayload(/** @type {any[]} */ attachments) {
-  return attachments.map((a) =>
-    a.path
-      ? { path: a.path, mime: a.mime, kind: a.kind, name: a.name }
-      : { name: a.name, mime: a.mime, kind: a.kind },
-  );
-}
-
-// An upload still in flight holds Send: sending without it would drop it.
-function uploading() {
-  return _pendingAttachments.some((a) => a.uploading);
-}
-
-// Nothing typed and nothing attached: the composer can take an item back.
-function composerEmpty() {
-  return !promptEl?.value.trim() && !_pendingAttachments.length;
-}
-
-function updateSendEnabled() {
-  if (!sendBtn) return;
-  const hasText = !!promptEl?.value.trim();
-  const hasContent = hasText || pendingReady().length > 0;
-  const waiting = uploading();
-  if (store.streaming) {
-    // Stop owns the slot; Send reappears only once there's something to
-    // queue — a greyed Send next to Stop reads as two competing controls.
-    // What Send does now, said on the button too: the placeholder that says
-    // it is gone once there is text. Queuing waits for the run to be named.
-    sendBtn.hidden = !(hasContent || waiting);
-    sendBtn.disabled = !hasContent || waiting || !shownRunId();
-    sendBtn.title = t(waiting ? 'composer.waitUploads' : 'composer.queueTip');
-    sendBtn.setAttribute('aria-label', t('composer.queueSend'));
-  } else {
-    sendBtn.hidden = false;
-    sendBtn.disabled = !hasContent || waiting;
-    sendBtn.title = t(waiting ? 'composer.waitUploads' : 'composer.sendTip');
-    sendBtn.setAttribute('aria-label', t('composer.send'));
-  }
-  syncQueueEdit();
-}
-
-/**
- * The chat on screen now works in `root`: attachments saved in another
- * folder can't go with its messages (the server would drop them), so they
- * leave the tray — saying where the files are. `undefined`: not known yet.
- * @param {string | null | undefined} root
- */
-function dropStrayAttachments(root) {
-  if (root === undefined) return;
-  const stray = _pendingAttachments.filter((a) => a.root !== undefined && a.root !== root);
-  if (!stray.length) return;
-  _pendingAttachments = _pendingAttachments.filter((a) => !stray.includes(a));
-  renderAttachTray();
-  updateSendEnabled();
-  toast(t('ws.attachmentsLeft', { n: stray.length, name: workspaceName(stray[0].root) }));
-}
-
-// The attach button and picker follow the agent and the chat's model. They
-// never touch a tray: these checks run mid-switch, before the chat on
-// screen's agent or model is known, and a draft must not be lost to that.
-// What the chat can't take is left out when it sends (sendableAttachments).
-function syncAttachButton() {
-  const btn = /** @type {HTMLButtonElement | null} */ (document.getElementById('attach'));
-  if (!btn) return;
-  const ok = attachEnabled();
-  btn.hidden = !ok;
-  btn.disabled = !ok;
-  if (_attachInput) _attachInput.accept = filesAllowed() ? '' : MODEL_IMAGE_ACCEPT;
-}
-
-/**
- * The ready chips this send carries: what the agent takes now — nothing
- * when it takes no attachments, images alone without a workspace. The rest
- * stays out, said so once (`say`), instead of the server dropping it.
- */
-function sendableAttachments(say = true) {
-  const ready = pendingReady();
-  const enabled = attachEnabled();
-  const files = filesAllowed();
-  const takes = (/** @type {any} */ a) =>
-    enabled && (files || (!a.path && MODEL_IMAGE_RE.test(a.name || '')));
-  const sendable = ready.filter(takes);
-  if (say && sendable.length < ready.length) {
-    toast(t(enabled ? 'composer.imagesOnly' : 'composer.attachNoWorkspace'), {
-      type: 'error',
-    });
-  }
-  return sendable;
-}
-
-// Every change to a tray draws it: saved here too.
-function renderAttachTray() {
-  saveTrays();
-  // A workspace file attached from the panel lives in the draft's directory:
-  // the workspace chip locks on it. Uploads live with the chat, anywhere.
-  store.emit('draft-attachments', _pendingAttachments.filter((a) => a.path).length);
-  const tray = document.getElementById('attach-tray');
-  if (!tray) return;
-  drawAttachTray(tray, _pendingAttachments, (i) => {
-    _pendingAttachments.splice(i, 1);
-    renderAttachTray();
-    updateSendEnabled();
-  });
-}
-
-async function uploadFiles(files) {
-  if (!attachEnabled()) {
-    toast(t('composer.attachNoWorkspace'), { type: 'error' });
-    return;
-  }
-  if (!filesAllowed()) {
-    // No workspace: images its model sees, nothing it would need tools to read.
-    const images = files.filter((f) => MODEL_IMAGE_RE.test(f.name));
-    if (images.length < files.length) toast(t('composer.imagesOnly'), { type: 'error' });
-    files = images;
-    if (!files.length) return;
-  }
-  // The whole batch belongs to the chat it was picked in: its chips go in that
-  // tray now, before the first await — a switch meanwhile carries the tray
-  // away with all of them, and the uploads keep the chat and agent they had.
-  const owner = attachOwner();
-  const agent = store.agent;
-  const chips = [...files].map((file) => ({
-    file,
-    chip: {
-      uploading: true,
-      name: file.name,
-      kind: file.type?.startsWith('image/') ? 'image' : 'file',
-      owner,
-    },
-  }));
-  _pendingAttachments.push(...chips.map((c) => c.chip));
-  renderAttachTray();
-  updateSendEnabled(); // Send waits for them
-  for (const { file, chip } of chips) {
-    if (!heldChip(chip)) continue; // removed before its turn
-    try {
-      Object.assign(chip, await api.uploadAttachment(owner, file, { agent }), {
-        uploading: false,
-      });
-    } catch (err) {
-      forgetChip(chip);
-      toast(uploadFailedText(file.name, err), { type: 'error' });
-    }
-    renderAttachTray();
-    updateSendEnabled();
-  }
-}
-
-/** Wire up the composer: submit, Enter-to-send behavior, attachments, and drag-and-drop. */
 /**
  * Send a text-only user message as the composer would — queued into a live
  * run, or as a fresh turn — without touching the draft or pending
@@ -3989,8 +3398,8 @@ async function steer(
 // own after this one completes (send-queue.js), in the strip above the input.
 // Steering — the message joins the run's next turn (above) — is decided per
 // message: ⌥/Alt+Enter as it is sent, or the strip's Steer once queued.
-const queueEl = document.getElementById('send-queue');
-let _steerOnce = false;
+// The strip is the composer's to draw (composer.js), told by
+// 'send-queue-changed'.
 // The open chat is drawn, not mid-switch: a queued message may join it.
 let _viewReady = true;
 
@@ -4014,16 +3423,6 @@ async function steerQueued(sid, id) {
   }
   node?.remove();
   sendQueue.putBack(sid, taken.item, taken.after);
-}
-
-/** Back into the empty composer — text and attachments — to edit and resend. */
-function editQueued(/** @type {string} */ sid, /** @type {number} */ id) {
-  if (!composerEmpty()) return; // never over a draft
-  const taken = sendQueue.withdraw(sid, id);
-  if (!taken) return;
-  _pendingAttachments = [...taken.item.attachments];
-  renderAttachTray();
-  setDraft(taken.item.text);
 }
 
 /**
@@ -4073,84 +3472,31 @@ const sendQueue = createSendQueue({
   ready: (sid) => _viewReady && store.sessionId === sid && !store.streaming,
   send: sendQueued,
   changed: (sid) => {
-    if (sid === store.sessionId) renderQueue();
+    if (sid === store.sessionId) store.emit('send-queue-changed');
   },
 });
 
-/** The open chat's queue, above the composer. */
-function renderQueue() {
-  if (!queueEl) return;
-  const sid = store.sessionId;
-  const { items, paused, sending } = sid
-    ? sendQueue.view(sid)
-    : { items: [], paused: null, sending: null };
-  queueEl.hidden = !items.length;
-  queueEl.replaceChildren();
-  if (!sid || !items.length) return;
-  if (paused) {
-    const note = document.createElement('div');
-    note.className = 'lv-send-queue-note';
-    const text = document.createElement('span');
-    text.textContent = t(paused === 'unknown' ? 'queue.unknown' : 'queue.paused');
-    const go = document.createElement('button');
-    go.type = 'button';
-    go.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    go.textContent = t(paused === 'unknown' ? 'queue.resend' : 'queue.sendNow');
-    go.addEventListener('click', () => sendQueue.sendNow(sid));
-    note.append(text, go);
-    queueEl.append(note);
-  }
-  const button = (/** @type {string} */ name, /** @type {string} */ key, /** @type {() => void} */ act) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'lv-send-queue-act';
-    btn.innerHTML = icon(name, { size: 13 });
-    btn.title = t(key);
-    btn.setAttribute('aria-label', t(key));
-    btn.addEventListener('click', act);
-    return btn;
-  };
-  for (const item of items) {
-    const row = document.createElement('div');
-    row.className = 'lv-send-queue-item';
-    row.innerHTML = icon('clock', { size: 13 });
-    const names = item.attachments.map((a) => a.name || a.path).join(' · ');
-    const text = document.createElement('span');
-    text.className = 'lv-send-queue-text';
-    // Attachments only: their names say what the message is.
-    text.classList.toggle('lv-muted', !item.text);
-    text.textContent = item.text || names;
-    text.title = text.textContent;
-    row.append(text);
-    if (item.attachments.length) row.append(queuedAttachments(item.attachments, names));
-    const onItsWay = sending === item.id;
-    row.classList.toggle('lv-sending', onItsWay);
-    // Steering needs a run live in this chat to take it.
-    if (store.streaming && !onItsWay) {
-      const go = button('zap', 'queue.steerTip', () => void steerQueued(sid, item.id));
-      go.classList.add('lv-send-queue-steer');
-      go.insertAdjacentText('beforeend', t('queue.steer'));
-      row.append(go);
-    }
-    const edit = button('pencil', 'queue.edit', () => editQueued(sid, item.id));
-    edit.classList.add('lv-send-queue-edit');
-    edit.disabled = onItsWay || !composerEmpty();
-    const drop = button('x', 'queue.withdraw', () => sendQueue.withdraw(sid, item.id));
-    drop.disabled = onItsWay;
-    row.append(edit, drop);
-    queueEl.append(row);
-  }
-}
-
-/** Edit only into an empty composer: re-checked as the draft changes. */
-function syncQueueEdit() {
-  const busy = !composerEmpty();
-  queueEl?.querySelectorAll('.lv-send-queue-edit').forEach((btn) => {
-    if (btn instanceof HTMLButtonElement) {
-      btn.disabled = busy || !!btn.closest('.lv-send-queue-item.lv-sending');
-    }
-  });
-}
+// What the composer asks of the chat. Its store listeners register here —
+// where the draft's and the tray's did at load, ahead of the queue's below —
+// so on a chat switch the box still shows the chat's draft and tray before
+// the strip is redrawn.
+bindComposer({
+  runId: shownRunId,
+  send: async (message, attachments, payload) => {
+    document.getElementById('empty-state')?.remove();
+    appendUserTurn(message, { attachments });
+    await runStream(message, payload);
+  },
+  steer: steerNow,
+  stop: () => void cancelStream(),
+  runningFor: () => {
+    const startedAt = _stream?.startedAt ?? 0;
+    return startedAt ? formatDuration(Date.now() / 1000 - startedAt) : '';
+  },
+  queue: sendQueue,
+  steerQueued,
+});
+store.on('session-deleted', (id) => dropFollowups(id));
 
 // Every wake-up goes through the queue's one pump, which asks the server
 // afresh: the view's own stream ending (after its cleanup), any run starting
@@ -4163,16 +3509,16 @@ store.on('runs-changed', () => {
 });
 store.on('session-switched', () => {
   _viewReady = false;
-  renderQueue();
+  store.emit('send-queue-changed');
 });
 store.on('session-loaded', (id) => {
   _viewReady = true;
-  renderQueue();
+  store.emit('send-queue-changed');
   void sendQueue.pump(id);
 });
 store.on('reset-chat-view', () => {
   _viewReady = true;
-  renderQueue();
+  store.emit('send-queue-changed');
 });
 
 // UI components (components.js) see the page through this context, and may
@@ -4197,251 +3543,10 @@ configureComponents({
 watchComponents(document.getElementById('transcript'));
 store.on('theme-changed', rerenderComponents);
 
-export function initComposer() {
+/** Wire up what sits under the transcript — the read-only note, the context ring, the plan line — then the composer. */
+export function initChat() {
   initReadOnlyComposer();
   initContextRing();
   initPlan(() => store.sessionId);
-  initSkillMenu(promptEl);
-  initFileMenu(promptEl);
-
-  // Attachments: "+" opens a hidden picker; paste and drag-drop also upload.
-  const attachInput = document.createElement('input');
-  attachInput.type = 'file';
-  attachInput.multiple = true;
-  attachInput.style.display = 'none';
-  document.body.appendChild(attachInput);
-  _attachInput = attachInput;
-  syncAttachButton(); // the picker's accept follows the agent from the start
-  attachInput.addEventListener('change', () => {
-    if (attachInput.files?.length) uploadFiles([...attachInput.files]);
-    attachInput.value = ''; // let the same file be picked again
-  });
-  document.getElementById('attach')?.addEventListener('click', () => {
-    if (attachEnabled()) attachInput.click();
-  });
-  promptEl?.addEventListener('paste', (e) => {
-    if (!attachEnabled()) return;
-    const files = [...(e.clipboardData?.files || [])];
-    if (files.length) {
-      e.preventDefault();
-      uploadFiles(files);
-      return;
-    }
-    // A paste the size of a document would drown the composer — hand it to
-    // the attachment pipeline as a text file instead (the agent reads it from
-    // the workspace), leaving whatever was already typed intact.
-    const text = e.clipboardData?.getData('text/plain') ?? '';
-    if (
-      filesAllowed() &&
-      (text.length > PASTE_ATTACH_CHARS || text.split('\n').length > PASTE_ATTACH_LINES)
-    ) {
-      e.preventDefault();
-      uploadFiles([pastedTextFile(text)]);
-    }
-  });
-  if (composer) {
-    composer.addEventListener('dragover', (e) => {
-      if (!attachEnabled()) return;
-      if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
-      e.preventDefault();
-      composer.classList.add('lv-drag-over');
-    });
-    composer.addEventListener('dragleave', (e) => {
-      if (!composer.contains(/** @type {Node} */ (e.relatedTarget))) composer.classList.remove('lv-drag-over');
-    });
-    composer.addEventListener('drop', (e) => {
-      composer.classList.remove('lv-drag-over');
-      if (!attachEnabled()) return;
-      const files = [...(e.dataTransfer?.files || [])];
-      if (files.length) {
-        e.preventDefault();
-        uploadFiles(files);
-      }
-    });
-  }
-  store.on('agents-loaded', syncAttachButton);
-  store.on('agent-changed', syncAttachButton);
-  store.on('chat-model-changed', syncAttachButton); // its model may see, or not
-  store.on('config-loaded', syncAttachButton); // the models' answers arrive late
-  store.on('workspace-scope-changed', dropStrayAttachments);
-  syncAttachButton();
-
-  // Files panel → composer: reference an existing workspace file on the next
-  // message. No upload — the file is already under the workspace root; the
-  // server re-derives kind/mime from the file on disk anyway.
-  store.on('attach-workspace-file', ({ path, name, kind }) => {
-    if (!attachEnabled()) return;
-    if (!_pendingAttachments.some((a) => a.path === path)) {
-      // In the folder the panel shows: it can only go with a message there.
-      _pendingAttachments.push({
-        path,
-        name,
-        kind,
-        mime: 'application/octet-stream',
-        root: scopeRoot(),
-      });
-      renderAttachTray();
-      updateSendEnabled();
-    }
-    promptEl?.focus();
-  });
-
-  // On touch devices Enter always inserts a newline (there's no Shift key to
-  // combine with) and the send button does the sending. On desktop the "Enter
-  // key" preference decides: send-on-Enter (Shift+Enter = newline), or
-  // newline-on-Enter (⌘/Ctrl+Enter sends). `isComposing` guards an IME session
-  // so confirming CJK candidates with Enter never fires a send.
-  const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
-  promptEl?.addEventListener('input', () => {
-    autoresize();
-    updateSendEnabled();
-    saveDraftSoon();
-  });
-  pruneDrafts();
-  restoreDraft(); // the new-chat draft; a URL-restored session re-restores on switch
-  // Likewise its tray (unless a switch came first and brought the chat's).
-  if (!_pendingAttachments.length) {
-    _pendingAttachments = restoreTray(_trayKey);
-    renderAttachTray();
-    updateSendEnabled();
-  }
-  promptEl?.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.isComposing || coarsePointer) return;
-    // ⌥/Alt+Enter mid-run: steer this message instead of queuing it,
-    // whichever Enter preference is set.
-    if (e.altKey && store.streaming) {
-      e.preventDefault();
-      _steerOnce = true;
-      composer?.requestSubmit();
-      return;
-    }
-    const withMod = e.metaKey || e.ctrlKey;
-    const send = enterToSend() ? !e.shiftKey && !withMod : withMod;
-    if (send) {
-      e.preventDefault();
-      composer?.requestSubmit();
-    }
-  });
-
-  // ↑ in an empty composer recalls this chat's earlier messages, newest
-  // first, as a shell's history does; ↓ walks back, past the newest to empty.
-  // Only while the text is the recalled one, untouched, and the caret is on
-  // its first displayed line (↑) or last (↓): otherwise the keys move the
-  // caret, through wrapped lines too. The completion menu claims the arrows
-  // first (composer-complete.js).
-  let recalled = -1; // index into sentMessages(); -1: not browsing
-  const sentMessages = () =>
-    [...document.querySelectorAll('#transcript .lv-turn.lv-user:not(.lv-queued, .lv-report) .lv-body')]
-      .map((body) => body.textContent ?? '')
-      .filter(Boolean)
-      .reverse();
-  promptEl?.addEventListener('keydown', (e) => {
-    const up = e.key === 'ArrowUp';
-    if ((!up && e.key !== 'ArrowDown') || e.isComposing) return;
-    if (e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
-    const sent = sentMessages();
-    const text = promptEl.value;
-    if (!(recalled >= 0 && text === sent[recalled])) recalled = -1;
-    if (text && recalled < 0) return; // the user's own text
-    if (!caretOnEdgeLine(promptEl, up)) return;
-    const next = recalled + (up ? 1 : -1);
-    if (next >= sent.length || (!up && recalled < 0)) return;
-    e.preventDefault();
-    recalled = next;
-    setDraft(next < 0 ? '' : sent[next]);
-    promptEl.setSelectionRange(promptEl.value.length, promptEl.value.length);
-  });
-
-  // Example prompts (server-rendered or renderEmptyState's) fill the
-  // composer for editing — clicking must not fire a send behind your back.
-  document.getElementById('transcript')?.addEventListener('click', (e) => {
-    const btn = e.target instanceof Element ? e.target.closest('.lv-empty-example') : null;
-    if (btn) setDraft(btn.textContent);
-  });
-
-  composer?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (viewOnly() || [..._sendGates].some((gate) => gate())) {
-      _steerOnce = false;
-      return;
-    }
-    let message = promptEl.value.trim();
-
-    // A slash command is the page's to run, at once — mid-run too — and is
-    // never sent. Attachments in the tray stay for the next message.
-    const command = findCommand(message);
-    if (command) {
-      _steerOnce = false;
-      promptEl.value = '';
-      autoresize();
-      updateSendEnabled();
-      clearDraft();
-      void runCommand(command.name, command.args, store.sessionId);
-      return;
-    }
-
-    // An upload in flight holds the send (Send is disabled), whichever key.
-    if (uploading()) {
-      _steerOnce = false;
-      return;
-    }
-    let attachments = sendableAttachments();
-
-    if (store.streaming) {
-      const queue = !_steerOnce;
-      _steerOnce = false;
-      if (!message && !attachments.length) return;
-      // A message queues behind the run on screen, which its stream names
-      // as it is admitted: until then it stays put (Send is disabled).
-      if (queue && !(store.sessionId && shownRunId())) return;
-      promptEl.value = '';
-      autoresize();
-      _pendingAttachments = [];
-      renderAttachTray();
-      updateSendEnabled();
-      clearDraft();
-      if (queue) {
-        sendQueue.enqueue(store.sessionId, message, shownRunId(), attachments);
-        return;
-      }
-      await steerNow(message, attachments);
-      return;
-    }
-    _steerOnce = false;
-
-    if (!message && !attachments.length) return;
-    // A chat from before chats had a directory picks one first; backing out
-    // leaves the draft as it was.
-    if (!(await ensureLinked())) return;
-    // Linking may have put the chat in another folder, taking out of the tray
-    // what was saved elsewhere: send what the draft holds now.
-    message = promptEl.value.trim();
-    attachments = sendableAttachments(false);
-    if (uploading() || (!message && !attachments.length)) return;
-    const payload = attachmentPayload(attachments);
-    promptEl.value = '';
-    autoresize();
-    _pendingAttachments = [];
-    renderAttachTray();
-    updateSendEnabled();
-    clearDraft();
-    resumeAutoScroll();
-
-    document.getElementById('empty-state')?.remove();
-    appendUserTurn(message, { attachments });
-    await runStream(message, payload);
-  });
-
-  stopBtn?.addEventListener('click', () => cancelStream());
-  // Computed on hover/focus: no ticking timer for a figure few look at.
-  const refreshStopTip = () => {
-    if (!stopBtn) return;
-    const tip = t('composer.stopTip');
-    const startedAt = _stream?.startedAt ?? 0;
-    stopBtn.title = startedAt
-      ? `${t('chat.runningFor', { d: formatDuration(Date.now() / 1000 - startedAt) })} · ${tip}`
-      : tip;
-  };
-  stopBtn?.addEventListener('mouseenter', refreshStopTip);
-  stopBtn?.addEventListener('focus', refreshStopTip);
+  initComposer();
 }

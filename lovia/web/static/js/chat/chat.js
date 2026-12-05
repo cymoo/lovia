@@ -2896,6 +2896,7 @@ function exitStreamingUI(status = 'detached') {
   updateRegenButton();
   updateEditButton();
   setPlanLive(false);
+  scrollDown(); // what the run's end added under the reply (its footer) is followed too
   runEnded(status); // last: listeners see the composer idle again
 }
 

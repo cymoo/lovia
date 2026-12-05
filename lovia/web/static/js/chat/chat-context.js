@@ -4,9 +4,9 @@ import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api } from '../core/api.js';
 import { chatModelInfo } from '../settings/model-config.js';
-import { cloneTemplate } from '../core/util.js';
 import { appendBubbleContent } from './chat-dom.js';
-import { contextFill, formatTokens, meterFace, popoverRows } from './context-meter.js';
+import { compactionCard } from './compaction-card-view.js';
+import { compactionFace, contextFill, formatTokens, meterFace, popoverRows } from './context-meter.js';
 import { drawContextRing } from './context-ring-view.js';
 
 export { contextFill, formatTokens };
@@ -157,76 +157,11 @@ store.on('render-history', () => restoreContextMeter(store.sessionId));
 // Another model, another window: the same prompt fills it differently.
 store.on('chat-model-changed', () => _lastUsage && updateContextMeter(_lastUsage));
 
-// Surface why compaction fired and how much it saved. Policy-agnostic: the
-// numeric fields (tokens_before/after) ride at the top level and the policy
-// authors its own `detail` bullets, so this renders any ContextPolicy's notice
-// without knowing its internals; everything degrades gracefully if a field is
-// absent. Shared by the live SSE path (target = the active assistant bubble) and
-// history replay (target = the run's bubble, or the transcript for a boundary
-// notice).
+// Surface why compaction fired and how much it saved, for any ContextPolicy
+// (compactionFace says what; compaction-card-view.js draws it). Shared by
+// the live SSE path (target = the active assistant bubble) and history
+// replay (target = the run's bubble, or the transcript for a boundary notice).
 export function appendContextCompacted(target, data) {
   if (!target || !data) return;
-  const node = cloneTemplate('tmpl-context-compacted');
-  const titleEl = node.querySelector('.lv-context-title');
-  if (titleEl) titleEl.textContent = t('context.compacted');
-  if (data.reason) node.title = `reason: ${data.reason}`;
-
-  // Trigger chip — reactive means we recovered from a provider context-overflow;
-  // otherwise compaction fired proactively at the high-water mark.
-  const trigger = node.querySelector('.lv-context-trigger');
-  if (data.reactive) {
-    trigger.textContent = t('context.reactive');
-    trigger.classList.add('lv-context-trigger--reactive');
-  } else {
-    trigger.textContent = t('context.proactive');
-    trigger.classList.add('lv-context-trigger--proactive');
-  }
-
-  // Primary stat — tokens before → after, with the reduction percentage.
-  const stats = node.querySelector('.lv-context-stats');
-  const before = formatTokens(data.tokens_before);
-  const after = formatTokens(data.tokens_after);
-  if (before && after) {
-    const flow = document.createElement('span');
-    flow.className = 'lv-context-flow';
-    flow.textContent = `${before} → ${after} tokens`;
-    stats.appendChild(flow);
-    const pct =
-      data.tokens_before > 0
-        ? Math.round((1 - data.tokens_after / data.tokens_before) * 100)
-        : 0;
-    if (pct !== 0) {
-      const badge = document.createElement('span');
-      badge.className = `lv-context-badge${pct < 0 ? ' lv-context-badge--grow' : ''}`;
-      badge.textContent = pct < 0 ? `+${-pct}%` : `-${pct}%`;
-      stats.appendChild(badge);
-    }
-  } else {
-    stats.remove();
-  }
-
-  // Detail line — bullets the policy authored, rendered verbatim.
-  const detail = node.querySelector('.lv-context-detail');
-  const bits = Array.isArray(data.detail) ? data.detail : [];
-  if (bits.length) {
-    detail.textContent = bits.join(' · ');
-  } else {
-    detail.remove();
-  }
-
-  // Full summary text, collapsed by default.
-  if (data.summary) {
-    const details = document.createElement('details');
-    details.className = 'lv-context-summary';
-    const label = document.createElement('summary');
-    label.textContent = t('context.summary');
-    details.appendChild(label);
-    const body = document.createElement('div');
-    body.className = 'lv-context-summary-body';
-    body.textContent = data.summary;
-    details.appendChild(body);
-    node.appendChild(details);
-  }
-
-  appendBubbleContent(target, node);
+  appendBubbleContent(target, compactionCard(compactionFace(data, t)));
 }

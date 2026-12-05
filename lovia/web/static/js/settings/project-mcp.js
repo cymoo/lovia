@@ -5,11 +5,14 @@
 //
 // Nothing waits on an answer — the chat runs without a server that isn't
 // on — and a change applies from the next run (lovia/web/project_mcp.py).
+import { render } from '../../vendor/preact.js';
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
-import { icon } from '../ui/icons.js';
+import { glyph } from '../ui/glyph.js';
+import { html } from '../ui/preact-html.js';
 import { draftWorkspaceRoot } from '../core/workspaces.js';
+import { undecidedCount } from './mcp-pane.js';
 
 /** @typedef {import('./mcp-pane.js').Listing} Listing */
 
@@ -46,19 +49,25 @@ async function refresh() {
 function renderNote() {
   const note = document.getElementById('mcp-pending');
   if (!note) return;
-  const pending = (_listing?.servers ?? []).filter((s) => s.state === 'pending' && !s.error);
-  note.hidden = pending.length === 0;
-  if (note.hidden) return note.replaceChildren();
-  const text = document.createElement('span');
-  text.className = 'lv-composer-note-text';
-  text.textContent = t('pmcp.pending', { n: pending.length });
-  const open = document.createElement('button');
-  open.type = 'button';
-  open.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-  open.textContent = t('pmcp.review');
-  open.addEventListener('click', () => _listing && void openSettingsOn(_listing));
-  note.replaceChildren(text, open);
-  note.insertAdjacentHTML('afterbegin', icon('server', { size: 15 }));
+  const n = undecidedCount(_listing);
+  // The note's own attributes are the page's (index.html): Preact draws what is inside it.
+  note.hidden = n === 0;
+  render(n ? html`<${Note} n=${n} listing=${_listing} />` : null, note);
+}
+
+/** @param {{ n: number, listing: Listing }} props */
+function Note({ n, listing }) {
+  return html`
+    ${glyph('server', 15)}
+    <span class="lv-composer-note-text">${t('pmcp.pending', { n })}</span>
+    <button
+      type="button"
+      class="lv-btn lv-btn-ghost lv-btn-sm"
+      onClick=${() => void openSettingsOn(listing)}
+    >
+      ${t('pmcp.review')}
+    </button>
+  `;
 }
 
 export function initProjectMcp() {

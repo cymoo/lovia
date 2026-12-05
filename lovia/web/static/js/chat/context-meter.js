@@ -1,6 +1,7 @@
 // context-meter.js — what the composer's context ring and its popover say,
-// as plain functions of a run's usage and the model's window. No DOM:
-// chat-context.js calls these, and so do the unit tests.
+// as plain functions of a run's usage and the model's window, and what the
+// card a compaction leaves says. No DOM: chat-context.js calls these, and so
+// do the unit tests.
 
 /** @typedef {(key: string, vars?: Record<string, unknown>) => string} Translate */
 
@@ -76,4 +77,38 @@ export function popoverRows(usage, model, window_, t) {
   return entries
     .filter(([, value]) => value != null)
     .map(([key, value, head]) => ({ key, value: /** @type {string} */ (value), head }));
+}
+
+/**
+ * What the card a compaction leaves says, from its `context_compacted` data.
+ * Policy-agnostic: the token counts ride at the top level and the policy
+ * authors its own `detail` bullets; each part is null when its fields are
+ * absent, and the card leaves it out.
+ * @param {any} data
+ * @param {Translate} t
+ */
+export function compactionFace(data, t) {
+  const before = formatTokens(data.tokens_before);
+  const after = formatTokens(data.tokens_after);
+  const pct =
+    before && after && data.tokens_before > 0
+      ? Math.round((1 - data.tokens_after / data.tokens_before) * 100)
+      : 0;
+  const detail = Array.isArray(data.detail) ? data.detail : [];
+  return {
+    title: t('context.compacted'),
+    /** The card's title attribute. */
+    reason: data.reason ? `reason: ${data.reason}` : null,
+    // Reactive: recovered from the provider's context overflow; proactive:
+    // fired at the high-water mark.
+    trigger: data.reactive
+      ? { tone: 'reactive', text: t('context.reactive') }
+      : { tone: 'proactive', text: t('context.proactive') },
+    flow: before && after ? `${before} → ${after} tokens` : null,
+    /** The change, when it rounds to a whole percent: a shrink, or a growth. */
+    badge: pct === 0 ? null : { text: pct < 0 ? `+${-pct}%` : `-${pct}%`, grow: pct < 0 },
+    detail: detail.length ? detail.join(' · ') : null,
+    /** The summary itself, folded under its label. */
+    summary: data.summary ? { label: t('context.summary'), text: String(data.summary) } : null,
+  };
 }

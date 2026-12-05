@@ -1927,7 +1927,7 @@ def test_embedding_app_enters_deps_lifespan_inside_its_own(tmp_path) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from lovia.web import RouterDeps, build_api_router
+    from lovia.web.api import RouterDeps, build_api_router
 
     path = tmp_path / "app.db"
     store = ChatStore.sqlite(path)
@@ -1979,7 +1979,7 @@ async def test_start_accepts_an_external_mailbox() -> None:
     provider = ScriptedProvider([call("hold", {}, call_id="b1"), text("done")])
     agent = Agent(name="bot", model=provider, tools=[hold])
     # Drive the supervisor directly through a fresh RouterDeps.
-    from lovia.web import RouterDeps
+    from lovia.web.api import RouterDeps
     from lovia.web.approvals import ApprovalRegistry
 
     deps = RouterDeps(

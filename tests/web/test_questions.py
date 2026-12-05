@@ -13,9 +13,11 @@ from lovia import Agent
 from lovia.exceptions import RunSuspended, ToolError
 from lovia.plugins import Subagents
 from lovia.tools.human import HumanChannel
-from lovia.web import QuestionRegistry, RouterDeps, build_api_router, create_app
+from lovia.web import create_app
+from lovia.web.api import RouterDeps, build_api_router
 from lovia.web.approvals import ApprovalRegistry
 from lovia.web.builder import Deployment, build_agent
+from lovia.web.questions import QuestionRegistry
 from lovia.web.store import ChatStore
 
 from ..scripted_provider import ScriptedProvider

@@ -290,8 +290,9 @@ def test_template_i18n_keys_exist_in_the_bundled_strings() -> None:
 
     root = Path(lovia.web.__file__).parent
     html = (root / "templates" / "index.html").read_text(encoding="utf-8")
-    js = (root / "static" / "js" / "core" / "i18n.js").read_text(encoding="utf-8")
-    en = js[js.index("const EN = {") :]
+    en = (root / "static" / "js" / "core" / "i18n" / "en.js").read_text(
+        encoding="utf-8"
+    )
     keys = set(re.findall(r'data-i18n(?:-\w+)?="([^"]+)"', html))
     assert keys
     for key in keys:

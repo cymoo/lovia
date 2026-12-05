@@ -13,9 +13,16 @@ import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, noteChanged } from './changed-files.js';
 import { icon } from '../ui/icons.js';
-import { openSettings } from '../settings/settings.js';
 import { clearFollowups, fetchFollowups, initFollowups, maybeRestoreFollowups } from './followups.js';
-import { frameErrorCode, humanizeError, settingsPageFor, waitingErrorCode } from './run-errors.js';
+import { frameErrorCode, humanizeError, waitingErrorCode } from './run-errors.js';
+import {
+  continueRow,
+  errorNotice,
+  mcpNotice,
+  reconnectRow,
+  rejectedNote,
+  toolWaitingNote,
+} from './notice-rows.js';
 import {
   cloneTemplate,
   renderMarkdownInto,
@@ -889,9 +896,7 @@ function noteToolWaiting(id, name) {
   const bubble = row?.closest('.lv-bubble')
     ?? [...document.querySelectorAll('#transcript .lv-turn:not(.lv-user) .lv-bubble')].pop();
   if (!bubble || bubble.querySelector('.lv-run-waiting')) return;
-  const note = document.createElement('div');
-  note.className = 'lv-run-waiting';
-  note.textContent = t('run.toolWaiting', { name: name || row?.dataset.tool || '' });
+  const note = toolWaitingNote(name || row?.dataset.tool || '');
   appendBubbleContent(/** @type {HTMLElement} */ (bubble), note);
 }
 
@@ -1256,40 +1261,12 @@ function addCallUsage(call) {
 let _lastErrorCode = '';
 
 /**
- * Under a run that ended on an error: the chat's next message continues it
- * (the server resumes an interrupted run with it), plus the settings that
- * may fix the cause. No Retry: re-sending a message would start the work
- * over, and the page may hold another chat's last message.
+ * Under a run that ended on an error, the continue row (notice-rows.js).
  * @param {{ quiet?: boolean }} [opts] `quiet`: no announcement (history).
  */
 function appendContinueRow({ quiet = false } = {}) {
   if (!store.bubble) return;
-  const node = document.createElement('div');
-  node.className = 'lv-retry-row';
-  // A task's chat takes no message: the notice above is all there is to say.
-  if (!viewOnly()) {
-    const hint = document.createElement('span');
-    hint.className = 'lv-continue-hint';
-    hint.textContent = t('chat.sendToContinue');
-    node.appendChild(hint);
-  }
-  const fix = store.canConfigure ? settingsPageFor(_lastErrorCode) : null;
-  if (fix === 'models') {
-    const settings = document.createElement('button');
-    settings.type = 'button';
-    settings.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    settings.textContent = t('chat.openModelSettings');
-    settings.addEventListener('click', () => openSettings('models'));
-    node.appendChild(settings);
-  }
-  if (fix === 'assistant') {
-    const limit = document.createElement('button');
-    limit.type = 'button';
-    limit.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    limit.textContent = t('chat.changeTurnLimit');
-    limit.addEventListener('click', () => openSettings('assistant'));
-    node.appendChild(limit);
-  }
+  const node = continueRow(_lastErrorCode);
   if (node.firstChild) appendBubbleContent(store.bubble, node);
   if (!quiet) announce(t('a11y.runFailed'), { assertive: true });
 }
@@ -1338,80 +1315,25 @@ function showLastError(error) {
   showInterrupted({ reason: 'error', error: error.message, code: error.code });
 }
 
-// A run-level error that the run itself recovers from — most commonly a tool
-// raising, which lovia feeds back to the model to handle. Show it as a quiet
-// inline notice (no Retry: re-sending the whole turn doesn't retry the tool,
-// and the model usually copes on its own).
 /**
+ * An error notice (notice-rows.js) at the cursor.
  * @param {string} message
  * @param {string} [code]
  */
 function appendErrorNotice(message, code) {
   if (!store.bubble) return;
-  const note = document.createElement('div');
-  note.className = 'lv-error-notice';
-  note.innerHTML = icon('triangle-alert', { size: 15, cls: 'lv-error-notice-icon' });
-  const main = document.createElement('div');
-  main.className = 'lv-error-notice-main';
-  const hint = humanizeError(message, code);
-  const head = document.createElement('div');
-  head.textContent = hint ?? String(message);
-  main.appendChild(head);
-  if (hint) {
-    // The raw error, one click away: friendly never means destroyed.
-    const detail = document.createElement('details');
-    detail.className = 'lv-error-notice-detail';
-    const summary = document.createElement('summary');
-    summary.textContent = t('chat.errorDetails');
-    const raw = document.createElement('div');
-    raw.textContent = String(message);
-    detail.append(summary, raw);
-    main.appendChild(detail);
-  }
-  note.appendChild(main);
-  appendBubbleContent(store.bubble, note);
+  appendBubbleContent(store.bubble, errorNotice(message, code));
   // Begin a fresh body so any recovery text doesn't merge into the pre-error one.
   closeBody();
   scrollDown();
 }
 
-// Settings → MCP servers this run started without (it goes on, minus their
-// tools): which ones, why on demand, and the way to the page that fixes it.
-// Each failure arrives as it happens; one run's gather in one note.
-/** @type {WeakMap<HTMLElement, { name: string, error: string }[]>} */
-const _mcpNoted = new WeakMap();
-
+/** The MCP servers this run started without, in one note per reply (notice-rows.js). */
 function appendMcpUnavailable(/** @type {{ servers: { name: string, error: string }[] }} */ data) {
   if (!store.bubble || !data?.servers?.length) return;
   const bubble = /** @type {HTMLElement} */ (store.bubble);
   const existing = /** @type {HTMLElement | null} */ (bubble.querySelector('.lv-mcp-notice'));
-  const servers = [...(existing ? _mcpNoted.get(existing) || [] : []), ...data.servers];
-  const note = existing || document.createElement('div');
-  _mcpNoted.set(note, servers);
-  note.className = 'lv-mcp-notice';
-  note.setAttribute('role', 'status');
-  note.innerHTML = icon('triangle-alert', { size: 15, cls: 'lv-mcp-notice-icon' });
-  const main = document.createElement('div');
-  main.className = 'lv-mcp-notice-main';
-  const head = document.createElement('div');
-  head.textContent = t('chat.mcpUnavailable', { names: servers.map((s) => s.name).join(', ') });
-  const detail = document.createElement('details');
-  detail.className = 'lv-error-notice-detail';
-  const summary = document.createElement('summary');
-  summary.textContent = t('chat.errorDetails');
-  const why = document.createElement('div');
-  why.textContent = servers.map((s) => `${s.name}: ${s.error}`).join('\n');
-  detail.append(summary, why);
-  main.append(head, detail);
-  if (store.canConfigure) {
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-mcp-notice-open';
-    open.textContent = t('chat.mcpSettings');
-    open.addEventListener('click', () => openSettings('mcp'));
-    main.appendChild(open);
-  }
-  note.appendChild(main);
+  const note = mcpNotice(existing, data.servers);
   if (!existing) appendBubbleContent(store.bubble, note);
 }
 
@@ -1713,10 +1635,7 @@ function markRejected(node, reason) {
   node.querySelector('.lv-withdraw-btn')?.remove();
   delete node.dataset.injectId;
   node.classList.add('lv-rejected');
-  const note = document.createElement('div');
-  note.className = 'lv-rejected-note';
-  note.textContent = `${t('chat.inputRejected')} ${reason}`;
-  node.querySelector('.lv-bubble')?.appendChild(note);
+  node.querySelector('.lv-bubble')?.appendChild(rejectedNote(reason));
 }
 
 /**
@@ -2594,16 +2513,11 @@ async function recoverDroppedStream(sessionId) {
   resumePendingResend();
 }
 
-// The give-up affordance: a manual "Reconnect" at the transcript tail.
+// The give-up affordance (notice-rows.js), at the transcript tail.
 function appendReconnectRow(sessionId) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl || document.getElementById('reconnect-row')) return;
-  const node = cloneTemplate('tmpl-retry');
-  node.id = 'reconnect-row';
-  const btn = node.querySelector('.lv-retry-btn');
-  btn.textContent = t('chat.reconnect');
-  btn.addEventListener('click', () => {
-    node.remove();
+  const node = reconnectRow(() => {
     _dropRecoveries = 0;
     recoverDroppedStream(sessionId);
   });

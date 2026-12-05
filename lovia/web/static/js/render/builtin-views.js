@@ -9,7 +9,7 @@ import { t } from '../core/i18n.js';
 import { icon } from '../ui/icons.js';
 import { setDefaultView } from './tool-views.js';
 
-/** The event a started chat's card fires to open it (sessions.js listens). */
+/** The event a started chat's card fires to open it (sidebar/navigate.js listens). */
 export const OPEN_SESSION_EVENT = 'lovia-open-session';
 
 /** @param {unknown} v */

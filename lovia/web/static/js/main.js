@@ -16,13 +16,9 @@ import {
   setDraft,
 } from './chat/chat.js';
 import { renderEmptyState } from './chat/chat-welcome.js';
-import {
-  initSessions,
-  initEventStream,
-  loadFirstSessions,
-  startNewChat,
-  switchSession,
-} from './sidebar/sessions.js';
+import { initSessions, loadFirstSessions } from './sidebar/sessions.js';
+import { initEventStream } from './sidebar/run-watch.js';
+import { startNewChat, switchSession } from './sidebar/navigate.js';
 import { enableSchedules } from './schedules/schedules.js';
 import { initFiles } from './files/files.js';
 import { initBackground } from './background/background.js';

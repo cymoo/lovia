@@ -31,6 +31,7 @@ import { html } from '../ui/preact-html.js';
  * @property {() => void} refresh
  * @property {() => void} close
  * @property {(text: string) => void} filter
+ * @property {(e: KeyboardEvent) => void} filterKey
  */
 
 /**
@@ -129,24 +130,30 @@ export function drawPanelHead(root, h, on) {
 }
 
 /**
- * The filter, into `root` (.lv-files-search). Browsing it searches only the
- * open folders, and says so.
+ * The filter, into `root` (.lv-files-search). Browsing, it is Go to file:
+ * typed in, it searches the whole workspace, and while it does the results
+ * (#files-go) are its list — focus stays here, the keys move through them.
  * @param {HTMLElement} root
- * @param {{ browse: boolean, value: string }} f
- * @param {HeadActions['filter']} onInput
+ * @param {{ browse: boolean, value: string, shortcut: string,
+ *   go: { active: number | null } | null }} f `go`: searching, and the
+ *   result the keys are on (null: none to be on).
+ * @param {Pick<HeadActions, 'filter' | 'filterKey'>} on
  */
-export function drawFilter(root, f, onInput) {
+export function drawFilter(root, f, on) {
   render(
     html`
       <input
         type="search"
         id="files-filter"
         class="lv-search-input"
-        placeholder=${t(f.browse ? 'files.filterTree' : 'files.filter')}
+        placeholder=${f.browse ? t('files.goTo', { key: f.shortcut }) : t('files.filter')}
         aria-label=${markupLabel('files.filter', 'Filter files')}
+        aria-controls=${f.go ? 'files-go' : undefined}
+        aria-activedescendant=${f.go && f.go.active !== null ? `files-go-${f.go.active}` : undefined}
         autocomplete="off"
         value=${f.value}
-        onInput=${(/** @type {InputEvent} */ e) => onInput(/** @type {HTMLInputElement} */ (e.currentTarget).value)}
+        onInput=${(/** @type {InputEvent} */ e) => on.filter(/** @type {HTMLInputElement} */ (e.currentTarget).value)}
+        onKeyDown=${on.filterKey}
       />
     `,
     root,

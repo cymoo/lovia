@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { evaluate, harness, settle } from './composer_harness.mjs';
 
 const { atQuery, matchFiles, insertFile, mentionable } = evaluate(
-  ['chat/file-menu.js'],
+  ['core/match-files.js', 'chat/file-menu.js'],
   ['atQuery', 'matchFiles', 'insertFile', 'mentionable'],
   { store: { on() {} } },
 );

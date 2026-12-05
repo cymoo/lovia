@@ -681,8 +681,9 @@ comes first; what is over is folded below, failures first, and its header says
 how many failed (`Ended 69 · 5 failed`). The trash button beside it, *Clear
 finished*, puts everything that ended out of the list, with an Undo. It only
 hides: task chats and command logs stay, and their cards in the chat still open
-them; what ends later shows again. The clear is kept on the chat, so a reload
-or another device sees the same list.
+them; what runs is never hidden, and what ends later — a task that ran again
+too — shows again. The clear is kept on the chat, so a reload or another device
+sees the same list.
 
 While a chat has background work, a line of text over the composer says the
 one thing that matters most: how many tasks wait on your approval (or answer),

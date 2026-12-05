@@ -584,9 +584,9 @@ class SessionDetail(BaseModel):
     # The model the chat picked, where the server lets chats pick one
     # (``ServerInfo.features.chat_model``); None: the server's default.
     model: str | None = None
-    # Clear finished: the Background tab hides the chat's tasks and commands
-    # that ended at or before this time (Unix seconds); None hides nothing.
-    background_cleared_at: float | None = None
+    # Clear finished: the marks of the chat's ended tasks and commands the
+    # Background tab hides; see SessionPatch.background_cleared.
+    background_cleared: list[str] = Field(default_factory=list)
     # False: the store has no such chat (an id from another database, or one
     # deleted) — the rest is a placeholder; a first message starts it anew.
     exists: bool = True
@@ -860,8 +860,8 @@ class RewindResponse(BaseModel):
 class SessionPatch(BaseModel):
     """Partial update for a session — rename, (un)pin, (un)archive, switch its
     permission mode or model, clear its finished background work; applies
-    whichever fields are set. ``model`` and ``background_cleared_at`` tell an
-    explicit ``null`` from a field left out."""
+    whichever fields are set. ``model`` tells an explicit ``null`` from a
+    field left out."""
 
     # "" (or only spaces) clears the title; no generated title replaces it.
     title: str | None = Field(default=None, max_length=120)
@@ -876,10 +876,17 @@ class SessionPatch(BaseModel):
     workspace_root: str | None = Field(default=None, min_length=1, max_length=4096)
     # Applies from the chat's next run; a live run keeps the model it began on.
     model: str | None = Field(default=None, max_length=64)
-    # Clear finished: hide the chat's background work that ended at or before
-    # this time (Unix seconds, as the items' own end times); an explicit null
-    # shows it all again. See SessionDetail.background_cleared_at.
-    background_cleared_at: float | None = Field(default=None, ge=0)
+    # Clear finished: the whole list of what the Background tab hides — the
+    # web UI's marks of ended items (`cmd:<process id>`, `task:<id>@<end>`);
+    # [] hides nothing. Opaque to the server; repeats are dropped.
+    background_cleared: (
+        list[Annotated[str, Field(min_length=1, max_length=200)]] | None
+    ) = Field(default=None, max_length=1000)
+
+    @field_validator("background_cleared")
+    @classmethod
+    def _once_each(cls, marks: list[str] | None) -> list[str] | None:
+        return None if marks is None else list(dict.fromkeys(marks))
 
 
 class TodoItemOut(BaseModel):

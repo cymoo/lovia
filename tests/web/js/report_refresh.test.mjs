@@ -30,7 +30,7 @@ function fixture() {
   const context = {
     document: { title: 'Lovia', hidden: false, getElementById: () => null },
     localStorage: { getItem: () => null, setItem: () => {} },
-    store, createRunNotices, createAttention, console, setTimeout, clearTimeout,
+    store, createRunNotices, createAttention, console, setTimeout, clearTimeout, performance,
     EventSource: FakeEventSource,
     icon: () => '',
     currentView: () => null,

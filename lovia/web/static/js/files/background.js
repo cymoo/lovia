@@ -3,8 +3,8 @@
 // composer that says how they stand. Inside a task's chat, the topbar's way
 // back to the chat it works for.
 //
-// Clear finished hides what ended up to a time kept on the chat
-// (`background_cleared_at`, from the chat's detail; PATCHed here).
+// Clear finished hides the ended items whose marks are kept on the chat
+// (`background_cleared`, from the chat's detail; PATCHed here).
 //
 // The tasks come with the session list (sessions.js keeps `currentTasks` and
 // the live runs); the commands are fetched here, when the server says they
@@ -20,7 +20,8 @@ import { toast } from '../ui/toast.js';
 import { loadCurrentTasks, refreshRuns, switchSession } from '../sidebar/sessions.js';
 import {
   buildItems,
-  clearCut,
+  clearedAfter,
+  closesEmpty,
   createFailureWatch,
   hideCleared,
   stripView,
@@ -37,9 +38,12 @@ let _seq = 0; // the newest fetch; an older one's answer is stale
 let _endedOpen = false;
 let _chats = 0; // chats opened: the list of each starts afresh
 const _failures = createFailureWatch();
-/** Clear finished: what ended up to `at` is hidden, in chat `of`. */
-let _cleared = /** @type {{ of: string | null, at: number | null }} */ ({ of: null, at: null });
-let _writing = 0; // its PATCHes on their way: a detail read meanwhile may predate them
+/** Clear finished, per chat: the marks of what it hides. */
+const _cleared = /** @type {Map<string, readonly string[]>} */ (new Map());
+/** Per chat, this page's writes of them: a detail asked for before the last
+ * one was answered may hold the list it replaced. */
+const _writes = /** @type {Map<string, { pending: number, done: number }>} */ (new Map());
+let _awaiting = /** @type {string | null} */ (null); // opened; its detail, and marks, on the way
 
 /** Everything, cleared or not: what a card in the chat may open. */
 const allItems = () =>
@@ -48,9 +52,15 @@ const allItems = () =>
     (store.currentTasks || []).filter((s) => s.parent_id === store.sessionId),
     store.runsBySession,
   );
-/** What the list and the line show. */
-const items = () => hideCleared(allItems(), clearedAt());
-const clearedAt = () => (_cleared.of === store.sessionId ? _cleared.at : null);
+const NONE = { live: [], ended: [] };
+/** Until the chat says what it cleared, what ended may be what it hid: none of it shows. */
+const clearedKnown = () => store.sessionId !== _awaiting;
+/** What the list shows. */
+const items = () => {
+  const all = allItems();
+  return clearedKnown() ? hideCleared(all, clearedNow()) : { live: all.live, ended: [] };
+};
+const clearedNow = () => _cleared.get(store.sessionId ?? '') ?? [];
 /** The tab is on. */
 const inView = () => panelState().open && panelState().mode === 'background';
 /** The list itself is before the user's eyes: not behind a log, a full-page
@@ -77,9 +87,8 @@ function take(sid, procs) {
   _procsOf = sid;
   _procs = procs;
   render();
-  // Without file tabs, a panel with nothing to list is an empty box.
-  const { live, ended } = items();
-  if (inView() && !panelState().files && !live.length && !ended.length) setPanel(null);
+  const panel = { files: panelState().files, detail: !!viewedGuest() };
+  if (inView() && clearedKnown() && closesEmpty(items(), panel)) setPanel(null);
 }
 
 /** Tell an open detail how what it shows stands now. */
@@ -165,34 +174,56 @@ async function stopTask(id) {
 
 // ---- Clear finished ---------------------------------------------------------------
 
-/** Hide what ended in chat `sid` up to `at` (null: nothing), here and on the server. */
-async function setCleared(sid, at) {
-  const before = _cleared.of === sid ? _cleared.at : null;
-  _cleared = { of: sid, at };
+/**
+ * What chat `sid` hides: `marks`, here and on the server.
+ * @param {string} sid
+ * @param {readonly string[]} marks
+ */
+async function setCleared(sid, marks) {
+  const before = _cleared.get(sid) ?? [];
+  _cleared.set(sid, marks);
   render();
-  _writing++;
+  const writes = _writes.get(sid) ?? { pending: 0, done: 0 };
+  _writes.set(sid, writes);
+  writes.pending++;
   try {
-    await api.setBackgroundCleared(sid, at);
+    await api.setBackgroundCleared(sid, [...marks]);
     return true;
   } catch (err) {
     // Put back what showed, unless something newer was asked meanwhile.
-    if (_cleared.of === sid && _cleared.at === at) {
-      _cleared = { of: sid, at: before };
+    if (_cleared.get(sid) === marks) {
+      _cleared.set(sid, before);
       render();
     }
     toast(err?.message || t('bg.clearFailed'), { type: 'error' });
     return false;
   } finally {
-    _writing--;
+    writes.pending--;
+    writes.done = performance.now();
   }
+}
+
+/**
+ * A chat's detail arrived: what it hides, unless this page wrote that after
+ * the detail was asked for.
+ * @param {any} data
+ * @param {number} [asked] performance.now() when it was asked for.
+ */
+function takeMeta(data, asked) {
+  if (!data?.id) return;
+  if (data.id === _awaiting) _awaiting = null;
+  const writes = _writes.get(data.id);
+  const stale = writes && (writes.pending || !(asked !== undefined && asked >= writes.done));
+  if (!stale) _cleared.set(data.id, data.background_cleared ?? []);
+  render();
 }
 
 async function clearEnded() {
   const sid = store.sessionId;
   const { ended } = items();
   if (!sid || !ended.length) return;
-  const before = clearedAt();
-  if (!(await setCleared(sid, clearCut(ended)))) return;
+  const before = clearedNow();
+  if (!(await setCleared(sid, clearedAfter(before, allItems().ended)))) return;
   toast(t('bg.cleared', { n: ended.length }), {
     action: { label: t('bg.undo'), run: () => void setCleared(sid, before) },
   });
@@ -202,7 +233,7 @@ async function clearEnded() {
 
 function renderStrip() {
   if (!els.strip) return;
-  const view = stripView(items(), _failures.unseen, inView());
+  const view = stripView(clearedKnown() ? items() : NONE, _failures.unseen, inView());
   drawStrip(els.strip, view, () => setPanel(inView() ? null : 'background'));
 }
 
@@ -280,12 +311,13 @@ export function initBackground() {
   render();
 
   store.on('tasks-changed', render);
-  // The chat's detail says what Clear finished hid there.
-  store.on('session-meta', (data) => {
-    if (!data?.id || (_writing && data.id === _cleared.of)) return;
-    _cleared = { of: data.id, at: data.background_cleared_at ?? null };
+  // A chat opened from the list: its detail says what Clear finished hid there.
+  // (A chat started here has hidden nothing.)
+  store.on('session-switched', (id) => {
+    _awaiting = id;
     render();
   });
+  store.on('session-meta', takeMeta);
   store.on('processes-changed', ({ session_id }) => {
     if (session_id === store.sessionId) void loadProcs();
   });

@@ -211,7 +211,7 @@ function opener(detail) {
   const context = {
     document: { title: 'Lovia', hidden: false, getElementById: (id) => elements[id] ?? null },
     localStorage: { getItem: () => null, setItem: () => {} },
-    store, createRunNotices, createAttention, console, setTimeout, clearTimeout,
+    store, createRunNotices, createAttention, console, setTimeout, clearTimeout, performance,
     icon: () => '',
     t: (key) => key,
     toast: () => {},

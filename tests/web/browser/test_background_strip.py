@@ -38,6 +38,7 @@ from ._background_site import (
 from ._harness import (
     browser,  # noqa: F401  (a fixture)
     expect,
+    held,
     load,
     new_page,
 )
@@ -70,13 +71,21 @@ def strip(page: Any) -> Any:
     return page.locator(BUTTON)
 
 
-def clear(page: Any) -> None:
+def saving(page: Any, selector: str) -> str:
+    """Click what PATCHes the chat (Clear finished, Undo); wait for the answer.
+    The chat's URL it went to."""
+
     def saved(res: Any) -> bool:  # a refresh may GET the same URL meanwhile
         return res.request.method == "PATCH" and bool(SESSION.search(res.url))
 
     with page.expect_response(saved) as res:
-        page.click(CLEAR)
+        page.click(selector)
     assert res.value.ok
+    return str(res.value.url)
+
+
+def clear(page: Any) -> None:
+    saving(page, CLEAR)
 
 
 # ---- The line ---------------------------------------------------------------------
@@ -116,12 +125,12 @@ def test_running_counts_and_only_a_task_at_work_shimmers(page: Any, site: Site) 
     assert shimmers(page)
     page.emulate_media(reduced_motion="reduce")
     assert not shimmers(page)
-    color = (
-        strip(page)
-        .locator(".lv-bg-strip-text")
-        .evaluate("el => getComputedStyle(el).color")
+    # Still readable without the sweep (once the near-instant transition that
+    # reduced motion leaves has run).
+    page.wait_for_function(
+        "sel => getComputedStyle(document.querySelector(sel)).color !== 'rgba(0, 0, 0, 0)'",
+        arg=f"{BUTTON} .lv-bg-strip-text",
     )
-    assert color != "rgba(0, 0, 0, 0)"  # still readable without the sweep
     gate.set()
 
 
@@ -211,12 +220,28 @@ def test_a_tasks_chat_keeps_the_way_back_and_its_own_line(
     chat = new_chat()
     task = site.spawn(chat, "Look around", Step(text="Looked."))
     open_chat(page, site, task["id"])
-    expect(page.locator(PARENT)).to_have_text("← Back to main chat")
+    expect(page.locator(PARENT)).to_have_text("Back to main chat")
+    expect(page.locator(f"{PARENT} svg")).to_be_visible()  # the arrow
     expect(page.locator(SLOT)).to_be_hidden()  # the task has no work of its own
     page.click(PARENT)
     expect(page).to_have_url(re.compile(f"session={chat}"))
     expect(page.locator(PARENT)).to_be_hidden()
     expect(strip(page)).to_have_text("1 background task ended")
+
+
+def test_on_a_phone_the_way_back_is_its_arrow_and_still_says_where(
+    page: Any, site: Site
+) -> None:
+    page.set_viewport_size({"width": 420, "height": 800})
+    chat = new_chat()
+    task = site.spawn(chat, "Look around", Step(text="Looked."))
+    open_chat(page, site, task["id"])
+    back = page.locator(PARENT)
+    expect(page.locator(f"{PARENT} svg")).to_be_visible()  # the label is not
+    expect(back).to_have_accessible_name("Back to main chat")
+    expect(back).to_have_attribute("title", "Back to main chat")
+    back.click()
+    expect(page).to_have_url(re.compile(f"session={chat}"))
 
 
 def test_the_line_and_the_mcp_note_both_show_the_line_nearest_the_composer(
@@ -273,9 +298,9 @@ def test_clear_finished_hides_what_ended_keeps_what_runs_and_undo_brings_it_back
     expect(page.locator(TOAST)).to_contain_text("Cleared 2")
     # Hidden only: the records are all still there.
     assert len(site.processes(chat)) == 3
-    page.click(UNDO)
+    saving(page, UNDO)
     expect(page.locator(GROUP)).to_have_text(["Running 1", "Ended 2 · 1 failed"])
-    assert site.get(f"api/sessions/{chat}")["background_cleared_at"] is None
+    assert site.get(f"api/sessions/{chat}")["background_cleared"] == []
 
 
 def test_a_clear_is_kept_on_the_chat_across_a_reload(page: Any, site: Site) -> None:
@@ -286,12 +311,81 @@ def test_a_clear_is_kept_on_the_chat_across_a_reload(page: Any, site: Site) -> N
     open_background(page)
     clear(page)
     expect(page.locator(GROUP)).to_have_text(["Running 1"])
-    assert site.get(f"api/sessions/{chat}")["background_cleared_at"] is not None
+    done = [p["process_id"] for p in site.processes(chat) if p["status"] != "running"]
+    assert site.get(f"api/sessions/{chat}")["background_cleared"] == [f"cmd:{done[0]}"]
     load(page, f"{site.url}?session={chat}")
     expect(page.locator(TAB)).to_have_class(ACTIVE)
     expect(page.locator(NAMES)).to_have_text(["Serve"])
     expect(page.locator(GROUP)).to_have_text(["Running 1"])
     expect(strip(page)).to_have_text("1 background task running")
+
+
+def test_before_the_chat_says_what_it_cleared_nothing_that_ended_shows(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    site.start_command(chat, "printf 'x'", "Done once")
+    site.start_command(chat, held_command(token()), "Serve")
+    open_chat(page, site, chat)
+    open_background(page)
+    clear(page)
+    # The chat's detail (which holds the clear) held back on the reload.
+    release = held(page, f"**/api/sessions/{chat}")
+    page.goto(f"{site.url}?session={chat}", wait_until="domcontentloaded")
+    expect(page.locator(NAMES)).to_have_text(["Serve"])  # the commands are in
+    expect(page.locator(GROUP)).to_have_text(["Running 1"])  # not "Ended 1"
+    expect(page.locator(SLOT)).to_be_hidden()
+    release()
+    expect(strip(page)).to_have_text("1 background task running")
+    expect(page.locator(GROUP)).to_have_text(["Running 1"])
+
+
+def test_an_undo_after_a_switch_takes_back_only_its_own_chats_clear(
+    page: Any, site: Site
+) -> None:
+    first, second = new_chat(), new_chat()
+    site.start_command(first, "printf 'x'", "First's")
+    site.start_command(second, "printf 'x'", "Second's")
+    open_chat(page, site, second)
+    open_background(page)
+    clear(page)
+    open_chat(page, site, first)
+    clear(page)
+    # Back to the second chat with its toast still up: its detail and its
+    # commands in before the Undo.
+    with page.expect_response(re.compile(rf"/api/sessions/{second}/processes")):
+        with page.expect_response(re.compile(rf"/api/sessions/{second}$")):
+            page.evaluate("id => window.lovia.openSession(id)", second)
+    expect(page.locator(f"{LIST} .lv-files-empty-title")).to_be_visible()
+    assert saving(page, UNDO).endswith(f"/api/sessions/{first}")
+    # The second chat's clear stands, here and on the server.
+    expect(page.locator(f"{LIST} .lv-files-empty-title")).to_be_visible()
+    expect(page.locator(SLOT)).to_be_hidden()
+    assert len(site.get(f"api/sessions/{second}")["background_cleared"]) == 1
+    assert site.get(f"api/sessions/{first}")["background_cleared"] == []
+
+
+def test_a_detail_asked_for_before_a_clear_does_not_take_it_back(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    site.start_command(chat, "printf 'x'", "Done once")
+    site.start_command(chat, held_command(token()), "Serve")
+    open_chat(page, site, chat)
+    open_background(page)
+    asked = page.evaluate("() => performance.now()")
+    clear(page)
+    # Its answer, read before the clear was saved, comes in after it.
+    meta = """async ([id, asked]) => {
+        const main = document.querySelector('script[type=module][src*="main.js"]');
+        const { store } = await import(new URL('core/store.js', main.src).href);
+        store.emit('session-meta', { id, background_cleared: [] }, asked);
+    }"""
+    page.evaluate(meta, [chat, asked])
+    expect(page.locator(GROUP)).to_have_text(["Running 1"])
+    # One asked for after the clear was saved says how the chat stands.
+    page.evaluate(meta, [chat, page.evaluate("() => performance.now()")])
+    expect(page.locator(GROUP)).to_have_text(["Running 1", "Ended 1"])
 
 
 def test_with_everything_cleared_the_line_goes(page: Any, site: Site) -> None:

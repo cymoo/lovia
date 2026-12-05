@@ -135,26 +135,46 @@ export function buildItems(procs, tasks, runs) {
 
 // ---- Clear finished ----------------------------------------------------------------
 
-/** When an ended item ended, as Clear finished counts: else when it began. */
-const endTime = (/** @type {BackgroundItem} */ item) => item.endedAt ?? item.startedAt;
+/**
+ * What Clear finished keeps of an ended item: its key — and for a task, which
+ * may run again, the end it had, so its next end is news again.
+ * @param {BackgroundItem} item
+ */
+export const clearMark = (item) =>
+  item.kind === 'task' && item.endedAt != null ? `${item.key}@${item.endedAt}` : item.key;
+
+/** As many marks as a chat keeps (the server's cap). */
+export const CLEARED_MAX = 1000;
 
 /**
- * Without what Clear finished hid: what ended at or before `clearedAt`.
- * What runs is never hidden, and what ends later shows.
+ * Without what Clear finished hid. What runs is never hidden.
  * @param {{ live: BackgroundItem[], ended: BackgroundItem[] }} items
- * @param {number | null} clearedAt
+ * @param {readonly string[]} cleared
  */
-export function hideCleared({ live, ended }, clearedAt) {
-  if (clearedAt == null) return { live, ended };
-  return { live, ended: ended.filter((i) => endTime(i) > clearedAt) };
+export function hideCleared({ live, ended }, cleared) {
+  if (!cleared.length) return { live, ended };
+  const hidden = new Set(cleared);
+  return { live, ended: ended.filter((i) => !hidden.has(clearMark(i))) };
 }
 
 /**
- * The time to clear up to: the newest end among `ended`. Their own times
- * (the server's, a remote host's), not this page's clock.
+ * The marks after a clear of `ended`: theirs, then those from before (what
+ * this page has not loaded may be among them); the oldest go past the cap.
+ * @param {readonly string[]} before
  * @param {BackgroundItem[]} ended
  */
-export const clearCut = (ended) => Math.max(0, ...ended.map(endTime));
+export const clearedAfter = (before, ended) =>
+  [...new Set([...ended.map(clearMark), ...before])].slice(0, CLEARED_MAX);
+
+/**
+ * The Background tab closes when its list comes back empty: without file
+ * tabs, the panel would be an empty box. Not while it shows a detail — a
+ * cleared item's, opened from its card in the chat.
+ * @param {{ live: BackgroundItem[], ended: BackgroundItem[] }} items
+ * @param {{ files: boolean, detail: boolean }} panel
+ */
+export const closesEmpty = ({ live, ended }, { files, detail }) =>
+  !files && !detail && !live.length && !ended.length;
 
 /**
  * The ended group's header: how many, and how many of them failed.

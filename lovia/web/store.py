@@ -54,7 +54,7 @@ _T = TypeVar("_T")
 _META_COLS = (
     "id, title, agent, created_at, updated_at, pinned, parent_id, "
     "origin_kind, origin_session_id, origin_ref, workspace_root, workspace_mode, "
-    "workspace_mode_rev, archived, model, background_cleared_at"
+    "workspace_mode_rev, archived, model, background_cleared"
 )
 
 # Column order shared by every ``ScheduleRow`` SELECT (and ``from_row``).
@@ -376,11 +376,11 @@ def _run_error_code(conn: sqlite3.Connection) -> None:
 
 
 def _background_cleared(conn: sqlite3.Connection) -> None:
-    """Clear finished (0.9.362): the Background tab hides what ended at or
-    before this time (Unix seconds); NULL hides nothing."""
+    """Clear finished (0.9.362): the ended tasks and commands the Background
+    tab hides, a JSON list of their marks; NULL hides nothing."""
     present = {r[1] for r in conn.execute("PRAGMA table_info(chat_sessions)")}
-    if "background_cleared_at" not in present:
-        conn.execute("ALTER TABLE chat_sessions ADD COLUMN background_cleared_at REAL")
+    if "background_cleared" not in present:
+        conn.execute("ALTER TABLE chat_sessions ADD COLUMN background_cleared TEXT")
 
 
 _MIGRATIONS: tuple[Migration, ...] = (
@@ -519,10 +519,10 @@ class ChatMeta:
     """The model this chat picked — the serving layer's name for one (a
     ``config.json`` model id under ``default_app``) — or None to run on the
     server's default, whatever that is at the time."""
-    background_cleared_at: float | None = None
-    """Clear finished: the Background tab hides the chat's tasks and
-    commands that ended at or before this time. Hidden only — nothing is
-    deleted — and what ends later shows again."""
+    background_cleared: tuple[str, ...] = ()
+    """Clear finished: the marks of the chat's ended tasks and commands the
+    Background tab hides (the page's to make and read). Hidden only —
+    nothing is deleted."""
 
     @classmethod
     def from_row(cls, row: Any) -> "ChatMeta":
@@ -543,7 +543,7 @@ class ChatMeta:
             row[12] or 0,
             bool(row[13]),
             row[14],
-            row[15],
+            tuple(json.loads(row[15])) if row[15] else (),
         )
 
     def to_dict(self) -> JsonObject:
@@ -563,7 +563,7 @@ class ChatMeta:
             "workspace_mode_rev": self.workspace_mode_rev,
             "archived": self.archived,
             "model": self.model,
-            "background_cleared_at": self.background_cleared_at,
+            "background_cleared": list(self.background_cleared),
         }
 
 
@@ -1179,12 +1179,14 @@ class ChatStore:
             "UPDATE chat_sessions SET model = ? WHERE id = ?", (model, session_id)
         )
 
-    async def set_background_cleared(self, session_id: str, at: float | None) -> None:
-        """Hide the chat's background work that ended at or before ``at``
-        (None: hide nothing). Not a change to the chat: ``updated_at`` stays."""
+    async def set_background_cleared(
+        self, session_id: str, marks: Sequence[str]
+    ) -> None:
+        """Hide the chat's ended background work with these marks (empty:
+        hide nothing). Not a change to the chat: ``updated_at`` stays."""
         await self._write(
-            "UPDATE chat_sessions SET background_cleared_at = ? WHERE id = ?",
-            (at, session_id),
+            "UPDATE chat_sessions SET background_cleared = ? WHERE id = ?",
+            (json.dumps(list(marks)) if marks else None, session_id),
         )
 
     async def associate(self, session_ids: Sequence[str], root: str) -> Sequence[str]:

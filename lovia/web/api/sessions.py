@@ -400,7 +400,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             workspace_mode_rev=meta.workspace_mode_rev if meta else 0,
             workspace_root=meta.workspace_root if meta else None,
             model=meta.model if meta else None,
-            background_cleared_at=meta.background_cleared_at if meta else None,
+            background_cleared=list(meta.background_cleared) if meta else [],
             exists=meta is not None,
         )
 
@@ -566,8 +566,8 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             await deps.switch_mode(session_id, mode)
         if pick_model:
             await store.set_model(session_id, req.model)
-        if "background_cleared_at" in req.model_fields_set:
-            await store.set_background_cleared(session_id, req.background_cleared_at)
+        if req.background_cleared is not None:
+            await store.set_background_cleared(session_id, req.background_cleared)
         meta = await store.get(session_id)
         if meta is None:  # deleted concurrently between the update and re-read
             raise WebError(404, "session_not_found", "session not found")

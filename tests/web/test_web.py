@@ -1295,30 +1295,38 @@ def test_clear_finished_is_kept_on_the_chat_until_taken_back() -> None:
     c = TestClient(_app(_make_agent([text("a"), text("b")])))
     c.post("/api/chat", json={"message": "first", "session_id": "old"})
     c.post("/api/chat", json={"message": "second", "session_id": "new"})
-    assert c.get("/api/sessions/old").json()["background_cleared_at"] is None
 
-    res = c.patch("/api/sessions/old", json={"background_cleared_at": 1700000000.5})
+    def cleared(chat: str) -> object:
+        return c.get(f"/api/sessions/{chat}").json()["background_cleared"]
+
+    assert cleared("old") == []
+
+    marks = ["cmd:p1", "task:t1@1700000000.5"]
+    res = c.patch("/api/sessions/old", json={"background_cleared": marks})
     assert res.status_code == 200
-    assert c.get("/api/sessions/old").json()["background_cleared_at"] == 1700000000.5
+    assert cleared("old") == marks
     # Hiding finished work is not a change to the chat: it keeps its place.
     assert [s["id"] for s in c.get("/api/sessions").json()] == ["new", "old"]
-    # Another field leaves it be; an explicit null takes it back (Undo).
+    # Another field leaves it be; the list before takes it back (Undo).
     c.patch("/api/sessions/old", json={"title": "renamed"})
-    assert c.get("/api/sessions/old").json()["background_cleared_at"] == 1700000000.5
-    c.patch("/api/sessions/old", json={"background_cleared_at": None})
-    assert c.get("/api/sessions/old").json()["background_cleared_at"] is None
+    c.patch("/api/sessions/old", json={"background_cleared": None})
+    assert cleared("old") == marks
+    c.patch("/api/sessions/old", json={"background_cleared": []})
+    assert cleared("old") == []
     # Only the chat it was set on.
-    assert c.get("/api/sessions/new").json()["background_cleared_at"] is None
+    assert cleared("new") == []
 
 
-def test_clear_finished_takes_a_time() -> None:
+def test_clear_finished_takes_a_bounded_list_of_marks_once_each() -> None:
     c = TestClient(_app(_make_agent([text("a")])))
     c.post("/api/chat", json={"message": "first", "session_id": "s"})
-    for bad in (-1, "soon"):
-        res = c.patch("/api/sessions/s", json={"background_cleared_at": bad})
+    for bad in ("cmd:p1", [1], [""], ["x" * 201], [f"cmd:{i}" for i in range(1001)]):
+        res = c.patch("/api/sessions/s", json={"background_cleared": bad})
         assert res.status_code == 422, bad
-    assert c.get("/api/sessions/s").json()["background_cleared_at"] is None
-    res = c.patch("/api/sessions/nope", json={"background_cleared_at": 1.0})
+    res = c.patch("/api/sessions/s", json={"background_cleared": ["a", "b", "a"]})
+    assert res.status_code == 200
+    assert c.get("/api/sessions/s").json()["background_cleared"] == ["a", "b"]
+    res = c.patch("/api/sessions/nope", json={"background_cleared": ["a"]})
     assert res.status_code == 404
 
 
@@ -1326,13 +1334,13 @@ async def test_clear_finished_survives_the_store() -> None:
     """Kept in the chat's row: a reopened store (a restart) still has it."""
     store = ChatStore.in_memory()
     await store.upsert("s", agent="bot", title="t")
-    await store.set_background_cleared("s", 12.5)
+    await store.set_background_cleared("s", ["cmd:p1", "task:t@12.5"])
     meta = await store.get("s")
-    assert meta is not None and meta.background_cleared_at == 12.5
-    assert meta.to_dict()["background_cleared_at"] == 12.5
-    await store.set_background_cleared("s", None)
+    assert meta is not None and meta.background_cleared == ("cmd:p1", "task:t@12.5")
+    assert meta.to_dict()["background_cleared"] == ["cmd:p1", "task:t@12.5"]
+    await store.set_background_cleared("s", [])
     meta = await store.get("s")
-    assert meta is not None and meta.background_cleared_at is None
+    assert meta is not None and meta.background_cleared == ()
 
 
 def test_list_sessions_paginates_with_limit_and_offset() -> None:

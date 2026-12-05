@@ -7,7 +7,10 @@ import { test } from 'node:test';
 
 import {
   buildItems,
-  clearCut,
+  CLEARED_MAX,
+  clearedAfter,
+  clearMark,
+  closesEmpty,
   createFailureWatch,
   endedLabel,
   hideCleared,
@@ -166,23 +169,60 @@ test('a task that runs again may fail again', () => {
 
 // ---- Clear finished --------------------------------------------------------------
 
-test('a clear hides what ended up to its time, never what runs, and what ends later shows', () => {
+test('a clear hides what it named, never what runs; what ends later shows', () => {
   const items = buildItems(
     [cmd('run'), done('a', 0, { ended_at: 110 }), done('b', 1, { ended_at: 150 })],
     [task('t', { created_at: 100, last_run_seconds: 20, last_run_ended_at: 120 })],
     undefined,
   );
-  assert.deepEqual(hideCleared(items, null), items);
-  assert.equal(clearCut(items.ended), 150);
-  const cleared = hideCleared(items, clearCut(items.ended));
+  assert.deepEqual(hideCleared(items, []), items);
+  assert.deepEqual(items.ended.map(clearMark).sort(), ['cmd:a', 'cmd:b', 'task:t@120']);
+  const marks = clearedAfter([], items.ended);
+  const cleared = hideCleared(items, marks);
   assert.deepEqual(keys(cleared.live), ['cmd:run']);
   assert.deepEqual(keys(cleared.ended), []);
-  // Up to 120: what ended at 120 goes too, what ended at 150 stays.
-  assert.deepEqual(keys(hideCleared(items, 120).ended), ['cmd:b']);
-  // An ended one with no end time counts from its start.
+  // A mark of what runs now hides nothing: a command that ends later shows.
+  const later = buildItems([done('run', 0, { ended_at: 200 }), done('a', 0)], [], undefined);
+  assert.deepEqual(keys(hideCleared(later, marks).ended), ['cmd:run']);
+  // An ended task with no timing is marked by its key alone.
   const untimed = buildItems([], [task('u', { created_at: 130 })], undefined);
-  assert.deepEqual(keys(hideCleared(untimed, 120).ended), ['task:u']);
-  assert.equal(clearCut(untimed.ended), 130);
+  assert.equal(clearMark(untimed.ended[0]), 'task:u');
+});
+
+test('a task that ran again and ended again shows again', () => {
+  const first = buildItems(
+    [], [task('t', { last_run_seconds: 20, last_run_ended_at: 120 })], undefined,
+  );
+  const marks = clearedAfter([], first.ended);
+  assert.deepEqual(keys(hideCleared(first, marks).ended), []);
+  // At work again: never hidden.
+  const again = buildItems([], [task('t')], runs({ session_id: 't', started_at: 200 }));
+  assert.deepEqual(keys(hideCleared(again, marks).live), ['task:t']);
+  // Its next end is another mark.
+  const next = buildItems(
+    [], [task('t', { last_run_seconds: 5, last_run_ended_at: 300 })], undefined,
+  );
+  assert.deepEqual(keys(hideCleared(next, marks).ended), ['task:t']);
+});
+
+test('the marks after a clear: the ones cleared now first, once each, up to the cap', () => {
+  const ended = buildItems([done('a', 0), done('b', 0)], [], undefined).ended;
+  assert.deepEqual(clearedAfter(['cmd:old', 'cmd:a'], ended).sort(), ['cmd:a', 'cmd:b', 'cmd:old']);
+  const many = Array.from({ length: CLEARED_MAX }, (_, i) => `cmd:old${i}`);
+  const after = clearedAfter(many, ended);
+  assert.equal(after.length, CLEARED_MAX);
+  assert.ok(after.includes('cmd:a') && after.includes('cmd:b')); // the oldest went
+  assert.ok(!after.includes(`cmd:old${CLEARED_MAX - 1}`));
+});
+
+test('an emptied tab closes without file tabs, but not over a detail it shows', () => {
+  const none = { live: [], ended: [] };
+  assert.equal(closesEmpty(none, { files: false, detail: false }), true);
+  assert.equal(closesEmpty(none, { files: true, detail: false }), false);
+  // A cleared task's page, opened from its card: the list behind it is empty.
+  assert.equal(closesEmpty(none, { files: false, detail: true }), false);
+  const one = buildItems([cmd('run')], [], undefined);
+  assert.equal(closesEmpty(one, { files: false, detail: false }), false);
 });
 
 test('the ended group says how many, and how many failed when any did', () => {

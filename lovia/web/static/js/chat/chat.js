@@ -524,6 +524,32 @@ function previousTurn(node) {
   return prev;
 }
 
+// ---- The cursor: where the stream writes -------------------------------
+// The store's turnNode, bubble, body + rawText, reasoning* and toolNodes.
+
+/** The text block is over: the next delta opens a new body. */
+function closeBody() {
+  store.body = null;
+  store.rawText = '';
+}
+
+/** The thinking block is over: the next reasoning opens a new fold. */
+function resetReasoning() {
+  store.reasoningText = '';
+  store.reasoningNode = null;
+  store.reasoningStart = 0;
+  store.reasoningEnd = 0;
+}
+
+/** No turn is being written. The approvals are the caller's to clear or settle. */
+function clearCursor() {
+  store.turnNode = null;
+  store.bubble = null;
+  closeBody();
+  store.toolNodes.clear();
+  resetReasoning();
+}
+
 function startAssistantTurn(ts) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return {};
@@ -532,14 +558,10 @@ function startAssistantTurn(ts) {
   transcriptEl.appendChild(node);
   store.turnNode = node;
   store.bubble = node.querySelector('.lv-bubble');
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   store.toolNodes.clear();
   store.approvals.clear();
-  store.reasoningText = '';
-  store.reasoningNode = null;
-  store.reasoningStart = 0;
-  store.reasoningEnd = 0;
+  resetReasoning();
   scrollDown();
   return { node, bubble: store.bubble };
 }
@@ -574,12 +596,8 @@ function resumeTailAssistantTurn() {
   // The rest starts clean: what's in the bubble is finished history, and the
   // continuation is a fresh model turn — its first delta opens a new body, its
   // thinking a new <details>, exactly as they render when nobody reconnected.
-  store.body = null;
-  store.rawText = '';
-  store.reasoningText = '';
-  store.reasoningNode = null;
-  store.reasoningStart = 0;
-  store.reasoningEnd = 0;
+  closeBody();
+  resetReasoning();
   scrollDown();
   return true;
 }
@@ -653,8 +671,7 @@ function appendTool(call) {
   // Its approval was decided before it started: show how it was allowed.
   const approval = store.approvals.get(call.id);
   if (approval?.outcome && !approval.spent) setApprovalBadge(node, approval);
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   scrollDown();
 }
 
@@ -715,16 +732,8 @@ function clearPlanView() {
 function resetChatView() {
   _lastDateKey = null;
   _userTurnCount = 0;
-  store.bubble = null;
-  store.turnNode = null;
-  store.body = null;
-  store.rawText = '';
-  store.toolNodes.clear();
+  clearCursor();
   store.approvals.clear();
-  store.reasoningText = '';
-  store.reasoningNode = null;
-  store.reasoningStart = 0;
-  store.reasoningEnd = 0;
   _queuedTurns = [];
   _pendingResend = [];
   clearPlanView();
@@ -813,8 +822,7 @@ function appendApproval(call, { restored = false, draft = null } = {}) {
   entry.card = node;
   entry.bubble = store.bubble;
   appendBubbleContent(store.bubble, node);
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   scrollDown();
   if (restored) return;
   // The run is now blocked on the user — say so past the aria-busy transcript,
@@ -1191,8 +1199,7 @@ function appendQuestion(call) {
   setToolStatus(findToolNode(call.id), 'awaiting');
   store.emit('tool-awaiting');
   appendBubbleContent(store.bubble, node);
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   scrollDown();
   // The run is now parked on the user — same signals as an approval card.
   announce(t('a11y.questionAsked'), { assertive: true });
@@ -1403,8 +1410,7 @@ function appendErrorNotice(message, code) {
   note.appendChild(main);
   appendBubbleContent(store.bubble, note);
   // Begin a fresh body so any recovery text doesn't merge into the pre-error one.
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   scrollDown();
 }
 
@@ -1707,16 +1713,8 @@ function finalizeCurrentAssistantTurn() {
       addMessageActions(store.bubble);
     }
   }
-  store.turnNode = null;
-  store.bubble = null;
-  store.body = null;
-  store.rawText = '';
-  store.toolNodes.clear();
+  clearCursor();
   settleApprovals();
-  store.reasoningNode = null;
-  store.reasoningText = '';
-  store.reasoningStart = 0;
-  store.reasoningEnd = 0;
 }
 
 /**
@@ -2043,11 +2041,6 @@ function renderHistoryWindow({ stickBottom }) {
   transcriptEl.innerHTML = '';
   if (stickBottom) _resumeAutoScroll();
   resetChatView();
-  store.bubble = null;
-  store.body = null;
-  store.rawText = '';
-  store.toolNodes.clear();
-  store.approvals.clear();
 
   // Results are paired from the FULL history — a window boundary must not
   // orphan a call from its result. Each goes to the earliest call before it
@@ -2244,8 +2237,7 @@ function renderHistoryWindow({ stickBottom }) {
   transcriptEl.querySelectorAll('.lv-turn.lv-streaming').forEach(n => n.classList.remove('lv-streaming'));
   renderAllMessageActions(); // the replies were still marked streaming above
   store.bubble = null;
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   if (stickBottom) {
     // Land at the bottom now (content is static at this point) and record it as
     // _lastScrollTop so the swap's async scroll event reads as "no movement";
@@ -2514,12 +2506,10 @@ async function applyEvent({ event, data }, stream) {
       // stream — and store.reasoningNode is null between turns, so it only
       // ever refers to the current interrupted turn.
       cancelRender();
-      if (store.body) { store.body.remove(); store.body = null; }
-      store.rawText = '';
-      if (store.reasoningNode) { removeStep(store.reasoningNode); store.reasoningNode = null; }
-      store.reasoningText = '';
-      store.reasoningStart = 0;
-      store.reasoningEnd = 0;
+      store.body?.remove();
+      closeBody();
+      if (store.reasoningNode) removeStep(store.reasoningNode);
+      resetReasoning();
       // The replacing attempt is under way: wait on it (keeping a retry line
       // that's showing; a reconnect's replayed deltas cleared any other).
       if (!_awaiting) _awaiting = { text: '' };
@@ -2528,8 +2518,7 @@ async function applyEvent({ event, data }, stream) {
     case 'message_completed':
       cancelRender();
       if (store.body && store.rawText) flushRender(true);
-      store.body = null;
-      store.rawText = '';
+      closeBody();
       if (!store.reasoningNode && data.message?.reasoning && store.bubble) {
         ensureReasoning();
         store.reasoningText = data.message.reasoning;
@@ -2538,10 +2527,7 @@ async function applyEvent({ event, data }, stream) {
         store.reasoningEnd = Date.now();
       }
       finalizeReasoning();
-      store.reasoningNode = null;
-      store.reasoningText = '';
-      store.reasoningStart = 0;
-      store.reasoningEnd = 0;
+      resetReasoning();
       addCallUsage(data.usage);
       break;
 

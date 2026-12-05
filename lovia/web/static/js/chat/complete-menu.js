@@ -1,7 +1,8 @@
 // What a completion menu on the composer (composer-complete.js) decides,
 // from its state alone: when an opening loads its list, which answer is
-// stale, what is shown and which option is active, what a key does, and
-// what the textarea says about the list. No DOM: the unit tests call these.
+// stale, what is shown and which option is active, what a key does, what
+// the textarea says about the list, and where the menu goes. No DOM: the
+// unit tests call these.
 import { step } from '../files/go-to-file.js';
 
 /**
@@ -39,13 +40,22 @@ export function idle() {
 
 /**
  * The opening is over: hidden, its list let go of (the next opening loads
- * it again), an Esc forgotten with it.
+ * it again), an Esc and the active option forgotten with it — the next
+ * opening starts on its first option, even listing the same ones.
  * @template T
  * @param {Completion<T>} s
  * @returns {Completion<T>}
  */
 export function closed(s) {
-  return { ...s, list: null, dismissed: false, opening: s.opening + 1, open: false };
+  return {
+    ...s,
+    list: null,
+    dismissed: false,
+    opening: s.opening + 1,
+    open: false,
+    shown: [],
+    active: 0,
+  };
 }
 
 /**
@@ -164,9 +174,11 @@ export function sections(items, label, group) {
 }
 
 /**
- * The textarea's attributes for the menu `id` (null: removed), in the order
- * they are first set. Left alone until the menu first shows: a textarea that
- * never opened one says nothing of it.
+ * The textarea's attributes for the menu `id` (null: removed). The textarea
+ * stays a textbox: it may take no other role (ARIA in HTML), and a combobox
+ * is single-line. So no `aria-expanded`, which a textbox does not take; it
+ * names the list (`aria-controls`) and its active option only while the
+ * list shows, and `aria-autocomplete="list"` says one may.
  * @param {string} id
  * @param {boolean} open
  * @param {number} active
@@ -175,7 +187,32 @@ export function sections(items, label, group) {
 export function inputAria(id, open, active) {
   return [
     ['aria-controls', open ? id : null],
-    ['aria-expanded', String(open)],
     ['aria-activedescendant', open ? `${id}-${active}` : null],
   ];
+}
+
+// The menu's gap to the composer, and to the window's edges.
+const GAP = 6;
+const EDGE = 8;
+
+/**
+ * Where the menu goes, its left edge on the composer's: over it when its
+ * whole height fits there, else under it when it fits there; when neither
+ * side has room, the side with more, its height cut to that room (it
+ * scrolls inside). Never past the window's edges.
+ * @param {{ top: number, bottom: number, left: number }} anchor the composer's box
+ * @param {{ width: number, height: number }} menu the menu's size, uncut
+ * @param {{ width: number, height: number }} view the window's
+ * @returns {{ left: number, top: number, maxHeight: number | null }}
+ *   `maxHeight` null: not cut
+ */
+export function placement(anchor, menu, view) {
+  const left = Math.max(EDGE, Math.min(anchor.left, view.width - menu.width - EDGE));
+  const above = anchor.top - GAP - EDGE;
+  const below = view.height - anchor.bottom - GAP - EDGE;
+  const under = anchor.bottom + GAP;
+  if (menu.height <= above) return { left, top: anchor.top - GAP - menu.height, maxHeight: null };
+  if (menu.height <= below) return { left, top: under, maxHeight: null };
+  if (above >= below) return { left, top: EDGE, maxHeight: Math.max(0, above) };
+  return { left, top: under, maxHeight: Math.max(0, below) };
 }

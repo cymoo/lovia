@@ -7,7 +7,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { arrive, drop, leave, show } from '../../../lovia/web/static/js/ui/toast-list.js';
+import {
+  ERROR_TIMEOUT_MS,
+  TIMEOUT_MS,
+  arrive,
+  countdown,
+  defaultTimeout,
+  drop,
+  hold,
+  leave,
+  show,
+} from '../../../lovia/web/static/js/ui/toast-list.js';
 
 /** A list driven like toast.js drives it: each new notice gets the next id. */
 function notices() {
@@ -178,4 +188,31 @@ test('an action notice is never merged into another, nor updated by a key', () =
   assert.notEqual(t.toast('Archived', { key: 'k' }), keyed);
   assert.deepEqual(t.texts(), ['Archiving', 'Archived']);
   assert.equal(t.list[0].action, action);
+});
+
+// ---- how long a notice shows --------------------------------------------------
+
+test('an error shows longer than other notices by default', () => {
+  assert.equal(defaultTimeout('info'), TIMEOUT_MS);
+  assert.equal(defaultTimeout('success'), TIMEOUT_MS);
+  assert.equal(defaultTimeout('error'), ERROR_TIMEOUT_MS);
+  assert.ok(ERROR_TIMEOUT_MS > TIMEOUT_MS);
+});
+
+test('a held countdown keeps what it had left, and runs that out once let go', () => {
+  let c = countdown(3200, 1000, false);
+  assert.deepEqual(c, { left: 3200, since: 1000 });
+  c = hold(c, true, 3000); // 2000 ms in
+  assert.deepEqual(c, { left: 1200, since: null });
+  assert.equal(hold(c, true, 9000), c); // held twice: unchanged
+  c = hold(c, false, 20_000);
+  assert.deepEqual(c, { left: 1200, since: 20_000 });
+  assert.equal(hold(c, false, 21_000), c); // let go twice: unchanged
+  assert.deepEqual(hold(c, true, 30_000), { left: 0, since: null }); // overdue: none left
+});
+
+test('a countdown started while held waits for release', () => {
+  const c = countdown(8000, 500, true);
+  assert.deepEqual(c, { left: 8000, since: null });
+  assert.deepEqual(hold(c, false, 4000), { left: 8000, since: 4000 });
 });

@@ -315,6 +315,92 @@ async def test_spawn_declines_at_capacity() -> None:
     assert any("At capacity" in o for o in outputs)
 
 
+@pytest.mark.parametrize("detached", [False, True])
+async def test_capacity_and_timeout_texts_by_mode(detached: bool) -> None:
+    """Detached reports come on their own: the texts that would invite a wait
+    say so instead. Bounded children die with the run: those texts stand."""
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    gate = asyncio.Event()
+    child = Agent(name="slow", model=GatedProvider(ScriptedProvider([text("x")]), gate))
+    plugin = Subagents(child, max_concurrent=1, deliver=deliver if detached else None)
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                call("spawn_subagent", {"prompt": "one"}, call_id="s1"),
+                call("spawn_subagent", {"prompt": "two"}, call_id="s2"),
+                call("wait_subagents", {"timeout_seconds": 0}, call_id="w"),
+                *_INSISTS,
+            ]
+        ),
+        plugins=[plugin],
+    )
+    result = await Runner.run(parent, "go")
+    capacity = _tool_result(result.entries, "s2")
+    timeout = _tool_result(result.entries, "w")
+    if detached:
+        assert capacity.startswith("At the limit of 1 running subagents (t1 slow")
+        assert capacity.endswith(
+            "Each report is delivered to you as a message on its own: go on "
+            "with other work or end your reply, and spawn after one finishes, "
+            "or cancel one now."
+        )
+        assert timeout.startswith("Timed out; still running: t1 slow")
+        assert timeout.endswith(
+            "Each report is delivered to you as a message on its own: go on "
+            "with other work or end your reply rather than wait again."
+        )
+        for out in (capacity, timeout):
+            assert "wait_subagents" not in out and "check again" not in out
+        gate.set()
+        await asyncio.gather(*plugin._detached)
+    else:
+        assert capacity.startswith("At capacity (1 subagents running: t1 slow")
+        assert capacity.endswith(
+            "wait_subagents for one to finish, or cancel one, then spawn again."
+        )
+        assert timeout.startswith("Timed out; still running: t1 slow")
+        assert timeout.endswith("Keep working and check again, or cancel_subagent.")
+
+
+async def test_detached_capacity_held_by_a_stopping_child_says_retry() -> None:
+    """A cancelled child sends no report, so nothing would come to spawn on:
+    the refusal says the slot frees soon instead of 'after one finishes'."""
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    gate = asyncio.Event()
+    child = Agent(name="slow", model=GatedProvider(ScriptedProvider([text("x")]), gate))
+    plugin = Subagents(child, max_concurrent=1, deliver=deliver)
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                call("spawn_subagent", {"prompt": "one"}, call_id="s1"),
+                call("cancel_subagent", {"id": "t1"}, call_id="c"),
+                call("spawn_subagent", {"prompt": "two"}, call_id="s2"),
+                text("ok"),
+            ]
+        ),
+        plugins=[plugin],
+    )
+    result = await Runner.run(parent, "go")
+    out = _tool_result(result.entries, "s2")
+    assert out.startswith("At the limit of 1 running subagents (t1 slow")
+    assert "(stopping)" in out
+    assert out.endswith(
+        "A slot frees as soon as a stopping one ends, with no report: spawn "
+        "again shortly, or wait_subagents for it first."
+    )
+    assert "after one finishes" not in out
+    gate.set()
+    await asyncio.gather(*plugin._detached)
+
+
 async def test_cancel_subagent_no_report() -> None:
     gate = asyncio.Event()
     child = Agent(
@@ -586,15 +672,18 @@ async def test_instructions_by_mode() -> None:
     async def deliver(report: SubagentReport) -> None:
         pass
 
-    async def setup(plugin: Subagents) -> tuple[str, str]:
+    async def setup(plugin: Subagents) -> tuple[str, str, str]:
         ctx: RunContext[Any] = RunContext(deps=None, entries=[], agent=Agent(name="a"))
         inst = await plugin.setup(ctx)
         spawn = next(t for t in inst.tools if t.name == "spawn_subagent")
         prompt = spawn.parameters["properties"]["prompt"]
-        return inst.instructions or "", prompt["description"]
+        return inst.instructions or "", prompt["description"], spawn.description
 
-    bounded, brief = await setup(Subagents())
-    detached, _ = await setup(Subagents(deliver=deliver))
+    bounded, brief, bounded_spawn = await setup(Subagents())
+    detached, _, detached_spawn = await setup(Subagents(deliver=deliver))
+    assert "(or via wait_subagents)" in bounded_spawn
+    assert "wait_subagents" not in detached_spawn
+    assert "delivered to you as a message" in detached_spawn
     # Bounded children die with the run: wait or cancel before finishing.
     # Detached ones outlive it: waiting is only for what this reply needs.
     assert "never finish your reply" in bounded
@@ -1079,10 +1168,14 @@ async def test_a_later_run_lists_and_steers_a_child_an_earlier_one_spawned() -> 
     # Its status reminder lists the child it did not spawn.
     provider = later.model
     assert isinstance(provider, ScriptedProvider)
-    assert any(
-        "Background subagents running: t1 slow" in str(e.content)
+    (reminder,) = [
+        str(e.content)
         for e in provider.calls[0]
-    )
+        if "Background subagents running" in str(e.content)
+    ]
+    assert "Background subagents running: t1 slow" in reminder
+    assert "Their reports are delivered to you as messages." in reminder
+    assert "Do not finish" not in reminder
 
     gate.set()
     await asyncio.wait_for(delivered.wait(), timeout=5)
@@ -1109,7 +1202,7 @@ async def test_a_later_run_cancels_and_counts_a_child_an_earlier_one_spawned() -
         call("cancel_subagent", {"id": "t1"}, call_id="c"),
     )
     result = await Runner.run(later, "more", session=session, session_id="s1")
-    assert "At capacity (1 subagents running: t1 slow" in _tool_result(
+    assert "At the limit of 1 running subagents (t1 slow" in _tool_result(
         result.entries, "s2"
     )
     assert "asked to stop" in _tool_result(result.entries, "c")

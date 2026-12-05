@@ -59,6 +59,7 @@ from .goal import GOAL_ROUNDS, Goal
 from .introspection import Introspection
 from .mcp import MCPBook, SettingsMCP
 from .search import search_tool
+from .processes import EXIT_WAKE_NOTE
 from .project_mcp import DECISIONS_FILE, ProjectMCP
 from .run_deps import chat_project
 from .scheduling import Scheduling
@@ -578,6 +579,7 @@ def build_agent(
     # untold, models assume plain text and refuse to embed images. Static, so
     # it precedes the fragment that changes daily.
     agent.instruction(lambda _ctx: SURFACE_NOTE)
+    agent.instruction(lambda _ctx: EXIT_WAKE_NOTE)
     # Tell the model today's date up front so it searches the current year and
     # skips the now->web_search round-trip. Date only (server-local tz): stable
     # within a prompt-cache window; precise time stays the `now` tool's job.

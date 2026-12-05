@@ -20,6 +20,7 @@ import {
   matched,
   menuKey,
   moved,
+  placement,
   sections,
   want,
 } from './complete-menu.js';
@@ -49,18 +50,23 @@ import {
  */
 
 /**
- * Over the composer, lined up with its left edge; under it when there is no
- * room above.
+ * Draw the menu where `placement` puts it, measured uncut — by its layout
+ * size, which its opening animation's scale leaves alone — and its active
+ * option in view: uncut for the measure, the menu lost its scroll.
  * @param {HTMLElement} menu
  * @param {HTMLElement} anchor
  */
 function place(menu, anchor) {
-  const r = anchor.getBoundingClientRect();
-  const { width, height } = menu.getBoundingClientRect();
-  let y = r.top - height - 6;
-  if (y < 8) y = r.bottom + 6;
-  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
-  menu.style.top = `${y}px`;
+  menu.style.maxHeight = '';
+  const { left, top, maxHeight } = placement(
+    anchor.getBoundingClientRect(),
+    { width: menu.offsetWidth, height: menu.offsetHeight },
+    { width: innerWidth, height: innerHeight },
+  );
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  menu.style.maxHeight = maxHeight === null ? '' : `${maxHeight}px`;
+  menu.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
 }
 
 /**
@@ -81,7 +87,6 @@ function CompleteMenu({ spec, shown, active, note, anchor, pick }) {
   useLayoutEffect(() => {
     const m = /** @type {HTMLElement} */ (menu.current);
     place(m, anchor);
-    m.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   });
   const label = spec.label();
   return html`

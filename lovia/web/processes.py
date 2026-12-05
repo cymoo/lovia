@@ -524,6 +524,17 @@ class ProcessWatcher:
         return None if found is None else (found[0].base, found[1])
 
 
+# What the served assistant is told of :func:`exit_notice`, so it ends its
+# reply instead of sleeping or polling until a command is done. A fork reads
+# it too (same instructions, kept byte-equal for the prompt cache), and a task
+# chat is not woken once its report is out (notify_chat holds the notice).
+EXIT_WAKE_NOTE = (
+    "A background command that exits on its own wakes this chat with a "
+    "notice, so don't sleep or poll to wait for it — unless another agent "
+    "started you: then read its output before your final message."
+)
+
+
 def exit_notice(status: ProcessStatus, title: str = "") -> str:
     """What the model is told when a background command exits on its own.
 

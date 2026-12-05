@@ -101,8 +101,9 @@ interface SlashCommand {
   /**
    * What goes after the name — a placeholder such as "New title". With one,
    * picking the command from the menu leaves `/name ` to finish and send;
-   * without, it runs on the pick — and a message with more after the name
-   * is sent as a message, not run.
+   * without, it runs on the pick, leaving any text after the name in the
+   * composer — and a message with more after the name is sent as a
+   * message, not run.
    */
   argument?: string;
   /** Whether the command is offered now (default: always). */

@@ -2,8 +2,9 @@
 // the page's commands (commands.js), then the chat's skills, filtered as you
 // type. Picking a skill puts `/name ` there, and the text is sent as typed —
 // the Skills prompt tells the model what a leading `/name` means, so the
-// server expands nothing. Picking a command runs it, or leaves `/name ` for
-// the argument it takes; a command is never sent.
+// server expands nothing. Picking a command runs it, keeping any text after
+// its name for the next message, or leaves `/name ` for the argument it
+// takes; a command is never sent.
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
@@ -18,6 +19,8 @@ import { listCommands, runCommand } from './commands.js';
 // What the Skills prompt rule recognizes: a skill name (letters, digits,
 // `-`/`_` between them) right after a `/` that opens the message.
 const SLASH = /^\/([A-Za-z0-9_-]*)$/;
+// The whole `/name` token opening `text`, past the caret too.
+const tokenEnd = (/** @type {string} */ text) => /^\/[A-Za-z0-9_-]*/.exec(text)?.[0].length ?? 0;
 
 /**
  * The name being typed when the caret sits in a `/name` that opens the
@@ -59,8 +62,7 @@ export function matchSkills(skills, query) {
  * @returns {{ text: string, caret: number }}
  */
 export function insertSkill(text, name) {
-  const end = /^\/[A-Za-z0-9_-]*/.exec(text)?.[0].length ?? 0;
-  const rest = text.slice(end).replace(/^[ \t]/, '');
+  const rest = text.slice(tokenEnd(text)).replace(/^[ \t]/, '');
   const head = `/${name} `;
   return { text: head + rest, caret: head.length };
 }
@@ -111,14 +113,16 @@ export function runsOnPick(item) {
 }
 
 /**
- * What picking `item` leaves in `text`: nothing for a command that runs on
- * the pick, else `/name ` for the rest of the message.
+ * What picking `item` leaves in `text`: for a command that runs on the
+ * pick, what followed the `/name` token (less one space), the caret at its
+ * start, for the next message; else `/name ` for the rest of the message.
  * @param {string} text
  * @param {SlashItem} item
  * @returns {{ text: string, caret: number }}
  */
 export function insertSlash(text, item) {
-  return runsOnPick(item) ? { text: '', caret: 0 } : insertSkill(text, item.name);
+  if (!runsOnPick(item)) return insertSkill(text, item.name);
+  return { text: text.slice(tokenEnd(text)).replace(/^\s/, ''), caret: 0 };
 }
 
 /**

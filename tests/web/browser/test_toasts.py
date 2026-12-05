@@ -14,7 +14,6 @@ Skipped without ``playwright``.
 
 from __future__ import annotations
 
-import base64
 import re
 from typing import Any, Iterator
 
@@ -31,6 +30,7 @@ from ._toast_pmcp_site import (
     Model,
     fresh_model,  # noqa: F401  (a fixture)
     model,  # noqa: F401  (a fixture)
+    painted_on_top,
     toast,
     toasts,
 )
@@ -319,47 +319,6 @@ def test_a_new_build_offers_a_reload_that_stays_until_used(live: Any) -> None:
 
 
 # ---- above Settings ----------------------------------------------------------------------
-
-
-def painted_on_top(page: Any, notice: Any) -> None:
-    """Expect ``notice`` drawn over everything: a pixel of its pill, on
-    screen, is its own background — not dimmed by a dialog's backdrop."""
-    expect(notice).to_have_css("opacity", "1")  # faded in
-    # The dialog and its backdrop faded in too.
-    page.evaluate(
-        """() => Promise.all(document.getAnimations()
-            .filter(a => a.effect?.getComputedTiming().endTime !== Infinity)
-            .map(a => a.finished.catch(() => {})))"""
-    )
-    box = notice.bounding_box()
-    clip = {
-        "x": box["x"] + 4,
-        "y": box["y"] + 4,
-        "width": box["width"] - 8,
-        "height": box["height"] - 8,
-    }
-    png = base64.b64encode(page.screenshot(clip=clip)).decode()
-    # Under a backdrop the pill is blurred and tinted: its light text on
-    # dark loses its contrast. Drawn on top, both ends are there.
-    darkest, lightest = page.evaluate(
-        """async (png) => {
-            const bitmap = await createImageBitmap(
-                await (await fetch('data:image/png;base64,' + png)).blob());
-            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(bitmap, 0, 0);
-            const px = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
-            let lo = 255, hi = 0;
-            for (let i = 0; i < px.length; i += 4) {
-                const v = (px[i] + px[i + 1] + px[i + 2]) / 3;
-                lo = Math.min(lo, v);
-                hi = Math.max(hi, v);
-            }
-            return [lo, hi];
-        }""",
-        png,
-    )
-    assert darkest < 60 and lightest > 220, (darkest, lightest)
 
 
 def test_a_notice_raised_in_settings_is_drawn_above_it(live: Any) -> None:

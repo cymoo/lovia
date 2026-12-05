@@ -85,7 +85,7 @@ def labels(menu: Any) -> Any:
 def no_menu(page: Any) -> None:
     """Expect no completion menu on the page, and the composer to say so."""
     expect(page.get_by_role("listbox")).to_have_count(0)
-    expect(page.locator(PROMPT)).not_to_have_attribute("aria-expanded", "true")
+    expect(page.locator(PROMPT)).not_to_have_attribute("aria-controls", re.compile("."))
     expect(page.locator(PROMPT)).not_to_have_attribute(
         "aria-activedescendant", re.compile(".")
     )

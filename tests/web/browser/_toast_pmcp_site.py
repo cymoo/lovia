@@ -1,7 +1,7 @@
-"""What ``test_toasts.py``, ``test_project_mcp_note.py`` and
-``test_compaction_card.py`` share: a model stub in this process that a test
-scripts call by call and that writes a context summary when asked for one,
-a ``lovia web`` on it (``_chat_widgets_site.serving_site``), the page's
+"""What ``test_toasts.py``, ``test_toasts_fixes.py``, ``test_project_mcp_note.py``
+and ``test_compaction_card.py`` share: a model stub in this process that a
+test scripts call by call and that writes a context summary when asked for
+one, a ``lovia web`` on it (``_chat_widgets_site.serving_site``), the page's
 toast module, and a project's ``.mcp.json``.
 
 The model stub is OpenAI-compatible. A run's call (a request that offers
@@ -13,6 +13,7 @@ a title.
 
 from __future__ import annotations
 
+import base64
 import json
 import threading
 from dataclasses import dataclass, field
@@ -21,6 +22,8 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 import pytest
+
+from ._harness import expect
 
 # The headings lovia's summarizer asks for (lovia/context/prompts.py); a
 # summary without them is asked for again.
@@ -213,6 +216,47 @@ def toast(page: Any, message: str, **opts: Any) -> None:
 
 def toasts(page: Any) -> Any:
     return page.locator(TOASTS)
+
+
+def painted_on_top(page: Any, notice: Any) -> None:
+    """Expect ``notice`` drawn over everything: a pixel of its pill, on
+    screen, is its own background — not dimmed by a dialog's backdrop."""
+    expect(notice).to_have_css("opacity", "1")  # faded in
+    # The dialog and its backdrop faded in too.
+    page.evaluate(
+        """() => Promise.all(document.getAnimations()
+            .filter(a => a.effect?.getComputedTiming().endTime !== Infinity)
+            .map(a => a.finished.catch(() => {})))"""
+    )
+    box = notice.bounding_box()
+    clip = {
+        "x": box["x"] + 4,
+        "y": box["y"] + 4,
+        "width": box["width"] - 8,
+        "height": box["height"] - 8,
+    }
+    png = base64.b64encode(page.screenshot(clip=clip)).decode()
+    # Under a backdrop the pill is blurred and tinted: its light text on
+    # dark loses its contrast. Drawn on top, both ends are there.
+    darkest, lightest = page.evaluate(
+        """async (png) => {
+            const bitmap = await createImageBitmap(
+                await (await fetch('data:image/png;base64,' + png)).blob());
+            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(bitmap, 0, 0);
+            const px = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+            let lo = 255, hi = 0;
+            for (let i = 0; i < px.length; i += 4) {
+                const v = (px[i] + px[i + 1] + px[i + 2]) / 3;
+                lo = Math.min(lo, v);
+                hi = Math.max(hi, v);
+            }
+            return [lo, hi];
+        }""",
+        png,
+    )
+    assert darkest < 60 and lightest > 220, (darkest, lightest)
 
 
 # ---- a project's .mcp.json ----------------------------------------------------

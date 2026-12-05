@@ -1,8 +1,12 @@
 // What toast.js shows, as a list of notices: which one a new notice updates,
 // which it pushes out, and how one comes and goes. Each step returns a new
-// list; toast.js keeps the timers and draws whatever list it holds.
+// list; toast.js keeps the timers and draws whatever list it holds. Below the
+// list, how long a notice shows: its default timeout, and its countdown,
+// held while the pointer is over it or focus is in it.
 
 export const MAX_TOASTS = 2;
+export const TIMEOUT_MS = 3200;
+export const ERROR_TIMEOUT_MS = 8000;
 
 /**
  * @typedef {object} Notice
@@ -84,4 +88,41 @@ export function leave(list, id) {
  */
 export function drop(list, id) {
   return list.filter((n) => n.id !== id);
+}
+
+/**
+ * How long a notice shows when its caller names no timeout: an error long
+ * enough to read. Errors don't stay until clicked: two such would turn away
+ * every ordinary notice, since nothing but an error pushes out an error.
+ * @param {Notice['type']} type
+ */
+export function defaultTimeout(type) {
+  return type === 'error' ? ERROR_TIMEOUT_MS : TIMEOUT_MS;
+}
+
+/**
+ * A notice's countdown: `left` ms to go from `since`; while held, `since` is
+ * null and `left` is what it will run for once let go.
+ * @typedef {{ left: number, since: number | null }} Countdown
+ */
+
+/**
+ * A countdown of `ms` from `now`; held from the start when the notice is
+ * already held (updated under the pointer).
+ * @param {number} ms @param {number} now @param {boolean} held
+ * @returns {Countdown}
+ */
+export function countdown(ms, now, held) {
+  return { left: ms, since: held ? null : now };
+}
+
+/**
+ * The countdown held, or let go, at `now`: held, it keeps what it had left;
+ * let go, it runs that out. Unchanged when it already is.
+ * @param {Countdown} c @param {boolean} held @param {number} now
+ * @returns {Countdown}
+ */
+export function hold(c, held, now) {
+  if (held === (c.since === null)) return c;
+  return held ? { left: Math.max(0, c.left - (now - /** @type {number} */ (c.since))), since: null } : { left: c.left, since: now };
 }

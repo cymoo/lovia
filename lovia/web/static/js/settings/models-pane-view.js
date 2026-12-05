@@ -24,7 +24,7 @@ import {
   message,
 } from '../ui/form-view.js';
 import { t } from '../core/i18n.js';
-import { cfg, loadConfig, nextFieldId, refreshAgents } from './model-config.js';
+import { cfg, loadConfig, nextFieldId, refreshAgents } from './config.js';
 import { profileName } from '../chat/composer/model-pick.js';
 import {
   PRESETS,

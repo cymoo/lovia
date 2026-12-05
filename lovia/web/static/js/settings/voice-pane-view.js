@@ -24,7 +24,7 @@ import {
   message,
 } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
-import { cfg, loadConfig, nextFieldId } from './model-config.js';
+import { cfg, loadConfig, nextFieldId } from './config.js';
 import { saveQueue } from './save-queue.js';
 import {
   CUSTOM,

@@ -932,10 +932,10 @@ from lovia.workspace import RemoteHost
 app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ssh("box")}))
 ```
 
-A remote chat's `workspace` is spelled like a URL — `remote://box/srv/project`
+A remote chat's `workspace_root` is spelled like a URL — `remote://box/srv/project`
 for a declared host, `ssh://box/srv/project`, `docker://dev@api/app` or
 `docker+ssh://box/dev@api/app` (that container on `box`'s Docker) under
-`"any"` — and that string is its `workspace_root` everywhere: in the sidebar's
+`"any"` — and that string names it everywhere: in the sidebar's
 grouping, in what an approval is remembered under. It runs with the chat
 mode's policy, enforced on the host. In place of `agent_for` — which is
 handed a directory on this machine to read — it gets
@@ -966,7 +966,7 @@ can run a shell there can already run `ssh`. `--lock-workspace` and
 `--no-workspace` turn it off.
 
 A chat's directory is set when it is created — the first message's
-`workspace`, else the agent's own — and never changes; every run checks it
+`workspace_root`, else the agent's own — and never changes; every run checks it
 against `roots` first, so a chat in a directory the server no longer allows
 is refused (409 `workspace_not_allowed`), never moved. The Files panel and
 workspace files attached from it work in the chat's directory (a draft names its own with
@@ -988,7 +988,7 @@ chats may work elsewhere (`roots` not `None`), a message to one is refused
 `POST /api/sessions/associate` — the page asks which directory; clientless
 runs (schedule fires, task reports) and a fixed-directory server keep running
 it in the agent's own. See
-[HTTP API](http-api.md) for `workspace` and `workspace_mode` on requests,
+[HTTP API](http-api.md) for `workspace_root` and `workspace_mode` on requests,
 and the `/api/workspaces` list.
 
 ## Follow-up suggestions

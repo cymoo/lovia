@@ -77,7 +77,7 @@ def test_a_local_project_lists_what_its_run_sees(setup) -> None:
         # A draft about to open in the project, then the chat once it exists.
         assert _listed(c, agent="bot", root=str(proj)) == want
         res = c.post(
-            "/api/chat", json={"message": "/review now", "workspace": str(proj)}
+            "/api/chat", json={"message": "/review now", "workspace_root": str(proj)}
         )
         assert res.status_code == 200, res.text
         assert _listed(c, session_id=res.json()["session_id"]) == want
@@ -135,7 +135,7 @@ def test_a_remote_chat_lists_only_the_global_skills(setup, tmp_path: Path) -> No
     with TestClient(app) as c:
         try:
             assert _listed(c, agent="bot", root=key) == want
-            res = c.post("/api/chat", json={"message": "go", "workspace": key})
+            res = c.post("/api/chat", json={"message": "go", "workspace_root": key})
             assert res.status_code == 200, res.text
             assert _listed(c, session_id=res.json()["session_id"]) == want
         finally:

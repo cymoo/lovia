@@ -402,7 +402,7 @@ class ChatRequest(BaseModel):
     # A new chat's directory (an absolute path; ``~`` expands), on a server
     # with create_app(workspaces=); None: the agent's own. Fixed for the
     # chat's life — an existing chat ignores it.
-    workspace: str | None = Field(default=None, max_length=4096)
+    workspace_root: str | None = Field(default=None, max_length=4096)
     # The run's model, on a server whose chats pick one
     # (``features.chat_model``); an explicit null: the server's default. A new
     # chat keeps it as its own; for an existing one it is this message's run's
@@ -732,7 +732,7 @@ class ScheduleSpec(BaseModel):
     agent: str | None = None
     session_id: str | None = None
     # Where a fire's fresh chat works, as for a new chat (ChatRequest's
-    # ``workspace`` / ``workspace_mode``); a continued chat keeps its own.
+    # ``workspace_root`` / ``workspace_mode``); a continued chat keeps its own.
     workspace_root: str | None = Field(default=None, max_length=4096)
     workspace_mode: Literal["readonly", "coding", "trusted"] | None = None
     trigger_kind: Literal["cron", "every", "at"]

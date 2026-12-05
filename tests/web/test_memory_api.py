@@ -181,7 +181,7 @@ def test_a_run_remembers_into_its_chat_project(
     with _projects_client(mem, proj, script) as c:
         assert c.get("/api/agents").json()[0]["memory_projects"] is True
         res = c.post(
-            "/api/chat", json={"message": "hi", "workspace": str(proj["other"])}
+            "/api/chat", json={"message": "hi", "workspace_root": str(proj["other"])}
         )
         assert res.status_code == 200, res.text
         sid = res.json()["session_id"]
@@ -231,7 +231,7 @@ async def test_a_general_chat_keeps_only_user_memory(
     # In General, remember takes no `about`: there is one layer.
     with _projects_client(mem, proj, [_remember("lives in Lisbon"), text("ok")]) as c:
         res = c.post(
-            "/api/chat", json={"message": "hi", "workspace": str(proj["general"])}
+            "/api/chat", json={"message": "hi", "workspace_root": str(proj["general"])}
         )
         sid = res.json()["session_id"]
         r = c.get("/api/memory", params={"layer": "project", "session_id": sid})
@@ -273,7 +273,7 @@ def test_a_chat_whose_directory_is_refused_keeps_about_me(
 
     with served("any") as c:
         sid = c.post(
-            "/api/chat", json={"message": "hi", "workspace": str(proj["other"])}
+            "/api/chat", json={"message": "hi", "workspace_root": str(proj["other"])}
         ).json()["session_id"]
     with served(None) as c:
         r = c.get("/api/memory", params={"layer": "project", "session_id": sid})

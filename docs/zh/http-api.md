@@ -228,7 +228,7 @@ API 路由抛出的错误都使用同一种响应体：
 加入一个进行中运行的消息不会改变那次运行的上下文。
 
 服务端启用了 `create_app(workspaces=)` 时（`features.workspace_switch`），新对话的请求可以带
-`workspace`——它的目录，绝对路径（`~` 会展开），按服务端的 `roots` 校验（不带则用 Agent 自己的目录）——
+`workspace_root`——它的目录，绝对路径（`~` 会展开），按服务端的 `roots` 校验（不带则用 Agent 自己的目录）——
 以及 `workspace_mode`（`"readonly"`、`"coding"` 或 `"trusted"`，须在 `/api/info` 的
 `workspace_modes.modes` 之中）。目录在对话的整个生命周期内不变，每次运行前都会重新校验：服务端不再允许的目录
 会被拒绝（409 `workspace_not_allowed`），不会被换掉。已有对话也保持自己的模式，

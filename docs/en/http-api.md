@@ -241,7 +241,7 @@ context `create_app(run_deps=...)` receives as `trigger.client_context` (see
 doesn't change that run's context.
 
 On a server with `create_app(workspaces=)` (`features.workspace_switch`), a
-new chat's request may carry `workspace` — its directory, an absolute path
+new chat's request may carry `workspace_root` — its directory, an absolute path
 (`~` expands), checked against the server's `roots` (else the agent's own) —
 and `workspace_mode` (`"readonly"`, `"coding"` or `"trusted"`, one of
 `/api/info`'s `workspace_modes.modes`). The directory is fixed for the chat's

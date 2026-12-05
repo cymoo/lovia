@@ -1,7 +1,7 @@
 // complete-menu.js: what the composer's `/` and `@` menus decide from their
 // state alone — when an opening loads, which answer is stale, what Esc
-// keeps shut, the active option, what a key does, the sections, and what
-// the textarea says about the list.
+// keeps shut, the active option, what a key does, the sections, what the
+// textarea says about the list, and where the menu goes.
 //
 //   node --test tests/web/js/
 
@@ -18,6 +18,7 @@ import {
   matched,
   menuKey,
   moved,
+  placement,
   sections,
   want,
 } from '../../../lovia/web/static/js/chat/complete-menu.js';
@@ -138,14 +139,64 @@ test('sections: one under the label, or one per group in the order met', () => {
 });
 
 test('the textarea names the list and its active option while it shows', () => {
+  // A textbox, so never `aria-expanded`.
   assert.deepEqual(inputAria('lv-file-menu', true, 2), [
     ['aria-controls', 'lv-file-menu'],
-    ['aria-expanded', 'true'],
     ['aria-activedescendant', 'lv-file-menu-2'],
   ]);
   assert.deepEqual(inputAria('lv-file-menu', false, 2), [
     ['aria-controls', null],
-    ['aria-expanded', 'false'],
     ['aria-activedescendant', null],
   ]);
+});
+
+test('a new opening starts on the first option, even listing the same ones', () => {
+  let s = moved(moved(matched(listed(), ['a', 'b', 'c']), 'down'), 'down');
+  assert.equal(s.active, 2);
+  // The caret leaving the token, or Esc: the next opening, the same list
+  // (a kept one: the same items) — on the first.
+  for (const end of [closed, dismissed]) {
+    const again = loading(closed(end(s)));
+    s = matched(loaded(again, again.opening, LIST), ['a', 'b', 'c']);
+    assert.equal(s.active, 0);
+    s = moved(moved(s, 'down'), 'down');
+  }
+});
+
+const VIEW = { width: 1500, height: 800 };
+const MENU = { width: 420, height: 300 };
+
+test('the menu goes over the composer when it fits, else under it', () => {
+  // Room above: over, 6 px clear of it.
+  assert.deepEqual(placement({ top: 600, bottom: 700, left: 300 }, MENU, VIEW), {
+    left: 300,
+    top: 294,
+    maxHeight: null,
+  });
+  // None above, room below: under.
+  assert.deepEqual(placement({ top: 100, bottom: 200, left: 300 }, MENU, VIEW), {
+    left: 300,
+    top: 206,
+    maxHeight: null,
+  });
+  // Kept 8 px inside the window's sides.
+  assert.equal(placement({ top: 600, bottom: 700, left: 1400 }, MENU, VIEW).left, 1072);
+  assert.equal(placement({ top: 600, bottom: 700, left: -20 }, MENU, VIEW).left, 8);
+});
+
+test('with room on neither side, the menu takes the larger, cut to fit', () => {
+  // A tall composer in the middle: 278 px above, 200 below.
+  assert.deepEqual(placement({ top: 292, bottom: 586, left: 300 }, MENU, VIEW), {
+    left: 300,
+    top: 8,
+    maxHeight: 278,
+  });
+  // More below: under it, down to 8 px from the bottom.
+  assert.deepEqual(placement({ top: 150, bottom: 520, left: 300 }, MENU, VIEW), {
+    left: 300,
+    top: 526,
+    maxHeight: 266,
+  });
+  // A composer filling the window: no room, never a negative height.
+  assert.equal(placement({ top: 0, bottom: 800, left: 0 }, MENU, VIEW).maxHeight, 0);
 });

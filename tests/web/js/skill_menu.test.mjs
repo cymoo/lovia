@@ -107,11 +107,19 @@ test('the commands are offered even when the skills cannot be listed', async () 
   assert.deepEqual(Array.from(items, (i) => i.name), ['mcp', 'rename']);
 });
 
-test('a command taking nothing runs when picked, leaving nothing; others wait', async () => {
+test('a command taking nothing runs when picked, leaving the text after it; others wait', async () => {
   const { loadSlash, insertSlash, runsOnPick } = slash(SKILLS);
   const [mcp, rename, review] = (await loadSlash()).items;
   assert.ok(runsOnPick(mcp));
   assert.deepEqual(plain(insertSlash('/m', mcp)), { text: '', caret: 0 });
+  // The whole token goes (past the caret too) and one space after it; the
+  // rest stays for the next message, the caret at its start.
+  assert.deepEqual(plain(insertSlash('/mc please look', mcp)), {
+    text: 'please look',
+    caret: 0,
+  });
+  assert.deepEqual(plain(insertSlash('/m\nfirst line', mcp)), { text: 'first line', caret: 0 });
+  assert.deepEqual(plain(insertSlash('/m  two', mcp)), { text: ' two', caret: 0 });
   assert.ok(!runsOnPick(rename));
   // Left to finish and send.
   assert.deepEqual(plain(insertSlash('/ren', rename)), { text: '/rename ', caret: 8 });

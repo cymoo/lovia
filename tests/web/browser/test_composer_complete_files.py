@@ -86,7 +86,6 @@ def test_an_at_opening_the_message_lists_the_workspace_files(
     )
     expect(menu.locator(".lv-complete-menu-note")).to_have_count(0)  # not cut
     assert focused(page) == "prompt"
-    expect(prompt).to_have_attribute("aria-expanded", "true")
     expect(prompt).to_have_attribute("aria-controls", "lv-file-menu")
     expect(prompt).to_have_attribute("aria-activedescendant", "lv-file-menu-0")
     expect(options(menu).first).to_have_attribute("aria-selected", "true")

@@ -109,7 +109,6 @@ def test_a_slash_opening_the_message_lists_commands_then_skills(
     )
     # Focus stays in the composer; the list is its active descendant.
     assert focused(page) == "prompt"
-    expect(prompt).to_have_attribute("aria-expanded", "true")
     expect(prompt).to_have_attribute("aria-controls", "lv-skill-menu")
     expect(prompt).to_have_attribute("aria-activedescendant", "lv-skill-menu-0")
     first = options(menu).first
@@ -194,7 +193,6 @@ def test_enter_picks_a_skill_leaving_its_name_and_a_space(
     expect(prompt).to_have_value("/deploy ")
     assert caret(page) == [8, 8]
     no_menu(page)
-    expect(prompt).to_have_attribute("aria-expanded", "false")
     assert focused(page) == "prompt"
     # Enter was the menu's: nothing was sent.
     settle(page)
@@ -249,7 +247,6 @@ def test_escape_closes_it_until_the_caret_leaves_the_name(
     expect(slash_menu(page)).to_be_visible()
     page.keyboard.press("Escape")
     no_menu(page)
-    expect(prompt).to_have_attribute("aria-expanded", "false")
     expect(prompt).to_have_value("/de")
     # Still in the name: typing and moving keep it shut.
     page.keyboard.type("p")
@@ -430,7 +427,6 @@ def test_leaving_the_composer_closes_it(page: Any, site: Site) -> None:
     expect(slash_menu(page)).to_be_visible()
     page.keyboard.press("Shift+Tab")  # not the menu's: focus moves on
     no_menu(page)
-    expect(prompt).to_have_attribute("aria-expanded", "false")
     # A click back into the name opens it again.
     prompt.click()
     expect(labels(slash_menu(page))).to_have_text(DE)

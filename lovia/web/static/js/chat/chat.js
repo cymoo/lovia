@@ -2443,6 +2443,7 @@ async function applyEvent({ event, data }, stream) {
       }
       _trayKey = data.session_id;
       saveTrays();
+      if (!store.sessionId) adoptNewDraft(data.session_id);
       store.sessionId = data.session_id;
       if (_shownRun) _shownRun.sessionId = data.session_id;
       store.syncURL(data.session_id);
@@ -3632,6 +3633,27 @@ function clearDraft() {
   try {
     localStorage.removeItem(draftKey());
   } catch { /* ignore */ }
+}
+
+/**
+ * The new chat is chat `id` now (its first run was admitted): what the box
+ * holds — typed since the send, or left by a command picked from the `/`
+ * menu — is this chat's draft. The new-chat slot is every tab's, so it is
+ * let go of only when it holds this box's text, not another tab's.
+ * @param {string} id
+ */
+function adoptNewDraft(id) {
+  const from = DRAFT_PREFIX + 'new';
+  if (_draftPendingKey === from) _draftPendingKey = DRAFT_PREFIX + id;
+  const text = promptEl?.value ?? '';
+  try {
+    if (text.trim()) {
+      localStorage.setItem(DRAFT_PREFIX + id, JSON.stringify({ text, ts: Date.now() }));
+    }
+    if (JSON.parse(localStorage.getItem(from) || '{}').text === text) {
+      localStorage.removeItem(from);
+    }
+  } catch { /* storage unavailable or corrupt */ }
 }
 
 function restoreDraft() {

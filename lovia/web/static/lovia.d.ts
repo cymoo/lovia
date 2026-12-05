@@ -175,8 +175,19 @@ interface LoviaApi {
   newChat(): void;
   /** Show chat `id` (closing any view). */
   openSession(id: string): Promise<void>;
-  /** A transient notification. */
-  toast(text: string, opts?: { type?: 'info' | 'error' }): void;
+  /**
+   * A transient notification. `timeout` is 1–2147483647 ms, or 0 to stay
+   * until clicked (anything else throws a TypeError);
+   * `action` adds a button that runs it and dismisses the notice.
+   */
+  toast(
+    text: string,
+    opts?: {
+      type?: 'info' | 'error';
+      timeout?: number;
+      action?: { label: string; run: () => void };
+    },
+  ): void;
 
   /** `fetch` for an app route: `path` (starting with '/') gets the mount prefix, and a 401 the page's sign-in handling. */
   fetch(path: string, init?: RequestInit): Promise<Response>;

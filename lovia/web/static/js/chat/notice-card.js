@@ -21,9 +21,13 @@ import { fmtElapsed } from '../core/elapsed.js';
  * @property {boolean} [process] A background command's card.
  */
 
-/** A status mark, in the done or the failure tone. @param {boolean} ok @param {string} text */
+/**
+ * A status mark, in the done or the failure tone — the failure in the
+ * Background tab's danger red, as there.
+ * @param {boolean} ok @param {string} text
+ */
 const status = (ok, text) => ({
-  cls: `lv-context-trigger lv-context-trigger--${ok ? 'proactive' : 'reactive'}`,
+  cls: `lv-context-trigger lv-context-trigger--${ok ? 'proactive' : 'failed'}`,
   text,
 });
 
@@ -49,7 +53,9 @@ export function reportCard(r, t) {
 /**
  * A background command's exit: what it was for (the title the model gave
  * it) under the head, opening to the command itself. Exit 0 reads as done;
- * anything else names its code, in the failure tone; an unknown code, none.
+ * anything else is a failure naming its code, worded as the Background tab
+ * words it; an unknown code, no mark. (A command the user stopped sends no
+ * notice: no card.)
  * @param {import('./process-notice.js').ProcessExit} exit
  * @param {Translate} t
  * @returns {NoticeSpec}
@@ -62,7 +68,7 @@ export function exitCard(exit, t) {
     marks:
       exit.code === null
         ? []
-        : [status(ok, ok ? t('task.completed') : t('process.exitCode', { code: exit.code }))],
+        : [status(ok, ok ? t('task.completed') : t('bg.exitCode', { code: exit.code }))],
     text: `$ ${exit.command}`,
     preview: exit.title !== exit.command ? exit.title : undefined,
     plain: true,

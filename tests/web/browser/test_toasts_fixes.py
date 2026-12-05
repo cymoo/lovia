@@ -2,7 +2,8 @@
 failed before it: over a modal dialog a notice can be clicked and its action
 used, and one shown before the dialog opened stays on top; an error shows
 longer than other notices, and the pointer over a notice or focus in it holds
-its timeout; notices sit under the top bar, clear of the composer.
+its timeout; notices sit under the top bar, clear of the composer, centred
+on the chat column.
 
 ``lovia web`` on a model stub in this process (``_toast_pmcp_site.py``).
 Skipped without ``playwright``.
@@ -378,3 +379,51 @@ def test_on_a_wide_window_notices_sit_under_the_top_bar(live: Any) -> None:
     box = notice.bounding_box()
     topbar = live.locator(".lv-topbar").bounding_box()
     assert 0 <= box["y"] - (topbar["y"] + topbar["height"]) <= 16, (box, topbar)
+
+
+def centred_on_the_chat(page: Any) -> None:
+    """Wait for the first notice's centre to sit on the chat column's (the
+    sidebar and the Files panel slide)."""
+    page.wait_for_function(
+        """() => {
+            const t = document.querySelector('#toast-container .lv-toast');
+            const c = document.querySelector('.lv-chat-main');
+            const mid = (el) => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; };
+            return t && Math.abs(mid(t) - mid(c)) <= 3;
+        }"""
+    )
+
+
+def test_notices_centre_on_the_chat_column_not_the_window(
+    browser: Any,  # noqa: F811
+    site: Site,
+) -> None:
+    # They sat at the window's centre: at 1280 with the sidebar open, 640,
+    # where the chat column's is 776.
+    context = browser.new_context(
+        viewport={"width": 1280, "height": 800}, locale="en-US"
+    )
+    context.set_default_timeout(5000)
+    try:
+        page = context.new_page()
+        load(page, site.url)
+        expect(page.locator("body")).not_to_have_class(
+            re.compile(r"\blv-sidebar-collapsed\b")
+        )
+        toast(page, "Chat exported", timeout=0)
+        expect(toasts(page).first).to_have_css("opacity", "1")
+        # The open sidebar moves the chat's centre off the window's: the
+        # check below can tell the two apart.
+        chat = page.locator(".lv-chat-main").bounding_box()
+        assert abs(chat["x"] + chat["width"] / 2 - 1280 / 2) > 50, chat
+        centred_on_the_chat(page)
+        page.click("#sidebar-collapse")
+        expect(page.locator("body")).to_have_class(
+            re.compile(r"\blv-sidebar-collapsed\b")
+        )
+        centred_on_the_chat(page)
+        page.click("#files-btn")
+        expect(page.locator("#files-panel")).to_be_visible()
+        centred_on_the_chat(page)
+    finally:
+        context.close()

@@ -2314,12 +2314,18 @@ function scrollDown() {
     const el = document.getElementById('transcript');
     if (!el) return;
     _programmaticScroll = true;
-    el.scrollTop = el.scrollHeight;
+    const landed = el.scrollHeight;
+    el.scrollTop = landed;
     requestAnimationFrame(() => {
       _programmaticScroll = false;
       _lastScrollTop = el.scrollTop;
-      _stickToBottom = !_isUserScrollPaused() && _isAtBottom();
-      updateScrollButton();
+      // Against the height scrolled to, where today's is taller: a reply
+      // that grew since is not the reader leaving the end.
+      const end = Math.min(landed, el.scrollHeight);
+      const left = end - el.scrollTop - el.clientHeight >= STICKY_SCROLL_PX;
+      _stickToBottom = !_isUserScrollPaused() && !left;
+      if (_stickToBottom && !_isAtBottom()) scrollDown();
+      else updateScrollButton();
     });
   });
 }

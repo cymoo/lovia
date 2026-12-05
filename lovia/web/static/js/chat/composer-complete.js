@@ -3,8 +3,26 @@
 // Focus stays in the textarea (the list is its `aria-activedescendant`);
 // ↑/↓ move, Enter or Tab picks, Esc closes until the caret leaves the token.
 // A spec says when the menu opens, what it lists and what picking leaves in
-// the text; the opening/closing and the stale-answer rules live here.
+// the text; complete-menu.js decides the rest (opening and closing, the
+// stale-answer rule, the active option). Here: the textarea's listeners, and
+// the menu drawn from that state.
+import { render } from '../../vendor/preact.js';
+import { useLayoutEffect, useRef } from '../../vendor/preact-hooks.js';
 import { store } from '../core/store.js';
+import { html } from '../ui/preact-html.js';
+import {
+  closed,
+  dismissed,
+  idle,
+  inputAria,
+  loaded,
+  loading,
+  matched,
+  menuKey,
+  moved,
+  sections,
+  want,
+} from './complete-menu.js';
 
 /**
  * @template T
@@ -18,13 +36,83 @@ import { store } from '../core/store.js';
  *   the list for this opening (once per opening; null or a throw: no menu),
  *   and a line to show under it
  * @property {(items: T[], query: string) => T[]} match
- * @property {(item: T) => Node[]} row an option's contents
+ * @property {(item: T) => import('../../vendor/preact.js').Child} row an
+ *   option's contents
  * @property {(item: T) => string} [group] the heading an option goes under,
  *   for a list in sections (in place of the one `label` heading); options of
  *   one group are next to each other
  * @property {(text: string, caret: number, item: T) => { text: string, caret: number }} insert
  * @property {(item: T) => void} [picked] called once a pick is in the text
  */
+
+/**
+ * Over the composer, lined up with its left edge; under it when there is no
+ * room above.
+ * @param {HTMLElement} menu
+ * @param {HTMLElement} anchor
+ */
+function place(menu, anchor) {
+  const r = anchor.getBoundingClientRect();
+  const { width, height } = menu.getBoundingClientRect();
+  let y = r.top - height - 6;
+  if (y < 8) y = r.bottom + 6;
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
+  menu.style.top = `${y}px`;
+}
+
+/**
+ * The menu: the options listed, in sections, and the list's note under them.
+ * @template T
+ * @param {{ spec: CompleterSpec<T>, shown: T[], active: number,
+ *   note: string | null | undefined, anchor: HTMLElement, pick: (item: T) => void }} props
+ */
+function CompleteMenu({ spec, shown, active, note, anchor, pick }) {
+  const menu = useRef(/** @type {HTMLElement | null} */ (null));
+  useLayoutEffect(() => {
+    const m = /** @type {HTMLElement} */ (menu.current);
+    m.showPopover();
+    const onResize = () => place(m, anchor);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  useLayoutEffect(() => {
+    const m = /** @type {HTMLElement} */ (menu.current);
+    place(m, anchor);
+    m.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  });
+  const label = spec.label();
+  return html`
+    <div
+      ref=${menu}
+      id=${spec.id}
+      class=${`lv-popup-menu lv-complete-menu ${spec.className}`}
+      role="listbox"
+      aria-label=${label}
+      popover="manual"
+      onPointerDown=${(/** @type {Event} */ e) => e.preventDefault()}
+    >
+      ${sections(shown, label, spec.group).map(({ heading, rows }) => [
+        html`<div class="lv-popup-menu-heading">${heading}</div>`,
+        rows.map(
+          ({ item, index }) => html`
+            <button
+              type="button"
+              tabindex="-1"
+              id=${`${spec.id}-${index}`}
+              class="lv-popup-menu-item lv-complete-menu-item"
+              role="option"
+              aria-selected=${String(index === active)}
+              onClick=${() => pick(item)}
+            >
+              ${spec.row(item)}
+            </button>
+          `,
+        ),
+      ])}
+      ${note ? html`<div class="lv-complete-menu-note">${note}</div>` : null}
+    </div>
+  `;
+}
 
 /**
  * Wire a completion menu to the composer's textarea.
@@ -35,132 +123,64 @@ import { store } from '../core/store.js';
 export function initCompleter(input, spec) {
   // The composer's visible box, which the form pads.
   const anchor = /** @type {HTMLElement} */ (input.closest('.lv-composer-inner') ?? input);
-  /** @type {HTMLElement | null} */
-  let menu = null;
-  /** @type {{ items: T[], note?: string | null } | null} null: not loaded for this opening */
-  let list = null;
-  /** @type {T[]} */
-  let shown = [];
-  let active = 0;
-  let dismissed = false; // Esc: shut until this opening ends
-  let opening = 0; // bumped by close(): an answer loaded before it is stale
-  let loadingFor = -1; // the opening a load is out for: one per opening
+  // The menu's root, a box of none: the menu itself is a popover.
+  const root = document.createElement('div');
+  root.className = 'lv-complete-root';
+  document.body.append(root);
+  /** @type {import('./complete-menu.js').Completion<T>} */
+  let state = idle();
 
   input.setAttribute('aria-autocomplete', 'list');
 
-  function hide() {
-    if (!menu) return;
-    menu.remove();
-    menu = null;
-    input.removeAttribute('aria-controls');
-    input.removeAttribute('aria-activedescendant');
-    input.setAttribute('aria-expanded', 'false');
+  /** @param {import('./complete-menu.js').Completion<T>} next */
+  function set(next) {
+    const was = state.open;
+    state = next;
+    if (!was && !next.open) return;
+    render(
+      next.open
+        ? html`
+            <${CompleteMenu}
+              spec=${spec}
+              shown=${next.shown}
+              active=${next.active}
+              note=${next.list?.note}
+              anchor=${anchor}
+              pick=${pick}
+            />
+          `
+        : null,
+      root,
+    );
+    for (const [name, value] of inputAria(spec.id, next.open, next.active)) {
+      if (value === null) input.removeAttribute(name);
+      else input.setAttribute(name, value);
+    }
   }
 
-  // This opening is over — hidden, the list let go of (the next opening
-  // loads it again), and an Esc forgotten with it. Every way out ends here:
-  // the caret leaving the token, a send (which clears the box without an
-  // input event), blur.
-  function close() {
-    list = null;
-    dismissed = false;
-    opening++;
-    hide();
-  }
+  // Every way out of an opening: the caret leaving the token, a send (which
+  // clears the box without an input event), blur, another chat.
+  const close = () => set(closed(state));
 
   async function update() {
     const query = spec.query(input.value, input.selectionEnd ?? 0);
-    if (query === null || input.selectionStart !== input.selectionEnd) {
-      close();
-      return;
+    const todo = want(state, query, input.selectionStart === input.selectionEnd);
+    if (todo === 'close') return close();
+    if (todo === 'match') return set(matched(state, spec.match(state.list.items, query)));
+    if (todo !== 'load') return;
+    set(loading(state));
+    const ticket = state.opening;
+    let got = null;
+    try {
+      got = await spec.load();
+    } catch {
+      // No menu beats a broken one: the text still sends as typed.
     }
-    if (dismissed) return;
-    if (list === null) {
-      if (loadingFor === opening) return; // on its way: it updates when in
-      const ticket = (loadingFor = opening);
-      let got = null;
-      try {
-        got = await spec.load();
-      } catch {
-        // No menu beats a broken one: the text still sends as typed.
-      }
-      // Closed meanwhile: dropped. A later opening loads for itself.
-      if (ticket !== opening) return;
-      loadingFor = -1; // a failed load is retried on the next keystroke
-      if (!got) return;
-      list = got;
-      // The caret may have moved on while the list was on its way.
-      return update();
-    }
-    const matches = spec.match(list.items, query);
-    if (!matches.length) return hide();
-    const same = matches.length === shown.length && matches.every((s, i) => s === shown[i]);
-    if (!same) active = 0;
-    shown = matches;
-    render();
-  }
-
-  function render() {
-    if (!menu) {
-      menu = document.createElement('div');
-      menu.id = spec.id;
-      menu.className = `lv-popup-menu lv-complete-menu ${spec.className}`;
-      menu.setAttribute('role', 'listbox');
-      menu.setAttribute('aria-label', spec.label());
-      menu.popover = 'manual';
-      // A press on the list must not take focus from the textarea.
-      menu.addEventListener('pointerdown', (e) => e.preventDefault());
-      document.body.append(menu);
-      menu.showPopover();
-      input.setAttribute('aria-controls', menu.id);
-      input.setAttribute('aria-expanded', 'true');
-    }
-    const heading = (/** @type {string} */ text) => {
-      const head = document.createElement('div');
-      head.className = 'lv-popup-menu-heading';
-      head.textContent = text;
-      return head;
-    };
-    /** @type {Node[]} */
-    const parts = spec.group ? [] : [heading(spec.label())];
-    let group = null;
-    const rows = shown.map((item, i) => {
-      const of = spec.group?.(item);
-      if (of !== undefined && of !== group) parts.push(heading((group = of)));
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.tabIndex = -1;
-      b.id = `${spec.id}-${i}`;
-      b.className = 'lv-popup-menu-item lv-complete-menu-item';
-      b.setAttribute('role', 'option');
-      b.setAttribute('aria-selected', String(i === active));
-      b.append(...spec.row(item));
-      b.addEventListener('click', () => pick(item));
-      parts.push(b);
-      return b;
-    });
-    if (list?.note) {
-      const note = document.createElement('div');
-      note.className = 'lv-complete-menu-note';
-      note.textContent = list.note;
-      parts.push(note);
-    }
-    menu.replaceChildren(...parts);
-    input.setAttribute('aria-activedescendant', `${spec.id}-${active}`);
-    place();
-    rows[active]?.scrollIntoView({ block: 'nearest' });
-  }
-
-  // Over the composer, lined up with its left edge; under it when there is
-  // no room above.
-  function place() {
-    if (!menu) return;
-    const r = anchor.getBoundingClientRect();
-    const { width, height } = menu.getBoundingClientRect();
-    let y = r.top - height - 6;
-    if (y < 8) y = r.bottom + 6;
-    menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
-    menu.style.top = `${y}px`;
+    const next = loaded(state, ticket, got);
+    if (!next) return; // closed meanwhile: a later opening loads for itself
+    set(next);
+    // The caret may have moved on while the list was on its way.
+    if (next.list) return update();
   }
 
   /** @param {T} item */
@@ -180,18 +200,11 @@ export function initCompleter(input, spec) {
   input.addEventListener(
     'keydown',
     (e) => {
-      if (!menu || e.isComposing) return;
-      const n = shown.length;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        active = (active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
-        render();
-      } else if (e.key === 'Enter' || e.key === 'Tab') {
-        if (e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
-        pick(shown[active]);
-      } else if (e.key === 'Escape') {
-        close();
-        dismissed = true; // after close(), which forgets it
-      } else return;
+      const key = state.open ? menuKey(e) : null;
+      if (!key) return;
+      if (key === 'pick') pick(state.shown[state.active]);
+      else if (key === 'dismiss') set(dismissed(state));
+      else set(moved(state, key));
       e.preventDefault();
       e.stopImmediatePropagation();
     },
@@ -205,7 +218,6 @@ export function initCompleter(input, spec) {
   });
   input.addEventListener('blur', close);
   input.form?.addEventListener('submit', close);
-  window.addEventListener('resize', place);
   for (const event of ['session-switched', 'new-chat', 'agent-changed', 'workspace-scope-changed']) {
     store.on(event, close);
   }

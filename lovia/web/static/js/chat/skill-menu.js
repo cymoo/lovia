@@ -8,6 +8,7 @@ import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { draftWorkspaceRoot } from '../core/workspaces.js';
+import { html } from '../ui/preact-html.js';
 import { initCompleter } from './composer-complete.js';
 import { listCommands, runCommand } from './commands.js';
 
@@ -71,7 +72,7 @@ export function insertSkill(text, name) {
  * @param {SkillInfo[]} skills
  * @returns {SlashItem[]}
  */
-function slashItems(commands, skills) {
+export function slashItems(commands, skills) {
   const taken = new Set(commands.map((c) => c.name));
   return [
     ...commands.map((c) => ({ ...c, command: true })),
@@ -80,8 +81,54 @@ function slashItems(commands, skills) {
 }
 
 /**
- * Wire the menu to the composer's textarea. Each opening fetches the list
- * afresh: a skill added on disk, another chat's or agent's list.
+ * The rows matching `query`: each group keeps its place, commands first,
+ * whatever matched best.
+ * @param {SlashItem[]} items
+ * @param {string} query
+ * @returns {SlashItem[]}
+ */
+export function matchSlash(items, query) {
+  return [
+    ...matchSkills(items.filter((i) => i.command), query),
+    ...matchSkills(items.filter((i) => !i.command), query),
+  ];
+}
+
+/**
+ * Whether picking `item` runs it: a command that takes nothing.
+ * @param {SlashItem} item
+ */
+export function runsOnPick(item) {
+  return !!item.command && !item.argument;
+}
+
+/**
+ * What picking `item` leaves in `text`: nothing for a command that runs on
+ * the pick, else `/name ` for the rest of the message.
+ * @param {string} text
+ * @param {SlashItem} item
+ * @returns {{ text: string, caret: number }}
+ */
+export function insertSlash(text, item) {
+  return runsOnPick(item) ? { text: '', caret: 0 } : insertSkill(text, item.name);
+}
+
+/**
+ * This opening's list: the page's commands, then the chat's skills, fetched
+ * afresh (a skill added on disk, another chat's or agent's list). The
+ * commands need no server: they are offered even when the skills can't be
+ * listed.
+ */
+export async function loadSlash() {
+  const where = store.sessionId
+    ? { session: store.sessionId }
+    : { agent: store.agent || undefined, root: draftWorkspaceRoot() || undefined };
+  const skills = await api.listSkills(where).catch(() => []);
+  return { items: slashItems(listCommands(), skills) };
+}
+
+/**
+ * Wire the menu to the composer's textarea.
  * @param {HTMLTextAreaElement | null} input
  */
 export function initSkillMenu(input) {
@@ -92,41 +139,19 @@ export function initSkillMenu(input) {
     className: 'lv-skill-menu',
     label: () => t('composer.slash'),
     query: slashQuery,
-    async load() {
-      const where = store.sessionId
-        ? { session: store.sessionId }
-        : { agent: store.agent || undefined, root: draftWorkspaceRoot() || undefined };
-      // The commands need no server: they are offered even when the skills
-      // can't be listed.
-      const skills = await api.listSkills(where).catch(() => []);
-      return { items: slashItems(listCommands(), skills) };
-    },
-    // Each group keeps its place: commands first, whatever matched best.
-    match: (items, query) => [
-      ...matchSkills(items.filter((i) => i.command), query),
-      ...matchSkills(items.filter((i) => !i.command), query),
-    ],
+    load: loadSlash,
+    match: matchSlash,
     group: (item) => t(item.command ? 'composer.commands' : 'composer.skills'),
-    row(item) {
-      const name = document.createElement('span');
-      name.className = 'lv-popup-menu-label';
-      name.textContent = `/${item.name}`;
-      if (item.argument) {
-        const arg = document.createElement('span');
-        arg.className = 'lv-complete-menu-arg';
-        arg.textContent = ` ${item.argument}`;
-        name.append(arg);
-      }
-      const desc = document.createElement('span');
-      desc.className = 'lv-complete-menu-desc';
-      desc.textContent = item.description;
-      return [name, desc];
-    },
-    // A command that takes nothing runs on the pick (below), leaving nothing.
-    insert: (text, _caret, item) =>
-      item.command && !item.argument ? { text: '', caret: 0 } : insertSkill(text, item.name),
+    row: (item) => html`
+      <span class="lv-popup-menu-label">
+        /${item.name}
+        ${item.argument ? html`<span class="lv-complete-menu-arg"> ${item.argument}</span>` : null}
+      </span>
+      <span class="lv-complete-menu-desc">${item.description}</span>
+    `,
+    insert: (text, _caret, item) => insertSlash(text, item),
     picked(item) {
-      if (item.command && !item.argument) void runCommand(item.name, '', store.sessionId);
+      if (runsOnPick(item)) void runCommand(item.name, '', store.sessionId);
     },
   };
   initCompleter(input, spec);

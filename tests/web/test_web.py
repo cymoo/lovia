@@ -281,6 +281,27 @@ def test_index_carries_the_public_parts() -> None:
         assert f'data-part="{part}"' in page, part
 
 
+# Public parts and attributes the page's scripts draw (not in the template).
+_JS_PARTS = ("activity", "message-actions", "agent-chip", "language")
+_JS_ATTRIBUTES = ("tool", "status", "role", "action")
+
+
+def test_scripts_draw_the_public_parts_and_attributes() -> None:
+    from pathlib import Path
+
+    import lovia.web
+
+    js = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (Path(lovia.web.__file__).parent / "static" / "js").rglob("*.js")
+    )
+    # `dataset.part = 'x'`, `setAttribute('data-part', 'x')`, `part: 'x'`, `part="x"`.
+    for part in _JS_PARTS:
+        assert re.search(rf"part['\"]?\s*[=:,]\s*['\"]{part}['\"]", js), part
+    for name in _JS_ATTRIBUTES:
+        assert re.search(rf"dataset\.{name}\s*=|['\"]data-{name}['\"]", js), name
+
+
 def test_template_i18n_keys_exist_in_the_bundled_strings() -> None:
     """A data-i18n key the dictionary lacks would silently stay English."""
     from pathlib import Path
@@ -333,7 +354,10 @@ def test_chat_ui_default_lang_may_be_a_bundled_or_added_language() -> None:
 
 
 def test_documented_design_tokens_exist() -> None:
-    """The token table in web-server.md is a contract; keep it honest."""
+    """The token table in web-server.md is a contract; keep it honest.
+
+    Every token it names is one styles.css marks `/* public */`, and back.
+    """
     from pathlib import Path
 
     import lovia.web
@@ -341,14 +365,23 @@ def test_documented_design_tokens_exist() -> None:
     css = (Path(lovia.web.__file__).parent / "static" / "styles.css").read_text(
         encoding="utf-8"
     )
+    public = set(re.findall(r"^\s*(--lv-[a-z0-9-]+):.*/\* public \*/", css, re.M))
+    assert len(public) > 40
+    # ...declared by the light-theme rule, which a stray `*/` in a comment
+    # above it would silently drop.
+    bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    assert re.search(r'@layer lovia \{\s*:root,\s*\[data-theme="light"\] \{', bare)
     docs = Path(__file__).parents[2] / "docs"
     for lang in ("en", "zh"):
         page = (docs / lang / "web-server.md").read_text(encoding="utf-8")
-        table = page.split("| `--lv-bg`", 1)[1].split("\n\n", 1)[0]
-        tokens = set(re.findall(r"`(--[a-z0-9-]+)`", "| `--lv-bg`" + table))
-        assert len(tokens) > 20, lang
-        for token in tokens:
-            assert f"{token}:" in css, (lang, token)
+        table = "| `--lv-bg`" + page.split("| `--lv-bg`", 1)[1].split("\n\n", 1)[0]
+        # Only a row's first cell names tokens; descriptions may mention one.
+        tokens = {
+            token
+            for row in table.split("\n")
+            for token in re.findall(r"`(--[a-z0-9-]+)`", row.split("|")[1])
+        }
+        assert tokens == public, lang
 
 
 def test_bundled_styles_sit_in_the_lovia_layer() -> None:

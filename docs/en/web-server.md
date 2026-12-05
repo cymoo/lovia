@@ -217,7 +217,8 @@ with its own job:
 | Surface | What it's for |
 | --- | --- |
 | [Template blocks](#template-blocks) | Your own markup at fixed places: links, a control by the composer, a notice |
-| [Design tokens](#styling) | Colors, fonts, radii, spacing |
+| [Design tokens](#styling) | Colors, fonts, radii, shadows, spacing |
+| [`data-theme` on `<html>`](#styling) | `"light"` or `"dark"`, the theme on screen: scoping your tokens and rules to one |
 | [`data-part` attributes](#styling) | Targeting a region from your CSS: hiding or restyling it |
 | [`data-i18n` keys](#wording-and-languages) | Wording and languages |
 | [`window.lovia`](#extension-scripts) | Your scripts; talking to the API |
@@ -299,10 +300,11 @@ only when it needs to differ:
 | `--lv-accent`, `--lv-accent-hover`, `--lv-accent-soft`, `--lv-accent-text` | The brand color and its tints (the last three derive from `--lv-accent`) |
 | `--lv-on-accent` | Send icon on the filled accent button. Set this per theme if a custom accent needs a different foreground for contrast. |
 | `--lv-user-surface`, `--lv-user-border` | The user's message bubble |
-| `--lv-chart-1` … `--lv-chart-8` | Chart series colors |
+| `--lv-chart-1`, `--lv-chart-2`, `--lv-chart-3`, `--lv-chart-4`, `--lv-chart-5`, `--lv-chart-6`, `--lv-chart-7`, `--lv-chart-8` | Chart series colors |
 | `--lv-warn`, `--lv-danger`, `--lv-ok` | Status colors |
+| `--lv-shadow-xs`, `--lv-shadow-sm`, `--lv-shadow-md`, `--lv-shadow-lg` | Shadows, from a hairline lift to a floating panel's |
 | `--lv-sans`, `--lv-mono` | Font stacks |
-| `--lv-radius-xs` … `--lv-radius-xl` | Corner radii |
+| `--lv-radius-xs`, `--lv-radius-sm`, `--lv-radius`, `--lv-radius-lg`, `--lv-radius-xl` | Corner radii |
 | `--lv-sidebar-w`, `--lv-content-w` | Sidebar width, the transcript's reading width |
 
 To target a region, select its `data-part`:

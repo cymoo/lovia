@@ -195,7 +195,8 @@ lovia 把这个目录挂在 `<app>/ui/` 下。除模板（`*.html`）和以点�
 | 接口 | 用途 |
 | --- | --- |
 | [模板 block](#模板-block) | 在固定位置放入自己的内容：链接、输入框旁的控件、公告 |
-| [设计变量](#样式) | 颜色、字体、圆角、间距 |
+| [设计变量](#样式) | 颜色、字体、圆角、阴影、间距 |
+| [`<html>` 上的 `data-theme`](#样式) | `"light"` 或 `"dark"`，即当前显示的主题：把你的变量和样式限定在某个主题下 |
 | [`data-part` 属性](#样式) | 在自己的 CSS 里定位某个区域：隐藏它，或改它的样式 |
 | [`data-i18n` key](#文案与语言) | 文案与语言 |
 | [`window.lovia`](#扩展脚本) | 你的脚本；调用 API |
@@ -269,10 +270,11 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 | `--lv-accent`、`--lv-accent-hover`、`--lv-accent-soft`、`--lv-accent-text` | 品牌色及其衍生色（后三个默认由 `--lv-accent` 推导） |
 | `--lv-on-accent` | 品牌色底上的发送图标颜色。自定义品牌色时，可以按主题调整图标颜色以保证对比度。 |
 | `--lv-user-surface`、`--lv-user-border` | 用户消息气泡 |
-| `--lv-chart-1` … `--lv-chart-8` | 图表系列颜色 |
+| `--lv-chart-1`、`--lv-chart-2`、`--lv-chart-3`、`--lv-chart-4`、`--lv-chart-5`、`--lv-chart-6`、`--lv-chart-7`、`--lv-chart-8` | 图表系列颜色 |
 | `--lv-warn`、`--lv-danger`、`--lv-ok` | 状态色 |
+| `--lv-shadow-xs`、`--lv-shadow-sm`、`--lv-shadow-md`、`--lv-shadow-lg` | 阴影，从轻微浮起到浮层面板 |
 | `--lv-sans`、`--lv-mono` | 字体 |
-| `--lv-radius-xs` … `--lv-radius-xl` | 圆角 |
+| `--lv-radius-xs`、`--lv-radius-sm`、`--lv-radius`、`--lv-radius-lg`、`--lv-radius-xl` | 圆角 |
 | `--lv-sidebar-w`、`--lv-content-w` | 侧栏宽度、对话区的阅读宽度 |
 
 要定位某个区域，就选它的 `data-part`：

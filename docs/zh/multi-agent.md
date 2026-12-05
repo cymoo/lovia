@@ -74,7 +74,8 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
   设了 `allow_fork=True` 时，模型也可以传 `context="fork"`；设了 `models` 时，还可以给子 Agent 选模型（见下文）。
 - `wait_subagents(ids=None, timeout_seconds=60)`：等待指定任务完成或超时，并收取
   已完成任务的报告。如果报告已经自动进入消息队列、但还没有被模型读取，它会从
-  队列中撤回并直接返回，因此同一份报告不会出现两次。
+  队列中撤回并直接返回，因此同一份报告不会出现两次。子 Agent 发来的消息（见下文）在
+  队列里等着时，它也会提前返回，消息留在队列里照常读入。
 - `send_to_subagent(id, message)`：给运行中的子 Agent 发消息——在其下一个回合开始时
   作为用户消息注入（补一条遗漏的约束、收窄范围），无需重启任务。子 Agent 没读到就完成或失败了，
   它的报告会说明并引用这条消息。每次 spawn 都有自己的
@@ -86,6 +87,14 @@ result = await Runner.run(agent, "调研 X 和 Y，然后对比总结。")
   `prompt` 就是这条消息——Web 应用会在任务自己的对话里接着跑。之前的 Run 派出的任务，按子 Agent 的
   `Agent.name` 在发问的 Agent 的目录里找回；在同一个 session 上轮流回答的 Agent，给它们的子 Agent 起不同的名字。
 - `cancel_subagent(id)`：请求子 Agent 停止；被取消的任务不会产生报告。
+
+子 Agent 自己有一个工具：`send_to_parent(message)`。运行中的子 Agent 用它在报告之前给父 Agent
+发消息——父 Agent 必须现在就知道的时候（卡住了要它决定、计划变了、有它现在就要的发现），或父 Agent
+问进度时答一次。工具说明要求少用，不设频率上限。消息和报告走同一条路：推进父 Run 的消息队列，
+开头是 `[subagent t1: message] agent=… spawn=…`；或者作为 `SubagentMessage` 交给 `deliver`。但它不是
+结局：任务继续运行，最后一条消息仍是报告。fresh 子 Agent 会被加上这个工具；设了 `allow_fork=True` 时
+插件也给父 Agent 列出它（fork 的工具列表必须和父 Agent 相同），父 Run 调用时会被告知它没有父 Agent。
+不开 fork 时父 Agent 不多一个工具。
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
 budget=None, max_result_chars=16_000, instructions=None, allow_fork=False,
@@ -110,9 +119,11 @@ models=(), current_model=None)`：
   执意收尾的模型仍会丢掉那部分工作，和以前一样）。这只管本来会正常完成的 Run；被挂起或中断的
   Run 仍会清理它的子任务。传入 `deliver` 回调后，报告全部交给
   回调处理，子 Agent 也可以在父 Run 结束后继续运行。这种方式主要供 Web 服务等
-  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。这种模式的内置提示告诉模型：子任务还在跑时
+  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。回调（`DeliverFn`）对每个结束的子 Agent 收到一个
+  `SubagentReport`，对每次 `send_to_parent` 收到一个 `SubagentMessage`（`id`、`agent`、`session_id`、
+  `text`）；两者都按 `.text` 送进父对话。消息送不到时回调应抛出异常：子 Agent 会被告知，可以写进报告。这种模式的内置提示告诉模型：子任务还在跑时
   可以结束回复——没有别的事可做时就结束，并说明启动了什么；只有本次回复的后续步骤需要结果时才调用
-  `wait_subagents`。同一会话（`session_id`）里、
+  `wait_subagents`；想了解运行中的子 Agent，就 `send_to_subagent` 问它并结束回复，回答会作为消息到来。同一会话（`session_id`）里、
   用同一个 `Subagents` 实例的后续 Run，能看到前面的 Run 派出、仍在运行的子 Agent：状态提醒会列出它们，
   `send_to_subagent`、`cancel_subagent`、`wait_subagents` 对它们同样有效，
   `max_concurrent` 也按整个会话计数。此时如果用的是内置 runner，

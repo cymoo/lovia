@@ -3,11 +3,11 @@
 // shows is notice-card.js's to decide, notice-card-view.js's to draw.
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
-import { reportOf } from './subagent-report.js';
+import { messageOf, reportOf } from './subagent-report.js';
 import { processExitsOf } from './process-notice.js';
 import { renderMarkdownInto } from '../core/util.js';
 import { appendBubbleContent, highlightCode } from './chat-dom.js';
-import { exitCard, reportCard, runtimeCard } from './notice-card.js';
+import { exitCard, messageCard, reportCard, runtimeCard } from './notice-card.js';
 import { noticeCard } from './notice-card-view.js';
 
 /**
@@ -25,6 +25,15 @@ export function appendUserText(turn, bubble, text, origin) {
   if (report) {
     turn.classList.add('lv-report');
     appendBubbleContent(bubble, noticeCard(reportCard(report, t), markdown));
+    return;
+  }
+  const message = messageOf(text, origin);
+  if (message) {
+    // A running task's word to the agent: a card like a report's, with no
+    // outcome — the task goes on — and a way to the task.
+    turn.classList.add('lv-report');
+    const task = (store.currentTasks || []).find((s) => s.spawn_id === message.spawnId);
+    appendBubbleContent(bubble, noticeCard(messageCard(message, t, task?.title), markdown));
     return;
   }
   const exits = processExitsOf(text, origin);

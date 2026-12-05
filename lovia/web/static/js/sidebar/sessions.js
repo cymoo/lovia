@@ -256,6 +256,7 @@ export function initEventStream() {
         (src.startsWith('schedule:') ||
           src.startsWith('subagent:') ||
           src.startsWith('subagent-report:') ||
+          src.startsWith('subagent-message:') ||
           src.startsWith('process:') ||
           src.startsWith('spawn:'))
       ) {

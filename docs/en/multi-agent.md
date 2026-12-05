@@ -83,7 +83,9 @@ The model gets four tools and a per-turn status reminder:
 - `wait_subagents(ids=None, timeout_seconds=60)` — block until a targeted
   child finishes (or the timeout passes) and collect its report. A report
   whose automatic mailbox push has not been seen yet is *withdrawn* and
-  returned directly, so nothing arrives twice.
+  returned directly, so nothing arrives twice. It also returns early when a
+  child's message is queued for the run (below), leaving the message to be
+  read as usual.
 - `send_to_subagent(id, message)` — steer a running child: the message is
   injected as a user message at its next turn start (a forgotten constraint,
   a scope change) without restarting it. A child that finishes or fails
@@ -101,6 +103,19 @@ The model gets four tools and a per-turn status reminder:
   child's `Agent.name` in the asking agent's catalog: give agents that take
   turns on one session children of distinct names.
 - `cancel_subagent(id)` — cooperative stop, no report.
+
+Children get one tool of their own: `send_to_parent(message)`. A running
+child sends its parent a message before its report — when the parent must
+know now (it is stuck and needs a decision, the plan changes, a finding the
+parent needs now), or to answer the parent's progress check once. The tool's
+description says to use it rarely; there is no rate cap. The message is
+delivered the way a report is — pushed into the parent run's mailbox as
+`[subagent t1: message] agent=… spawn=…` and the text, or handed to
+`deliver` as a `SubagentMessage` — but it is no outcome: the task keeps
+running and its final message is still its report. A fresh child has the
+tool added; with `allow_fork=True` the plugin lists it for the parent too
+(a fork's tool list must be its parent's), where a call answers that the run
+has no parent agent. Without forks the parent has no extra tool.
 
 `Subagents(agents=(), deliver=None, max_concurrent=4, max_turns=None,
 budget=None, max_result_chars=16_000, instructions=None, allow_fork=False,
@@ -137,10 +152,15 @@ models=(), current_model=None)`:
   run that would complete; one that is suspended or interrupted still tears
   its children down. With a callback (*detached*), every report goes through it
   instead and children may outlive the run — that is the serving-layer mode
-  ([web delivery](web-ui.md)). Its built-in instructions tell the model it
+  ([web delivery](web-ui.md)). The callback (`DeliverFn`) is called with a
+  `SubagentReport` for each finished child and a `SubagentMessage` (`id`,
+  `agent`, `session_id`, `text`) for each `send_to_parent`; route both to the
+  parent's conversation by their `.text`, and raise when a message cannot be
+  delivered: the child is told so, and can say it in its report. Its built-in instructions tell the model it
   may end its reply while children run — with nothing else to do, end it and
   say what it started — and to `wait_subagents` only when a later step of the
-  same reply needs a result. A later run of the same session (`session_id`)
+  same reply needs a result; to check on a running child, `send_to_subagent`
+  it and end the reply, the answer arriving as a message. A later run of the same session (`session_id`)
   through the same `Subagents` instance sees the children an earlier one
   spawned that are still running: the status
   reminder lists them, `send_to_subagent`, `cancel_subagent` and

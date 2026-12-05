@@ -29,10 +29,15 @@ const ABSOLUTE_PATH_RE = /^(\/|[A-Za-z]:[\\/]|\\\\)/;
  */
 export function splitAttachmentNote(text, origin) {
   if (typeof text !== 'string') return { text: '', attachments: [] };
-  // A task's report carries no uploads, nor does what the runner or a
+  // A task's report or message carries no uploads, nor does what the runner or a
   // background command's exit wrote to the model: a note-shaped tail is its
   // own text.
-  if (origin === 'runtime' || origin === 'process' || reportOf(text, origin)) {
+  if (
+    origin === 'runtime' ||
+    origin === 'process' ||
+    origin === 'subagent' ||
+    reportOf(text, origin)
+  ) {
     return { text, attachments: [] };
   }
   const m = text.match(NOTE_RE);

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { exitCard, noticeFace, reportCard, runtimeCard } from '../../../lovia/web/static/js/chat/notice-card.js';
+import { exitCard, messageCard, noticeFace, reportCard, runtimeCard } from'../../../lovia/web/static/js/chat/notice-card.js';
 
 const t = (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
 
@@ -22,6 +22,17 @@ test('a report names how long it took and how it ended', () => {
     cls: 'lv-context-trigger lv-context-trigger--failed',
     text: 'task.failed',
   });
+});
+
+test("a task's message names the task, marks no outcome and leads to it", () => {
+  const m = { id: 't1', agent: 'x', spawnId: 'ab12', body: 'Which branch?' };
+  const card = messageCard(m, t, 'Fix the tests');
+  assert.equal(card.title, 'message.title'); // no run-scoped id, as a report's
+  assert.deepEqual(card.marks, [{ cls: 'lv-report-meta', text: 'Fix the tests' }]);
+  assert.deepEqual(card.task, { label: 'bg.viewTask', spawnId: 'ab12' });
+  assert.equal(card.text, 'Which branch?');
+  // The task's title unknown to the page: the head alone.
+  assert.deepEqual(messageCard(m, t).marks, []);
 });
 
 test('an exit names its code; an unknown one, none', () => {

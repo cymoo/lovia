@@ -780,7 +780,9 @@ async def test_run_child_override_replaces_execution() -> None:
     (spec,) = specs
     assert spec.id == "t1"
     assert spec.prompt == "delegated"
-    assert spec.agent is child
+    # The catalog child, given what a fresh child messages its parent with.
+    assert spec.agent.model is child.model
+    assert [t.name for t in spec.agent.tools] == ["send_to_parent"]
     assert spec.parent_session_id == "sx"
     assert spec.max_turns == 7
 

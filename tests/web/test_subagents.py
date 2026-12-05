@@ -138,6 +138,191 @@ async def _task_of(deps: Any, parent: str, *, live: bool = False) -> Any:
     return task
 
 
+async def _shut_down_mid_task(
+    deps: Any, agent: Any, sid: str, *, parent_idle: bool
+) -> Any:
+    """Run ``agent`` in chat ``sid`` and shut the server down while its task
+    runs (and, with ``parent_idle``, its own run is over); the task's chat."""
+    await deps.store.upsert(sid, agent="bot", title="chat")
+    await deps.supervisor.start(
+        session_id=sid,
+        agent=agent,
+        input="go",
+        is_new=False,
+        title_message=None,
+        autostart=True,
+        source="user",
+    )
+    task = await _task_of(deps, sid, live=True)
+    if parent_idle:
+        await _poll(lambda: _none(deps.supervisor.get(sid)))
+    await deps.supervisor.shutdown(grace=1.0)
+    return task
+
+
+async def _reports(deps: Any, sid: str) -> list[str]:
+    return [
+        str(e.content)
+        for e in await deps.session.load(sid)
+        if isinstance(e, InputEntry) and e.origin == "subagent"
+    ]
+
+
+async def _runs(deps: Any, sid: str) -> list[tuple[str, str]]:
+    return [(r.source, r.status) for r in await deps.store.list_runs(session_id=sid)]
+
+
+def _never_answers() -> Agent[Any]:
+    return Agent(
+        name="researcher",
+        model=GatedProvider(ScriptedProvider([text("a")]), asyncio.Event()),
+    )
+
+
+async def test_a_shutdown_keeps_a_running_tasks_report_and_starts_nothing() -> None:
+    """The parent is idle, its task still runs: the shutdown's cut is told as
+    one (not as an error of the task's), kept in the parent's chat for after
+    the restart, and wakes nothing now."""
+    from lovia.web.errors import WebError
+
+    provider = ScriptedProvider(
+        [call("spawn_subagent", {"prompt": "first"}), text("bye"), text("noted")]
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(_never_answers())])
+    deps = _app(agent).state.deps
+    task = await _shut_down_mid_task(deps, agent, "s1", parent_idle=True)
+
+    # Written by the time shutdown returns: the store closes right after.
+    (report,) = await _reports(deps, "s1")
+    head, why, kept = report.split("\n")
+    assert head.startswith("[subagent t1: failed] agent=researcher ")
+    assert why == (
+        "RuntimeError: stopped by a server shutdown, not by an error of its own"
+    )
+    assert "send_to_subagent continues it" in kept
+    assert await _runs(deps, "s1") == [("user", "completed")]
+    assert len(provider.calls) == 2  # no run read the report
+    assert list(deps.supervisor) == []
+    # The task's work is in its chat, with no checkpoint left to resume.
+    assert any(
+        isinstance(e, InputEntry) and "first" in str(e.content)
+        for e in await deps.session.load(task.id)
+    )
+    assert await deps.store.get_active_run_id(task.id) is None
+
+    with pytest.raises(WebError) as refused:
+        await deps.supervisor.start(
+            session_id="s1",
+            agent=agent,
+            input="more",
+            is_new=False,
+            title_message=None,
+            autostart=True,
+            source="user",
+        )
+    assert refused.value.code == "shutting_down"
+
+
+async def test_a_start_that_shutdown_overtakes_is_rolled_back() -> None:
+    """Shutdown begins while a start writes its checkpoint pointer: the
+    controller has no task yet for shutdown to stop, so the start gives up."""
+    from lovia.web.errors import WebError
+
+    provider = ScriptedProvider([text("hi")])
+    agent = Agent(name="bot", model=provider)
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s3", agent="bot", title="chat")
+    point, writing, release = (
+        deps.store.set_active_run_id,
+        asyncio.Event(),
+        asyncio.Event(),
+    )
+
+    async def gated(*a: Any, **kw: Any) -> Any:
+        writing.set()
+        await release.wait()
+        return await point(*a, **kw)
+
+    deps.store.set_active_run_id = gated  # type: ignore[method-assign]
+    starting = asyncio.create_task(
+        deps.supervisor.start(
+            session_id="s3",
+            agent=agent,
+            input="go",
+            is_new=False,
+            title_message=None,
+            autostart=True,
+            source="user",
+        )
+    )
+    await writing.wait()
+    await deps.supervisor.shutdown(grace=0.2)
+    release.set()
+    with pytest.raises(WebError) as refused:
+        await starting
+    assert refused.value.code == "shutting_down"
+    assert deps.supervisor.get("s3") is None
+    assert await deps.store.get_active_run_id("s3") is None
+    await asyncio.sleep(0.05)
+    assert provider.calls == [] and await _runs(deps, "s3") == []
+
+
+async def test_a_shutdown_ends_a_deliverys_wait_for_a_run_slot() -> None:
+    """A report backing off at the run cap would sleep past the shutdown's
+    grace: the shutdown wakes it, and it is kept in the chat."""
+    from lovia.web.errors import WebError
+    from lovia.web.notify import notify_chat
+
+    agent = Agent(name="bot", model=ScriptedProvider([]))
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s5", agent="bot", title="chat")
+    refusals = 0
+
+    async def full(**kw: Any) -> Any:
+        nonlocal refusals
+        refusals += 1
+        raise WebError(429, "too_many_runs", "too many concurrent runs")
+
+    deps.supervisor.start = full  # type: ignore[method-assign]
+    delivery = asyncio.create_task(
+        notify_chat(deps, "s5", "news", origin="subagent", source="subagent-report:t1")
+    )
+
+    async def refused() -> bool:
+        return refusals == 1
+
+    await _poll(refused)  # into its 2 s backoff
+    await deps.supervisor.shutdown(grace=0.2)
+    assert await asyncio.wait_for(delivery, timeout=1.0)
+    assert refusals == 1
+    assert await _reports(deps, "s5") == ["news"]
+
+
+class _SecondCallHangs(ScriptedProvider):
+    """Answers its first call, then blocks until cancelled."""
+
+    async def stream(self, entries: Any, **kw: Any) -> Any:
+        if self.calls:
+            await asyncio.Event().wait()
+        async for delta in super().stream(entries, **kw):
+            yield delta
+
+
+async def test_a_shutdown_does_not_resume_the_parent_it_cut_off() -> None:
+    """Parent and task are both cut: the task's report neither continues the
+    parent's run mid-shutdown nor goes into the mailbox the cut run drops."""
+    provider = _SecondCallHangs([call("spawn_subagent", {"prompt": "first"})])
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(_never_answers())])
+    deps = _app(agent).state.deps
+    await _shut_down_mid_task(deps, agent, "s2", parent_idle=False)
+
+    assert await _runs(deps, "s2") == [("user", "interrupted")]
+    assert list(deps.supervisor) == []
+    assert await deps.store.get_active_run_id("s2") is not None  # still resumable
+    (report,) = await _reports(deps, "s2")
+    assert "stopped by a server shutdown" in report
+
+
 def test_create_app_auto_wires_and_manual_wire_is_idempotent() -> None:
     plugin = Subagents()
     app = _app(Agent(name="bot", model=None, plugins=[plugin]))

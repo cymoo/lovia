@@ -1606,7 +1606,28 @@ class RunSupervisor:
         self._registered: dict[str, asyncio.Event] = {}
         # Deliveries of what ended runs left unread; shutdown closes the path.
         self._redelivering: set[asyncio.Task[None]] = set()
+        # Tasks that report a run's end to another chat (a subagent's, to its
+        # parent): shutdown waits for them, so the report is kept.
+        self._reporting: set[asyncio.Task[Any]] = set()
         self._closing = False
+        self._closed = asyncio.Event()  # set with _closing, for who sleeps
+
+    @property
+    def closing(self) -> bool:
+        """Whether :meth:`shutdown` has begun: no run starts or resumes."""
+        return self._closing
+
+    async def closing_within(self, seconds: float) -> bool:
+        """Sleep ``seconds``, or until :meth:`shutdown` begins: whether it has."""
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self._closed.wait(), timeout=seconds)
+        return self._closing
+
+    def reports(self, task: asyncio.Task[Any]) -> None:
+        """``task`` reports a run's end to another chat once that run is over:
+        :meth:`shutdown` waits for it."""
+        self._reporting.add(task)
+        task.add_done_callback(self._reporting.discard)
 
     @property
     def max_background_runs(self) -> int:
@@ -1851,6 +1872,15 @@ class RunSupervisor:
             # autostart begins the task right below.)
             ctrl.hub.close()
             raise
+        if self._closing and self._controllers.get(session_id) is ctrl:
+            # Shutdown began during that write and saw a controller with no
+            # task to stop: beginning it now would run past the shutdown.
+            self._controllers.pop(session_id, None)
+            ctrl.hub.close()
+            await self.deps.store.clear_active_run_id(
+                session_id, expected=ctrl.record_id
+            )
+            self._check_slot(session_id)
         ctrl._first_ckpt = ckpt
         ctrl.run_id = ckpt.resolved_run_id if ckpt is not None else None
         if autostart:
@@ -2029,7 +2059,15 @@ class RunSupervisor:
         return lock
 
     def _check_slot(self, session_id: str, *, cap: bool = True) -> None:
-        """Refuse a second run for one session, and (``cap``) one over the limit."""
+        """Refuse a second run for one session, (``cap``) one over the limit,
+        and any once the server is stopping."""
+        if self._closing:
+            raise WebError(
+                503,
+                "shutting_down",
+                "the server is stopping",
+                hint="send it again once the server is back",
+            )
         if session_id in self._controllers:
             raise WebError(
                 409, "run_active", "a run is already active for this session"
@@ -2146,6 +2184,7 @@ class RunSupervisor:
 
         # Before the snapshot below: a delivery would start a run past it.
         self._closing = True
+        self._closed.set()
         for task in list(self._redelivering):
             task.cancel()
         await asyncio.gather(*list(self._redelivering), return_exceptions=True)
@@ -2171,6 +2210,10 @@ class RunSupervisor:
             if kept.is_task and (waiting := await find_waiting(self.deps, sid)):
                 with contextlib.suppress(Exception):
                     await stop_waiting(self.deps, waiting)
+        # The runs are down: what reports them (a task's end, to the chat
+        # that spawned it) writes its report before the store closes.
+        if self._reporting:
+            await asyncio.wait(list(self._reporting), timeout=grace)
 
 
 # --------------------------------------------------------------------------- #

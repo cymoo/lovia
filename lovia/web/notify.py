@@ -21,7 +21,10 @@ run, a stopped one, one suspended on a card, one cut off, or an idle one.
   kept for the follow-up its parent may send;
 * the concurrency cap (or a lost start race) → retry with backoff, then keep
   the message in the chat, as a run that cannot start for any other reason
-  (its ``run_deps`` hook or its directory refused, no agent served) does.
+  (its ``run_deps`` hook or its directory refused, no agent served) does;
+* the server is stopping → nothing starts or continues, and a live run is
+  on its way out: the message is kept in the chat (or queued with the card
+  its run is suspended on), to be read after the restart.
 
 Only a chat that is gone drops it: :func:`notify_chat` returns ``False``.
 
@@ -84,8 +87,17 @@ async def notify_chat(
 
     for delay in _RETRY_DELAYS:
         if delay:
-            await asyncio.sleep(delay)
+            # A shutdown ends the wait: the message is kept below, within
+            # the time the shutdown gives it.
+            await deps.supervisor.closing_within(delay)
         live = deps.supervisor.get(sid)
+        closing = deps.supervisor.closing
+        if live is not None and closing:
+            # A shutdown drops the mailbox of the run it cuts: the message
+            # goes where that run leaves the chat.
+            if live.task is not None:
+                await asyncio.wait([live.task])
+            live = None
         if live is not None:
             live.inject(text, origin=origin, token=token)
             log.info(
@@ -112,6 +124,8 @@ async def notify_chat(
                 log.info("%s: queued for session %s's waiting run", source, sid)
                 return True
             continue  # resumed meanwhile: the next attempt injects into it
+        if closing:
+            return await keep()
         if (interrupted := await find_interrupted(deps, sid)) is not None:
             # The chat's run was cut off and nobody has continued it: the
             # message continues it, as a person's would. A fresh run would
@@ -204,6 +218,8 @@ async def notify_chat(
             # the concurrency cap — wait for a slot. run_waiting: suspended
             # on a card meanwhile — the next attempt queues for it.
             # run_interrupted: cut off meanwhile — the next one continues it.
+            if exc.code == "shutting_down":
+                return await keep()
             if exc.code not in (
                 "run_active",
                 "too_many_runs",
@@ -276,7 +292,8 @@ async def _hold(
         if not alive:
             log.info("%s: session %s is gone; dropped", source, sid)
             return False
-        if (live := deps.supervisor.get(sid)) is not None:
+        live = None if deps.supervisor.closing else deps.supervisor.get(sid)
+        if live is not None:
             # Someone spoke again in the meantime: that run reads it.
             live.inject(text, origin=origin, token=token)
             return True

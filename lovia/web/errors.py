@@ -93,6 +93,7 @@ ErrorCode = Literal[
     "file_too_large",
     "unsupported_file_type",
     "too_many_runs",
+    "shutting_down",
     "run_failed",
     "transcription_failed",
 ]

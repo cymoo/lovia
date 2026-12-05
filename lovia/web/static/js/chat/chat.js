@@ -2,12 +2,14 @@
 import { currentLang, t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { draftWorkspaceMode } from './composer/workspace-mode.js';
-import { cfg, chatModelSeesImages, sendModel } from '../settings/model-config.js';
+import { cfg } from '../settings/config.js';
+import { chatModelSeesImages, sendModel } from './composer/model-chip.js';
 import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from '../core/workspaces.js';
 import { toast } from '../ui/toast.js';
 import { api, apiError, basePath, readSSE } from '../core/api.js';
 import { copyToClipboard } from '../ui/copy.js';
-import { forkChat, loadSessions, offerToStopTasks } from '../sidebar/sessions.js';
+import { forkChat, loadSessions } from '../sidebar/sessions.js';
+import { offerToStopTasks } from '../sidebar/run-watch.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, noteChanged } from './changed-files.js';

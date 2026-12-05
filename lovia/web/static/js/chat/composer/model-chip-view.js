@@ -1,7 +1,7 @@
-// The composer's model chip and its menu, with Preact. model-config.js
+// The composer's model chip and its menu, with Preact. model-chip.js
 // decides what they show (ChipView) and calls drawModelChip again on every
 // change; whether the menu is open is the chip's own state, so an open menu
-// is redrawn with the new data. What a click does is model-config.js's too.
+// is redrawn with the new data. What a click does is model-chip.js's too.
 import { render } from '../../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../../vendor/preact-hooks.js';
 import { glyph } from '../../ui/glyph.js';

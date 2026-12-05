@@ -18,22 +18,28 @@ Public surface::
 
     app = default_app(workspace=".")   # what ``lovia web`` serves, as an app
 
-Bring your own UI: mount the UI-free API router into your own FastAPI app::
+Bring your own UI: mount the UI-free app into your own FastAPI app, entering
+its lifespan from yours (a mounted app's never starts on its own)::
 
+    from contextlib import asynccontextmanager
     from fastapi import FastAPI
-    from lovia.web import RouterDeps, build_api_router, ChatStore
 
-    deps = RouterDeps(agents={"bot": agent}, store=ChatStore.in_memory())
-    app = FastAPI(lifespan=deps.lifespan)  # or enter it inside your own
-    app.include_router(build_api_router(deps))
+    api = create_app(agent, ui=False)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async with api.router.lifespan_context(api):
+            yield
+
+    app = FastAPI(lifespan=lifespan)
+    app.mount("/lovia", api)           # API at /lovia/api/...
 """
 
 from __future__ import annotations
 
 try:
-    from .api import RouterDeps, build_api_router
     from .app import create_app, serve
-    from .auth import generate_token, is_loopback, token_dependency
+    from .auth import generate_token, is_loopback
     from .charts import show_chart, validate_chart_option
     from .components import put_ui_data, ui_result
     from .default import default_app
@@ -41,11 +47,9 @@ try:
     from .goal import Goal
     from .html import show_html
     from .introspection import Introspection
-    from .questions import QuestionRegistry
     from .run_deps import RunDepsFn, RunTrigger, chat_project
     from .scheduling import Scheduling
     from .store import ChatMeta, ChatStore
-    from .subagents import subagent_deliver, wire_subagents
     from .tables import show_table
     from .ui import SURFACE_NOTE, ChatUI
     from .workspaces import WorkspaceSwitch
@@ -62,14 +66,11 @@ __all__ = [
     "FollowupRequest",
     "Goal",
     "Introspection",
-    "QuestionRegistry",
-    "RouterDeps",
     "RunDepsFn",
     "RunTrigger",
     "SURFACE_NOTE",
     "Scheduling",
     "WorkspaceSwitch",
-    "build_api_router",
     "chat_project",
     "create_app",
     "default_app",
@@ -81,9 +82,6 @@ __all__ = [
     "show_chart",
     "show_html",
     "show_table",
-    "subagent_deliver",
-    "token_dependency",
     "ui_result",
     "validate_chart_option",
-    "wire_subagents",
 ]

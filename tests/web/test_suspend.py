@@ -26,8 +26,7 @@ from lovia import (  # noqa: E402
 )
 from lovia.plugins.subagents import ChildSpec  # noqa: E402
 from lovia.tools import HumanChannel, ask_human  # noqa: E402
-from lovia.web import subagent_deliver  # noqa: E402
-from lovia.web.subagents import subagent_runner  # noqa: E402
+from lovia.web.subagents import subagent_deliver, subagent_runner  # noqa: E402
 from lovia.web.scheduler import Scheduler  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 

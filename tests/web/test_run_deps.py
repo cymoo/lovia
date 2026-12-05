@@ -14,9 +14,10 @@ pytest.importorskip("fastapi")
 from fastapi import HTTPException, Request  # noqa: E402
 
 from lovia import Agent, RunContext, tool  # noqa: E402
-from lovia.web import RunTrigger, create_app, subagent_deliver  # noqa: E402
+from lovia.web import RunTrigger, create_app  # noqa: E402
 from lovia.web.scheduler import Scheduler  # noqa: E402
 from lovia.web.store import ChatStore, ScheduleRow  # noqa: E402
+from lovia.web.subagents import subagent_deliver  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 from .test_scheduler import _drain_runs  # noqa: E402

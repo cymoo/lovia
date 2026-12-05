@@ -13,7 +13,8 @@ from fastapi import Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia import Agent, Todo, __version__, tool  # noqa: E402
-from lovia.web import ChatUI, RouterDeps, create_app  # noqa: E402
+from lovia.web import ChatUI, create_app  # noqa: E402
+from lovia.web.api import RouterDeps  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
@@ -1707,7 +1708,7 @@ def test_static_assets_are_gzipped_when_the_browser_accepts_it(tmp_path) -> None
 def test_build_api_router_is_embeddable() -> None:
     from fastapi import FastAPI
 
-    from lovia.web import RouterDeps, build_api_router
+    from lovia.web.api import RouterDeps, build_api_router
 
     deps = RouterDeps(
         agents={"bot": _make_agent([text("hi")])},

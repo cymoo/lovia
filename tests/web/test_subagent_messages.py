@@ -15,8 +15,9 @@ pytest.importorskip("fastapi")
 from lovia import Agent, RunContext, Subagents, tool  # noqa: E402
 from lovia.plugins.subagents import SubagentMessage  # noqa: E402
 from lovia.transcript import InputEntry, ToolResultEntry, TranscriptEntry  # noqa: E402
-from lovia.web import create_app, subagent_deliver  # noqa: E402
+from lovia.web import create_app  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
+from lovia.web.subagents import subagent_deliver  # noqa: E402
 
 from ..plugins.test_subagents_fork import Forking  # noqa: E402
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402

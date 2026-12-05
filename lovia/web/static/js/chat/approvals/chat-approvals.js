@@ -8,7 +8,7 @@ import { api } from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
 import { showDialog } from '../../ui/dialog.js';
 import { html } from '../../ui/preact-html.js';
-import { switchSession } from '../../sidebar/sessions.js';
+import { switchSession } from '../../sidebar/navigate.js';
 import {
   badgeFace,
   cardFace,

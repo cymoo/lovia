@@ -95,7 +95,7 @@
 | `js/memory.js` | `js/settings/memory.js` |
 | `js/message-actions.js` | `js/chat/message-actions.js` |
 | `js/model-chip-view.js` | `js/chat/composer/model-chip-view.js` |
-| `js/model-config.js` | `js/settings/model-config.js` |
+| `js/model-config.js` | `js/settings/config.js`、`js/chat/composer/model-chip.js` |
 | `js/model-pick.js` | `js/chat/composer/model-pick.js` |
 | `js/models-pane-view.js` | `js/settings/models-pane-view.js` |
 | `js/models-pane.js` | `js/settings/models-pane.js` |
@@ -195,3 +195,8 @@
 | `js/settings/looks.js` | `js/settings/appearance-pane.js` |
 | `js/settings/shell.js` | `js/settings/settings-model.js` |
 | `js/settings/voice-settings.js` | `js/settings/voice-pane-view.js` |
+
+有一个模块被拆开了，也是唯一导出换了位置的：`js/settings/model-config.js` 现在是
+`js/settings/config.js`（页面持有的服务端配置：`loadConfig`、`cfg`、`refreshAgents`）和
+`js/chat/composer/model-chip.js`（对话自己的模型和输入框的模型 chip：`sendModel`、
+`chatModelInfo`、`chatModelSeesImages`）。

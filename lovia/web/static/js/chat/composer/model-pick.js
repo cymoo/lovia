@@ -1,6 +1,6 @@
 // model-pick.js — what the composer's model chip decides, as plain functions
 // of the masked config (GET /api/config) and the chat's own pick. No DOM:
-// model-config.js calls these, and so do the unit tests.
+// model-chip.js calls these, and so do the unit tests.
 
 /**
  * The chat's own model: the new chat's pick (`draft`), the open chat's

@@ -8,7 +8,7 @@ import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { currentView, openView } from '../core/views.js';
-import { switchSession } from '../sidebar/sessions.js';
+import { switchSession } from '../sidebar/navigate.js';
 import { focusLost } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';
@@ -94,7 +94,7 @@ async function remove(s) {
     if (err.status !== 404) toast(err.message || t('sched.deleteFailed'), { type: 'error' });
   }
   store.emit('schedules-changed'); // the top bar's list of the chat's schedules
-  store.emit('schedule-deleted', s.id); // a chat's origin link to it (sessions.js)
+  store.emit('schedule-deleted', s.id); // a chat's origin link to it (navigate.js)
   // Only from its own page (or the list): not from a page opened meanwhile.
   const here = currentView();
   if (here === VIEW || here === `${VIEW}/${s.id}`) openView(VIEW);

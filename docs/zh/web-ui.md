@@ -848,8 +848,7 @@ fork 的文件面板也会列出父对话改过的文件；
 和恢复，都在这个模型上运行，父对话换模型或默认模型变了也一样。
 
 自定义 Agent 需要自行添加 `Subagents` Plugin。`create_app()` 会把使用默认执行方式的 Plugin
-接入 Web 托管；可用 `create_app(..., wire_subagents=False)` 禁用。直接挂载
-`build_api_router` 时，需要调用一次 `wire_subagents(deps)`。
+接入 Web 托管；可用 `create_app(..., wire_subagents=False)` 禁用。
 
 每个后台任务都有独立 Session。任务完成后，报告会送回父对话：父 Run 仍在执行时进入下一 Turn；
 父对话空闲时，服务端会自动启动一次 Run 处理报告。浏览器无需保持在线。但如果父对话最近一次 Run

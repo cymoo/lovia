@@ -59,8 +59,9 @@ These may change in any release:
   (`OffloadToolResults`, `ClearToolResults`, `SummarizeHistory`) and
   `Compaction(stages=...)`, `render_view`, and the prompt constants
   (`SUMMARY_SYSTEM_PROMPT`, `SUMMARY_WRAPPER`, `REQUIRED_SECTIONS`).
-- `lovia.web.config` (the CLI's model configuration), `lovia.web.builder`, and
-  anything in `lovia.web.api` beyond what `lovia.web` exports.
+- `lovia.web`'s submodules — `lovia.web.api`, `lovia.web.config` (the CLI's
+  model configuration), `lovia.web.builder` and the rest. Only what
+  `lovia.web` itself exports is covered.
 - Any name starting with `_`.
 - The page's DOM structure, CSS class names, element ids and JavaScript
   modules, `api.js` among them.

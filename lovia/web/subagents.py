@@ -76,13 +76,16 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
             log.info("subagent %s: no session to deliver to; dropped", item.id)
             return
         kind = "report" if isinstance(item, SubagentReport) else "message"
-        await notify_chat(
+        delivered = await notify_chat(
             deps,
             sid,
             item.text,
             origin="subagent",
             source=f"subagent-{kind}:{item.id}",
         )
+        if not delivered and kind == "message":
+            # The task is still running and can say it in its report.
+            raise RuntimeError("the chat that spawned you is gone")
 
     return deliver
 

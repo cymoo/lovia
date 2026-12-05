@@ -87,6 +87,56 @@ async def test_a_message_wakes_an_idle_chat() -> None:
     assert await deps.store.latest_run_for("subagent-report:t1") is None
 
 
+async def test_a_message_no_run_can_take_is_kept_in_the_chat(monkeypatch) -> None:
+    """Refused by the chat's run_deps hook, or at the run cap past every
+    retry: shown in the chat and read with its next message, never dropped."""
+    from lovia.web import notify
+    from lovia.web.errors import WebError
+
+    def refuse(trigger: Any) -> Any:
+        raise RuntimeError("no tenant")
+
+    agent = Agent(name="bot", model=ScriptedProvider([]))
+    deps = create_app(
+        agent, store=ChatStore.in_memory(), titles=False, run_deps=refuse
+    ).state.deps
+    await deps.store.upsert("s3", agent="bot", title="chat")
+    await subagent_deliver(deps)(_message("s3"))
+    assert _messages(await deps.session.load("s3")) == [_TEXT]
+    assert await deps.store.latest_run_for("subagent-message:t1") is None
+
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s4", agent="bot", title="chat")
+
+    async def full(**_kw: Any) -> Any:
+        raise WebError(429, "too_many_runs", "full")
+
+    monkeypatch.setattr(deps.supervisor, "start", full)
+    monkeypatch.setattr(notify, "_RETRY_DELAYS", (0.0, 0.0))
+    await subagent_deliver(deps)(_message("s4"))
+    assert _messages(await deps.session.load("s4")) == [_TEXT]
+
+
+async def test_a_message_to_a_chat_that_is_gone_is_refused_to_its_sender() -> None:
+    """The task is still running and can say it in its report; a report to
+    a gone chat has nobody left to tell."""
+    from lovia.plugins.subagents import SubagentReport
+
+    deps = _app(Agent(name="bot", model=ScriptedProvider([]))).state.deps
+    with pytest.raises(RuntimeError, match="gone"):
+        await subagent_deliver(deps)(_message("missing"))
+    report = SubagentReport(
+        id="t1",
+        agent="researcher",
+        prompt="p",
+        session_id="missing",
+        result=None,
+        error=None,
+        text="[subagent t1: done] agent=researcher spawn=ab12\nok",
+    )
+    await subagent_deliver(deps)(report)  # dropped quietly
+
+
 def test_the_chat_recognises_the_message_the_core_writes() -> None:
     """The chat draws a message as a card by matching the head the core
     writes (static/js/chat/subagent-report.js), and never as a report."""

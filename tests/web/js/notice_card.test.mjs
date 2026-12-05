@@ -27,7 +27,7 @@ test('a report names how long it took and how it ended', () => {
 test("a task's message names the task, marks no outcome and leads to it", () => {
   const m = { id: 't1', agent: 'x', spawnId: 'ab12', body: 'Which branch?' };
   const card = messageCard(m, t, 'Fix the tests');
-  assert.equal(card.title, 'message.title {"id":"t1"}');
+  assert.equal(card.title, 'message.title'); // no run-scoped id, as a report's
   assert.deepEqual(card.marks, [{ cls: 'lv-report-meta', text: 'Fix the tests' }]);
   assert.deepEqual(card.task, { label: 'bg.viewTask', spawnId: 'ab12' });
   assert.equal(card.text, 'Which branch?');

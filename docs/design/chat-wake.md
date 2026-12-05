@@ -187,7 +187,9 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 > - **消息不是结局。** 不碰 `mailbox_token`、`ended`、`collected`；bounded 模式的 `not_done_yet` 照常拦住还有子 agent 在跑的父 run。`wait_subagents` 在父 run 的 mailbox 里有子 agent 的消息时提前返回（"t1 sent you a message (it follows). Still running: …"），消息留在 mailbox 里照常读入。
 > - **fork 的工具列表不变。** `allow_fork=True` 时父 agent 也登记同一个 `send_to_parent`（同名、同说明、同 schema、同位置），否则 fork 和父的工具列表不同，读不到缓存；父 run 自己调用时回"没有父 agent"。不开 fork 的父 agent 不多一个工具。fresh 子 agent 直接加上这个工具。
 > - **绑定在 mailbox 上，不在 agent 上。** 工具只有一个，处理函数按本 run 的 `ctx.mailbox` 找它属于哪个任务：每个任务段在 `_drive` 运行期间登记"这个 mailbox → 怎么送给父 agent"，结束即删。mailbox 是任务段唯一随处带着的东西：web 换成服务的 agent（fork、选了模型的目录子 agent、为工作区切换重建的自克隆）、挂起后同进程恢复（`Kept` 留着同一个 mailbox），都还是它。所以 web 只需在选定实际运行的 agent 之后补上工具（fresh 子 agent 被换掉时工具也没了），不用转交绑定。任务结束后在任务对话里起的 run 拿到新 mailbox，找不到绑定。
-> - **前端**：画成和报告同一种卡片，标题"子任务 t1 的消息"，旁边是任务对话的标题（页面知道时），没有完成/失败标记，头部有"查看子任务"。报告的正则只认 `done|failed`，不会把消息当报告。
+> - **前端**：画成和报告同一种卡片，标题"子任务消息"（和报告卡片一样不写 t1），旁边是任务对话的标题（页面知道时），没有完成/失败标记，头部有"查看子任务"。报告的正则只认 `done|failed`，不会把消息当报告。
+> - **投递不再丢弃**（PR #725 评审）：`notify_chat` 里除"对话已不在"以外，原来记日志后丢弃的出口（重试用尽仍到并发上限、`run_deps` 拒绝、目录被拒、没有服务的 agent、续跑失败）都改走 `_hold`，留在对话里，和被停止的对话一样；报告也因此不再丢。`notify_chat` 返回 `False` 表示对话已不在；web 的 `deliver` 对消息据此抛错，子 agent 得到"未送达，写进报告"。§1 表里"用尽后丢弃"那一行随之作废。
+> - **子 agent 的正文先解除伪装**：报告和消息的正文（不含头一行，卡片的正则认它）过一遍 `tools/fence.py` 的 `disarm()`——去掉不可见字符，弯掉 `<system-reminder>`、模板 token 和围栏标记，不加 BEGIN/END 框。
 > - **不做**：每回合列出各子 agent 最近一次工具调用的状态行——后台面板已经显示每个任务的当前步骤。
 >
 > 父 agent 那边只在 detached 模式加一句：要了解运行中的子 agent，就 `send_to_subagent` 问它并结束回复，回答会作为消息到来；子 agent 的消息只在它要什么时才回。bounded 模式不加"结束回复"——bounded 收尾会取消还在跑的子 agent。

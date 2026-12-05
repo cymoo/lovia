@@ -39,9 +39,9 @@ def test_a_tasks_message_is_a_card_of_its_own_that_leads_to_the_task(
         chat, "Pick one", Step(call=call), Step(gate=gate, text="Went A.")
     )
     open_chat(page, site, chat)
-    card = page.locator(CARD).filter(has_text="Message from task t1")
+    card = page.locator(CARD).filter(has_text="Task message")
     expect(card).to_have_count(1)
-    expect(card.locator(".lv-context-title")).to_have_text("Message from task t1")
+    expect(card.locator(".lv-context-title")).to_have_text("Task message")
     expect(card.locator(".lv-report-meta")).to_have_text(task["title"])
     # No outcome: the task goes on.
     expect(card.locator(".lv-context-trigger")).to_have_count(0)

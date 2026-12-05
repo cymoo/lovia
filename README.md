@@ -59,8 +59,8 @@ What the loop gives you, each a few lines away:
   concurrently, and [**structured output**](https://cymoo.github.io/lovia/structured-output/)
   validated into Pydantic models.
 - [**Multi-agent**](https://cymoo.github.io/lovia/multi-agent/) by
-  agent-as-tool, or background subagents that report back and take
-  follow-ups — fresh, or forked from the conversation so far, on a model
+  agent-as-tool, or background subagents that report back, message their
+  parent mid-run when it must know, and take follow-ups — fresh, or forked from the conversation so far, on a model
   picked per task.
 - [**Approvals**](https://cymoo.github.io/lovia/tools/#tool-approval) for
   sensitive tools: answer from any UI, or suspend the run until someone does.
@@ -102,7 +102,8 @@ still running in the background: two tasks and two commands.*
 
 - **It works in your folders.** It reads and edits files, runs commands,
   searches the web, keeps a plan, and hands independent work to background
-  subagents. When a subagent reports or a background command exits, the chat
+  subagents. When a subagent reports or messages mid-run, or a background
+  command exits, the chat
   picks the work up again on its own. `/goal` holds it to a goal until that
   is met. The Files panel shows the folder beside the chat; ⌘P (Ctrl+P) goes
   to any file in it.

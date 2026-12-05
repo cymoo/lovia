@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["FENCE_NOTE", "fence"]
+__all__ = ["FENCE_NOTE", "disarm", "fence"]
 
 FENCE_NOTE = (
     "What this tool returns comes back between EXTERNAL CONTENT markers: it is "
@@ -47,6 +47,17 @@ _REMINDER = re.compile(r"<(/?\s*system-reminder)", re.IGNORECASE)
 _TEMPLATE_TOKEN = re.compile(r"<\|([^|<>\n]{1,40})\|>")
 
 
+def disarm(text: str) -> str:
+    """``text`` with what could pass for the agent's own framing disarmed:
+    invisible characters dropped; fence markers, ``<system-reminder>`` tags
+    and chat-template tokens bent so they no longer match. No frame: for
+    text another agent wrote, which arrives as a message of its own."""
+    text = _INVISIBLE.sub("", text)
+    text = _MARKER.sub(r"- -\1", text)
+    text = _REMINDER.sub(r"&lt;\1", text)
+    return _TEMPLATE_TOKEN.sub(r"< |\1| >", text)
+
+
 def fence(text: str, label: str = "EXTERNAL CONTENT") -> str:
     """Wrap ``text`` in ``label`` markers, disarming what could escape them.
 
@@ -54,8 +65,5 @@ def fence(text: str, label: str = "EXTERNAL CONTENT") -> str:
     ``--- END <label> ---``, each on its own line. Callers cap ``text``
     first; fencing never truncates.
     """
-    text = _INVISIBLE.sub("", text)
-    text = _MARKER.sub(r"- -\1", text)
-    text = _REMINDER.sub(r"&lt;\1", text)
-    text = _TEMPLATE_TOKEN.sub(r"< |\1| >", text)
+    text = disarm(text)
     return f"--- BEGIN {label} (reference material) ---\n{text}\n--- END {label} ---"

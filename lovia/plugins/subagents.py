@@ -69,6 +69,7 @@ from ..run_context import ForkSeed, RunContext
 from ..session import STATE_META_KEY
 from ..steering import Mailbox
 from ..tools import Tool, tool
+from ..tools.fence import disarm
 from ..transcript import (
     InputEntry,
     ToolCallEntry,
@@ -141,7 +142,8 @@ DeliverFn = Callable[[SubagentReport | SubagentMessage], Awaitable[None]]
 """Detached delivery: called with each finished subagent's
 :class:`SubagentReport`, and with each :class:`SubagentMessage` a running one
 sends its parent. Route both to the parent's conversation; ``.text`` is the
-message to put there."""
+message to put there. Raise when a message cannot be delivered: the child
+is told so, and can say it in its report instead."""
 
 
 @dataclass
@@ -552,16 +554,18 @@ _UNREAD_CHARS = 300  # each unread message, as the report quotes it
 def _render(rec: _Record, *, max_chars: int | None) -> str:
     # The web chat recognises this exact head to draw the report as a card
     # (web/static/js/chat/subagent-report.js); tests/web pins the two together.
+    # The body is the child's words, arriving as a message of their own:
+    # disarmed of what could pass for the framework's framing.
     tag = f"agent={rec.agent_name} elapsed={rec.elapsed()}s"
     if rec.error is None:
         body = _truncate(
             _stringify(rec.result.output if rec.result is not None else None),
             max_chars,
         )
-        text = f"[subagent {rec.id}: done] {tag}\n{body}"
+        text = f"[subagent {rec.id}: done] {tag}\n{disarm(body)}"
     else:
         reason = f"{rec.error.__class__.__name__}: {rec.error}"
-        text = f"[subagent {rec.id}: failed] {tag}\n{reason}"
+        text = f"[subagent {rec.id}: failed] {tag}\n{disarm(reason)}"
     if rec.unread:
         quoted = "\n".join(
             f"- {json.dumps(_truncate(m, _UNREAD_CHARS), ensure_ascii=False)}"
@@ -850,10 +854,11 @@ class Subagents:
             self._send_tool(registry),
             self._cancel_tool(registry),
         ]
-        if self.allow_fork:
+        if self.allow_fork and all(t.name != _TO_PARENT for t in ctx.agent.tools):
             # A fork's tool list is this run's (prompt cache), and a fork may
-            # message its parent: so this run lists the tool too. Here it
-            # sends only when this run is itself some agent's subagent.
+            # message its parent: so this run lists the tool too, unless its
+            # agent has it already. Here it sends only when this run is
+            # itself some agent's subagent.
             tools.append(_send_to_parent)
         return PluginInstance(
             tools=tools,
@@ -1023,7 +1028,8 @@ class Subagents:
             # (web/static/js/chat/subagent-report.js); tests/web pins the two.
             text = (
                 f"[subagent {rec.id}: message] agent={rec.agent_name} "
-                f"spawn={rec.spawn_id}\n{_truncate(body, self.max_result_chars)}"
+                f"spawn={rec.spawn_id}\n"
+                + disarm(_truncate(body, self.max_result_chars))
             )
             if self.deliver is None:
                 ctx.mailbox.push(text, origin="subagent")
@@ -1036,9 +1042,12 @@ class Subagents:
                 )
                 try:
                     await self.deliver(message)
-                except Exception:
-                    log.exception("subagent %s: deliver callback failed", rec.id)
-                    return "Not sent: delivery failed. Say it in your report."
+                except Exception as exc:
+                    log.warning("subagent %s: message not delivered: %s", rec.id, exc)
+                    return (
+                        "Not delivered: your parent could not be reached. Say "
+                        "it in your report."
+                    )
             return (
                 "Delivered to your parent as a message. Keep working: your "
                 "final message is still your report."

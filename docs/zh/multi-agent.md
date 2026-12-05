@@ -121,7 +121,7 @@ models=(), current_model=None)`：
   回调处理，子 Agent 也可以在父 Run 结束后继续运行。这种方式主要供 Web 服务等
   托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。回调（`DeliverFn`）对每个结束的子 Agent 收到一个
   `SubagentReport`，对每次 `send_to_parent` 收到一个 `SubagentMessage`（`id`、`agent`、`session_id`、
-  `text`）；两者都按 `.text` 送进父对话。这种模式的内置提示告诉模型：子任务还在跑时
+  `text`）；两者都按 `.text` 送进父对话。消息送不到时回调应抛出异常：子 Agent 会被告知，可以写进报告。这种模式的内置提示告诉模型：子任务还在跑时
   可以结束回复——没有别的事可做时就结束，并说明启动了什么；只有本次回复的后续步骤需要结果时才调用
   `wait_subagents`；想了解运行中的子 Agent，就 `send_to_subagent` 问它并结束回复，回答会作为消息到来。同一会话（`session_id`）里、
   用同一个 `Subagents` 实例的后续 Run，能看到前面的 Run 派出、仍在运行的子 Agent：状态提醒会列出它们，

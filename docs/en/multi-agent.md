@@ -155,7 +155,8 @@ models=(), current_model=None)`:
   ([web delivery](web-ui.md)). The callback (`DeliverFn`) is called with a
   `SubagentReport` for each finished child and a `SubagentMessage` (`id`,
   `agent`, `session_id`, `text`) for each `send_to_parent`; route both to the
-  parent's conversation by their `.text`. Its built-in instructions tell the model it
+  parent's conversation by their `.text`, and raise when a message cannot be
+  delivered: the child is told so, and can say it in its report. Its built-in instructions tell the model it
   may end its reply while children run — with nothing else to do, end it and
   say what it started — and to `wait_subagents` only when a later step of the
   same reply needs a result; to check on a running child, `send_to_subagent`

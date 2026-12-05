@@ -1254,7 +1254,7 @@ and starts nothing — you said stop; the model reads it with your next message.
 A report shows as a collapsed card, not as a message of yours: ↑/↓ recall skips
 it and it has no edit button. A running task's `send_to_parent` message reaches
 the chat the same way (a run it starts is recorded under
-`subagent-message:<task>`) and shows as a card headed *Message from task t1*,
+`subagent-message:<task>`) and shows as a card headed *Task message*,
 with the task's title and *View task*; it marks no outcome, since the task goes on.
 
 A task is not owned by the parent Run, so stopping the parent does not stop the

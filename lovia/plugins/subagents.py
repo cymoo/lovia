@@ -352,7 +352,8 @@ _FORK_HEAD = (
     "final message, which is your report, and what you send it with "
     "send_to_parent. Send rarely: only when it must know before your report "
     "(you are stuck and need its decision, the plan changes, or it needs a "
-    "finding now), or once to answer its progress check. You cannot start or "
+    "finding now), or once to answer its progress check; if you are about to "
+    "finish, say it in your report instead. You cannot start or "
     "manage subagents.\n\nYour task:\n"
 )
 
@@ -399,7 +400,8 @@ _MESSAGE = re.compile(r"\[subagent (t\d+): message\] ")
         "only when your parent must know before your report — you are stuck "
         "and need its decision, the plan changes, or it needs a finding now — "
         "and once to answer a progress check from your parent. Do not send "
-        "routine progress. Your final message is still your report. A run no "
+        "routine progress, and don't send what you are about to finish with: "
+        "put it in your final message, which is still your report. A run no "
         "agent started has no parent to send to."
     ),
 )

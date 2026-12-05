@@ -3267,6 +3267,9 @@ button.lv-question-option:hover {
   color: var(--lv-muted-2);
 }
 .lv-context-title {
+  /* A short label: the meta beside it gives way (ellipsis), not the label. */
+  flex-shrink: 0;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--lv-ink-2);
   font-size: 12.5px;

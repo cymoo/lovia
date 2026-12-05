@@ -400,6 +400,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             workspace_mode_rev=meta.workspace_mode_rev if meta else 0,
             workspace_root=meta.workspace_root if meta else None,
             model=meta.model if meta else None,
+            background_cleared=list(meta.background_cleared) if meta else [],
             exists=meta is not None,
         )
 
@@ -508,8 +509,9 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
 
     @router.patch("/api/sessions/{session_id}", response_model=ChatSessionInfo)
     async def update_session(session_id: str, req: SessionPatch) -> ChatSessionInfo:
-        """Rename, (un)pin, and/or switch the permission mode or the model
-        of a session — applies whichever fields are set."""
+        """Rename, (un)pin, switch the permission mode or the model of a
+        session, and/or clear its finished background work — applies
+        whichever fields are set."""
         meta = await store.get(session_id)
         if meta is None:
             raise WebError(404, "session_not_found", "session not found")
@@ -564,6 +566,8 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             await deps.switch_mode(session_id, mode)
         if pick_model:
             await store.set_model(session_id, req.model)
+        if req.background_cleared is not None:
+            await store.set_background_cleared(session_id, req.background_cleared)
         meta = await store.get(session_id)
         if meta is None:  # deleted concurrently between the update and re-read
             raise WebError(404, "session_not_found", "session not found")

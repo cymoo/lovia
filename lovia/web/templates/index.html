@@ -123,10 +123,8 @@
       <button id="origin-btn" class="lv-btn lv-btn-ghost lv-btn-sm lv-origin-link" type="button" hidden data-part="origin"></button>
       <!-- The schedules that continue this chat; shown only when it has any. -->
       <button id="chat-schedules-btn" class="lv-btn lv-btn-ghost lv-btn-sm lv-origin-link" type="button" hidden data-part="chat-schedules"></button>
-      <!-- This chat's background subagent tasks; shown only when it has any. -->
-      <div class="lv-tasks-wrap" id="tasks-wrap" style="display:none" data-part="tasks">
-        <button id="tasks-btn" class="lv-btn lv-btn-ghost lv-btn-sm" type="button" aria-controls="files-panel" aria-expanded="false"></button>
-      </div>
+      <!-- In a subagent task's chat: back to the chat it works for. -->
+      <button id="parent-btn" class="lv-btn lv-btn-ghost lv-btn-sm lv-origin-link" type="button" hidden data-part="parent" title="Back to main chat" aria-label="Back to main chat" data-i18n-title="task.backToParent" data-i18n-aria="task.backToParent"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg><span data-i18n="task.backToParent">Back to main chat</span></button>
       <!-- The open chat's actions (pin, rename, branch, export, delete):
            the menu its sidebar row opens. Hidden on a new chat. -->
       <button id="chat-menu-btn" class="lv-btn-icon lv-hidden" type="button" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" data-part="chat-menu" data-i18n-title="session.actions" data-i18n-aria="session.actions"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
@@ -188,6 +186,9 @@
     <div id="attach-tray" class="lv-attach-tray" aria-label="Attachments" hidden></div>
     <!-- The project's own MCP servers still to be turned on or off. -->
     <div id="mcp-pending" class="lv-composer-note" role="status" hidden data-part="mcp-pending"></div>
+    <!-- How the chat's background work stands, one line of text over the
+         composer; it opens the panel's Background tab (background.js). -->
+    <div id="bg-strip" class="lv-bg-strip-slot" hidden data-part="background-strip"></div>
     <div class="lv-composer-inner">
       <label class="lv-vh" for="prompt" data-i18n="composer.message">message</label>
       <textarea id="prompt" name="prompt" rows="1" placeholder="Send a message…" data-i18n-placeholder="composer.placeholder"></textarea>

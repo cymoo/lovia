@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, AsyncIterator
 
 import pytest
@@ -1031,6 +1032,7 @@ async def test_a_tasks_step_and_summary() -> None:
         step = runs[task]["step"]
         # What a line is made of, short: never what the call writes.
         assert step == {"name": "dig", "args": {"path": "x" * 300}}
+        assert row["last_run_ended_at"] is None  # not over yet
 
         live = (await c.get(f"/api/sessions/{task}/summary")).json()
         assert live["prompt"] == "dig in"
@@ -1045,6 +1047,9 @@ async def test_a_tasks_step_and_summary() -> None:
             return rows[0]["last_run_seconds"] is not None
 
         await _poll(over)
+        (row,) = (await c.get("/api/sessions", params={"parent": "s8"})).json()
+        # When it ended, on the server's clock: what Clear finished compares.
+        assert row["last_run_ended_at"] == pytest.approx(time.time(), abs=60)
         done = (await c.get(f"/api/sessions/{task}/summary")).json()
         assert done == {
             "prompt": "dig in",

@@ -502,7 +502,7 @@ def shoot(url: str, out: Path) -> None:
         page.wait_for_selector("#followups .lv-followup", timeout=60_000)
         page.wait_for_selector(f"#chat-title:has-text('{TITLE}')")
 
-        page.click("#tasks-btn")  # the panel, on its Background tab
+        page.click("#bg-strip .lv-bg-strip")  # the panel, on its Background tab
         page.wait_for_selector("#background-list [data-part='ended']")
         page.click("#background-list [data-part='ended']")  # and what has ended
         # The run-finished toast fades, and the timers tick past a few seconds.

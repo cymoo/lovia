@@ -1,5 +1,5 @@
-"""The Files panel's Background tab and the topbar button over it
-(``files/background.js``): what the chat's commands and tasks are said to be
+"""The Files panel's Background tab and the line over the composer that opens
+it (``files/background.js``): what the chat's commands and tasks are said to be
 doing as they start, run and end; the unseen-failure flag; Stop from a row;
 what a reload keeps; and that a list answered late — or a stop's answer — is
 not drawn over the next chat's.
@@ -49,7 +49,7 @@ from ._harness import (
 
 pytestmark = pytest.mark.browser
 
-WRAP = "#tasks-wrap"
+WRAP = "#bg-strip"
 GROUP = "#background-list .lv-files-group-label"  # "Running n", "Ended n"
 
 
@@ -107,14 +107,14 @@ def test_the_button_and_the_list_say_what_runs_and_what_ended(
     site.start_command(chat, "exit 3", "Broken")
     open_chat(page, site, chat)
     button = page.locator(BUTTON)
-    expect(button).to_have_text("1 running")
+    expect(button).to_have_text("1 background task running")
     expect(button).to_have_attribute("data-tone", "steady")  # commands only
     expect(button).to_have_attribute("aria-expanded", "false")
     open_background(page)
     expect(button).to_have_attribute("aria-expanded", "true")
     expect(page.locator(COUNT)).to_have_text("1")  # the tab counts what runs
 
-    expect(page.locator(GROUP)).to_have_text(["Running 1", "Ended 2"])
+    expect(page.locator(GROUP)).to_have_text(["Running 1", "Ended 2 · 1 failed"])
     expect(page.locator(ENDED)).to_have_attribute("aria-expanded", "false")
     expect(page.locator(ROWS)).to_have_count(1)  # the ended ones folded
     expect(line(page, "Serve")).to_have_text("listening")
@@ -158,12 +158,12 @@ def test_a_command_that_starts_and_ends_while_watched_moves_to_ended(
     expect(row(page, "Build")).to_be_visible()
     expect(page.locator(GROUP)).to_have_text(["Running 1"])
     expect(page.locator(COUNT)).to_have_text("1")
-    expect(page.locator(BUTTON)).to_have_text("1 running")
+    expect(page.locator(BUTTON)).to_have_text("1 background task running")
     site.release(gate)
     expect(page.locator(GROUP)).to_have_text(["Ended 1"])
     expect(page.locator(ENDED)).to_have_attribute("aria-expanded", "false")
     expect(page.locator(COUNT)).to_have_text("")
-    expect(page.locator(BUTTON)).to_have_text("Background 1")
+    expect(page.locator(BUTTON)).to_have_text("1 background task ended")
     expect(page.locator(BUTTON)).to_have_attribute("data-tone", "idle")
 
 
@@ -174,17 +174,16 @@ def test_a_failure_while_the_list_is_away_is_flagged_until_seen(
     site.start_command(chat, held_command(gate, code=2), "Tests")
     open_chat(page, site, chat)
     button = page.locator(BUTTON)
-    expect(button).to_have_text("1 running")
+    expect(button).to_have_text("1 background task running")
     site.release(gate)
     expect(button).to_have_attribute("data-tone", "failed")
-    expect(button).to_have_attribute("title", "A command or task failed")
-    expect(button).to_have_text("Background 1")
+    expect(button).to_have_text("1 background task failed")
     open_background(page)
     # Opened where the failure is, and seen.
     expect(page.locator(ENDED)).to_have_attribute("aria-expanded", "true")
     expect(line(page, "Tests")).to_have_text("Failed · exit code 2")
     expect(button).to_have_attribute("data-tone", "idle")
-    expect(button).to_have_attribute("title", "")
+    expect(button).to_have_text("1 background task ended")
 
 
 def test_a_task_that_fails_while_watched_is_flagged_too(page: Any, site: Site) -> None:
@@ -208,7 +207,7 @@ def test_a_failure_that_was_over_before_the_page_opened_is_not_news(
     site.start_command(chat, "exit 4", "Old news")
     open_chat(page, site, chat)
     button = page.locator(BUTTON)
-    expect(button).to_have_text("Background 1")
+    expect(button).to_have_text("1 background task ended")
     expect(button).to_have_attribute("data-tone", "idle")
     open_background(page)
     expect(page.locator(ENDED)).to_have_attribute("aria-expanded", "false")
@@ -235,7 +234,7 @@ def test_stop_on_a_task_row_asks_once_more(page: Any, site: Site) -> None:
     task = site.spawn(chat, "Dig deep", Step(gate=gate, text="Found it."))
     open_chat(page, site, chat)
     button = page.locator(BUTTON)
-    expect(button).to_have_text("1 running")
+    expect(button).to_have_text("1 background task running")
     expect(button).to_have_attribute("data-tone", "running")  # a task at work
     open_background(page)
     expect(line(page, "Dig deep")).to_have_text("Thinking…")
@@ -337,7 +336,7 @@ def test_a_task_waiting_on_approval_comes_first_and_says_so(
     site.start_command(chat, held_command(token()), "Later command")
     open_chat(page, site, chat)
     button = page.locator(BUTTON)
-    expect(button).to_have_text("1 awaiting approval")
+    expect(button).to_have_text("1 background task awaiting your approval")
     expect(button).to_have_attribute("data-tone", "approval")
     open_background(page)
     # Waiting on the user first, though the command started later.
@@ -405,4 +404,4 @@ def test_a_late_stop_answer_is_not_drawn_into_the_next_chat(
         release()
         expect(page.locator(f"{ROWS} .lv-bg-name")).to_have_text(["Beta"])
         expect(page.locator(GROUP)).to_have_text(["Running 1"])
-        expect(page.locator(BUTTON)).to_have_text("1 running")
+        expect(page.locator(BUTTON)).to_have_text("1 background task running")

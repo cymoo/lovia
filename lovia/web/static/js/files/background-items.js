@@ -53,6 +53,10 @@ export function taskName(task) {
 /** @returns {BackgroundItem} */
 function taskItem(task, run) {
   const state = taskState(task, run);
+  const took = run ? null : task.last_run_seconds;
+  // Its last run's end (a list from before 0.9.362 has none: a task that
+  // ran once ended about this long after it was made).
+  const endedAt = took == null ? null : (task.last_run_ended_at ?? task.created_at + took);
   return {
     key: `task:${task.id}`,
     kind: 'task',
@@ -65,8 +69,8 @@ function taskItem(task, run) {
     waitsFor: state === 'approval' ? (run.waits_on?.kind ?? 'approval') : null,
     live: !!run || state === 'stopping',
     failed: state === 'failed',
-    startedAt: run?.started_at || task.created_at || 0,
-    endedAt: run || task.last_run_seconds == null ? null : task.created_at + task.last_run_seconds,
+    startedAt: run?.started_at || (endedAt === null ? task.created_at : endedAt - took) || 0,
+    endedAt,
     exitCode: null,
     endedBy: null,
     line: '',
@@ -117,45 +121,69 @@ function commandItem(p) {
  * @param {any[]} tasks The chat's task sessions.
  * @param {Map<string, any> | undefined} runs Live and waiting runs, by session.
  * @returns {{ live: BackgroundItem[], ended: BackgroundItem[] }} What waits
- *   on the user first, then newest first.
+ *   on the user first, and what failed; then newest first.
  */
 export function buildItems(procs, tasks, runs) {
   const items = [
     ...tasks.map((task) => taskItem(task, runs?.get(task.id))),
     ...procs.map(commandItem),
   ];
-  const waits = (item) => (item.state === 'approval' ? 0 : 1);
-  items.sort((a, b) => waits(a) - waits(b) || b.startedAt - a.startedAt);
+  const first = (item) => (item.state === 'approval' || item.failed ? 0 : 1);
+  items.sort((a, b) => first(a) - first(b) || b.startedAt - a.startedAt);
   return { live: items.filter((i) => i.live), ended: items.filter((i) => !i.live) };
 }
 
+// ---- Clear finished ----------------------------------------------------------------
+
 /**
- * The topbar button, by the first that holds: something waits on the user,
- * a failure nobody has seen, a task at work, only commands at work, all over.
- * @param {{ live: BackgroundItem[], ended: BackgroundItem[] }} items
- * @param {Set<string>} unseen Keys of failures not seen yet.
- * @returns {{ tone: 'approval' | 'failed' | 'running' | 'steady' | 'idle', running: number, waiting: number, waitsFor: string | null, total: number }}
- *   `waiting`: how many wait on the user; `waitsFor`: what they all wait
- *   for (`approval`, `question`, `call`), or `null` when they differ.
+ * What Clear finished keeps of an ended item: its key — and for a task, which
+ * may run again, the end it had, so its next end is news again.
+ * @param {BackgroundItem} item
  */
-export function buttonState({ live, ended }, unseen) {
-  const waits = live.filter((i) => i.state === 'approval');
-  const tone = waits.length
-    ? 'approval'
-    : ended.some((i) => unseen.has(i.key))
-      ? 'failed'
-      : live.some((i) => i.kind === 'task')
-        ? 'running'
-        : live.length
-          ? 'steady'
-          : 'idle';
-  return {
-    tone,
-    running: live.length,
-    waiting: waits.length,
-    waitsFor: new Set(waits.map((i) => i.waitsFor)).size === 1 ? waits[0].waitsFor : null,
-    total: live.length + ended.length,
-  };
+export const clearMark = (item) =>
+  item.kind === 'task' && item.endedAt != null ? `${item.key}@${item.endedAt}` : item.key;
+
+/** As many marks as a chat keeps (the server's cap). */
+export const CLEARED_MAX = 1000;
+
+/**
+ * Without what Clear finished hid. What runs is never hidden.
+ * @param {{ live: BackgroundItem[], ended: BackgroundItem[] }} items
+ * @param {readonly string[]} cleared
+ */
+export function hideCleared({ live, ended }, cleared) {
+  if (!cleared.length) return { live, ended };
+  const hidden = new Set(cleared);
+  return { live, ended: ended.filter((i) => !hidden.has(clearMark(i))) };
+}
+
+/**
+ * The marks after a clear of `ended`: theirs, then those from before (what
+ * this page has not loaded may be among them); the oldest go past the cap.
+ * @param {readonly string[]} before
+ * @param {BackgroundItem[]} ended
+ */
+export const clearedAfter = (before, ended) =>
+  [...new Set([...ended.map(clearMark), ...before])].slice(0, CLEARED_MAX);
+
+/**
+ * The Background tab closes when its list comes back empty: without file
+ * tabs, the panel would be an empty box. Not while it shows a detail — a
+ * cleared item's, opened from its card in the chat.
+ * @param {{ live: BackgroundItem[], ended: BackgroundItem[] }} items
+ * @param {{ files: boolean, detail: boolean }} panel
+ */
+export const closesEmpty = ({ live, ended }, { files, detail }) =>
+  !files && !detail && !live.length && !ended.length;
+
+/**
+ * The ended group's header: how many, and how many of them failed.
+ * @param {BackgroundItem[]} ended
+ */
+export function endedLabel(ended) {
+  const failed = ended.filter((i) => i.failed).length;
+  const head = `${t('bg.groupEnded')} ${ended.length}`;
+  return failed ? `${head} · ${t('bg.groupFailed', { n: failed })}` : head;
 }
 
 /**
@@ -200,47 +228,51 @@ export function createFailureWatch(now = () => Date.now() / 1000) {
 }
 
 /**
- * @typedef {object} ButtonView The topbar button.
- * @property {boolean} shown
- * @property {string | null} parent Inside a task's chat: the chat it goes back to.
- * @property {ReturnType<typeof buttonState>['tone'] | ''} tone
+ * @typedef {object} StripView The line over the composer.
+ * @property {boolean} shown Not with nothing to show.
+ * @property {'approval' | 'failed' | 'running' | 'steady' | 'idle'} tone
+ *   `running`: a task at work (the words shimmer); `steady`: only commands
+ *   (a dev server runs for hours: nothing moves).
  * @property {string} label
- * @property {string} title
  * @property {boolean} expanded Whether the tab it opens is on.
  */
 
 /**
+ * The line over the composer, by the first that holds: something waits on
+ * the user, a failure nobody has seen, something at work, all over. A count,
+ * never a title.
  * @param {{ live: BackgroundItem[], ended: BackgroundItem[] }} items
  * @param {Set<string>} unseen Keys of failures not seen yet.
- * @param {string | null | undefined} parentId The chat's parent, for a task's chat.
  * @param {boolean} inView Whether the Background tab is on.
- * @returns {ButtonView}
+ * @returns {StripView}
  */
-export function buttonView(items, unseen, parentId, inView) {
-  const total = items.live.length + items.ended.length;
-  const shown = !!(total || parentId);
-  if (parentId && ![...items.live, ...items.ended].some((i) => i.kind === 'task')) {
-    // Inside a task's chat the slot is the way home, unless that task has
-    // tasks of its own: plain navigation.
-    const label = `← ${t('task.backToParent')}`;
-    return { shown, parent: parentId, tone: '', label, title: '', expanded: false };
+export function stripView({ live, ended }, unseen, inView) {
+  const waits = live.filter((i) => i.state === 'approval');
+  const failed = ended.filter((i) => unseen.has(i.key)).length;
+  let tone, key, n;
+  if (waits.length) {
+    // What they wait for, when it is all one thing; in general words if not.
+    const kinds = new Set(waits.map((i) => i.waitsFor));
+    const kind = kinds.size === 1 ? waits[0].waitsFor : null;
+    tone = 'approval';
+    key = kind === 'approval' ? 'bg.stripApproval' : kind === 'question' ? 'bg.stripAnswer' : 'bg.stripYou';
+    n = waits.length;
+  } else if (failed) {
+    [tone, key, n] = ['failed', 'bg.stripFailed', failed];
+  } else if (live.length) {
+    tone = live.some((i) => i.kind === 'task') ? 'running' : 'steady';
+    [key, n] = ['bg.stripRunning', live.length];
+  } else {
+    [tone, key, n] = ['idle', 'bg.stripEnded', ended.length];
   }
-  const { tone, running, waiting, waitsFor } = buttonState(items, unseen);
-  // What waits on the user is what the button is for, even among others at
-  // work: named when it is all one thing, in general words when not.
-  const waitKey =
-    waitsFor === 'approval'
-      ? 'bg.waitingApproval'
-      : waitsFor === 'question'
-        ? 'bg.waitingAnswer'
-        : 'bg.waitingYou';
-  const label = waiting
-    ? t(waitKey, { n: waiting })
-    : running
-      ? t('bg.running', { n: running })
-      : t('bg.total', { n: total });
-  const title = tone === 'failed' ? t('bg.unseenFailure') : '';
-  return { shown, parent: null, tone, label, title, expanded: inView };
+  // English says "task" or "tasks"; Chinese has no such word in its strings.
+  const tasks = t(n === 1 ? 'bg.taskNoun' : 'bg.tasksNoun');
+  return {
+    shown: live.length + ended.length > 0,
+    tone,
+    label: t(key, { n, tasks }),
+    expanded: inView,
+  };
 }
 
 /**

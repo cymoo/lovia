@@ -584,6 +584,9 @@ class SessionDetail(BaseModel):
     # The model the chat picked, where the server lets chats pick one
     # (``ServerInfo.features.chat_model``); None: the server's default.
     model: str | None = None
+    # Clear finished: the marks of the chat's ended tasks and commands the
+    # Background tab hides; see SessionPatch.background_cleared.
+    background_cleared: list[str] = Field(default_factory=list)
     # False: the store has no such chat (an id from another database, or one
     # deleted) — the rest is a placeholder; a first message starts it anew.
     exists: bool = True
@@ -602,10 +605,12 @@ class ChatSessionInfo(BaseModel):
     parent_id: str | None = None
     # Task sessions only: the spawn the ``spawn_subagent`` result names (None
     # for one from before 0.9.285), and how the latest run stands — its status
-    # ("completed", "failed", "cancelled", …) and, once over, how long it took.
+    # ("completed", "failed", "cancelled", …) and, once over, how long it took
+    # and when it ended.
     spawn_id: str | None = None
     last_run_status: str | None = None
     last_run_seconds: float | None = None
+    last_run_ended_at: float | None = None
     # Where the chat came from (see SessionDetail.origin). The sidebar marks
     # a "fork", since a branch starts with its source's title, and a
     # "schedule"'s chat.
@@ -854,8 +859,8 @@ class RewindResponse(BaseModel):
 
 class SessionPatch(BaseModel):
     """Partial update for a session — rename, (un)pin, (un)archive, switch its
-    permission mode or model; applies whichever fields are set. ``model``
-    alone tells an explicit ``null`` (back on the server's default) from a
+    permission mode or model, clear its finished background work; applies
+    whichever fields are set. ``model`` tells an explicit ``null`` from a
     field left out."""
 
     # "" (or only spaces) clears the title; no generated title replaces it.
@@ -871,6 +876,17 @@ class SessionPatch(BaseModel):
     workspace_root: str | None = Field(default=None, min_length=1, max_length=4096)
     # Applies from the chat's next run; a live run keeps the model it began on.
     model: str | None = Field(default=None, max_length=64)
+    # Clear finished: the whole list of what the Background tab hides — the
+    # web UI's marks of ended items (`cmd:<process id>`, `task:<id>@<end>`);
+    # [] hides nothing. Opaque to the server; repeats are dropped.
+    background_cleared: (
+        list[Annotated[str, Field(min_length=1, max_length=200)]] | None
+    ) = Field(default=None, max_length=1000)
+
+    @field_validator("background_cleared")
+    @classmethod
+    def _once_each(cls, marks: list[str] | None) -> list[str] | None:
+        return None if marks is None else list(dict.fromkeys(marks))
 
 
 class TodoItemOut(BaseModel):

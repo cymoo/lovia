@@ -1,4 +1,4 @@
-// Draws the Background tab's list and the topbar button over it with Preact,
+// Draws the Background tab's list and the line over the composer with Preact,
 // whole, on every change, from what background-items.js decided. The state,
 // the requests and the events are background.js's. Also what the task's and
 // the command's pages draw alike: a running clock, a stop that asks again.
@@ -9,7 +9,7 @@ import { t } from '../core/i18n.js';
 import { cls, focusLost } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
-import { rowView } from './background-items.js';
+import { endedLabel, rowView } from './background-items.js';
 import { CONFIRM_MS } from './background-pages.js';
 
 /** @typedef {import('./background-items.js').BackgroundItem} BackgroundItem */
@@ -59,48 +59,34 @@ export function useConfirm() {
   return [armed, arm, onKeyDown];
 }
 
-// ---- The topbar button ----------------------------------------------------------
+// ---- The line over the composer -------------------------------------------------
 
 /**
- * The button, into `root` (#tasks-wrap, its slot).
+ * The line, into `root` (#bg-strip, its slot): hidden with nothing to show.
  * @param {HTMLElement} root
- * @param {import('./background-items.js').ButtonView} b
+ * @param {import('./background-items.js').StripView} s
  * @param {() => void} onClick
  */
-export function drawButton(root, b, onClick) {
-  root.style.display = b.shown ? '' : 'none';
-  render(
-    b.parent
-      ? html`
-          <button
-            id="tasks-btn"
-            class="lv-btn lv-btn-ghost lv-btn-sm"
-            type="button"
-            data-tone=""
-            title=""
-            data-parent=${b.parent}
-            onClick=${onClick}
-          >
-            ${b.label}
-          </button>
-        `
-      : html`
-          <button
-            id="tasks-btn"
-            class="lv-btn lv-btn-ghost lv-btn-sm"
-            type="button"
-            aria-controls="files-panel"
-            aria-expanded=${String(b.expanded)}
-            data-tone=${b.tone}
-            title=${b.title}
-            onClick=${onClick}
-          >
-            <span class="lv-bg-dot"></span>
-            <span>${b.label}</span>
-          </button>
-        `,
-    root,
-  );
+export function drawStrip(root, s, onClick) {
+  // The slot's own attributes are the page's (index.html): Preact draws inside it.
+  root.hidden = !s.shown;
+  render(s.shown ? html`<${Strip} s=${s} onClick=${onClick} />` : null, root);
+}
+
+/** @param {{ s: import('./background-items.js').StripView, onClick: () => void }} props */
+function Strip({ s, onClick }) {
+  return html`
+    <button
+      type="button"
+      class="lv-bg-strip"
+      data-tone=${s.tone}
+      aria-controls="files-panel"
+      aria-expanded=${String(s.expanded)}
+      onClick=${onClick}
+    >
+      <span class="lv-bg-strip-text">${s.label}</span>
+    </button>
+  `;
 }
 
 // ---- The list ---------------------------------------------------------------------
@@ -111,6 +97,7 @@ export function drawButton(root, b, onClick) {
  * @property {(id: string) => Promise<void>} stopCommand
  * @property {(id: string) => void} stopTask
  * @property {() => void} toggleEnded
+ * @property {() => void} clearEnded Hide what ended (Clear finished).
  */
 
 /**
@@ -238,16 +225,28 @@ function List({ root, items, endedOpen, active, on }) {
     ],
     ended.length > 0 && [
       html`
-        <button
-          type="button"
-          class="lv-files-group-label lv-files-group-toggle"
-          data-part="ended"
-          aria-expanded=${String(endedOpen)}
-          onClick=${on.toggleEnded}
-        >
-          ${glyph('chevron-right', 14)}
-          ${`${t('bg.groupEnded')} ${ended.length}`}
-        </button>
+        <div class="lv-bg-group-head">
+          <button
+            type="button"
+            class="lv-files-group-label lv-files-group-toggle"
+            data-part="ended"
+            aria-expanded=${String(endedOpen)}
+            onClick=${on.toggleEnded}
+          >
+            ${glyph('chevron-right', 14)}
+            ${endedLabel(ended)}
+          </button>
+          <button
+            type="button"
+            class="lv-btn-icon lv-bg-clear"
+            data-part="clear"
+            title=${t('bg.clearEnded')}
+            aria-label=${t('bg.clearEnded')}
+            onClick=${on.clearEnded}
+          >
+            ${glyph('trash-2', 14)}
+          </button>
+        </div>
       `,
       ...(endedOpen ? ended.map(row) : []),
     ],

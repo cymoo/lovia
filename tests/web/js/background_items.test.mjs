@@ -7,10 +7,15 @@ import { test } from 'node:test';
 
 import {
   buildItems,
-  buttonState,
-  buttonView,
+  CLEARED_MAX,
+  clearedAfter,
+  clearMark,
+  closesEmpty,
   createFailureWatch,
+  endedLabel,
+  hideCleared,
   rowView,
+  stripView,
   taskName,
   taskState,
 } from '../../../lovia/web/static/js/files/background-items.js';
@@ -104,46 +109,23 @@ test('what waits on the user leads, then newest first', () => {
   assert.deepEqual(keys(ended), ['cmd:c', 'task:z', 'cmd:b']);
 });
 
-test('the button shows the first that holds', () => {
-  const state = (procs, tasks, live, unseen = []) =>
-    buttonState(buildItems(procs, tasks, live), new Set(unseen));
-  const waiting = runs({ session_id: 'a', waits_on: { kind: 'approval' } });
-  const running = runs({ session_id: 'a', status: 'running' });
-  const failed = done('x', 1);
-  assert.equal(state([failed], [task('a')], waiting, ['cmd:x']).tone, 'approval');
-  assert.equal(state([failed], [task('a')], running, ['cmd:x']).tone, 'failed');
-  assert.equal(state([failed], [task('a')], running).tone, 'running');
-  assert.equal(state([cmd('y'), failed], [], undefined).tone, 'steady');
-  assert.deepEqual(state([failed], [task('a')], undefined), {
-    tone: 'idle',
-    running: 0,
-    waiting: 0,
-    waitsFor: null,
-    total: 2,
-  });
-  assert.deepEqual(state([cmd('y'), failed], [task('a')], running).running, 2);
+test('what failed comes first among what ended, then newest first', () => {
+  const { ended } = buildItems(
+    [done('ok', 0, { started_at: 300 }), done('bad', 2, { started_at: 50 })],
+    [task('old', { last_run_status: 'failed', created_at: 10 }), task('new', { created_at: 200 })],
+    undefined,
+  );
+  assert.deepEqual(keys(ended), ['cmd:bad', 'task:old', 'cmd:ok', 'task:new']);
 });
 
-test('the button counts what waits on the user, and what for when it is one thing', () => {
-  const state = (live) => buttonState(buildItems([cmd('y')], [task('a'), task('b')], live), new Set());
-  const approval = state(runs({ session_id: 'a', waits_on: { kind: 'approval' } }));
-  assert.deepEqual([approval.waiting, approval.waitsFor, approval.running], [1, 'approval', 2]);
-  const call = state(runs({ session_id: 'a', waits_on: { kind: 'call' } }));
-  assert.deepEqual([call.waiting, call.waitsFor], [1, 'call']);
-  const both = state(
-    runs(
-      { session_id: 'a', waits_on: { kind: 'question' } },
-      { session_id: 'b', waits_on: { kind: 'question' } },
-    ),
-  );
-  assert.deepEqual([both.waiting, both.waitsFor], [2, 'question']);
-  const mixed = state(
-    runs(
-      { session_id: 'a', waits_on: { kind: 'question' } },
-      { session_id: 'b', waits_on: { kind: 'approval' } },
-    ),
-  );
-  assert.deepEqual([mixed.waiting, mixed.waitsFor], [2, null]);
+test('an ended task is timed by its last run, when the list says when it ended', () => {
+  // Run again long after it was made: its last run ended at 500, took 30.
+  const again = task('a', { created_at: 100, last_run_seconds: 30, last_run_ended_at: 500 });
+  const [item] = buildItems([], [again], undefined).ended;
+  assert.deepEqual([item.startedAt, item.endedAt], [470, 500]);
+  // A list from before: a task ran once, about from when it was made.
+  const [old] = buildItems([], [task('b', { created_at: 100, last_run_seconds: 30 })], undefined).ended;
+  assert.deepEqual([old.startedAt, old.endedAt], [100, 130]);
 });
 
 test('only failures seen to happen are news', () => {
@@ -185,50 +167,121 @@ test('a task that runs again may fail again', () => {
   assert.deepEqual([...watch.unseen], ['task:a']);
 });
 
-// ---- What the button and the rows show (background-view.js draws it) -----------
+// ---- Clear finished --------------------------------------------------------------
 
-test('the button: hidden with nothing, its words and tone otherwise', () => {
-  const none = buttonView(buildItems([], [], undefined), new Set(), null, false);
+test('a clear hides what it named, never what runs; what ends later shows', () => {
+  const items = buildItems(
+    [cmd('run'), done('a', 0, { ended_at: 110 }), done('b', 1, { ended_at: 150 })],
+    [task('t', { created_at: 100, last_run_seconds: 20, last_run_ended_at: 120 })],
+    undefined,
+  );
+  assert.deepEqual(hideCleared(items, []), items);
+  assert.deepEqual(items.ended.map(clearMark).sort(), ['cmd:a', 'cmd:b', 'task:t@120']);
+  const marks = clearedAfter([], items.ended);
+  const cleared = hideCleared(items, marks);
+  assert.deepEqual(keys(cleared.live), ['cmd:run']);
+  assert.deepEqual(keys(cleared.ended), []);
+  // A mark of what runs now hides nothing: a command that ends later shows.
+  const later = buildItems([done('run', 0, { ended_at: 200 }), done('a', 0)], [], undefined);
+  assert.deepEqual(keys(hideCleared(later, marks).ended), ['cmd:run']);
+  // An ended task with no timing is marked by its key alone.
+  const untimed = buildItems([], [task('u', { created_at: 130 })], undefined);
+  assert.equal(clearMark(untimed.ended[0]), 'task:u');
+});
+
+test('a task that ran again and ended again shows again', () => {
+  const first = buildItems(
+    [], [task('t', { last_run_seconds: 20, last_run_ended_at: 120 })], undefined,
+  );
+  const marks = clearedAfter([], first.ended);
+  assert.deepEqual(keys(hideCleared(first, marks).ended), []);
+  // At work again: never hidden.
+  const again = buildItems([], [task('t')], runs({ session_id: 't', started_at: 200 }));
+  assert.deepEqual(keys(hideCleared(again, marks).live), ['task:t']);
+  // Its next end is another mark.
+  const next = buildItems(
+    [], [task('t', { last_run_seconds: 5, last_run_ended_at: 300 })], undefined,
+  );
+  assert.deepEqual(keys(hideCleared(next, marks).ended), ['task:t']);
+});
+
+test('the marks after a clear: the ones cleared now first, once each, up to the cap', () => {
+  const ended = buildItems([done('a', 0), done('b', 0)], [], undefined).ended;
+  assert.deepEqual(clearedAfter(['cmd:old', 'cmd:a'], ended).sort(), ['cmd:a', 'cmd:b', 'cmd:old']);
+  const many = Array.from({ length: CLEARED_MAX }, (_, i) => `cmd:old${i}`);
+  const after = clearedAfter(many, ended);
+  assert.equal(after.length, CLEARED_MAX);
+  assert.ok(after.includes('cmd:a') && after.includes('cmd:b')); // the oldest went
+  assert.ok(!after.includes(`cmd:old${CLEARED_MAX - 1}`));
+});
+
+test('an emptied tab closes without file tabs, but not over a detail it shows', () => {
+  const none = { live: [], ended: [] };
+  assert.equal(closesEmpty(none, { files: false, detail: false }), true);
+  assert.equal(closesEmpty(none, { files: true, detail: false }), false);
+  // A cleared task's page, opened from its card: the list behind it is empty.
+  assert.equal(closesEmpty(none, { files: false, detail: true }), false);
+  const one = buildItems([cmd('run')], [], undefined);
+  assert.equal(closesEmpty(one, { files: false, detail: false }), false);
+});
+
+test('the ended group says how many, and how many failed when any did', () => {
+  assert.equal(endedLabel(buildItems([done('a', 0)], [], undefined).ended), 'Ended 1');
+  const ended = buildItems(
+    [done('a', 0), done('b', 1), done('c', 2)],
+    [task('t', { last_run_status: 'failed' }), task('s', { last_run_status: 'cancelled' })],
+    undefined,
+  ).ended;
+  assert.equal(endedLabel(ended), 'Ended 5 · 3 failed');
+});
+
+// ---- What the line and the rows show (background-view.js draws it) -------------
+
+const strip = (procs, tasks, live, unseen = [], inView = false) =>
+  stripView(buildItems(procs, tasks, live), new Set(unseen), inView);
+test('the line: hidden with nothing to show', () => {
+  const none = strip([], [], undefined);
   assert.equal(none.shown, false);
-  assert.equal(none.label, 'Background 0');
-  const items = buildItems([cmd('a'), done('b', 2, { started_at: 50 })], [], undefined);
-  const b = buttonView(items, new Set(), null, true);
-  assert.deepEqual(b, {
-    shown: true,
-    parent: null,
-    tone: 'steady',
-    label: '1 running',
-    title: '',
-    expanded: true,
-  });
-  const failed = buttonView(buildItems([done('b', 2)], [], undefined), new Set(['cmd:b']), null, false);
-  assert.equal(failed.tone, 'failed');
-  assert.equal(failed.title, 'A command or task failed');
-  assert.equal(failed.label, 'Background 1');
+  assert.equal(strip([done('a', 0)], [], undefined).shown, true);
 });
 
-test('the button names what waits on the user', () => {
-  const asks = (id, kind) => ({ session_id: id, waits_on: { kind } });
-  const one = buildItems([cmd('c')], [task('a')], runs(asks('a', 'question')));
-  assert.equal(buttonView(one, new Set(), null, false).label, '1 awaiting your answer');
-  const two = buildItems([], [task('a'), task('b')], runs(asks('a', 'question'), asks('b', 'approval')));
-  assert.equal(buttonView(two, new Set(), null, false).label, '2 waiting on you');
+test('the line shows the first that holds: waits on you, unseen failure, running, ended', () => {
+  const waiting = runs({ session_id: 'a', waits_on: { kind: 'approval' } });
+  const running = runs({ session_id: 'a', status: 'running', started_at: 90 });
+  const failed = done('x', 1, { title: 'Tests' });
+  const a = task('a', { title: 'Review PR' });
+  const s1 = strip([failed], [a], waiting, ['cmd:x']);
+  assert.deepEqual([s1.tone, s1.label], ['approval', '1 background task awaiting your approval']);
+  const s2 = strip([failed], [a], running, ['cmd:x']);
+  assert.deepEqual([s2.tone, s2.label], ['failed', '1 background task failed']);
+  const s3 = strip([failed, cmd('y', { title: 'Serve' })], [a], running);
+  // A count, no title; a task at work shimmers.
+  assert.deepEqual([s3.tone, s3.label], ['running', '2 background tasks running']);
+  // Only commands at work (a dev server runs for hours): nothing moves.
+  const s5 = strip([cmd('y')], [], undefined);
+  assert.deepEqual([s5.tone, s5.label], ['steady', '1 background task running']);
+  const s4 = strip([failed], [a], undefined);
+  assert.deepEqual([s4.tone, s4.label], ['idle', '2 background tasks ended']);
 });
 
-test('inside a task’s chat the button goes back, unless it has tasks of its own', () => {
-  const home = buttonView(buildItems([cmd('c')], [], undefined), new Set(), 'p', true);
-  assert.deepEqual(home, {
-    shown: true,
-    parent: 'p',
-    tone: '',
-    label: '← Back to main chat',
-    title: '',
-    expanded: false,
-  });
-  assert.equal(buttonView(buildItems([], [], undefined), new Set(), 'p', false).shown, true);
-  const own = buttonView(buildItems([], [task('a')], undefined), new Set(), 'p', false);
-  assert.equal(own.parent, null);
-  assert.equal(own.label, 'Background 1');
+test('the line says what the tasks wait on, in general words when it differs', () => {
+  const asks = (...kinds) => runs(...kinds.map((kind, i) => ({ session_id: 'ab'[i], waits_on: { kind } })));
+  const tasks = [task('a'), task('b')];
+  assert.equal(strip([cmd('c')], tasks, asks('question')).label, '1 background task awaiting your answer');
+  assert.equal(strip([], tasks, asks('call')).label, '1 background task waiting on you');
+  assert.equal(
+    strip([], tasks, asks('question', 'question')).label,
+    '2 background tasks awaiting your answer',
+  );
+  assert.equal(strip([], tasks, asks('question', 'approval')).label, '2 background tasks waiting on you');
+});
+
+test('the line counts the unseen failures, and says whether the tab is on', () => {
+  const procs = [done('old', 1), done('new', 2), done('fine', 0)];
+  assert.equal(strip(procs, [], undefined, ['cmd:old', 'cmd:new']).label, '2 background tasks failed');
+  assert.equal(strip(procs, [], undefined, ['cmd:old']).label, '1 background task failed');
+  assert.equal(strip(procs, [], undefined, [], true).expanded, true);
+  assert.equal(strip(procs, [], undefined, [], false).expanded, false);
 });
 
 test('a running command’s row: its last line, a clock and a stop', () => {

@@ -268,8 +268,9 @@ _PUBLIC_PARTS = (
     "sidebar", "sidebar-header", "sidebar-toggle",
     "sidebar-nav", "new-chat", "schedules", "settings",
     "sessions-label", "sessions-search", "sessions", "topbar", "chat-title",
-    "topbar-actions", "tasks", "chat-menu",
+    "topbar-actions", "parent", "chat-menu",
     "files-toggle", "view", "transcript", "welcome", "todo-panel", "composer",
+    "background-strip",
     "attach", "context-ring", "files-panel", "turn", "tool",
 )  # fmt: skip
 
@@ -1288,6 +1289,58 @@ def test_session_archive_hides_it_until_the_user_returns() -> None:
     c.post("/api/chat", json={"message": "again", "session_id": "old"})
     assert [s["id"] for s in c.get("/api/sessions").json()] == ["old", "new"]
     assert c.get("/api/sessions?archived=true").json() == []
+
+
+def test_clear_finished_is_kept_on_the_chat_until_taken_back() -> None:
+    c = TestClient(_app(_make_agent([text("a"), text("b")])))
+    c.post("/api/chat", json={"message": "first", "session_id": "old"})
+    c.post("/api/chat", json={"message": "second", "session_id": "new"})
+
+    def cleared(chat: str) -> object:
+        return c.get(f"/api/sessions/{chat}").json()["background_cleared"]
+
+    assert cleared("old") == []
+
+    marks = ["cmd:p1", "task:t1@1700000000.5"]
+    res = c.patch("/api/sessions/old", json={"background_cleared": marks})
+    assert res.status_code == 200
+    assert cleared("old") == marks
+    # Hiding finished work is not a change to the chat: it keeps its place.
+    assert [s["id"] for s in c.get("/api/sessions").json()] == ["new", "old"]
+    # Another field leaves it be; the list before takes it back (Undo).
+    c.patch("/api/sessions/old", json={"title": "renamed"})
+    c.patch("/api/sessions/old", json={"background_cleared": None})
+    assert cleared("old") == marks
+    c.patch("/api/sessions/old", json={"background_cleared": []})
+    assert cleared("old") == []
+    # Only the chat it was set on.
+    assert cleared("new") == []
+
+
+def test_clear_finished_takes_a_bounded_list_of_marks_once_each() -> None:
+    c = TestClient(_app(_make_agent([text("a")])))
+    c.post("/api/chat", json={"message": "first", "session_id": "s"})
+    for bad in ("cmd:p1", [1], [""], ["x" * 201], [f"cmd:{i}" for i in range(1001)]):
+        res = c.patch("/api/sessions/s", json={"background_cleared": bad})
+        assert res.status_code == 422, bad
+    res = c.patch("/api/sessions/s", json={"background_cleared": ["a", "b", "a"]})
+    assert res.status_code == 200
+    assert c.get("/api/sessions/s").json()["background_cleared"] == ["a", "b"]
+    res = c.patch("/api/sessions/nope", json={"background_cleared": ["a"]})
+    assert res.status_code == 404
+
+
+async def test_clear_finished_survives_the_store() -> None:
+    """Kept in the chat's row: a reopened store (a restart) still has it."""
+    store = ChatStore.in_memory()
+    await store.upsert("s", agent="bot", title="t")
+    await store.set_background_cleared("s", ["cmd:p1", "task:t@12.5"])
+    meta = await store.get("s")
+    assert meta is not None and meta.background_cleared == ("cmd:p1", "task:t@12.5")
+    assert meta.to_dict()["background_cleared"] == ["cmd:p1", "task:t@12.5"]
+    await store.set_background_cleared("s", [])
+    meta = await store.get("s")
+    assert meta is not None and meta.background_cleared == ()
 
 
 def test_list_sessions_paginates_with_limit_and_offset() -> None:

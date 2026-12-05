@@ -148,7 +148,7 @@ def test_a_log_behind_a_closed_panel_catches_up_when_shown_again(
     page.click(BUTTON)  # the panel closes, the log stays its tab's
     expect(page.locator(BUTTON)).to_have_attribute("aria-expanded", "false")
     site.release(gate)
-    expect(page.locator(BUTTON)).to_have_text("Background 1")
+    expect(page.locator(BUTTON)).to_have_text("1 background task ended")
     page.click(BUTTON)
     expect(page.locator(NAME)).to_have_text("Hidden")
     expect_log(page, "a\nb\n")

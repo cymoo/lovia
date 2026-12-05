@@ -242,6 +242,15 @@ export const api = {
       headers: JSON_HEADERS,
       body: JSON.stringify({ model }),
     }).then(_json),
+  // Clear finished: the whole list of what the chat's Background tab hides
+  // (marks of ended items); [] shows it all again.
+  /** @param {string} id @param {string[]} background_cleared */
+  setBackgroundCleared: (id, background_cleared) =>
+    request(`/api/sessions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ background_cleared }),
+    }).then(_json),
   // Bind a chat from before chats had a directory to one, for good.
   /** @param {string} id @param {string} workspace_root */
   setSessionRoot: (id, workspace_root) =>

@@ -55,6 +55,9 @@ def session_info(
         spawn_id=meta.origin_ref if meta.parent_id else None,
         last_run_status=last_run.status if last_run else None,
         last_run_seconds=last_run.seconds if last_run else None,
+        last_run_ended_at=last_run.finished_at
+        if last_run and last_run.seconds is not None
+        else None,
         origin_kind=origin_kind(meta.origin_kind),
         workspace_mode=meta.workspace_mode,
         workspace_mode_rev=meta.workspace_mode_rev,

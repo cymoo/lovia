@@ -21,6 +21,7 @@ from ._background_site import (
     BUTTON,
     INFO,
     NAME,
+    PARENT,
     Site,
     Step,
     back_to_list,
@@ -192,10 +193,14 @@ def test_open_full_chat_goes_to_the_tasks_chat_and_back(page: Any, site: Site) -
     action(page, "Open full chat").click()
     expect(page).to_have_url(re.compile(f"session={task['id']}"))
     expect(page.locator("#transcript")).to_contain_text("Reported.")
-    expect(page.locator(BUTTON)).to_have_text("← Back to main chat")
-    page.click(BUTTON)
+    expect(page.locator(PARENT)).to_have_text("Back to main chat")
+    expect(
+        page.locator(BUTTON)
+    ).to_be_hidden()  # the task's chat has no work of its own
+    page.click(PARENT)
     expect(page).to_have_url(re.compile(f"session={chat}"))
-    expect(page.locator(BUTTON)).to_have_text("Background 1")
+    expect(page.locator(PARENT)).to_be_hidden()
+    expect(page.locator(BUTTON)).to_have_text("1 background task ended")
 
 
 def test_a_late_summary_is_not_drawn_into_the_next_tasks_page(

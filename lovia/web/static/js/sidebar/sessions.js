@@ -434,10 +434,11 @@ async function refreshTranscript() {
   const id = store.sessionId;
   if (!id || store.streaming) return;
   try {
+    const asked = performance.now();
     const data = await api.getSession(id);
     if (store.sessionId !== id || store.streaming) return; // superseded
     store.currentParentId = data.parent_id || null;
-    store.emit('session-meta', data);
+    store.emit('session-meta', data, asked);
     tasksChanged();
     renderOrigin(data.origin);
     if (chatTitleEl) chatTitleEl.textContent = data.title || t('session.newChat');
@@ -1246,6 +1247,7 @@ export async function switchSession(id) {
   renderSessions();
 
   try {
+    const asked = performance.now();
     const data = await api.getSession(id);
     if (store.sessionId !== id) return; // a newer switch superseded this one
     if (missing(data)) {
@@ -1255,7 +1257,7 @@ export async function switchSession(id) {
       return;
     }
     store.currentParentId = data.parent_id || null;
-    store.emit('session-meta', data);
+    store.emit('session-meta', data, asked); // `asked`: when, so what it holds dates from then
     tasksChanged();
     renderOrigin(data.origin);
     // Align the switcher with the chat's own agent BEFORE the history replay:

@@ -6,6 +6,7 @@ import asyncio
 import base64
 import binascii
 import json
+import logging
 import time
 from typing import Any, cast
 from weakref import WeakValueDictionary
@@ -21,7 +22,14 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 from ...checkpointer import RunSnapshot
 from ...parts import ImagePart
 from ...plugins import todos_from_entries
-from ...transcript import InputEntry, ToolResultEntry, entries_to_messages
+from ...plugins.subagents import _STARTED, _spawn_results
+from ...transcript import (
+    InputEntry,
+    ToolCallEntry,
+    ToolResultEntry,
+    TranscriptEntry,
+    entries_to_messages,
+)
 from ...types import JsonObject
 from ..errors import WebError, task_chat_read_only
 from ..followups import FollowupRequest
@@ -52,6 +60,7 @@ from ..schemas import (
     TodosResponse,
 )
 from ...runtime.loop import pending_tool_calls
+from ..subagents import stop_rewound
 from ..supervisor import RunController, agent_grant_context
 from ..titles import provisional_title
 from ..waiting import RESUMABLE, find_waiting, interrupted_by
@@ -74,6 +83,8 @@ from .serialization import (
     user_turn_refs,
     view_messages,
 )
+
+log = logging.getLogger(__name__)
 
 
 def _waits_on(waiting_for: JsonObject | None) -> WaitsOn | None:
@@ -103,6 +114,37 @@ def _in_flight(snapshot: RunSnapshot) -> Run:
     so its turns get no ref until it finishes (the stream's refs frame) — a ref
     never names a turn its run has not written yet."""
     return Run(None, list(snapshot.entries))
+
+
+async def _stop_cut_work(
+    deps: RouterDeps,
+    session_id: str,
+    kept: list[TranscriptEntry],
+    cut: list[TranscriptEntry],
+) -> None:
+    """Stop the background work the tool calls in ``cut`` started, a rewind
+    having taken them out of the chat: such work belongs to the call that
+    started it, and nothing left in the chat would know its report or its
+    exit notice. What the calls in ``kept`` started goes on.
+
+    Never raises: the rewind is done by now."""
+
+    def calls(entries: list[TranscriptEntry]) -> set[str]:
+        return {e.call_id for e in entries if isinstance(e, ToolCallEntry)}
+
+    try:
+        spawns = {m[3] for _, out in _spawn_results(cut) if (m := _STARTED.match(out))}
+        if spawns:
+            await stop_rewound(deps, session_id, spawns)
+        # Not a call id the kept part has too: some providers reuse them.
+        if started := calls(cut) - calls(kept):
+            await deps.processes.stop_running(session_id, cut=started)
+    except Exception:  # noqa: BLE001 — best effort
+        log.warning(
+            "rewind of %s: could not stop what its cut turns started",
+            session_id,
+            exc_info=True,
+        )
 
 
 async def _session_view(
@@ -721,6 +763,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
         # ordinal mapping agrees with what the client saw. Read-only for now:
         # nothing is destroyed until the ordinal validates.
         ckpt_user_turns = 0
+        dropped: list[TranscriptEntry] = []  # the checkpoint's, cut whole
         runs = segments_runs(await session.segments(session_id))
         entries = [e for run in runs for e in run.entries]
         stale = await store.get_active_run_id(session_id)
@@ -733,6 +776,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                     if isinstance(e, InputEntry) and e.role == "user"
                 )
                 runs.append(_in_flight(snapshot))
+                dropped = list(snapshot.entries)
         user_turn = req.user_turn
         if req.ref is not None:
             refs = user_turn_refs(runs)
@@ -762,6 +806,8 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                 await store.checkpointer.delete(stale)
             await store.clear_active_run_id(session_id, expected=stale)
         removed = 0 if cut is None else await rewind(session_id, keep_entries=cut)
+        kept = entries if cut is None else entries[:cut]
+        await _stop_cut_work(deps, session_id, kept, entries[len(kept) :] + dropped)
         meta = await store.get(session_id)
         now = time.time()
         view, _, _ = await _session_view(

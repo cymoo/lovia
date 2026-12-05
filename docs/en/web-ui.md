@@ -711,7 +711,9 @@ does not stop them; deleting the chat or stopping the Web server reaps them,
 and a server restart does not restore them. A task's commands are the
 exception: they are stopped when the task's Run ends (finished, failed, cut
 off or stopped — not while it waits on a card), since nobody is left to read
-them; the list shows them as *Ended with its task*, logs kept. See
+them; the list shows them as *Ended with its task*, logs kept. Editing a
+message or regenerating a reply stops the commands the replaced turns started
+(*Ended with a rewind*); those from earlier turns go on. See
 [Workspace](workspace.md#background-processes) for the full lifecycle.
 
 A command that ends on its own tells the chat: a card says it ended and with
@@ -1264,8 +1266,10 @@ the chat the same way (a run it starts is recorded under
 with the task's title and *View task*; it marks no outcome, since the task goes on.
 
 A task is not owned by the parent Run, so stopping the parent does not stop the
-task — the stop notice says which tasks still run and offers **Stop them too**,
-and so does editing or regenerating a reply (a stopped task sends no report);
+task — the stop notice says which tasks still run and offers **Stop them too**
+(a stopped task sends no report). Editing a message or regenerating a reply
+stops the tasks the replaced turns spawned, with no report, and leaves their
+chats to read; tasks from earlier turns go on;
 deleting the parent chat stops its tasks and deletes them with it. A task's approval pauses it like any other run: the chat that spawned it keeps waiting on it, and answering the card (in the task's chat or the parent's tray) lets it finish. A task cut off by a limit or a failure reports that to the parent; its chat keeps what it did, and the assistant can continue it from there with a follow-up. A server shutdown stops tasks rather than pausing them, and unfinished tasks are not
 resumed after a server restart: their chats keep what was done.
 

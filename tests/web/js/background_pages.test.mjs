@@ -61,6 +61,7 @@ test('how a command ended', () => {
   assert.equal(outcomeText({ status: 'exited', exit_code: 2 }), 'Failed · exit code 2');
   assert.equal(outcomeText({ status: 'killed', ended_by: 'user' }), 'Stopped by you');
   assert.equal(outcomeText({ status: 'killed', ended_by: 'model' }), 'Stopped by the assistant');
+  assert.equal(outcomeText({ status: 'killed', ended_by: 'rewind' }), 'Ended with a rewind');
   assert.equal(outcomeText({ status: 'killed', ended_by: 'nobody' }), 'Stopped');
 });
 

@@ -942,7 +942,10 @@ class RunController:
                 ev.result.process_id if isinstance(ev.result, ProcessStart) else ""
             )
             self.deps.processes.mark(
-                self.session_id, started=started, title=_described(ev.call.arguments)
+                self.session_id,
+                started=started,
+                title=_described(ev.call.arguments),
+                call=ev.call.id,
             )
         self._ingest(ev)
         self.hub.publish(ev)

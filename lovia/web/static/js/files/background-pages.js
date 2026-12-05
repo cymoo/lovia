@@ -50,6 +50,7 @@ export function outcomeText(p) {
     user: 'bg.endedByUser',
     model: 'bg.endedByModel',
     task_end: 'bg.endedByTask',
+    rewind: 'bg.endedByRewind',
     shutdown: 'bg.endedByShutdown',
     closed: 'bg.endedByClosed',
     lost: 'bg.endedByLost',

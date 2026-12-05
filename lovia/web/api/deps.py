@@ -164,6 +164,10 @@ class RouterDeps:
     _mode_lock: asyncio.Lock = field(
         default_factory=asyncio.Lock, init=False, repr=False
     )
+    # The spawns with a task leg under way (``run_child``), by spawn id, and
+    # whether a rewind has cut the spawn out of its chat since: that leg
+    # starts nothing more and reports nothing.
+    _task_legs: dict[str, bool] = field(default_factory=dict, init=False, repr=False)
 
     # Watches what runs in ``workspaces`` and keeps the records of what ended.
     processes: ProcessWatcher = field(init=False, repr=False)

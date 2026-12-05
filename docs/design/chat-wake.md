@@ -283,3 +283,13 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 - **任务对话里的 run 结束时不留检查点，除非它在等卡片。** 被上限、出错或关服打断的 run 原先留着可恢复的检查点，可是没有人能续它：对话不收消息，等它的那个 `run_child` 已经拿到结局，`send_to_subagent` 则一直被"有未完成的工作"拒绝。现在 supervisor 在 `finally` 里把它像失败一样落进 Session、删检查点和指针（记录写 `failed`，关服的写 `interrupted`）；进程被杀留下的，启动时在 `sweep_stale_runs` 之后由 `settle_task_leftovers` 同样处理。父 agent 的后续消息于是直接在存下的 transcript 上起新的一段，报告里也告诉它可以这样做。`_unfinished` 和 `run_interrupted` 分支随之删掉；有 run 在跑或挂在卡片上时仍然拒绝。
 - **任务的后台命令随它的 run 结束。** 除了挂在卡片上，任务对话的 run 无论怎么结束（完成、失败、被打断、被人停止、被父 agent 取消），它起的后台命令都在 run 的任务结束前停掉（`ProcessWatcher.stop_running`），所以报告在停止之后才发出。工作区会话不关，后续消息可以再起命令；记录和日志保留，`ended_by` 为 `task_end`。停掉的命令不发退出通知，停止途中自己退出的也不发（按名字记在 `stopped_by` 里，和用户停止同一个办法）。普通对话的后台命令照旧跨 run 存活。
 - **评审后补的几条（2026-12-05）。** "卡片"只指审批和提问：工具自己抛 `RunSuspended`（`kind == "call"`）在任务对话里无人能续，按失败落盘。停止一个挂在卡片上的任务走 `stop_waiting`，那里同样停命令。`stop_running` 整体限时（`_TASK_END_TIMEOUT`），并把"shell 已退出、子进程还占着输出"的命令也停掉。启动清理遇到 `completed` 的检查点（结果还没写进 Session 进程就死了）时，用核心的已完成重放把它补进 Session，再删检查点。任务什么都没存下（首条提示被输入护栏拒绝）时，失败报告改说"另起一个子 agent"，不再建议 `send_to_subagent`。
+
+## 回退停掉被切掉的调用起的后台工作（Neo，2026-12-05，#727）
+
+规则：**后台工作属于起它的那次工具调用。回退（编辑重发、重新生成）把这次调用切出对话时，它起的工作一并停止。** 留下的轮次起的不动；回退被拒绝（404、409）时什么都不停。
+
+- **切掉的部分** 是 Session 里 `cut` 之后的条目，加上被丢弃的可恢复检查点里的全部条目。`rewind_locked` 在破坏性步骤成功之后调用 `_stop_cut_work`；停不掉只记日志，不让回退失败。
+- **子任务。** 从切掉的 `spawn_subagent` 结果里读出 spawn id（`[spawn <id>]`），对上任务行的 `origin_ref`，像人点停止那样停（`supervisor.cancel`，挂在卡片上的走 `stop_waiting`）。任务对话保留。只停直接派生的任务，不向下级联。
+- **不送报告。** 被停的任务本来就不报告（`RunCancelled`）。停止是协作式的，任务可能照常跑完：`run_child` 从一开始就按 spawn id 在 `RouterDeps._task_legs` 里登记，回退给它打上标记，结束时一律按取消处理。任务还没建起来（`run_deps` 钩子还在跑，父 run 已经结束）时回退，也靠这个标记：钩子返回后不建任务对话；建好到起 run 之间被回退的，起来就停。回退那一刻已经留在 Session 里的报告在切点之后，随回退一起删掉。没覆盖的窗口：`run_child` 已经返回、报告正在 `notify_chat` 里投递（并发上限的退避最长约 50 秒）时回退，这份报告仍会落到对话里。
+- **后台命令。** `ProcessWatcher` 记下每条命令是哪次调用起的（`_Watch.started_by`，只在内存里：命令活不过它的工作区会话）。回退时 `stop_running(cut=...)` 停掉切掉的调用起的命令，沿用 `stopped_by`，不发退出通知，刚好自己退出的也不发；`ended_by` 为 `rewind`，界面显示「随回退结束」。有的 provider 会跨轮复用 call id：留下的部分也有的 id 不算，宁可漏停，不误停留下的命令。
+- **页面** 不再在回退后提示"还有任务在运行"：该停的服务端已经停了。

@@ -19,11 +19,14 @@ from typing import Literal
 
 __all__ = ["EndedBy", "ProcessRecord", "load_records", "read_record", "save_record"]
 
-EndedBy = Literal["exit", "user", "model", "task_end", "shutdown", "closed", "lost"]
+EndedBy = Literal[
+    "exit", "user", "model", "task_end", "rewind", "shutdown", "closed", "lost"
+]
 """What ended a command: itself, the user's stop, the model's
-``kill_process``, the end of the subagent task that started it, the server
-going down, its workspace session closing (the chat moved to another
-directory), or the connection to its host dropping."""
+``kill_process``, the end of the subagent task that started it, a rewind
+that cut the call that started it out of the chat, the server going down,
+its workspace session closing (the chat moved to another directory), or the
+connection to its host dropping."""
 
 # Records kept per chat; writing one more drops the oldest.
 _MAX_RECORDS = 30

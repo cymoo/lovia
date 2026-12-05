@@ -1,5 +1,5 @@
 // registry.js — the keyed registries behind window.lovia's register* calls
-// (renderers, tool views, message actions, views, context providers).
+// (renderers, tool cards, message actions, views, context providers).
 //
 // A registration stands in for the one under its key until it is disposed.
 // Disposing it brings back the one it replaced, whatever order the disposals

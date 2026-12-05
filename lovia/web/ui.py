@@ -63,9 +63,12 @@ _LANG_RE = re.compile(r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
 class ChatUI:
     """Options for the bundled chat UI: ``create_app(agent, ui=ChatUI(...))``.
 
-    ``empty_title`` and ``empty_description`` (a string or a list of short
-    lines) fill the blank chat state — unset, lovia's own copy shows in the
-    user's language; ``empty_examples`` are clickable starter prompts on it —
+    ``welcome_title`` and ``welcome_description`` (a string or a list of
+    short lines) fill the welcome — the blank chat state; unset, lovia's own
+    copy shows in the user's language. A value set here is one string shown
+    in every language; for per-language copy, leave them unset and set
+    ``messages[lang]["welcome.title"]`` / ``["welcome.description"]``
+    instead. ``welcome_examples`` are clickable starter prompts on it —
     clicking one fills the composer, it doesn't send.
 
     ``login_url`` is where the page sends a signed-out user: an API call that
@@ -101,9 +104,9 @@ class ChatUI:
     user who hasn't picked one in Settings; unset, the browser's decides.
     """
 
-    empty_title: str | None = None
-    empty_description: str | Sequence[str] | None = None
-    empty_examples: Sequence[str] = ()
+    welcome_title: str | None = None
+    welcome_description: str | Sequence[str] | None = None
+    welcome_examples: Sequence[str] = ()
     login_url: str | None = None
     assets: str | Path | None = None
     scripts: Sequence[str] = ()
@@ -194,7 +197,7 @@ def build_ui_router(ui: ChatUI, *, title: str) -> APIRouter:
     """Router that serves the bundled single-page chat UI."""
     router = APIRouter()
     templates = _templates(ui.assets)
-    examples = _as_list(ui.empty_examples)
+    examples = _as_list(ui.welcome_examples)
     scripts = _as_list(ui.scripts)
     styles = _as_list(ui.styles)
     i18n = {
@@ -210,9 +213,9 @@ def build_ui_router(ui: ChatUI, *, title: str) -> APIRouter:
             "index.html",
             {
                 "title": title,
-                "empty_title": ui.empty_title,
-                "empty_description": ui.empty_description,
-                "empty_examples": examples,
+                "welcome_title": ui.welcome_title,
+                "welcome_description": ui.welcome_description,
+                "welcome_examples": examples,
                 "styles": [_ref_url(s, base_path) for s in styles],
                 "logo": ui.logo and _ref_url(ui.logo, base_path),
                 "favicon": ui.favicon and _ref_url(ui.favicon, base_path),

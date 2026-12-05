@@ -1,7 +1,7 @@
 """The names of lovia's built-in tools, pinned.
 
 Renaming a built-in tool is a breaking change: the name is stored in every
-transcript that called it (``ToolCallEntry.name``), and tool views, approval
+transcript that called it (``ToolCallEntry.name``), and tool cards, approval
 rules and evals match on it. One assertion per source, built from the real
 objects, so a rename anywhere fails here.
 """

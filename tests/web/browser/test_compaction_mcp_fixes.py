@@ -264,12 +264,12 @@ def test_the_note_is_asked_again_when_another_chat_of_the_project_opens(
     expect(page.locator(NOTE)).to_be_hidden()
     mcp_file(site.ws, PENDING)
     with page.expect_response(LISTING):
-        page.evaluate("id => window.lovia.openSession(id)", ids["Second"])
+        page.evaluate("id => window.lovia.openChat(id)", ids["Second"])
     expect(page.locator(NOTE_TEXT)).to_have_text(says(2))
     # And the other way: the file gone, the note goes on the next switch.
     mcp_file(site.ws, None)
     with page.expect_response(LISTING):
-        page.evaluate("id => window.lovia.openSession(id)", ids["First"])
+        page.evaluate("id => window.lovia.openChat(id)", ids["First"])
     expect(page.locator(NOTE)).to_be_hidden()
 
 
@@ -285,7 +285,7 @@ def test_a_switch_to_another_folder_asks_once(page: Any, site: Site) -> None:
         ),
     )
     with page.expect_response(LISTING):
-        page.evaluate("id => window.lovia.openSession(id)", ids["In other"])
+        page.evaluate("id => window.lovia.openChat(id)", ids["In other"])
     expect(page.locator(NOTE_TEXT)).to_have_text(says(2))
     settle(page)
     assert asked == [f"session={ids['In other']}"]

@@ -1,13 +1,13 @@
 // How lovia's built-in tools read on their cards: "Read file a.md" instead of
 // `read_file (path: a.md)`, and the short label an activity group's digest
-// uses. Registered as defaults (tool-views.js setDefaultView), so any view a
-// deployer registers — the '*' fallback included — still wins. A call whose
+// uses. Registered as defaults (tool-cards.js setDefaultCard), so any tool
+// card a deployer registers — the '*' fallback included — still wins. A call whose
 // arguments don't fit (a renamed or look-alike tool) keeps the plain
 // `name(args)` line.
 
 import { t } from '../core/i18n.js';
 import { icon } from '../ui/icons.js';
-import { setDefaultView } from './tool-views.js';
+import { setDefaultCard } from './tool-cards.js';
 
 /** The event a started chat's card fires to open it (sessions.js listens). */
 export const OPEN_SESSION_EVENT = 'lovia-open-session';
@@ -137,7 +137,7 @@ function startedChat(result) {
 
 // The card of a chat start_session opened is the way there. A view draws a
 // card's body in every state, so a failed call shows its error here.
-/** @type {import('./tool-views.js').ToolView['render']} */
+/** @type {import('./tool-cards.js').ToolCard['render']} */
 function renderStartedChat(el, tool) {
   el.replaceChildren();
   if (tool.isError) {
@@ -169,7 +169,7 @@ function renderStartedChat(el, tool) {
 const LABELS = { shell: 'toolview.shell', call_mcp_tool: 'toolview.callMcp' };
 for (const name of [...Object.keys(LABELS), ...Object.keys(TOOLS)]) {
   const key = Object.hasOwn(LABELS, name) ? LABELS[name] : TOOLS[name][0];
-  setDefaultView(name, {
+  setDefaultCard(name, {
     summary: (tool) => builtinSummary(tool.name, tool.args),
     render: name === 'start_session' ? renderStartedChat : undefined,
     label: () => t(key),

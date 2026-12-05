@@ -21,7 +21,7 @@ import {
   usePlanView,
   withPlanOpen,
 } from '../../../lovia/web/static/js/chat/plan.js';
-import { toolLabel, toolViewChain } from '../../../lovia/web/static/js/render/tool-views.js';
+import { toolCardChain, toolLabel } from '../../../lovia/web/static/js/render/tool-cards.js';
 
 /** @param {string} s A compact plan: one char per item (x done, ~ now, . pending). */
 function items(s, names = 'abcdefgh') {
@@ -102,12 +102,12 @@ test('a replay knows a plan update by its result, whole or truncated', () => {
 test('a plan view layers over a built-in tool of the same name', async () => {
   await import('../../../lovia/web/static/js/render/builtin-views.js');
   resetPlans();
-  const before = toolViewChain('start_session', 'render')[0];
+  const before = toolCardChain('start_session', 'render')[0];
   usePlanView('start_session');
   // Its other calls keep their own line, label and card.
-  assert.equal(toolViewChain('start_session', 'render')[0], before);
+  assert.equal(toolCardChain('start_session', 'render')[0], before);
   assert.equal(toolLabel('start_session'), 'Start a chat');
-  const [summary] = toolViewChain('start_session', 'summary');
+  const [summary] = toolCardChain('start_session', 'summary');
   const call = { id: 's1', key: 1, name: 'start_session', args: { title: 'x' }, status: 'done', isError: false };
   assert.equal(summary(call), 'Start a chat “x”');
 });
@@ -117,7 +117,7 @@ test('a plan row is a marked card, whatever its tool is called', () => {
   usePlanView('set_plan');
   // The name says nothing about one call: the digest label is the card's own.
   assert.equal(toolLabel('set_plan'), 'set_plan');
-  const [summary] = toolViewChain('set_plan', 'summary');
+  const [summary] = toolCardChain('set_plan', 'summary');
   const tool = (key, args) => ({ id: 'call_0', key, name: 'set_plan', args, status: 'done', isError: false });
   const args = { todos: [{ content: 'a' }] };
   // Not marked (still running, failed, or another call of that tool): its own line.

@@ -82,12 +82,12 @@ def test_healthz_and_index() -> None:
     assert 'data-i18n="welcome.description">A good question' in res.text
 
 
-def test_index_accepts_custom_empty_state() -> None:
+def test_index_accepts_custom_welcome() -> None:
     app = _app(
         _make_agent([text("hi")]),
         ui=ChatUI(
-            empty_title="Mission control",
-            empty_description=["Tune the array", "Listen for the reply"],
+            welcome_title="Mission control",
+            welcome_description=["Tune the array", "Listen for the reply"],
         ),
     )
     res = TestClient(app).get("/")
@@ -102,7 +102,7 @@ def test_index_accepts_custom_empty_state() -> None:
 def test_index_renders_example_prompts() -> None:
     app = _app(
         _make_agent([text("hi")]),
-        ui=ChatUI(empty_examples=["Summarize my inbox", "Plan a weekend trip"]),
+        ui=ChatUI(welcome_examples=["Summarize my inbox", "Plan a weekend trip"]),
     )
     res = TestClient(app).get("/")
     assert res.status_code == 200
@@ -156,7 +156,7 @@ def test_assets_index_overrides_the_page_and_fills_the_blocks(tmp_path) -> None:
     from starlette.staticfiles import StaticFiles
 
     (tmp_path / "index.html").write_text(_OVERRIDE, encoding="utf-8")
-    ui = ChatUI(empty_title="<b>Acme</b>", assets=tmp_path)
+    ui = ChatUI(welcome_title="<b>Acme</b>", assets=tmp_path)
     app = _app(_make_agent([text("hi")]), ui=ui)
     app.mount("/brand", StaticFiles(directory=tmp_path), name="brand")
     page = TestClient(app, root_path="/lovia").get("/").text
@@ -309,7 +309,7 @@ def test_chat_ui_messages_reach_the_page() -> None:
     assert cfg["i18n"]["default_lang"] == "ja"
     assert cfg["i18n"]["messages"]["ja"] == {"composer.placeholder": "メッセージ"}
     # The welcome copy is rendered into the page, not shipped as config.
-    assert "empty_title" not in cfg
+    assert "welcome_title" not in cfg
 
 
 @pytest.mark.parametrize(
@@ -1171,7 +1171,7 @@ def test_export_attributes_tool_result_to_its_tool() -> None:
 
 
 async def test_export_json_keeps_tool_errors_and_image_stubs() -> None:
-    """The flags entries_to_messages drops: a tool view's export snapshot needs
+    """The flags entries_to_messages drops: a tool card's export snapshot needs
     them as much as the replayed card does."""
     from lovia.parts import ImagePart, TextPart
     from lovia.transcript import AssistantTextEntry, ToolCallEntry, ToolResultEntry

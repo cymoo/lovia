@@ -355,7 +355,7 @@ def test_an_undo_after_a_switch_takes_back_only_its_own_chats_clear(
     # commands in before the Undo.
     with page.expect_response(re.compile(rf"/api/sessions/{second}/processes")):
         with page.expect_response(re.compile(rf"/api/sessions/{second}$")):
-            page.evaluate("id => window.lovia.openSession(id)", second)
+            page.evaluate("id => window.lovia.openChat(id)", second)
     expect(page.locator(f"{LIST} .lv-files-empty-title")).to_be_visible()
     assert saving(page, UNDO).endswith(f"/api/sessions/{first}")
     # The second chat's clear stands, here and on the server.

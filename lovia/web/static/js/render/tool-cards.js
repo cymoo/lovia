@@ -1,11 +1,11 @@
-// Tool views — a deployer's say in how a tool's card reads, registered with
-// `window.lovia.registerToolView(name | '*', view)`. A pure registry (no DOM):
-// tools.js applies the views to cards, export.js asks them for snapshots.
+// Tool cards — a deployer's say in how a tool's card reads, registered with
+// `window.lovia.registerToolCard(name | '*', card)`. A pure registry (no DOM):
+// tools.js applies them to the cards, export.js asks them for snapshots.
 
 import { Registry } from '../core/registry.js';
 
 /**
- * What a view sees of one call: a frozen copy, rebuilt on every change.
+ * What a tool card sees of one call: a frozen copy, rebuilt on every change.
  * @typedef {object} ToolInfo
  * @property {string} id
  * @property {number} key This card's own key, unique in the page: tells apart
@@ -19,7 +19,7 @@ import { Registry } from '../core/registry.js';
  * @property {any[] | undefined} images
  */
 /**
- * @typedef {object} ToolView
+ * @typedef {object} ToolCard
  * @property {(tool: ToolInfo) => string | null | undefined} [summary] One line
  *   in place of the card's `name(args)`; null or undefined keeps the default.
  * @property {(el: HTMLElement, tool: ToolInfo,
@@ -32,92 +32,92 @@ import { Registry } from '../core/registry.js';
  *   Static HTML for the chat's HTML export.
  */
 
-/** The name a fallback view registers under: every tool without its own. */
+/** The name a fallback card registers under: every tool without its own. */
 const ANY_TOOL = '*';
-/** The component kind tools.js draws a view's `render` / `snapshot` under. */
-export const TOOL_VIEW_KIND = 'lovia.tool-view';
+/** The component kind tools.js draws a card's `render` / `snapshot` under. */
+export const TOOL_CARD_KIND = 'lovia.tool-card';
 const FIELDS = ['summary', 'render', 'snapshot'];
 
-/** @type {Registry<ToolView>} */
-const views = new Registry();
+/** @type {Registry<ToolCard>} */
+const cards = new Registry();
 /**
- * lovia's own views of its built-in tools (builtin-views.js), below every
+ * lovia's own cards of its built-in tools (builtin-views.js), below every
  * registered one — the '*' fallback included — plus the short label an
  * activity group's digest uses.
- * @type {Map<string, ToolView & { label?: () => string }>}
+ * @type {Map<string, ToolCard & { label?: () => string }>}
  */
 const defaults = new Map();
 /** @type {Set<(name: string) => void>} */
 const watchers = new Set();
 
 /**
- * Register (or replace) the view for tool `name`, or for every tool without
+ * Register (or replace) the card for tool `name`, or for every tool without
  * one of its own (`'*'`). Cards already on screen take it up at once.
  * @param {string} name
- * @param {ToolView} view
- * @returns {() => void} Unregisters it, bringing back the view it replaced.
+ * @param {ToolCard} card
+ * @returns {() => void} Unregisters it, bringing back the card it replaced.
  */
-export function registerToolView(name, view) {
+export function registerToolCard(name, card) {
   if (typeof name !== 'string' || !name) {
-    throw new TypeError('lovia.registerToolView: expected a tool name or "*"');
+    throw new TypeError('lovia.registerToolCard: expected a tool name or "*"');
   }
-  const given = FIELDS.filter((f) => view?.[f] != null);
-  if (!given.length || given.some((f) => typeof view[f] !== 'function')) {
+  const given = FIELDS.filter((f) => card?.[f] != null);
+  if (!given.length || given.some((f) => typeof card[f] !== 'function')) {
     throw new TypeError(
-      'lovia.registerToolView: expected { summary?, render?, snapshot? } functions',
+      'lovia.registerToolCard: expected { summary?, render?, snapshot? } functions',
     );
   }
   const notify = () => {
     for (const fn of watchers) fn(name);
   };
-  const frozen = Object.freeze({ summary: view.summary, render: view.render, snapshot: view.snapshot });
-  const dispose = views.add(name, frozen, notify);
+  const frozen = Object.freeze({ summary: card.summary, render: card.render, snapshot: card.snapshot });
+  const dispose = cards.add(name, frozen, notify);
   notify();
   return dispose;
 }
 
 /**
- * The view function `field` for tool `name`: its own view's, else the
+ * The card function `field` for tool `name`: its own card's, else the
  * fallback's — each field falls back on its own.
  * @template {'summary' | 'render' | 'snapshot'} F
  * @param {string} name
  * @param {F} field
- * @returns {ToolView[F] | undefined}
+ * @returns {ToolCard[F] | undefined}
  */
-export function toolViewField(name, field) {
-  return toolViewChain(name, field)[0];
+export function toolCardField(name, field) {
+  return toolCardChain(name, field)[0];
 }
 
 /**
- * Every view function `field` for tool `name`, most specific first: its own
- * view's, the fallback's, lovia's default. A summary that returns nothing
+ * Every card function `field` for tool `name`, most specific first: its own
+ * card's, the fallback's, lovia's default. A summary that returns nothing
  * hands over to the next.
  * @template {'summary' | 'render' | 'snapshot'} F
  * @param {string} name
  * @param {F} field
- * @returns {NonNullable<ToolView[F]>[]}
+ * @returns {NonNullable<ToolCard[F]>[]}
  */
-export function toolViewChain(name, field) {
-  return [views.get(name), views.get(ANY_TOOL), defaults.get(name)]
-    .map((view) => view?.[field])
+export function toolCardChain(name, field) {
+  return [cards.get(name), cards.get(ANY_TOOL), defaults.get(name)]
+    .map((card) => card?.[field])
     .filter((fn) => fn != null);
 }
 
 /**
- * Set lovia's default view of a built-in tool (not part of window.lovia).
+ * Set lovia's default card of a built-in tool (not part of window.lovia).
  * @param {string} name
- * @param {ToolView & { label?: () => string }} view
+ * @param {ToolCard & { label?: () => string }} card
  */
-export function setDefaultView(name, view) {
-  defaults.set(name, view);
+export function setDefaultCard(name, card) {
+  defaults.set(name, card);
 }
 
 /**
- * lovia's default view of tool `name`, if it has one.
+ * lovia's default card of tool `name`, if it has one.
  * @param {string} name
- * @returns {(ToolView & { label?: () => string }) | undefined}
+ * @returns {(ToolCard & { label?: () => string }) | undefined}
  */
-export function defaultView(name) {
+export function defaultCard(name) {
   return defaults.get(name);
 }
 
@@ -130,17 +130,17 @@ export function toolLabel(name) {
 }
 
 /**
- * Call `fn` with the tool name whenever a view is registered.
+ * Call `fn` with the tool name whenever a card is registered.
  * @param {(name: string) => void} fn
  * @returns {() => void} Stops watching.
  */
-export function watchToolViews(fn) {
+export function watchToolCards(fn) {
   watchers.add(fn);
   return () => watchers.delete(fn);
 }
 
 /**
- * The frozen view of a call that a tool view gets.
+ * The frozen view of a call that a tool card gets.
  * @param {{ id: string, key: number, name: string, arguments?: string, status: ToolInfo['status'],
  *   result?: string, isError: boolean, images?: any[] }} state
  * @returns {Readonly<ToolInfo>}
@@ -170,7 +170,7 @@ export function toolInfo(state) {
  * repeat it. Anchored at the end, where summaries put their subject, so a
  * short value can't match a stray substring.
  * @param {string} value
- * @param {string} summary The summary a view drew for the call.
+ * @param {string} summary The summary a card drew for the call.
  * @returns {boolean}
  */
 export function valueEchoed(value, summary) {

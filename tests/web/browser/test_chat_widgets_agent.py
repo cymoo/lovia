@@ -157,10 +157,10 @@ def test_an_opened_chat_names_its_own_agent(page: Any, app: App) -> None:
     open_app(page, app.url, ids["On alpha"])
     expect(page.locator(LABEL)).to_have_text("alpha")
     expect(page.locator(CHIP)).to_have_class(FIXED)
-    page.evaluate("id => window.lovia.openSession(id)", ids["On beta"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["On beta"])
     expect(page.locator("#chat-title")).to_have_text("On beta")
     expect(page.locator(LABEL)).to_have_text("beta")
-    page.evaluate("id => window.lovia.openSession(id)", ids["On alpha"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["On alpha"])
     expect(page.locator(LABEL)).to_have_text("alpha")
 
 
@@ -180,7 +180,7 @@ def test_a_pick_lasts_until_the_next_new_chat(page: Any, app: App) -> None:
     page.click(CHIP)
     menu(page).get_by_role("menuitemradio", name="beta").click()
     expect(page.locator(LABEL)).to_have_text("beta")
-    page.evaluate("id => window.lovia.openSession(id)", ids["On alpha"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["On alpha"])
     expect(page.locator(LABEL)).to_have_text("alpha")
     page.evaluate("() => window.lovia.newChat()")
     expect(page.locator(LABEL)).to_have_text("alpha")

@@ -2462,7 +2462,7 @@ body.lv-view-open #files-btn {
   vertical-align: middle;
 }
 /* The steps read as a timeline: one rail down the gutter, a status dot per
-   step (keyed on the public `data-status`, so deployer tool views get it
+   step (keyed on the public `data-status`, so deployer tool cards get it
    free), no hairlines between rows. A step's details indent past the rail. */
 .lv-activity-steps {
   --lv-rail-x: 4px;
@@ -2708,7 +2708,7 @@ body.lv-view-open #files-btn {
   text-overflow: ellipsis;
   flex: 1;
 }
-/* A tool view's summary line (lovia.registerToolView) stands in for name(args). */
+/* A tool card's summary line (lovia.registerToolCard) stands in for name(args). */
 .lv-tool.lv-tool--summary .lv-tool-name,
 .lv-tool.lv-tool--summary .lv-tool-args {
   display: none;

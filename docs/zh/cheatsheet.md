@@ -501,7 +501,7 @@ def top_products(n: int = 10) -> str:
 
 ```js
 lovia.registerRenderer('kpis', { render(el, props) { /* 绘制 props */ } });
-lovia.registerToolView('order_status', { summary: (t) => `订单 ${t.args?.order_id}` });
+lovia.registerToolCard('order_status', { summary: (t) => `订单 ${t.args?.order_id}` });
 lovia.registerCommand('ticket', {
   description: '创建工单', argument: '标题', run: ({ args }) => openTicket(args),
 });

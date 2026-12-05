@@ -26,7 +26,7 @@ interface LoviaState {
 /** `lovia.on` event names and what each listener receives. */
 interface LoviaEvents {
   /** Another chat is on screen (null: a new one); also when a new chat gets saved. */
-  session: { sessionId: string | null };
+  chat: { sessionId: string | null };
   agent: { agent: string | null };
   /** A run began streaming into the chat: sent, or reattached after a reload. */
   'run-start': { sessionId: string | null };
@@ -137,7 +137,7 @@ interface LoviaApi {
   /** The renderer registered for `kind`, e.g. to wrap a built-in one. */
   getRenderer: typeof import('./js/render/components.js').getRenderer;
   /** Change how tool `name`'s cards (or, with '*', every other tool's) read. */
-  registerToolView: typeof import('./js/render/tool-views.js').registerToolView;
+  registerToolCard: typeof import('./js/render/tool-cards.js').registerToolCard;
   /** Add a button to messages' footers, or replace the one under `id`. */
   registerMessageAction(id: string, action: MessageAction): () => void;
   /** Draw every message's actions again, after the state their `when` or `pressed` read changed. */
@@ -174,7 +174,7 @@ interface LoviaApi {
   /** Show a new, empty chat (closing any view). */
   newChat(): void;
   /** Show chat `id` (closing any view). */
-  openSession(id: string): Promise<void>;
+  openChat(id: string): Promise<void>;
   /**
    * A transient notification. `timeout` is 1–2147483647 ms, or 0 to stay
    * until clicked (anything else throws a TypeError);

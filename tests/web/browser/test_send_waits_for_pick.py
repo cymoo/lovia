@@ -246,7 +246,7 @@ def test_leaving_mid_reply_while_a_pick_is_held(page: Any, url: str) -> None:
         lambda: runs(page, url, chat) == ["completed", "completed"],
         "the reply left behind did not finish",
     )
-    page.evaluate("id => window.lovia.openSession(id)", chat)
+    page.evaluate("id => window.lovia.openChat(id)", chat)
     answered(page, "ran on beta-1")
     expect(page.locator(CHIP)).to_have_text("Beta")
 

@@ -120,8 +120,8 @@ app = create_app(agent, lifespan=lifespan)
 
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `empty_title` / `empty_description` | lovia 默认文案（随用户语言） | 空白聊天页的文案；说明可以是若干短句组成的列表 |
-| `empty_examples` | `()` | 空白聊天页上的示例问题；点击后填入输入框，但不会自动发送 |
+| `welcome_title` / `welcome_description` | lovia 默认文案（随用户语言） | 欢迎区（空白聊天页）的文案；说明可以是若干短句组成的列表。在这里设的值是一个字符串，所有语言下都显示它；要按语言给文案，就不设这两项，改设 `messages[lang]["welcome.title"]` / `["welcome.description"]`（见[文案与语言](#文案与语言)） |
+| `welcome_examples` | `()` | 欢迎区上的示例问题；点击后填入输入框，但不会自动发送 |
 | `login_url` | `None` | 使用 `auth=` 时未登录用户的跳转地址（见[认证](#认证)） |
 | `assets` | `None` | 你的 UI 目录：`index.html` 覆盖模板、样式表、图片、脚本（见[定制页面](#定制页面)） |
 | `scripts` | `()` | 页面启动前导入的 JS 模块，例如组件渲染器（见[扩展脚本](#扩展脚本)） |
@@ -136,7 +136,7 @@ from lovia.web import ChatUI, create_app
 app = create_app(
     agent,
     title="Acme",
-    ui=ChatUI(empty_title="问问 Acme", empty_examples=["总结今天的工单"]),
+    ui=ChatUI(welcome_title="问问 Acme", welcome_examples=["总结今天的工单"]),
 )
 ```
 
@@ -204,7 +204,7 @@ lovia 把这个目录挂在 `<app>/ui/` 下。除模板（`*.html`）和以点�
 
 两个可运行的示例把这些串了起来：`examples/32_web_branding.py` 给页面换上品牌（logo、设计变量、
 block、文案、新增语言），`examples/33_web_extensions.py` 通过 `window.lovia` 扩展页面行为
-（工具视图、事件、页面动作）。
+（工具卡片、事件、页面动作）。
 
 ### 模板 block
 
@@ -325,7 +325,7 @@ ui = ChatUI(
 ### 扩展脚本
 
 `ChatUI(scripts=[...])` 列出的 ES 模块会在页面**启动之前**导入，所以它们注册的内容（比如
-[组件渲染器](#ui-组件)、[工具视图](#工具视图)）在首次渲染时就已就位。脚本通过 `window.lovia`
+[组件渲染器](#ui-组件)、[工具卡片](#工具卡片)）在首次渲染时就已就位。脚本通过 `window.lovia`
 和页面打交道，这是页面唯一公开的脚本接口；其余模块都属于内部实现。0.9.360 之后它们按功能分进了
 子目录，[Web UI 模块](web-js-layout.md)列出了每个旧路径对应的新路径。
 
@@ -337,13 +337,13 @@ ui = ChatUI(
 | `on(event, fn)` | 监听[事件](#事件)；返回一个取消监听的函数 |
 | `send(text)` | 以用户身份发送 `text`；有运行在进行时，会排队到下一轮 |
 | `setDraft(text)` | 把 `text` 放进输入框，由用户修改后发送 |
-| `newChat()` / `openSession(id)` | 打开一个新对话 / 打开对话 `id`，并关闭视图 |
+| `newChat()` / `openChat(id)` | 打开一个新对话 / 打开对话 `id`，并关闭视图 |
 | `toast(text, { type, timeout, action })` | 短暂提示；`type` 为 `"info"`（默认）或 `"error"`；`timeout` 为 1–2147483647 毫秒，`0` 表示一直显示到被点掉；`action: { label, run }` 加一个按钮，点击时运行 `run` 并关闭提示 |
 | `fetch(path, init)` | 用来请求应用路由（你自己的，或 [HTTP API](http-api.md) 的）的 `fetch`：`path` 以 `/` 开头，会加上[路径前缀](#部署在路径前缀下)；遇到 401 时走页面的登录处理 |
 | `url(path)` | 应用内路径对应的 URL，已加上路径前缀，用于 `<img src>`、`EventSource`、链接 |
 | `t(key, params)` | 当前语言下的界面文案，包括你[自己的 key](#文案与语言) |
 | `registerRenderer(kind, renderer)` / `getRenderer(kind)` | [UI 组件](#ui-组件) |
-| `registerToolView(name, view)` | [工具视图](#工具视图) |
+| `registerToolCard(name, card)` | [工具卡片](#工具卡片) |
 | `registerMessageAction(id, action)` / `refreshMessageActions()` | [消息操作](#消息操作) |
 | `registerCommand(name, command)` | [命令](#命令) |
 | `registerView(id, view)` / `openView(target)` / `closeView()` | [视图](#视图) |
@@ -384,7 +384,7 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 
 | 事件 | payload | 触发时机 |
 | --- | --- | --- |
-| `session` | `{ sessionId }` | 屏幕上换了一个对话（`null` 表示新对话）；新对话首次保存时也会触发 |
+| `chat` | `{ sessionId }` | 屏幕上换了一个对话（`null` 表示新对话）；新对话首次保存时也会触发 |
 | `agent` | `{ agent }` | 用户切换了 agent |
 | `run-start` | `{ sessionId }` | 一次运行开始在对话里流式输出：用户发送，或刷新后重新接上 |
 | `run-end` | `{ sessionId, status, usage }` | 对话不再流式输出这次运行。`status`：`done`（已回答）、`error`、`cancelled`（用户停止）、`detached`（用户切换了对话或连接断开，服务端可能还在运行）或 `waiting`（运行因审批卡片而暂停，回答卡片即可续跑）。`usage` 是已回答运行的 token 用量，否则为 `null` |
@@ -397,20 +397,20 @@ lovia.on('run-end', ({ status, usage }) => {
 });
 ```
 
-### 工具视图
+### 工具卡片
 
-每次工具调用都显示为一张卡片：一行写着名字和参数，展开后是参数和结果。`registerToolView`
+每次工具调用都显示为一张卡片：一行写着名字和参数，展开后是参数和结果。`registerToolCard`
 可以改变某个工具卡片的呈现方式——适合你无法控制的工具（比如 MCP 服务器），也适合面向终端用户的
 部署：`order_status(id: …)` 对他们没有意义。lovia 自带的工具已经这样显示——「读取文件 a.md」
-「$ ls -la」「搜索网页 “…”」——你注册的视图（包括 `'*'` 兜底）优先于它们：
+「$ ls -la」「搜索网页 “…”」——你注册的卡片（包括 `'*'` 兜底）优先于它们：
 
 ```js
-// 代替 name(args) 的一行摘要，作用于所有没有专属视图的工具；返回 null 交给下一层
+// 代替 name(args) 的一行摘要，作用于所有没有专属卡片的工具；返回 null 交给下一层
 // （lovia 自带工具有自己的一行），最后才是 name(args)。
 const labels = { order_status: '正在查询订单' };
-lovia.registerToolView('*', { summary: (tool) => labels[tool.name] ?? null });
+lovia.registerToolCard('*', { summary: (tool) => labels[tool.name] ?? null });
 
-lovia.registerToolView('web_search', {
+lovia.registerToolCard('web_search', {
   summary: (tool) =>
     tool.status === 'done' ? `已搜索「${tool.args?.query}」` : `正在搜索「${tool.args?.query}」…`,
   // 绘制卡片主体；`tool` 每次变化都会重新调用。
@@ -431,20 +431,20 @@ lovia.registerToolView('web_search', {
 });
 ```
 
-| `view` 字段 | 说明 |
+| `card` 字段 | 说明 |
 | --- | --- |
-| `summary(tool)` | 代替 `name(args)` 的一行摘要；返回 `null` 或 `undefined` 时依次交给 `'*'` 视图、lovia 自带的一行、`name(args)`。鼠标悬停时显示它代表的调用 |
+| `summary(tool)` | 代替 `name(args)` 的一行摘要；返回 `null` 或 `undefined` 时依次交给 `'*'` 卡片、lovia 自带的一行、`name(args)`。鼠标悬停时显示它代表的调用 |
 | `render(el, tool, ctx)` | 把卡片主体画进 `el`。约定和[组件渲染器](#ui-组件)相同（`ctx`、可选的清理函数），原始结果仍可通过 "Source" 开关查看 |
 | `snapshot(tool, ctx)` | 用于对话 HTML 导出的静态 HTML |
 
 - `tool` 是这次调用的冻结快照：`id`、`key`（这张卡片自己的编号，在页面内唯一——有的服务商会复用 `id`）、`name`、`args`（已解析；超过 256 KB 或无法解析时没有）、
   `status`（`running`、`awaiting` 等待用户、`done`、`error`）、`result`（结束后的输出文本）、
-  `isError`、`images`。它每次变化，视图的函数都会重新调用。
-- 工具名的专属视图优先于 `'*'` 视图，而且逐个字段回退：只有 `summary` 的视图仍会用 `'*'` 视图的
+  `isError`、`images`。它每次变化，卡片的函数都会重新调用。
+- 工具名的专属卡片优先于 `'*'` 卡片，而且逐个字段回退：只有 `summary` 的卡片仍会用 `'*'` 卡片的
   `render`。
-- 结果本身是 [UI 组件](#ui-组件)的，仍按那个组件绘制；视图的 `summary` 照样生效。
+- 结果本身是 [UI 组件](#ui-组件)的，仍按那个组件绘制；卡片的 `summary` 照样生效。
 - 隐藏某个工具的卡片是 CSS 的事（`[data-part="tool"][data-tool="…"]`，见[样式](#样式)），
-  不归视图管。
+  不归注册的卡片管。
 - 以 `lovia.` 开头的 kind 归 lovia 自己使用，不要在这些名字下注册渲染器。
 
 ### 消息操作
@@ -567,7 +567,7 @@ lovia.registerView('dashboard', {
 - **链接。** 普通点击指向 `?view=<id>[/<path>]` 的链接，就在原地打开视图；中键或 ⌘/Ctrl 点击
   会在新标签页打开，新页面启动后直接显示该视图。`?view=`（空值）回到对话。请写成上面的相对形式，
   这样部署在[路径前缀下](#部署在路径前缀下)也成立。消息里的链接不会被拦截：模型输出不能驱动导航。
-- **回到对话。** 点击任意对话（包括当前对话）、开始新对话、`lovia.openSession`、`lovia.newChat`
+- **回到对话。** 点击任意对话（包括当前对话）、开始新对话、`lovia.openChat`、`lovia.newChat`
   和 `lovia.closeView()` 都会关闭视图。`lovia.send` 不会：消息照常发到下面的对话。视图打开期间
   如果对话开始等用户（审批、提问），页面会提示。在手机上，打开视图或对话都会收起侧栏抽屉。
 - **显示什么。** 顶栏保留，显示视图的标题和你在 `topbar_actions` 里放的内容；属于对话的部分会隐藏。

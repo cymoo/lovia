@@ -2,7 +2,7 @@
 
 内置页面的 JavaScript（`lovia/web/static/js/`）原先是一个目录里的约一百个文件。0.9.360
 之后的版本按功能分进了子目录，0.9.362 之后较大的目录又分了一层（见[第二次调整](#第二次调整)）。
-没有模块改变行为，变的只是所在目录，另有五个设置模块改了名。这一页写给
+没有模块改变行为，变的只是所在目录，另有五个设置模块改了名，`render/tool-views.js` 改成了 `render/tool-cards.js`。这一页写给
 绕过 [`window.lovia`](web-server.md#扩展脚本) 直接用到这些文件的人：按 URL 导入过某个模块、
 链接到某个文件，或者在工具里写了它的路径。
 
@@ -12,7 +12,8 @@
   `window.lovia` 的扩展不需要改。
 - 页面唯一的模块入口 **`js/main.js`**，以及 **`vendor/`**：
   `url_for('ui-assets', path='vendor/preact.js')` 等内置第三方文件都在原处。
-- 每个模块的导出；文件名也没变，[第二次调整](#第二次调整)里的五个设置模块除外。
+- 每个模块的导出；文件名也没变，[第二次调整](#第二次调整)里的五个设置模块和 `render/tool-views.js`
+  除外（后者现在是 `render/tool-cards.js`，导出随之改名：`registerToolCard`、`toolCardField` 等）。
 
 ## 新的布局
 
@@ -123,7 +124,7 @@
 | `js/tables.js` | `js/render/tables.js` |
 | `js/task-view.js` | `js/background/task-view.js` |
 | `js/toast.js` | `js/ui/toast.js` |
-| `js/tool-views.js` | `js/render/tool-views.js` |
+| `js/tool-views.js` | `js/render/tool-cards.js` |
 | `js/tools.js` | `js/render/tools.js` |
 | `js/ui.js` | `js/ui/ui.js`；0.9.362 起拆为 `js/ui/theme.js`、`layout.js`（侧栏与栏宽）、`dialog.js`、`menu.js` 和 `copy.js` |
 | `js/util.js` | `js/core/util.js` |
@@ -140,7 +141,8 @@
 
 0.9.362 之后，输入框、语音输入和审批卡片在 `chat/` 里各有自己的子目录，文件查看器在 `files/`
 里有了子目录，后台标签页从 `files/` 移到了 `background/`。五个设置模块改了名，让每个设置页都是
-`<name>-pane.js`（决定什么）加 `<name>-pane-view.js`（怎么画）。上面第一张表给出的已经是每个模块
+`<name>-pane.js`（决定什么）加 `<name>-pane-view.js`（怎么画）；`render/tool-views.js` 也随
+`lovia.registerToolCard` 改名为 `render/tool-cards.js`。上面第一张表给出的已经是每个模块
 现在的路径；这张表供手里是 0.9.360 到 0.9.362 之间路径的人对照。
 
 | 0.9.360 到 0.9.362 | 现在 |
@@ -190,6 +192,7 @@
 | `js/files/viewer-chrome-view.js` | `js/files/viewer/viewer-chrome-view.js` |
 | `js/files/viewer-chrome.js` | `js/files/viewer/viewer-chrome.js` |
 | `js/files/viewer-model.js` | `js/files/viewer/viewer-model.js` |
+| `js/render/tool-views.js` | `js/render/tool-cards.js` |
 | `js/settings/appearance.js` | `js/settings/appearance-pane-view.js` |
 | `js/settings/assistant-config.js` | `js/settings/assistant-pane-view.js` |
 | `js/settings/looks.js` | `js/settings/appearance-pane.js` |

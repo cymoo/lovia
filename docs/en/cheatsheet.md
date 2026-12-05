@@ -516,11 +516,11 @@ def top_products(n: int = 10) -> str:
 ```
 
 The page's scripts use `window.lovia` — renderers for your own kinds, tool
-views, slash commands, and whole views beside the chat:
+cards, slash commands, and whole views beside the chat:
 
 ```js
 lovia.registerRenderer('kpis', { render(el, props) { /* draw props */ } });
-lovia.registerToolView('order_status', { summary: (t) => `Order ${t.args?.order_id}` });
+lovia.registerToolCard('order_status', { summary: (t) => `Order ${t.args?.order_id}` });
 lovia.registerCommand('ticket', {
   description: 'Open a ticket', argument: 'Subject', run: ({ args }) => openTicket(args),
 });

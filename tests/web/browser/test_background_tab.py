@@ -76,7 +76,7 @@ def stop(page: Any, title: str) -> Any:
 
 
 def switch_chat(page: Any, chat: str) -> None:
-    page.evaluate("id => window.lovia.openSession(id)", chat)
+    page.evaluate("id => window.lovia.openChat(id)", chat)
 
 
 def test_with_nothing_in_the_background_there_is_no_button_and_the_tab_says_so(

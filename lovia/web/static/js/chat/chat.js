@@ -15,6 +15,7 @@ import { changedFile, noteChanged } from './changed-files.js';
 import { icon } from '../ui/icons.js';
 import { openSettings } from '../settings/settings.js';
 import { clearFollowups, fetchFollowups, initFollowups, maybeRestoreFollowups } from './followups.js';
+import { frameErrorCode, humanizeError, settingsPageFor, waitingErrorCode } from './run-errors.js';
 import {
   cloneTemplate,
   renderMarkdownInto,
@@ -1250,12 +1251,7 @@ function addCallUsage(call) {
   updateContextMeter(_runUsage);
 }
 
-// The error codes a person fixes in the model settings, not by waiting.
-const SETTINGS_FIXABLE = new Set(['provider_auth', 'network', 'images_refused']);
-// lovia's own hint on a refused request that carried images, by its first
-// sentence (runtime/model_turn.py): shown as `images_refused`, a code of this
-// page's, so it is said in the reader's language.
-const IMAGES_REFUSED = /(^|hint: )This request carried images/;
+// ---- A run's errors: what they say is run-errors.js's ---------------------
 /** The code of the run's last `error` event, for the continue row's offer. */
 let _lastErrorCode = '';
 
@@ -1277,7 +1273,8 @@ function appendContinueRow({ quiet = false } = {}) {
     hint.textContent = t('chat.sendToContinue');
     node.appendChild(hint);
   }
-  if (store.canConfigure && SETTINGS_FIXABLE.has(_lastErrorCode)) {
+  const fix = store.canConfigure ? settingsPageFor(_lastErrorCode) : null;
+  if (fix === 'models') {
     const settings = document.createElement('button');
     settings.type = 'button';
     settings.className = 'lv-btn lv-btn-ghost lv-btn-sm';
@@ -1285,8 +1282,7 @@ function appendContinueRow({ quiet = false } = {}) {
     settings.addEventListener('click', () => openSettings('models'));
     node.appendChild(settings);
   }
-  // Out of turns: the limit is file-only, and that page says where.
-  if (store.canConfigure && _lastErrorCode === 'max_turns') {
+  if (fix === 'assistant') {
     const limit = document.createElement('button');
     limit.type = 'button';
     limit.className = 'lv-btn lv-btn-ghost lv-btn-sm';
@@ -1328,11 +1324,7 @@ function showInterrupted(waiting) {
     startAssistantTurn();
     store.turnNode?.classList.remove('lv-streaming');
   }
-  const reason = waiting.reason ?? '';
-  // The stored text is the exception's own, its hint folded in.
-  _lastErrorCode = IMAGES_REFUSED.test(waiting.error ?? '')
-    ? 'images_refused'
-    : waiting.code || (reason === 'max_turns' || reason === 'budget' ? reason : '');
+  _lastErrorCode = waitingErrorCode(waiting);
   appendErrorNotice(waiting.error || t('chat.runStopped'), _lastErrorCode);
   appendContinueRow({ quiet: true });
 }
@@ -1344,50 +1336,6 @@ function showInterrupted(waiting) {
  */
 function showLastError(error) {
   showInterrupted({ reason: 'error', error: error.message, code: error.code });
-}
-
-// ---- Error humanizing ---------------------------------------------------
-// Raw provider/network errors ("429 Too Many Requests", "Failed to fetch")
-// mean nothing to most users. Map the recognizable ones onto a sentence that
-// says what happened and what to do; the original text stays visible in
-// small print — friendly must never mean information destroyed.
-// The server classifies what it can (lovia/web/errors.py); the patterns below
-// cover what it can't (quota wording) and servers that send no code.
-/** @type {Record<string, string>} */
-const ERROR_CODE_HINTS = {
-  server_token: t('err.serverToken'),
-  rate_limited: t('err.rateLimit'),
-  provider_auth: t('err.auth'),
-  overloaded: t('err.overloaded'),
-  timeout: t('err.timeout'),
-  // The server's `network` is lovia → provider; err.network (below) is the
-  // browser → lovia leg.
-  network: t('err.providerNetwork'),
-  images_refused: t('err.imagesRefused'),
-};
-/** @type {Array<[RegExp, string]>} */
-const ERROR_HINTS = [
-  [/rate.?limit|too many requests|\b429\b/i, t('err.rateLimit')],
-  [/unauthorized|forbidden|api.?key|authenticat|\b401\b|\b403\b/i, t('err.auth')],
-  [/quota|billing|insufficient|credit/i, t('err.quota')],
-  [/overloaded|service unavailable|\b529\b|\b503\b/i, t('err.overloaded')],
-  [/timed?.?out|timeout/i, t('err.timeout')],
-  [/failed to fetch|networkerror|load failed|fetch failed/i, t('err.network')],
-];
-
-// The friendly sentence for a raw error, or null when it's unrecognized
-// (callers then show the raw message alone).
-/**
- * @param {unknown} message
- * @param {string} [code] the server's error code, when it sent one
- */
-function humanizeError(message, code) {
-  if (code && ERROR_CODE_HINTS[code]) return ERROR_CODE_HINTS[code];
-  const msg = String(message ?? '');
-  for (const [re, hint] of ERROR_HINTS) {
-    if (re.test(msg)) return hint;
-  }
-  return null;
 }
 
 // A run-level error that the run itself recovers from — most commonly a tool
@@ -2526,7 +2474,7 @@ async function applyEvent({ event, data }, stream) {
       // Before the run's first turn its input has not passed the agent's
       // input guardrails, and a refusal leaves it unstored.
       if (data.code === 'guardrail' && !stream.turnStarted) forgetRefusedInput();
-      _lastErrorCode = IMAGES_REFUSED.test(data.hint ?? '') ? 'images_refused' : (data.code ?? '');
+      _lastErrorCode = frameErrorCode(data);
       appendErrorNotice(data.hint ? `${message} — ${data.hint}` : message, _lastErrorCode);
       break;
     }

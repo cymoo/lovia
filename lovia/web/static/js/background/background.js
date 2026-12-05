@@ -7,11 +7,11 @@
 // (`background_cleared`, from the chat's detail; PATCHed here).
 //
 // The tasks come with the session list (sidebar/navigate.js keeps
-// `currentTasks`, sidebar/run-watch.js the live runs); the commands are fetched here, when the server says they
-// changed (`processes_changed`) and when the list comes into view. The only
-// polls are for what no event tells: an open detail's (process-view.js,
-// task-view.js), and the steps of tasks and last lines of commands at work
-// while the list is on screen.
+// `currentTasks`, sidebar/run-watch.js the live runs); the commands are
+// fetched here, when the server says they changed (`processes_changed`) and
+// when the list comes into view. The only polls are for what no event tells:
+// an open detail's (process-view.js, task-view.js), and the steps of tasks
+// and last lines of commands at work while the list is on screen.
 // The list's rules are background-items.js's; background-view.js draws them.
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';

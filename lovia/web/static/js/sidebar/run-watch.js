@@ -302,8 +302,8 @@ export function initEventStream() {
       store.emit('processes-changed', d);
     } catch { /* malformed payload — the next list load resyncs */ }
   });
-  // The model configuration changed (this tab or another): model-config.js
-  // owns the reaction (chip label, config cache, agent refetch).
+  // The model configuration changed (this tab or another): settings/config.js
+  // owns the reaction (config cache, agent refetch; the chip redraws from it).
   es.addEventListener('config_changed', (e) => {
     try {
       store.emit('config-changed', JSON.parse(e.data));

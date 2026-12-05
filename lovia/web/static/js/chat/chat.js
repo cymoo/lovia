@@ -762,13 +762,14 @@ function resetChatView() {
 // history the same way.
 
 /**
+ * @param {HTMLElement | null} bubble The reply the card goes under.
  * @param {{ id: string, name: string, arguments: string, reason?: string, scopes?: string[], granted?: boolean, expires_at?: number | null }} call
  * @param {{ restored?: boolean, draft?: import('./approvals/approval-card.js').CardDraft | null }} [opts]
  *   `restored`: drawn with the chat's history, not just asked — no
  *   announcement, no focus. `draft`: what the card starts from.
  */
-function appendApproval(call, { restored = false, draft = null } = {}) {
-  if (!store.bubble) return;
+function appendApproval(bubble, call, { restored = false, draft = null } = {}) {
+  if (!bubble) return;
   const scopes = call.scopes ?? [];
   // Newest wins: a provider may reuse a call id across turns, and a frame is
   // always about the latest request under it — a resumed run asking a
@@ -811,17 +812,15 @@ function appendApproval(call, { restored = false, draft = null } = {}) {
       if (store.sessionId !== sessionId || entry?.call !== call || entry.settled) return;
       findToolNode(call.id)?.querySelector('summary > .lv-tool-approval')?.remove();
       toast(t('approval.notSent'), { type: 'error' });
-      const bubble = store.bubble;
-      if (entry.suspended) store.bubble = entry.bubble ?? bubble;
-      appendApproval(call, { restored: !!entry.suspended, draft: left });
+      const under = entry.suspended ? entry.bubble ?? store.bubble : store.bubble;
+      appendApproval(under, call, { restored: !!entry.suspended, draft: left });
       if (entry.suspended) suspendApproval(call.id);
-      store.bubble = bubble;
     },
   }, draft);
   const entry = store.approvals.get(call.id);
   entry.card = node;
-  entry.bubble = store.bubble;
-  appendBubbleContent(store.bubble, node);
+  entry.bubble = bubble;
+  appendBubbleContent(bubble, node);
   closeBody();
   scrollDown();
   if (restored) return;
@@ -900,11 +899,8 @@ function showWaitingCard(call) {
   const bubbles = document.querySelectorAll('#transcript .lv-turn:not(.lv-user) .lv-bubble');
   const bubble = /** @type {HTMLElement | undefined} */ (bubbles[bubbles.length - 1]);
   if (!bubble || store.streaming) return;
-  const prev = store.bubble;
-  store.bubble = bubble;
-  appendApproval({ ...call, expires_at: null }, { restored: true });
+  appendApproval(bubble, { ...call, expires_at: null }, { restored: true });
   suspendApproval(call.id);
-  store.bubble = prev;
 }
 
 /**
@@ -2651,7 +2647,7 @@ async function applyEvent({ event, data }, stream) {
     }
 
     case 'approval_required':
-      appendApproval(data);
+      appendApproval(store.bubble, data);
       break;
 
     case 'approval_resolved':

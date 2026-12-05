@@ -1,7 +1,8 @@
 // Settings → Skills with Preact: the precedence-ordered skill-directory list
 // with per-directory discovery (what each root contributes). Add/remove
 // applies immediately — the server rebuilds the agent on every write — and
-// the list is read again after each. What it decides is skills-pane.js's.
+// the list is read again once the last one is saved. What it decides is
+// skills-pane.js's.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
@@ -11,6 +12,7 @@ import { GhostButton, ReadOnlyNotice, TextInput, cls, message } from '../ui/form
 import { html } from '../ui/preact-html.js';
 import { restoredDirs, rootMeta, withDir, withoutDir } from './skills-pane.js';
 import { cfg, loadConfig } from './model-config.js';
+import { saveQueue } from './save-queue.js';
 
 /** @typedef {import('./skills-pane.js').SkillRoot} SkillRoot */
 /**
@@ -23,8 +25,16 @@ let _reads = 0;
 
 function SkillsPane() {
   const [view, setView] = useState(/** @type {View} */ ({ name: 'loading' }));
-  // A save already on its way: Add and Remove do nothing meanwhile.
-  const saving = useRef(false);
+  // Saves run one at a time, in the order made, each on the list as the one
+  // before it left it; the list is read again once none is left on its way.
+  const [queue] = useState(() =>
+    saveQueue({
+      failed: (err) => toast(message(err), { type: 'error' }),
+      refresh: loadConfig,
+      redraw: () => {}, // the read at the end of `save` draws it
+    }),
+  );
+  const waiting = useRef(0);
 
   // Each read draws the pane anew, from the "…" on.
   async function read() {
@@ -40,21 +50,21 @@ function SkillsPane() {
     setView({ name: 'ready', scan, config: cfg(), n: ++_reads });
   }
 
-  /** @param {string[] | null} next */
-  const save = async (next) => {
-    if (!next || saving.current) return;
-    saving.current = true;
-    try {
+  /**
+   * Queue a change: what it makes of the list as saved by then (null: nothing
+   * to save). A refusal is a toast: the read after it puts the list back.
+   * @param {(dirs: string[]) => string[] | null} change
+   */
+  const save = async (change) => {
+    waiting.current++;
+    await queue(async () => {
+      const next = change(cfg().skills.dirs);
+      if (!next) return;
       await api.setSkills({ dirs: next });
       await loadConfig();
       toast(t('cfg.saved'));
-    } catch (err) {
-      // The read below puts the list back, so the error must outlive it — a
-      // toast, matching the model-list actions.
-      toast(message(err), { type: 'error' });
-    }
-    saving.current = false;
-    void read();
+    });
+    if (!--waiting.current) void read();
   };
 
   useLayoutEffect(() => {
@@ -76,7 +86,7 @@ function SkillsPane() {
 /**
  * The list as read, with the config as it was then.
  * @param {{ scan: { roots: SkillRoot[], defaults: string[] }, config: any,
- *   save: (next: string[] | null) => Promise<void> }} props
+ *   save: (change: (dirs: string[]) => string[] | null) => Promise<void> }} props
  */
 function SkillsList({ scan, config, save }) {
   /** @type {string[]} */
@@ -84,8 +94,11 @@ function SkillsList({ scan, config, save }) {
   const off = !config.writable;
   const [path, setPath] = useState('');
   const pathInput = useRef(/** @type {HTMLInputElement | null} */ (null));
-  // What the field shows, not only what `input` events said.
-  const submit = () => void save(withDir(dirs, pathInput.current?.value ?? path));
+  const submit = () => {
+    // What the field shows, not only what `input` events said.
+    const typed = pathInput.current?.value ?? path;
+    if (typed.trim()) void save((now) => withDir(now, typed));
+  };
   const restore = restoredDirs(scan.defaults, dirs);
   return html`
     <div class="lv-cfg-pane-title">${t('cfg.skillsTitle')}</div>
@@ -99,7 +112,7 @@ function SkillsList({ scan, config, save }) {
             key=${root.path}
             root=${root}
             off=${off}
-            onRemove=${() => void save(withoutDir(dirs, root.path))}
+            onRemove=${() => void save((now) => withoutDir(now, root.path))}
           />
         `,
       )}
@@ -132,7 +145,7 @@ function SkillsList({ scan, config, save }) {
       <${GhostButton}
         label=${t('cfg.skillsRestore')}
         disabled=${off}
-        onClick=${() => void save(restore)}
+        onClick=${() => void save((now) => restoredDirs(scan.defaults, now))}
       />
     `}
   `;

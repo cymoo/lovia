@@ -47,18 +47,29 @@ function openChat(sid) {
 
 // ---- actions shared by the list and a schedule's page ------------------------
 
+/** The schedules whose pause or resume is on its way. @type {Set<string>} */
+const _toggling = new Set();
+
 /**
  * Pause or resume. The answer reaches whatever page is open by then, not
- * only the one the switch was on.
+ * only the one the switch was on. One at a time per schedule: a switch
+ * pressed again meanwhile, on its row or its page, does nothing (it is not
+ * disabled, which would drop its focus).
  * @param {Row} s @param {boolean} on
+ * @returns {Promise<boolean>} Whether it was sent.
  */
 async function setActive(s, on) {
+  if (_toggling.has(s.id)) return false;
+  _toggling.add(s.id);
   try {
     await api.setScheduleActive(s.id, on);
   } catch (err) {
     toast(err.message || t('sched.updateFailed'), { type: 'error' });
+  } finally {
+    _toggling.delete(s.id);
   }
   store.emit('schedules-changed');
+  return true;
 }
 
 /** @param {Row} s @param {() => void} done */
@@ -252,8 +263,8 @@ function ScheduleRow({ s, data, env, refresh }) {
             on=${row.toggle.on}
             label=${row.toggle.label}
             onChange=${async (/** @type {boolean} */ on) => {
-              await setActive(s, on);
-              _aim = s.id; // before the redraw it asked for (150 ms on)
+              // Set before the redraw it asked for (150 ms on).
+              if (await setActive(s, on)) _aim = s.id;
             }}
           />
         `}

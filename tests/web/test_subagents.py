@@ -74,7 +74,8 @@ async def test_a_chats_later_run_numbers_its_tasks_on() -> None:
 
 
 class GatedProvider:
-    """Blocks every model call until ``gate`` is set, then delegates."""
+    """Blocks every model call until ``gate`` is set, then delegates;
+    ``called`` is set once a call has begun."""
 
     name = "gated"
     model = None
@@ -83,10 +84,12 @@ class GatedProvider:
     def __init__(self, inner: ScriptedProvider, gate: asyncio.Event) -> None:
         self.inner = inner
         self.gate = gate
+        self.called = asyncio.Event()
 
     async def stream(
         self, entries: list[TranscriptEntry], **kwargs: Any
     ) -> AsyncIterator[ModelDelta]:
+        self.called.set()
         await self.gate.wait()
         async for delta in self.inner.stream(entries, **kwargs):
             yield delta
@@ -139,10 +142,16 @@ async def _task_of(deps: Any, parent: str, *, live: bool = False) -> Any:
 
 
 async def _shut_down_mid_task(
-    deps: Any, agent: Any, sid: str, *, parent_idle: bool
+    deps: Any,
+    agent: Any,
+    sid: str,
+    *,
+    parent_idle: bool,
+    started: asyncio.Event | None = None,
 ) -> Any:
     """Run ``agent`` in chat ``sid`` and shut the server down while its task
-    runs (and, with ``parent_idle``, its own run is over); the task's chat."""
+    runs (and, with ``parent_idle``, its own run is over; with ``started``,
+    once that is set); the task's chat."""
     await deps.store.upsert(sid, agent="bot", title="chat")
     await deps.supervisor.start(
         session_id=sid,
@@ -156,6 +165,8 @@ async def _shut_down_mid_task(
     task = await _task_of(deps, sid, live=True)
     if parent_idle:
         await _poll(lambda: _none(deps.supervisor.get(sid)))
+    if started is not None:
+        await asyncio.wait_for(started.wait(), 5.0)
     await deps.supervisor.shutdown(grace=1.0)
     return task
 
@@ -188,9 +199,14 @@ async def test_a_shutdown_keeps_a_running_tasks_report_and_starts_nothing() -> N
     provider = ScriptedProvider(
         [call("spawn_subagent", {"prompt": "first"}), text("bye"), text("noted")]
     )
-    agent = Agent(name="bot", model=provider, plugins=[Subagents(_never_answers())])
+    child = _never_answers()
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(child)])
     deps = _app(agent).state.deps
-    task = await _shut_down_mid_task(deps, agent, "s1", parent_idle=True)
+    # Once the task has begun its turn: a shutdown before that leaves it
+    # nothing to go on from, and its report says so instead.
+    task = await _shut_down_mid_task(
+        deps, agent, "s1", parent_idle=True, started=child.model.called
+    )
 
     # Written by the time shutdown returns: the store closes right after.
     (report,) = await _reports(deps, "s1")

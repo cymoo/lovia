@@ -94,10 +94,6 @@ import { noteEvent, openStream, requestStop, streamEnd } from './run-session.js'
 import { createHistory, loadEarlier, loadHistory, refetchedHistory } from './history-window.js';
 import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './chat-attachments.js';
 
-// Moved to the modules above; still exported from here.
-export { highlightCode, initContextRing, renderEmptyState };
-export { showGrants } from './chat-approvals.js';
-
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
 // The same test as the files-changed card, so the two never disagree: a call
 // that returned without changing anything (old == new) touches nothing.

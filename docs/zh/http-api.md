@@ -95,7 +95,7 @@ app.mount("/lovia", lovia_app)            # 页面位于 /lovia/，API 位于 /l
 会以运行错误 `provider_auth` 出现。
 
 直接挂载 `build_api_router` 时，需要自行添加认证依赖，例如
-`lovia.web.auth.token_dependency(token)` 或其他 FastAPI 依赖；健康检查也需要自己提供，
+`lovia.web.token_dependency(token)` 或其他 FastAPI 依赖；健康检查也需要自己提供，
 因为 `/healthz` 不属于该 router。
 
 `/api/docs` 和 `/api/openapi.json` 由 FastAPI 应用本身提供，不属于上述业务路由，默认保持
@@ -349,6 +349,13 @@ API 路由抛出的错误都使用同一种响应体：
 也会重放。如果客户端处理过慢导致连接关闭，恢复方式相同。以 `:` 开头的注释行是保活信号，
 应直接忽略。
 
+何时重连：对话的 `GET /api/sessions/{id}` 带有非空的 `active_run_id` 时，说明有 run 在跑；
+`/api/chat/approve` 或 `/api/chat/answer` 返回 `resumed: true` 时，说明一个挂起的 run 刚被恢复，
+还没有客户端连着。两种情况都 POST `/api/chat/reconnect` 来跟上它。
+
+客户端必须忽略不认识的内容：名字未知的 SSE 事件（这里和 `/api/events` 都是）、负载或 JSON
+响应里的未知字段、`/api/info` 的 `features` 里的未知 key。任何版本都可能新增这些，不算破坏性变更。
+
 ## 内置浏览器客户端
 
 `lovia/web/static/js/core/api.js` 是零依赖客户端，封装了聊天、Session、定时任务、Workspace 和
@@ -387,9 +394,9 @@ for await (const { event, data } of readSSE(res)) {
 - **聊天 SSE 由 POST 发起。** `/api/chat/stream` 和 `/api/chat/reconnect` 需要使用
   `fetch` + reader，不能使用原生 `EventSource`；`GET /api/events` 则专门供
   `EventSource` 使用。
-- **`tool_result` 里的 `result` 是原始值**（JSON-safe 形态），和
-  [`ToolCallCompleted`](streaming.md#工具与审批) 一样有双重性。需要结构化数据时读取
-  `result`，否则回退到字符串。
+- **`tool_result` 里的 `result` 是字符串**：模型收到的渲染结果
+  （[`ToolCallCompleted.output`](streaming.md#工具与审批)），不是工具的原始返回值。结构化结果
+  通过专门的帧（`todo`）或 [UI 组件](web-server.md#ui-组件)到达客户端。
 - **`snapshot` 按 Turn 记录，不按 token 记录。** 如果在回复中途重连，服务端会重新发送
   当前 Turn 已产生的 delta。客户端应按 Turn 做幂等渲染，或在收到 `snapshot` 后清空当前
   Turn 的临时内容。

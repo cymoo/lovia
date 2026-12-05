@@ -232,7 +232,10 @@ def _clean_token(token: str | None) -> str | None:
         return None
     cleaned = token.strip()
     if not cleaned:
-        raise ValueError("token must be non-empty")
+        raise UserError(
+            "token must be non-empty",
+            hint="pass a real token, or leave token= out to serve without one",
+        )
     return cleaned
 
 
@@ -399,17 +402,25 @@ def create_app(
     if not agents and config_runtime is None:
         # Without the reconfiguration API there is no way to ever add an
         # agent to this server — an empty mapping would serve nothing forever.
-        raise ValueError(
-            "agent_or_agents is empty; pass at least one agent "
-            "(an empty mapping is only valid with config_runtime=)"
+        raise UserError(
+            "agent_or_agents is empty",
+            hint="pass at least one agent, or call default_app() for a "
+            "server that Settings configures",
         )
 
     token = _clean_token(token)
     if token is not None and auth is not None:
-        raise ValueError("pass either token= or auth=, not both")
+        raise UserError(
+            "pass either token= or auth=, not both",
+            hint="token= is a shared secret lovia checks; auth= is your own "
+            "FastAPI dependency",
+        )
     if transcribe is not None and config_runtime is not None:
         # The runtime's Settings → Voice decides; this one would never run.
-        raise ValueError("pass either transcribe= or config_runtime=, not both")
+        raise UserError(
+            "pass either transcribe= or config_runtime=, not both",
+            hint="with config_runtime=, Settings → Voice picks the transcriber",
+        )
 
     if store is not None:
         chat_store = store
@@ -434,9 +445,10 @@ def create_app(
             for a in agents.values()
         )
     ):
-        raise ValueError(
+        raise UserError(
             "workspaces= switches a local workspace's mode, but no served "
-            "agent has one (Workspace.local(...))"
+            "agent has one",
+            hint="give an agent workspace=Workspace.local(...), or drop workspaces=",
         )
 
     deps = RouterDeps(

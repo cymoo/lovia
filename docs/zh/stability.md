@@ -27,7 +27,7 @@
 | `lovia.web` | 仅 Python API |
 
 **HTTP API**：[HTTP API](http-api.md) 中列出的路由、请求与响应结构、错误码和 SSE 帧，
-`/api/config` 与 `/api/config/*` 除外。
+`/api/config`、`/api/config/*` 与 `/api/originals*` 除外。
 
 **Web 页面**：[定制页面](web-server.md#定制页面)中列出的公开接口，即模板 block、设计变量、
 `data-part` 属性、`data-i18n` key 和 `window.lovia`。
@@ -52,7 +52,7 @@ transcript，工具视图、审批规则和评测也按名字匹配，所以给�
   `lovia.web` 未导出的部分。
 - 以 `_` 开头的名字。
 - 页面的 DOM 结构、CSS 类名、元素 id 和 JavaScript 模块（包括 `api.js`）。
-- `/api/config` 与 `/api/config/*` 路由：它们服务于 CLI 内置的设置界面。
+- `/api/config`、`/api/config/*` 与 `/api/originals*` 路由：它们服务于 CLI 内置的设置界面和文件面板。
 - 仍在实验阶段的语音输入：`POST /api/transcribe`、`create_app(transcribe=)` 和
   `lovia.web.transcribe`。
 - 写给模型或人看的文字：内置提示词、工具描述、压缩标记和日志消息。

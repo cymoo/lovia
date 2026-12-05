@@ -51,13 +51,15 @@ serve(default_app(workspace=".", customize=customize))
 | Settings (models, assistant, skills, MCP, web search), the model chip, first-run setup | Yes | No — you configure in code |
 | The project's `AGENTS.md` and `.agents/skills`, per chat | Yes | With `WorkspaceSwitch(agent_for=)` |
 | Permission-mode chip | Every mode the launch allows | With `workspaces=WorkspaceSwitch()` |
-| Max turns / follow-ups / approval timeout | `500` / on / 600 s | `200` / off / none |
+| Max turns / follow-ups / approval timeout | `500` / on / 60 s | `200` / off / none |
 | Chat history | `<home>/lovia.db` | `./.lovia/<agent>.db` |
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False,
-lock_workspace=False, db_path=None, customize=None, ...)`: the first five are
-the command line's own switches (`--home`, `DIR` or `--no-workspace` for
-`None`, `--readonly`, `--lock-workspace`, `--db`). The rest — `title`,
+lock_workspace=False, db_path=None, originals=True, customize=None, ...)`: the
+first five are the command line's own switches (`--home`, `DIR` or
+`--no-workspace` for `None`, `--readonly`, `--lock-workspace`, `--db`).
+`originals=False` keeps no earlier versions of the files a chat changes. The
+rest — `title`,
 `token`, `auth`, `ui`, `cors_origins`, `lifespan`, `run_deps`, `tracer` — are
 `create_app`'s, with the same meaning.
 
@@ -80,7 +82,7 @@ with `create_app`.
 
 ## `create_app()` and `serve()`
 
-`serve(target, *, host="127.0.0.1", port=8000, **uvicorn_kwargs)` runs an app
+`serve(target, *, host="127.0.0.1", port=8000, allowed_hosts=(), **uvicorn_kwargs)` runs an app
 from `create_app()`, or builds one with the defaults when given an Agent (or a
 `{name: agent}` mapping) directly — `serve(agent)` is the quickest start.
 Server options such as `log_level`, `ssl_certfile`, `workers`, and `root_path`

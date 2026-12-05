@@ -48,12 +48,12 @@ serve(default_app(workspace=".", customize=customize))
 | 设置页（模型、助手、技能、MCP、联网搜索）、模型按钮、首次配置引导 | 有 | 没有，在代码里配置 |
 | 项目的 `AGENTS.md` 和 `.agents/skills`，按对话加载 | 有 | 用 `WorkspaceSwitch(agent_for=)` |
 | 权限模式按钮 | 启动参数允许的每一种 | 传 `workspaces=WorkspaceSwitch()` |
-| 最大轮数 / 追问建议 / 审批超时 | `500` / 开 / 600 秒 | `200` / 关 / 不超时 |
+| 最大轮数 / 追问建议 / 审批超时 | `500` / 开 / 60 秒 | `200` / 关 / 不超时 |
 | 聊天记录 | `<home>/lovia.db` | `./.lovia/<agent>.db` |
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False, lock_workspace=False, db_path=None,
-customize=None, ...)`：前五个就是命令行的开关（`--home`、`DIR`（`None` 即 `--no-workspace`）、`--readonly`、
-`--lock-workspace`、`--db`）。其余的——`title`、`token`、`auth`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
+originals=True, customize=None, ...)`：前五个就是命令行的开关（`--home`、`DIR`（`None` 即 `--no-workspace`）、`--readonly`、
+`--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。其余的——`title`、`token`、`auth`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
 `tracer`——就是 `create_app` 的同名选项。
 
 `customize(agent)` 会拿到配置构建出的每个 Agent——助手 `lovia` 和它的后台子 Agent `lovia.sub`——并返回要托管的那个，
@@ -68,7 +68,7 @@ hook 里换进来的模型它们都不知道。想在代码里固定模型，就
 
 ## `create_app()` 与 `serve()`
 
-`serve(target, *, host="127.0.0.1", port=8000, **uvicorn_kwargs)` 运行由 `create_app()`
+`serve(target, *, host="127.0.0.1", port=8000, allowed_hosts=(), **uvicorn_kwargs)` 运行由 `create_app()`
 构建的应用；直接传入 Agent（或 `{name: agent}` 映射）时，则按默认选项构建应用，
 `serve(agent)` 是最快的启动方式。`log_level`、`ssl_certfile`、`workers`、`root_path`
 （[部署在代理后面时](#部署在路径前缀下)）等选项会原样传给 uvicorn。改用其他 ASGI 服务器时，

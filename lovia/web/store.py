@@ -1996,33 +1996,48 @@ class ChatStore:
     # survives eviction and restarts (schedule history, missed-completion
     # notices, a future runs view).
 
-    async def start_run(self, row: RunRow) -> None:
+    async def start_run(self, row: RunRow) -> Sequence[JsonObject]:
         """Insert a run record.
 
         Re-inserting an existing id — resuming an interrupted run — flips the
         row back to the new status while keeping the original ``started_at``
-        and ``source``, so the whole run stays one record.
+        and ``source``, so the whole run stays one record. Returns the
+        messages that waited with it (:meth:`queue_for_run`), oldest first:
+        they leave the record in this same write, and are the caller's to
+        deliver.
         """
-        await self._write(
-            f"INSERT INTO chat_runs ({_RUN_COLS}) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET status = excluded.status, "
-            "error = excluded.error, finished_at = excluded.finished_at, "
-            "waiting_for = excluded.waiting_for, error_code = excluded.error_code",
-            (
-                row.id,
-                row.session_id,
-                row.agent,
-                row.source,
-                row.status,
-                row.error,
-                row.started_at,
-                row.finished_at,
-                json.dumps(row.usage) if row.usage is not None else None,
-                json.dumps(row.waiting_for) if row.waiting_for is not None else None,
-                row.error_code,
-            ),
+        params = (
+            row.id,
+            row.session_id,
+            row.agent,
+            row.source,
+            row.status,
+            row.error,
+            row.started_at,
+            row.finished_at,
+            json.dumps(row.usage) if row.usage is not None else None,
+            json.dumps(row.waiting_for) if row.waiting_for is not None else None,
+            row.error_code,
         )
+
+        def _impl() -> Sequence[JsonObject]:
+            with self._meta._tx() as conn:
+                old = conn.execute(
+                    "SELECT waiting_for FROM chat_runs WHERE id = ?", (row.id,)
+                ).fetchone()
+                conn.execute(
+                    f"INSERT INTO chat_runs ({_RUN_COLS}) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET status = excluded.status, "
+                    "error = excluded.error, finished_at = excluded.finished_at, "
+                    "waiting_for = excluded.waiting_for, "
+                    "error_code = excluded.error_code",
+                    params,
+                )
+                waited = json.loads(old[0]) if old and old[0] else {}
+                return cast("Sequence[JsonObject]", waited.get("queued") or [])
+
+        return await self._meta._run(_impl)
 
     async def finish_run(
         self,
@@ -2100,15 +2115,18 @@ class ChatStore:
             (time.time(), json.dumps(waiting_for), run_id),
         )
 
-    async def queue_for_waiting(self, run_id: str, entry: JsonObject) -> bool:
-        """Add a message to what a ``waiting`` run reads once resumed; False
-        when it no longer waits (a resume took it meanwhile)."""
+    async def queue_for_run(self, run_id: str, entry: JsonObject) -> bool:
+        """Add a message to what a run stopped unfinished (``waiting`` or
+        ``interrupted``) reads once it starts again (:meth:`start_run` hands
+        it over); False when it is no longer stopped (a resume took it
+        meanwhile). The caller checks the chat still points at the run: one
+        discarded since never starts again, and its queue goes with it."""
 
         def _impl() -> bool:
             with self._meta._tx() as conn:
                 row = conn.execute(
                     "SELECT waiting_for FROM chat_runs "
-                    "WHERE id = ? AND status = 'waiting'",
+                    "WHERE id = ? AND status IN ('waiting', 'interrupted')",
                     (run_id,),
                 ).fetchone()
                 if row is None:

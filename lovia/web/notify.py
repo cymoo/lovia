@@ -14,6 +14,8 @@ run, a stopped one, one suspended on a card, one cut off, or an idle one.
 * suspended on a card → queue it with that run, read once the card is
   answered;
 * cut off, and nobody has continued it → the message continues that run;
+  unless a turn or budget limit cut it: lifting one is a person's call, so
+  the message waits with the run for their next message;
 * idle → start a clientless supervised run with the message as its input,
   recorded under ``source``, so the model reacts and the exchange persists;
   except in a subagent's task chat: nobody is there to read that run (a
@@ -23,8 +25,11 @@ run, a stopped one, one suspended on a card, one cut off, or an idle one.
   the message in the chat, as a run that cannot start for any other reason
   (its ``run_deps`` hook or its directory refused, no agent served) does;
 * the server is stopping → nothing starts or continues, and a live run is
-  on its way out: the message is kept in the chat (or queued with the card
-  its run is suspended on), to be read after the restart.
+  on its way out: the message is kept, to be read after the restart.
+
+A message kept while the chat's run is stopped unfinished (on a card, or cut
+off with a checkpoint) is kept with that run, not in the chat: see
+:func:`_hold`.
 
 Only a chat that is gone drops it: :func:`notify_chat` returns ``False``.
 
@@ -42,10 +47,17 @@ from ..messages import user
 from ..plugins.subagents import _MESSAGE
 from ..steering import Injected
 from ..transcript import InputEntry, entry_to_dict
+from ..types import JsonObject
 from .errors import WebError
 from .run_deps import RunTrigger, build_run_deps
 from .sse import SessionAppendedData
-from .waiting import find_interrupted, find_waiting, resume_interrupted
+from .waiting import (
+    RESUMABLE,
+    find_interrupted,
+    find_waiting,
+    interrupted_by,
+    resume_interrupted,
+)
 
 if TYPE_CHECKING:
     from .api.deps import RouterDeps
@@ -117,10 +129,8 @@ async def notify_chat(
             # it and is read once the card is answered. A fresh run would
             # take the suspended one's place, and a resume would only
             # suspend again: the card is the user's to answer.
-            entry = entry_to_dict(InputEntry(role="user", content=text, origin=origin))
-            if token is not None:  # kept, as a suspended run keeps its mailbox's
-                entry["token"] = token
-            if await deps.store.queue_for_waiting(waiting.record.id, entry):
+            entry = _queued_entry(text, origin, token)
+            if await deps.store.queue_for_run(waiting.record.id, entry):
                 log.info("%s: queued for session %s's waiting run", source, sid)
                 return True
             continue  # resumed meanwhile: the next attempt injects into it
@@ -137,6 +147,10 @@ async def notify_chat(
                 # "running", no run registered yet). The answer and what
                 # was queued with the card go first: try again then.
                 continue
+            if interrupted_by(interrupted.snapshot) in ("max_turns", "budget"):
+                # A limit is a person's to lift: the message waits with the
+                # run, and is read when their next message continues it.
+                return await keep()
             try:
                 resumed = await resume_interrupted(
                     deps,
@@ -273,6 +287,15 @@ async def _stopped(deps: "RouterDeps", sid: str) -> bool:
     return last is not None and last.status == "cancelled"
 
 
+def _queued_entry(text: str, origin: str, token: str | None) -> JsonObject:
+    """The message as a stopped run's record keeps it: with its token, as a
+    suspended run keeps its mailbox's."""
+    entry = entry_to_dict(InputEntry(role="user", content=text, origin=origin))
+    if token is not None:
+        entry["token"] = token
+    return entry
+
+
 async def _hold(
     deps: "RouterDeps",
     sid: str,
@@ -282,12 +305,17 @@ async def _hold(
     source: str,
     token: str | None = None,
 ) -> bool:
-    """Keep the message in the chat without starting a run: shown now, read
-    by the model with the next message the chat is sent. ``False``: the chat
-    is gone."""
+    """Keep the message for the chat without starting a run: in the chat
+    itself, shown now and read by the model with the next message the chat
+    is sent; or, while the chat's run is stopped unfinished (on a card, or
+    cut off), with that run, which reads it when it starts again. In the
+    chat it would sit above that run's turns, still in its checkpoint, and
+    a run that is discarded takes what waited for it along. ``False``: the
+    chat is gone."""
     # After a stopped run's own save, or the message would sit above the
     # turns it stopped in.
     await deps.supervisor.settle(sid)
+    store = deps.store
     async with deps._chat_alive(sid) as alive:
         if not alive:
             log.info("%s: session %s is gone; dropped", source, sid)
@@ -296,6 +324,25 @@ async def _hold(
         if live is not None:
             # Someone spoke again in the meantime: that run reads it.
             live.inject(text, origin=origin, token=token)
+            return True
+        run_id = await store.get_active_run_id(sid)
+        snapshot = (
+            await store.checkpointer.load(run_id)
+            if run_id and store.checkpointer is not None
+            else None
+        )
+        # Only a record that reads stopped takes it: a run a stop is still
+        # winding down reads "running", and leaves its turns in the chat.
+        if (
+            run_id
+            and snapshot is not None
+            and snapshot.status in RESUMABLE
+            and await store.queue_for_run(
+                await store.get_active_record_id(sid, run_id),
+                _queued_entry(text, origin, token),
+            )
+        ):
+            log.info("%s: queued for session %s's stopped run", source, sid)
             return True
         entry = InputEntry(role="user", content=text, origin=origin)
         await deps.session.append(sid, [entry])

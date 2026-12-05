@@ -90,7 +90,13 @@ from ..workspace.workspace import LocalWorkspace, WorkspaceSessionBinding
 from .run_deps import RUN_CLIENT, RUN_PROJECT, RUN_SERVER
 from .store import RunRow, grant_context
 from .subagents import as_fork, is_fork_run
-from .waiting import CHATS_OWN, find_interrupted, find_waiting, model_of_run
+from .waiting import (
+    CHATS_OWN,
+    find_interrupted,
+    find_waiting,
+    model_of_run,
+    queued_messages,
+)
 from .workspaces import ChatBinding
 
 if TYPE_CHECKING:
@@ -1034,7 +1040,7 @@ class RunController:
         # break the run itself.
         record_id = self.record_id
         try:
-            await store.start_run(
+            waited = await store.start_run(
                 RunRow(
                     id=record_id,
                     session_id=sid,
@@ -1047,6 +1053,15 @@ class RunController:
                     usage=None,
                 )
             )
+            # What waited with the run while it was stopped (on a card, or
+            # cut off) is read first: it arrived before whatever resumed the
+            # run, or was injected since. (No await: nothing slips between.)
+            if waited:
+                later = self.mailbox.drain()
+                for item in [*queued_messages(waited), *later]:
+                    self.mailbox.push(
+                        item.content, origin=item.origin, token=item.token
+                    )
         except Exception as exc:  # pragma: no cover - defensive
             log.warning("run record insert failed for %s: %s", sid, exc)
         log.info("run started: session=%s agent=%s", sid, self.agent_name)
@@ -1357,7 +1372,7 @@ class RunController:
                 # back in the mailbox. Recorded before the run leaves the
                 # registry, so no start can slip in while the chat looks idle.
                 # This is the record's one write: a report queued for it from
-                # here on goes straight to the row (queue_for_waiting).
+                # here on goes straight to the row (queue_for_run).
                 waiting_for["queued"] = [
                     _queued_entry(item) for item in self.mailbox.drain()
                 ]
@@ -1379,9 +1394,7 @@ class RunController:
                     # (No await between the last drain and the eviction below.)
                     while late := self.mailbox.drain():
                         for item in late:
-                            await store.queue_for_waiting(
-                                record_id, _queued_entry(item)
-                            )
+                            await store.queue_for_run(record_id, _queued_entry(item))
                 except Exception as exc:  # pragma: no cover - defensive
                     log.warning("run record write failed for %s: %s", sid, exc)
                 self.supervisor._kept[sid] = Kept(
@@ -1911,8 +1924,9 @@ class RunSupervisor:
 
         A run suspended on a card resumes with that card's answer in
         ``answers`` (by call id: the resumed run asks again, see
-        ``RunController._answers``) and the messages it had not read yet,
-        plus any new one, in ``inbox`` — read at its next turn.
+        ``RunController._answers``). ``inbox`` holds what the resumed run
+        reads at its next turn, after the messages that waited with it on
+        its record (the task takes those as it starts).
         ``fresh_allowance``: a person's message asked for the resume, so its
         turn and budget limits count from here."""
         # One start at a time per chat: binding the workspace may switch

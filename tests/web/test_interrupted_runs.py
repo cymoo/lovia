@@ -531,9 +531,12 @@ async def test_a_message_for_a_run_that_stops_meanwhile_continues_it(
     assert _saw(provider.calls[-1], "c1")  # with the run's work
 
 
-async def _cut_off_by_shutdown(store: ChatStore, *, key: str, name: str) -> None:
+async def _cut_off_by_shutdown(
+    store: ChatStore, *, key: str, name: str, why: str = "RunCancelled"
+) -> None:
     """Chat ``s1``'s run of the agent served as ``key`` (``Agent.name``
-    ``name``), as a shutdown leaves it: a record, a checkpoint, a pointer."""
+    ``name``), as a shutdown leaves it: a record, a checkpoint, a pointer.
+    ``why``: the exception that cut it, when it was no shutdown."""
     from lovia.checkpointer import RunHead
     from lovia.transcript import InputEntry
     from lovia.web.store import RunRow
@@ -560,7 +563,7 @@ async def _cut_off_by_shutdown(store: ChatStore, *, key: str, name: str) -> None
             usage=Usage(),
             turns=1,
             status="interrupted",
-            error={"type": "RunCancelled", "message": "server shutting down"},
+            error={"type": why, "message": "server shutting down"},
         ),
     )
     await store.set_active_run_id("s1", "run-1")
@@ -595,3 +598,112 @@ async def test_a_reconnect_resumes_on_the_chats_agent_not_its_namesake() -> None
         evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "s1"})
     assert [e for e, _ in evs][-1] == "done"
     assert (len(first.calls), len(smart.calls)) == (0, 1)
+
+
+# -- a message kept while the run is cut off waits with it (#726, #732) ------ #
+
+NEWS = "[subagent t1: done] news"
+
+
+async def _waiting_with_run(store: ChatStore, sid: str = "s1") -> list[str]:
+    """What waits on the record of the chat's run, oldest first."""
+    (record,) = await store.list_runs(session_id=sid)
+    return [e["content"] for e in (record.waiting_for or {}).get("queued", [])]
+
+
+def _said(provider: ScriptedProvider) -> list[str]:
+    """The non-model messages of the last call, in the order the model read them."""
+    return [str(m.content) for m in provider.calls[-1] if m.role == "user"]
+
+
+async def _kept_in_a_shutdown(deps, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Deliver the report as a stopping server does: nothing continues."""
+    monkeypatch.setattr(deps.supervisor, "_closing", True)
+    await subagent_deliver(deps)(_report("s1", text=NEWS))
+    monkeypatch.setattr(deps.supervisor, "_closing", False)
+
+
+async def test_a_report_kept_for_a_cut_off_run_is_read_after_its_turns(
+    monkeypatch,
+) -> None:
+    """#732: kept in the chat, the report sat above the turns still in the
+    run's checkpoint, and the resumed run never read it as new."""
+    agent, provider = _outage_agent([text("carrying on with step 2")])
+    store = ChatStore.in_memory()
+    app = _app(agent, store=store, retry=RetryPolicy(max_attempts=1))
+    async with _client(app) as ac:
+        await _cut_by_outage(ac, store)
+        await _kept_in_a_shutdown(app.state.deps, monkeypatch)
+        assert await _waiting_with_run(store) == [NEWS]
+        assert NEWS not in repr(await store.session.load("s1"))
+
+        await _stream(
+            ac, "/api/chat/stream", json={"message": "继续", "session_id": "s1"}
+        )
+        await _wait_run(ac, "s1", gone=True)
+    # After the run's own turns, before the message that continued it.
+    assert _said(provider) == [TASK, NEWS, "继续"]
+    entries = await store.session.load("s1")
+    kept = [e.content for e in entries if getattr(e, "role", None) == "user"]
+    assert kept == [TASK, NEWS, "继续"]
+    assert await _waiting_with_run(store) == []
+
+
+async def test_a_reconnect_reads_what_waited_with_the_run() -> None:
+    """A reconnect hands the run no message of its own: it still reads the
+    report kept for it (here by a second delivery, which only keeps)."""
+    from lovia.steering import Injected
+    from lovia.web.notify import redeliver
+
+    store = ChatStore.in_memory()
+    await _cut_off_by_shutdown(store, key="bot", name="bot")
+    provider = ScriptedProvider([text("resumed")])
+    app = _app(Agent(name="bot", model=provider), store=store)
+    async with _client(app) as ac:
+        await redeliver(app.state.deps, "s1", [Injected(NEWS, "subagent", "again:x")])
+        assert await _waiting_with_run(store) == [NEWS]
+        assert await store.session.load("s1") == []
+        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "s1"})
+    assert [e for e, _ in evs][-1] == "done"
+    assert _said(provider) == ["q", NEWS]
+
+
+@pytest.mark.parametrize("limit", ["MaxTurnsExceeded", "BudgetExceeded"])
+async def test_a_report_does_not_lift_a_limit(limit: str) -> None:
+    """#726: a run cut off by a limit waits for a person. A report neither
+    continues it nor grants it a fresh allowance; it is read, once, when the
+    person's message continues the run."""
+    store = ChatStore.in_memory()
+    await _cut_off_by_shutdown(store, key="bot", name="bot", why=limit)
+    provider = ScriptedProvider([text("carrying on")])
+    app = _app(Agent(name="bot", model=provider), store=store)
+    async with _client(app) as ac:
+        await subagent_deliver(app.state.deps)(_report("s1", text=NEWS))
+        assert provider.calls == [] and (await ac.get("/api/runs")).json() == []
+        assert await _waiting_with_run(store) == [NEWS]
+        assert await store.session.load("s1") == []
+
+        await _stream(
+            ac, "/api/chat/stream", json={"message": "go on", "session_id": "s1"}
+        )
+        await _wait_run(ac, "s1", gone=True)
+    assert _said(provider) == ["q", NEWS, "go on"]
+
+
+async def test_a_discarded_run_takes_what_waited_with_it(monkeypatch) -> None:
+    """Cleared instead of continued, the run's own turns go, the call that
+    spawned the task among them: its report goes with them."""
+    agent, provider = _outage_agent([text("a fresh start")])
+    store = ChatStore.in_memory()
+    app = _app(agent, store=store, retry=RetryPolicy(max_attempts=1))
+    async with _client(app) as ac:
+        await _cut_by_outage(ac, store)
+        await _kept_in_a_shutdown(app.state.deps, monkeypatch)
+        assert await _waiting_with_run(store) == [NEWS]
+        await ac.post("/api/chat/cancel", params={"session_id": "s1"})
+        await _stream(
+            ac, "/api/chat/stream", json={"message": "anew", "session_id": "s1"}
+        )
+        await _wait_run(ac, "s1", gone=True)
+    assert _said(provider) == ["anew"]
+    assert NEWS not in repr(await store.session.load("s1"))

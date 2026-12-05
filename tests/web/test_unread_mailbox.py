@@ -97,9 +97,12 @@ async def test_a_stop_keeps_the_reports_it_left_unread() -> None:
     assert [r.status for r in await deps.store.list_runs()] == ["cancelled"]
 
 
-async def test_a_run_cut_off_with_a_report_unread_goes_on_with_it() -> None:
-    """Out of turns with a report queued: the report continues the run, as
-    one arriving a moment later would."""
+async def test_a_run_out_of_turns_with_a_report_unread_waits_with_it() -> None:
+    """Out of turns with a report queued: the report lifts no limit (#726).
+    It waits with the run, as one arriving a moment later would, and the
+    person's next message continues the run with it."""
+    from lovia.web.waiting import find_interrupted, resume_interrupted
+
     wait, entered, release = _gated_tool()
     provider = ScriptedProvider([call("wait", {}), text("noted")])
     agent = Agent(name="bot", model=provider, tools=[wait])
@@ -111,13 +114,25 @@ async def test_a_run_cut_off_with_a_report_unread_goes_on_with_it() -> None:
     await asyncio.wait_for(entered.wait(), 5)
     deps.supervisor.get("s2").inject("[subagent t1] findings", origin="subagent")
     release.set()
+    await _settled(deps, "s2")
+
+    (record,) = await deps.store.list_runs()
+    assert record.status == "interrupted" and len(provider.calls) == 1
+    assert [e["content"] for e in record.waiting_for["queued"]] == [
+        "[subagent t1] findings"
+    ]
+    assert await deps.session.load("s2") == []  # not above the run's own turns
+
+    interrupted = await find_interrupted(deps, "s2")
+    assert interrupted is not None
+    await resume_interrupted(deps, "s2", interrupted, message="go on")
 
     async def continued() -> bool:  # the same record, resumed
         return [r.status for r in await deps.store.list_runs()] == ["completed"]
 
     await _poll(continued)
-    assert len(provider.calls) == 2
-    assert any("findings" in str(m.content) for m in provider.calls[-1])
+    said = [str(m.content) for m in provider.calls[-1] if m.role == "user"]
+    assert said == ["go", "[subagent t1] findings", "go on"]
 
 
 async def test_a_failed_runs_unread_report_starts_a_checked_run() -> None:

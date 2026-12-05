@@ -2,7 +2,7 @@
 failed before it: over a modal dialog a notice can be clicked and its action
 used, and one shown before the dialog opened stays on top; an error shows
 longer than other notices, and the pointer over a notice or focus in it holds
-its timeout; on a phone-wide window notices clear the composer.
+its timeout; notices sit under the top bar, clear of the composer.
 
 ``lovia web`` on a model stub in this process (``_toast_pmcp_site.py``).
 Skipped without ``playwright``.
@@ -369,10 +369,12 @@ def test_on_a_phone_wide_window_notices_clear_the_composer(
         context.close()
 
 
-def test_on_a_wide_window_notices_stay_at_the_bottom(live: Any) -> None:
-    toast(live, "Saved", timeout=0)
+def test_on_a_wide_window_notices_sit_under_the_top_bar(live: Any) -> None:
+    # At the bottom a long one covered the composer's chips, and the pointer
+    # on its way to them held it there.
+    toast(live, "Couldn’t change the mode of this chat: Not offered here", type="error")
     notice = toasts(live).first
     expect(notice).to_have_css("opacity", "1")
     box = notice.bounding_box()
-    height = live.viewport_size["height"]
-    assert height - 60 < box["y"] + box["height"] <= height - 20, box
+    topbar = live.locator(".lv-topbar").bounding_box()
+    assert 0 <= box["y"] - (topbar["y"] + topbar["height"]) <= 16, (box, topbar)

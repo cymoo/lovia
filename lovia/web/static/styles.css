@@ -6741,14 +6741,13 @@ body.lv-files-resizing {
   background: transparent;
   overflow: visible;
 }
-/* On a phone the composer spans the window's bottom, where a toast would
-   cover what you type: toasts go under the top bar instead. Inside a modal
-   dialog (toast.js moves them there) they stay at the bottom, off its head. */
-@media (max-width: 720px) {
-  body > .lv-toast-container {
-    top: calc(var(--lv-topbar-h) + 8px);
-    bottom: auto;
-  }
+/* The composer sits at the window's bottom, where a toast would cover its
+   controls (and, held while the pointer is on it, keep them covered): toasts
+   go under the top bar instead. Inside a modal dialog (toast.js moves them
+   there) they stay at the bottom, off its head. */
+body > .lv-toast-container {
+  top: calc(var(--lv-topbar-h) + 8px);
+  bottom: auto;
 }
 .lv-toast {
   pointer-events: auto;

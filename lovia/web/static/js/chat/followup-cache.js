@@ -3,7 +3,7 @@
 // doesn't discard suggestions the server already spent a model call to make.
 //
 // Each entry is stamped with a signature of the exchange it was generated for
-// (see chat.js `tailSig`). A read only returns items when the signature still
+// (see followups.js `tailSig`). A read only returns items when the signature still
 // matches the current tail, so a stale entry — the conversation moved on while
 // we were away — is silently ignored rather than shown against the wrong reply.
 // A mismatch is always fail-safe: no chips, never the wrong chips.

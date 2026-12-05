@@ -475,22 +475,24 @@ class ConfigRuntime:
                 stale_aux = old_aux if old_aux is not aux_model else None
                 deps.title_model = aux_model
                 deps.followup_model = aux_model
-            old = list(deps.agents.values())
+            old = dict(deps.agents)
             # In place: everything holding the registry sees the swap.
             deps.agents.clear()
             deps.agents.update(agents)
             # The fresh Subagents plugins have empty seams; give them the
-            # app's supervised delivery (create_app wired only the boot ones).
-            from ..subagents import _wire
+            # app's supervised delivery (create_app wired only the boot ones)
+            # and the children the old ones still run.
+            from ..subagents import _carry_over, _wire
 
             _wire(deps)
+            _carry_over(old, agents)
             # Endpoint-window memos are keyed by (endpoint, model): a changed
             # connection must not inherit a stale probe result.
             clear_endpoint_cache()
             served = {id(a.model) for a in agents.values()}
             served |= {id(deps.title_model), id(deps.followup_model)}
             retired: set[int] = set()
-            for agent in old:
+            for agent in old.values():
                 if id(agent.model) not in served | retired:
                     retired.add(id(agent.model))
                     self._retire(agent.model)

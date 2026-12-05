@@ -313,6 +313,19 @@ def _last_issued(entries: Sequence[TranscriptEntry]) -> int:
     return max((int(m[1]) for m in found if m), default=0)
 
 
+def _issued(entries: Sequence[TranscriptEntry]) -> list[str]:
+    """The ids of the tasks spawns in ``entries`` started, in order."""
+    found = (_STARTED.match(out) for _, out in _spawn_results(entries))
+    return [m[1] for m in found if m]
+
+
+def _known(seen: Sequence[_Record], entries: Sequence[TranscriptEntry]) -> str:
+    """Every task id a run can name: those it holds and those the
+    conversation spawned."""
+    ids = {r.id for r in seen} | set(_issued(entries))
+    return ", ".join(sorted(ids, key=lambda i: int(i[1:]))) or "none"
+
+
 def _spawned(
     entries: Sequence[TranscriptEntry], id: str
 ) -> tuple[str, str, str] | None:
@@ -1360,61 +1373,83 @@ class Subagents:
             ] = 60,
         ) -> str:
             seen = registry.seen()
-            if not seen:
-                return "No subagents have been spawned."
+            earlier = _issued(ctx.entries)
+            gone: list[str] = []
             if ids:
                 found = {i: registry.find(i) for i in ids}
-                unknown = [i for i, rec in found.items() if rec is None]
-                if unknown:
-                    known = ", ".join(r.id for r in seen)
+                missing = [i for i, rec in found.items() if rec is None]
+                if unknown := [i for i in missing if i not in earlier]:
                     return (
-                        f"Unknown subagent id(s) {', '.join(unknown)} (known: {known})."
+                        f"Unknown subagent id(s) {', '.join(unknown)} "
+                        f"(known: {_known(seen, ctx.entries)})."
                     )
+                gone = missing
                 targets = [rec for rec in found.values() if rec is not None]
             else:
                 targets = seen
-
-            deadline = time.monotonic() + min(
-                max(timeout_seconds, 0), _MAX_WAIT_SECONDS
-            )
-            while True:
-                fresh = [r for r in targets if r.ended and not r.collected]
-                if fresh:
-                    return self._collect(fresh, targets, ctx)
-                if all(r.ended for r in targets):
-                    return "All targeted subagents already finished and were reported."
-                if sent := _messages_from(ctx.mailbox):
-                    # Left queued: it is read as it would be without a wait.
-                    running = [r for r in targets if not r.ended]
-                    return (
-                        f"{', '.join(sent)} sent you a message (it follows). "
-                        f"Still running: {_running_summary(running)}."
-                    )
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    running = [r for r in targets if not r.ended]
-                    summary = _running_summary(running)
-                    if self.deliver is not None:
-                        return (
-                            f"Timed out; still running: {summary}. "
-                            f"{_COMES_ON_ITS_OWN} rather than wait again."
-                        )
-                    return (
-                        f"Timed out; still running: {summary}. "
-                        "Keep working and check again, or cancel_subagent."
-                    )
-                if ctx.cancel_token.is_cancelled:
-                    return "The run is being cancelled; stopped waiting."
-                pending = [
-                    r.task for r in targets if r.task is not None and not r.task.done()
-                ]
-                await asyncio.wait(
-                    pending,
-                    timeout=min(_POLL_SECONDS, remaining),
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
+            if not targets:
+                if not (gone or earlier):
+                    return "No subagents have been spawned."
+                return self._gone(gone or earlier)
+            outcome = await self._await(targets, timeout_seconds, ctx)
+            return f"{self._gone(gone)}\n\n{outcome}" if gone else outcome
 
         return wait_subagents
+
+    def _gone(self, ids: Sequence[str]) -> str:
+        """What tasks this conversation spawned are, to a run that does not
+        hold them: they ended out of its sight, a report delivered or not."""
+        one = len(ids) == 1
+        text = (
+            f"{', '.join(ids)} {'is' if one else 'are'} no longer running here "
+            f"(finished, stopped or lost); {'its report' if one else 'their reports'}"
+            f", if any, {'is' if one else 'are'} above."
+        )
+        if self.run_child is not None:  # only a kept child can go on
+            text += f" send_to_subagent continues {'it' if one else 'one'}."
+        return text
+
+    async def _await(
+        self, targets: list[_Record], timeout_seconds: int, ctx: RunContext[Any]
+    ) -> str:
+        """wait_subagents on ``targets``, records this run holds."""
+        deadline = time.monotonic() + min(max(timeout_seconds, 0), _MAX_WAIT_SECONDS)
+        while True:
+            fresh = [r for r in targets if r.ended and not r.collected]
+            if fresh:
+                return self._collect(fresh, targets, ctx)
+            if all(r.ended for r in targets):
+                return "All targeted subagents already finished and were reported."
+            if sent := _messages_from(ctx.mailbox):
+                # Left queued: it is read as it would be without a wait.
+                running = [r for r in targets if not r.ended]
+                return (
+                    f"{', '.join(sent)} sent you a message (it follows). "
+                    f"Still running: {_running_summary(running)}."
+                )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                running = [r for r in targets if not r.ended]
+                summary = _running_summary(running)
+                if self.deliver is not None:
+                    return (
+                        f"Timed out; still running: {summary}. "
+                        f"{_COMES_ON_ITS_OWN} rather than wait again."
+                    )
+                return (
+                    f"Timed out; still running: {summary}. "
+                    "Keep working and check again, or cancel_subagent."
+                )
+            if ctx.cancel_token.is_cancelled:
+                return "The run is being cancelled; stopped waiting."
+            pending = [
+                r.task for r in targets if r.task is not None and not r.task.done()
+            ]
+            await asyncio.wait(
+                pending,
+                timeout=min(_POLL_SECONDS, remaining),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
 
     def _collect(
         self, fresh: list[_Record], targets: list[_Record], ctx: RunContext[Any]
@@ -1479,7 +1514,7 @@ class Subagents:
             # follow-up starts it (``_start``).
             rec = registry.find(id.strip()) or self._recall(id.strip(), ctx)
             if rec is None:
-                known = ", ".join(r.id for r in registry.seen()) or "none"
+                known = _known(registry.seen(), ctx.entries)
                 return f"No subagent {id!r} (known: {known})."
             if rec.ended:
                 return self._follow_up(rec, body, ctx, registry)
@@ -1507,8 +1542,13 @@ class Subagents:
             id: Annotated[str, "The subagent id, as returned by spawn_subagent."],
         ) -> str:
             rec = registry.find(id.strip())
+            if rec is None and id.strip() in _issued(ctx.entries):
+                return (
+                    f"{id.strip()} is no longer running here (finished, stopped "
+                    "or lost): nothing to stop."
+                )
             if rec is None:
-                known = ", ".join(r.id for r in registry.seen()) or "none"
+                known = _known(registry.seen(), ctx.entries)
                 return f"No subagent {id!r} (known: {known})."
             if rec.ended:
                 return f"Subagent {rec.id} already finished."

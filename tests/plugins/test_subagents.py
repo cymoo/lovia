@@ -1439,6 +1439,83 @@ async def test_an_earlier_runs_task_does_not_hold_a_bounded_run_back() -> None:
     assert result.output == "final"
 
 
+async def test_wait_and_cancel_know_an_earlier_runs_task() -> None:
+    """A later run's table is fresh, but the transcript says t1 was started:
+    waiting on it or stopping it says it is gone, not that it never was."""
+    session = InMemorySession()
+    first = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("spawn_subagent", {"prompt": "p"}, "s"),
+                    ("wait_subagents", {}, "w"),
+                ),
+                text("ok"),
+            ]
+        ),
+        plugins=[Subagents(_child([text("done")]))],
+    )
+    await Runner.run(first, "go", session=session, session_id="s1")
+    later = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                batch(
+                    ("wait_subagents", {}, "w_all"),
+                    ("wait_subagents", {"ids": ["t1"]}, "w_t1"),
+                    ("wait_subagents", {"ids": ["t9"]}, "w_t9"),
+                    ("cancel_subagent", {"id": "t1"}, "c_t1"),
+                    ("cancel_subagent", {"id": "t9"}, "c_t9"),
+                ),
+                batch(
+                    ("spawn_subagent", {"prompt": "q"}, "s2"),
+                    ("wait_subagents", {"ids": ["t1", "t2"]}, "w_both"),
+                ),
+                text("final"),
+            ]
+        ),
+        plugins=[Subagents(_child([text("second")]))],
+    )
+    result = await Runner.run(later, "again", session=session, session_id="s1")
+    gone = (
+        "t1 is no longer running here (finished, stopped or lost); its report, "
+        "if any, is above."
+    )
+    assert _tool_result(result.entries, "w_all") == gone
+    assert _tool_result(result.entries, "w_t1") == gone
+    assert _tool_result(result.entries, "w_t9") == (
+        "Unknown subagent id(s) t9 (known: t1)."
+    )
+    assert "nothing to stop" in _tool_result(result.entries, "c_t1")
+    assert "No subagent 't9' (known: t1)" in _tool_result(result.entries, "c_t9")
+    both = _tool_result(result.entries, "w_both")
+    assert both.startswith(gone) and "[subagent t2: done]" in both
+
+
+async def test_a_gone_task_that_can_go_on_says_so() -> None:
+    from lovia.messages import Usage
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.runtime.result import RunResult
+
+    async def run_child(spec: ChildSpec) -> RunResult:
+        return RunResult(output="r", entries=[], usage=Usage(), turns=1)
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    session = InMemorySession()
+    await _spawn_and_leave(
+        Subagents(_child([]), run_child=run_child, deliver=deliver), session
+    )
+    later = _later_run(
+        Subagents(_child([]), run_child=run_child, deliver=deliver),
+        call("wait_subagents", {"ids": ["t1"]}, call_id="w"),
+    )
+    result = await Runner.run(later, "again", session=session, session_id="s1")
+    assert _tool_result(result.entries, "w").endswith("send_to_subagent continues it.")
+
+
 async def test_a_child_that_never_completed_has_nothing_to_go_on_from() -> None:
     """The runner keeps only a completed leg: after a failed first one, a
     follow-up would reach the child without even its task."""

@@ -23,18 +23,43 @@ import { saveQueue } from './save-queue.js';
 
 let _reads = 0;
 
+// Saves run one at a time, in the order made, each on the list as the one
+// before it left it; the pane on screen reads the list again once none is
+// left on its way. The page's, not a pane's: Settings builds the pane anew
+// when its tab is clicked again, and a second queue would let a newer save
+// of the whole list overtake an older one, which then lands over it.
+const _queue = saveQueue({
+  failed: (err) => toast(message(err), { type: 'error' }),
+  refresh: loadConfig,
+  redraw: () => {}, // the read at the end of `save` draws it
+});
+let _waiting = 0;
+/** The list the last accepted write left, until the config read after it says so too. */
+let _written = /** @type {string[] | null} */ (null);
+/** The pane on screen's read. @type {(() => void) | null} */
+let _reread = null;
+
+/**
+ * Queue a change: what it makes of the list as saved by then (null: nothing
+ * to save). A refusal is a toast: the read after it puts the list back.
+ * @param {(dirs: string[]) => string[] | null} change
+ */
+async function save(change) {
+  _waiting++;
+  await _queue(async () => {
+    const next = change(_written ?? cfg().skills.dirs);
+    if (!next) return;
+    const out = await api.setSkills({ dirs: next });
+    _written = out.config.skills.dirs;
+    toast(t('cfg.saved'));
+    await loadConfig();
+    _written = null;
+  });
+  if (!--_waiting) _reread?.();
+}
+
 function SkillsPane() {
   const [view, setView] = useState(/** @type {View} */ ({ name: 'loading' }));
-  // Saves run one at a time, in the order made, each on the list as the one
-  // before it left it; the list is read again once none is left on its way.
-  const [queue] = useState(() =>
-    saveQueue({
-      failed: (err) => toast(message(err), { type: 'error' }),
-      refresh: loadConfig,
-      redraw: () => {}, // the read at the end of `save` draws it
-    }),
-  );
-  const waiting = useRef(0);
 
   // Each read draws the pane anew, from the "…" on.
   async function read() {
@@ -50,25 +75,13 @@ function SkillsPane() {
     setView({ name: 'ready', scan, config: cfg(), n: ++_reads });
   }
 
-  /**
-   * Queue a change: what it makes of the list as saved by then (null: nothing
-   * to save). A refusal is a toast: the read after it puts the list back.
-   * @param {(dirs: string[]) => string[] | null} change
-   */
-  const save = async (change) => {
-    waiting.current++;
-    await queue(async () => {
-      const next = change(cfg().skills.dirs);
-      if (!next) return;
-      await api.setSkills({ dirs: next });
-      await loadConfig();
-      toast(t('cfg.saved'));
-    });
-    if (!--waiting.current) void read();
-  };
-
   useLayoutEffect(() => {
-    void read();
+    const reread = () => void read();
+    _reread = reread;
+    reread();
+    return () => {
+      if (_reread === reread) _reread = null;
+    };
   }, []);
 
   if (view.name === 'loading') return html`<div class="lv-cfg-hint">…</div>`;

@@ -29,6 +29,7 @@ from ._schedules_site import open_page as open_schedules
 from ._schedules_site import row as schedule_row
 from ._settings_site import (
     Site as SettingsSite,
+    at,
     bodies,
     config_file,
     hold_first,
@@ -224,6 +225,70 @@ def test_a_skills_change_made_while_a_save_is_out_is_saved_after_it(
     release(2)
     # The removal is made on the list the add left, after it.
     assert bodies(sent) == [{"dirs": [first, second, spare]}, {"dirs": [first, spare]}]
+    expect(rows.locator(".lv-skills-path")).to_have_text([first, spare])
+    assert saved(page, settings)["skills"]["dirs"] == [first, spare]
+    assert error_toasts(page) == []
+
+
+def test_a_queued_skills_change_builds_on_a_write_whose_config_read_failed(
+    settings_tab: Any, settings: SettingsSite, skill_dirs: list[Path]
+) -> None:
+    page = settings_tab
+    first, second, spare = (str(d) for d in skill_dirs)
+    load(page, settings.url)
+    open_settings(page, "Skills")
+    rows = pane(page).locator(".lv-skills-root")
+    expect(rows.locator(".lv-skills-path")).to_have_text([first, second])
+    sent = writes_to(page, SKILLS)
+    release = hold_first(page, SKILLS)
+    pane(page).locator(".lv-skills-add input").fill(spare)
+    pane(page).get_by_role("button", name="＋ Add directory").click()
+    rows.filter(has_text=second).get_by_role("button", name="Remove").click()
+    # Every config read fails until the removal is sent: the one after the
+    # add's write (and any an event asks for) leaves the config as it was.
+    failed: list[Any] = []
+
+    def fail_until_sent(route: Any) -> None:
+        if len(sent) >= 2 or route.request.method != "GET":
+            route.fallback()
+            return
+        failed.append(route)
+        error = {"code": "internal", "message": "config unreadable"}
+        route.fulfill(status=500, json={"detail": error})
+
+    page.route(at("/api/config"), fail_until_sent)
+    release(2)
+    assert failed, "the test needs the config read to fail"
+    # The removal is made on the list the add's write left, not on the stale config.
+    assert bodies(sent) == [{"dirs": [first, second, spare]}, {"dirs": [first, spare]}]
+    expect(rows.locator(".lv-skills-path")).to_have_text([first, spare])
+    assert saved(page, settings)["skills"]["dirs"] == [first, spare]
+
+
+def test_a_skills_change_in_a_pane_built_again_waits_for_the_older_save(
+    settings_tab: Any, settings: SettingsSite, skill_dirs: list[Path]
+) -> None:
+    page = settings_tab
+    first, second, spare = (str(d) for d in skill_dirs)
+    load(page, settings.url)
+    open_settings(page, "Skills")
+    rows = pane(page).locator(".lv-skills-root")
+    expect(rows.locator(".lv-skills-path")).to_have_text([first, second])
+    sent = writes_to(page, SKILLS)
+    release = hold_first(page, SKILLS)
+    pane(page).locator(".lv-skills-add input").fill(spare)
+    pane(page).get_by_role("button", name="＋ Add directory").click()
+    # Its tab clicked again, Settings builds the pane anew: the add still out.
+    pane(page).locator(".lv-skills-add input").evaluate(
+        "(i) => { i.dataset.old = '1'; }"
+    )
+    page.get_by_role("tab", name="Skills", exact=True).click()
+    expect(pane(page).locator(".lv-skills-add input[data-old]")).to_have_count(0)
+    expect(rows.locator(".lv-skills-path")).to_have_text([first, second])
+    rows.filter(has_text=second).get_by_role("button", name="Remove").click()
+    release(2)
+    assert bodies(sent) == [{"dirs": [first, second, spare]}, {"dirs": [first, spare]}]
+    # The pane built again reads the list once nothing is left on its way.
     expect(rows.locator(".lv-skills-path")).to_have_text([first, spare])
     assert saved(page, settings)["skills"]["dirs"] == [first, spare]
     assert error_toasts(page) == []

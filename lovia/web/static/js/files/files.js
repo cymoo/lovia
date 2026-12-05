@@ -376,6 +376,7 @@ const headActions = {
   refresh: () => {
     if (state.mode === 'background') store.emit('panel-changed'); // lists anew
     void refresh(); // the file tab's list, or (off it) the Changes count
+    if (searching()) void fetchPaths(); // and the results', which are the list on screen
   },
   close: () => setOpen(false),
   filter: (text) => {
@@ -644,6 +645,7 @@ function selectTab(mode) {
   if (mode === 'browse') els.list.setAttribute('role', 'tree');
   else els.list.removeAttribute('role');
   if (mode === 'background') dropListing();
+  syncGo(); // the search closes with its tab, and asks again when back on it
   drawHead();
 }
 
@@ -1057,6 +1059,7 @@ const listActions = {
   },
   retry: () => void (searching() ? fetchPaths() : refresh()),
   pick: (path) => pickGo(path),
+  goMenu: (path, e) => rowMenu({ path, is_dir: false }, e, /** @type {HTMLElement} */ (e.currentTarget)),
 };
 
 // ---- Go to file ------------------------------------------------------------
@@ -1113,7 +1116,7 @@ async function fetchPaths() {
   let got = null;
   let failed = null;
   try {
-    got = await api.workspacePaths(where);
+    got = await api.workspacePaths({ ...where, hidden: 1 }); // the dotfiles the tree shows
   } catch (err) {
     failed = err?.message || t('files.loadFailed');
   }
@@ -1289,6 +1292,11 @@ function leaveViewer() {
     /** @type {HTMLElement | null} */ (row ?? els.background.querySelector('[data-part]'))?.focus({
       preventScroll: true,
     });
+    return;
+  }
+  if (searching()) {
+    // Back on Go to file's results: the keys on the filter, its result still the active one.
+    document.getElementById('files-filter')?.focus({ preventScroll: true });
     return;
   }
   if (path) findRow(path)?.focus({ preventScroll: true });

@@ -355,18 +355,24 @@ def build_workspace_router(
         agent: str | None = Query(None),
         chat: str | None = Query(None, alias="session"),
         root: str | None = Query(None, max_length=4096),
+        hidden: bool = Query(False),
     ) -> WorkspacePaths:
         """Every file under the root, for the composer's ``@`` menu to match
         against. The same listing the agent's ``list_files`` glob makes — git's
         ignore rules in a work tree, no dotfiles, nothing ``denied_paths``
-        hide — run on the host for a remote chat."""
+        hide — run on the host for a remote chat. ``hidden``: dotfiles too,
+        as the Files panel's tree shows them (its search), never ``.git``."""
         cfg = await require_cfg(agent, chat, root)
         async with _view(cfg) as session:
             entries = await session.list_files(
-                ".", pattern="**/*", max_results=_PATHS_CAP
+                ".", pattern="**/*", include_hidden=hidden, max_results=_PATHS_CAP
             )
         return WorkspacePaths(
-            paths=[e.path for e in entries if not e.is_dir],
+            paths=[
+                e.path
+                for e in entries
+                if not e.is_dir and ".git" not in PurePosixPath(e.path).parts
+            ],
             truncated=getattr(entries, "truncated", False),
         )
 

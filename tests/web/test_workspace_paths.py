@@ -99,6 +99,29 @@ def test_lists_the_files_the_agent_would_list(tmp_path: Path) -> None:
     assert body == {"paths": EXPECTED, "truncated": False}
 
 
+@needs_git
+def test_hidden_adds_the_dotfiles_and_nothing_else(tmp_path: Path) -> None:
+    """The Files panel's search (``?hidden=1``) finds what its tree shows:
+    dotfiles too. Ignored and denied files stay out, as does ``.git``."""
+    seed_repo(tmp_path / "repo")
+    c = _client(_agent(tmp_path / "repo"))
+    body = c.get("/api/workspace/paths", params={"hidden": "1"}).json()
+    assert body == {
+        "paths": [".github/workflows/ci.yml", ".gitignore", *EXPECTED],
+        "truncated": False,
+    }
+
+
+def test_hidden_outside_git_never_walks_a_git_directory(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {"c.txt": "", ".editorconfig": "", "vendor/.git/HEAD": "", "secrets.env": ""},
+    )
+    c = _client(_agent(tmp_path))
+    body = c.get("/api/workspace/paths", params={"hidden": "true"}).json()
+    assert body == {"paths": [".editorconfig", "c.txt"], "truncated": False}
+
+
 def test_outside_git_it_still_lists_files_only(tmp_path: Path) -> None:
     _write(tmp_path, {"a/b.txt": "", "c.txt": "", ".hidden": "", "secrets.env": ""})
     body = _client(_agent(tmp_path)).get("/api/workspace/paths").json()

@@ -1,10 +1,12 @@
 """Go to file (#385) in a real browser: the Files tab's filter, typed in,
-searches every file in the workspace — not only the open folders — ranked as
-the composer's ``@`` menu ranks them; the arrows, Enter, Esc and a click on a
-result; ⌘P (Ctrl+P off macOS) from anywhere, never the browser's print dialog;
-the footer's counts; a list asked for again after a run; and a late list of
-the folder just left, dropped. The Changes tab's filter stays a substring of
-its own list.
+searches every file in the workspace — not only the open folders, dotfiles
+the tree shows too — ranked as the composer's ``@`` menu ranks them; the
+arrows, Enter, Esc, a click and the row menu on a result, and the keys back on
+the results after leaving a file; ⌘P (Ctrl+P off macOS) from anywhere, never
+the browser's print dialog; the footer's counts; a list asked for again on
+Refresh, after a run and on coming back from Background (never while away);
+and a late list of the folder just left, dropped. The Changes tab's filter
+stays a substring of its own list.
 
 These drive a real ``lovia web`` with Chromium and assert only what a user
 sees. ``_files_panel_site.py`` says what the workspace holds. Skipped without
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from typing import Any, Iterator
 
 import pytest
@@ -35,6 +38,7 @@ from ._files_panel_site import (
     row,
     serving_site,
     switch_chat,
+    write,
 )
 from ._harness import (
     browser,  # noqa: F401  (a fixture)
@@ -215,6 +219,60 @@ def test_a_run_that_made_a_file_brings_it_into_the_results(
     expect(page.locator(FILTER)).to_have_value("live")
 
 
+def test_a_dotfile_the_tree_shows_is_found(page: Any, site: Site) -> None:
+    write(site.ws, ".github/workflows/ci.yml", "on: push\n")
+    write(site.ws, ".editorconfig", "root = true\n")
+    try:
+        open_panel(page, site, CHAT, BROWSE)
+        expect(row(page, ".github")).to_be_visible()  # the tree shows it
+        page.fill(FILTER, "ci.yml")
+        expect(found(page)).to_have_text(["ci.yml"])
+        expect(folders(page)).to_have_text([".github/workflows"])
+        page.fill(FILTER, ".editorc")
+        expect(found(page)).to_have_text([".editorconfig"])
+    finally:
+        shutil.rmtree(site.ws / ".github")
+        (site.ws / ".editorconfig").unlink()
+
+
+def test_refresh_asks_for_the_list_again(page: Any, site: Site) -> None:
+    open_panel(page, site, CHAT, BROWSE)
+    page.fill(FILTER, "fresh")
+    expect(page.locator(LIST)).to_have_text("No files match the filter.")
+    write(site.ws, "fresh.txt", "new\n")  # made outside a run
+    page.click("#files-refresh")
+    expect(found(page)).to_have_text(["fresh.txt"])
+
+
+def test_a_search_left_for_background_asks_nothing_and_asks_again_on_return(
+    page: Any, site: Site
+) -> None:
+    asked: list[str] = []
+    page.on(
+        "request",
+        lambda r: asked.append(r.url) if "/api/workspace/paths" in r.url else None,
+    )
+    open_panel(page, site, LIVE, BROWSE)
+    page.fill(FILTER, "live")
+    expect(page.locator(LIST)).to_have_text("No files match the filter.")
+    assert len(asked) == 1, asked
+    page.click("#files-tab-background")
+    write(site.alt, "live.txt", "live\n")  # made meanwhile
+    page.evaluate(
+        "() => { window.lovia.on('run-end', () => { window.__ended = true; }); }"
+    )
+    page.fill("#prompt", "Hello")
+    page.click("#send")
+    page.wait_for_function("window.__ended === true")
+    page.evaluate(
+        "() => new Promise(r => setTimeout(r, 0))"
+    )  # the page's own run-end turn
+    assert len(asked) == 1, asked  # a run ended, but the search isn't showing
+    page.click(BROWSE)
+    expect(found(page)).to_have_text(["live.txt"])  # opened again: asked again
+    assert len(asked) == 2, asked
+
+
 # ---- The keys and the mouse ------------------------------------------------------
 
 
@@ -246,11 +304,49 @@ def test_the_arrows_move_through_the_results_and_enter_opens_one(
     expect(found(page)).to_have_text(["README.md", "report.md", "main.py", "one.txt"])
 
 
+def test_leaving_a_file_opened_from_the_results_gives_the_keys_back_to_them(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT, BROWSE)
+    box = page.locator(FILTER)
+    box.fill("re")
+    expect(found(page)).to_have_count(4)
+    box.press("ArrowDown")
+    box.press("Enter")
+    expect(page.locator(NAME)).to_have_text("report.md")
+    back = page.locator("#files-viewer-back")
+    expect(back).to_be_focused()
+    back.press("Enter")  # narrow: back to the results, the keys on the filter
+    expect(box).to_be_focused()
+    expect(box).to_have_attribute("aria-activedescendant", "files-go-1")
+    box.press("ArrowDown")
+    expect(box).to_have_attribute("aria-activedescendant", "files-go-2")
+    box.press("Enter")
+    expect(page.locator(NAME)).to_have_text("main.py")
+    page.keyboard.press("Escape")  # Esc leaves the file the same way
+    expect(box).to_be_focused()
+    expect(box).to_have_attribute("aria-activedescendant", "files-go-2")
+
+
 def test_a_click_on_a_result_opens_it(page: Any, site: Site) -> None:
     open_panel(page, site, CHAT, BROWSE)
     page.fill(FILTER, "guide")
     page.locator(OPTIONS).first.click()
     expect(page.locator(NAME)).to_have_text("guide.md")
+
+
+def test_a_result_has_the_file_rows_menu(page: Any, site: Site) -> None:
+    open_panel(page, site, CHAT, BROWSE)
+    page.fill(FILTER, "guide")
+    page.locator(OPTIONS).first.click(button="right")
+    items = page.get_by_role("menu").get_by_role("menuitem")
+    expect(items.nth(0)).to_have_text("Attach to chat")
+    expect(items.nth(1)).to_have_text("Copy path")
+    expect(items.nth(2)).to_have_text("Download")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(page.locator("#files-viewer")).to_be_hidden()  # nothing opened
+    expect(page.locator(FILTER)).to_have_value("guide")
 
 
 def test_esc_clears_the_search_first_and_the_next_one_is_the_panels(

@@ -31,6 +31,7 @@ import { goFoot } from './go-to-file.js';
  * @property {(dir: string) => void} more
  * @property {() => void} retry
  * @property {(path: string) => void} pick A result's click.
+ * @property {(path: string, e: MouseEvent) => void} goMenu A result's right-click: a file row's menu.
  */
 
 /** One line: the full path, then size, time and the rest. @param {Row} row */
@@ -265,6 +266,7 @@ function GoList({ view, on }) {
             data-path=${hit.path}
             title=${hit.path}
             onClick=${() => on.pick(hit.path)}
+            onContextMenu=${(/** @type {MouseEvent} */ e) => on.goMenu(hit.path, e)}
           >
             <span class="lv-file-row-icon">
               ${glyph(hit.icon, 15)}

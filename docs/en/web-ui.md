@@ -643,8 +643,9 @@ entries and says so.
 
 **Go to file.** Typing in the Files tab's filter searches every file in the
 workspace, open folders or not, and lists the matches in place of the tree —
-the same list and order as the composer's `@` menu (above): file names first,
-then folders, then the letters in order. ↑/↓ move, Enter or a click opens the
+the composer's `@` menu's list (above) plus the dotfiles the tree shows, in the
+same order: file names first, then folders, then the letters in order. A file
+git ignores is in the tree but not in the search. ↑/↓ move, Enter or a click opens the
 file, Esc clears the filter and brings the tree back. **⌘P** (Ctrl+P on
 Windows and Linux) goes there from anywhere, opening the panel if it is
 closed. The list is fetched each time the search opens, and again when a run

@@ -7,7 +7,8 @@ schedule status reactively. Events are small JSON facts published via
 
 * ``run_started`` / ``run_finished`` — ``{session_id, run_id, agent?, source,
   status?, error?}``; terminal outcomes carry the run-record status
-  (``completed | failed | cancelled | interrupted``).
+  (``completed | failed | cancelled | interrupted``) and its error as
+  ``{message, code}`` (null without one).
 * ``session_created`` / ``session_retitled`` — ``{session_id, agent?, title}``
   (``title`` null: untitled, or the title was cleared).
 * ``session_updated`` — ``{session_id, pinned, archived}``: (un)pinned or

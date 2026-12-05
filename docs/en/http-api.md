@@ -196,10 +196,10 @@ normalizes all three.
 | `GET /api/sessions?q=&limit=&offset=&per_workspace=&archived=` | list / search chats (pinned first, paged). `per_workspace=N` pages by directory instead: every pinned chat, plus the `N` most recent of each directory, so a busy one can't crowd the others out (chats with no directory all come). Archived chats are left out; `archived=true` lists those instead, and a search (`q`) covers both — each row says which with `archived`. `DELETE` clears all |
 | `GET /api/runs` | live supervised runs, then those suspended on an approval (`status: "waiting"`, holding no slot). A run's `run_id` is the one its lifecycle events and history record carry, kept across auto-chained legs and a resume. `pending_approval` is the request a `blocked_on_approval` or `waiting` run waits on, shaped like its `approval_required` frame (`null` otherwise) — so a page can offer it outside that run's chat, as the web UI does for a chat's subagent tasks; answer it with `POST /api/chat/approve` and the run's `session_id`. `waits_on` (`{kind, id}`, `null` otherwise) names what the run waits on a person for — an `approval` card, an ask_human `question`, or another tool's wait (`call`) — and the call's id: what a page tells the user about, once per call. `step` (`{name, args}`, `null` between calls) is the tool call under way, with only its short plain arguments: enough for one line |
 | `GET /api/sessions?parent={id}` | the chat's subagent tasks. Each row also has `spawn_id` (what its `spawn_subagent` result names: `… [spawn <id>] …`), `last_run_status`, `last_run_seconds` and `last_run_ended_at` (how long the latest run took and when it ended, once over) |
-| `GET /api/sessions/{id}/summary` | the chat in short — a task's detail without its transcript → `{prompt, step, report, error}`: what it was first asked, the tool call under way, the last answer once no run is live, and why the latest run failed. 404 `session_not_found` |
-| `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | persisted run records (outcome, error and its `error_code`, duration, token usage); `since` filters to runs finished after that timestamp, `run_id` picks one run |
+| `GET /api/sessions/{id}/summary` | the chat in short — a task's detail without its transcript → `{prompt, step, report, error}`: what it was first asked, the tool call under way, the last answer once no run is live, and why the latest run failed (a [run error](#run-errors), `null` otherwise). 404 `session_not_found` |
+| `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | persisted run records (`status`, `error` — a [run error](#run-errors), `null` for a run that completed — duration, token usage); `since` filters to runs finished after that timestamp, `run_id` picks one run |
 | `GET /api/events` | **SSE**: subscribe to process-wide lifecycle events (no history replay) |
-| `GET` / `PATCH` / `DELETE /api/sessions/{id}` | transcript · rename/pin/archive/switch `workspace_mode` · delete (with its subagent tasks and the schedules bound to it). `{"title": ""}` clears the title for good (no generated one replaces it). `{"archived": true}` puts a chat away without deleting anything (and unpins it); pinning it, or a message from the user, brings it back. `{"background_cleared": [<mark>, …]}` is the web UI's *Clear finished*: the whole list of the chat's ended tasks and commands its Background tab hides (`cmd:<process id>`, or `task:<id>@<end>` so a task's next end shows), at most 1000, repeats dropped; nothing is deleted, `[]` shows them all again, and the detail reports it. Each user message carries a `ref` — `"<run_id>:<n>"`, stable across reloads and rewinds; `null` until its run has finished — and a message-level `origin`, [who produced it](cancellation.md#who-produced-an-input) (`"subagent"` for a task's report; `null` in a record from before origins). The answer that ends a run carries its `duration` in seconds, and timestamps are real where the run recorded its timing. A chat that came from another carries `origin` — `kind` is `"fork"` (a branch) or `"spawn"` (started by that chat's agent with `start_session`), or `"schedule"` for a chat a schedule's fire created (`schedule_id` instead of `session_id`; `title` is the schedule's name) — and the list's `origin_kind` says the same. An id the store doesn't have (from another database, or deleted) still answers, with an empty placeholder and `exists: false`; a first message with it starts a new chat. `last_error` (`{message, code}`, `null` otherwise) is the error of the chat's last run when it failed for good and nothing ran since — what its `error` event said (`code` a run error code, below), for a page opened afterwards |
+| `GET` / `PATCH` / `DELETE /api/sessions/{id}` | transcript · rename/pin/archive/switch `workspace_mode` · delete (with its subagent tasks and the schedules bound to it). `{"title": ""}` clears the title for good (no generated one replaces it). `{"archived": true}` puts a chat away without deleting anything (and unpins it); pinning it, or a message from the user, brings it back. `{"background_cleared": [<mark>, …]}` is the web UI's *Clear finished*: the whole list of the chat's ended tasks and commands its Background tab hides (`cmd:<process id>`, or `task:<id>@<end>` so a task's next end shows), at most 1000, repeats dropped; nothing is deleted, `[]` shows them all again, and the detail reports it. Each user message carries a `ref` — `"<run_id>:<n>"`, stable across reloads and rewinds; `null` until its run has finished — and a message-level `origin`, [who produced it](cancellation.md#who-produced-an-input) (`"subagent"` for a task's report; `null` in a record from before origins). The answer that ends a run carries its `duration` in seconds, and timestamps are real where the run recorded its timing. A chat that came from another carries `origin` — `kind` is `"fork"` (a branch) or `"spawn"` (started by that chat's agent with `start_session`), or `"schedule"` for a chat a schedule's fire created (`schedule_id` instead of `session_id`; `title` is the schedule's name) — and the list's `origin_kind` says the same. An id the store doesn't have (from another database, or deleted) still answers, with an empty placeholder and `exists: false`; a first message with it starts a new chat. `last_error` (a [run error](#run-errors), `null` otherwise) is the error of the chat's last run when it failed for good and nothing ran since — what its `error` event said, for a page opened afterwards |
 | `GET /api/sessions/{id}/todos` | current [Todo list](todo.md), rebuilt from the Transcript |
 | `POST /api/sessions/{id}/followups` | `{followups: [...]}` — questions the user might ask next; `[]` when the feature is off or nothing fits. POST because it spends model tokens |
 | `POST /api/transcribe` | a WAV file as the raw body, `Content-Type: audio/wav` → `{text}`: one recorded take as text, for voice input (experimental, see [Stability](stability.md#not-covered)). Up to 10 MiB, checked as it arrives; nothing is kept. 404 `feature_unavailable` when the server has no transcriber (`/api/info`'s `features.transcription`), 415 for another media type, 413 past the limit, 422 for an empty body, 502 `transcription_failed` when the service fails |
@@ -209,7 +209,7 @@ normalizes all three.
 | `GET /api/sessions/{id}/grants` | the chat's remembered approvals: `[{scope, context, created_at, active}]` — `active` is false for a grant given under another agent or workspace root (listed, inert). A subagent task shares the grants of the chat at the top of its task tree: an "always allow" given in either is saved there, and a task lists (and revokes) that chat's |
 | `DELETE /api/sessions/{id}/grants?scope=&context=` | revoke one grant → `{removed}`; later calls in that scope ask again, a call it already approved is unaffected |
 | `GET /api/sessions/{id}/ui-data/{ref}` | a UI component's full props, stored by `put_ui_data` during a run of this chat ([details](web-server.md#bulk-data)) |
-| `GET` / `POST /api/schedules`, `GET` / `PATCH` / `DELETE /api/schedules/{id}`, `POST .../run` | [scheduled runs](web-server.md#scheduling): list, create, retime/pause, delete, fire now |
+| `GET` / `POST /api/schedules`, `GET` / `PATCH` / `DELETE /api/schedules/{id}`, `POST .../run` | [scheduled runs](web-server.md#scheduling): list, create, retime/pause, delete, fire now. A schedule reports its latest fire as `last_status` (`"ok"`, `"error"`, or `null` before one has ended) and `last_error` (a [run error](#run-errors), `null` when there was none) |
 | `GET /api/schedules/{id}/runs` | a schedule's fire history (its run records, newest first); a fire skipped because the previous one was still going reads `status: "skipped"` |
 | `POST /api/schedules/preview` | `{trigger_kind, trigger_expr}` → `{next_fires, utc_offset}`: the next three fire times were it saved now, and the server's UTC offset in seconds; 422 for an invalid trigger |
 | `GET /api/workspace` · `/files` · `/file` · `/raw` | read-only file panel over the agent's [workspace](workspace.md) — the chat's directory with `?session_id=`, a not-yet-sent draft's with `?root=` (checked like a new chat's) |
@@ -301,7 +301,7 @@ every server and have no flag.
 | Lifecycle event | Payload |
 | --- | --- |
 | `run_started` | `{session_id, run_id, agent, source}` |
-| `run_finished` | `{session_id, run_id, status, error, source}` |
+| `run_finished` | `{session_id, run_id, status, error, source}` — `error` is a [run error](#run-errors), `null` for a run that completed or suspended |
 | `run_status` | `{session_id, run_id, status}` — a live run started (`blocked_on_approval`) or stopped (`running`) waiting on an approval, or started or stopped waiting on an `ask_human` question (`status` stays `running`); `GET /api/runs` carries the request and `waits_on` |
 | `session_created` | `{session_id, agent, title}` |
 | `session_retitled` | `{session_id, title}` — `title` is `null` once it was cleared |
@@ -317,6 +317,26 @@ It does not replay history. On every connection or reconnection, fetch current s
 subscribers that fall behind; recover them with the same snapshot-first flow.
 To find Runs that finished while disconnected, query `/api/runs/history` with
 `since`.
+
+### Run errors
+
+Why a run did not complete is one object wherever the API reports it —
+`error` on a run record (`/api/runs/history`, `/api/schedules/{id}/runs`), on
+`run_finished` and on a chat's summary; `last_error` on a chat and on a
+schedule — or `null` where there is nothing to report:
+
+```json
+{"message": "Incorrect API key provided", "code": "provider_auth"}
+```
+
+`message` is the text to show. `code` is always there: one of the
+[run error codes](#chat-sse-streams) a stream's `error` event carries. A run
+that was stopped reads `cancelled`. `internal` also stands for an outcome
+recorded with no finer code: a schedule's fire that started no run (`message`
+says why), or a record written before codes were kept.
+
+The chat stream's own `error` event is a different, richer payload (see
+below).
 
 ### Other behavior
 

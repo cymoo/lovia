@@ -134,7 +134,9 @@ async def test_bus_publishes_cancelled_outcome_and_retitle() -> None:
         sub.close()
 
     finished = next(d for e, d in events if e == "run_finished")
-    assert finished["status"] == "cancelled" and finished["error"] == "cancelled"
+    assert finished["status"] == "cancelled"
+    # The same object a run record's ``error`` is; a stop reads "cancelled".
+    assert finished["error"] == {"message": "cancelled", "code": "cancelled"}
     retitled = next(d for e, d in events if e == "session_retitled")
     assert retitled == {"session_id": "s1", "title": "Renamed"}
 

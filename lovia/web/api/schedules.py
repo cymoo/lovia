@@ -38,7 +38,7 @@ from ..schemas import (
 from ..store import RunRow, ScheduleRow
 from .deps import RouterDeps
 from .routing import GuardedRoute
-from .serialization import run_record
+from .serialization import run_error, run_record
 
 _PREVIEW_FIRES = 3
 
@@ -56,7 +56,7 @@ def _info(
     last_status = last_error = None
     if last is not None and last.status != "running":
         last_status = "ok" if last.status == "completed" else "error"
-        last_error = last.error
+        last_error = run_error(last)
     return ScheduleInfo(
         id=row.id,
         name=row.name,

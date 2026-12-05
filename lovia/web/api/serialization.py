@@ -30,6 +30,7 @@ from ...transcript import (
 from ..schemas import (
     ChatSessionInfo,
     MessageOut,
+    RunErrorOut,
     RunRecordInfo,
     SessionSummary,
     StepInfo,
@@ -123,8 +124,15 @@ def session_summary(
         report=next((t for t in reversed(texts["assistant"]) if t.strip()), None)
         if over == "completed"
         else None,
-        error=last_run.error if over == "failed" and last_run else None,
+        error=run_error(last_run) if over == "failed" else None,
     )
+
+
+def run_error(run: RunRow | LatestRun | None) -> RunErrorOut | None:
+    """A run record's error as every response carries it; None without one."""
+    if run is None:
+        return None
+    return RunErrorOut.recorded(run.error, run.error_code, run.status)
 
 
 def _text_of(content: Any) -> str:
@@ -155,8 +163,7 @@ def run_record(row: RunRow) -> RunRecordInfo:
         agent=row.agent,
         source=row.source,
         status=cast(Any, row.status),
-        error=row.error,
-        error_code=row.error_code,
+        error=run_error(row),
         started_at=row.started_at,
         finished_at=row.finished_at,
         usage=cast("dict[str, int] | None", row.usage),

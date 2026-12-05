@@ -46,7 +46,7 @@ from ..types import JsonObject
 from .api.serialization import drop_system_entries
 from .errors import WebError
 from .run_deps import RunTrigger, build_run_deps
-from .sse import RunFinishedData
+from .sse import RunFinishedData, run_error_data
 from .store import ChatMeta, RunRow
 
 if TYPE_CHECKING:
@@ -440,7 +440,7 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
             session_id=sid,
             run_id=waiting.record.id,
             status="cancelled",
-            error="cancelled",
+            error=run_error_data("cancelled", None, "cancelled"),
             source=waiting.record.source,
         ),
     )

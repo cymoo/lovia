@@ -581,6 +581,34 @@ class SessionOrigin(BaseModel):
     exists: bool = True
 
 
+class RunErrorOut(BaseModel):
+    """Why a run did not complete — the one shape of it, on a chat, a chat's
+    summary, a run record, a schedule and the ``run_finished`` event."""
+
+    message: str
+    # A RunErrorCode (lovia/web/errors.py), always.
+    code: str
+
+    @classmethod
+    def recorded(
+        cls, message: str | None, code: str | None, status: str
+    ) -> RunErrorOut | None:
+        """A run record's ``error`` / ``error_code`` / ``status`` as the API
+        tells them; None when it holds no error.
+
+        A record keeps a code only when an exception ended the run. A stop
+        keeps none — the user's and a shutdown's both read ``cancelled`` —
+        nor does a schedule's fire that started no run, nor a record from
+        before codes were kept: those read ``internal``, "anything else".
+        """
+        if not message:
+            return None
+        if not code:
+            stopped = status == "cancelled" or message == "cancelled"
+            code = "cancelled" if stopped else "internal"
+        return cls(message=message, code=code)
+
+
 class SessionDetail(BaseModel):
     id: str
     title: str | None = None
@@ -599,9 +627,9 @@ class SessionDetail(BaseModel):
     # "max_turns", "budget" or "error") — the next message continues it.
     waiting: dict[str, Any] | None = None
     # The chat's last run, when it failed for good and nothing ran since: its
-    # error as ``{message, code}`` (``code`` a RunErrorCode, or null) — what
-    # the run's ``error`` frame said, for a page opened afterwards.
-    last_error: dict[str, Any] | None = None
+    # error — what the run's ``error`` frame said, for a page opened
+    # afterwards.
+    last_error: RunErrorOut | None = None
     pinned: bool = False
     # Put away by the user: left out of GET /api/sessions unless asked for.
     archived: bool = False
@@ -688,7 +716,7 @@ class SessionSummary(BaseModel):
     # The last answer, once no run is live or waiting.
     report: str | None = None
     # Why the latest run failed.
-    error: str | None = None
+    error: RunErrorOut | None = None
 
 
 class RunInfo(BaseModel):
@@ -744,9 +772,8 @@ class RunRecordInfo(BaseModel):
         "skipped",
         "waiting",
     ]
-    error: str | None = None
-    # ``error``'s RunErrorCode, when an exception ended the run.
-    error_code: str | None = None
+    # Why it did not complete; None for one that did, or still runs or waits.
+    error: RunErrorOut | None = None
     started_at: float
     finished_at: float | None = None
     # Token spend, when known: {input_tokens, output_tokens, total_tokens}.
@@ -831,9 +858,9 @@ class ScheduleInfo(BaseModel):
     last_session_id: str | None = None
     # Outcome of the schedule's most recent run, derived from its run records:
     # "ok" | "error" | None (never fired or still running); ``last_error``
-    # carries the message behind an "error".
+    # is what is behind an "error".
     last_status: str | None = None
-    last_error: str | None = None
+    last_error: RunErrorOut | None = None
     created_at: float
     updated_at: float
     # Stop condition + safety nets (see ScheduleSpec). ``fire_count`` counts

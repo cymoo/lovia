@@ -88,7 +88,8 @@ test('a task page’s body: nothing until its summary, then prompt, step and ans
   const done = taskBody(task(), { prompt: 'Dig deep', report: 'All **good**' });
   assert.equal(done.stepHidden, true);
   assert.deepEqual(done.answer, { head: 'Report', text: 'All **good**', error: false, agent: 'helper' });
-  const failed = taskBody(task({ last_run_status: 'failed' }), { error: 'boom', report: 'half' });
+  const boom = { message: 'boom', code: 'internal' };
+  const failed = taskBody(task({ last_run_status: 'failed' }), { error: boom, report: 'half' });
   assert.deepEqual(failed.answer, { head: 'Failed', text: 'boom', error: true, agent: 'helper' });
 });
 

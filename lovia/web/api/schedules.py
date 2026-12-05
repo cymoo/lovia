@@ -20,7 +20,7 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
     raise_missing_web_extra(exc)
 
-from ..errors import WebError
+from ..errors import WebError, task_chat_read_only
 from ..scheduler import (
     Scheduler,
     advance_next_fire,
@@ -170,10 +170,12 @@ def build_schedules_router(deps: RouterDeps) -> APIRouter:
         if not message:
             raise WebError(422, "invalid_request", "empty input")
         asked = spec.agent
-        if asked is None and spec.session_id:
-            # Its fires continue that chat: by default, as the agent it has.
+        if spec.session_id:
             chat = await store.get(spec.session_id)
-            if chat is not None and chat.agent in deps.agents:
+            if chat is not None and chat.parent_id:
+                raise task_chat_read_only()
+            # Its fires continue that chat: by default, as the agent it has.
+            if asked is None and chat is not None and chat.agent in deps.agents:
                 asked = chat.agent
         agent_name = _resolve_agent_name(deps, asked)
         next_fire = _validated_next_fire(spec.trigger_kind, spec.trigger_expr)
@@ -244,6 +246,9 @@ def build_schedules_router(deps: RouterDeps) -> APIRouter:
             )
         if "session_id" in provided:
             # Explicit null detaches (fresh session per fire); omitted keeps.
+            target = await store.get(patch.session_id) if patch.session_id else None
+            if target is not None and target.parent_id:
+                raise task_chat_read_only()
             changes["session_id"] = patch.session_id
         if "until" in provided:
             changes["until"] = (patch.until.strip() or None) if patch.until else None

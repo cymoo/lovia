@@ -242,6 +242,13 @@ class Scheduler:
         if sched.session_id is not None:
             # Continue a fixed conversation: inject if a run is live, else start.
             target = sched.session_id
+            meta = await self.store.get(target)
+            if meta is not None and meta.parent_id:
+                # A subagent's task chat takes no message but its parent's.
+                await self._miss(
+                    sched, now, agent_name, "its chat is a task's: it takes no messages"
+                )
+                return None
             live = self.deps.supervisor.get(target)
             if live is not None:
                 live.inject(fire_input(sched), origin="scheduler")

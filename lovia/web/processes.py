@@ -52,6 +52,9 @@ _EVERY = 2.0
 
 # How long a closing session may take to hand over what its commands wrote.
 _CLOSE_TIMEOUT = 2.0
+# How long a task's end waits for its commands to stop (``stop_running``):
+# longer than one stop takes to give up on a process's output.
+_TASK_END_TIMEOUT = 5.0
 
 # A remote host's clock is taken to agree with ours within this.
 _SAME_CLOCK = 5.0
@@ -515,28 +518,38 @@ class ProcessWatcher:
         """Stop what still runs in a task's chat, its task being over. No
         exit notice follows, even for a command that exits on its own while
         this is under way: there is no run left to read one. The session
-        stays open, and each command leaves its record."""
+        stays open, and each command leaves its record.
+
+        Bounded as a whole: a host that answers slowly (or not at all) holds
+        the task's report up no longer than that."""
+        try:
+            await asyncio.wait_for(self._stop_running(session_id), _TASK_END_TIMEOUT)
+        except asyncio.TimeoutError:
+            log.warning("stopping %s's commands took too long: left", session_id)
+
+    async def _stop_running(self, session_id: str) -> None:
         session = self._deps.workspaces.get(session_id)
         watch = self._watch(session_id)
         if session is None or watch is None:
             return
-        running = [
+        # Also a shell that exited while something it started still holds
+        # its output: that child is the command's too.
+        left = [
             s.process_id
             for s in await self._statuses(watch)
-            if s.status == "running" and s.process_id not in watch.stopped_by
+            if (s.status == "running" or (s.status == "exited" and not s.output_closed))
+            and s.process_id not in watch.stopped_by
         ]
-        if not running:
+        if not left:
             return
-        for process_id in running:
+        for process_id in left:
             watch.stopped_by[process_id] = "task_end"
-        stops = [asyncio.ensure_future(session.stop_process(p)) for p in running]
-        # A host that answers slowly holds the task's report up no longer.
-        done, late = await asyncio.wait(stops, timeout=_CLOSE_TIMEOUT)
-        for stop in late:
-            stop.cancel()
-        for stop in done:
-            if not stop.cancelled() and (exc := stop.exception()) is not None:
-                log.debug("stopping a process of %s failed: %r", session_id, exc)
+        stops = await asyncio.gather(
+            *(session.stop_process(p) for p in left), return_exceptions=True
+        )
+        for stop in stops:
+            if isinstance(stop, Exception):
+                log.debug("stopping a process of %s failed: %r", session_id, stop)
         await self._look_quietly(session_id)
 
     def _live(self, session_id: str) -> WorkspaceSession:

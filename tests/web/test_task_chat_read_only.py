@@ -437,3 +437,80 @@ async def test_an_ordinary_chats_commands_outlive_its_run(tmp_path, quick) -> No
         sid = res.json()["session_id"]
         await asyncio.sleep(0.2)
         assert await _commands(ac, sid) == [("running", None)]
+
+
+@posix
+async def test_stopping_a_waiting_task_stops_its_commands(
+    tmp_path, quick, sent
+) -> None:
+    # No run is live to end: the stop of a suspended one does it instead.
+    provider = ScriptedProvider([_SERVE, call("push", {}, call_id="c1")])
+    app, agent = _served(tmp_path, provider, suspend_after=0.2)
+    async with app.router.lifespan_context(app), _client(app) as ac:
+        await _start_task(app, agent)
+        await _wait_run(ac, TASK, status="waiting")
+        assert await _commands(ac, TASK) == [("running", None)]
+        await ac.post("/api/chat/cancel", params={"session_id": TASK})
+        assert await _commands(ac, TASK) == [("killed", "task_end")]
+        await asyncio.sleep(0.2)
+        assert sent == []
+
+
+@posix
+async def test_a_child_that_outlives_its_shell_is_stopped_too(tmp_path, quick) -> None:
+    async with _world(tmp_path) as w:
+        session = await w.session()
+        pid = await w.spawn("sleep 30 & exit 0")
+        await _exited(session, pid)
+        (status,) = session.background_processes()
+        assert status.status == "exited" and not status.output_closed
+        await w.deps.processes.stop_running(WORLD_CHAT)
+        (status,) = session.background_processes()
+        assert status.output_closed
+        await _until(lambda: read_record(w.folder, pid))
+        assert w.record(pid)[0].ended_by == "exit"
+
+
+async def test_a_host_that_hangs_holds_a_tasks_end_up_only_so_long(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(processes, "_TASK_END_TIMEOUT", 0.2)
+    async with _world(tmp_path) as w:
+        session = await w.session()
+        w.deps.processes.mark(WORLD_CHAT)
+
+        async def never() -> list[Any]:
+            await asyncio.Event().wait()
+            return []
+
+        session.background_processes = never  # type: ignore[method-assign]
+        await asyncio.wait_for(w.deps.processes.stop_running(WORLD_CHAT), timeout=2)
+
+
+async def test_a_task_refused_at_the_door_is_not_said_to_continue() -> None:
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.reliability import CancelToken
+    from lovia.web.subagents import subagent_runner
+
+    def banned(message: Any, ctx: Any) -> str | None:
+        return "banned word" if "banned" in message.text else None
+
+    agent = Agent(name="bot", model=ScriptedProvider([]), input_guardrails=[banned])
+    app = create_app(agent, store=ChatStore.in_memory(), titles=False)
+    deps = app.state.deps
+    await deps.store.upsert(PARENT, agent="bot", title="chat")
+    spec = ChildSpec(
+        id="t1",
+        spawn_id="abc123",
+        agent=agent,
+        prompt="a banned thing",
+        token=CancelToken(),
+        parent_session_id=PARENT,
+        max_turns=None,
+        budget=None,
+        mailbox=Mailbox(),
+    )
+    with pytest.raises(RuntimeError) as failed:
+        await subagent_runner(deps)(spec)
+    assert "spawn a new subagent" in str(failed.value)
+    assert "send_to_subagent" not in str(failed.value)

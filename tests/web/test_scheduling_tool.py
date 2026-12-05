@@ -119,6 +119,19 @@ async def test_creates_one_schedule_row() -> None:
     assert "Scheduled" in out
 
 
+async def test_a_schedule_made_in_a_task_chat_fires_as_a_new_chat() -> None:
+    # A task's chat takes no fire: nothing may continue it but its parent.
+    store = ChatStore.in_memory()
+    await store.upsert("p1", agent="bot", title="chat")
+    await store.upsert("s1", agent="bot", title="task", parent_id="p1")
+    out = await _invoke(
+        store,
+        {"instruction": "check", "trigger_kind": "every", "trigger_expr": "300"},
+    )
+    (row,) = await store.list_schedules()
+    assert row.session_id is None and "as a new chat" in out
+
+
 async def test_a_named_schedule_keeps_its_name() -> None:
     store = ChatStore.in_memory()
     args = {"instruction": "x", "trigger_kind": "every", "trigger_expr": "300"}

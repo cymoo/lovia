@@ -1256,10 +1256,11 @@ class RunController:
                 # The card no longer has a deadline: it waits for its answer.
                 card = {**approval_data(self._suspended), "expires_at": None}
                 waiting_for = {"kind": "approval", "request": cast(JsonObject, card)}
-            elif exc.call is not None:
+            elif exc.call is not None and not (self.is_task and exc.question is None):
                 # An ask_human question (the exception carries its text: it is
                 # answered with POST /api/chat/answer), or another tool that
-                # put its answer off (a message resumes it).
+                # put its answer off (a message resumes it). Not that one in a
+                # task's chat, which takes no message: it ends there, below.
                 request: JsonObject = {
                     "id": exc.call.id,
                     "name": exc.call.name,
@@ -1303,7 +1304,7 @@ class RunController:
             #     continues a run there (the chat takes no message, and the run
             #     that awaited it has its outcome), so a checkpoint would only
             #     hold the chat against its parent's follow-up. Only a run
-            #     waiting on a card keeps one there.
+            #     waiting on a card (an approval, a question) keeps one there.
             #   * success -> the loop already persisted + cleared; nothing to do.
             rid = self.run_id
             settled = (

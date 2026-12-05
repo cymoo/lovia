@@ -28,8 +28,10 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
+from ..agent import Agent
 from ..approvals import Approval
-from ..checkpointer import RunSnapshot
+from ..checkpointer import CheckpointOptions, RunSnapshot
+from ..runner import Runner
 from ..runtime.loop import pending_tool_calls
 from ..runtime.resume import normalize_replayed_entries
 from ..session import NOTICE_META_KEY, STATE_META_KEY, TIMING_META_KEY
@@ -416,6 +418,13 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
         # After the record says so: a follower woken here reads "cancelled".
         deps.supervisor.forget(sid)
     log.info("run stop requested: session=%s (a stop while it waited on approval)", sid)
+    meta = await store.get(sid)
+    if meta is not None and meta.parent_id:
+        # A task's commands end with its run, as when a live one ends.
+        try:
+            await deps.processes.stop_running(sid)
+        except Exception as exc:  # noqa: BLE001 — the stop itself has landed
+            log.warning("stopping %s's commands failed: %r", sid, exc)
     deps.emit(
         "run_finished",
         RunFinishedData(
@@ -449,6 +458,26 @@ async def settle_task_leftovers(deps: RouterDeps) -> None:
         try:
             snapshot = await store.checkpointer.load(run_id)
             if (
+                session is not None
+                and snapshot is not None
+                and snapshot.status == "completed"
+            ):
+                # Finished, but the process died before its Session append:
+                # the core's replay of a completed run saves it (once,
+                # whatever was saved) and drops the checkpoint. The agent
+                # only names the run; a replay calls no model.
+                await Runner.run(
+                    Agent(name=snapshot.agent_name),
+                    "",
+                    session=session,
+                    session_id=sid,
+                    checkpoint=CheckpointOptions(
+                        checkpointer=store.checkpointer,
+                        run_id=run_id,
+                        delete_on_success=True,
+                    ),
+                )
+            elif (
                 session is not None
                 and snapshot is not None
                 and snapshot.status in RESUMABLE

@@ -151,7 +151,7 @@ normalizes all three.
 | `run_waiting` | 409 | the chat's run is suspended on an approval: answer its card to resume it, or stop it |
 | `run_interrupted` | 409 | the chat's run stopped at a limit or on a failure: a message to the chat continues it (refused by reconnect, and for a stream sent with `busy="reject"`) |
 | `run_unfinished` | 409 | the chat's last run was interrupted and can still resume; a whole-chat fork waits for it |
-| `task_chat_read_only` | 409 | the chat is a subagent's task chat, which takes no message, steer, attachment or rewind from a person: send instructions from the chat that spawned it. Its approvals, questions, stop and reconnect work as in any chat |
+| `task_chat_read_only` | 409 | the chat is a subagent's task chat, which takes no message, steer, attachment or rewind from a person, and no schedule may continue it: send instructions from the chat that spawned it. Its approvals, questions, stop and reconnect work as in any chat |
 | `nothing_to_fork` | 409 | the fork would be empty: no finished history before that point |
 | `run_cancelled` | 409 | a blocking turn's run was stopped (cancel, chat deletion, or shutdown) |
 | `agent_unregistered` | 409 | the interrupted run's agent is no longer served |

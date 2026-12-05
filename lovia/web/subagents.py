@@ -516,10 +516,18 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         if ctrl.final_status == "cancelled":
             raise RunCancelled("subagent stopped")
         # Cut off (a limit, a failure): its chat keeps what it did, and takes
-        # a follow-up. The parent is told, or it would only spawn again.
+        # a follow-up. The parent is told, or it would only spawn again. A
+        # task refused before it began (an input guardrail) kept nothing.
+        why = ctrl.final_error or "the run did not complete"
+        if await deps.session.load(child_sid):
+            raise RuntimeError(
+                f"{why}\n"
+                "What it did so far is kept: send_to_subagent continues it from there."
+            )
         raise RuntimeError(
-            f"{ctrl.final_error or 'the run did not complete'}\n"
-            "What it did so far is kept: send_to_subagent continues it from there."
+            f"{why}\n"
+            "Nothing of it is kept: to try again, spawn a new subagent with a "
+            "prompt it accepts."
         )
 
     return run_child

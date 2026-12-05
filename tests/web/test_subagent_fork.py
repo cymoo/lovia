@@ -531,6 +531,27 @@ async def test_a_restart_settles_what_a_kill_left_of_a_fork() -> None:
     assert not provider.calls
 
 
+async def test_a_restart_saves_a_result_a_kill_left_unsaved() -> None:
+    # The run completed (its checkpoint says so), and the process died before
+    # the chat was handed it: the result is saved, not dropped with the rest.
+    store = ChatStore.in_memory()
+    await _cut_off(store, "subagent:t1")
+    assert store.checkpointer is not None
+    await store.checkpointer.append(
+        "run-1",
+        [AssistantTextEntry(content="found it")],
+        RunHead(agent_name="bot", usage=Usage(), turns=1, status="completed"),
+    )
+    provider = ScriptedProvider([])
+    app = create_app(_resumable(provider, []), store=store, titles=False)
+    async with app.router.lifespan_context(app):
+        entries = await store.session.load("t1")
+        assert [getattr(e, "content", None) for e in entries] == ["go", "found it"]
+        assert await store.get_active_run_id("t1") is None
+        assert await store.checkpointer.load("run-1") is None
+    assert not provider.calls
+
+
 # --------------------------------------------------------------------------- #
 # the model a fork runs on
 # --------------------------------------------------------------------------- #

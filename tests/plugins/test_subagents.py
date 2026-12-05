@@ -366,6 +366,41 @@ async def test_capacity_and_timeout_texts_by_mode(detached: bool) -> None:
         assert timeout.endswith("Keep working and check again, or cancel_subagent.")
 
 
+async def test_detached_capacity_held_by_a_stopping_child_says_retry() -> None:
+    """A cancelled child sends no report, so nothing would come to spawn on:
+    the refusal says the slot frees soon instead of 'after one finishes'."""
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    gate = asyncio.Event()
+    child = Agent(name="slow", model=GatedProvider(ScriptedProvider([text("x")]), gate))
+    plugin = Subagents(child, max_concurrent=1, deliver=deliver)
+    parent = Agent(
+        name="parent",
+        model=ScriptedProvider(
+            [
+                call("spawn_subagent", {"prompt": "one"}, call_id="s1"),
+                call("cancel_subagent", {"id": "t1"}, call_id="c"),
+                call("spawn_subagent", {"prompt": "two"}, call_id="s2"),
+                text("ok"),
+            ]
+        ),
+        plugins=[plugin],
+    )
+    result = await Runner.run(parent, "go")
+    out = _tool_result(result.entries, "s2")
+    assert out.startswith("At the limit of 1 running subagents (t1 slow")
+    assert "(stopping)" in out
+    assert out.endswith(
+        "A slot frees as soon as a stopping one ends, with no report: spawn "
+        "again shortly, or wait_subagents for it first."
+    )
+    assert "after one finishes" not in out
+    gate.set()
+    await asyncio.gather(*plugin._detached)
+
+
 async def test_cancel_subagent_no_report() -> None:
     gate = asyncio.Event()
     child = Agent(

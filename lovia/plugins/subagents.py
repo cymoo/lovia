@@ -539,6 +539,14 @@ _COMES_ON_ITS_OWN = (
 
 def _at_capacity(live: list[_Record], then: str, *, detached: bool) -> str:
     """The refusal at ``max_concurrent``; ``then`` is what to do again."""
+    if detached and all(r.token.is_cancelled for r in live):
+        # A cancelled child sends no report, so none would come to retry on.
+        return (
+            f"At the limit of {len(live)} running subagents "
+            f"({_running_summary(live)}). A slot frees as soon as a stopping "
+            f"one ends, with no report: {then} again shortly, or "
+            "wait_subagents for it first."
+        )
     if detached:
         return (
             f"At the limit of {len(live)} running subagents "

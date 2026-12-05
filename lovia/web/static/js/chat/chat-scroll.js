@@ -129,7 +129,8 @@ export function scrollDown() {
       const end = Math.min(landed, el.scrollHeight);
       const left = end - el.scrollTop - el.clientHeight >= STICKY_SCROLL_PX;
       _stickToBottom = !_isUserScrollPaused() && !left;
-      if (_stickToBottom && !_isAtBottom()) scrollDown();
+      // The end moved while this was landing: go to it, however little.
+      if (_stickToBottom && el.scrollHeight - el.scrollTop - el.clientHeight >= 1) scrollDown();
       else updateScrollButton();
     });
   });
@@ -156,13 +157,16 @@ export function initChatScroll() {
     const atEnd = transcriptEl.scrollHeight - current - transcriptEl.clientHeight < 1;
     const movedUp = current < _lastScrollTop && !atEnd;
     const movedDown = current > _lastScrollTop;
+    // An event for a move already counted (it was queued when the following
+    // resumed, which reads the position afresh) says nothing new.
+    const still = current === _lastScrollTop;
     _lastScrollTop = current;
 
     if (movedUp) {
       _pauseAutoScroll();
     } else if (_isAtBottom() && (movedDown || !_isUserScrollPaused())) {
       _resumeAutoScroll();
-    } else {
+    } else if (!still) {
       _stickToBottom = false;
     }
     updateScrollButton();

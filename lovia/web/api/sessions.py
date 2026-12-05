@@ -28,6 +28,7 @@ from ...transcript import (
     ToolResultEntry,
     TranscriptEntry,
     entries_to_messages,
+    entry_from_dict,
 )
 from ...types import JsonObject
 from ..errors import WebError, task_chat_read_only
@@ -62,7 +63,8 @@ from ...runtime.loop import pending_tool_calls
 from ..subagents import stop_rewound
 from ..supervisor import RunController, agent_grant_context
 from ..titles import provisional_title
-from ..waiting import RESUMABLE, find_waiting, interrupted_by
+from ..store import ChatStore
+from ..waiting import KEPT_ORIGINS, RESUMABLE, find_waiting, interrupted_by
 from ..workspaces import ChatBinding
 from .deps import RouterDeps
 from .routing import GuardedRoute
@@ -121,27 +123,51 @@ def _in_flight(snapshot: RunSnapshot) -> Run:
 # By what the result names, not by call id: some providers reuse those.
 # tests/web pins these to the texts.
 _LEG_STARTED = re.compile(
-    r"Subagent t\d+ (?:\(.*?\) started in the background|continues with your "
+    r"Subagent (t\d+) (?:\(.*?\) started in the background|continues with your "
     r"message) \[spawn ([0-9a-f]+)\]"
 )
 _COMMAND_STARTED = re.compile(r"started background process (\S+) ")
+# The head of what such work sends the chat: a task's report or message, a
+# command's exit notice (plugins/subagents.py, web/processes.py).
+_WORK_SAYS = re.compile(r"\[(?:subagent (t\d+)|process (\S+)): ")
+
+
+def _cut_work(cut: list[TranscriptEntry]) -> tuple[dict[str, str], set[str]]:
+    """What the tool calls in ``cut`` started: task id → spawn id, and
+    command ids."""
+    results = [e.output for e in cut if isinstance(e, ToolResultEntry)]
+    legs = {m[1]: m[2] for out in results if (m := _LEG_STARTED.match(out))}
+    commands = {m[1] for out in results if (m := _COMMAND_STARTED.match(out))}
+    return legs, commands
+
+
+async def _waited_with(
+    store: ChatStore, session_id: str, run_id: str
+) -> list[InputEntry]:
+    """The reports and exit notices queued on the chat's stopped run
+    ``run_id`` (``queue_for_run``), as a stop would keep them."""
+    record = await store.get_active_record_id(session_id, run_id)
+    rows = await store.list_runs(run_id=record, limit=1)
+    queued = (rows[0].waiting_for or {}).get("queued") if rows else None
+    return [
+        e
+        for e in map(entry_from_dict, cast("list[JsonObject]", queued or []))
+        if isinstance(e, InputEntry) and (e.origin is None or e.origin in KEPT_ORIGINS)
+    ]
 
 
 async def _stop_cut_work(
-    deps: RouterDeps, session_id: str, cut: list[TranscriptEntry]
+    deps: RouterDeps, session_id: str, legs: dict[str, str], commands: set[str]
 ) -> None:
-    """Stop the background work the tool calls in ``cut`` started, a rewind
-    having taken them out of the chat: such work belongs to the call that
-    started it, and nothing left in the chat would know its report or its
-    exit notice. What the calls of the kept part started goes on.
+    """Stop the background work the tool calls cut by a rewind started
+    (:func:`_cut_work`): such work belongs to the call that started it, and
+    nothing left in the chat would know its report or its exit notice. What
+    the calls of the kept part started goes on.
 
     Never raises: the rewind is done by now."""
-    results = [e.output for e in cut if isinstance(e, ToolResultEntry)]
     try:
-        spawns = {m[1] for out in results if (m := _LEG_STARTED.match(out))}
-        if spawns:
-            await stop_rewound(deps, session_id, spawns)
-        commands = {m[1] for out in results if (m := _COMMAND_STARTED.match(out))}
+        if legs:
+            await stop_rewound(deps, session_id, set(legs.values()))
         if commands:
             await deps.processes.stop_running(session_id, cut=commands)
     except Exception:  # noqa: BLE001 — best effort
@@ -806,13 +832,27 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
         # every rewind (its snapshot replays a tail that no longer exists);
         # a cut inside the checkpoint's own turns means "drop the checkpoint,
         # keep the whole stored transcript" (removed = 0).
+        waited: list[InputEntry] = []
         if stale:
+            waited = await _waited_with(store, session_id, stale)
             if store.checkpointer is not None:
                 await store.checkpointer.delete(stale)
             await store.clear_active_run_id(session_id, expected=stale)
         removed = 0 if cut is None else await rewind(session_id, keep_entries=cut)
-        gone = [] if cut is None else entries[cut:]
-        await _stop_cut_work(deps, session_id, gone + dropped)
+        legs, commands = _cut_work(([] if cut is None else entries[cut:]) + dropped)
+        await _stop_cut_work(deps, session_id, legs, commands)
+        # What the kept part's work sent while the dropped run was stopped
+        # stays in the chat, read with the next message, as a stop keeps it;
+        # what the cut work sent goes with it.
+        if kept := [
+            cast(TranscriptEntry, e)
+            for e in waited
+            if not (
+                (m := _WORK_SAYS.match(str(e.content)))
+                and (m[1] in legs or m[2] in commands)
+            )
+        ]:
+            await session.append(session_id, kept)
         meta = await store.get(session_id)
         now = time.time()
         view, _, _ = await _session_view(

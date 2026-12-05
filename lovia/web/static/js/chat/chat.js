@@ -2416,12 +2416,6 @@ async function cancelStream() {
 // bindComposer below, by the queue it draws.
 
 /**
- * Send a text-only user message as the composer would — queued into a live
- * run, or as a fresh turn — without touching the draft or pending
- * attachments. The composer and UI components (`ctx.send`) share it.
- * @param {string} message Trimmed, non-empty.
- */
-/**
  * Send `message` as the user — or, mid-run, queue it for the run's next turn.
  * Shared by UI components' ctx.send and window.lovia.send.
  * @param {string} message

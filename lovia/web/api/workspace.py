@@ -280,13 +280,13 @@ def build_workspace_router(
     router = APIRouter(route_class=GuardedRoute)
 
     async def require_cfg(
-        agent_name: str | None, session: str | None = None, root: str | None = None
+        agent_name: str | None, chat: str | None = None, root: str | None = None
     ) -> FilesConfig:
         """The workspace config to serve: the chat's directory with
-        ``session``, ``root`` (a draft's, checked like a new chat's) with
+        ``session_id``, ``root`` (a draft's, checked like a new chat's) with
         that, else the agent's own."""
-        if session is not None:
-            meta = await deps.store.get(session)
+        if chat is not None:
+            meta = await deps.store.get(chat)
             if meta is None:
                 raise WebError(404, "session_not_found", "session not found")
             agent = deps.pick(deps.agent_of(meta))
@@ -321,7 +321,7 @@ def build_workspace_router(
     @router.get("/api/workspace", response_model=WorkspaceInfo)
     async def workspace_info(
         agent: str | None = Query(None),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
     ) -> WorkspaceInfo:
         cfg = await require_cfg(agent, chat, root)
@@ -330,7 +330,7 @@ def build_workspace_router(
     @router.get("/api/workspace/files", response_model=WorkspaceListing)
     async def list_dir(
         agent: str | None = Query(None),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
         path: str = Query(".", max_length=4096),
     ) -> WorkspaceListing:
@@ -353,7 +353,7 @@ def build_workspace_router(
     @router.get("/api/workspace/paths", response_model=WorkspacePaths)
     async def list_paths(
         agent: str | None = Query(None),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
         hidden: bool = Query(False),
     ) -> WorkspacePaths:
@@ -380,7 +380,7 @@ def build_workspace_router(
     async def list_changes(
         body: ChangesRequest,
         agent: str | None = Query(None),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
     ) -> WorkspaceChanges:
         """The chat's own files (``paths``, as its tool calls spelled them),
@@ -396,7 +396,7 @@ def build_workspace_router(
     @router.get("/api/workspace/diff", response_model=WorkspaceDiff)
     async def file_diff(
         agent: str | None = Query(None),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
         path: str = Query(..., min_length=1, max_length=4096),
         old: str | None = Query(None, max_length=4096),
@@ -423,7 +423,7 @@ def build_workspace_router(
     @router.get("/api/workspace/file", response_model=WorkspaceFile)
     async def read_file(
         agent: str | None = Query(None),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
         path: str = Query(..., max_length=4096),
         start: int = Query(1, ge=1),
@@ -457,7 +457,7 @@ def build_workspace_router(
     async def raw_file(
         request: Request,
         agent: str | None = Query(None),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
         path: str = Query(..., max_length=4096),
         download: bool = Query(False),
@@ -558,7 +558,7 @@ def build_workspace_router(
             request: Request,
             body: DesktopRequest,
             agent: str | None = Query(None),
-            chat: str | None = Query(None, alias="session"),
+            chat: str | None = Query(None, alias="session_id"),
             root: str | None = Query(None, max_length=4096),
         ) -> Response:
             """Select the entry in the system file manager (Linux: open its
@@ -571,7 +571,7 @@ def build_workspace_router(
             request: Request,
             body: DesktopRequest,
             agent: str | None = Query(None),
-            chat: str | None = Query(None, alias="session"),
+            chat: str | None = Query(None, alias="session_id"),
             root: str | None = Query(None, max_length=4096),
         ) -> Response:
             """Open the file in an editor — its type's app when that is one,

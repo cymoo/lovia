@@ -290,14 +290,14 @@ def test_a_folder_listing_of_the_last_folder_is_not_kept_for_this_one(
     page: Any, site: Site
 ) -> None:
     open_panel(page, site, CHAT, BROWSE)
-    release = held(page, f"**/api/workspace/files?*path=docs*session={CHAT}*")
+    release = held(page, f"**/api/workspace/files?*path=docs*session_id={CHAT}*")
     with page.expect_request("**/api/workspace/files?*path=docs*"):
         row(page, "docs").click()
     switch_chat(page, ALT)  # a docs/ of its own
     expect(names(page)).to_have_text(["docs", "report.md"])
     row(page, "docs").click()
     expect(names(page)).to_have_text(["docs", "only-alt.md", "report.md"])
-    with nothing_newer(page, f"**/api/workspace/files?*session={ALT}*"):
+    with nothing_newer(page, f"**/api/workspace/files?*session_id={ALT}*"):
         release()  # the last folder's docs/
         expect(names(page)).to_have_text(["docs", "only-alt.md", "report.md"])
     row(page, "docs").click()

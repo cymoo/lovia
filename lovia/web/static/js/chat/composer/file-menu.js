@@ -82,7 +82,7 @@ function hasWorkspace() {
 export async function loadPaths() {
   if (!hasWorkspace()) return null;
   const where = store.sessionId
-    ? { session: store.sessionId }
+    ? { session_id: store.sessionId }
     : { agent: store.agent || undefined, root: draftWorkspaceRoot() || undefined };
   const key = JSON.stringify(where);
   if (cached?.key === key) return cached.list;

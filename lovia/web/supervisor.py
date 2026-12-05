@@ -74,6 +74,7 @@ from .sse import (
     SessionAppendedData,
     SessionData,
     LegFrame,
+    run_error_data,
     LegTiming,
     MCPUnavailable,
     SnapshotData,
@@ -1476,7 +1477,7 @@ class RunController:
                     session_id=sid,
                     run_id=record_id,
                     status=status,
-                    error=error,
+                    error=run_error_data(error, error_code, status),
                     source=self.source,
                 ),
             )

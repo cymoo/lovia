@@ -278,7 +278,7 @@ class WorkspaceSwitch:
 
     Without it the served agent's workspace is what every chat gets. With it
     a chat is bound to a directory when it is created (its first message's
-    ``workspace``, else the agent's own root) and stores a mode — chosen in
+    ``workspace_root``, else the agent's own root) and stores a mode — chosen in
     the composer, or with ``workspace_mode`` — and each of its runs gets the
     agent's workspace rebuilt for that directory and mode.
 

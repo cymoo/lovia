@@ -61,9 +61,9 @@ def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
 
 
 def paths_of(chat: bool) -> Any:
-    """A route predicate: the path lists asked for an open chat (``session``
+    """A route predicate: the path lists asked for an open chat (``session_id``
     named), or for a draft (not)."""
-    return lambda url: PATHS in url and ("session=" in url) == chat
+    return lambda url: PATHS in url and ("session_id=" in url) == chat
 
 
 def test_an_at_opening_the_message_lists_the_workspace_files(

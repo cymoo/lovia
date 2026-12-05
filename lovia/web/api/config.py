@@ -207,11 +207,11 @@ class MCPEnabledIn(BaseModel):
 
 
 class ProjectMCPIn(BaseModel):
-    """Turn a server on or off for a project — chat ``session``'s, or the
+    """Turn a server on or off for a project — chat ``session_id``'s, or the
     directory ``root`` a draft is opening in. ``source`` says which server
     ``name`` is: one the project's ``.mcp.json`` names, or a global one."""
 
-    session: str | None = None
+    session_id: str | None = None
     root: str | None = Field(default=None, max_length=4096)
     name: str
     on: bool
@@ -949,14 +949,14 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
     @router.get("/project/mcp")
     async def get_project_mcp(
         response: Response,
-        session: str | None = Query(None),
+        session_id: str | None = Query(None),
         root: str | None = Query(None, max_length=4096),
     ) -> dict[str, object]:
         """The MCP servers of a chat's project: the ones its ``.mcp.json``
         names and whether each is on, and the global ones as this project
         has them. Read from disk every time."""
         response.headers["Cache-Control"] = "no-store"
-        return _project_out(await _project(session, root))
+        return _project_out(await _project(session_id, root))
 
     @router.put("/project/mcp")
     async def decide_project_mcp(
@@ -969,7 +969,7 @@ def build_config_router(runtime: ConfigRuntime, deps: RouterDeps) -> APIRouter:
         record lives in the home beside ``config.json``: guarded like a
         config write. It applies from the chat's next run."""
         await _guard_write(request)
-        key = await _project(body.session, body.root)
+        key = await _project(body.session_id, body.root)
         missing = WebError(
             404, "mcp_server_not_found", f"unknown MCP server {body.name!r}"
         )

@@ -146,7 +146,7 @@ ALTER TABLE chat_sessions ADD COLUMN workspace_mode TEXT;  -- readonly / coding 
 | 子代理 | `subagents.py` 的 `run_child()`，在 `build_run_deps` 之前 | 父运行实际使用的绑定（`ctrl.agent`），同时写进子会话的两列 |
 | 定时任务 | `scheduler.py:218` | 对话的两列；每次新开对话的定时任务，用任务创建时记下的绑定 |
 | fork | `api/sessions.py` | 抄父对话的两列 |
-| 文件面板、上传 | `api/workspace.py`（`require_cfg`，`:218`） | `?session=` 的两列；草稿用 `?root=`（§5） |
+| 文件面板、上传 | `api/workspace.py`（`require_cfg`，`:218`） | `?session_id=` 的两列；草稿用 `?root=`（§5） |
 
 子代理必须走这个函数：`build_default_agent()` 给子代理单独存了一份启动时的工作区（`builder.py:391`），父 Agent 换了工作区，它不会跟着换。
 

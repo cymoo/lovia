@@ -122,7 +122,7 @@ test('a row says only what was set', () => {
 });
 
 test('a row: its standing, a live run to watch, its last run and its switch', () => {
-  const s = sched({ name: 'Weather', last_status: 'error', last_error: 'boom' });
+  const s = sched({ name: 'Weather', last_status: 'error', last_error: { message: 'boom', code: 'internal' } });
   const row = rowView(s, none, env, NOW);
   assert.equal(row.st, 'active');
   assert.equal(row.name, 'Weather');
@@ -240,7 +240,8 @@ test('a run: what it did, how long, what it cost, its chat', () => {
   assert.equal(ok.chat, 'c');
   assert.equal(runView({ status: 'cancelled', started_at: started, finished_at: started + 150 }).detail, '3 min');
   assert.equal(runView({ status: 'interrupted', started_at: started, finished_at: started + 89 }).detail, '89s');
-  const failed = runView({ status: 'failed', started_at: started, finished_at: started + 3, error: 'boom' });
+  const boom = { message: 'boom', code: 'internal' };
+  const failed = runView({ status: 'failed', started_at: started, finished_at: started + 3, error: boom });
   assert.deepEqual([failed.glyph, failed.detail, failed.detailTitle, failed.chat], ['x', 'boom', 'boom', null]);
   const waiting = runView({ status: 'waiting', started_at: started });
   assert.deepEqual([waiting.glyph, waiting.label, waiting.detail], ['shield-alert', 'Awaiting approval', '']);

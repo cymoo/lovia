@@ -78,9 +78,9 @@ def sent(page: Any) -> Any:
 
 
 def skills_of(chat: bool) -> Any:
-    """A route predicate: the skill lists asked for an open chat (``session``
+    """A route predicate: the skill lists asked for an open chat (``session_id``
     named), or for a draft (not)."""
-    return lambda url: "/api/skills" in url and ("session=" in url) == chat
+    return lambda url: "/api/skills" in url and ("session_id=" in url) == chat
 
 
 def test_a_slash_opening_the_message_lists_commands_then_skills(
@@ -331,7 +331,7 @@ def test_an_open_chat_offers_branch_and_asks_for_its_own_skills(
             "/summarize",
         ]
     )
-    assert len(loads) == 1 and f"session={ids['Old talk']}" in loads[0]
+    assert len(loads) == 1 and f"session_id={ids['Old talk']}" in loads[0]
 
 
 def test_commands_are_offered_when_the_skills_cannot_be_listed(

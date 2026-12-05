@@ -605,8 +605,9 @@ host that holds the files, limited to `git rev-parse`, `git status` and
 shell command (below) of a file — the chat's own or one of its tasks' — lovia web keeps what the file
 held. The first of these is the change the list counts and the viewer shows,
 and **Undo** in the header puts the file back as it was before the chat first
-changed it, in git too (a deleted file comes back) — at once: what it held is
-kept first, so the notice's **Redo** brings it back. Past 1 MB, 20,000 lines
+changed it, in git too (a deleted file comes back), edits made since included
+— at once: what it held is kept first, so the notice's **Redo** brings it back
+(the notice stays until dismissed). Past 1 MB, 20,000 lines
 or for a binary file there are no counts from it (in git, the last commit's
 stand in), and a list reads at most a few MB to count: rows past that, and the
 tab, go without counts. The clock icon in the viewer's header is the **version

@@ -384,7 +384,7 @@ def test_undo_in_a_plain_folder_and_its_redo(page: Any, site: Site) -> None:
     order = names.all_inner_texts()
     open_row(page, "notes.md")
     expect(page.locator(UNDO)).to_have_attribute(
-        "title", "Undo this chat’s change to this file"
+        "title", "Restore the file from before this chat, undoing any edits made since"
     )
     page.click(UNDO)
     expect(page.locator(BODY)).to_contain_text("b")
@@ -398,6 +398,21 @@ def test_undo_in_a_plain_folder_and_its_redo(page: Any, site: Site) -> None:
     page.click(".lv-toast .lv-toast-action")  # Redo
     expect(page.locator(BODY)).to_contain_text("B")
     assert (site.plain / "notes.md").read_text() == "a\nB\nc\nd\n"
+
+
+def test_undos_notice_and_its_redo_stay_until_dismissed(page: Any, site: Site) -> None:
+    # Undo also takes back edits made after the chat's: its Redo must not
+    # time out before the user notices.
+    page.clock.install()
+    open_changes(page, site, PLAIN)
+    open_row(page, "notes.md")
+    page.click(UNDO)
+    toast = page.locator(".lv-toast").last
+    expect(toast).to_contain_text("notes.md is back to before this chat")
+    page.clock.run_for(60_000)
+    expect(toast.locator(".lv-toast-action")).to_have_text("Redo")
+    toast.click(position={"x": 6, "y": 6})  # on its text, not Redo: dismisses it
+    expect(page.locator(".lv-toast")).to_have_count(0)
 
 
 def test_undo_in_git_puts_back_the_baseline_not_head(page: Any, site: Site) -> None:

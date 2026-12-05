@@ -494,9 +494,11 @@ async function writeBack(path, o, ver, latest) {
   const [done, back, backDone] = latest
     ? ['originals.undid', 'originals.redo', 'originals.redid']
     : ['originals.restored', 'originals.undo', 'originals.unrestored'];
-  // No undo: the file was gone, and is there again.
+  // No undo: the file was gone, and is there again. Undo's notice stays until
+  // dismissed: it also took back edits made after the chat's, and Redo is the
+  // obvious way to get them back.
   toast(t(undo ? done : 'originals.madeAgain', { file }), {
-    timeout: 10_000,
+    timeout: latest && undo ? 0 : 10_000,
     action: undo
       ? {
           label: t(back),

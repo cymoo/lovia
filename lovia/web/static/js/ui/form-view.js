@@ -63,11 +63,18 @@ export function Notice({ text }) {
 }
 
 /**
- * An on/off switch, controlled: `onFlip` gets the state asked for.
+ * An on/off switch, controlled: `onFlip` gets the state asked for. `stop`:
+ * its click goes no further (a row that opens on a click holds it).
  * @param {{ on: boolean, onFlip: (on: boolean) => void, label?: string, title?: string,
- *   disabled?: boolean, ref?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
+ *   disabled?: boolean, stop?: boolean,
+ *   ref?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
  */
-export function Switch({ on, onFlip, label = undefined, title = undefined, disabled = undefined, ref = undefined }) {
+export function Switch(props) {
+  const { on, onFlip, label = undefined, title = undefined, disabled = undefined, stop = false, ref = undefined } = props;
+  const onClick = (/** @type {MouseEvent} */ e) => {
+    if (stop) e.stopPropagation();
+    onFlip(!on);
+  };
   return html`
     <button
       ref=${ref}
@@ -78,7 +85,7 @@ export function Switch({ on, onFlip, label = undefined, title = undefined, disab
       aria-label=${label}
       title=${title}
       disabled=${disabled}
-      onClick=${() => onFlip(!on)}
+      onClick=${onClick}
     >
       <span class="lv-switch-knob"></span>
     </button>

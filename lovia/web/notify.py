@@ -16,8 +16,9 @@ run, a stopped one, one suspended on a card, one cut off, or an idle one.
 * cut off, and nobody has continued it → the message continues that run;
 * idle → start a clientless supervised run with the message as its input,
   recorded under ``source``, so the model reacts and the exchange persists;
-  except in a task chat whose subagent has finished (its last run was the
-  task's own): nobody is there to read that run, so the message is kept;
+  except in a subagent's task chat: nobody is there to read that run (a
+  person sends it nothing, its subagent has finished), so the message is
+  kept for the follow-up its parent may send;
 * the concurrency cap (or a lost start race) → retry with backoff, then keep
   the message in the chat, as a run that cannot start for any other reason
   (its ``run_deps`` hook or its directory refused, no agent served) does.
@@ -144,7 +145,8 @@ async def notify_chat(
                 log.info("%s: continues session %s's interrupted run", source, sid)
                 return True
             continue  # resumed or cleared meanwhile: try again
-        if await _task_over(deps, sid):
+        if row.parent_id:
+            # An idle task chat: only its parent's follow-up starts a run there.
             return await keep()
         try:
             agent = deps.pick(deps.agent_of(row))
@@ -255,14 +257,6 @@ async def _stopped(deps: "RouterDeps", sid: str) -> bool:
     return last is not None and last.status == "cancelled"
 
 
-async def _task_over(deps: "RouterDeps", sid: str) -> bool:
-    """Whether this is a task chat whose subagent has finished: its last run
-    was the task's own (``subagent:<session>``), not one a person started
-    there afterwards."""
-    last = (await deps.store.latest_runs([sid])).get(sid)
-    return last is not None and last.source.startswith("subagent:")
-
-
 async def _hold(
     deps: "RouterDeps",
     sid: str,
@@ -273,8 +267,8 @@ async def _hold(
     token: str | None = None,
 ) -> bool:
     """Keep the message in the chat without starting a run: shown now, read
-    by the model with the next message someone sends there. ``False``: the
-    chat is gone."""
+    by the model with the next message the chat is sent. ``False``: the chat
+    is gone."""
     # After a stopped run's own save, or the message would sit above the
     # turns it stopped in.
     await deps.supervisor.settle(sid)

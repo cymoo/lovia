@@ -51,6 +51,7 @@ import { initSkillMenu } from './skill-menu.js';
 import { findCommand, runCommand } from './commands.js';
 import { initFileMenu } from './file-menu.js';
 import { removeStep } from './activity.js';
+import { initReadOnlyComposer, viewOnly } from './read-only.js';
 import {
   fillPlanRow,
   initPlan,
@@ -344,7 +345,7 @@ async function rewindTo(node, message) {
  */
 function updateEditButton() {
   document.querySelectorAll('.lv-btn-edit').forEach((b) => b.remove());
-  if (!store.canRewind || store.streaming || !store.sessionId) return;
+  if (!store.canRewind || store.streaming || !store.sessionId || viewOnly()) return;
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return;
   // Confirmed turns only: a queued bubble has no ordinal to rewind to yet.
@@ -359,7 +360,7 @@ function updateEditButton() {
 }
 
 function addEditButton(node) {
-  if (!store.canRewind) return;
+  if (!store.canRewind || viewOnly()) return;
   const bubble = node.querySelector('.lv-bubble');
   const footer = bubble?.querySelector(':scope > .lv-turn-footer');
   if (!footer || footer.querySelector('.lv-btn-edit')) return;
@@ -458,7 +459,7 @@ function startEditUserTurn(node) {
 // before the last user message and re-run it verbatim.
 function updateRegenButton() {
   document.querySelector('.lv-btn-regen')?.remove();
-  if (!store.canRewind || store.streaming || !store.sessionId) return;
+  if (!store.canRewind || store.streaming || !store.sessionId || viewOnly()) return;
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return;
   const turns = transcriptEl.querySelectorAll('.lv-turn');
@@ -1262,10 +1263,13 @@ function appendContinueRow({ quiet = false } = {}) {
   if (!store.bubble) return;
   const node = document.createElement('div');
   node.className = 'lv-retry-row';
-  const hint = document.createElement('span');
-  hint.className = 'lv-continue-hint';
-  hint.textContent = t('chat.sendToContinue');
-  node.appendChild(hint);
+  // A task's chat takes no message: the notice above is all there is to say.
+  if (!viewOnly()) {
+    const hint = document.createElement('span');
+    hint.className = 'lv-continue-hint';
+    hint.textContent = t('chat.sendToContinue');
+    node.appendChild(hint);
+  }
   if (store.canConfigure && SETTINGS_FIXABLE.has(_lastErrorCode)) {
     const settings = document.createElement('button');
     settings.type = 'button';
@@ -1283,7 +1287,7 @@ function appendContinueRow({ quiet = false } = {}) {
     limit.addEventListener('click', () => openSettings('assistant'));
     node.appendChild(limit);
   }
-  appendBubbleContent(store.bubble, node);
+  if (node.firstChild) appendBubbleContent(store.bubble, node);
   if (!quiet) announce(t('a11y.runFailed'), { assertive: true });
 }
 
@@ -2824,7 +2828,8 @@ function tailSig(entries) {
  * off (the server would answer none then, and cached ones are stale).
  */
 function followupsOn() {
-  return store.canSuggest && cfg()?.assistant?.followups !== false;
+  // Nor in a task's chat, which takes no message to follow up with.
+  return store.canSuggest && cfg()?.assistant?.followups !== false && !viewOnly();
 }
 
 /**
@@ -3869,6 +3874,7 @@ function forgetChip(chip) {
 // tools read them), images alone with a model that sees them and no workspace
 // — the model the chat picked, if it picked one.
 function attachEnabled() {
+  if (viewOnly()) return false;
   const agent = store.agents.find((a) => a.name === store.agent);
   return !!(agent?.workspace || (chatModelSeesImages() ?? agent?.vision));
 }
@@ -4064,6 +4070,11 @@ async function uploadFiles(files) {
  * @param {string} message
  */
 export async function sendText(message) {
+  if (viewOnly()) {
+    // Asked for by a command or a card's button: say why nothing went.
+    toast(t('task.viewOnly'), { key: 'view-only' });
+    return;
+  }
   _resumeAutoScroll();
   if (!store.streaming) {
     if (!(await ensureLinked())) return;
@@ -4081,6 +4092,7 @@ export async function sendText(message) {
  * @param {any[]} [attachments]
  */
 async function steerNow(message, attachments = []) {
+  if (viewOnly()) return;
   _resumeAutoScroll();
   const sid = store.sessionId;
   const after = shownRunId();
@@ -4214,6 +4226,10 @@ function sendQueued(sid, { text, attachments }) {
   return new Promise((resolve) => {
     if (store.sessionId !== sid) {
       resolve('busy'); // left between the check and the send: ask again later
+      return;
+    }
+    if (viewOnly()) {
+      resolve({ refused: t('task.viewOnly') });
       return;
     }
     document.getElementById('empty-state')?.remove();
@@ -4371,6 +4387,7 @@ watchComponents(document.getElementById('transcript'));
 store.on('theme-changed', rerenderComponents);
 
 export function initComposer() {
+  initReadOnlyComposer();
   initContextRing();
   initPlan(() => store.sessionId);
   initSkillMenu(promptEl);
@@ -4533,7 +4550,7 @@ export function initComposer() {
 
   composer?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if ([..._sendGates].some((gate) => gate())) {
+    if (viewOnly() || [..._sendGates].some((gate) => gate())) {
       _steerOnce = false;
       return;
     }

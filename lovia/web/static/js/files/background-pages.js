@@ -49,6 +49,7 @@ export function outcomeText(p) {
   const key = {
     user: 'bg.endedByUser',
     model: 'bg.endedByModel',
+    task_end: 'bg.endedByTask',
     shutdown: 'bg.endedByShutdown',
     closed: 'bg.endedByClosed',
     lost: 'bg.endedByLost',

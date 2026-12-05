@@ -1293,6 +1293,7 @@ export async function switchSession(id) {
 
 /** Clear the active session and show the empty new-chat state. */
 function clearChat() {
+  store.currentParentId = null; // a new chat is nobody's task
   store.sessionId = null;
   store.syncURL(null);
   renderOrigin(null);

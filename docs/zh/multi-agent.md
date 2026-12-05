@@ -109,7 +109,7 @@ models=(), current_model=None)`：
   `budget` 则在每次启动任务时复制一份。替换了 `run_child` 时，子运行的 deps 由替换实现自己决定（见下文）。
 - `max_turns` 和 `budget` 是子运行的限制。保持 `None` 表示继承：在进程内是 runner
   的默认轮数上限（`200`），没有预算；在 Web 服务里是服务的 `max_turns` 和 `budget`。
-  显式设置的值在两处都优先，对 Web 任务的每一段运行都生效（审批后的恢复、在任务对话里发的消息）。
+  显式设置的值在两处都优先，对 Web 任务的每一段运行都生效（审批后的恢复、父 Agent 发来的后续消息）。
   `run_child` 替换实现从 `ChildSpec.max_turns` / `ChildSpec.budget` 拿到它们，`None`
   表示用它自己的默认值。
 - **`deliver` 决定任务是否能脱离当前 Run。** 默认不传 `deliver`：报告进入

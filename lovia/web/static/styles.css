@@ -3856,6 +3856,48 @@ button.lv-question-option:hover {
   min-width: 0;
   flex: 1;
 }
+/* A subagent task's chat is view-only (chat/read-only.js): the pill gives way
+   to one line of text, with what still acts on the run (Stop) at its end. As
+   tall idle as running, so a run's end moves nothing. */
+.lv-composer.lv-read-only .lv-composer-inner {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 6px;
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+.lv-composer.lv-read-only .lv-composer-note {
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.lv-composer.lv-read-only .lv-composer-note-text {
+  flex: 0 1 auto;
+}
+.lv-composer.lv-read-only .lv-composer-bar {
+  flex: none;
+  min-height: 0;
+}
+.lv-composer.lv-read-only #prompt,
+.lv-composer.lv-read-only #send,
+.lv-composer.lv-read-only .lv-composer-tools,
+.lv-composer.lv-read-only .lv-composer-end .lv-model-chip,
+.lv-composer.lv-read-only .lv-voice-mic,
+.lv-composer.lv-read-only .lv-voice-strip,
+.lv-composer.lv-read-only .lv-send-queue,
+.lv-composer.lv-read-only .lv-attach-tray {
+  display: none;
+}
+.lv-composer.lv-read-only #stop {
+  height: 32px;
+  padding: 0 14px;
+}
 /* How the chat's background work stands (background.js): one line of plain
    text just over the composer, its left edge on the message's. Its tone is
    its colour alone; a task at work shimmers. */

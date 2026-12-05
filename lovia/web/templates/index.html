@@ -190,6 +190,12 @@
          composer; it opens the panel's Background tab (background.js). -->
     <div id="bg-strip" class="lv-bg-strip-slot" hidden data-part="background-strip"></div>
     <div class="lv-composer-inner">
+      <!-- A subagent task's chat is view-only: this line stands where the
+           message box does, Stop staying at its end (chat/read-only.js). -->
+      <div id="read-only-note" class="lv-composer-note" hidden data-part="read-only-note">
+        <span class="lv-composer-note-text" data-i18n="task.viewOnly">View only — send instructions from the main chat.</span>
+        <button class="lv-btn lv-btn-ghost lv-btn-sm" type="button" data-i18n="task.backToParent">Back to main chat</button>
+      </div>
       <label class="lv-vh" for="prompt" data-i18n="composer.message">message</label>
       <textarea id="prompt" name="prompt" rows="1" placeholder="Send a message…" data-i18n-placeholder="composer.placeholder"></textarea>
       <!-- The bar under the message: what shapes the next message on the left

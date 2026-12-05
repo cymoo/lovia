@@ -26,7 +26,7 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 from ...agent import Agent
 from ...messages import user
 from ..attachments import user_content
-from ..errors import WebError
+from ..errors import WebError, task_chat_read_only
 from ..run_deps import RunTrigger, build_run_deps
 from ...approvals import Approval
 from ..schemas import (
@@ -199,6 +199,8 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             raise WebError(422, "invalid_request", "empty message")
         sid = req.session_id or uuid.uuid4().hex
         meta = await store.get(sid)  # one read feeds agent choice AND is_new
+        if meta is not None and meta.parent_id:
+            raise task_chat_read_only()
         agent = resolve_agent(meta, req.agent)
         is_new = meta is None
         binding = bind(agent, meta, req)
@@ -309,6 +311,13 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             # start, though the hook may have run and the chat been touched.
             raise _busy()
         meta = await store.get(sid)  # one read feeds agent choice AND is_new
+        if (
+            meta is not None
+            and meta.parent_id
+            and (req.message.strip() or req.attachments)
+        ):
+            # An empty turn may still attach to the task's live run, to watch.
+            raise task_chat_read_only()
         agent = resolve_agent(meta, req.agent)
         is_new = meta is None
         binding = bind(agent, meta, req)
@@ -492,6 +501,8 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         ctrl = deps.supervisor.get(req.session_id)
         if ctrl is None:
             return {"accepted": False}
+        if ctrl.is_task:
+            raise task_chat_read_only()
         folder = (
             await store.attachment_folder(req.session_id) if req.attachments else None
         )

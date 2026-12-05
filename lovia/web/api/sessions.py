@@ -23,7 +23,7 @@ from ...parts import ImagePart
 from ...plugins import todos_from_entries
 from ...transcript import InputEntry, ToolResultEntry, entries_to_messages
 from ...types import JsonObject
-from ..errors import WebError
+from ..errors import WebError, task_chat_read_only
 from ..followups import FollowupRequest
 from ..sse import (
     SessionCreatedData,
@@ -119,7 +119,8 @@ async def _session_view(
     * No live run but a resumable checkpoint (restart recovery) → the same
       splice, advertising the stored pointer; a stale pointer is cleaned up.
       One cut off by a limit or a failure gets ``{"kind": "message", ...}``
-      instead of the pointer: the next message continues it.
+      instead of the pointer: the next message continues it. (Never in a
+      subagent's task chat: a run cut off there keeps no checkpoint.)
     * Finished → rebuilt from segments so persisted per-run compaction notices
       replay (a live run surfaces compaction over SSE instead).
     """
@@ -682,6 +683,10 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             return await rewind_locked(session_id, req)
 
     async def rewind_locked(session_id: str, req: RewindRequest) -> RewindResponse:
+        task = await store.get(session_id)
+        if task is not None and task.parent_id:
+            # A rewind makes room for a message the chat would not take.
+            raise task_chat_read_only()
         if deps.supervisor.get(session_id) is not None:
             raise WebError(
                 409,

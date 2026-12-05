@@ -48,8 +48,11 @@ test('built-ins offer review in a workspace and branch in a branchable chat', as
   assert.match(sent[0], /staged and unstaged diffs, and relevant untracked source files/);
   assert.match(sent[0], /do not modify files or apply fixes/);
 
+  // A task chat takes no message: nothing that sends one, and no branch.
+  store.agents[1].goal = true;
   chat = { id: 'task', parent_id: 'session' };
-  assert.deepEqual(offered(), ['review']);
+  assert.deepEqual(offered(), []);
+  store.agents[1].goal = false;
   chat = { id: 'session' };
   assert.deepEqual(offered(), ['review', 'branch']);
   await commands.runCommand('branch', '', chat.id);

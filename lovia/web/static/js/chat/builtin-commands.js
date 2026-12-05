@@ -44,10 +44,15 @@ function listedChat() {
   return s && !s.parent_id ? s : null;
 }
 
+/** A task chat takes no message, so none of the commands that send one. */
+function takesMessages() {
+  return !openChat()?.parent_id;
+}
+
 export function initBuiltinCommands() {
   registerCommand('review', {
     description: t('command.review'),
-    when: hasWorkspace,
+    when: () => hasWorkspace() && takesMessages(),
     run: () => sendText(REVIEW_PROMPT),
   });
   registerCommand('branch', {
@@ -58,7 +63,7 @@ export function initBuiltinCommands() {
   registerCommand('goal', {
     description: t('command.goal'),
     argument: t('command.goalArgument'),
-    when: () => !!agent()?.goal,
+    when: () => !!agent()?.goal && takesMessages(),
     run: ({ args }) => sendText(goalPrompt(args)),
   });
 }

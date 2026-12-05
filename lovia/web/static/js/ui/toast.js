@@ -3,8 +3,10 @@
 //   toast('Couldn’t rename chat', { type: 'error' });
 //
 // toast-list.js decides what shows; this module keeps each notice's timer
-// and draws the list into #toast-container.
+// and draws the list into #toast-container with Preact.
+import { render } from '../../vendor/preact.js';
 import { cls } from './form-view.js';
+import { html } from './preact-html.js';
 import { arrive, drop, leave, show } from './toast-list.js';
 
 const DEFAULT_TIMEOUT_MS = 3200;
@@ -14,8 +16,6 @@ let _list = [];
 let _lastId = 0;
 /** Each notice's one timer: its timeout, then its fade's fallback. @type {Map<number, ReturnType<typeof setTimeout>>} */
 const _timers = new Map();
-/** Each notice's element, by id. @type {Map<number, HTMLElement>} */
-const _els = new Map();
 
 function container() {
   let el = document.getElementById('toast-container');
@@ -53,20 +53,16 @@ function container() {
  * @param {string} message
  * @param {{ type?: 'info' | 'success' | 'error', timeout?: number, key?: string,
  *   action?: { label: string, run: () => void } }} [opts]
- * @returns {HTMLElement} The toast element; a discarded notice's is never shown.
  */
 export function toast(message, { type = 'info', timeout = DEFAULT_TIMEOUT_MS, key, action } = {}) {
-  const host = container();
+  container();
   const fresh = ++_lastId;
   const sticky = !(timeout > 0);
-  const notice = { id: fresh, message, type, key, action, sticky };
-  const { list, id } = arrive(_list, notice);
-  // Both slots carry errors: this ordinary notice is discarded.
-  if (id === null) return noticeElement({ ...notice, shown: false, leaving: false });
-  commit(list, host);
+  const { list, id } = arrive(_list, { id: fresh, message, type, key, action, sticky });
+  if (id === null) return; // both slots carry errors: this ordinary notice is discarded
+  commit(list);
   setTimer(id, sticky ? undefined : setTimeout(() => dismiss(id), timeout));
   if (id === fresh) requestAnimationFrame(() => commit(show(_list, id)));
-  return /** @type {HTMLElement} */ (_els.get(id));
 }
 
 /** Notice `id` fades out, then goes. @param {number} id */
@@ -84,68 +80,36 @@ function setTimer(id, timer) {
   else _timers.set(id, timer);
 }
 
-/**
- * Hold `list`, stop the timers of notices it no longer has, and draw it.
- * @param {import('./toast-list.js').Notice[]} list
- * @param {HTMLElement | null} [host]
- */
-function commit(list, host = document.getElementById('toast-container')) {
+/** Hold `list`, stop the timers of notices it no longer has, and draw it. */
+function commit(/** @type {import('./toast-list.js').Notice[]} */ list) {
   if (list === _list) return;
   _list = list;
   for (const id of _timers.keys()) {
     if (!list.some((n) => n.id === id)) setTimer(id, undefined);
   }
-  if (host) draw(host);
+  const host = document.getElementById('toast-container');
+  if (host) render(html`<${Toasts} list=${list} />`, host);
 }
 
-/**
- * Draw `_list`: a notice it no longer has leaves the page, a new one is added
- * last (where toast-list.js puts it), each one's look follows its notice.
- * @param {HTMLElement} host
- */
-function draw(host) {
-  for (const [id, el] of _els) {
-    if (_list.some((n) => n.id === id)) continue;
-    _els.delete(id);
-    el.remove();
-  }
-  for (const n of _list) {
-    let el = _els.get(n.id);
-    if (!el) {
-      el = noticeElement(n);
-      _els.set(n.id, el);
-      host.appendChild(el);
-    }
-    el.className = cls('lv-toast', `lv-toast-${n.type}`, n.shown && 'lv-show');
-    el.setAttribute('role', n.type === 'error' ? 'alert' : 'status');
-    // An action notice is never updated: new text would wipe its button.
-    if (!n.action && el.textContent !== n.message) el.textContent = n.message;
-  }
-}
-
-/**
- * A notice's element: its text, and its action's button. A click dismisses
- * it (the button's too, after running the action); once it is leaving, the
- * end of its fade drops it.
- * @param {import('./toast-list.js').Notice} n
- */
-function noticeElement(n) {
-  const el = document.createElement('div');
-  el.className = cls('lv-toast', `lv-toast-${n.type}`);
-  el.setAttribute('role', n.type === 'error' ? 'alert' : 'status');
-  el.textContent = n.message;
-  if (n.action) {
-    const { label, run } = n.action;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'lv-toast-action';
-    btn.textContent = label;
-    btn.addEventListener('click', () => run()); // then bubbles: dismisses
-    el.appendChild(btn);
-  }
-  el.addEventListener('click', () => dismiss(n.id));
-  el.addEventListener('transitionend', () => {
-    if (_list.some((m) => m.id === n.id && m.leaving)) commit(drop(_list, n.id));
-  });
-  return el;
+/** @param {{ list: import('./toast-list.js').Notice[] }} props */
+function Toasts({ list }) {
+  return list.map(
+    (n) => html`
+      <div
+        key=${n.id}
+        class=${cls('lv-toast', `lv-toast-${n.type}`, n.shown && 'lv-show')}
+        role=${n.type === 'error' ? 'alert' : 'status'}
+        onClick=${() => dismiss(n.id)}
+        onTransitionEnd=${n.leaving ? () => commit(drop(_list, n.id)) : undefined}
+      >
+        ${n.message}
+        ${n.action &&
+        html`
+          <button type="button" class="lv-toast-action" onClick=${() => n.action?.run()}>
+            ${n.action.label}
+          </button>
+        `}
+      </div>
+    `,
+  );
 }

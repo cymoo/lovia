@@ -1291,6 +1291,62 @@ async def test_a_settings_save_keeps_the_running_children_the_parents(
     assert new._running == {} and not new._detached
 
 
+async def test_a_follow_up_after_a_rebuild_runs_on_the_new_child() -> None:
+    """A run that saw t1 running across a rebuild continues it once it ends:
+    on the child the current configuration has, not the one it was spawned
+    on (old tools, a provider retired with the old agents)."""
+    from lovia import InMemorySession, Runner
+    from lovia.messages import Usage
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.runtime.result import RunResult
+    from lovia.web.subagents import _carry_over
+
+    gate = asyncio.Event()
+    specs: list[ChildSpec] = []
+
+    async def run_child(spec: ChildSpec) -> RunResult:
+        specs.append(spec)
+        if len(specs) == 1:
+            await gate.wait()
+        return RunResult(output="r", entries=[], usage=Usage(), turns=1)
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    @tool
+    async def release(ctx: RunContext[Any]) -> str:
+        """Let the first leg finish."""
+        gate.set()
+        return "released"
+
+    def parent(child: Agent[Any], *steps: Any) -> Agent[Any]:
+        plugin = Subagents(child, run_child=run_child, deliver=deliver)
+        model = ScriptedProvider([*steps, text("ok")])
+        return Agent(name="bot", model=model, tools=[release], plugins=[plugin])
+
+    old_child = Agent(name="researcher", model=ScriptedProvider([]))
+    new_child = Agent(name="researcher", model=ScriptedProvider([]))
+    old = parent(old_child, call("spawn_subagent", {"prompt": "dig"}))
+    new = parent(
+        new_child,
+        call("release", {}),
+        call("wait_subagents", {"ids": ["t1"]}),
+        call("send_to_subagent", {"id": "t1", "message": "more"}),
+    )
+    session = InMemorySession()
+    await Runner.run(old, "go", session=session, session_id="s1")
+    _carry_over({"bot": old}, {"bot": new})
+    await Runner.run(new, "again", session=session, session_id="s1")
+
+    async def followed() -> bool:
+        return len(specs) == 2
+
+    await _poll(followed)
+    first, follow = specs
+    assert first.agent.model is old_child.model
+    assert follow.continues and follow.agent.model is new_child.model
+
+
 class _FailingCall:
     """Says when its call starts, holds it until ``release``, then fails."""
 

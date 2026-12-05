@@ -1513,7 +1513,9 @@ async def test_a_gone_task_that_can_go_on_says_so() -> None:
         call("wait_subagents", {"ids": ["t1"]}, call_id="w"),
     )
     result = await Runner.run(later, "again", session=session, session_id="s1")
-    assert _tool_result(result.entries, "w").endswith("send_to_subagent continues it.")
+    assert _tool_result(result.entries, "w").endswith(
+        "send_to_subagent continues it if its work was kept."
+    )
 
 
 async def test_a_child_that_never_completed_has_nothing_to_go_on_from() -> None:

@@ -1276,33 +1276,34 @@ class Subagents:
             return _at_capacity(
                 live, f"send to {rec.id}", detached=self.deliver is not None
             )
-        recalled = rec.child is None
-        if rec.child is None and rec.fork:
-            # Its kind came back from the spawn call: a fork of whoever is
-            # asking, if that is the agent it forked.
+        # Resolved anew, never ``rec.child``: a record can outlive a rebuild
+        # of the agents (lovia.web's Settings save), and its old child's
+        # tools and provider with it.
+        if rec.fork:
+            # A fork of whoever is asking, if that is the agent it forked.
             if rec.agent_name != ctx.agent.name:
                 return (
                     f"Subagent {rec.id} was a fork of {rec.agent_name}, which "
                     "this agent cannot run again. Spawn a new subagent instead."
                 )
-            rec.child = _forked(ctx.agent)
-        if rec.child is None and not self._catalog:
+            child = _forked(ctx.agent)
+        elif not self._catalog and rec.agent_name != f"{ctx.agent.name}-sub":
             # A clone of whoever is asking: only the same agent's clone is the
             # child that task had.
-            if rec.agent_name != f"{ctx.agent.name}-sub":
-                return (
-                    f"Subagent {rec.id} was {rec.agent_name}, which this agent "
-                    "cannot run again. Spawn a new subagent instead."
-                )
-        if rec.child is None:
+            return (
+                f"Subagent {rec.id} was {rec.agent_name}, which this agent "
+                "cannot run again. Spawn a new subagent instead."
+            )
+        else:
             try:
-                rec.child = self._resolve_child(
+                child = self._resolve_child(
                     rec.agent_name if self._catalog else None, ctx
                 )
             except UserError as exc:
                 return str(exc)
-        if recalled and rec.model is not None:
-            rec.child = rec.child.clone(model=rec.model)
+        if rec.model not in self.models:  # only while it is still on offer
+            rec.model = None
+        rec.child = child if rec.model is None else child.clone(model=rec.model)
         # A new leg of the same task: same id, same spawn, fresh outcome.
         rec.follow_up = message  # the spawn's prompt stays the task's
         rec.token = CancelToken()
@@ -1405,8 +1406,11 @@ class Subagents:
             f"(finished, stopped or lost); {'its report' if one else 'their reports'}"
             f", if any, {'is' if one else 'are'} above."
         )
-        if self.run_child is not None:  # only a kept child can go on
-            text += f" send_to_subagent continues {'it' if one else 'one'}."
+        if self.run_child is not None:  # in-process, its conversation is gone
+            text += (
+                f" send_to_subagent continues {'it' if one else 'one'} if its "
+                "work was kept."
+            )
         return text
 
     async def _await(

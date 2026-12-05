@@ -1,6 +1,10 @@
 // What runs behind the open chat: its subagent tasks and its background
-// commands, in one list — the panel's Background tab — and one topbar button
-// that says how they stand.
+// commands, in one list — the panel's Background tab — and one line over the
+// composer that says how they stand. Inside a task's chat, the topbar's way
+// back to the chat it works for.
+//
+// Clear finished hides what ended up to a time kept on the chat
+// (`background_cleared_at`, from the chat's detail; PATCHed here).
 //
 // The tasks come with the session list (sessions.js keeps `currentTasks` and
 // the live runs); the commands are fetched here, when the server says they
@@ -14,26 +18,39 @@ import { store } from '../core/store.js';
 import { api } from '../core/api.js';
 import { toast } from '../ui/toast.js';
 import { loadCurrentTasks, refreshRuns, switchSession } from '../sidebar/sessions.js';
-import { buildItems, buttonView, createFailureWatch } from './background-items.js';
-import { drawButton, drawList } from './background-view.js';
+import {
+  buildItems,
+  clearCut,
+  createFailureWatch,
+  hideCleared,
+  stripView,
+} from './background-items.js';
+import { drawList, drawStrip } from './background-view.js';
 import { processGuest } from './process-view.js';
 import { taskGuest } from './task-view.js';
 import { openGuest, panelState, setBackgroundCount, setPanel, viewedGuest } from './files.js';
 
-const els = /** @type {{ wrap?: HTMLElement, list?: HTMLElement }} */ ({});
+const els = /** @type {{ strip?: HTMLElement, parent?: HTMLElement, list?: HTMLElement }} */ ({});
 let _procs = [];
 let _procsOf = /** @type {string | null} */ (null); // the chat `_procs` is of
 let _seq = 0; // the newest fetch; an older one's answer is stale
 let _endedOpen = false;
 let _chats = 0; // chats opened: the list of each starts afresh
 const _failures = createFailureWatch();
+/** Clear finished: what ended up to `at` is hidden, in chat `of`. */
+let _cleared = /** @type {{ of: string | null, at: number | null }} */ ({ of: null, at: null });
+let _writing = 0; // its PATCHes on their way: a detail read meanwhile may predate them
 
-const items = () =>
+/** Everything, cleared or not: what a card in the chat may open. */
+const allItems = () =>
   buildItems(
     _procsOf === store.sessionId ? _procs : [],
     (store.currentTasks || []).filter((s) => s.parent_id === store.sessionId),
     store.runsBySession,
   );
+/** What the list and the line show. */
+const items = () => hideCleared(allItems(), clearedAt());
+const clearedAt = () => (_cleared.of === store.sessionId ? _cleared.at : null);
 /** The tab is on. */
 const inView = () => panelState().open && panelState().mode === 'background';
 /** The list itself is before the user's eyes: not behind a log, a full-page
@@ -69,7 +86,7 @@ function take(sid, procs) {
 function updateGuest() {
   const guest = /** @type {any} */ (viewedGuest());
   if (!guest) return;
-  const { live, ended } = items();
+  const { live, ended } = allItems(); // a cleared one's page stays open
   const item = [...live, ...ended].find((i) => i.key === guest.key);
   if (!item) return;
   if (item.kind === 'task') guest.update(item);
@@ -122,7 +139,7 @@ async function openSpawn(spawnId) {
   if (!find()) await loadCurrentTasks();
   if (store.sessionId !== sid) return;
   const key = `task:${find()?.id}`;
-  const { live, ended } = items();
+  const { live, ended } = allItems(); // its card opens it, cleared or not
   const item = [...live, ...ended].find((i) => i.key === key);
   if (item) openTask(item);
   else toast(t('bg.taskGone'));
@@ -146,17 +163,52 @@ async function stopTask(id) {
   void loadCurrentTasks();
 }
 
-// ---- Drawing ----------------------------------------------------------------------
+// ---- Clear finished ---------------------------------------------------------------
 
-function onButton(parent) {
-  if (parent) void switchSession(parent);
-  else setPanel(inView() ? null : 'background');
+/** Hide what ended in chat `sid` up to `at` (null: nothing), here and on the server. */
+async function setCleared(sid, at) {
+  const before = _cleared.of === sid ? _cleared.at : null;
+  _cleared = { of: sid, at };
+  render();
+  _writing++;
+  try {
+    await api.setBackgroundCleared(sid, at);
+    return true;
+  } catch (err) {
+    // Put back what showed, unless something newer was asked meanwhile.
+    if (_cleared.of === sid && _cleared.at === at) {
+      _cleared = { of: sid, at: before };
+      render();
+    }
+    toast(err?.message || t('bg.clearFailed'), { type: 'error' });
+    return false;
+  } finally {
+    _writing--;
+  }
 }
 
-function renderButton() {
-  if (!els.wrap) return;
-  const view = buttonView(items(), _failures.unseen, store.currentParentId, inView());
-  drawButton(els.wrap, view, () => onButton(view.parent));
+async function clearEnded() {
+  const sid = store.sessionId;
+  const { ended } = items();
+  if (!sid || !ended.length) return;
+  const before = clearedAt();
+  if (!(await setCleared(sid, clearCut(ended)))) return;
+  toast(t('bg.cleared', { n: ended.length }), {
+    action: { label: t('bg.undo'), run: () => void setCleared(sid, before) },
+  });
+}
+
+// ---- Drawing ----------------------------------------------------------------------
+
+function renderStrip() {
+  if (!els.strip) return;
+  const view = stripView(items(), _failures.unseen, inView());
+  drawStrip(els.strip, view, () => setPanel(inView() ? null : 'background'));
+}
+
+/** Inside a task's chat: the topbar's way back to the chat it works for. */
+function renderParent() {
+  if (els.parent) els.parent.hidden = !store.currentParentId;
 }
 
 /** @type {import('./background-view.js').ListActions} */
@@ -171,6 +223,7 @@ const listActions = {
     _endedOpen = !_endedOpen;
     renderList();
   },
+  clearEnded: () => void clearEnded(),
 };
 
 function renderList() {
@@ -186,7 +239,8 @@ function render() {
     _endedOpen = true; // where the failures are
     _failures.seen();
   }
-  renderButton();
+  renderStrip();
+  renderParent();
   setBackgroundCount(list.live.length); // the tab's own count: what runs
   renderList();
   updateGuest();
@@ -214,16 +268,24 @@ function pollSteps({ live }) {
 
 // ---- Init -----------------------------------------------------------------------
 
-/** Wire up the Background tab and its topbar button. */
+/** Wire up the Background tab, the line over the composer and the way back. */
 export function initBackground() {
-  els.wrap = document.getElementById('tasks-wrap');
+  els.strip = document.getElementById('bg-strip');
+  els.parent = document.getElementById('parent-btn');
   els.list = document.getElementById('background-list');
-  if (!els.wrap || !els.list) return;
-  // The button is drawn into its slot, which Preact takes over whole.
-  els.wrap.replaceChildren();
-  renderButton();
+  if (!els.list) return;
+  els.parent?.addEventListener('click', () => {
+    if (store.currentParentId) void switchSession(store.currentParentId);
+  });
+  render();
 
   store.on('tasks-changed', render);
+  // The chat's detail says what Clear finished hid there.
+  store.on('session-meta', (data) => {
+    if (!data?.id || (_writing && data.id === _cleared.of)) return;
+    _cleared = { of: data.id, at: data.background_cleared_at ?? null };
+    render();
+  });
   store.on('processes-changed', ({ session_id }) => {
     if (session_id === store.sessionId) void loadProcs();
   });

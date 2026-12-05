@@ -242,6 +242,15 @@ export const api = {
       headers: JSON_HEADERS,
       body: JSON.stringify({ model }),
     }).then(_json),
+  // Clear finished: hide the chat's background work that ended up to `at`
+  // (Unix seconds); null shows it all again.
+  /** @param {string} id @param {number | null} background_cleared_at */
+  setBackgroundCleared: (id, background_cleared_at) =>
+    request(`/api/sessions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ background_cleared_at }),
+    }).then(_json),
   // Bind a chat from before chats had a directory to one, for good.
   /** @param {string} id @param {string} workspace_root */
   setSessionRoot: (id, workspace_root) =>

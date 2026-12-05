@@ -328,7 +328,10 @@ def serving_site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
 
 # ---- The page ----------------------------------------------------------------
 
-BUTTON = "#tasks-btn"
+# The line over the composer that opens the tab (the topbar button before it).
+BUTTON = "#bg-strip .lv-bg-strip"
+# In a task's chat: the topbar's way back to the chat it works for.
+PARENT = "#parent-btn"
 LIST = "#background-list"
 ROWS = "#background-list .lv-bg-row"
 TAB = "#files-tab-background"
@@ -347,7 +350,7 @@ def open_chat(page: Any, site: Site, chat: str) -> None:
 
 
 def open_background(page: Any) -> None:
-    """Open the panel at the Background tab with the topbar button."""
+    """Open the panel at the Background tab with the line over the composer."""
     page.click(BUTTON)
     expect(page.locator(TAB)).to_have_class(ACTIVE)
 

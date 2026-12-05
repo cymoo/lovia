@@ -268,8 +268,9 @@ _PUBLIC_PARTS = (
     "sidebar", "sidebar-header", "sidebar-toggle",
     "sidebar-nav", "new-chat", "schedules", "settings",
     "sessions-label", "sessions-search", "sessions", "topbar", "chat-title",
-    "topbar-actions", "tasks", "chat-menu",
+    "topbar-actions", "parent", "chat-menu",
     "files-toggle", "view", "transcript", "welcome", "todo-panel", "composer",
+    "background-strip",
     "attach", "context-ring", "files-panel", "turn", "tool",
 )  # fmt: skip
 
@@ -1288,6 +1289,50 @@ def test_session_archive_hides_it_until_the_user_returns() -> None:
     c.post("/api/chat", json={"message": "again", "session_id": "old"})
     assert [s["id"] for s in c.get("/api/sessions").json()] == ["old", "new"]
     assert c.get("/api/sessions?archived=true").json() == []
+
+
+def test_clear_finished_is_kept_on_the_chat_until_taken_back() -> None:
+    c = TestClient(_app(_make_agent([text("a"), text("b")])))
+    c.post("/api/chat", json={"message": "first", "session_id": "old"})
+    c.post("/api/chat", json={"message": "second", "session_id": "new"})
+    assert c.get("/api/sessions/old").json()["background_cleared_at"] is None
+
+    res = c.patch("/api/sessions/old", json={"background_cleared_at": 1700000000.5})
+    assert res.status_code == 200
+    assert c.get("/api/sessions/old").json()["background_cleared_at"] == 1700000000.5
+    # Hiding finished work is not a change to the chat: it keeps its place.
+    assert [s["id"] for s in c.get("/api/sessions").json()] == ["new", "old"]
+    # Another field leaves it be; an explicit null takes it back (Undo).
+    c.patch("/api/sessions/old", json={"title": "renamed"})
+    assert c.get("/api/sessions/old").json()["background_cleared_at"] == 1700000000.5
+    c.patch("/api/sessions/old", json={"background_cleared_at": None})
+    assert c.get("/api/sessions/old").json()["background_cleared_at"] is None
+    # Only the chat it was set on.
+    assert c.get("/api/sessions/new").json()["background_cleared_at"] is None
+
+
+def test_clear_finished_takes_a_time() -> None:
+    c = TestClient(_app(_make_agent([text("a")])))
+    c.post("/api/chat", json={"message": "first", "session_id": "s"})
+    for bad in (-1, "soon"):
+        res = c.patch("/api/sessions/s", json={"background_cleared_at": bad})
+        assert res.status_code == 422, bad
+    assert c.get("/api/sessions/s").json()["background_cleared_at"] is None
+    res = c.patch("/api/sessions/nope", json={"background_cleared_at": 1.0})
+    assert res.status_code == 404
+
+
+async def test_clear_finished_survives_the_store() -> None:
+    """Kept in the chat's row: a reopened store (a restart) still has it."""
+    store = ChatStore.in_memory()
+    await store.upsert("s", agent="bot", title="t")
+    await store.set_background_cleared("s", 12.5)
+    meta = await store.get("s")
+    assert meta is not None and meta.background_cleared_at == 12.5
+    assert meta.to_dict()["background_cleared_at"] == 12.5
+    await store.set_background_cleared("s", None)
+    meta = await store.get("s")
+    assert meta is not None and meta.background_cleared_at is None
 
 
 def test_list_sessions_paginates_with_limit_and_offset() -> None:

@@ -629,47 +629,6 @@ body.lv-sidebar-resizing {
   font-size: 13px;
   text-align: center;
 }
-/* -- background work: the topbar button (background.js, `data-tone`) ------ */
-#tasks-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-}
-#tasks-btn[aria-expanded="true"] {
-  background: var(--lv-surface-2);
-}
-#tasks-btn[data-tone="approval"] {
-  color: var(--lv-warn);
-}
-.lv-bg-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--lv-border-strong);
-}
-/* Only commands at work: a still dot. A dev server runs for hours. */
-[data-tone="steady"] > .lv-bg-dot {
-  background: var(--lv-ok);
-}
-[data-tone="running"] > .lv-bg-dot {
-  background: var(--lv-accent);
-}
-[data-tone="running"] > .lv-bg-dot {
-  animation: lv-run-pulse 1.6s var(--lv-ease) infinite;
-}
-[data-tone="approval"] > .lv-bg-dot {
-  background: var(--lv-warn);
-}
-[data-tone="failed"] > .lv-bg-dot {
-  background: var(--lv-danger);
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-tone="running"] > .lv-bg-dot {
-    animation: none;
-  }
-}
 /* -- a branch's (or a started chat's) link back to the chat it came from - */
 .lv-origin-link {
   display: inline-flex;
@@ -1485,7 +1444,7 @@ body.lv-view-open #files-panel,
 body.lv-view-open #chat-title,
 body.lv-view-open #origin-btn,
 body.lv-view-open #chat-schedules-btn,
-body.lv-view-open #tasks-wrap,
+body.lv-view-open #parent-btn,
 body.lv-view-open #chat-menu-btn,
 body.lv-view-open #files-btn {
   display: none !important;
@@ -1532,9 +1491,6 @@ body.lv-view-open #files-btn {
   flex-shrink: 0;
 }
 
-.lv-tasks-wrap {
-  display: inline-flex;
-}
 @keyframes lv-pop-in {
   from {
     opacity: 0;
@@ -3870,6 +3826,82 @@ button.lv-question-option:hover {
   min-width: 0;
   flex: 1;
 }
+/* How the chat's background work stands (background.js): one line of plain
+   text just over the composer, its left edge on the message's. Its tone is
+   its colour alone; a task at work shimmers. */
+.lv-bg-strip-slot {
+  max-width: var(--lv-content-w);
+  margin: 0 auto 4px;
+  /* The pill's border and padding: the words start where the message does. */
+  padding-left: 11px;
+}
+.lv-bg-strip-slot[hidden] {
+  display: none;
+}
+.lv-bg-strip {
+  --lv-strip-ink: var(--lv-muted);
+  --lv-strip-ink-hover: var(--lv-ink-2);
+  display: block;
+  max-width: 100%;
+  padding: 2px 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--lv-strip-ink);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: var(--lv-radius-sm);
+  cursor: pointer;
+  transition: color var(--lv-t-fast);
+}
+.lv-bg-strip:hover,
+.lv-bg-strip[aria-expanded="true"] {
+  color: var(--lv-strip-ink-hover);
+}
+.lv-bg-strip[data-tone="approval"] {
+  --lv-strip-ink: var(--lv-warn);
+  --lv-strip-ink-hover: color-mix(in srgb, var(--lv-warn) 75%, var(--lv-ink));
+}
+.lv-bg-strip[data-tone="failed"] {
+  --lv-strip-ink: var(--lv-danger);
+  --lv-strip-ink-hover: var(--lv-danger-hover);
+}
+/* A light sweep across the words while a task works: the text's own colour,
+   brighter where the band passes. */
+.lv-bg-strip[data-tone="running"] .lv-bg-strip-text {
+  --lv-strip-now: var(--lv-strip-ink);
+  color: transparent;
+  background-image: linear-gradient(
+    90deg,
+    var(--lv-strip-now) 38%,
+    var(--lv-ink) 50%,
+    var(--lv-strip-now) 62%
+  );
+  background-size: 250% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: lv-strip-shimmer 2s linear infinite;
+}
+.lv-bg-strip[data-tone="running"]:is(:hover, [aria-expanded="true"]) .lv-bg-strip-text {
+  --lv-strip-now: var(--lv-strip-ink-hover);
+}
+@keyframes lv-strip-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-bg-strip[data-tone="running"] .lv-bg-strip-text {
+    animation: none;
+    background: none;
+    color: inherit;
+  }
+}
 .lv-send-queue {
   display: flex;
   flex-direction: column;
@@ -5733,7 +5765,7 @@ body.lv-files-resizing {
 .lv-bg-list {
   padding-top: 4px;
 }
-.lv-bg-list > .lv-files-group-label {
+.lv-bg-list .lv-files-group-label {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -5742,8 +5774,27 @@ body.lv-files-resizing {
   letter-spacing: 0;
   text-transform: none;
 }
-.lv-bg-list > .lv-files-group-toggle svg {
+.lv-bg-list .lv-files-group-toggle svg {
   color: var(--lv-muted-2);
+}
+/* The ended group's header: its toggle, and Clear finished at the right. */
+.lv-bg-group-head {
+  display: flex;
+  align-items: center;
+}
+.lv-bg-group-head > .lv-files-group-toggle {
+  flex: 1;
+  min-width: 0;
+}
+.lv-bg-clear {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  margin: 4px 6px 0 0;
+  color: var(--lv-muted-2);
+}
+.lv-bg-clear:hover {
+  color: var(--lv-ink-2);
 }
 .lv-bg-row {
   position: relative;
@@ -6885,6 +6936,9 @@ body > .lv-toast-container {
   }
   .lv-composer-inner {
     padding: 10px 8px 8px;
+  }
+  .lv-bg-strip-slot {
+    padding-left: 9px;
   }
   .lv-turn {
     margin-bottom: 26px;

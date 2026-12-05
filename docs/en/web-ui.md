@@ -577,7 +577,7 @@ must match the built-in allowlist; override it with
 
 The right panel has three tabs: **Changes**, **Files** and **Background**. The
 topbar's folder button opens whichever of the first two was last on (Changes at
-first), its run button opens Background. Each tab keeps what it has open — a
+first); the line about background work over the composer opens Background. Each tab keeps what it has open — a
 diff, a file, a log — for when you come back to it. The Changes tab carries the
 lines this chat's files gained and lost (`+12 −3`, left out on a panel too
 narrow for it), the Background tab how many things run.
@@ -677,10 +677,20 @@ The panel's **Background** tab lists what runs behind the chat, and what ran:
 its [subagent tasks](#background-subagents) and the commands the Agent started
 with `shell(background=true)` — a dev server, a test run — each named by what
 the Agent said it does, or by the command when it said nothing. What waits on you
-comes first; what is over is folded below. The topbar button shows how many
-run (a red dot: something failed since you last looked) and opens the tab; a
-chat with commands running has a hollow dot in the sidebar. An agent without a
-Workspace has this tab alone.
+comes first; what is over is folded below, failures first, and its header says
+how many failed (`Ended 69 · 5 failed`). The trash button beside it, *Clear
+finished*, puts everything that ended out of the list, with an Undo. It only
+hides: task chats and command logs stay, and their cards in the chat still open
+them; what ends later shows again. The clear is kept on the chat, so a reload
+or another device sees the same list.
+
+While a chat has background work, a line of text over the composer says the
+one thing that matters most: how many tasks wait on your approval (or answer),
+a failure you haven't seen, how many run (the words shimmer while a task
+works), or that they all ended. Click it to open or close the tab. In a task's
+own chat the top bar has *← Back to main chat*. A chat with commands running
+has a hollow dot in the sidebar. An agent without a Workspace has this tab
+alone.
 
 Click a command, or *View output* on its tool card, for its log: it follows the
 output while the command runs, in the panel or the larger reader. The panel

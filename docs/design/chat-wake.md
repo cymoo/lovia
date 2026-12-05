@@ -174,13 +174,8 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 | 父 → 运行中的子 | `send_to_subagent` | 可用于之前的 run 派出的子 agent（§3） |
 | 子 → 父，结束时 | 报告，唤醒父对话 | 不变 |
 | 子 → 人，运行中 | 审批 / `ask_human` 进父对话的任务托盘 | 不变 |
-<<<<<<< HEAD
 | 子 → 父，运行中 | 无 | **不做**（2026-12-05 改为 `send_to_parent`，见下） |
-| 父 → 已结束的子 | 无（web 里人可以在任务对话里继续说） | **继续它**（下文，Neo 2026-12-01 定为本轮做） |
-=======
-| 子 → 父，运行中 | 无 | **不做** |
 | 父 → 已结束的子 | 无（当时 web 里人可以在任务对话里继续说；2026-12-05 起不行，见文末） | **继续它**（下文，Neo 2026-12-01 定为本轮做） |
->>>>>>> 7c726c8f (feat(web): task chats are read-only; a task's run leaves no checkpoint and its background commands stop when it ends)
 
 **不给子 agent 加 `send_to_parent`。** Claude Code 有这个能力，Codex 和 OpenCode 都没有（Codex 明确规定发给根的消息不起回合）。不加的理由：子 agent 运行中的每条消息都会成为父对话的一次注入或唤醒，四个子 agent 各自报进度就是一场唤醒风暴；子 agent 想问父 agent，最自然的写法是带着问题结束，报告本身就是消息；需要人拍板的，审批和 `ask_human` 已经进托盘。
 

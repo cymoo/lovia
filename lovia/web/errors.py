@@ -7,7 +7,7 @@ Every error an API route raises answers with the same body::
 ``code`` is one of :data:`ErrorCode` — branch on it, never on ``message``
 wording. ``hint`` is present only when there is a suggested fix. The shape
 rides FastAPI's default ``HTTPException`` handler, so it survives mounting
-:func:`~lovia.web.build_api_router` into any app, no handler to install.
+the app into any other, no handler to install.
 
 Errors raised outside these routes keep FastAPI's own shapes: request
 validation answers 422 with ``detail`` as a list, and a custom ``auth=``

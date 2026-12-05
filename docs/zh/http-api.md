@@ -7,12 +7,11 @@
 | --- | --- |
 | `create_app(agent, ui=False)` | 独立服务，只关闭内置页面 |
 | `create_app(...)` | 需要完整 ASGI 应用，但由自己启动服务器 |
-| `build_api_router(...)` | 已有 FastAPI 应用，需要复用其中间件和生命周期 |
-| `app.mount(prefix, create_app(...))` | 已有应用，需要把完整的 lovia 应用挂在某个路径前缀下 |
+| `app.mount(prefix, create_app(...))` | 已有应用，需要把 lovia 挂在某个路径前缀下 |
 
 ## 只提供 API
 
-有两种接入方式。最简单的是关闭内置页面：
+关闭内置页面：
 
 ```python
 from lovia.web import create_app
@@ -20,62 +19,36 @@ from lovia.web import create_app
 app = create_app(agent, ui=False)   # 没有 GET /，也没有 /static；只有 API
 ```
 
-也可以将 router 挂载到自己的 FastAPI 应用，由现有应用统一管理中间件、认证和生命周期：
+可以直接运行它，也可以挂载到自己的 FastAPI 应用中（见下文）。
 
-```python
-from fastapi import FastAPI
+### 挂载 `create_app()` 应用
 
-from lovia.web import ChatStore, RouterDeps, build_api_router
-
-deps = RouterDeps(agents={"bot": agent}, store=ChatStore.in_memory())
-app = FastAPI(lifespan=deps.lifespan)
-app.include_router(build_api_router(deps))
-```
-
-`RouterDeps` 是普通 dataclass，只有 `agents` 和 `store` 为必填字段。
-`max_turns`、`budget`、`retry`、`tracer`、`suspend_after`、`max_background_runs`、
-`scheduler_poll` 及标题设置均有与 `create_app()` 相同的默认值。
-
-`deps.lifespan` 负责 API 背后的后台机制：启动时把上个进程遗留的 `running` 运行记录标记为中断，
-并启动定时任务轮询；关闭时让进行中的 Run 停在可恢复的 checkpoint，并关闭各对话的工作区及其
-后台进程。不接入它，定时任务永远不会触发。应用已有自己的 lifespan 时，在其中嵌套进入：
+`create_app()` 构建的应用（带页面或 `ui=False`）可以挂在你自己应用的某个路径前缀下。
+Starlette 只运行外层应用的 lifespan，被挂载应用的 lifespan 永远不会启动，而且没有任何提示，
+因此要在外层 lifespan 中进入它：
 
 ```python
 from contextlib import asynccontextmanager
 
+from fastapi import FastAPI
+
+lovia_app = create_app(agent, ui=False)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 自己的启动逻辑
-    async with deps.lifespan():
+    async with lovia_app.router.lifespan_context(lovia_app):
         yield
     # 自己的关闭逻辑
 
 app = FastAPI(lifespan=lifespan)
+app.mount("/lovia", lovia_app)            # API 位于 /lovia/api/...
 ```
 
-Agent 带有 `Subagents` Plugin 时，还需调用一次 `wire_subagents(deps)`
-（见 [Web UI](web-ui.md#后台子-agent)）。
-
-### 挂载 `create_app()` 应用
-
-`create_app()` 构建的应用也可以挂在你自己应用的某个路径前缀下。Starlette 只运行外层应用的
-lifespan，被挂载应用的 lifespan 永远不会启动，而且没有任何提示，因此要在外层 lifespan 中进入它：
-
-```python
-lovia_app = create_app(agent)
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    async with lovia_app.router.lifespan_context(lovia_app):
-        yield
-
-app = FastAPI(lifespan=lifespan)
-app.mount("/lovia", lovia_app)            # 页面位于 /lovia/，API 位于 /lovia/api/...
-```
-
-这样进入的是被挂载应用的完整 lifespan：lovia 自己的后台机制、构建它时传的 `lifespan=`，
-以及 `default_app()` 在 run 进行时保持机器不休眠的那一层。`lovia_app.state.deps.lifespan()`
-只有其中第一项。
+这个 lifespan 负责 API 背后的后台机制：启动时把上个进程遗留的 `running` 运行记录标记为中断，
+并启动定时任务轮询；关闭时让进行中的 Run 停在可恢复的 checkpoint，并关闭各对话的工作区及其
+后台进程。它还会进入构建应用时传的 `lifespan=`，以及 `default_app()` 在 run 进行时保持机器
+不休眠的那一层。不接入它，定时任务永远不会触发。
 
 既没有 `token` 也没有 `auth` 的应用会被当作本机自用：对 `Host` 和 `Origin` 都是本机的请求，
 它提供在文件管理器中显示、用编辑器打开这两个操作（`/api/info` 的 `desktop`），作用在服务器
@@ -84,7 +57,7 @@ app.mount("/lovia", lovia_app)            # 页面位于 /lovia/，API 位于 /l
 
 ## 认证
 
-通过 `create_app(token=...)` 配置 token 后，`build_api_router` 注册的业务路由都需要认证。
+通过 `create_app(token=...)` 或 `create_app(auth=...)` 配置认证后，所有 API 路由都需要认证。
 `serve(agent)` 绑定非回环地址且未指定认证方式时，会自动生成 token。
 
 普通请求以及 `POST /api/chat/stream`、`POST /api/chat/reconnect` 应发送
@@ -94,11 +67,7 @@ app.mount("/lovia", lovia_app)            # 页面位于 /lovia/，API 位于 /l
 服务端返回 `401`，错误码为 `server_token`；模型 Provider 拒绝 API Key 则是另一回事，
 会以运行错误 `provider_auth` 出现。
 
-直接挂载 `build_api_router` 时，需要自行添加认证依赖，例如
-`lovia.web.token_dependency(token)` 或其他 FastAPI 依赖；健康检查也需要自己提供，
-因为 `/healthz` 不属于该 router。
-
-`/api/docs` 和 `/api/openapi.json` 由 FastAPI 应用本身提供，不属于上述业务路由，默认保持
+`/api/docs` 和 `/api/openapi.json` 由 FastAPI 本身提供，不属于上述业务路由，默认保持
 公开；其中只包含接口定义，不包含会话或工作区数据。如需限制访问，请在应用层另行处理。
 
 ## 错误
@@ -173,7 +142,7 @@ API 路由抛出的错误都使用同一种响应体：
 
 | 方法与路径 | 用途 |
 | --- | --- |
-| `GET /healthz` | 存活检查（由 `create_app` 提供，不属于 `build_api_router`） |
+| `GET /healthz` | 存活检查，在 `token` 和 `auth` 下都保持开放 |
 | `GET /api/info` | 标题、Agent 列表、默认 Agent、版本和功能开关；对话可以选择权限模式时（`create_app(workspaces=)`）还有 `workspace_modes: {modes, default}`，否则为 `null`；服务能在自己的桌面上显示文件时还有 `desktop: {reveal, edit}`（`reveal` 取 `finder`、`explorer` 或 `folder`），否则为 `null`。`take_seconds` 是转写服务接受的最长语音输入秒数，服务端不知道时为 `null` |
 | `GET /api/agents` · `GET /api/agents/{name}` | 查看 Agent 的 instructions、工具和能力（`workspace`、`vision`：模型能否看图） |
 | `POST /api/chat` | 执行一次**阻塞式** Turn → `{output, session_id, usage}`：托管 Run，请求等待其结束（[详见](#阻塞式-turn)） |
@@ -388,7 +357,7 @@ for await (const { event, data } of readSSE(res)) {
 
 ## 使用建议
 
-- **`build_api_router` 本身不包含认证或限流。** `create_app(token=...)` 可以加上 token
+- **API 不做限流，也不默认认证。** `create_app(token=...)` 可以加上 token
   验证，`serve()` 在非回环地址上从不匿名开放 API（见[认证](#认证)）。单一共享 token 只适合单用户场景；多用户身份、权限和配额应由网关
   负责。`cors_origins` 默认为空，只有显式配置后才会发送 CORS 响应头。
 - **聊天 SSE 由 POST 发起。** `/api/chat/stream` 和 `/api/chat/reconnect` 需要使用

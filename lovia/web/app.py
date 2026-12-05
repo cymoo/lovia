@@ -354,8 +354,8 @@ def create_app(
     ``ui`` controls the bundled single-page chat UI: when ``True`` (default) the
     app also serves ``GET /`` and ``/static``; a :class:`~lovia.web.ChatUI`
     serves it customized (blank-state copy, starter prompts, ``login_url``);
-    ``False`` makes a pure JSON + SSE server you drive from your own front-end
-    (see :func:`lovia.web.build_api_router`). ``cors_origins`` lists the origins such
+    ``False`` makes a pure JSON + SSE server you drive from your own front-end,
+    run as is or mounted into your own app. ``cors_origins`` lists the origins such
     a front-end is served from (e.g. ``["http://localhost:5173"]``) — omitted,
     no CORS headers are sent and cross-origin browsers are refused.
 

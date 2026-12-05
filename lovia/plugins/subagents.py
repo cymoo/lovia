@@ -701,10 +701,9 @@ class Subagents:
     (``Runner.run`` inheriting the parent's deps, tracer, and usage
     accumulator). An override receives a :class:`ChildSpec` and returns the
     child's :class:`~lovia.RunResult` — ``lovia.web`` uses this to route
-    children through its run supervisor so they stream in the UI. Advanced:
-    set it via :func:`lovia.web.wire_subagents` (which pairs it with
-    ``deliver``) rather than by hand — an override with bounded-mode teardown
-    would orphan, not cancel, its children."""
+    children through its run supervisor so they stream in the UI, setting it
+    together with ``deliver``. Advanced: an override with bounded-mode
+    teardown would orphan, not cancel, its children."""
 
     max_concurrent: int = 4
     """Spawn cap; at capacity ``spawn_subagent`` declines (no queueing)."""

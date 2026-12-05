@@ -17,9 +17,9 @@ from lovia.exceptions import ProviderError  # noqa: E402
 from lovia.messages import Usage  # noqa: E402
 from lovia.plugins.todo import Todo  # noqa: E402
 from lovia.reliability import RetryPolicy, RunBudget  # noqa: E402
-from lovia.web import subagent_deliver  # noqa: E402
 from lovia.web.scheduler import Scheduler  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
+from lovia.web.subagents import subagent_deliver  # noqa: E402
 from lovia.web.supervisor import _counted_from  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402

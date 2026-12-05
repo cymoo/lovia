@@ -1,14 +1,8 @@
 """The decoupled JSON + SSE API for lovia agents.
 
-:func:`build_api_router` returns a UI-free :class:`fastapi.APIRouter` you can
-mount into your own FastAPI app to build a custom front-end::
-
-    from fastapi import FastAPI
-    from lovia.web import RouterDeps, build_api_router, ChatStore
-
-    deps = RouterDeps(agents={"bot": agent}, store=ChatStore.in_memory())
-    app = FastAPI(lifespan=deps.lifespan)
-    app.include_router(build_api_router(deps))
+:func:`build_api_router` returns the UI-free :class:`fastapi.APIRouter` that
+:func:`~lovia.web.create_app` serves (the ``/api/...`` routes). Internal: to serve the
+API without the page, use ``create_app(agent, ui=False)``.
 """
 
 from __future__ import annotations

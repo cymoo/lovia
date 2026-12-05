@@ -92,7 +92,7 @@ def test_default_build_keeps_the_agent_workspace_settings(tmp_path: Path) -> Non
 
 
 def test_create_app_refuses_a_switch_without_a_local_workspace() -> None:
-    with pytest.raises(ValueError, match="local workspace"):
+    with pytest.raises(UserError, match="local workspace"):
         create_app(
             Agent(name="x", model=ScriptedProvider([])),
             store=ChatStore.in_memory(),

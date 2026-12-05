@@ -29,7 +29,8 @@ which stored data a newer lovia still reads.
 | `lovia.web` | The Python API only |
 
 **HTTP API** — the routes, request and response shapes, error codes and SSE
-frames in [HTTP API](http-api.md), except `/api/config` and `/api/config/*`.
+frames in [HTTP API](http-api.md), except `/api/config`, `/api/config/*` and
+`/api/originals*`.
 
 **The web page** — the public surfaces listed under
 [Customizing the page](web-server.md#customizing-the-page): template blocks,
@@ -63,8 +64,8 @@ These may change in any release:
 - Any name starting with `_`.
 - The page's DOM structure, CSS class names, element ids and JavaScript
   modules, `api.js` among them.
-- The `/api/config` and `/api/config/*` routes: they serve the CLI's built-in
-  settings UI.
+- The `/api/config`, `/api/config/*` and `/api/originals*` routes: they serve
+  the CLI's built-in settings UI and Files panel.
 - Voice input, while it is experimental: `POST /api/transcribe`,
   `create_app(transcribe=)` and `lovia.web.transcribe`.
 - Text written for the model or for people: built-in prompts, tool

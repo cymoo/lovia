@@ -106,7 +106,7 @@ return `401` with code `server_token` — distinct from a model provider
 rejecting its API key, which arrives as a run error (`provider_auth`).
 
 Apps mounting `build_api_router` themselves must add their own dependency,
-such as `token_dependency(token)` from `lovia.web.auth` or any FastAPI
+such as `token_dependency(token)` from `lovia.web` or any FastAPI
 authentication dependency — and their own health probe, since `/healthz` is
 not part of the router. `/api/docs` and `/api/openapi.json` belong to the
 FastAPI app rather than this router and remain public by default.
@@ -383,6 +383,17 @@ in-flight Turn (including any pending `approval_required`), and then live
 events. The same recovery applies when the server disconnects a slow client.
 Comment lines (`:`) are keep-alives and should be ignored.
 
+When to reconnect: a chat whose `GET /api/sessions/{id}` carries a non-null
+`active_run_id` has a run going; and an `/api/chat/approve` or
+`/api/chat/answer` that returns `resumed: true` has just restarted a
+suspended run with no client attached. In both cases POST
+`/api/chat/reconnect` to follow it.
+
+Clients must ignore what they do not know: an SSE event with an unknown name
+(here and on `/api/events`), an unknown field in a payload or a JSON
+response, an unknown key in `/api/info`'s `features`. New ones are added in
+any release and are not a breaking change.
+
 ## The bundled browser client
 
 `lovia/web/static/js/core/api.js` is a dependency-free client for chat, Session,
@@ -429,10 +440,10 @@ metadata features.
 - **Chat SSE responses are POST-initiated.** Use `fetch` + a reader for
   `/api/chat/stream` and `/api/chat/reconnect`; native `EventSource` will not
   work for them. `GET /api/events` is the `EventSource`-compatible stream.
-- **`result` in `tool_result` is the raw value** (JSON-safe form) — the
-  same duality as
-  [`ToolCallCompleted`](streaming.md#tools-and-approval); render `result`
-  for structure, fall back to strings.
+- **`result` in `tool_result` is a string**: the rendered result the model
+  received ([`ToolCallCompleted.output`](streaming.md#tools-and-approval)),
+  not the tool's raw return value. Structured results reach a client as their
+  own frames (`todo`) or as [UI components](web-server.md#ui-components).
 - **Snapshots are per-turn, not per-token.** A re-attach mid-sentence
   replays that sentence's deltas from the turn buffer; your renderer must
   tolerate re-seeing deltas it already drew (idempotent rendering by turn,

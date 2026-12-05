@@ -26,6 +26,7 @@ from fastapi.security import HTTPBearer  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia import Agent  # noqa: E402
+from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import RouterDeps, build_api_router, create_app  # noqa: E402
 from lovia.web.default import default_app  # noqa: E402
 from lovia.web.auth import TOKEN_COOKIE, generate_token, is_loopback  # noqa: E402
@@ -258,13 +259,14 @@ def test_the_schema_still_names_the_auth() -> None:
 
 
 def test_token_and_auth_are_mutually_exclusive() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(UserError, match="not both") as exc:
         _client(token=TOKEN, auth=lambda: None)
+    assert exc.value.hint
 
 
 def test_blank_token_fails_fast_instead_of_disabling_auth() -> None:
     for blank in ("", "   "):
-        with pytest.raises(ValueError, match="non-empty"):
+        with pytest.raises(UserError, match="non-empty"):
             _client(token=blank)
 
 
@@ -344,7 +346,7 @@ def test_serve_token_link_under_a_root_path(
 def test_blank_token_fails_fast() -> None:
     # `token=""` must not thread the needle between "auth on" and "no guard
     # installed" — it fails fast instead.
-    with pytest.raises(ValueError, match="non-empty"):
+    with pytest.raises(UserError, match="non-empty"):
         _app(token="   ")
 
 

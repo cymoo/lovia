@@ -1068,7 +1068,7 @@ export async function forkChat(id, ref = null) {
  * @param {string} [given] The new title, when the caller has it (`/rename
  *   New title`): no dialog then.
  */
-export async function renameSession(s, given) {
+async function renameSession(s, given) {
   const title = given ?? (await promptDialog(t('dialog.renameChat'), s.title || ''));
   if (title === null) return; // cancelled — empty string means "clear the title"
   try {
@@ -1122,7 +1122,7 @@ async function toggleArchive(s) {
  *   open chat's own, which the list may not carry.
  * @returns {Promise<boolean>} True once the chat is gone.
  */
-export async function deleteSession(
+async function deleteSession(
   id,
   title = store.sessions.find((s) => s.id === id)?.title,
 ) {

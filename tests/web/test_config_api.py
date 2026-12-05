@@ -15,6 +15,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia import Skills  # noqa: E402
+from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import create_app  # noqa: E402
 from lovia.web.builder import Deployment  # noqa: E402
 from lovia.web.config import (  # noqa: E402
@@ -134,7 +135,7 @@ def test_get_config_masks_secrets_and_never_caches(served) -> None:
 
 def test_create_app_rejects_empty_agents_without_a_runtime() -> None:
     """An empty mapping without /api/config could never gain an agent."""
-    with pytest.raises(ValueError, match="config_runtime"):
+    with pytest.raises(UserError, match="agent_or_agents is empty"):
         create_app({}, store=ChatStore.in_memory())
 
 
@@ -939,7 +940,7 @@ def test_transcribe_and_config_runtime_do_not_go_together(tmp_path: Path) -> Non
     async def transcribe(request: Any) -> str:
         return ""
 
-    with pytest.raises(ValueError, match="transcribe= or config_runtime="):
+    with pytest.raises(UserError, match="transcribe= or config_runtime="):
         create_app({}, config_runtime=runtime, transcribe=transcribe)
 
 

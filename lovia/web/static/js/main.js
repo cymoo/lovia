@@ -10,12 +10,12 @@ import {
   detachStream,
   followRun,
   initComposer,
-  renderEmptyState,
   renderHistory,
   resetChatForNewSession,
   sendText,
   setDraft,
 } from './chat/chat.js';
+import { renderEmptyState } from './chat/chat-welcome.js';
 import {
   initSessions,
   initEventStream,

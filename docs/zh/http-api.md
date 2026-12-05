@@ -165,6 +165,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `file_too_large` | 413 | 超过工作区读取或上传上限 |
 | `unsupported_file_type` | 415 | 不支持内联预览，或扩展名不允许上传 |
 | `too_many_runs` | 429 | 已达到并发 Run 上限 |
+| `shutting_down` | 503 | 服务正在停止：不再启动或恢复 Run |
 | `run_failed` | 500 | 阻塞式 Turn 的 Run 失败，`message` 为其错误 |
 | `transcription_failed` | 502 | 语音转写服务拒绝了这段录音、超时或连不上；`message` 说明是哪一种，并带上它的状态码和报错。不会透传服务自己的状态码：它的 401 说的是它的密钥，不是调用方的 |
 

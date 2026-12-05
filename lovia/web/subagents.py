@@ -485,6 +485,8 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             if (waiting := await find_waiting(deps, child_sid)) is not None:
                 await stop_waiting(deps, waiting)
 
+        if (me := asyncio.current_task()) is not None:
+            deps.supervisor.reports(me)
         watcher = asyncio.create_task(watch_token())
         try:
             # Across suspensions: a card nobody answered in time suspends the
@@ -503,22 +505,28 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             child_sid,
             final.final_status if final is not None else "stopped while waiting",
         )
-        if final is None:
-            raise RunCancelled("subagent stopped")
-        ctrl = final
-        if ctrl.final_status == "completed":
+        # A shutdown's stop is nobody's choice, unlike a cancel: the parent
+        # is told, as of any cut, or after the restart it waits for a task
+        # that is no longer running.
+        status = final.final_status if final is not None else None
+        shutdown = deps.supervisor.closing and status in (None, "interrupted")
+        if final is not None and status == "completed":
             return RunResult(
-                output=ctrl.final_output,
+                output=final.final_output,
                 entries=[],
-                usage=ctrl.usage,
-                turns=ctrl.turns,
+                usage=final.usage,
+                turns=final.turns,
             )
-        if ctrl.final_status == "cancelled":
+        if status == "cancelled" or (final is None and not shutdown):
             raise RunCancelled("subagent stopped")
-        # Cut off (a limit, a failure): its chat keeps what it did, and takes
-        # a follow-up. The parent is told, or it would only spawn again. A
-        # task refused before it began (an input guardrail) kept nothing.
-        why = ctrl.final_error or "the run did not complete"
+        # Cut off (a limit, a failure, a shutdown): its chat keeps what it
+        # did, and takes a follow-up. The parent is told, or it would only
+        # spawn again. A task refused before it began (an input guardrail)
+        # kept nothing.
+        if shutdown:
+            why = "stopped by a server shutdown, not by an error of its own"
+        else:
+            why = (final and final.final_error) or "the run did not complete"
         if await deps.session.load(child_sid):
             raise RuntimeError(
                 f"{why}\n"
@@ -526,8 +534,8 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             )
         raise RuntimeError(
             f"{why}\n"
-            "Nothing of it is kept: to try again, spawn a new subagent with a "
-            "prompt it accepts."
+            "Nothing of it is kept: to try again, spawn a new subagent"
+            + ("." if shutdown else " with a prompt it accepts.")
         )
 
     return run_child

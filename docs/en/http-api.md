@@ -176,6 +176,7 @@ normalizes all three.
 | `file_too_large` | 413 | over the workspace read or upload limit |
 | `unsupported_file_type` | 415 | not previewable inline, or an extension uploads don't allow |
 | `too_many_runs` | 429 | at the concurrent-run cap |
+| `shutting_down` | 503 | the server is stopping: it starts and resumes no run |
 | `run_failed` | 500 | a blocking turn's run failed; `message` is its error |
 | `transcription_failed` | 502 | the speech-to-text service refused a take, timed out or could not be reached; `message` says which, with its status and words. Never the service's own status: its 401 is about its key, not the caller's |
 

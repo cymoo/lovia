@@ -87,7 +87,9 @@ async def notify_chat(
 
     for delay in _RETRY_DELAYS:
         if delay:
-            await asyncio.sleep(delay)
+            # A shutdown ends the wait: the message is kept below, within
+            # the time the shutdown gives it.
+            await deps.supervisor.closing_within(delay)
         live = deps.supervisor.get(sid)
         closing = deps.supervisor.closing
         if live is not None and closing:

@@ -223,6 +223,81 @@ async def test_a_shutdown_keeps_a_running_tasks_report_and_starts_nothing() -> N
     assert refused.value.code == "shutting_down"
 
 
+async def test_a_start_that_shutdown_overtakes_is_rolled_back() -> None:
+    """Shutdown begins while a start writes its checkpoint pointer: the
+    controller has no task yet for shutdown to stop, so the start gives up."""
+    from lovia.web.errors import WebError
+
+    provider = ScriptedProvider([text("hi")])
+    agent = Agent(name="bot", model=provider)
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s3", agent="bot", title="chat")
+    point, writing, release = (
+        deps.store.set_active_run_id,
+        asyncio.Event(),
+        asyncio.Event(),
+    )
+
+    async def gated(*a: Any, **kw: Any) -> Any:
+        writing.set()
+        await release.wait()
+        return await point(*a, **kw)
+
+    deps.store.set_active_run_id = gated  # type: ignore[method-assign]
+    starting = asyncio.create_task(
+        deps.supervisor.start(
+            session_id="s3",
+            agent=agent,
+            input="go",
+            is_new=False,
+            title_message=None,
+            autostart=True,
+            source="user",
+        )
+    )
+    await writing.wait()
+    await deps.supervisor.shutdown(grace=0.2)
+    release.set()
+    with pytest.raises(WebError) as refused:
+        await starting
+    assert refused.value.code == "shutting_down"
+    assert deps.supervisor.get("s3") is None
+    assert await deps.store.get_active_run_id("s3") is None
+    await asyncio.sleep(0.05)
+    assert provider.calls == [] and await _runs(deps, "s3") == []
+
+
+async def test_a_shutdown_ends_a_deliverys_wait_for_a_run_slot() -> None:
+    """A report backing off at the run cap would sleep past the shutdown's
+    grace: the shutdown wakes it, and it is kept in the chat."""
+    from lovia.web.errors import WebError
+    from lovia.web.notify import notify_chat
+
+    agent = Agent(name="bot", model=ScriptedProvider([]))
+    deps = _app(agent).state.deps
+    await deps.store.upsert("s5", agent="bot", title="chat")
+    refusals = 0
+
+    async def full(**kw: Any) -> Any:
+        nonlocal refusals
+        refusals += 1
+        raise WebError(429, "too_many_runs", "too many concurrent runs")
+
+    deps.supervisor.start = full  # type: ignore[method-assign]
+    delivery = asyncio.create_task(
+        notify_chat(deps, "s5", "news", origin="subagent", source="subagent-report:t1")
+    )
+
+    async def refused() -> bool:
+        return refusals == 1
+
+    await _poll(refused)  # into its 2 s backoff
+    await deps.supervisor.shutdown(grace=0.2)
+    assert await asyncio.wait_for(delivery, timeout=1.0)
+    assert refusals == 1
+    assert await _reports(deps, "s5") == ["news"]
+
+
 class _SecondCallHangs(ScriptedProvider):
     """Answers its first call, then blocks until cancelled."""
 

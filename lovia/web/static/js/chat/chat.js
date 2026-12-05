@@ -94,12 +94,25 @@ import { renderEmptyState } from './chat-welcome.js';
 import { pollForTitle, stopTitlePolling } from './chat-title.js';
 import { noteEvent, openStream, requestStop, streamEnd } from './run-session.js';
 import {
-  createHistory,
   indexHistory,
   loadEarlier,
   loadHistory,
   refetchedHistory,
 } from './history-window.js';
+import {
+  draftAdopted,
+  draftId,
+  forgetUserTurn,
+  invalidateView,
+  mintChatId,
+  mintDraftId,
+  nextUserTurn,
+  noteRedraw,
+  restoreDraftId,
+  setUserTurns,
+  viewHistory,
+  viewVersion,
+} from './chat-view-state.js';
 import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './composer/chat-attachments.js';
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
@@ -294,8 +307,8 @@ function maybeDateSeparator(transcriptEl, ts, { anchorFirst = false } = {}) {
 // run ended without one) falls back to its 0-based ordinal (dataset.userTurn).
 // History renders assign that from the full entry list; live sends take the
 // next number chronologically (queued bubbles get theirs only once the run
-// confirms them, matching server transcript order).
-let _userTurnCount = 0;
+// confirms them, matching server transcript order). The count lives in
+// chat-view-state.js.
 
 async function rewindTo(node, message) {
   const { ref, userTurn } = node.dataset;
@@ -506,7 +519,7 @@ function appendUserTurn(
   if (text) appendUserText(node, bubble, text, origin);
   ensureFooter(bubble);
   if (!queued) {
-    node.dataset.userTurn = String(_userTurnCount++);
+    node.dataset.userTurn = String(nextUserTurn());
     // queued bubbles get their actions on confirm; a report card has none
     if (!node.classList.contains('lv-report')) addMessageActions(bubble);
     // No edit button here: it belongs to whichever turn ends up last, which
@@ -737,7 +750,7 @@ function clearPlanView() {
 
 function resetChatView() {
   _lastDateKey = null;
-  _userTurnCount = 0;
+  setUserTurns(0);
   clearCursor();
   store.approvals.clear();
   _queuedTurns = [];
@@ -924,8 +937,7 @@ function decideApproval(id, outcome, title) {
   // What the history drew under itself is answered: a redraw asks the server
   // what waits now, so the card does not come back (nor, on a send that
   // failed, stay away) — and one already asking is from before the answer.
-  _history.stale = true;
-  _viewVersion++;
+  invalidateView();
   entry.outcome = outcome;
   entry.title = title ?? (ranAfter(outcome) ? '' : outcomeText(outcome));
   if (entry.card) {
@@ -1054,8 +1066,7 @@ function findQuestionNode(id) {
 function settleQuestion(node, answer) {
   if (!node || node.classList.contains('lv-resolved')) return;
   // As an answered approval: a redraw asks the server, none uses an older answer.
-  _history.stale = true;
-  _viewVersion++;
+  invalidateView();
   node.classList.add('lv-resolved');
   const head = node.querySelector('.lv-question-head');
   if (head) head.textContent = answer != null ? t('question.answered') : t('question.expired');
@@ -1556,7 +1567,7 @@ function describeMessage(turn) {
   let ref = /** @type {HTMLElement | null} */ (user)?.dataset.ref ?? null;
   if (!user && turn.dataset.question) {
     // Its question is above the rendered window: the history still has it.
-    const cached = _history.entries.filter((e) => e.role === 'user');
+    const cached = viewHistory.entries.filter((e) => e.role === 'user');
     ref = cached[Number(turn.dataset.question)]?.ref ?? null;
   }
   const bubble = turn.querySelector('.lv-bubble');
@@ -1666,7 +1677,7 @@ function stampRefs(refs) {
   const skip = refs.length - users.length;
   // A turn the snapshot rendered is in the history "Load earlier" redraws
   // from too, at its absolute ordinal (live ones aren't): name it there.
-  const cached = _history.entries.filter((e) => e.role === 'user');
+  const cached = viewHistory.entries.filter((e) => e.role === 'user');
   users.forEach((node, i) => {
     const turn = /** @type {HTMLElement} */ (node);
     turn.dataset.ref = refs[skip + i];
@@ -1771,7 +1782,7 @@ function forgetRefusedInput() {
   if (!last) return;
   delete last.dataset.userTurn;
   delete last.dataset.ref;
-  _userTurnCount = Math.max(0, _userTurnCount - 1);
+  forgetUserTurn();
   last.classList.add('lv-queued', 'lv-rejected');
 }
 
@@ -1782,7 +1793,7 @@ function confirmQueuedTurn(node) {
   node.querySelector('.lv-withdraw-btn')?.remove();
   delete node.dataset.injectId;
   // Confirmation order matches the server's drain order — number it now.
-  node.dataset.userTurn = String(_userTurnCount++);
+  node.dataset.userTurn = String(nextUserTurn());
   addMessageActions(node.querySelector('.lv-bubble'));
   // No edit button: this runs mid-run, and the pencil belongs to the tail turn
   // once the run settles (updateEditButton, called from exitStreamingUI).
@@ -1866,12 +1877,11 @@ function resumePendingResend() {
 }
 
 // ---- History rendering --------------------------------------------------
-// The history in hand and the window of it on screen (history-window.js).
-const _history = createHistory();
-// Any run activity — another tab's run in this chat, a reconnect's catch-up —
-// may have grown the history behind this copy's back.
+// The history in hand and the window of it on screen: viewHistory
+// (chat-view-state.js). Any run activity — another tab's run in this chat, a
+// reconnect's catch-up — may have grown the history behind this copy's back.
 store.on('runs-changed', () => {
-  _history.stale = true;
+  viewHistory.stale = true;
 });
 
 /**
@@ -1882,8 +1892,8 @@ store.on('runs-changed', () => {
  *   them is drawn too (drawHistoryTail).
  */
 export function renderHistory(entries, tail = null) {
-  loadHistory(_history, entries, tail, { streaming: !!store.streaming });
-  emitHistoryTouches(_history.entries);
+  loadHistory(viewHistory, entries, tail, { streaming: !!store.streaming });
+  emitHistoryTouches(viewHistory.entries);
   renderHistoryWindow({ stickBottom: true });
 }
 
@@ -1924,11 +1934,6 @@ function syncLoadEarlier() {
   btn.title = store.streaming ? t('chat.loadEarlierBusy') : '';
 }
 
-// Bumped whenever the transcript gains turns or is redrawn (a run starts, a
-// history window renders), so a fetch made for the view before can tell it's
-// stale — even if a whole run began and ended while it was out.
-let _viewVersion = 0;
-
 // "Load earlier" redraws the whole window from the history in hand, so when a run
 // has streamed turns since they were fetched it refetches them first: those
 // turns aren't in the snapshot and would vanish. History only grows at the
@@ -1939,7 +1944,7 @@ async function loadEarlierHistory() {
   const el = document.getElementById('transcript');
   const sessionId = store.sessionId;
   if (!el || !sessionId || store.streaming) return;
-  if (_history.stale) {
+  if (viewHistory.stale) {
     const btn = /** @type {HTMLButtonElement | null} */ (
       el.querySelector('.lv-load-earlier')
     );
@@ -1950,7 +1955,7 @@ async function loadEarlierHistory() {
       btn.textContent = t('chat.loadEarlierLoading');
     }
     const epoch = store.chatEpoch;
-    const version = _viewVersion;
+    const version = viewVersion;
     let data;
     try {
       data = await api.getSession(sessionId);
@@ -1969,12 +1974,12 @@ async function loadEarlierHistory() {
     // Superseded: another chat, or this one changed (a run, a redraw)
     // meanwhile — the fetched history may predate what's on screen now.
     const superseded =
-      store.chatEpoch !== epoch || store.sessionId !== sessionId || _viewVersion !== version;
+      store.chatEpoch !== epoch || store.sessionId !== sessionId || viewVersion !== version;
     if (!data || superseded) return;
-    refetchedHistory(_history, data.entries, data);
+    refetchedHistory(viewHistory, data.entries, data);
   }
   const anchor = viewAnchor(el);
-  loadEarlier(_history);
+  loadEarlier(viewHistory);
   renderHistoryWindow({ stickBottom: false });
   if (anchor) holdAnchor(el, anchor);
 }
@@ -2030,8 +2035,8 @@ function viewAnchor(el) {
 function renderHistoryWindow({ stickBottom }) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return;
-  _viewVersion++;
-  const { entries, start } = _history;
+  noteRedraw();
+  const { entries, start } = viewHistory;
   // Swapping the transcript collapses scrollHeight and snaps scrollTop to 0,
   // firing a 'scroll' event the handler would misread as the user scrolling up
   // — which disables sticky-bottom. Guard the swap exactly like scrollDown()
@@ -2074,7 +2079,7 @@ function renderHistoryWindow({ stickBottom }) {
   }
   showPlan(plan, { update: false, lastTurn });
 
-  _userTurnCount = userTurns;
+  setUserTurns(userTurns);
   let userIdx = userTurnsBefore; // keys writesByReply too
 
   if (start > 0) {
@@ -2222,12 +2227,12 @@ function renderHistoryWindow({ stickBottom }) {
  * all of that afresh.
  */
 function drawHistoryTail() {
-  const tail = _history.tail;
+  const tail = viewHistory.tail;
   if (!tail || tail.active_run_id || store.streaming) return;
   const { waiting, last_error: lastError } = tail;
   if (waiting) showWaitingCard(waiting);
   else if (lastError) showLastError(lastError);
-  else maybeRestoreFollowups(_history.entries);
+  else maybeRestoreFollowups(viewHistory.entries);
 }
 
 // ---- Scroll ------------------------------------------------------------
@@ -2396,8 +2401,8 @@ async function applyEvent({ event, data }, stream) {
       // screen is this chat's now, and the next new chat mints its own.
       // Re-keyed first: setting sessionId re-checks the attach button,
       // which would otherwise shelve this tray as the draft's.
-      if (data.session_id === _draftId) {
-        _draftId = null;
+      if (data.session_id === draftId) {
+        draftAdopted();
         dropStoredTray('new'); // its chips are this chat's now (saved below)
       }
       _trayKey = data.session_id;
@@ -3014,8 +3019,7 @@ async function* readStream(res, flags) {
 // makes queuing discoverable.
 function enterStreamingUI() {
   store.streaming = true;
-  _viewVersion++; // the run draws new turns
-  _history.stale = true;
+  invalidateView(); // the run draws new turns
   syncAttachButton();
   syncLoadEarlier();
   document.getElementById('reconnect-row')?.remove(); // superseded by a live stream
@@ -3104,7 +3108,7 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
           message,
           agent: store.agent,
           // A new chat sends the id its uploads went under: the chat is made with it.
-          session_id: store.sessionId || _draftId,
+          session_id: store.sessionId || draftId,
           attachments: attachments?.length ? attachments : undefined,
           context: collectContext(),
           busy,
@@ -3522,7 +3526,7 @@ export function insertText(text) {
  * @returns {boolean} False when the browser keeps no drafts.
  */
 export function appendDraft(chatId, text) {
-  const key = DRAFT_PREFIX + (chatId === _draftId ? 'new' : chatId);
+  const key = DRAFT_PREFIX + (chatId === draftId ? 'new' : chatId);
   try {
     const kept = JSON.parse(localStorage.getItem(key) || '{}').text || '';
     const draft = kept + spaced(kept, text, '');
@@ -3541,7 +3545,7 @@ export function appendDraft(chatId, text) {
  * @returns {string | null}
  */
 export function composerChat({ mint = false } = {}) {
-  return mint ? attachOwner() : store.sessionId || _draftId;
+  return mint ? attachOwner() : store.sessionId || draftId;
 }
 
 /** @type {Set<() => boolean>} */
@@ -3721,9 +3725,7 @@ let _pendingAttachments = [];
 // the new-chat draft): an upload can only go with its own chat's messages.
 const _trays = new Map();
 let _trayKey = 'new';
-// The id the new chat's uploads go under — the one its first send names.
-/** @type {string | null} */
-let _draftId = null;
+// The id the new chat's uploads go under is draftId (chat-view-state.js).
 
 // Each tray outlives a reload, apart from the text draft: a slash command
 // clears the text and keeps the tray. One localStorage slot per chat ('new'
@@ -3766,7 +3768,7 @@ function restoreTray(key) {
     const kept = JSON.parse(localStorage.getItem(TRAY_PREFIX + key) || 'null')?.items;
     if (Array.isArray(kept)) items = kept;
   } catch { /* corrupt or unavailable: an empty tray */ }
-  if (key === 'new') _draftId ??= items.find((a) => a.owner)?.owner ?? null;
+  if (key === 'new') restoreDraftId(items.find((a) => a.owner)?.owner ?? null);
   void dropSwept(items);
   return items;
 }
@@ -3782,16 +3784,10 @@ async function dropSwept(/** @type {any[]} */ items) {
   updateSendEnabled();
 }
 
-function mintChatId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16)); // randomUUID needs https
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /** The chat an upload made now belongs to. */
 function attachOwner() {
   if (store.sessionId) return store.sessionId;
-  _draftId ??= mintChatId();
-  return _draftId;
+  return mintDraftId();
 }
 
 /** The chat on screen changed: put its tray in the composer, keep the last one's. */

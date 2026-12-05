@@ -14,7 +14,7 @@ import { store } from '../../core/store.js';
 import { t } from '../../core/i18n.js';
 import { toast } from '../../ui/toast.js';
 import { scopeRoot } from '../../core/workspaces.js';
-import { modeLabel } from '../../settings/assistant-pane-view.js';
+import { modeFace } from '../../core/modes.js';
 import { agentChipFace, agentMenuItems, latestAgent } from './composer-chips.js';
 import { drawMenuChip } from './menu-chip-view.js';
 
@@ -58,7 +58,7 @@ function render() {
       icon: 'bot',
       ...face,
       menu: _open
-        ? { title: t('agent.menuTitle'), items: agentMenuItems(store.agents, store.agent, modeLabel) }
+        ? { title: t('agent.menuTitle'), items: agentMenuItems(store.agents, store.agent, (mode) => t(modeFace(mode).label)) }
         : null,
     },
     actions,

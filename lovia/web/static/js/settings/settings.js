@@ -15,8 +15,9 @@ import { toast } from '../ui/toast.js';
 import { store } from '../core/store.js';
 import { glyph } from '../ui/glyph.js';
 import { api } from '../core/api.js';
-import { Segmented, Select, SettingsGroup, SettingsRow, Switch, cls, message } from '../ui/form-view.js';
+import { Segmented, Select, SettingsGroup, SettingsRow, Switch, message } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
+import { TabStrip } from '../ui/tab-strip.js';
 import { cfg, loadConfig } from './config.js';
 import { saveQueue } from './save-queue.js';
 import { buildAboutPane } from './about-pane-view.js';
@@ -321,37 +322,32 @@ function SettingsShell({ groups, start, onClose }) {
       </button>
     </div>
     <div class="lv-settings-body">
-      <nav
-        class="lv-settings-rail"
-        role="tablist"
-      >
-        ${groups.map((group, i) => [
-          i > 0 &&
-            html`
-              <div
-                key=${`sep-${i}`}
-                class="lv-settings-rail-sep"
-                role="presentation"
-              ></div>
-            `,
-          ...group.map(
-            (tab) => html`
-              <button
-                key=${tab.id}
-                type="button"
-                class=${cls('lv-settings-rail-item', tab.id === active && 'lv-active')}
-                id=${`settings-tab-${tab.id}`}
-                role="tab"
-                aria-controls="settings-pane"
-                aria-selected=${tab.id === active ? 'true' : 'false'}
-                onClick=${() => setOpened({ id: tab.id })}
-              >
-                ${tab.label}
-              </button>
-            `,
-          ),
-        ])}
-      </nav>
+      <${TabStrip}
+        tag="nav"
+        className="lv-settings-rail"
+        tabClass="lv-settings-rail-item"
+        vertical=${true}
+        tabs=${groups.flatMap((group, i) =>
+          group.map((tab, j) => ({
+            value: tab.id,
+            label: tab.label,
+            id: `settings-tab-${tab.id}`,
+            controls: 'settings-pane',
+            before:
+              i > 0 && j === 0
+                ? html`
+                    <div
+                      key=${`sep-${i}`}
+                      class="lv-settings-rail-sep"
+                      role="presentation"
+                    ></div>
+                  `
+                : null,
+          })),
+        )}
+        value=${active}
+        onPick=${(/** @type {string} */ id) => setOpened({ id })}
+      />
       <div
         ref=${host}
         class="lv-settings-pane-host"

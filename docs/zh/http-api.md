@@ -143,7 +143,7 @@ API 路由抛出的错误都使用同一种响应体：
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /healthz` | 存活检查，在 `token` 和 `auth` 下都保持开放 |
-| `GET /api/info` | 标题、Agent 列表、默认 Agent、版本和功能开关；对话可以选择权限模式时（`create_app(workspaces=)`）还有 `workspace_modes: {modes, default}`，否则为 `null`；服务能在自己的桌面上显示文件时还有 `desktop: {reveal, edit}`（`reveal` 取 `finder`、`explorer` 或 `folder`），否则为 `null`。`take_seconds` 是转写服务接受的最长语音输入秒数，服务端不知道时为 `null` |
+| `GET /api/info` | 标题、Agent 列表、默认 Agent、版本和[功能开关](#功能开关) `features`；对话可以选择权限模式时（`create_app(workspaces=)`）还有 `workspace_modes: {modes, default}`，否则为 `null`；服务能在自己的桌面上显示文件时还有 `desktop: {reveal, edit}`（`reveal` 取 `finder`、`explorer` 或 `folder`），否则为 `null`。`take_seconds` 是转写服务接受的最长语音输入秒数，服务端不知道时为 `null` |
 | `GET /api/agents` · `GET /api/agents/{name}` | 查看 Agent 的 instructions、工具和能力（`workspace`、`vision`：模型能否看图） |
 | `POST /api/chat` | 执行一次**阻塞式** Turn → `{output, session_id, usage}`：托管 Run，请求等待其结束（[详见](#阻塞式-turn)） |
 | `POST /api/chat/stream` | **SSE**：启动 Run，或连接到 Session 中正在执行的 Run（新消息会作为追加指令注入）。对话的上一个 Run 被中断时（达到上限、出错或服务关闭），消息会让那个 Run 接着运行：在下一轮读到这条消息，各项上限从此处重新计算；`POST /api/chat` 也是如此 |
@@ -154,10 +154,10 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /api/sessions?q=&limit=&offset=&per_workspace=&archived=` | 列出或搜索对话（置顶优先，支持分页）。`per_workspace=N` 改为按目录分页：全部置顶对话，加上每个目录最近的 `N` 个，对话多的目录不会把别的目录挤出去（没有目录的对话全部返回）。默认不含已归档的对话；`archived=true` 改为只列已归档的，搜索（`q`）两者都包含，每行的 `archived` 标明是哪一种。`DELETE` 清空全部对话 |
 | `GET /api/runs` | 正在运行的服务端托管任务，以及因审批而暂停的任务（`status: "waiting"`，不占运行槽位）。`run_id` 与该 Run 的生命周期事件和运行记录一致，自动续跑和恢复后都不变。`pending_approval` 是状态为 `blocked_on_approval` 或 `waiting` 的运行正在等待的请求，结构与它的 `approval_required` 帧相同（否则为 `null`）——页面可以在那个运行的对话之外提供审批，web UI 就这样在对话里显示子任务的审批；用该运行的 `session_id` 调 `POST /api/chat/approve` 回答。`waits_on`（`{kind, id}`，否则为 `null`）说明运行在等人做什么——`approval` 审批卡片、ask_human 的 `question`，或其他工具的等待（`call`）——以及对应调用的 id：页面据此提醒用户，每个调用提醒一次。`step`（`{name, args}`，两次调用之间为 `null`）是正在执行的工具调用，只带简短的标量参数，够显示一行 |
 | `GET /api/sessions?parent={id}` | 对话的子任务。每行另有 `spawn_id`（它的 `spawn_subagent` 结果里写的那个：`… [spawn <id>] …`）、`last_run_status`，以及 `last_run_seconds` 和 `last_run_ended_at`（最近一次运行结束后的耗时和结束时间） |
-| `GET /api/sessions/{id}/summary` | 对话的摘要，即不带 transcript 的子任务详情 → `{prompt, step, report, error}`：最初的任务说明、正在执行的工具调用、没有运行时的最后回答，以及最近一次运行失败的原因。404 `session_not_found` |
-| `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | 查询持久化的运行记录，包括结果、错误及其 `error_code`、时长和 token 用量；`since` 按结束时间过滤，`run_id` 查询单个 Run |
+| `GET /api/sessions/{id}/summary` | 对话的摘要，即不带 transcript 的子任务详情 → `{prompt, step, report, error}`：最初的任务说明、正在执行的工具调用、没有运行时的最后回答，以及最近一次运行失败的原因（一个[运行错误](#运行错误)，否则为 `null`）。404 `session_not_found` |
+| `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | 查询持久化的运行记录，包括 `status`、`error`（一个[运行错误](#运行错误)，正常完成的 Run 为 `null`）、时长和 token 用量；`since` 按结束时间过滤，`run_id` 查询单个 Run |
 | `GET /api/events` | **SSE**：订阅进程级生命周期事件（不重放历史事件） |
-| `GET` / `PATCH` / `DELETE /api/sessions/{id}` | 查看 transcript；重命名、置顶、归档或切换 `workspace_mode`；删除（连同其后台任务和绑定它的定时任务）。`{"title": ""}` 清空标题，之后也不会再自动生成。`{"archived": true}` 把对话收起来而不删除任何内容（同时取消置顶）；置顶它，或用户再发一条消息，就会恢复。`{"background_cleared": [<标记>, …]}` 是网页界面的「清除已结束」：后台任务页签要隐藏的、这个对话里已结束的子任务和命令的完整列表（`cmd:<进程 id>`，或 `task:<id>@<结束时间>`，这样子任务下一次结束时会重新显示），最多 1000 项，重复的会去掉；不删除任何东西，`[]` 恢复全部显示，对话详情里也带这个字段。每条用户消息带 `ref`（`"<run_id>:<n>"`），刷新和回退后不变；其 Run 结束之前为 `null`。它还带消息级的 `origin`，即[谁产生的](cancellation.md#输入是谁产生的)（后台任务的报告是 `"subagent"`；有 origin 之前的记录为 `null`）。每次 Run 的最后一条回答带 `duration`（秒）；记录了用时的 Run，其消息时间戳为真实时间。来自另一个对话的聊天带 `origin`：`kind` 为 `"fork"`（分支）或 `"spawn"`（由那个对话的 agent 用 `start_session` 启动）；定时任务触发时新建的对话为 `"schedule"`（带 `schedule_id` 而不是 `session_id`，`title` 是任务名称）；列表中的 `origin_kind` 与之一致。存储里没有的 id（来自另一个数据库，或已删除）也返回一份空占位，带 `exists: false`；用它发第一条消息就是新开一个对话。`last_error`（`{message, code}`，否则为 `null`）是对话最后一次 Run 的错误：它彻底失败且之后没有再运行过时才有，内容就是当时 `error` 事件所说的（`code` 是运行错误码，见下文），供之后打开的页面显示 |
+| `GET` / `PATCH` / `DELETE /api/sessions/{id}` | 查看 transcript；重命名、置顶、归档或切换 `workspace_mode`；删除（连同其后台任务和绑定它的定时任务）。`{"title": ""}` 清空标题，之后也不会再自动生成。`{"archived": true}` 把对话收起来而不删除任何内容（同时取消置顶）；置顶它，或用户再发一条消息，就会恢复。`{"background_cleared": [<标记>, …]}` 是网页界面的「清除已结束」：后台任务页签要隐藏的、这个对话里已结束的子任务和命令的完整列表（`cmd:<进程 id>`，或 `task:<id>@<结束时间>`，这样子任务下一次结束时会重新显示），最多 1000 项，重复的会去掉；不删除任何东西，`[]` 恢复全部显示，对话详情里也带这个字段。每条用户消息带 `ref`（`"<run_id>:<n>"`），刷新和回退后不变；其 Run 结束之前为 `null`。它还带消息级的 `origin`，即[谁产生的](cancellation.md#输入是谁产生的)（后台任务的报告是 `"subagent"`；有 origin 之前的记录为 `null`）。每次 Run 的最后一条回答带 `duration`（秒）；记录了用时的 Run，其消息时间戳为真实时间。来自另一个对话的聊天带 `origin`：`kind` 为 `"fork"`（分支）或 `"spawn"`（由那个对话的 agent 用 `start_session` 启动）；定时任务触发时新建的对话为 `"schedule"`（带 `schedule_id` 而不是 `session_id`，`title` 是任务名称）；列表中的 `origin_kind` 与之一致。存储里没有的 id（来自另一个数据库，或已删除）也返回一份空占位，带 `exists: false`；用它发第一条消息就是新开一个对话。`last_error`（一个[运行错误](#运行错误)，否则为 `null`）是对话最后一次 Run 的错误：它彻底失败且之后没有再运行过时才有，内容就是当时 `error` 事件所说的，供之后打开的页面显示 |
 | `GET /api/sessions/{id}/todos` | 当前 [Todo 列表](todo.md)，从 Transcript 重建 |
 | `POST /api/sessions/{id}/followups` | 生成追问建议，返回 `{followups: [...]}`；功能未启用或建议器未返回内容时为 `[]`。该操作可能消耗模型 token，因此使用 POST |
 | `POST /api/transcribe` | 请求体直接是一个 WAV 文件，`Content-Type: audio/wav`，返回 `{text}`：把一段录音转成文字，供语音输入使用（实验性，见[稳定性](stability.md#不作承诺)）。上限 10 MiB，边接收边检查；服务端不保存录音。服务端没有配置转写时为 404 `feature_unavailable`（`/api/info` 的 `features.transcription`），其他媒体类型为 415，超过上限为 413，空请求体为 422，转写服务出错为 502 `transcription_failed` |
@@ -167,15 +167,15 @@ API 路由抛出的错误都使用同一种响应体：
 | `DELETE /api/sessions/{id}/grants?scope=&context=` | 撤销一条授权 → `{removed}`；之后同范围的调用会再问，已经批准的调用不受影响 |
 | `GET /api/sessions/{id}/export?format=md\|json\|txt` | 导出聊天 |
 | `GET /api/sessions/{id}/ui-data/{ref}` | UI 组件的完整 props，由本聊天运行中的 `put_ui_data` 保存（[详情](web-server.md#大块数据)） |
-| `GET` / `POST /api/schedules`, `GET` / `PATCH` / `DELETE /api/schedules/{id}`, `POST .../run` | [定时运行](web-server.md#定时任务)：列出、创建、改时间/暂停、删除、立即触发 |
+| `GET` / `POST /api/schedules`, `GET` / `PATCH` / `DELETE /api/schedules/{id}`, `POST .../run` | [定时运行](web-server.md#定时任务)：列出、创建、改时间/暂停、删除、立即触发。定时任务用 `last_status`（`"ok"`、`"error"`，还没有一次触发结束时为 `null`）和 `last_error`（一个[运行错误](#运行错误)，没有错误时为 `null`）报告最近一次触发的结果 |
 | `GET /api/schedules/{id}/runs` | 按时间倒序列出定时任务的运行记录；因上一次运行仍在进行而跳过的触发，`status` 为 `"skipped"` |
 | `POST /api/schedules/preview` | `{trigger_kind, trigger_expr}` → `{next_fires, utc_offset}`：假如现在保存，接下来三次的触发时间，以及服务器的 UTC 偏移（秒）；触发器无效时返回 422 |
-| `GET /api/workspace` · `/files` · `/file` · `/raw` | 读取 Agent [工作区](workspace.md)中的文件；带 `?session=` 时读该对话的目录，带 `?root=` 时读还没发送的草稿的目录（按新对话的规则校验） |
-| `GET /api/workspace/paths` | 目录下的所有文件 → `{paths, truncated}`：相对根目录、已排序，就是输入框 `@` 菜单的列表。经文件面板的只读视图调用 Agent 自己的 `list_files('.', pattern='**/*')`——在 Git 工作区里遵守忽略规则，不含点开头的文件、`denied_paths` 屏蔽的文件和目录；远程对话在远端主机上执行。上限 20000 条（目录也计入），被截掉时 `truncated` 为真。`?hidden=1` 额外列出目录树里能看到的点开头文件（从不含 `.git`；被忽略和被屏蔽的文件仍不列出），供“文件”标签页的转到文件使用。`?session=` / `?root=` 同文件面板 |
-| `POST /api/workspace/changes` | `{paths}`（最多 500 个，按对话里工具调用的写法）→ `{git, head, truncated, uncounted, files: [{path, is_dir, touched, status, old_path, added, removed, size, mtime, base}]}`：仍然存在的路径按修改时间倒序（`touched: true`）；目录在 git 仓库里时，后面是 `git status` 在该目录下看到的其余未提交改动，最多 200 项（`truncated` 表示还有更多）。`status` 取 `modified`、`added`、`untracked`、`deleted`、`renamed` 或 `null`；`added` / `removed` 是相对 `base` 的行数：`version`（带 `?session=`、服务器保留旧版本时，对话的文件相对本对话第一次改它之前存下的版本，删掉的文件也列出）或 `head`（相对 `HEAD`；`head: true` 表示仓库已有提交）。按版本计数时一次列表最多读几 MB，`uncounted` 表示有的行没有计数。`?session=` / `?root=` 同文件面板 |
-| `POST /api/workspace/reveal` · `/edit` | `{path}`（`.` 表示根目录）→ 204：在本机文件管理器中选中该项（Finder、资源管理器；Linux 上打开所在文件夹），或用编辑器打开文件——该类型的关联应用是已知编辑器时用它，否则用纯文本编辑器，所以文件绝不会被执行（仅 macOS 和 Windows）。只在没有鉴权的服务上提供（`/api/info` 的 `desktop`，否则为 `null`，也没有这两个路由），且请求的 `Host` 和 `Origin` 必须是本机；读取规则同文件面板，远程工作区返回 404 `feature_unavailable`。`?session=` / `?root=` 同文件面板 |
+| `GET /api/workspace` · `/files` · `/file` · `/raw` | 读取 Agent [工作区](workspace.md)中的文件；带 `?session_id=` 时读该对话的目录，带 `?root=` 时读还没发送的草稿的目录（按新对话的规则校验） |
+| `GET /api/workspace/paths` | 目录下的所有文件 → `{paths, truncated}`：相对根目录、已排序，就是输入框 `@` 菜单的列表。经文件面板的只读视图调用 Agent 自己的 `list_files('.', pattern='**/*')`——在 Git 工作区里遵守忽略规则，不含点开头的文件、`denied_paths` 屏蔽的文件和目录；远程对话在远端主机上执行。上限 20000 条（目录也计入），被截掉时 `truncated` 为真。`?hidden=1` 额外列出目录树里能看到的点开头文件（从不含 `.git`；被忽略和被屏蔽的文件仍不列出），供“文件”标签页的转到文件使用。`?session_id=` / `?root=` 同文件面板 |
+| `POST /api/workspace/changes` | `{paths}`（最多 500 个，按对话里工具调用的写法）→ `{git, head, truncated, uncounted, files: [{path, is_dir, touched, status, old_path, added, removed, size, mtime, base}]}`：仍然存在的路径按修改时间倒序（`touched: true`）；目录在 git 仓库里时，后面是 `git status` 在该目录下看到的其余未提交改动，最多 200 项（`truncated` 表示还有更多）。`status` 取 `modified`、`added`、`untracked`、`deleted`、`renamed` 或 `null`；`added` / `removed` 是相对 `base` 的行数：`version`（带 `?session_id=`、服务器保留旧版本时，对话的文件相对本对话第一次改它之前存下的版本，删掉的文件也列出）或 `head`（相对 `HEAD`；`head: true` 表示仓库已有提交）。按版本计数时一次列表最多读几 MB，`uncounted` 表示有的行没有计数。`?session_id=` / `?root=` 同文件面板 |
+| `POST /api/workspace/reveal` · `/edit` | `{path}`（`.` 表示根目录）→ 204：在本机文件管理器中选中该项（Finder、资源管理器；Linux 上打开所在文件夹），或用编辑器打开文件——该类型的关联应用是已知编辑器时用它，否则用纯文本编辑器，所以文件绝不会被执行（仅 macOS 和 Windows）。只在没有鉴权的服务上提供（`/api/info` 的 `desktop`，否则为 `null`，也没有这两个路由），且请求的 `Host` 和 `Origin` 必须是本机；读取规则同文件面板，远程工作区返回 404 `feature_unavailable`。`?session_id=` / `?root=` 同文件面板 |
 | `GET /api/workspace/diff?path=&old=` | `{path, diff, binary, truncated}`：该文件相对 `HEAD` 的 unified diff（`old` 是重命名前的路径，这样移动按一次改名比较），按工作区的 shell 输出上限截断。不在 git 仓库里或仓库还没有提交时返回 404 `feature_unavailable` |
-| `GET /api/originals?session=` · `GET /api/originals/content?session=&key=&version=&download=` · `GET /api/originals/diff?session=&key=&version=` · `POST /api/originals/restore` | **UI 内部接口**（不属于[稳定 API](stability.md)）：对话里 `write_file` / `edit_file` 改过的文件之前的版本，由 CLI 的服务保存（`default_app`，`/api/info` 的 `features.originals`；否则没有这几个路由）。列表返回 `{entries: [{key, workspace, path, versions: [{id, turn, at, label, task, source, kind, existed, kept, reason, sha, size}]}]}`，含对话自己和它的子任务的（用子任务的 id 列出的是顶层对话的）。`content` 是某个版本的内容，响应方式同 `/raw`。`diff` 返回 `{path, diff, binary, truncated}`：该版本与文件当前内容的对比；任一侧不是 UTF-8 时 `binary`，任一侧超过 1 MB 或 2 万行时 `truncated` 且没有 diff；内容完全相同时是空 diff，两个标记都不设。`restore` 接收 `{session, key, version}`，返回 `{path, undo}`：把文件写回这个版本，写之前先把当前内容存成一个版本，`undo` 是它的 id（还原到它就是撤销；文件原本不在、被重新建出时为 `null`）。对话或它的子任务有 run 在跑或正在停止、部署不允许写（`--readonly`）、路径现在指向别处时拒绝；版本的下载仍然可用 |
+| `GET /api/originals?session_id=` · `GET /api/originals/content?session_id=&key=&version=&download=` · `GET /api/originals/diff?session_id=&key=&version=` · `POST /api/originals/restore` | **UI 内部接口**（不属于[稳定 API](stability.md)）：对话里 `write_file` / `edit_file` 改过的文件之前的版本，由 CLI 的服务保存（`default_app`，`/api/info` 的 `features.originals`；否则没有这几个路由）。列表返回 `{entries: [{key, workspace, path, versions: [{id, turn, at, label, task, source, kind, existed, kept, reason, sha, size}]}]}`，含对话自己和它的子任务的（用子任务的 id 列出的是顶层对话的）。`content` 是某个版本的内容，响应方式同 `/raw`。`diff` 返回 `{path, diff, binary, truncated}`：该版本与文件当前内容的对比；任一侧不是 UTF-8 时 `binary`，任一侧超过 1 MB 或 2 万行时 `truncated` 且没有 diff；内容完全相同时是空 diff，两个标记都不设。`restore` 接收 `{session_id, key, version}`，返回 `{path, undo}`：把文件写回这个版本，写之前先把当前内容存成一个版本，`undo` 是它的 id（还原到它就是撤销；文件原本不在、被重新建出时为 `null`）。对话或它的子任务有 run 在跑或正在停止、部署不允许写（`--readonly`）、路径现在指向别处时拒绝；版本的下载仍然可用 |
 | `POST /api/sessions/{id}/attachments` | multipart 的 `file` → `{name, mime, kind, size}`：把一个附件存进对话的附件目录（和聊天记录放在一起，不在工作区里）；受扩展名白名单和大小上限约束，重名时换一个 `name`，消息再以 `attachments: [{name, mime, kind}]` 引用它。`{id}` 可以是还不存在的对话——草稿的 id，第一次发送时用它新建对话——必须是 32 位小写十六进制（否则 422）。对话的 Agent（草稿用 `?agent=` 指明）没有工作区时只接受图片（PNG、JPEG、GIF、WebP，否则 415 `unsupported_file_type`），因为没有文件工具，图片直接发给模型；工作区绑定的是调用方自己打开的 session 时，返回 404 `feature_unavailable`：那个 session 由所有对话共用，没法只让某一个对话的附件保持只读 |
 | `GET /api/sessions/{id}/attachments/{name}?download=` | 按 `name` 取一个附件：图片和 PDF 内联显示，`download=1` 时任何文件都作为下载（同 `/api/workspace/raw`）。fork 和子任务读的是源对话的（共用同一个目录）；对话删除后返回 404 |
 | `GET /api/sessions/{id}/processes` | 对话的[后台进程](workspace.md#后台进程) ，最早的在前 → `[{process_id, command, title, status, exit_code, cwd, started_at, ended_at, ended_by, output_chars, last_line}]`，`title` 是模型给这次 shell 调用写的 `description`（没写时为 `""`），`status` 为 `running` / `exited` / `killed`；`ended_by` 为 `exit`、`user`（下面的 kill 接口）、`model`、`task_end`（启动它的子任务结束了）、`rewind`（回退删掉了启动它的工具调用）、`shutdown`（服务停止）、`closed`（工作区会话关闭，比如对话换了目录）或 `lost`（到主机的连接断开）。已结束的进程留有记录，服务重启后仍会列出（每个对话保留最新 30 条；客户端自定的 id 不是 32 位十六进制时不留记录）。列出时不读取输出，不影响模型自己的读取 |
@@ -187,8 +187,8 @@ API 路由抛出的错误都使用同一种响应体：
 | `PATCH /api/workspaces` | `{root, name}` → 该项：给列表里的目录起一个显示名（不动目录本身；`""` 恢复目录自己的名字）。通用目录的名字由页面决定，不能改 |
 | `GET /api/workspaces/dirs?path=` | 输入目录时的补全：按输入的写法返回子目录路径（保留 `~`），只限可添加的范围。带上 `&host=`（远程位置键的前半段，如 `ssh://box`）时列出的是那台主机上的目录；主机不在允许范围内或连不上时返回空列表 |
 | `POST /api/sessions/associate` | `{session_ids, root}` → `{associated, root}`：把还没有目录的旧对话（`workspace_root: null`）关联到一个目录，关联后不能再改；单个对话也可以用 `PATCH /api/sessions/{id}` 的 `workspace_root`。对话里正有运行在另一个目录进行（比如定时任务在 Agent 自己的目录里跑）时，返回 `run_active`，等它结束后再关联 |
-| `GET /api/skills?agent=` | 一次 run 能看到的技能 → `[{name, description}]`，顺序同提示词索引：先按 run 的方式构造 agent（包括[工作区切换](web-ui.md#工作区)的项目钩子），再取每个 `Skills` 插件的 catalog，过滤和同名优先级照常生效。已有对话用 `?session=`，即将在某目录打开的草稿用 `?root=` |
-| `GET` / `PUT /api/memory?agent=` | 读取 / 替换 [Memory Notes](memory.md#记忆如何写入)（`{content, used, budget}`） |
+| `GET /api/skills?agent=` | 一次 run 能看到的技能 → `[{name, description}]`，顺序同提示词索引：先按 run 的方式构造 agent（包括[工作区切换](web-ui.md#工作区)的项目钩子），再取每个 `Skills` 插件的 catalog，过滤和同名优先级照常生效。已有对话用 `?session_id=`，即将在某目录打开的草稿用 `?root=` |
+| `GET` / `PUT` / `DELETE /api/memory?agent=&layer=&session_id=&root=` | 读取 / 替换 / 清空 [Memory Notes](memory.md#记忆如何写入) → `{content, used, budget, layer, scope_key}`。`layer` 取 `user`（默认：Agent 记住的关于用户的内容）或 `project`：`session_id` 指定的对话所在的项目（用的是该对话的 Agent 的记忆，与 `agent` 无关），或即将在 `root` 打开的草稿的项目（按新对话的规则校验），都不带则是 Agent 自己目录的项目；`scope_key` 是这个项目的键（`user` 层为 `null`）。`PUT` 接收 `{content}`，返回实际存下的内容。`DELETE` 彻底忘掉一个项目——它的 Notes 和对话归档，不可恢复——并返回清空后的 Notes；只能用于 `layer=project`（否则 400 `invalid_request`）。Agent 没有记忆、或它的记忆不按项目划分却请求 `layer=project` 时返回 404 `feature_unavailable`；对话不属于任何项目时返回 400 `invalid_request`；对话不存在时返回 404 `session_not_found` |
 | `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI 内部接口**，服务于 CLI 内置的设置界面，不属于[稳定 API](stability.md)：CLI 的[模型配置](web-ui.md#模型配置与切换)、[Skill 目录](web-ui.md#skills)、[MCP 服务器](web-ui.md#mcp-服务器)与[助手的设置](web-ui.md#助手)——仅当 `/api/info` 报告 `features.settings` 时存在。密钥只写不读（`null` 保留、`""` 清除；读取返回 `{set, hint}`）；MCP 的 `env` 和 `headers` 值读取时打码，原样发回的打码值保留已存的值；`…/secrets` 返回单个服务器未打码的值（设置里的“显示密钥”），需本机访问或带令牌。写入会整体校验、持久化并热切换所服务的 Agent。`GET /api/config/skills` 返回逐目录的发现报告 |
 
 `POST /api/chat` 和 `/api/chat/stream` 的请求体为 `{message, session_id?, agent?, attachments?, context?}`，
@@ -197,7 +197,7 @@ API 路由抛出的错误都使用同一种响应体：
 加入一个进行中运行的消息不会改变那次运行的上下文。
 
 服务端启用了 `create_app(workspaces=)` 时（`features.workspace_switch`），新对话的请求可以带
-`workspace`——它的目录，绝对路径（`~` 会展开），按服务端的 `roots` 校验（不带则用 Agent 自己的目录）——
+`workspace_root`——它的目录，绝对路径（`~` 会展开），按服务端的 `roots` 校验（不带则用 Agent 自己的目录）——
 以及 `workspace_mode`（`"readonly"`、`"coding"` 或 `"trusted"`，须在 `/api/info` 的
 `workspace_modes.modes` 之中）。目录在对话的整个生命周期内不变，每次运行前都会重新校验：服务端不再允许的目录
 会被拒绝（409 `workspace_not_allowed`），不会被换掉。已有对话也保持自己的模式，
@@ -215,6 +215,26 @@ API 路由抛出的错误都使用同一种响应体：
 启动一次 Run 的消息，例如排队到本轮结束后再发送的 follow-up。请求到达时对话已经忙碌，会在执行
 任何逻辑、写入任何数据之前拒绝；期间另有 Run 启动时同样拒绝，既不注入，也不启动新 Run。
 
+### 功能开关
+
+`/api/info` 的 `features` 说明这个服务端具备哪些能力。每个键都是布尔值，且总是存在：
+
+| 键 | 为 true 的条件 |
+| --- | --- |
+| `checkpointing` | 存储带 checkpointer：被中断的 Run 留有 checkpoint，可以恢复 |
+| `titles` | 新对话会自动生成标题 |
+| `followups` | `POST /api/sessions/{id}/followups` 能返回追问建议 |
+| `transcription` | `POST /api/transcribe` 配置了转写服务；在 CLI 的服务端上，设置里可以在运行期间开关 |
+| `workspace` | 至少有一个 Agent 带工作区：`/api/workspace/*` 有文件可读 |
+| `memory` | 至少有一个 Agent 带 Memory 插件：`/api/memory` 有 Notes 可读 |
+| `rewind` | Session 存储支持截掉对话的尾部：`POST /api/sessions/{id}/rewind` 可用（否则 501） |
+| `settings` | 存在 `/api/config/*` 路由：服务端在页面里配置（仅 CLI 的服务端） |
+| `chat_model` | 对话可以自选模型：聊天请求和 `PATCH /api/sessions/{id}` 里的 `model` |
+| `workspace_switch` | 对话可以选目录和权限模式（`create_app(workspaces=)`）：`/api/workspaces`，以及聊天请求里的 `workspace_root` / `workspace_mode` |
+| `originals` | 存在 `/api/originals` 路由：对话改过的文件之前的版本 |
+
+定时任务（`/api/schedules`）和生命周期事件（`/api/events`）每个服务端都有，没有对应的开关。
+
 ### 生命周期事件
 
 `GET /api/events` 使用 GET + `EventSource`，推送以下事件：
@@ -222,7 +242,7 @@ API 路由抛出的错误都使用同一种响应体：
 | 生命周期事件 | 数据 |
 | --- | --- |
 | `run_started` | `{session_id, run_id, agent, source}` |
-| `run_finished` | `{session_id, run_id, status, error, source}` |
+| `run_finished` | `{session_id, run_id, status, error, source}`：`error` 是一个[运行错误](#运行错误)，Run 正常完成或暂停等待时为 `null` |
 | `run_status` | `{session_id, run_id, status}`：运行开始（`blocked_on_approval`）或结束（`running`）等待审批，或者开始、结束等待 `ask_human` 的问题（此时 `status` 仍是 `running`）；请求本身和 `waits_on` 见 `GET /api/runs` |
 | `session_created` | `{session_id, agent, title}` |
 | `session_retitled` | `{session_id, title}`：标题被清空后 `title` 为 `null` |
@@ -237,6 +257,22 @@ API 路由抛出的错误都使用同一种响应体：
 应先通过 `/api/sessions` 和 `/api/runs` 获取一次当前状态，再处理后续事件。订阅者处理过慢时，
 服务端会关闭连接，客户端仍按上述流程恢复。如需补查断线期间已经结束的 Run，可调用
 `/api/runs/history` 并传入 `since`。
+
+### 运行错误
+
+Run 没有正常完成的原因，在 API 的各处都是同一个对象：运行记录（`/api/runs/history`、
+`/api/schedules/{id}/runs`）、`run_finished` 事件和对话摘要里的 `error`，以及对话和定时任务上的
+`last_error`；没有错误时为 `null`：
+
+```json
+{"message": "Incorrect API key provided", "code": "provider_auth"}
+```
+
+`message` 是给人看的文字。`code` 总是存在，取值是聊天流 `error` 事件所用的[运行错误码](#聊天-sse-流)之一。
+被停止的 Run 是 `cancelled`。没有更具体错误码的记录也用 `internal`：没能启动 Run 的定时触发（原因见
+`message`），以及在记录错误码之前写下的旧记录。
+
+聊天流自己的 `error` 事件是另一种内容更多的结构（见下文）。
 
 ### 其他行为
 

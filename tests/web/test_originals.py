@@ -483,7 +483,7 @@ def test_a_tasks_restore_file_puts_back_the_top_chats_version(
     assert (tmp_path / "a.txt").read_text() == "old"
     # The viewer's history: the API lists the restore's version, as it does
     # after the UI's own.
-    res = client.get("/api/originals", params={"session": sid["session_id"]})
+    res = client.get("/api/originals", params={"session_id": sid["session_id"]})
     (entry,) = res.json()["entries"]
     assert [v["kind"] for v in entry["versions"]] == ["before_turn", "before_restore"]
     assert not (tmp_path / "db.originals" / task.id).exists()

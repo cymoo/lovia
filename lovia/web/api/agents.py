@@ -108,10 +108,10 @@ def build_agents_router(deps: RouterDeps) -> APIRouter:
     @router.get("/api/skills", response_model=list[SkillInfo])
     async def list_skills(
         agent: str | None = Query(None),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
     ) -> list[SkillInfo]:
-        """The skills a run of chat ``session`` — or of a draft opening in
+        """The skills a run of chat ``session_id`` — or of a draft opening in
         ``root`` with ``agent`` — sees: its agent built the way the run
         builds it (``effective_agent``, so the project's skills, a remote
         chat's lack of them, and the agent's own settings all apply), then

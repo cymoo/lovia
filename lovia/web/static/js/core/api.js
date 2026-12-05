@@ -93,12 +93,12 @@ function qs(params) {
 }
 
 // Which directory the workspace routes (Files panel, uploads, raw bytes)
-// serve: the open chat's (`session`) or a not-yet-sent draft's (`root`).
+// serve: the open chat's (`session_id`) or a not-yet-sent draft's (`root`).
 // workspaces.js sets it where chats work in directories of their own; until
 // then every request serves the agent's own directory.
-/** @type {() => { session?: string | null, root?: string | null }} */
+/** @type {() => { session_id?: string | null, root?: string | null }} */
 let _scope = () => ({});
-/** @param {() => { session?: string | null, root?: string | null }} fn */
+/** @param {() => { session_id?: string | null, root?: string | null }} fn */
 export function setWorkspaceScope(fn) {
   _scope = fn;
 }
@@ -405,7 +405,7 @@ export const api = {
   // globbed listing: git's ignore rules, no dotfiles, no denied paths):
   // { paths, truncated }. Scoped like listSkills, so callers can key a cache.
   // `hidden`: dotfiles too, as the Files panel's tree shows them (its search).
-  /** @param {{ session?: string, agent?: string, root?: string, hidden?: number }} [where] */
+  /** @param {{ session_id?: string, agent?: string, root?: string, hidden?: number }} [where] */
   workspacePaths: (where = {}) => request(`/api/workspace/paths${qs(where)}`).then(_json),
   // The chat's own files (`paths`, as its tool calls spelled them), then —
   // in a git work tree — the other uncommitted changes: { git, truncated, files }.
@@ -434,18 +434,18 @@ export const api = {
   // ---- file originals (info.features.originals) ----
   // The earlier versions of the files a chat and its tasks wrote:
   // { entries: [{ key, workspace, path, versions }] }.
-  /** @param {{ session: string }} opts */
-  originals: ({ session }) => request(`/api/originals${qs({ session })}`).then(_json),
+  /** @param {{ session_id: string }} opts */
+  originals: ({ session_id }) => request(`/api/originals${qs({ session_id })}`).then(_json),
   // A version's bytes, served as workspaceRawUrl's: inline for images and PDF.
-  /** @param {{ session: string, key: string, version: string, download?: boolean }} opts @returns {string} */
-  originalUrl: ({ session, key, version, download }) =>
-    url(`/api/originals/content${qs({ session, key, version, download: download ? 1 : '' })}`),
+  /** @param {{ session_id: string, key: string, version: string, download?: boolean }} opts @returns {string} */
+  originalUrl: ({ session_id, key, version, download }) =>
+    url(`/api/originals/content${qs({ session_id, key, version, download: download ? 1 : '' })}`),
   // A version against the file now: { path, diff, binary, truncated }.
-  /** @param {{ session: string, key: string, version: string }} opts */
-  originalDiff: ({ session, key, version }) =>
-    request(`/api/originals/diff${qs({ session, key, version })}`).then(_json),
+  /** @param {{ session_id: string, key: string, version: string }} opts */
+  originalDiff: ({ session_id, key, version }) =>
+    request(`/api/originals/diff${qs({ session_id, key, version })}`).then(_json),
   // Write a version back: { path, undo } — restoring `undo` undoes it.
-  /** @param {{ session: string, key: string, version: string }} body */
+  /** @param {{ session_id: string, key: string, version: string }} body */
   restoreOriginal: (body) =>
     request('/api/originals/restore', {
       method: 'POST',
@@ -648,16 +648,16 @@ export const api = {
   // [{ name, spec, state, error }] } — the ones its .mcp.json names and
   // whether each is on there — and global: [{ name, spec, enabled, on,
   // replaced }], Settings' servers as this project has them. The project is
-  // chat `session`'s, or the directory `root` a draft opens in.
-  /** @param {{ session?: string | null, root?: string }} scope */
+  // chat `session_id`'s, or the directory `root` a draft opens in.
+  /** @param {{ session_id?: string | null, root?: string }} scope */
   getProjectMcp: (scope) => {
     const p = new URLSearchParams();
-    if (scope.session) p.set('session', scope.session);
+    if (scope.session_id) p.set('session_id', scope.session_id);
     else if (scope.root) p.set('root', scope.root);
     return request(`/api/config/project/mcp?${p}`).then(_json);
   },
   // `source` says which server `name` is: the project's own, or a global one.
-  /** @param {{ session?: string | null, root?: string, source: 'project' | 'global', name: string, on: boolean }} body */
+  /** @param {{ session_id?: string | null, root?: string, source: 'project' | 'global', name: string, on: boolean }} body */
   setProjectMcp: (body) =>
     request('/api/config/project/mcp', {
       method: 'PUT',
@@ -705,15 +705,15 @@ export const api = {
     }).then(_json),
 
   // ---- skills ----
-  // The skills a run of chat `session` sees — or of a draft opening in
+  // The skills a run of chat `session_id` sees — or of a draft opening in
   // `root` with `agent`: [{ name, description }], in the prompt index's order.
-  /** @param {{ agent?: string, session?: string, root?: string }} [where] */
+  /** @param {{ agent?: string, session_id?: string, root?: string }} [where] */
   listSkills: (where = {}) => request(`/api/skills${qs(where)}`).then(_json),
 
   // ---- memory (the agent's editable Notes) ----
   // Every call names a layer: `layer: 'user'` (the default) or 'project' —
-  // the project of chat `session`, or of a draft's `root`, else the agent's own.
-  /** @typedef {{ agent?: string, layer?: 'user' | 'project', session?: string, root?: string }} MemoryLayer */
+  // the project of chat `session_id`, or of a draft's `root`, else the agent's own.
+  /** @typedef {{ agent?: string, layer?: 'user' | 'project', session_id?: string, root?: string }} MemoryLayer */
   /** @param {MemoryLayer} [opts] */
   getMemory: (opts = {}) => request(`/api/memory${qs(opts)}`).then(_json),
   // Replaces the notes wholesale; returns the canonical stored form.

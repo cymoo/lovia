@@ -1441,6 +1441,20 @@ def test_info_single_agent_capabilities() -> None:
     assert data["features"]["checkpointing"] is True
     # _app disables title generation.
     assert data["features"]["titles"] is False
+    # Every flag is always there (the set docs/en/http-api.md lists).
+    assert set(data["features"]) == {
+        "checkpointing",
+        "titles",
+        "followups",
+        "transcription",
+        "workspace",
+        "memory",
+        "rewind",
+        "settings",
+        "chat_model",
+        "workspace_switch",
+        "originals",
+    }
 
 
 def test_info_multi_agent_default_is_the_first() -> None:

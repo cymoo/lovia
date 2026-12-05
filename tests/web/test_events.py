@@ -72,10 +72,11 @@ async def _collect(sub, *, until: set[str], timeout: float = 5.0):
     raise AssertionError(f"bus never delivered {until}; got {[e for e, _d in events]}")
 
 
-def test_info_advertises_events() -> None:
+def test_events_have_no_feature_flag() -> None:
+    # Every server has the lifecycle stream: /api/info doesn't advertise it.
     app = _app(Agent(name="bot", model=ScriptedProvider([text("hi")])))
     info = TestClient(app).get("/api/info").json()
-    assert info["features"]["events"] is True
+    assert "events" not in info["features"]
 
 
 @pytest.mark.asyncio
@@ -133,7 +134,9 @@ async def test_bus_publishes_cancelled_outcome_and_retitle() -> None:
         sub.close()
 
     finished = next(d for e, d in events if e == "run_finished")
-    assert finished["status"] == "cancelled" and finished["error"] == "cancelled"
+    assert finished["status"] == "cancelled"
+    # The same object a run record's ``error`` is; a stop reads "cancelled".
+    assert finished["error"] == {"message": "cancelled", "code": "cancelled"}
     retitled = next(d for e, d in events if e == "session_retitled")
     assert retitled == {"session_id": "s1", "title": "Renamed"}
 

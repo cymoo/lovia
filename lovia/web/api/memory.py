@@ -10,7 +10,7 @@ normalization/dedup policy and lock as every other Notes write. The cold tier
 a project's can be dropped, with its Notes, by ``DELETE``.
 
 Every route takes ``layer``: ``user`` (the default) or ``project``. A project
-is named the way the workspace routes name a directory — ``session`` (that
+is named the way the workspace routes name a directory — ``session_id`` (that
 chat's) or ``root`` (a draft's, checked like a new chat's), else the agent's
 own — and keyed by :meth:`RouterDeps.project_of`, the rule a run's memory is
 scoped by, so the editor and the agent always mean the same layer.
@@ -67,7 +67,7 @@ def build_memory_router(deps: RouterDeps) -> APIRouter:
     async def target(
         agent: str | None = Query(None),
         layer: Layer = Query("user"),
-        chat: str | None = Query(None, alias="session"),
+        chat: str | None = Query(None, alias="session_id"),
         root: str | None = Query(None, max_length=4096),
     ) -> _Layer:
         meta = None

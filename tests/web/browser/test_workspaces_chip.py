@@ -149,7 +149,7 @@ def test_a_message_from_a_new_chat_names_the_folder_picked(
     with page.expect_request("**/api/chat/stream") as req:
         send(page, "Hello there")
     body = json.loads(req.value.post_data or "{}")
-    assert body["workspace"] == site.folders["other"]
+    assert body["workspace_root"] == site.folders["other"]
     assert body["message"] == "Hello there"
 
 

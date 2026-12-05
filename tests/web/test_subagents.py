@@ -1276,7 +1276,11 @@ def test_a_summary_reports_only_a_run_that_completed() -> None:
 
     assert summary("completed")["report"] == "I'll check the file"
     assert summary("cancelled")["report"] is None  # its last words, not a report
-    assert (summary("failed")["report"], summary("failed")["error"]) == (None, "boom")
+    # A record with no code (from before codes were kept) reads "internal".
+    assert (summary("failed")["report"], summary("failed")["error"]) == (
+        None,
+        {"message": "boom", "code": "internal"},
+    )
     assert summary("completed", live=True)["report"] is None
     # A run suspended on a card has a finish time, and resumes.
     assert LatestRun("waiting", 1.0, 5.0, None).seconds is None

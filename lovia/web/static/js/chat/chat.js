@@ -3167,7 +3167,7 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
         context: collectContext(),
         busy,
         workspace_mode: draftWorkspaceMode(),
-        workspace: draftWorkspaceRoot(),
+        workspace_root: draftWorkspaceRoot(),
         // The model the chip shows: a pick whose save is still on its way
         // can't lose to this run's start.
         model: sendModel(),

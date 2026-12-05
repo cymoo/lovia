@@ -29,6 +29,7 @@ from ..transcript import (
     TranscriptEntry,
 )
 from .errors import RunErrorCode, run_error_code
+from .schemas import RunErrorOut
 from .stop_check import without_stop_check
 
 # ---- chat stream payloads (POST /api/chat/stream, /api/chat/reconnect) ----
@@ -313,11 +314,28 @@ class RunStartedData(TypedDict):
     source: str
 
 
+class RunErrorData(TypedDict):
+    # ``schemas.RunErrorOut``, as a frame carries it.
+    message: str
+    code: str
+
+
+def run_error_data(
+    message: str | None, code: str | None, status: str
+) -> RunErrorData | None:
+    """A finished run's error for its ``run_finished`` frame: what its record
+    will read as (:meth:`RunErrorOut.recorded`)."""
+    error = RunErrorOut.recorded(message, code, status)
+    if error is None:
+        return None
+    return RunErrorData(message=error.message, code=error.code)
+
+
 class RunFinishedData(TypedDict):
     session_id: str
     run_id: str
     status: str
-    error: str | None
+    error: RunErrorData | None
     source: str
 
 

@@ -822,9 +822,9 @@ from lovia.workspace import RemoteHost
 app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ssh("box")}))
 ```
 
-远程对话的 `workspace` 写成 URL 的样子：声明过的主机是 `remote://box/srv/project`，`"any"` 之下是
+远程对话的 `workspace_root` 写成 URL 的样子：声明过的主机是 `remote://box/srv/project`，`"any"` 之下是
 `ssh://box/srv/project`、`docker://dev@api/app` 或 `docker+ssh://box/dev@api/app`（`box` 的 Docker 上的这个容器）。
-这个字符串就是它的 `workspace_root`，侧栏按它分组，
+各处都用这个字符串指代它：侧栏按它分组，
 记住的授权也挂在它下面。它按对话模式对应的 policy 运行，在主机那一端执行。`agent_for` 拿到的是本机上的一个目录，
 所以远程对话不调用它，而是调用 `agent_for_remote(agent, ref)`，`ref` 带有位置的 `host_name` 和 `root`；
 如果你提供的 Agent 本身已经带着某个本地项目的指令或技能，就在这里去掉。`lovia web` 是这样做的，并换上主机上的
@@ -840,7 +840,7 @@ app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ss
 `lovia web` 在对话可以选目录的地方都启用它，不看绑定地址：持有 token、能在这里跑 shell 的人本来就能执行
 `ssh`。`--lock-workspace` 和 `--no-workspace` 会关闭它。
 
-对话的目录在创建时确定（第一条消息的 `workspace`，不带则用 Agent 自己的目录），之后不再改变；每次运行前都按 `roots`
+对话的目录在创建时确定（第一条消息的 `workspace_root`，不带则用 Agent 自己的目录），之后不再改变；每次运行前都按 `roots`
 校验，服务端不再允许的目录会被拒绝（409 `workspace_not_allowed`），不会被换掉。文件面板和从它添加的工作区文件附件都在对话的目录里
 （还没发送的草稿用 `?root=` 指明自己的目录）；上传的附件跟着对话存，和聊天记录放在一起。
 
@@ -851,7 +851,7 @@ app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ss
 `workspace_root: null`。对话可以在其他目录工作时（`roots` 不为 `None`），在用 `POST /api/sessions/associate`
 关联之前，给它发消息会被拒绝（409 `workspace_unassociated`），页面会先让用户选目录；没有客户端的运行（定时任务、子任务报告）
 以及目录固定的服务端，仍在 Agent 自己的目录里运行它。请求和会话里的
-`workspace`、`workspace_mode` 以及 `/api/workspaces` 列表见 [HTTP API](http-api.md)。
+`workspace_root`、`workspace_mode` 以及 `/api/workspaces` 列表见 [HTTP API](http-api.md)。
 
 ## 追问建议
 

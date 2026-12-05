@@ -198,7 +198,7 @@ def test_the_note_follows_the_chat_and_the_workspace(page: Any, site: Site) -> N
     with page.expect_response(LISTING) as answer:
         page.locator("#workspace-chip").click()
         page.get_by_role("menu").get_by_role("menuitemradio", name="other").click()
-    assert "root=" in answer.value.url and "session=" not in answer.value.url
+    assert "root=" in answer.value.url and "session_id=" not in answer.value.url
     expect(note(page)).to_be_hidden()
     with page.expect_response(LISTING):
         page.locator("#workspace-chip").click()
@@ -258,7 +258,7 @@ def test_an_older_slower_answer_is_dropped(page: Any, site: Site) -> None:
     mcp_file(site.ws, PENDING)
     opened(page, site, ids["In other"])
     expect(note(page)).to_be_hidden()
-    release = held(page, f"**/api/config/project/mcp?session={ids['In ws']}")
+    release = held(page, f"**/api/config/project/mcp?session_id={ids['In ws']}")
     page.evaluate("id => window.lovia.openChat(id)", ids["In ws"])
     expect(page.locator("#chat-title")).to_have_text("In ws")
     with page.expect_response(LISTING):

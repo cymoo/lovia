@@ -51,10 +51,10 @@ async def test_a_reopened_chat_says_why_its_last_run_failed() -> None:
         assert "check the key" in detail["last_error"]["message"]
         assert [e["role"] for e in detail["entries"]] == ["user"]
         history = (await ac.get("/api/runs/history?session_id=s1")).json()
-        assert (history[0]["status"], history[0]["error_code"]) == (
-            "failed",
-            "provider_auth",
-        )
+        # The run record tells it in the same shape.
+        assert history[0]["status"] == "failed"
+        assert history[0]["error"] == detail["last_error"]
+        assert "error_code" not in history[0]
 
         # A run since then: the failure is no longer the chat's last word.
         evs = await _stream(

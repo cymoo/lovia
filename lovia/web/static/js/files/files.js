@@ -1095,7 +1095,7 @@ const searching = () => state.mode === 'browse' && !!state.filter;
 /** Where the panel's files are, as /api/workspace/paths takes it (the `@` menu's own). */
 function pathsWhere() {
   return store.sessionId
-    ? { session: store.sessionId }
+    ? { session_id: store.sessionId }
     : { agent: store.agent || undefined, root: draftWorkspaceRoot() || undefined };
 }
 

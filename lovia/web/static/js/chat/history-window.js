@@ -56,6 +56,73 @@ export function alignStart(entries, idx) {
 }
 
 /**
+ * @typedef {object} HistoryIndex
+ * @property {Map<object, { text: string, isError: boolean, images: any }>} results
+ *   Each answered call's result, keyed by the call itself.
+ * @property {Map<number, [string, string][]>} writesByReply Each reply's
+ *   successful calls as `[tool name, result text]`, keyed by the number of
+ *   user messages before the reply.
+ * @property {number} userTurns The user messages in the whole history.
+ * @property {number} userTurnsBefore Those above the window.
+ */
+
+/**
+ * What a window's drawing needs from the FULL history: a window boundary
+ * must not orphan a call from its result, hide a reply's first writes, or
+ * renumber the user turns. A result goes to the earliest call before it with
+ * its id still unanswered, not to the id alone: a provider may reuse ids, and
+ * a later call's result must not stand in for an earlier one's.
+ * @param {any[]} entries
+ * @param {number} start Index of the first rendered entry.
+ * @param {(content: any) => string} textOf An entry's content as text.
+ * @returns {HistoryIndex}
+ */
+export function indexHistory(entries, start, textOf) {
+  /** @type {HistoryIndex['results']} */
+  const results = new Map();
+  /** @type {Map<string, object[]>} */
+  const unanswered = new Map();
+  /** @type {HistoryIndex['writesByReply']} */
+  const writesByReply = new Map();
+  let userTurns = 0;
+  let userTurnsBefore = 0;
+  for (const [i, it] of entries.entries()) {
+    if (it.role === 'user') {
+      userTurns++;
+      if (i < start) userTurnsBefore++;
+    }
+    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
+      const queue = unanswered.get(call.id);
+      if (queue) queue.push(call);
+      else unanswered.set(call.id, [call]);
+    }
+    // History entries are MessageOut (role + tool_call_id), with no `type`
+    // field — gating on `it.type` here left every result unmatched and hidden.
+    if (it.role === 'tool' && it.tool_call_id) {
+      const call = unanswered.get(it.tool_call_id)?.shift();
+      if (call)
+        results.set(call, {
+          text: textOf(it.content),
+          isError: !!it.is_error,
+          images: it.images,
+        });
+    }
+  }
+  let replyOf = 0;
+  for (const it of entries) {
+    if (it.role === 'user') replyOf++;
+    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
+      const result = results.get(call);
+      if (!result || result.isError) continue;
+      const writes = writesByReply.get(replyOf) ?? [];
+      writes.push([call.name, result.text]);
+      writesByReply.set(replyOf, writes);
+    }
+  }
+  return { results, writesByReply, userTurns, userTurnsBefore };
+}
+
+/**
  * A fresh history: its last page is the window.
  * @param {HistoryWindow} h
  * @param {unknown} entries

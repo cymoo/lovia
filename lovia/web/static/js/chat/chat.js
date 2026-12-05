@@ -93,7 +93,13 @@ import {
 import { renderEmptyState } from './chat-welcome.js';
 import { pollForTitle, stopTitlePolling } from './chat-title.js';
 import { noteEvent, openStream, requestStop, streamEnd } from './run-session.js';
-import { createHistory, loadEarlier, loadHistory, refetchedHistory } from './history-window.js';
+import {
+  createHistory,
+  indexHistory,
+  loadEarlier,
+  loadHistory,
+  refetchedHistory,
+} from './history-window.js';
 import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './composer/chat-attachments.js';
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
@@ -2038,32 +2044,15 @@ function renderHistoryWindow({ stickBottom }) {
   if (stickBottom) _resumeAutoScroll();
   resetChatView();
 
-  // Results are paired from the FULL history — a window boundary must not
-  // orphan a call from its result. Each goes to the earliest call before it
-  // with its id still unanswered, not to the id alone: a provider may reuse
-  // ids, and a later call's result must not stand in for an earlier one's.
-  /** @type {Map<object, { text: string, isError: boolean, images: any }>} */
-  const pendingResults = new Map();
-  /** @type {Map<string, object[]>} */
-  const unanswered = new Map();
-  for (const it of entries) {
-    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
-      const queue = unanswered.get(call.id);
-      if (queue) queue.push(call);
-      else unanswered.set(call.id, [call]);
-    }
-    // History entries are MessageOut (role + tool_call_id), with no `type`
-    // field — gating on `it.type` here left every result unmatched and hidden.
-    if (it.role === 'tool' && it.tool_call_id) {
-      const call = unanswered.get(it.tool_call_id)?.shift();
-      if (call)
-        pendingResults.set(call, {
-          text: contentText(it.content),
-          isError: !!it.is_error,
-          images: it.images,
-        });
-    }
-  }
+  // From the FULL history, whatever the window: each call's result, each
+  // reply's writes (its files-changed card lists them all), and the absolute
+  // user-turn numbering.
+  const {
+    results: pendingResults,
+    writesByReply,
+    userTurns,
+    userTurnsBefore,
+  } = indexHistory(entries, start, contentText);
   // The plan, also from the full history: the latest update may sit above the
   // window. A failed update never changed the plan; one still pending shows
   // once it lands (live).
@@ -2085,29 +2074,8 @@ function renderHistoryWindow({ stickBottom }) {
   }
   showPlan(plan, { update: false, lastTurn });
 
-  // Each reply's writes, also from the full history: a long reply's first
-  // ones may sit above the window, and its files-changed card lists them all.
-  // Keyed by the replies' user-message count, like `userIdx` below.
-  /** @type {Map<number, [string, string][]>} */
-  const writesByReply = new Map();
-  let replyOf = 0;
-  for (const it of entries) {
-    if (it.role === 'user') replyOf++;
-    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
-      const result = pendingResults.get(call);
-      if (!result || result.isError) continue;
-      const writes = writesByReply.get(replyOf) ?? [];
-      writes.push([call.name, result.text]);
-      writesByReply.set(replyOf, writes);
-    }
-  }
-
-  // Absolute user-turn numbering spans the FULL history — the rendered
-  // window may start mid-transcript.
-  _userTurnCount = entries.filter((e) => e.role === 'user').length;
-  let userIdx = entries
-    .slice(0, start)
-    .filter((e) => e.role === 'user').length;
+  _userTurnCount = userTurns;
+  let userIdx = userTurnsBefore; // keys writesByReply too
 
   if (start > 0) {
     const more = document.createElement('button');

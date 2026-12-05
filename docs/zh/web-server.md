@@ -378,6 +378,10 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 /// <reference path="…/site-packages/lovia/web/static/lovia.d.ts" />
 ```
 
+这个文件把每个公开类型都声明为以 `Lovia` 为前缀的全局类型——`LoviaApi`、`LoviaRenderer`、
+`LoviaToolCard`、`LoviaView`、`LoviaCommand` 等——而且不依赖别的文件，所以 TypeScript 项目
+（strict、不开 `allowJs`）也可以直接把它加进来。
+
 ### 事件
 
 事件描述的是屏幕上这个页面的动静。抛出异常的监听器会被记录下来，不影响其他监听器。
@@ -526,7 +530,7 @@ lovia.registerCommand('ticket', {
 | `when()` | 现在是否提供这个命令；不写则始终提供 |
 | `run({ args, sessionId })` | `args` 是名字后面的文字（已去掉首尾空白）；新对话里 `sessionId` 为 `null`。可以是 async；抛出的错误以 toast 显示 |
 
-- `name` 只能是小写字母、数字和 `-`。再次注册同名命令会替换原来的——内置命令也可以替换（`/review`、`/branch`，
+- `name` 只能是小写字母、数字和 `-`，并以字母开头。再次注册同名命令会替换原来的——内置命令也可以替换（`/review`、`/branch`，
   各自只在适用时出现）——`registerCommand`
   返回的函数会把之前的那个恢复回来。
 - 需要对模型*说*点什么的命令调用 `lovia.send(text)`——`/review` 就只做了这件事，发的是它自带的提示词。
@@ -682,7 +686,8 @@ app = create_app(agent, ui=ChatUI(assets="ui", scripts=["kpis.js"]))
 
 | `ctx` 字段 | 说明 |
 | --- | --- |
-| `theme` / `lang` | `'light'` 或 `'dark'`；`'en'` 或 `'zh'`。切换主题时，组件会先清理再重新渲染 |
+| `kind` | 正在绘制的 kind |
+| `theme` / `lang` | `'light'` 或 `'dark'`；页面的语言代码（`'en'`、`'zh'`，或通过 [`messages`](#文案与语言) 添加的语言）。切换主题时，组件会先清理再重新渲染 |
 | `basePath` | 挂载前缀，用于请求你自己的接口 |
 | `sessionId` / `callId` | 组件所属的会话和工具调用 |
 | `live` | 结果刚刚到达时为 `true`，重新打开聊天回放时为 `false`，可用于把开销大的操作推迟到用户点击之后 |

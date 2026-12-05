@@ -424,6 +424,11 @@ lovia (the path is under your environment's `site-packages`):
 /// <reference path="…/site-packages/lovia/web/static/lovia.d.ts" />
 ```
 
+The file declares every public type as a global prefixed `Lovia` —
+`LoviaApi`, `LoviaRenderer`, `LoviaToolCard`, `LoviaView`, `LoviaCommand`, … —
+and stands on its own, so a TypeScript project (strict, no `allowJs`) can
+include it too.
+
 ### Events
 
 Events describe what the page on screen does. A listener that throws is logged
@@ -591,7 +596,7 @@ lovia.registerCommand('ticket', {
 | `when()` | Whether the command is offered now; always when absent |
 | `run({ args, sessionId })` | `args` is the text after the name, trimmed; `sessionId` is `null` in a new chat. May be async; an error it throws shows as a toast |
 
-- `name` is lower-case letters, digits and `-`. Registering a name again
+- `name` is lower-case letters, digits and `-`, starting with a letter. Registering a name again
   replaces the command — a built-in included (`/review`, `/branch`; each shows
   only where it applies) — and the function `registerCommand` returns brings
   the earlier one back.
@@ -773,7 +778,8 @@ The renderer gets the element to draw into, the props, and a context:
 
 | `ctx` field | Description |
 | --- | --- |
-| `theme` / `lang` | `'light'` or `'dark'`; `'en'` or `'zh'`. On a theme switch the component is cleaned up and rendered again |
+| `kind` | The kind being drawn |
+| `theme` / `lang` | `'light'` or `'dark'`; the page's language code (`'en'`, `'zh'`, or one added through [`messages`](#wording-and-languages)). On a theme switch the component is cleaned up and rendered again |
 | `basePath` | The mount prefix, for requests to your own endpoints |
 | `sessionId` / `callId` | The chat and the tool call the component belongs to |
 | `live` | `true` when the result just arrived, `false` when a reopened chat replays it, e.g. to hold back something costly until a click |

@@ -23,34 +23,9 @@ import { Registry } from '../core/registry.js';
  * @property {string} [data] Ref to the full props, stored with the chat.
  */
 /** @typedef {() => void} Cleanup */
-/**
- * @typedef {object} RenderContext
- * @property {string} kind
- * @property {'light' | 'dark'} theme
- * @property {string} lang The page's language code ('en', 'zh', or one a
- *   deployer added through ChatUI.messages).
- * @property {string} basePath The mount prefix, for the deployer's own endpoints.
- * @property {string | null} sessionId
- * @property {string | null} callId
- * @property {boolean} live True when the result just arrived on the live
- *   stream, false when a reopened chat replays it.
- * @property {(text: string) => boolean} send Post a user message; needs a user gesture.
- */
-/**
- * @typedef {(el: HTMLElement, props: unknown, ctx: RenderContext) =>
- *   void | Cleanup | Promise<void | Cleanup>} Render
- */
-/** @typedef {Omit<RenderContext, 'send' | 'live'>} SnapshotContext */
-/**
- * @typedef {(props: unknown, ctx: SnapshotContext) => string | Promise<string>} Snapshot
- *   Static HTML for the chat's HTML export — a standalone file, so no script;
- *   the export sanitizes it.
- */
-/**
- * @typedef {object} Renderer
- * @property {Render} render Draw the component into the chat.
- * @property {Snapshot} [snapshot] Without one, the export keeps the raw output.
- */
+// The public shapes — LoviaRenderer, LoviaRenderContext, LoviaSnapshotContext —
+// are declared in lovia.d.ts, so a TypeScript user who has only that file
+// gets them, and tsc checks this module against them.
 /**
  * @typedef {object} Mount
  * @property {HTMLElement} el
@@ -109,13 +84,13 @@ export function parseEnvelope(text, args) {
   return props === undefined ? null : { kind: env.kind, props };
 }
 
-/** @type {Registry<Renderer>} */
+/** @type {Registry<LoviaRenderer>} */
 const renderers = new Registry();
 /** @type {Set<Mount>} */
 const mounts = new Set();
 
 const host = {
-  /** @type {() => Omit<RenderContext, 'kind' | 'callId' | 'live' | 'send'>} */
+  /** @type {() => Omit<LoviaRenderContext, 'kind' | 'callId' | 'live' | 'send'>} */
   context: () => ({ theme: 'light', lang: 'en', basePath: '', sessionId: null }),
   /** @type {(text: string) => boolean} */
   send: () => false,
@@ -163,7 +138,7 @@ export function configureComponents(opts) {
  * the current object, not a lookup at call time: a wrapper re-registered under
  * the same kind must call the renderer it replaced, not itself.
  * @param {string} kind
- * @returns {Renderer | undefined}
+ * @returns {LoviaRenderer | undefined}
  */
 export function getRenderer(kind) {
   return renderers.get(kind);
@@ -174,7 +149,7 @@ export function getRenderer(kind) {
  * already on screen — waiting for it, or drawn by the one it replaces —
  * render again, so script load order never matters.
  * @param {string} kind
- * @param {Renderer} renderer
+ * @param {LoviaRenderer} renderer
  * @returns {() => void} Unregisters it, bringing back the renderer it replaced.
  */
 export function registerRenderer(kind, renderer) {

@@ -13,7 +13,7 @@ import { Registry } from './registry.js';
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 
-/** @type {Registry<View>} */
+/** @type {Registry<LoviaView>} */
 const views = new Registry();
 /** @type {{ id: string, path: string } | null} */
 let open = null;
@@ -82,7 +82,7 @@ export function linkTarget(a, here) {
 
 /**
  * @param {string} id
- * @param {View} view
+ * @param {LoviaView} view
  * @returns {() => void} Removes it, bringing back the view it replaced; an
  *   open view with nothing left under its id closes.
  */
@@ -102,13 +102,13 @@ export function registerView(id, view) {
  * One of lovia's own pages, under the reserved `lovia…` ids (not exposed on
  * `window.lovia`).
  * @param {string} id
- * @param {View} view
+ * @param {LoviaView} view
  */
 export function registerBuiltinView(id, view) {
   return add(id, view);
 }
 
-/** @param {string} id @param {View} view */
+/** @param {string} id @param {LoviaView} view */
 function add(id, view) {
   const redraw = () => {
     if (open?.id !== id) return;
@@ -199,7 +199,7 @@ function show(next) {
   };
   let out;
   try {
-    out = /** @type {View} */ (views.get(next.id)).render(el, Object.freeze({ path: next.path }));
+    out = /** @type {LoviaView} */ (views.get(next.id)).render(el, Object.freeze({ path: next.path }));
   } catch (err) {
     fail(err);
   }

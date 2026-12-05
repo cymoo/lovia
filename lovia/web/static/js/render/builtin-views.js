@@ -137,7 +137,7 @@ function startedChat(result) {
 
 // The card of a chat start_session opened is the way there. A view draws a
 // card's body in every state, so a failed call shows its error here.
-/** @type {import('./tool-cards.js').ToolCard['render']} */
+/** @type {LoviaToolCard['render']} */
 function renderStartedChat(el, tool) {
   el.replaceChildren();
   if (tool.isError) {

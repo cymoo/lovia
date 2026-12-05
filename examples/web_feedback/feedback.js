@@ -46,7 +46,7 @@ async function load(sessionId) {
 lovia.on('chat',({ sessionId }) => void load(sessionId));
 
 /**
- * @param {MessageRef} msg
+ * @param {LoviaMessageRef} msg
  * @param {'up' | 'down'} rating
  */
 async function rate(msg, rating) {

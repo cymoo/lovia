@@ -94,11 +94,11 @@ export function findPendingToolNode(bubble, id) {
 // contained, async cleanup, theme re-renders), under a kind of lovia's own.
 registerRenderer(TOOL_CARD_KIND, {
   render: (el, props, ctx) => {
-    const tool = /** @type {import('./tool-cards.js').ToolInfo} */ (props);
+    const tool = /** @type {LoviaToolInfo} */ (props);
     return toolCardField(tool.name, 'render')?.(el, tool, ctx);
   },
   snapshot: (props, ctx) => {
-    const tool = /** @type {import('./tool-cards.js').ToolInfo} */ (props);
+    const tool = /** @type {LoviaToolInfo} */ (props);
     return toolCardField(tool.name, 'snapshot')?.(tool, ctx) ?? '';
   },
 });

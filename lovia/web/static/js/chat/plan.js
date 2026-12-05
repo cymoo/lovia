@@ -156,7 +156,7 @@ export function resetPlans() {
   rows.clear();
 }
 
-/** @type {import('../render/tool-cards.js').ToolCard['summary']} */
+/** @type {LoviaToolCard['summary']} */
 function rowSummary(tool) {
   if (!rows.has(tool.key)) return null;
   const items = parsePlan(tool.args);

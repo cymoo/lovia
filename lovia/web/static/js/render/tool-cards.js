@@ -4,33 +4,8 @@
 
 import { Registry } from '../core/registry.js';
 
-/**
- * What a tool card sees of one call: a frozen copy, rebuilt on every change.
- * @typedef {object} ToolInfo
- * @property {string} id
- * @property {number} key This card's own key, unique in the page: tells apart
- *   calls that share an `id` (some providers reuse them).
- * @property {string} name
- * @property {unknown} args The parsed arguments; undefined when unparsable or
- *   too large to keep (over 256 KB).
- * @property {'running' | 'awaiting' | 'done' | 'error'} status
- * @property {string | undefined} result Undefined until the call settles.
- * @property {boolean} isError
- * @property {any[] | undefined} images
- */
-/**
- * @typedef {object} ToolCard
- * @property {(tool: ToolInfo) => string | null | undefined} [summary] One line
- *   in place of the card's `name(args)`; null or undefined keeps the default.
- * @property {(el: HTMLElement, tool: ToolInfo,
- *   ctx: import('./components.js').RenderContext) =>
- *   void | (() => void) | Promise<void | (() => void)>} [render] Draw the
- *   card's body; called again on every change, after the previous call's
- *   cleanup. May return a cleanup function (or a promise of one).
- * @property {(tool: ToolInfo,
- *   ctx: import('./components.js').SnapshotContext) => string | Promise<string>} [snapshot]
- *   Static HTML for the chat's HTML export.
- */
+// A card (LoviaToolCard) and what it sees of a call (LoviaToolInfo) are
+// public types, declared in lovia.d.ts.
 
 /** The name a fallback card registers under: every tool without its own. */
 const ANY_TOOL = '*';
@@ -38,13 +13,13 @@ const ANY_TOOL = '*';
 export const TOOL_CARD_KIND = 'lovia.tool-card';
 const FIELDS = ['summary', 'render', 'snapshot'];
 
-/** @type {Registry<ToolCard>} */
+/** @type {Registry<LoviaToolCard>} */
 const cards = new Registry();
 /**
  * lovia's own cards of its built-in tools (builtin-views.js), below every
  * registered one — the '*' fallback included — plus the short label an
  * activity group's digest uses.
- * @type {Map<string, ToolCard & { label?: () => string }>}
+ * @type {Map<string, LoviaToolCard & { label?: () => string }>}
  */
 const defaults = new Map();
 /** @type {Set<(name: string) => void>} */
@@ -54,7 +29,7 @@ const watchers = new Set();
  * Register (or replace) the card for tool `name`, or for every tool without
  * one of its own (`'*'`). Cards already on screen take it up at once.
  * @param {string} name
- * @param {ToolCard} card
+ * @param {LoviaToolCard} card
  * @returns {() => void} Unregisters it, bringing back the card it replaced.
  */
 export function registerToolCard(name, card) {
@@ -82,7 +57,7 @@ export function registerToolCard(name, card) {
  * @template {'summary' | 'render' | 'snapshot'} F
  * @param {string} name
  * @param {F} field
- * @returns {ToolCard[F] | undefined}
+ * @returns {LoviaToolCard[F] | undefined}
  */
 export function toolCardField(name, field) {
   return toolCardChain(name, field)[0];
@@ -95,7 +70,7 @@ export function toolCardField(name, field) {
  * @template {'summary' | 'render' | 'snapshot'} F
  * @param {string} name
  * @param {F} field
- * @returns {NonNullable<ToolCard[F]>[]}
+ * @returns {NonNullable<LoviaToolCard[F]>[]}
  */
 export function toolCardChain(name, field) {
   return [cards.get(name), cards.get(ANY_TOOL), defaults.get(name)]
@@ -106,7 +81,7 @@ export function toolCardChain(name, field) {
 /**
  * Set lovia's default card of a built-in tool (not part of window.lovia).
  * @param {string} name
- * @param {ToolCard & { label?: () => string }} card
+ * @param {LoviaToolCard & { label?: () => string }} card
  */
 export function setDefaultCard(name, card) {
   defaults.set(name, card);
@@ -115,7 +90,7 @@ export function setDefaultCard(name, card) {
 /**
  * lovia's default card of tool `name`, if it has one.
  * @param {string} name
- * @returns {(ToolCard & { label?: () => string }) | undefined}
+ * @returns {(LoviaToolCard & { label?: () => string }) | undefined}
  */
 export function defaultCard(name) {
   return defaults.get(name);
@@ -141,9 +116,9 @@ export function watchToolCards(fn) {
 
 /**
  * The frozen view of a call that a tool card gets.
- * @param {{ id: string, key: number, name: string, arguments?: string, status: ToolInfo['status'],
+ * @param {{ id: string, key: number, name: string, arguments?: string, status: LoviaToolInfo['status'],
  *   result?: string, isError: boolean, images?: any[] }} state
- * @returns {Readonly<ToolInfo>}
+ * @returns {LoviaToolInfo}
  */
 export function toolInfo(state) {
   let args;

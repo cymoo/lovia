@@ -17,25 +17,15 @@ const FIELDS = new Set(['description', 'argument', 'when', 'run']);
 const NAME = /^[a-z][a-z0-9-]*$/;
 const TYPED = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/;
 
-/**
- * @typedef {object} Command
- * @property {string} description One line, shown beside the name in the menu.
- * @property {string} [argument] What goes after the name (a placeholder, as
- *   in "/ticket Subject"). With one, picking the command from the menu
- *   leaves `/name ` to finish and send; without, it runs at once — and a
- *   message with more after the name is not the command.
- * @property {() => boolean} [when] Whether it is offered now; always when absent.
- * @property {(ctx: { args: string, sessionId: string | null }) => void | Promise<void>} run
- *   `args` is the text after the name, trimmed. An error it throws shows as a toast.
- */
+// A command's shape is public: LoviaCommand in lovia.d.ts.
 
-/** @type {Registry<Command>} */
+/** @type {Registry<LoviaCommand>} */
 const commands = new Registry();
 
 /**
  * Add a slash command, or replace the one named `name`.
  * @param {string} name Lower-case letters, digits and `-`; typed as `/name`.
- * @param {Command} command
+ * @param {LoviaCommand} command
  * @returns {() => void} Removes it, bringing back the command it replaced.
  */
 export function registerCommand(name, command) {
@@ -67,7 +57,7 @@ export function registerCommand(name, command) {
   return commands.add(name, Object.freeze({ ...command }));
 }
 
-/** @param {string} name @param {Command} command */
+/** @param {string} name @param {LoviaCommand} command */
 function offered(name, command) {
   if (!command.when) return true;
   try {

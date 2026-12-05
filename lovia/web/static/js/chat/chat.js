@@ -2443,6 +2443,7 @@ async function applyEvent({ event, data }, stream) {
       }
       _trayKey = data.session_id;
       saveTrays();
+      if (!store.sessionId) adoptNewDraft(data.session_id);
       store.sessionId = data.session_id;
       if (_shownRun) _shownRun.sessionId = data.session_id;
       store.syncURL(data.session_id);
@@ -3632,6 +3633,23 @@ function clearDraft() {
   try {
     localStorage.removeItem(draftKey());
   } catch { /* ignore */ }
+}
+
+/**
+ * The new chat is chat `id` now (its first run was admitted). The send
+ * cleared the new chat's draft, so what it holds was typed since — or left
+ * by a command picked from the `/` menu — and is this chat's.
+ * @param {string} id
+ */
+function adoptNewDraft(id) {
+  const from = DRAFT_PREFIX + 'new';
+  if (_draftPendingKey === from) _draftPendingKey = DRAFT_PREFIX + id;
+  try {
+    const raw = localStorage.getItem(from);
+    if (raw === null) return;
+    localStorage.removeItem(from);
+    localStorage.setItem(DRAFT_PREFIX + id, raw);
+  } catch { /* storage unavailable */ }
 }
 
 function restoreDraft() {

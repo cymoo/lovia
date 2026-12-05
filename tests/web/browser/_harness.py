@@ -130,6 +130,12 @@ def held(page: Any, pattern: str, *, stub: bool = False) -> Callable[[], None]:
     page.route(pattern, lambda route: waiting.append(route))
 
     def release() -> None:
+        # A route's handler runs on a task of its own, after the request
+        # event: a request `page.expect_request` has seen may not be held
+        # yet. Let the handler have its turn before asking.
+        deadline = time.monotonic() + 5
+        while not waiting and time.monotonic() < deadline:
+            page.wait_for_timeout(10)
         assert waiting, f"nothing asked for {pattern}: the test proves nothing"
 
         def let_go() -> None:

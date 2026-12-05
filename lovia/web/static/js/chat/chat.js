@@ -8,7 +8,8 @@ import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from '../c
 import { toast } from '../ui/toast.js';
 import { api, apiError, basePath, readSSE } from '../core/api.js';
 import { copyToClipboard } from '../ui/copy.js';
-import { forkChat, loadSessions, offerToStopTasks } from '../sidebar/sessions.js';
+import { forkChat, loadSessions } from '../sidebar/sessions.js';
+import { offerToStopTasks } from '../sidebar/run-watch.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, noteChanged } from './changed-files.js';

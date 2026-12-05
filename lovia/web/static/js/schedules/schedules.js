@@ -4,7 +4,7 @@
 // the page. Design: docs/design/web-schedules.md.
 //
 // The page re-reads on the `runs-changed` store event (relayed from the
-// /api/events stream by sessions.js), so a firing schedule shows a live
+// /api/events stream by run-watch.js), so a firing schedule shows a live
 // "running" state that settles into its outcome by itself. This module loads
 // and draws; the pages are schedules-view.js's, the form
 // schedule-form-view.js's, what they say schedules-model.js's.

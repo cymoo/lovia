@@ -4,7 +4,7 @@
 // Appearance (appearance-pane-view.js) and Memory (memory.js; when an agent
 // has it). The server's, shared by everyone on it, shown only when it reports
 // features.settings: Models, Assistant, Skills, MCP, Web search, Voice input
-// (config.json through config.js,assistant-pane-view.js,
+// (config.json through config.js, assistant-pane-view.js,
 // mcp-config.js, voice-pane-view.js). Then About. Drawn with Preact; what it
 // decides is settings-model.js's.
 import { render } from '../../vendor/preact.js';

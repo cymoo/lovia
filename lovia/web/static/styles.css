@@ -1414,6 +1414,7 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
   background: var(--lv-bg);
 }
 .lv-chat-main {
+  anchor-name: --lv-chat-main; /* toasts centre on it */
   position: relative;
   flex: 1;
   min-width: 0;
@@ -3287,6 +3288,12 @@ button.lv-question-option:hover {
   color: var(--lv-warn);
   background: var(--lv-warn-soft);
   border-color: var(--lv-warn-border);
+}
+/* A failed task or command: the Background tab's red for the same thing. */
+.lv-context-trigger--failed {
+  color: var(--lv-danger);
+  background: var(--lv-danger-soft);
+  border-color: var(--lv-danger-border);
 }
 .lv-context-stats {
   display: flex;
@@ -6815,10 +6822,13 @@ body.lv-files-resizing {
 /* The composer sits at the window's bottom, where a toast would cover its
    controls (and, held while the pointer is on it, keep them covered): toasts
    go under the top bar instead. Inside a modal dialog (toast.js moves them
-   there) they stay at the bottom, off its head. */
+   there) they stay at the bottom, off its head. Centred on the chat column,
+   so they follow the sidebar and the Files panel; a browser without anchor
+   positioning keeps the window's centre. */
 body > .lv-toast-container {
   top: calc(var(--lv-topbar-h) + 8px);
   bottom: auto;
+  left: anchor(--lv-chat-main center, 50%);
 }
 .lv-toast {
   pointer-events: auto;

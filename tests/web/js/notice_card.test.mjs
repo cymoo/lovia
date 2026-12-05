@@ -19,7 +19,7 @@ test('a report names how long it took and how it ended', () => {
   ]);
   const failed = reportCard({ ok: false, elapsed: 3, body: '' }, t);
   assert.deepEqual(failed.marks[1], {
-    cls: 'lv-context-trigger lv-context-trigger--reactive',
+    cls: 'lv-context-trigger lv-context-trigger--failed',
     text: 'task.failed',
   });
 });
@@ -36,9 +36,10 @@ test("a task's message names the task, marks no outcome and leads to it", () => 
 });
 
 test('an exit names its code; an unknown one, none', () => {
+  // A failure, in the words and the red of the Background tab's row.
   const failed = exitCard({ code: 1, command: 'pytest -q', title: 'Run the tests' }, t);
   assert.deepEqual(failed.marks, [
-    { cls: 'lv-context-trigger lv-context-trigger--reactive', text: 'process.exitCode {"code":1}' },
+    { cls: 'lv-context-trigger lv-context-trigger--failed', text: 'bg.exitCode {"code":1}' },
   ]);
   assert.equal(failed.text, '$ pytest -q');
   assert.equal(failed.preview, 'Run the tests');

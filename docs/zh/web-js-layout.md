@@ -18,11 +18,41 @@
 ## 新的布局
 
 `main.js` 仍在 `js/` 顶层。它旁边，`core/` 放整个应用依赖的部分（API 客户端、store、翻译（`i18n.js`，中英文案在 `i18n/`）、
-`window.lovia` 接口、视图路由、对话的目录）；`ui/` 放共用的界面零件（图标、菜单和对话框、
-提示、Preact 辅助）。其余按页面的部分各占一个目录：`chat/`（对话记录，里面有 `composer/`、
-`voice/` 和 `approvals/`）、`render/`（回复里画出来的东西：工具卡片、组件、图表、表格、图示）、
+`window.lovia` 接口、视图路由、对话的目录、`modes.js` 里的权限模式）；`ui/` 放共用的界面零件（图标、菜单和对话框、
+提示、`tab-strip.js` 里的标签条、Preact 辅助）。其余按页面的部分各占一个目录：`chat/`（对话记录，里面有 `composer/`、
+`voice/` 和 `approvals/`，见 [chat/ 的分工](#chat-的分工)）、`render/`（回复里画出来的东西：工具卡片、组件、图表、表格、图示）、
 `files/`（右侧面板的文件标签页，文件查看器在 `viewer/`）、`background/`（面板的后台标签页）、
-`settings/`、`sidebar/`（对话列表）、`schedules/` 和 `workspaces/`。
+`settings/`、`sidebar/`、`schedules/` 和 `workspaces/`。`sidebar/` 里有对话列表（`sessions.js`）、
+事件流和它跟踪的运行（`run-watch.js`），以及打开、切换对话（`navigate.js`）。
+
+## chat/ 的分工
+
+`chat/chat.js` 拆开了。留在里面的是中枢：把一次运行的事件画进对话记录（`applyEvent`），
+打开和结束流（`runStream`、`runReconnect`、`showStream`、`settleStream`），还有发送队列和插话、
+审批卡片的流程、历史重绘（`renderHistoryWindow`）和光标（流正在写入的那一轮和气泡）。
+其他模块都不导入 `chat.js`。它们需要 `chat.js` 提供的东西，由 `chat.js` 调用
+`init…()` 或 `bind…()` 交给它们。
+
+- `chat-view-state.js`：屏幕上是哪个对话、画出来的内容有多新。手上的历史和它的窗口、
+  视图的版本、用户轮次的编号、新对话的 id。
+- `chat-scroll.js`：回复变长时跟住末尾、回到底部按钮，以及加载更早的轮次时保持阅读位置。
+- `history-window.js`：页面手上的历史，和屏幕上显示的那一段。不碰 DOM。
+- `composer/composer.js`：输入框、它的按键、发送和停止按钮，以及排队消息条。`chat.js` 用
+  `bindComposer(hub)` 把它需要的交给它；`initComposer()` 完成初始化。
+  `composer/composer-drafts.js` 保存每个对话没发出去的文字，`composer/composer-attachments.js`
+  管附件栏。
+- `followups.js`：回复结束后下方的后续问题：获取、按对话缓存、绘制和清除。
+- `run-errors.js`：一次运行的错误怎么说：归到哪个错误码、显示哪句话、下面提供哪个设置页。不碰 DOM。
+- `notice-rows.js`：对话记录里说明运行出了问题的那几行：错误提示、"发消息继续"、没能启动的
+  MCP 服务器、被拒绝的消息、正在等待的调用、重新连接。
+- `message-footer.js`：每一轮下方的页脚：复制、消息操作（`lovia.registerMessageAction`）、
+  分支、编辑、重新生成，以及这次运行用了多久。
+- `question-card.js`：`ask_human` 的提问卡片。
+
+有些名字从 `chat.js` 移走了。如果你从 `chat/chat.js` 导入过它们，改从新模块导入：
+`setDraft`、`insertText`、`composerChat` 和 `gateSend` 在 `chat/composer/composer.js`；
+`appendDraft` 在 `chat/composer/composer-drafts.js`。`chat.js` 不再导出 `initComposer`；
+`main.js` 调用 `initChat()`，由它来调用。
 
 ## 需要改什么
 

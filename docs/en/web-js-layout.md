@@ -27,14 +27,59 @@ a tool.
 `main.js` stays at the top of `js/`. Beside it, `core/` holds what the whole
 app runs on (the API client, the store, translations — `i18n.js`, with its
 English and Chinese strings in `i18n/` — the `window.lovia`
-surface, the views router, the chat's directories); `ui/` the shared building
-blocks (icons, menus and dialogs, toasts, Preact helpers). The rest is one
+surface, the views router, the chat's directories, the permission modes in
+`modes.js`); `ui/` the shared building blocks (icons, menus and dialogs,
+toasts, the tab strip in `tab-strip.js`, Preact helpers). The rest is one
 folder per part of the page: `chat/` (the transcript, with `composer/`,
-`voice/` and `approvals/` inside it), `render/` (what is drawn inside a reply:
-tool cards, components, charts, tables, diagrams), `files/` (the right panel's
-Files tab, its file viewer in `viewer/`), `background/` (the panel's
-Background tab), `settings/`, `sidebar/` (the chat list), `schedules/` and
-`workspaces/`.
+`voice/` and `approvals/` inside it — see [Inside chat/](#inside-chat)),
+`render/` (what is drawn inside a reply: tool cards, components, charts,
+tables, diagrams), `files/` (the right panel's Files tab, its file viewer in
+`viewer/`), `background/` (the panel's Background tab), `settings/`,
+`sidebar/`, `schedules/` and `workspaces/`. `sidebar/` holds the chat list
+(`sessions.js`), the event stream and the runs it tracks (`run-watch.js`),
+and opening or switching chats (`navigate.js`).
+
+## Inside chat/
+
+`chat/chat.js` was split. What is left in it is the hub: it applies a run's
+events to the transcript (`applyEvent`), opens and ends streams
+(`runStream`, `runReconnect`, `showStream`, `settleStream`), and holds the
+send queue and steering, the approval cards' flow, the history redraw
+(`renderHistoryWindow`) and the cursor (the turn and bubble a stream writes
+into). The other modules import nothing from `chat.js`. What they need from
+it is handed to them in an `init…()` or `bind…()` call that `chat.js`
+makes.
+
+- `chat-view-state.js`: which chat is drawn and how current that drawing
+  is. The history in hand and its window, the view's version, the user-turn
+  numbers, the new chat's id.
+- `chat-scroll.js`: following the end while a reply grows, the
+  jump-to-bottom button, and keeping the reader's place when earlier turns
+  load.
+- `history-window.js`: the history as the page holds it and the window of it
+  on screen. No DOM.
+- `composer/composer.js`: the message box, its keys, Send and Stop, and the
+  strip of queued messages. `chat.js` hands it what it needs with
+  `bindComposer(hub)`; `initComposer()` sets it up.
+  `composer/composer-drafts.js` keeps each chat's unsent text, and
+  `composer/composer-attachments.js` the attachment tray.
+- `followups.js`: the follow-up chips under a finished reply: fetched,
+  cached per chat, drawn and cleared.
+- `run-errors.js`: what a run's error says: the code it is filed under, the
+  sentence shown for it, and the settings page offered under it. No DOM.
+- `notice-rows.js`: the rows the transcript shows for a run's trouble: the
+  error notice, "send a message to continue", MCP servers that did not
+  start, a refused message, a call that waits, Reconnect.
+- `message-footer.js`: the footer under a turn: copy, message actions
+  (`lovia.registerMessageAction`), branch, edit, regenerate, and how long
+  the run took.
+- `question-card.js`: the `ask_human` question card.
+
+Some names moved out of `chat.js`. If you imported one from
+`chat/chat.js`, import it from its new module: `setDraft`, `insertText`,
+`composerChat` and `gateSend` from `chat/composer/composer.js`;
+`appendDraft` from `chat/composer/composer-drafts.js`. `chat.js` no longer
+exports `initComposer`; `main.js` calls `initChat()`, which calls it.
 
 ## What to change
 

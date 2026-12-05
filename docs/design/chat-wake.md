@@ -14,8 +14,8 @@
 |---|---|
 | 有 run 在跑 | 注入 mailbox，下个回合读到；run 正要结束时 supervisor 的 auto-chain 再接一段 |
 | 上一个 run 被用户停止 | 只追加成一条消息，不启动（`_hold`），用户下次说话时模型读到 |
-| 挂在审批卡片上 | 排进那个 run 的队列（`queue_for_waiting`） |
-| 被打断、没人接着跑 | 用这条报告恢复它（`resume_interrupted`） |
+| 挂在审批卡片上 | 排进那个 run 的队列（`queue_for_run`，原名 `queue_for_waiting`） |
+| 被打断、没人接着跑 | 用这条报告恢复它（`resume_interrupted`）；被回合数或预算上限打断的不恢复，排进它的队列（2026-12-05，见文末） |
 | 空闲 | 用报告作输入，起一个无客户端的 run |
 | 到并发上限 / 抢启动失败 | 退避重试（`_RETRY_DELAYS`），用尽后丢弃并记日志 |
 
@@ -278,3 +278,16 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 - **任务对话里的 run 结束时不留检查点，除非它在等卡片。** 被上限、出错或关服打断的 run 原先留着可恢复的检查点，可是没有人能续它：对话不收消息，等它的那个 `run_child` 已经拿到结局，`send_to_subagent` 则一直被"有未完成的工作"拒绝。现在 supervisor 在 `finally` 里把它像失败一样落进 Session、删检查点和指针（记录写 `failed`，关服的写 `interrupted`）；进程被杀留下的，启动时在 `sweep_stale_runs` 之后由 `settle_leftovers` 同样处理。父 agent 的后续消息于是直接在存下的 transcript 上起新的一段，报告里也告诉它可以这样做。`_unfinished` 和 `run_interrupted` 分支随之删掉；有 run 在跑或挂在卡片上时仍然拒绝。
 - **任务的后台命令随它的 run 结束。** 除了挂在卡片上，任务对话的 run 无论怎么结束（完成、失败、被打断、被人停止、被父 agent 取消），它起的后台命令都在 run 的任务结束前停掉（`ProcessWatcher.stop_running`），所以报告在停止之后才发出。工作区会话不关，后续消息可以再起命令；记录和日志保留，`ended_by` 为 `task_end`。停掉的命令不发退出通知，停止途中自己退出的也不发（按名字记在 `stopped_by` 里，和用户停止同一个办法）。普通对话的后台命令照旧跨 run 存活。
 - **评审后补的几条（2026-12-05）。** "卡片"只指审批和提问：工具自己抛 `RunSuspended`（`kind == "call"`）在任务对话里无人能续，按失败落盘。停止一个挂在卡片上的任务走 `stop_waiting`，那里同样停命令。`stop_running` 整体限时（`_TASK_END_TIMEOUT`），并把"shell 已退出、子进程还占着输出"的命令也停掉。启动清理遇到 `completed` 的检查点（结果还没写进 Session 进程就死了）时，用核心的已完成重放把它补进 Session，再删检查点。任务什么都没存下（首条提示被输入护栏拒绝）时，失败报告改说"另起一个子 agent"，不再建议 `send_to_subagent`。
+
+## 留给对话的消息跟着未完成的 run（Neo，2026-12-05，#726、#732）
+
+一条规则：**对话有一个没跑完就停下的 run（挂在卡片上，或被打断、留着可恢复的检查点）时，留给这个对话的消息排在那个 run 的记录上（`chat_runs.waiting_for["queued"]`），不追加进 Session；run 再次启动时读到它，run 被丢弃时它一起丢。**
+
+- **为什么。** 被打断的 run 的回合还在检查点里。报告若先进了 Session，恢复时 Session 历史排在检查点之前，报告就落在派出它的 `spawn_subagent` 调用前面，恢复的 run 也不把它当新输入读（#732）。
+- **在哪里排。** 在 `_hold` 里判断，不在各个 `keep()` 分支里：对话的指针指着可恢复的检查点、它的记录读作 `waiting` 或 `interrupted`，就 `queue_for_run`；否则照旧追加进 Session。关服时留下的、续跑失败留下的、重试用尽的、`redeliver` 第二次留下的，都经过这里。被停止的 run 还在收尾时记录读作 `running`，不排队，报告照旧跟在它存下的回合后面。
+- **在哪里取。** 只有一处：run 的任务启动时 `store.start_run` 把记录翻回 `running`，同一个事务里取走队列，放进 mailbox，排在恢复它的那条消息和此后注入的消息之前（先到的先读）。消息续跑、`/api/chat/reconnect`、回答卡片（`resume_waiting` 不再自己带队列）都经过这里，所以卡片的队列也只送一次。
+- **丢弃时不折进 Session。** 不恢复而丢弃被打断 run 的路径（新消息另起、编辑回退、清空）本来就丢掉它自己的回合，包括那次 spawn；它的报告随记录一起作废。新 run 用新的记录 id，只有恢复才会重用旧记录，旧队列不会复活。
+- **上限不由报告解除（#726）。** 被 `max_turns` 或预算打断的 run 在等人：报告和退出通知不再恢复它（原先每来一条就发一份新额度），而是排进它的队列，人的下一条消息续跑时一并读到。出错打断的照旧由报告恢复。
+- **评审后补的两条。** 报告要续跑一个出错打断的 run、`run_deps` 钩子还在跑时，人先续了它、它又撞上限：`resume_interrupted` 对非人的消息重新看一次检查点为什么停，是上限就不续，`notify_chat` 下一轮把它排进队列。关服打断一个还能恢复的 run 时，它 mailbox 里没读到的报告和退出通知原先直接丢掉（刚从队列取出、还没读的也在其中），现在在记录写成 `interrupted` 之后排回记录上。
+- **重启。** `sweep_stale_runs` 保留被打断记录的 `waiting_for`，队列跨重启。任务对话里被打断的 run 不留检查点，无队列可言。
+- **页面不变。** 排着队的消息在 run 读到之前不显示，和卡片的队列一样。

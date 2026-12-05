@@ -1151,8 +1151,10 @@ A Run stopped by the turn limit, a budget, or a model or network failure stays
 the chat's Run: the chat says why it stopped, and your next message — "go on",
 or anything else — continues it where it stopped, with its plan and its work,
 and with the limits counted afresh. Opening the chat doesn't restart it on its
-own. A background task's report continues it the same way; a scheduled fire
-into the chat is skipped (its history says why) rather than starting over it.
+own. A background task's report continues a Run that a failure stopped; one
+stopped by the turn limit or a budget is yours to continue, so the report waits
+and is read with your next message. A scheduled fire into the chat is skipped
+(its history says why) rather than starting over it.
 
 A message sent while a Run is active does one of two things, decided per message:
 

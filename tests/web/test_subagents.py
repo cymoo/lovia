@@ -319,8 +319,13 @@ async def test_a_shutdown_does_not_resume_the_parent_it_cut_off() -> None:
     assert await _runs(deps, "s2") == [("user", "interrupted")]
     assert list(deps.supervisor) == []
     assert await deps.store.get_active_run_id("s2") is not None  # still resumable
-    (report,) = await _reports(deps, "s2")
-    assert "stopped by a server shutdown" in report
+    # The report waits with the cut run, which reads it once resumed: in the
+    # chat it would sit above the spawn call still in the run's checkpoint.
+    assert await _reports(deps, "s2") == []
+    (record,) = await deps.store.list_runs(session_id="s2")
+    (report,) = record.waiting_for["queued"]
+    assert "stopped by a server shutdown" in report["content"]
+    assert report["origin"] == "subagent"
 
 
 def test_create_app_auto_wires_and_manual_wire_is_idempotent() -> None:

@@ -243,7 +243,7 @@ async def test_a_report_waits_with_the_run() -> None:
         await _wait_run(ac, "s1", gone=True)
         shown = (await ac.get("/api/sessions/s1")).json()["entries"]
     assert runs == ["push"]
-    assert "[subagent t1: done] news" in _texts(provider)
+    assert _texts(provider).count("[subagent t1: done] news") == 1  # read once
     # It kept its origin through the wait and the resume, and the page is told.
     origins = [m["origin"] for m in shown if m["role"] == "user"]
     assert origins == ["user", "subagent"]

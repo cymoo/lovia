@@ -97,9 +97,12 @@ async def test_a_stop_keeps_the_reports_it_left_unread() -> None:
     assert [r.status for r in await deps.store.list_runs()] == ["cancelled"]
 
 
-async def test_a_run_cut_off_with_a_report_unread_goes_on_with_it() -> None:
-    """Out of turns with a report queued: the report continues the run, as
-    one arriving a moment later would."""
+async def test_a_run_out_of_turns_with_a_report_unread_waits_with_it() -> None:
+    """Out of turns with a report queued: the report lifts no limit (#726).
+    It waits with the run, as one arriving a moment later would, and the
+    person's next message continues the run with it."""
+    from lovia.web.waiting import find_interrupted, resume_interrupted
+
     wait, entered, release = _gated_tool()
     provider = ScriptedProvider([call("wait", {}), text("noted")])
     agent = Agent(name="bot", model=provider, tools=[wait])
@@ -111,13 +114,25 @@ async def test_a_run_cut_off_with_a_report_unread_goes_on_with_it() -> None:
     await asyncio.wait_for(entered.wait(), 5)
     deps.supervisor.get("s2").inject("[subagent t1] findings", origin="subagent")
     release.set()
+    await _settled(deps, "s2")
+
+    (record,) = await deps.store.list_runs()
+    assert record.status == "interrupted" and len(provider.calls) == 1
+    assert [e["content"] for e in record.waiting_for["queued"]] == [
+        "[subagent t1] findings"
+    ]
+    assert await deps.session.load("s2") == []  # not above the run's own turns
+
+    interrupted = await find_interrupted(deps, "s2")
+    assert interrupted is not None
+    await resume_interrupted(deps, "s2", interrupted, message="go on")
 
     async def continued() -> bool:  # the same record, resumed
         return [r.status for r in await deps.store.list_runs()] == ["completed"]
 
     await _poll(continued)
-    assert len(provider.calls) == 2
-    assert any("findings" in str(m.content) for m in provider.calls[-1])
+    said = [str(m.content) for m in provider.calls[-1] if m.role == "user"]
+    assert said == ["go", "[subagent t1] findings", "go on"]
 
 
 async def test_a_failed_runs_unread_report_starts_a_checked_run() -> None:
@@ -342,3 +357,43 @@ async def test_without_a_checkpointer_a_stops_report_comes_after_the_run() -> No
     assert entries[-1] == InputEntry(
         role="user", content="[subagent t1] findings", origin="subagent"
     )
+
+
+async def test_a_shutdown_leaves_the_unread_report_with_the_run_it_cut() -> None:
+    """The cut run stays resumable, and the report it had not read was
+    dropped with its mailbox: it waits on the run's record instead, and the
+    run reads it, once, when it is resumed after the restart."""
+    from lovia.web.waiting import find_interrupted, resume_interrupted
+
+    wait, entered, release = _gated_tool()
+    provider = ScriptedProvider([call("wait", {}), text("noted")])
+    agent = Agent(name="bot", model=provider, tools=[wait])
+    store = ChatStore.in_memory()
+    deps = create_app(agent, store=store, titles=False).state.deps
+    await deps.store.upsert("s12", agent="bot", title="chat")
+    await _start(deps, agent, "s12", "go")
+    await asyncio.wait_for(entered.wait(), 5)
+    deps.supervisor.get("s12").inject("[subagent t1] findings", origin="subagent")
+    closing = asyncio.create_task(deps.supervisor.shutdown(grace=5.0))
+    await asyncio.sleep(0)  # the run is told to stop, then its tool returns
+    release.set()
+    await closing
+
+    (record,) = await store.list_runs()
+    assert record.status == "interrupted"
+    assert [e["content"] for e in record.waiting_for["queued"]] == [
+        "[subagent t1] findings"
+    ]
+    assert await store.session.load("s12") == []
+
+    again = create_app(agent, store=store, titles=False).state.deps  # the restart
+    interrupted = await find_interrupted(again, "s12")
+    assert interrupted is not None
+    await resume_interrupted(again, "s12", interrupted, message="go on")
+
+    async def finished() -> bool:
+        return [r.status for r in await store.list_runs()] == ["completed"]
+
+    await _poll(finished)
+    said = [str(m.content) for m in provider.calls[-1] if m.role == "user"]
+    assert said == ["go", "[subagent t1] findings", "go on"]

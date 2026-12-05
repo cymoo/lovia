@@ -163,7 +163,7 @@ async def test_a_stop_drops_what_the_user_queued_for_a_waiting_run() -> None:
             entry = entry_to_dict(
                 InputEntry(role="user", content=content, origin=origin)
             )
-            assert await store.queue_for_waiting(record.id, entry)
+            assert await store.queue_for_run(record.id, entry)
         await ac.post("/api/chat/cancel", params={"session_id": "s1"})
     # No guardrail saw what was queued, so the next run must not find it as
     # history. Only a report is kept, as one arriving after a stop is.

@@ -14,7 +14,8 @@
 // chat keeps at most one that is working, failed or dropped.
 
 import { api } from '../../core/api.js';
-import { appendDraft, composerChat, gateSend, insertText } from '../chat.js';
+import { composerChat, gateSend, insertText } from '../chat.js';
+import { appendDraft } from '../composer/composer-drafts.js';
 import { t } from '../../core/i18n.js';
 import { lovia } from '../../core/lovia.js';
 import { store } from '../../core/store.js';

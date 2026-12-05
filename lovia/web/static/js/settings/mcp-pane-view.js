@@ -46,7 +46,7 @@ import {
   rowView,
   savedNames,
 } from './mcp-pane.js';
-import { cfg, loadConfig, nextFieldId } from './model-config.js';
+import { cfg, loadConfig, nextFieldId } from './config.js';
 import { html } from '../ui/preact-html.js';
 import { store } from '../core/store.js';
 import { toast } from '../ui/toast.js';

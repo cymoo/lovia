@@ -14,6 +14,7 @@ from typing import Any, Iterator
 
 import pytest
 
+from ._chat_core_site import HeldStream
 from ._chat_widgets_site import (
     Model,
     Site,
@@ -21,6 +22,7 @@ from ._chat_widgets_site import (
     idle,
     model,  # noqa: F401  (a fixture)
     open_app,
+    settle,
     wait_for_session,
 )
 from ._composer_complete_site import (
@@ -45,13 +47,13 @@ pytestmark = pytest.mark.browser
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811
+def site(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Site]:  # noqa: F811  (the fixture)
     with serving_complete(tmp_path_factory.mktemp("fixes"), model.url) as s:
         yield s
 
 
 @pytest.fixture
-def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (the fixture)
     with new_page(browser) as fresh:
         yield fresh
 
@@ -95,7 +97,7 @@ def test_the_at_menu_reopens_on_its_first_option(page: Any, site: Site) -> None:
 def test_a_command_picked_before_text_runs_and_leaves_the_text(
     page: Any,
     site: Site,
-    model: Model,  # noqa: F811
+    model: Model,  # noqa: F811  (the fixture)
 ) -> None:
     open_app(page, site.url)
     prompt = page.locator(PROMPT)
@@ -211,3 +213,68 @@ def test_a_tall_composer_keeps_the_menu_in_the_window(page: Any, site: Site) -> 
     )
     options(menu).last.click()
     expect(prompt).to_have_value("/summarize " + "\n" * 12)
+
+
+def test_a_resize_keeps_the_active_option_of_a_cut_menu_in_view(
+    page: Any,
+    site: Site,
+) -> None:
+    page.set_viewport_size({"width": 1500, "height": 800})
+    open_app(page, site.url)
+    prompt = page.locator(PROMPT)
+    prompt.fill("\n" * 12)
+    prompt.evaluate("p => p.setSelectionRange(0, 0)")
+    page.keyboard.type("/")
+    menu = slash_menu(page)
+    expect(options(menu)).to_have_count(6)
+    page.keyboard.press("ArrowUp")  # the last, scrolled to
+    active(page, "lv-skill-menu", 5)
+    assert menu.evaluate("m => m.scrollTop > 0")
+    # Placed anew, the menu is measured uncut: its scroll must come back.
+    page.set_viewport_size({"width": 1500, "height": 790})
+    settle(page)
+    menu.evaluate(
+        "m => Promise.all(m.getAnimations().map(a => a.finished)).then(() => 0)"
+    )
+    assert menu.evaluate("m => m.scrollHeight > m.clientHeight")
+    m = menu.bounding_box()
+    last = options(menu).last.bounding_box()
+    assert last["y"] >= m["y"] - 1, (last, m)
+    assert last["y"] + last["height"] <= m["y"] + m["height"] + 1, (last, m)
+
+
+def test_a_new_chat_takes_its_own_draft_not_another_tabs(
+    page: Any,
+    site: Site,
+) -> None:
+    # Two tabs of one browser share the new-chat draft slot.
+    other = page.context.new_page()
+    open_app(page, site.url)
+    open_app(other, site.url)
+    slot = "lovia-draft:new"
+
+    def stored(key: str, text: str) -> None:
+        page.wait_for_function(
+            "([key, text]) => JSON.parse(localStorage.getItem(key) || '{}').text"
+            " === text",
+            arg=[key, text],
+        )
+
+    # This tab sends its first message; the run is held before it is admitted.
+    stream = HeldStream(page)
+    type_in(page, "hello")
+    page.keyboard.press("Enter")
+    stream.caught()
+    type_in(page, "more from this tab")
+    stored(slot, "more from this tab")
+    # Meanwhile the other tab writes its own new-chat draft over it.
+    type_in(other, "the other tab's draft")
+    stored(slot, "the other tab's draft")
+    stream.release()
+    sid = wait_for_session(page)
+    idle(page)
+    # This chat keeps what its box holds; the other tab's draft stays its own.
+    stored(f"lovia-draft:{sid}", "more from this tab")
+    stored(slot, "the other tab's draft")
+    expect(page.locator(PROMPT)).to_have_value("more from this tab")
+    expect(other.locator(PROMPT)).to_have_value("the other tab's draft")

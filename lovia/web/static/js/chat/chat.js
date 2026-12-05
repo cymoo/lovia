@@ -3636,20 +3636,24 @@ function clearDraft() {
 }
 
 /**
- * The new chat is chat `id` now (its first run was admitted). The send
- * cleared the new chat's draft, so what it holds was typed since — or left
- * by a command picked from the `/` menu — and is this chat's.
+ * The new chat is chat `id` now (its first run was admitted): what the box
+ * holds — typed since the send, or left by a command picked from the `/`
+ * menu — is this chat's draft. The new-chat slot is every tab's, so it is
+ * let go of only when it holds this box's text, not another tab's.
  * @param {string} id
  */
 function adoptNewDraft(id) {
   const from = DRAFT_PREFIX + 'new';
   if (_draftPendingKey === from) _draftPendingKey = DRAFT_PREFIX + id;
+  const text = promptEl?.value ?? '';
   try {
-    const raw = localStorage.getItem(from);
-    if (raw === null) return;
-    localStorage.removeItem(from);
-    localStorage.setItem(DRAFT_PREFIX + id, raw);
-  } catch { /* storage unavailable */ }
+    if (text.trim()) {
+      localStorage.setItem(DRAFT_PREFIX + id, JSON.stringify({ text, ts: Date.now() }));
+    }
+    if (JSON.parse(localStorage.getItem(from) || '{}').text === text) {
+      localStorage.removeItem(from);
+    }
+  } catch { /* storage unavailable or corrupt */ }
 }
 
 function restoreDraft() {

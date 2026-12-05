@@ -51,7 +51,8 @@ import {
 
 /**
  * Draw the menu where `placement` puts it, measured uncut — by its layout
- * size, which its opening animation's scale leaves alone.
+ * size, which its opening animation's scale leaves alone — and its active
+ * option in view: uncut for the measure, the menu lost its scroll.
  * @param {HTMLElement} menu
  * @param {HTMLElement} anchor
  */
@@ -65,6 +66,7 @@ function place(menu, anchor) {
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
   menu.style.maxHeight = maxHeight === null ? '' : `${maxHeight}px`;
+  menu.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
 }
 
 /**
@@ -85,7 +87,6 @@ function CompleteMenu({ spec, shown, active, note, anchor, pick }) {
   useLayoutEffect(() => {
     const m = /** @type {HTMLElement} */ (menu.current);
     place(m, anchor);
-    m.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   });
   const label = spec.label();
   return html`

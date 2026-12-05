@@ -38,6 +38,9 @@ import {
  * @property {(items: T[], query: string) => T[]} match
  * @property {(item: T) => import('../../vendor/preact.js').Child} row an
  *   option's contents
+ * @property {(item: T) => string} key what tells an option from the others,
+ *   for its row to stay its own as the list is refiltered: a press held
+ *   while typing must not end on another option's row
  * @property {(item: T) => string} [group] the heading an option goes under,
  *   for a list in sections (in place of the one `label` heading); options of
  *   one group are next to each other
@@ -96,6 +99,7 @@ function CompleteMenu({ spec, shown, active, note, anchor, pick }) {
         rows.map(
           ({ item, index }) => html`
             <button
+              key=${spec.key(item)}
               type="button"
               tabindex="-1"
               id=${`${spec.id}-${index}`}

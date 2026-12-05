@@ -70,7 +70,7 @@ function slash(skills) {
   const asked = [];
   const context = evaluate(
     ['chat/skill-menu.js'],
-    ['slashItems', 'matchSlash', 'insertSlash', 'runsOnPick', 'loadSlash'],
+    ['slashItems', 'matchSlash', 'insertSlash', 'runsOnPick', 'loadSlash', 'slashKey'],
     {
       api: {
         listSkills: async (where) => {
@@ -117,4 +117,16 @@ test('a command taking nothing runs when picked, leaving nothing; others wait', 
   assert.deepEqual(plain(insertSlash('/ren', rename)), { text: '/rename ', caret: 8 });
   assert.ok(!runsOnPick(review));
   assert.deepEqual(plain(insertSlash('/re', review)), { text: '/review ', caret: 8 });
+});
+
+test('each row has its own key: a command and a skill of one name differ', async () => {
+  const { loadSlash, slashKey } = slash([...SKILLS, { name: 'deploy', description: 'd' }]);
+  const { items } = await loadSlash();
+  assert.deepEqual(Array.from(items, slashKey), [
+    'command:mcp',
+    'command:rename',
+    'skill:review',
+    'skill:deploy',
+  ]);
+  assert.notEqual(slashKey({ name: 'x', command: true }), slashKey({ name: 'x' }));
 });

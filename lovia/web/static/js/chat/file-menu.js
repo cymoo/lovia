@@ -109,6 +109,7 @@ export function initFileMenu(input) {
     query: atQuery,
     load: loadPaths,
     match: (items, query) => matchFiles(items, query, SHOWN),
+    key: (path) => path,
     row(path) {
       const cut = path.lastIndexOf('/');
       return html`

@@ -81,6 +81,14 @@ export function slashItems(commands, skills) {
 }
 
 /**
+ * What tells a row from the others: a command and a skill may share a name.
+ * @param {SlashItem} item
+ */
+export function slashKey(item) {
+  return `${item.command ? 'command' : 'skill'}:${item.name}`;
+}
+
+/**
  * The rows matching `query`: each group keeps its place, commands first,
  * whatever matched best.
  * @param {SlashItem[]} items
@@ -141,6 +149,7 @@ export function initSkillMenu(input) {
     query: slashQuery,
     load: loadSlash,
     match: matchSlash,
+    key: slashKey,
     group: (item) => t(item.command ? 'composer.commands' : 'composer.skills'),
     row: (item) => html`
       <span class="lv-popup-menu-label">

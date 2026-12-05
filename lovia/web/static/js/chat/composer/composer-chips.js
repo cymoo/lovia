@@ -2,6 +2,7 @@
 // permission-mode chip (workspace-mode.js) show, as plain functions of what
 // those modules know. No DOM, no store: they call these, and so do the unit
 // tests. menu-chip-view.js draws the result.
+import { modeFace } from '../../core/modes.js';
 
 /**
  * @typedef {import('./menu-chip-view.js').MenuItem} MenuItem
@@ -96,7 +97,7 @@ export function modeMenuItems(modes, current, name, icon, t) {
     name: name(mode),
     label: name(mode),
     icon: icon(mode),
-    hint: t(`cfg.modeHint_${mode}`),
+    hint: t(modeFace(mode).hint),
     on: mode === current,
   }));
 }

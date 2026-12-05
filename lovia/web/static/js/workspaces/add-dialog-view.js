@@ -10,6 +10,7 @@ import { t } from '../core/i18n.js';
 import { reloadWorkspaces, workspaceList, workspaceName } from '../core/workspaces.js';
 import { cls, focusLost } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
+import { TabStrip } from '../ui/tab-strip.js';
 import { toast } from '../ui/toast.js';
 import {
   addFailure,
@@ -17,7 +18,6 @@ import {
   addTarget,
   hostAsk,
   namedKind,
-  nextWhere,
   pathPlaceholder,
   whereChoices,
   whereFront,
@@ -115,16 +115,6 @@ export function AddWorkspace({ actions, close, onAdded }) {
     setTimeout(() => browser.input.current?.focus(), 50);
   }, []);
 
-  const onTabsKey = (/** @type {KeyboardEvent} */ e) => {
-    if (!choices) return;
-    const next = nextWhere(choices, kind.current, e.key);
-    if (next < 0) return;
-    e.preventDefault();
-    choose(choices[next][0], true);
-    /** @type {HTMLElement | undefined} */ (
-      /** @type {HTMLElement} */ (e.currentTarget).querySelectorAll('[role="tab"]')[next]
-    )?.focus();
-  };
   const docker = where.kind === 'docker';
 
   return html`
@@ -133,24 +123,12 @@ export function AddWorkspace({ actions, close, onAdded }) {
     ${choices &&
     html`
       <div class="lv-ws-where">
-        <div class="lv-files-tabs" role="tablist" aria-label=${t('ws.where')} onKeyDown=${onTabsKey}>
-          ${choices.map(([value, label]) => {
-            const on = value === where.kind;
-            return html`
-              <button
-                key=${value}
-                type="button"
-                class=${cls('lv-files-tab', on && 'lv-active')}
-                role="tab"
-                aria-selected=${String(on)}
-                tabIndex=${on ? 0 : -1}
-                onClick=${() => choose(value, false)}
-              >
-                ${label}
-              </button>
-            `;
-          })}
-        </div>
+        <${TabStrip}
+          label=${t('ws.where')}
+          tabs=${choices.map(([value, label]) => ({ value, label }))}
+          value=${where.kind}
+          onPick=${choose}
+        />
         <input
           ref=${host}
           type="text"

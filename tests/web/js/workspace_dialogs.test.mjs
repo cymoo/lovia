@@ -20,7 +20,6 @@ const {
   grantRoots,
   linkChoices,
   linkRoot,
-  nextWhere,
   pathPlaceholder,
   whereChoices,
   whereFront,
@@ -31,14 +30,6 @@ test('the Where tabs: none for this computer alone, SSH and Container, or declar
   assert.equal(whereChoices(undefined), null);
   assert.deepEqual(whereChoices('any'), [['', 'Local'], ['ssh', 'SSH'], ['docker', 'Container']]);
   assert.deepEqual(whereChoices(['far']), [['', 'Local'], ['remote://far', 'far']]);
-});
-
-test('arrows move between the tabs, wrapping', () => {
-  const choices = whereChoices('any');
-  assert.equal(nextWhere(choices, '', 'ArrowRight'), 1);
-  assert.equal(nextWhere(choices, 'docker', 'ArrowRight'), 0);
-  assert.equal(nextWhere(choices, '', 'ArrowLeft'), 2);
-  assert.equal(nextWhere(choices, '', 'ArrowDown'), -1);
 });
 
 test('the key front: a named host, a container on this or another Docker, a declared host', () => {

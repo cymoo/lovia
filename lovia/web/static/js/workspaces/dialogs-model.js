@@ -34,19 +34,6 @@ export function whereChoices(remotes) {
 /** Whether the tab asks for a host's name (an SSH host, a container). @param {string} kind */
 export const namedKind = (kind) => kind === 'ssh' || kind === 'docker';
 
-/**
- * The tab an arrow key moves to, from `kind`'s; -1: not an arrow.
- * @param {[string, string][]} choices
- * @param {string} kind
- * @param {string} key
- */
-export function nextWhere(choices, kind, key) {
-  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return -1;
-  const n = choices.length;
-  const at = choices.findIndex(([value]) => value === kind);
-  return (at + (key === 'ArrowRight' ? 1 : n - 1)) % n;
-}
-
 /** What the host field asks for, on a tab that names one. @param {string} kind */
 export function hostAsk(kind) {
   return t(kind === 'ssh' ? 'ws.hostSsh' : 'ws.hostDocker');

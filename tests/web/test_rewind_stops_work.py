@@ -19,7 +19,16 @@ from lovia.web import create_app, processes  # noqa: E402
 from lovia.web.process_logs import read_record  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 from lovia.web.waiting import find_waiting  # noqa: E402
-from lovia.transcript import InputEntry  # noqa: E402
+from lovia.checkpointer import RunHead  # noqa: E402
+from lovia.transcript import (  # noqa: E402
+    AssistantTextEntry,
+    InputEntry,
+    ToolCallEntry,
+    ToolResultEntry,
+    entry_to_dict,
+)
+from lovia.messages import Usage  # noqa: E402
+from lovia.web.store import RunRow  # noqa: E402
 from lovia.workspace import Workspace  # noqa: E402
 from lovia.workspace.tools import _process_reminder  # noqa: E402
 
@@ -332,3 +341,64 @@ async def test_a_command_the_user_stopped_still_tells_the_model(
         await deps.processes.stop(sid, row["process_id"])
         (reminder,) = _process_reminder(deps.workspaces.get(sid).background_processes())
         assert f"- {row['process_id']} killed" in reminder.content
+
+
+async def test_a_rewind_keeps_what_kept_work_queued_on_the_run_it_drops() -> None:
+    # Turn 1 (saved) spawned t1; turn 2, cut off with its checkpoint, spawned
+    # t2 and started p2. All three sent something while it was stopped. The
+    # rewind drops turn 2: t1's report stays in the chat (#737), the rest go.
+    store = ChatStore.in_memory()
+    await store.upsert("c1", agent="bot", title="chat")
+    assert store.checkpointer is not None and store.session is not None
+    started = "Subagent {} (x) started in the background [spawn {}]; ..."
+    await store.session.append(
+        "c1",
+        [
+            InputEntry(role="user", content="one"),
+            ToolCallEntry(call_id="a", name="spawn_subagent", arguments={}),
+            ToolResultEntry(call_id="a", output=started.format("t1", "aa")),
+            AssistantTextEntry(content="spawned"),
+        ],
+    )
+    await store.checkpointer.append(
+        "run-2",
+        [
+            InputEntry(role="user", content="two"),
+            ToolCallEntry(call_id="b", name="spawn_subagent", arguments={}),
+            ToolResultEntry(call_id="b", output=started.format("t2", "bb")),
+            ToolCallEntry(call_id="c", name="shell", arguments={}),
+            ToolResultEntry(call_id="c", output="started background process p2 (x)"),
+        ],
+        RunHead(agent_name="bot", usage=Usage(), turns=1, status="interrupted"),
+    )
+    await store.set_active_run_id("c1", "run-2")
+    await store.start_run(
+        RunRow(
+            id="run-2",
+            session_id="c1",
+            agent="bot",
+            source="user",
+            status="interrupted",
+            error=None,
+            started_at=0.0,
+            finished_at=None,
+            usage=None,
+        )
+    )
+    for content, origin in [
+        ("[subagent t1: completed] agent=x\nfound it", "subagent"),
+        ("[subagent t2: completed] agent=x\ncut", "subagent"),
+        ("[process p2: exited with code 0] x", "process"),
+    ]:
+        entry = entry_to_dict(InputEntry(role="user", content=content, origin=origin))
+        assert await store.queue_for_run("run-2", entry)
+    app = create_app(
+        Agent(name="bot", model=ScriptedProvider([])), store=store, titles=False
+    )
+    async with _client(app) as ac:
+        res = await ac.post("/api/sessions/c1/rewind", json={"user_turn": 1})
+        assert res.status_code == 200, res.text
+    said = [str(getattr(e, "content", "")) for e in await store.session.load("c1")]
+    assert said[-1] == "[subagent t1: completed] agent=x\nfound it"
+    assert not any("t2:" in s or "p2:" in s for s in said)
+    assert await store.get_active_run_id("c1") is None

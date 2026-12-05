@@ -85,6 +85,21 @@ def scroll_top(page: Any) -> float:
     return float(page.evaluate("() => document.getElementById('transcript').scrollTop"))
 
 
+# Resolves once the transcript has not moved for ten frames in a row.
+SETTLED = """() => new Promise((done) => {
+    const t = document.getElementById('transcript');
+    let last = t.scrollTop;
+    let quiet = 0;
+    const tick = () => {
+        quiet = t.scrollTop === last ? quiet + 1 : 0;
+        last = t.scrollTop;
+        if (quiet >= 10) done(null);
+        else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+})"""
+
+
 def scroll_up(page: Any, by: int = 900) -> None:
     page.locator("#transcript").hover()
     page.mouse.wheel(0, -by)
@@ -92,6 +107,9 @@ def scroll_up(page: Any, by: int = 900) -> None:
     # the placeholder height they counted, and the browser keeps the view on
     # what it shows while the content below shrinks.
     page.wait_for_function(f"() => {GAP} > {by // 2}")
+    # The wheel's scroll is animated: wait until it has come to rest, or what
+    # the test does next happens while the reader is still scrolling up.
+    page.evaluate(SETTLED)
 
 
 def row_of(page: Any, chat_id: str) -> Any:

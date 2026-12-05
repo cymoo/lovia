@@ -175,10 +175,10 @@ def test_each_chat_shows_its_own_mode(page: Any, site: Site) -> None:
     site.api("PATCH", f"/api/sessions/{ids['Viewer']}", {"workspace_mode": "readonly"})
     open_app(page, site.url, ids["Viewer"])
     expect(page.locator(LABEL)).to_have_text(VIEW)
-    page.evaluate("id => window.lovia.openSession(id)", ids["Editor"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Editor"])
     expect(page.locator("#chat-title")).to_have_text("Editor")
     expect(page.locator(LABEL)).to_have_text(EDIT)
-    page.evaluate("id => window.lovia.openSession(id)", ids["Viewer"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Viewer"])
     expect(page.locator(LABEL)).to_have_text(VIEW)
 
 
@@ -206,13 +206,13 @@ def test_a_switch_answered_after_leaving_the_chat_is_kept_for_it(
     expect(page.locator(LABEL)).to_have_text(EDIT)
     release = held(page, f"**/api/sessions/{ids['Left']}")
     pick(page, VIEW)
-    page.evaluate("id => window.lovia.openSession(id)", ids["Went to"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Went to"])
     expect(page.locator("#chat-title")).to_have_text("Went to")
     release()
     # The answer is the other chat's: this one's chip and no word of it.
     expect(page.locator(LABEL)).to_have_text(EDIT)
     expect(page.locator(".lv-toast", has_text="Switched to")).to_have_count(0)
-    page.evaluate("id => window.lovia.openSession(id)", ids["Left"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Left"])
     expect(page.locator(LABEL)).to_have_text(VIEW)
 
 
@@ -368,7 +368,7 @@ def test_a_failed_switch_names_the_chat_it_was_for(page: Any, site: Site) -> Non
         ),
     )
     pick(page, VIEW)
-    page.evaluate("id => window.lovia.openSession(id)", ids["Elsewhere"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Elsewhere"])
     expect(page.locator("#chat-title")).to_have_text("Elsewhere")
     assert waiting, "the switch was not asked for"
     waiting.pop().abort()

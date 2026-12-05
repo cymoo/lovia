@@ -95,6 +95,8 @@ def ui_result(
     props instead, and ``props`` only when they are gone (``None`` props: a
     notice alone). ``data=None`` adds nothing.
 
+    Kinds starting with ``lovia.`` are lovia's own and raise ``UserError``.
+
     Props reach the browser as untrusted data: a renderer must write text with
     ``textContent`` (or sanitize), never as raw HTML.
 
@@ -106,6 +108,11 @@ def ui_result(
         raise UserError(
             f"invalid UI component kind: {kind!r}",
             hint="use 1-64 chars of [a-z0-9_.-], starting with a letter, e.g. 'table'",
+        )
+    if kind.startswith("lovia."):
+        raise UserError(
+            f"UI component kind {kind!r} is reserved",
+            hint="kinds starting with 'lovia.' are lovia's own; pick another name",
         )
     has_ref = from_args is not False
     if (props is _UNSET) == (not has_ref):

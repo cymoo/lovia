@@ -72,9 +72,9 @@ def agents_app(port: str, db: str) -> None:
         for name in ("alpha", "beta")
     }
     ui = ChatUI(
-        empty_title="Ask the docs",
-        empty_description=["Search the manual", "Explain an error"],
-        empty_examples=["What is lovia?", "How do I start?"],
+        welcome_title="Ask the docs",
+        welcome_description=["Search the manual", "Explain an error"],
+        welcome_examples=["What is lovia?", "How do I start?"],
     )
     app = create_app(agents, db_path=db, titles=False, ui=ui)
     serve(app, host="127.0.0.1", port=int(port))

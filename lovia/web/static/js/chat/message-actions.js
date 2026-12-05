@@ -1,15 +1,15 @@
 // message-actions.js — deployer actions in a message's footer, beside copy
 // (lovia.registerMessageAction). The registry and the buttons live here;
-// chat.js knows the messages: it describes one (MessageRef) and re-renders
+// chat.js knows the messages: it describes one (LoviaMessageRef) and re-renders
 // footers when watchMessageActions says the actions changed.
 
 import { ICONS, icon } from '../ui/icons.js';
-import { Registry } from '../core/registry.js';
+import { Registry, frozenCopy } from '../core/registry.js';
 import { toast } from '../ui/toast.js';
 
 const FIELDS = new Set(['label', 'icon', 'when', 'pressed', 'run']);
 
-/** @type {Registry<MessageAction>} */
+/** @type {Registry<LoviaMessageAction>} */
 const actions = new Registry();
 /** @type {Set<() => void>} */
 const watchers = new Set();
@@ -17,7 +17,7 @@ const watchers = new Set();
 /**
  * Add an action to the messages' footers, or replace the one under `id`.
  * @param {string} id
- * @param {MessageAction} action
+ * @param {LoviaMessageAction} action
  * @returns {() => void} Removes it, bringing back the action it replaced.
  */
 export function registerMessageAction(id, action) {
@@ -27,11 +27,7 @@ export function registerMessageAction(id, action) {
   if (!action || typeof action !== 'object') {
     throw new TypeError(`lovia.registerMessageAction(${JSON.stringify(id)}): expected an action`);
   }
-  for (const key of Object.keys(action)) {
-    if (!FIELDS.has(key)) {
-      throw new TypeError(`lovia.registerMessageAction: unknown field ${JSON.stringify(key)}`);
-    }
-  }
+  action = frozenCopy('registerMessageAction', action, FIELDS);
   if (typeof action.label !== 'string' || !action.label) {
     throw new TypeError('lovia.registerMessageAction: `label` must be a non-empty string');
   }
@@ -44,7 +40,7 @@ export function registerMessageAction(id, action) {
     }
   }
   if (!action.run) throw new TypeError('lovia.registerMessageAction: `run` is required');
-  const dispose = actions.add(id, Object.freeze({ ...action }), refreshMessageActions);
+  const dispose = actions.add(id, action, refreshMessageActions);
   refreshMessageActions();
   return dispose;
 }
@@ -62,8 +58,8 @@ export function watchMessageActions(fn) {
 /**
  * Ask one of an action's predicates; one that throws counts as false.
  * @param {string} id
- * @param {((msg: MessageRef) => boolean) | undefined} fn
- * @param {MessageRef} msg
+ * @param {((msg: LoviaMessageRef) => boolean) | undefined} fn
+ * @param {LoviaMessageRef} msg
  * @param {boolean} fallback The answer when the action leaves it out.
  */
 function ask(id, fn, msg, fallback) {
@@ -80,7 +76,7 @@ function ask(id, fn, msg, fallback) {
  * A built-in icon name, SVG markup (from the deployer's own script), or text
  * such as an emoji; the label when there is no icon.
  * @param {HTMLElement} el
- * @param {MessageAction} action
+ * @param {LoviaMessageAction} action
  */
 function setGlyph(el, action) {
   const glyph = action.icon ?? '';
@@ -101,7 +97,7 @@ const running = new WeakMap();
 
 /**
  * The buttons for one message, in registration order.
- * @param {() => MessageRef} describe The message as it is now — asked again on
+ * @param {() => LoviaMessageRef} describe The message as it is now — asked again on
  *   a click, so `run` sees a ref that arrived after the buttons were drawn.
  * @param {object} [message] What identifies the message across redraws (its
  *   element): an action running on it keeps its button disabled.

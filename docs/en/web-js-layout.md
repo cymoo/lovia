@@ -4,7 +4,8 @@ The bundled page's JavaScript (`lovia/web/static/js/`) used to be about a
 hundred files in one folder. After 0.9.360 they are grouped into feature
 folders, and after 0.9.362 the larger folders into sub-folders
 ([the second move](#the-second-move)). No module changed what it does: only
-its folder moved, and five Settings modules were renamed. This page is for whoever reached past [`window.lovia`](web-server.md#extension-scripts)
+its folder moved, five Settings modules were renamed, and
+`render/tool-views.js` became `render/tool-cards.js`. This page is for whoever reached past [`window.lovia`](web-server.md#extension-scripts)
 into those files — imported one by URL, linked to one, or copied its path into
 a tool.
 
@@ -17,7 +18,9 @@ a tool.
   `url_for('ui-assets', path='vendor/preact.js')` and the other vendored files
   are where they were.
 - Every module's exports, and its file name but for the five Settings modules
-  in [the second move](#the-second-move).
+  in [the second move](#the-second-move) and `render/tool-views.js` (now
+  `render/tool-cards.js`, its exports renamed to match: `registerToolCard`,
+  `toolCardField`, …).
 
 ## The layout
 
@@ -135,7 +138,7 @@ does something you need, ask for it on `window.lovia` instead.
 | `js/tables.js` | `js/render/tables.js` |
 | `js/task-view.js` | `js/background/task-view.js` |
 | `js/toast.js` | `js/ui/toast.js` |
-| `js/tool-views.js` | `js/render/tool-views.js` |
+| `js/tool-views.js` | `js/render/tool-cards.js` |
 | `js/tools.js` | `js/render/tools.js` |
 | `js/ui.js` | `js/ui/ui.js`; since 0.9.362 split into `js/ui/theme.js`, `layout.js` (the sidebar and column widths), `dialog.js`, `menu.js` and `copy.js` |
 | `js/util.js` | `js/core/util.js` |
@@ -154,7 +157,8 @@ After 0.9.362 the composer, voice input and approval cards have folders of
 their own inside `chat/`, the file viewer one inside `files/`, and the
 Background tab moved out of `files/` into `background/`. Five Settings modules
 were renamed so that every pane reads `<name>-pane.js` (what it decides) and
-`<name>-pane-view.js` (how it is drawn). The first table above already gives
+`<name>-pane-view.js` (how it is drawn), and `render/tool-views.js` became
+`render/tool-cards.js`, after `lovia.registerToolCard`. The first table above already gives
 each module's path as it is now; this one is for a path taken from 0.9.360 to
 0.9.362.
 
@@ -205,6 +209,7 @@ each module's path as it is now; this one is for a path taken from 0.9.360 to
 | `js/files/viewer-chrome-view.js` | `js/files/viewer/viewer-chrome-view.js` |
 | `js/files/viewer-chrome.js` | `js/files/viewer/viewer-chrome.js` |
 | `js/files/viewer-model.js` | `js/files/viewer/viewer-model.js` |
+| `js/render/tool-views.js` | `js/render/tool-cards.js` |
 | `js/settings/appearance.js` | `js/settings/appearance-pane-view.js` |
 | `js/settings/assistant-config.js` | `js/settings/assistant-pane-view.js` |
 | `js/settings/looks.js` | `js/settings/appearance-pane.js` |

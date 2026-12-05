@@ -105,7 +105,7 @@ def test_a_late_history_does_not_replace_the_welcome_shown_since(
     ids = site.chats(chat("Slow to load"))
     open_app(page, site.url)
     release = held(page, f"**/api/sessions/{ids['Slow to load']}*")
-    page.evaluate("id => { window.lovia.openSession(id); }", ids["Slow to load"])
+    page.evaluate("id => { window.lovia.openChat(id); }", ids["Slow to load"])
     page.evaluate("() => window.lovia.newChat()")
     release()
     expect(page.locator(WELCOME).locator("h2")).to_have_text("Where shall we begin?")
@@ -135,7 +135,7 @@ def test_a_deployers_welcome_and_its_examples(page: Any, custom: tuple) -> None:
     expect(page.locator(WELCOME)).to_be_visible()
     assert streams == []
     # Restored from its template, the same welcome, examples working.
-    page.evaluate("id => window.lovia.openSession(id)", ids["Kept"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Kept"])
     expect(page.locator(WELCOME)).to_have_count(0)
     page.evaluate("() => window.lovia.newChat()")
     expect(welcome.locator("h2")).to_have_text("Ask the docs")

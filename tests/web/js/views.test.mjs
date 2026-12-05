@@ -107,6 +107,10 @@ test('registerView checks the id and the view', () => {
     assert.throws(() => registerView(/** @type {any} */ (bad), { render() {} }), /invalid id/);
   }
   assert.throws(() => registerView('ok', /** @type {any} */ ({})), /render\(el, ctx\)/);
+  assert.throws(
+    () => registerView('ok', /** @type {any} */ ({ render() {}, titel: 'x' })),
+    { name: 'TypeError', message: 'lovia.registerView: unknown field "titel"' },
+  );
   assert.throws(() => openView('nope'), /no view "nope"/);
 });
 

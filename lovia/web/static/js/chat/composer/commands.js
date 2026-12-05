@@ -9,7 +9,7 @@
 // The registry and the lookup live here; the built-in commands are in
 // builtin-commands.js, a deployer's in its extension script.
 
-import { Registry } from '../../core/registry.js';
+import { Registry, frozenCopy } from '../../core/registry.js';
 import { toast } from '../../ui/toast.js';
 
 const FIELDS = new Set(['description', 'argument', 'when', 'run']);
@@ -17,25 +17,15 @@ const FIELDS = new Set(['description', 'argument', 'when', 'run']);
 const NAME = /^[a-z][a-z0-9-]*$/;
 const TYPED = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/;
 
-/**
- * @typedef {object} Command
- * @property {string} description One line, shown beside the name in the menu.
- * @property {string} [argument] What goes after the name (a placeholder, as
- *   in "/ticket Subject"). With one, picking the command from the menu
- *   leaves `/name ` to finish and send; without, it runs at once — and a
- *   message with more after the name is not the command.
- * @property {() => boolean} [when] Whether it is offered now; always when absent.
- * @property {(ctx: { args: string, sessionId: string | null }) => void | Promise<void>} run
- *   `args` is the text after the name, trimmed. An error it throws shows as a toast.
- */
+// A command's shape is public: LoviaCommand in lovia.d.ts.
 
-/** @type {Registry<Command>} */
+/** @type {Registry<LoviaCommand>} */
 const commands = new Registry();
 
 /**
  * Add a slash command, or replace the one named `name`.
  * @param {string} name Lower-case letters, digits and `-`; typed as `/name`.
- * @param {Command} command
+ * @param {LoviaCommand} command
  * @returns {() => void} Removes it, bringing back the command it replaced.
  */
 export function registerCommand(name, command) {
@@ -47,11 +37,7 @@ export function registerCommand(name, command) {
   if (!command || typeof command !== 'object') {
     throw new TypeError(`lovia.registerCommand(${JSON.stringify(name)}): expected a command`);
   }
-  for (const key of Object.keys(command)) {
-    if (!FIELDS.has(key)) {
-      throw new TypeError(`lovia.registerCommand: unknown field ${JSON.stringify(key)}`);
-    }
-  }
+  command = frozenCopy('registerCommand', command, FIELDS);
   if (typeof command.description !== 'string' || !command.description) {
     throw new TypeError('lovia.registerCommand: `description` must be a non-empty string');
   }
@@ -64,10 +50,10 @@ export function registerCommand(name, command) {
   if (typeof command.run !== 'function') {
     throw new TypeError('lovia.registerCommand: `run` is required');
   }
-  return commands.add(name, Object.freeze({ ...command }));
+  return commands.add(name, command);
 }
 
-/** @param {string} name @param {Command} command */
+/** @param {string} name @param {LoviaCommand} command */
 function offered(name, command) {
   if (!command.when) return true;
   try {

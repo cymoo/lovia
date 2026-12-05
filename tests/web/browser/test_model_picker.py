@@ -134,7 +134,7 @@ def test_a_pick_in_a_new_chat_asks_the_server_nothing(page: Any, url: str) -> No
     pick(page, "Beta")
     expect(page.locator(CHIP)).to_have_text("Beta")
     assert asked == []
-    page.evaluate("id => window.lovia.openSession(id)", CHAT)  # a chat of its own
+    page.evaluate("id => window.lovia.openChat(id)", CHAT)  # a chat of its own
     expect(page.locator(CHIP)).to_have_text("Alpha")
 
 
@@ -143,7 +143,7 @@ def test_a_pick_in_an_open_chat_is_that_chats_and_is_kept(page: Any, url: str) -
     pick(page, "Beta")
     expect(page.locator(".lv-toast")).to_contain_text("Beta")
     expect(page.locator(CHIP)).to_have_text("Beta")
-    page.evaluate("id => window.lovia.openSession(id)", OTHER)
+    page.evaluate("id => window.lovia.openChat(id)", OTHER)
     expect(page.locator(CHIP)).to_have_text("Alpha")
     load(page, f"{url}?session={CHAT}")  # from the server, not from the page
     expect(page.locator(CHIP)).to_have_text("Beta")
@@ -158,7 +158,7 @@ def test_a_pick_answered_late_is_not_taken_for_the_next_chat(
     release = held(page, f"**/api/sessions/{CHAT}")
     with page.expect_request(f"**/api/sessions/{CHAT}"):  # the pick, held
         pick(page, "Beta")
-    page.evaluate("id => window.lovia.openSession(id)", OTHER)
+    page.evaluate("id => window.lovia.openChat(id)", OTHER)
     expect(page.locator(CHIP)).to_have_text("Alpha")
     release()
     expect(page.locator(CHIP)).to_have_text("Alpha")  # this chat picked nothing
@@ -167,7 +167,7 @@ def test_a_pick_answered_late_is_not_taken_for_the_next_chat(
         "aria-checked", "true"
     )
     page.click("#model-chip")
-    page.evaluate("id => window.lovia.openSession(id)", CHAT)
+    page.evaluate("id => window.lovia.openChat(id)", CHAT)
     expect(page.locator(CHIP)).to_have_text("Beta")  # the pick was this chat's
 
 

@@ -12,11 +12,11 @@ import { refreshMessageActions, registerMessageAction } from '../chat/message-ac
 import { registerCommand } from '../chat/composer/commands.js';
 import { pageConfig } from './page-config.js';
 import { Registry } from './registry.js';
-import { registerToolView } from '../render/tool-views.js';
+import { registerToolCard } from '../render/tool-cards.js';
 import { closeView, openView, registerView } from './views.js';
 
 /** The events `lovia.on` accepts. */
-export const EVENTS = Object.freeze(['session', 'agent', 'run-start', 'run-end', 'theme', 'view']);
+export const EVENTS = Object.freeze(['chat', 'agent', 'run-start', 'run-end', 'theme', 'view']);
 
 /** @type {Map<string, Set<(payload: any) => void>>} */
 const listeners = new Map(EVENTS.map((name) => [name, new Set()]));
@@ -30,7 +30,7 @@ const host = {
   setDraft: (_text) => {},
   newChat: () => {},
   /** @param {string} _id @returns {Promise<void>} */
-  openSession: async (_id) => {},
+  openChat: async (_id) => {},
   /** @param {string} _text @param {ToastOpts} _opts */
   toast: (_text, _opts) => {},
 };
@@ -135,7 +135,7 @@ export const lovia = Object.freeze({
   },
   registerRenderer,
   getRenderer,
-  registerToolView,
+  registerToolCard,
   registerMessageAction,
   refreshMessageActions,
   registerCommand,
@@ -161,8 +161,8 @@ export const lovia = Object.freeze({
   newChat() {
     host.newChat();
   },
-  openSession(id) {
-    return host.openSession(String(id));
+  openChat(id) {
+    return host.openChat(String(id));
   },
   toast(text, opts) {
     /** @type {ToastOpts} */

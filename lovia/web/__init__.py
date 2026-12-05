@@ -14,7 +14,7 @@ Public surface::
     app = create_app(agents, db_path="chats.db")  # every option lives here
     serve(app, host="0.0.0.0")         # ... or run it with any ASGI server
     app = create_app(agents, ui=False) # JSON + SSE only — bring your own UI
-    app = create_app(agent, ui=ChatUI(empty_title="Ask me"))  # customize it
+    app = create_app(agent, ui=ChatUI(welcome_title="Ask me"))  # customize it
 
     app = default_app(workspace=".")   # what ``lovia web`` serves, as an app
 

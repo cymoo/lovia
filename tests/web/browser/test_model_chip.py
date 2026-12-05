@@ -98,9 +98,9 @@ def test_a_new_chats_pick_holds_when_its_first_message_makes_the_chat(
             .then(r => r.json()).then(d => d.model === 'beta')""",
         arg=chat,
     )
-    page.evaluate("id => window.lovia.openSession(id)", CHAT)
+    page.evaluate("id => window.lovia.openChat(id)", CHAT)
     expect(page.locator(CHIP)).to_have_text("Alpha")
-    page.evaluate("id => window.lovia.openSession(id)", chat)
+    page.evaluate("id => window.lovia.openChat(id)", chat)
     expect(page.locator(CHIP)).to_have_text("Beta")
     page.click("#model-chip")
     expect(page.locator(".lv-model-chip-menu [aria-checked=true]")).to_contain_text(

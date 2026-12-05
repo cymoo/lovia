@@ -18,7 +18,7 @@
 import { relabelStep } from './activity.js';
 import { t } from '../core/i18n.js';
 import { icon } from '../ui/icons.js';
-import { defaultView, setDefaultView } from '../render/tool-views.js';
+import { defaultCard, setDefaultCard } from '../render/tool-cards.js';
 import { drawPlanLine } from './plan-view.js';
 
 /**
@@ -156,7 +156,7 @@ export function resetPlans() {
   rows.clear();
 }
 
-/** @type {import('../render/tool-views.js').ToolView['summary']} */
+/** @type {LoviaToolCard['summary']} */
 function rowSummary(tool) {
   if (!rows.has(tool.key)) return null;
   const items = parsePlan(tool.args);
@@ -178,8 +178,8 @@ const layered = new Set();
 export function usePlanView(name) {
   if (layered.has(name)) return;
   layered.add(name);
-  const base = defaultView(name);
-  setDefaultView(name, {
+  const base = defaultCard(name);
+  setDefaultCard(name, {
     ...base,
     summary: (tool) => rowSummary(tool) ?? base?.summary?.(tool) ?? null,
   });

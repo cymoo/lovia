@@ -251,12 +251,12 @@ def test_each_chat_keeps_its_own_tray(page: Any, site: Site) -> None:
     attach(page, NOTES)
     expect(page.locator(CHIPS)).to_have_count(1)
     assert owners == [ids["First"]]
-    page.evaluate("id => window.lovia.openSession(id)", ids["Second"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Second"])
     expect(page.locator("#chat-title")).to_have_text("Second")
     expect(page.locator(TRAY)).to_be_hidden()
     page.evaluate("() => window.lovia.newChat()")
     expect(page.locator(TRAY)).to_be_hidden()
-    page.evaluate("id => window.lovia.openSession(id)", ids["First"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["First"])
     expect(page.locator(CHIPS).locator(".lv-attach-name")).to_have_text("notes.txt")
 
 
@@ -269,14 +269,14 @@ def test_an_upload_answered_after_leaving_lands_in_its_own_chats_tray(
     release = held(page, UPLOADS)
     attach(page, NOTES)
     expect(page.locator(f"{CHIPS}.lv-uploading")).to_have_count(1)
-    page.evaluate("id => window.lovia.openSession(id)", ids["Went to"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Went to"])
     expect(page.locator("#chat-title")).to_have_text("Went to")
     expect(page.locator(TRAY)).to_be_hidden()
     release()
     expect(page.locator(TRAY)).to_be_hidden()
     expect(page.locator("#send")).to_be_disabled()
     assert owners == [ids["Left"]]
-    page.evaluate("id => window.lovia.openSession(id)", ids["Left"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Left"])
     chip = page.locator(CHIPS)
     expect(chip.locator(".lv-attach-name")).to_have_text("notes.txt")
     expect(chip).not_to_have_class(re.compile(r"\blv-uploading\b"))
@@ -331,7 +331,7 @@ def test_a_chats_tray_outlives_a_reload(page: Any, site: Site) -> None:
     expect(page.locator(CHIPS).locator(".lv-attach-name")).to_have_text("notes.txt")
     page.evaluate("() => window.lovia.newChat()")
     expect(page.locator(TRAY)).to_be_hidden()
-    page.evaluate("id => window.lovia.openSession(id)", ids["Kept"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Kept"])
     expect(page.locator(CHIPS).locator(".lv-attach-name")).to_have_text("notes.txt")
 
 

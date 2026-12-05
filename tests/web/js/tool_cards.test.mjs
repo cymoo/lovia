@@ -1,5 +1,5 @@
-// Tool views (tool-views.js): registration rules, per-field fallback to the
-// '*' view, change notification, and the frozen ToolInfo a view sees.
+// Tool cards (tool-cards.js): registration rules, per-field fallback to the
+// '*' card, change notification, and the frozen ToolInfo a card sees.
 //
 //   node --test tests/web/js/
 
@@ -8,38 +8,50 @@ import { test } from 'node:test';
 
 import {
   argEchoed,
-  registerToolView,
+  registerToolCard,
+  toolCardField,
   toolInfo,
-  toolViewField,
   valueEchoed,
-  watchToolViews,
-} from '../../../lovia/web/static/js/render/tool-views.js';
+  watchToolCards,
+} from '../../../lovia/web/static/js/render/tool-cards.js';
 
-test('a view needs a name and at least one function field', () => {
-  assert.throws(() => registerToolView('', { summary: () => 'x' }), /tool name/);
-  assert.throws(() => registerToolView('t', {}), /expected \{ summary/);
-  assert.throws(() => registerToolView('t', { summary: 'x' }), /expected \{ summary/);
-  assert.throws(() => registerToolView('t', { render: () => {}, snapshot: 1 }), /expected/);
+test('a tool card needs a name and at least one function field', () => {
+  assert.throws(() => registerToolCard('', { summary: () => 'x' }), /tool name/);
+  assert.throws(() => registerToolCard('t', {}), /expected \{ summary/);
+  assert.throws(() => registerToolCard('t', { summary: 'x' }), /expected \{ summary/);
+  assert.throws(() => registerToolCard('t', { render: () => {}, snapshot: 1 }), /expected/);
+  assert.throws(
+    () => registerToolCard('t', { summary: () => 'x', summery: () => 'x' }),
+    { name: 'TypeError', message: 'lovia.registerToolCard: unknown field "summery"' },
+  );
 });
 
-test("each field falls back to the '*' view on its own", () => {
+test('a card is kept as a frozen copy: changing the object later changes nothing', () => {
+  const summary = () => 'kept';
+  const card = { summary };
+  registerToolCard('copied', card);
+  card.summary = () => 'changed';
+  assert.equal(toolCardField('copied', 'summary'), summary);
+});
+
+test("each field falls back to the '*' card on its own", () => {
   const anySummary = () => 'any';
   const anyRender = () => {};
   const searchSummary = () => 'search';
-  registerToolView('*', { summary: anySummary, render: anyRender });
-  registerToolView('search', { summary: searchSummary });
-  assert.equal(toolViewField('search', 'summary'), searchSummary);
-  assert.equal(toolViewField('search', 'render'), anyRender);
-  assert.equal(toolViewField('other', 'summary'), anySummary);
-  assert.equal(toolViewField('other', 'snapshot'), undefined);
+  registerToolCard('*', { summary: anySummary, render: anyRender });
+  registerToolCard('search', { summary: searchSummary });
+  assert.equal(toolCardField('search', 'summary'), searchSummary);
+  assert.equal(toolCardField('search', 'render'), anyRender);
+  assert.equal(toolCardField('other', 'summary'), anySummary);
+  assert.equal(toolCardField('other', 'snapshot'), undefined);
 });
 
 test('registering notifies watchers with the name', () => {
   const seen = [];
-  const stop = watchToolViews((name) => seen.push(name));
-  registerToolView('fetch', { summary: () => 'f' });
+  const stop = watchToolCards((name) => seen.push(name));
+  registerToolCard('fetch', { summary: () => 'f' });
   stop();
-  registerToolView('fetch2', { summary: () => 'f' });
+  registerToolCard('fetch2', { summary: () => 'f' });
   assert.deepEqual(seen, ['fetch']);
 });
 

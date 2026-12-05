@@ -136,8 +136,8 @@ app = create_app(agent, lifespan=lifespan)
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `empty_title` / `empty_description` | lovia's copy, in the user's language | Blank chat state copy; the description may be a list of short lines |
-| `empty_examples` | `()` | Clickable starter prompts on the blank chat state (clicking fills the composer) |
+| `welcome_title` / `welcome_description` | lovia's copy, in the user's language | The welcome (the blank chat state)'s copy; the description may be a list of short lines. A value set here is one string, shown in every language: for copy per language, leave these unset and set `messages[lang]["welcome.title"]` / `["welcome.description"]` (see [Wording and languages](#wording-and-languages)) |
+| `welcome_examples` | `()` | Clickable starter prompts on the welcome (clicking fills the composer) |
 | `login_url` | `None` | Where a signed-out user goes under `auth=` (see [Authentication](#authentication)) |
 | `assets` | `None` | Your UI directory: an `index.html` override, stylesheets, images, scripts (see [Customizing the page](#customizing-the-page)) |
 | `scripts` | `()` | JS modules the page imports before it starts, e.g. component renderers (see [Extension scripts](#extension-scripts)) |
@@ -152,7 +152,7 @@ from lovia.web import ChatUI, create_app
 app = create_app(
     agent,
     title="Acme",
-    ui=ChatUI(empty_title="Ask Acme", empty_examples=["Summarize today's tickets"]),
+    ui=ChatUI(welcome_title="Ask Acme", welcome_examples=["Summarize today's tickets"]),
 )
 ```
 
@@ -217,7 +217,8 @@ with its own job:
 | Surface | What it's for |
 | --- | --- |
 | [Template blocks](#template-blocks) | Your own markup at fixed places: links, a control by the composer, a notice |
-| [Design tokens](#styling) | Colors, fonts, radii, spacing |
+| [Design tokens](#styling) | Colors, fonts, radii, shadows, spacing |
+| [`data-theme` on `<html>`](#styling) | `"light"` or `"dark"`, the theme on screen: scoping your tokens and rules to one |
 | [`data-part` attributes](#styling) | Targeting a region from your CSS: hiding or restyling it |
 | [`data-i18n` keys](#wording-and-languages) | Wording and languages |
 | [`window.lovia`](#extension-scripts) | Your scripts; talking to the API |
@@ -228,7 +229,7 @@ internal and may change between releases.
 Two runnable examples put these together: `examples/32_web_branding.py` brands
 the page (logo, tokens, blocks, wording, an added language), and
 `examples/33_web_extensions.py` extends its behavior through `window.lovia`
-(tool views, events, actions).
+(tool cards, events, actions).
 
 ### Template blocks
 
@@ -299,10 +300,11 @@ only when it needs to differ:
 | `--lv-accent`, `--lv-accent-hover`, `--lv-accent-soft`, `--lv-accent-text` | The brand color and its tints (the last three derive from `--lv-accent`) |
 | `--lv-on-accent` | Send icon on the filled accent button. Set this per theme if a custom accent needs a different foreground for contrast. |
 | `--lv-user-surface`, `--lv-user-border` | The user's message bubble |
-| `--lv-chart-1` … `--lv-chart-8` | Chart series colors |
+| `--lv-chart-1`, `--lv-chart-2`, `--lv-chart-3`, `--lv-chart-4`, `--lv-chart-5`, `--lv-chart-6`, `--lv-chart-7`, `--lv-chart-8` | Chart series colors |
 | `--lv-warn`, `--lv-danger`, `--lv-ok` | Status colors |
+| `--lv-shadow-xs`, `--lv-shadow-sm`, `--lv-shadow-md`, `--lv-shadow-lg` | Shadows, from a hairline lift to a floating panel's |
 | `--lv-sans`, `--lv-mono` | Font stacks |
-| `--lv-radius-xs` … `--lv-radius-xl` | Corner radii |
+| `--lv-radius-xs`, `--lv-radius-sm`, `--lv-radius`, `--lv-radius-lg`, `--lv-radius-xl` | Corner radii |
 | `--lv-sidebar-w`, `--lv-content-w` | Sidebar width, the transcript's reading width |
 
 To target a region, select its `data-part`:
@@ -364,7 +366,7 @@ ui = ChatUI(
 
 `ChatUI(scripts=[...])` lists ES modules the page imports **before it starts**,
 so whatever they register — a [component renderer](#ui-components), a
-[tool view](#tool-views) — is in place for the first render. They reach the
+[tool card](#tool-cards) — is in place for the first render. They reach the
 page through `window.lovia`, its one public script API; the other modules are
 internal. They moved into feature folders after 0.9.360:
 [Web UI modules](web-js-layout.md) maps each old path to its new one.
@@ -377,13 +379,13 @@ internal. They moved into feature folders after 0.9.360:
 | `on(event, fn)` | Listen for an [event](#events); returns a function that stops listening |
 | `send(text)` | Send `text` as the user; while a run streams it is queued for the next turn |
 | `setDraft(text)` | Put `text` in the composer for the user to edit and send |
-| `newChat()` / `openSession(id)` | Show a new chat / chat `id`, closing any view |
+| `newChat()` / `openChat(id)` | Show a new chat / chat `id`, closing any view |
 | `toast(text, { type, timeout, action })` | A transient notice; `type` is `"info"` (default) or `"error"`; `timeout` is 1–2147483647 ms, or `0` to keep it until clicked; `action: { label, run }` adds a button that runs `run` and dismisses the notice |
 | `fetch(path, init)` | `fetch` for an app route — yours, or one of the [HTTP API](http-api.md)'s: `path` starts with `/` and gets the [path prefix](#serving-under-a-path-prefix); a 401 gets the page's sign-in handling |
 | `url(path)` | The URL of an app path, path prefix included — for `<img src>`, `EventSource`, links |
 | `t(key, params)` | A UI string in the page's language, including your [own keys](#wording-and-languages) |
 | `registerRenderer(kind, renderer)` / `getRenderer(kind)` | [UI components](#ui-components) |
-| `registerToolView(name, view)` | [Tool views](#tool-views) |
+| `registerToolCard(name, card)` | [Tool cards](#tool-cards) |
 | `registerMessageAction(id, action)` / `refreshMessageActions()` | [Message actions](#message-actions) |
 | `registerCommand(name, command)` | [Commands](#commands) |
 | `registerView(id, view)` / `openView(target)` / `closeView()` | [Views](#views) |
@@ -393,6 +395,13 @@ Every `register*` call, and `provideContext`, returns a function that undoes
 it, like `on`. Undoing brings back what it replaced under the same key (a
 built-in renderer you wrapped, an earlier view), whatever order the undos
 come in.
+
+Every `register*` call checks its object the same way: a field it doesn't
+know throws a `TypeError` naming it (a typo like `snapshop` fails at once
+instead of being ignored), and what it keeps is a frozen shallow copy —
+changing your object afterwards changes nothing, and `getRenderer` returns
+that frozen copy. Pass a plain object (a class instance is refused), and keep
+state in a closure, not on the object.
 
 ```js
 // ui/acme.js
@@ -424,6 +433,11 @@ lovia (the path is under your environment's `site-packages`):
 /// <reference path="…/site-packages/lovia/web/static/lovia.d.ts" />
 ```
 
+The file declares every public type as a global prefixed `Lovia` —
+`LoviaApi`, `LoviaRenderer`, `LoviaToolCard`, `LoviaView`, `LoviaCommand`, … —
+and stands on its own, so a TypeScript project (strict, no `allowJs`) can
+include it too.
+
 ### Events
 
 Events describe what the page on screen does. A listener that throws is logged
@@ -431,7 +445,7 @@ and doesn't stop the others.
 
 | Event | Payload | When |
 | --- | --- | --- |
-| `session` | `{ sessionId }` | Another chat is on screen (`null`: a new one); also when a new chat gets saved |
+| `chat` | `{ sessionId }` | Another chat is on screen (`null`: a new one); also when a new chat gets saved |
 | `agent` | `{ agent }` | The user picked another agent |
 | `run-start` | `{ sessionId }` | A run began streaming into the chat: sent, or reattached after a reload |
 | `run-end` | `{ sessionId, status, usage }` | The chat stopped streaming it. `status`: `done` (answered), `error`, `cancelled` (stopped by the user), `detached` (the user switched chats or the connection dropped; the run may go on server-side), or `waiting` (the run suspended on an approval card; answering the card resumes it). `usage` is the answered run's token usage, else `null` |
@@ -444,24 +458,24 @@ lovia.on('run-end', ({ status, usage }) => {
 });
 ```
 
-### Tool views
+### Tool cards
 
 Every tool call shows as a card: its name and arguments on one line, the
-parameters and result inside. `registerToolView` changes how a tool's cards
+parameters and result inside. `registerToolCard` changes how a tool's cards
 read — useful for the tools you don't control (MCP servers, say), and for
 end-user deployments where `order_status(id: …)` means nothing to the reader.
 lovia's own tools already read this way — "Read file a.md", "$ ls -la",
-"Web search “…”" — and a view you register, the `'*'` fallback included, takes
+"Web search “…”" — and a card you register, the `'*'` fallback included, takes
 precedence over theirs:
 
 ```js
-// One line in place of name(args), for every tool without a view of its own;
-// null hands over to the next view (lovia's line for its own tools), and in
+// One line in place of name(args), for every tool without a card of its own;
+// null hands over to the next card (lovia's line for its own tools), and in
 // the end keeps name(args).
 const labels = { order_status: 'Looking up an order' };
-lovia.registerToolView('*', { summary: (tool) => labels[tool.name] ?? null });
+lovia.registerToolCard('*', { summary: (tool) => labels[tool.name] ?? null });
 
-lovia.registerToolView('web_search', {
+lovia.registerToolCard('web_search', {
   summary: (tool) =>
     tool.status === 'done' ? `Searched “${tool.args?.query}”` : `Searching “${tool.args?.query}”…`,
   // Draw the card's body; called again on every change of `tool`.
@@ -482,9 +496,9 @@ lovia.registerToolView('web_search', {
 });
 ```
 
-| `view` field | Description |
+| `card` field | Description |
 | --- | --- |
-| `summary(tool)` | The card's one-line summary instead of `name(args)`; `null` or `undefined` falls through to the `'*'` view, then lovia's own line, then `name(args)`. Hovering shows the call it stands for |
+| `summary(tool)` | The card's one-line summary instead of `name(args)`; `null` or `undefined` falls through to the `'*'` card, then lovia's own line, then `name(args)`. Hovering shows the call it stands for |
 | `render(el, tool, ctx)` | Draw the card's body into `el`. Same contract as a [component renderer](#ui-components) (`ctx`, an optional cleanup function), and the raw result stays one "Source" toggle away |
 | `snapshot(tool, ctx)` | Static HTML for the chat's HTML export |
 
@@ -492,15 +506,15 @@ lovia.registerToolView('web_search', {
   unique in the page — some providers reuse `id`s), `name`, `args` (parsed; absent
   when over 256 KB or unparsable), `status` (`running`, `awaiting` the user,
   `done`, `error`), `result` (the output text, once settled), `isError`,
-  `images`. A view's functions run again whenever it changes.
-- The view for a tool's name wins over the `'*'` view, field by field: a view
-  with only `summary` still gets the `'*'` view's `render`.
+  `images`. A card's functions run again whenever it changes.
+- The card for a tool's name wins over the `'*'` card, field by field: a card
+  with only `summary` still gets the `'*'` card's `render`.
 - A result that is itself a [UI component](#ui-components) keeps drawing as
-  that component; the view's `summary` still applies.
+  that component; the card's `summary` still applies.
 - Hiding a tool's cards is CSS's job (`[data-part="tool"][data-tool="…"]`, see
-  [Styling](#styling)), not a view's.
-- Kinds starting with `lovia.` are lovia's own: don't register renderers under
-  them.
+  [Styling](#styling)), not a registered card's.
+- Kinds starting with `lovia.` are lovia's own: `registerRenderer` and
+  `ui_result` reject them.
 
 ### Message actions
 
@@ -591,7 +605,7 @@ lovia.registerCommand('ticket', {
 | `when()` | Whether the command is offered now; always when absent |
 | `run({ args, sessionId })` | `args` is the text after the name, trimmed; `sessionId` is `null` in a new chat. May be async; an error it throws shows as a toast |
 
-- `name` is lower-case letters, digits and `-`. Registering a name again
+- `name` is lower-case letters, digits and `-`, starting with a letter. Registering a name again
   replaces the command — a built-in included (`/review`, `/branch`; each shows
   only where it applies) — and the function `registerCommand` returns brings
   the earlier one back.
@@ -640,7 +654,7 @@ lovia.registerView('dashboard', {
   above, so they hold under a [path prefix](#serving-under-a-path-prefix).
   Links inside messages are left alone: model output doesn't navigate.
 - **Back to the chat.** Clicking any chat — the current one too — starting
-  a new chat, `lovia.openSession`, `lovia.newChat` and `lovia.closeView()`
+  a new chat, `lovia.openChat`, `lovia.newChat` and `lovia.closeView()`
   close the view. `lovia.send` doesn't: the message goes to the chat
   underneath. While a view is open and the chat starts waiting on the user
   (an approval, a question), the page says so. On a phone, opening a view
@@ -773,7 +787,8 @@ The renderer gets the element to draw into, the props, and a context:
 
 | `ctx` field | Description |
 | --- | --- |
-| `theme` / `lang` | `'light'` or `'dark'`; `'en'` or `'zh'`. On a theme switch the component is cleaned up and rendered again |
+| `kind` | The kind being drawn |
+| `theme` / `lang` | `'light'` or `'dark'`; the page's language code (`'en'`, `'zh'`, or one added through [`messages`](#wording-and-languages)). On a theme switch the component is cleaned up and rendered again |
 | `basePath` | The mount prefix, for requests to your own endpoints |
 | `sessionId` / `callId` | The chat and the tool call the component belongs to |
 | `live` | `true` when the result just arrived, `false` when a reopened chat replays it, e.g. to hold back something costly until a click |

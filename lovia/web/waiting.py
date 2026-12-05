@@ -441,20 +441,27 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
 _LOST = "Interrupted: the server went down before this tool returned; its outcome is unknown."
 
 
-async def settle_task_leftovers(deps: RouterDeps) -> None:
-    """Fold the runs a dead process left in subagent task chats into those
-    chats, and drop their checkpoints. Call once at startup, after
-    ``sweep_stale_runs``.
+async def settle_leftovers(deps: RouterDeps) -> None:
+    """Settle the runs a dead process left behind. Call once at startup,
+    after ``sweep_stale_runs``.
 
-    A task's run is nobody's to resume: the run that awaited it went with the
-    process, and its chat takes no message. A live process settles one as it
-    ends (the supervisor's ``finally``); this is for the ones a kill left. The
-    chat keeps what was done, and a follow-up from its parent goes on from it.
+    * A run that completed but died before its Session append: its result is
+      saved into its chat, in any chat. Its checkpoint is the only copy, and
+      every later path that meets a completed checkpoint just drops it.
+    * A subagent task chat's unfinished run: folded into the chat as it
+      stands. It is nobody's to resume: the run that awaited it went with the
+      process, and its chat takes no message. A live process settles one as
+      it ends (the supervisor's ``finally``); this is for the ones a kill
+      left. The chat keeps what was done, and a follow-up from its parent
+      goes on from it.
+
+    An ordinary chat's unfinished run is left as it is: its person continues
+    it (a reconnect, or their next message).
     """
     store, session = deps.store, deps.session
     if store.checkpointer is None:
         return
-    for sid, run_id in await store.task_run_pointers():
+    for sid, run_id, task in await store.run_pointers():
         try:
             snapshot = await store.checkpointer.load(run_id)
             if (
@@ -462,10 +469,10 @@ async def settle_task_leftovers(deps: RouterDeps) -> None:
                 and snapshot is not None
                 and snapshot.status == "completed"
             ):
-                # Finished, but the process died before its Session append:
-                # the core's replay of a completed run saves it (once,
+                # The core's replay of a completed run saves it (once,
                 # whatever was saved) and drops the checkpoint. The agent
                 # only names the run; a replay calls no model.
+                record = await store.get_active_record_id(sid, run_id)
                 await Runner.run(
                     Agent(name=snapshot.agent_name),
                     "",
@@ -477,6 +484,10 @@ async def settle_task_leftovers(deps: RouterDeps) -> None:
                         delete_on_success=True,
                     ),
                 )
+                # ``sweep_stale_runs`` called it interrupted.
+                await store.finish_run(record, status="completed")
+            elif not task and snapshot is not None:
+                continue
             elif (
                 session is not None
                 and snapshot is not None
@@ -498,7 +509,7 @@ async def settle_task_leftovers(deps: RouterDeps) -> None:
                 await store.checkpointer.delete(run_id)
             await store.clear_active_run_id(sid, expected=run_id)
         except Exception:  # noqa: BLE001 — one chat's leftover must not stop startup
-            log.warning("settling task chat %s's run failed", sid, exc_info=True)
+            log.warning("settling chat %s's leftover run failed", sid, exc_info=True)
 
 
 def _segment_meta(snapshot: RunSnapshot) -> JsonObject:

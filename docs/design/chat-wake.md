@@ -174,13 +174,8 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 | 父 → 运行中的子 | `send_to_subagent` | 可用于之前的 run 派出的子 agent（§3） |
 | 子 → 父，结束时 | 报告，唤醒父对话 | 不变 |
 | 子 → 人，运行中 | 审批 / `ask_human` 进父对话的任务托盘 | 不变 |
-<<<<<<< HEAD
 | 子 → 父，运行中 | 无 | **不做**（2026-12-05 改为 `send_to_parent`，见下） |
-| 父 → 已结束的子 | 无（web 里人可以在任务对话里继续说） | **继续它**（下文，Neo 2026-12-01 定为本轮做） |
-=======
-| 子 → 父，运行中 | 无 | **不做** |
 | 父 → 已结束的子 | 无（当时 web 里人可以在任务对话里继续说；2026-12-05 起不行，见文末） | **继续它**（下文，Neo 2026-12-01 定为本轮做） |
->>>>>>> 7c726c8f (feat(web): task chats are read-only; a task's run leaves no checkpoint and its background commands stop when it ends)
 
 **不给子 agent 加 `send_to_parent`。** Claude Code 有这个能力，Codex 和 OpenCode 都没有（Codex 明确规定发给根的消息不起回合）。不加的理由：子 agent 运行中的每条消息都会成为父对话的一次注入或唤醒，四个子 agent 各自报进度就是一场唤醒风暴；子 agent 想问父 agent，最自然的写法是带着问题结束，报告本身就是消息；需要人拍板的，审批和 `ask_human` 已经进托盘。
 
@@ -280,7 +275,7 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 
 - **任务对话对人只读。** 给子 agent 的指令都走主对话（父 agent 用 `send_to_subagent`）。服务端在消息进入对话的每个入口拒绝（`/api/chat`、`/api/chat/stream`、`/api/chat/inject`、`/rewind`、附件上传），统一返回 409 `task_chat_read_only`；审批、提问、停止、重连和查看照旧。页面上输入框换成一行说明（回主对话用顶栏已有的按钮），运行中 Stop 留在这一行的末尾。定时任务也不能以任务对话为固定对话：保存时同样 409，已存在的在触发时记一次失败并跳过；任务里的 `schedule_run` 改为每次新开对话。
 - **空闲的任务对话一律只追加。** `notify_chat` 最后一步按 `parent_id` 判断，不再看最近 run 的 `source`：人不会在那里起 run 了，嵌套任务的报告也不该在没人看的地方起 run。
-- **任务对话里的 run 结束时不留检查点，除非它在等卡片。** 被上限、出错或关服打断的 run 原先留着可恢复的检查点，可是没有人能续它：对话不收消息，等它的那个 `run_child` 已经拿到结局，`send_to_subagent` 则一直被"有未完成的工作"拒绝。现在 supervisor 在 `finally` 里把它像失败一样落进 Session、删检查点和指针（记录写 `failed`，关服的写 `interrupted`）；进程被杀留下的，启动时在 `sweep_stale_runs` 之后由 `settle_task_leftovers` 同样处理。父 agent 的后续消息于是直接在存下的 transcript 上起新的一段，报告里也告诉它可以这样做。`_unfinished` 和 `run_interrupted` 分支随之删掉；有 run 在跑或挂在卡片上时仍然拒绝。
+- **任务对话里的 run 结束时不留检查点，除非它在等卡片。** 被上限、出错或关服打断的 run 原先留着可恢复的检查点，可是没有人能续它：对话不收消息，等它的那个 `run_child` 已经拿到结局，`send_to_subagent` 则一直被"有未完成的工作"拒绝。现在 supervisor 在 `finally` 里把它像失败一样落进 Session、删检查点和指针（记录写 `failed`，关服的写 `interrupted`）；进程被杀留下的，启动时在 `sweep_stale_runs` 之后由 `settle_leftovers` 同样处理。父 agent 的后续消息于是直接在存下的 transcript 上起新的一段，报告里也告诉它可以这样做。`_unfinished` 和 `run_interrupted` 分支随之删掉；有 run 在跑或挂在卡片上时仍然拒绝。
 - **任务的后台命令随它的 run 结束。** 除了挂在卡片上，任务对话的 run 无论怎么结束（完成、失败、被打断、被人停止、被父 agent 取消），它起的后台命令都在 run 的任务结束前停掉（`ProcessWatcher.stop_running`），所以报告在停止之后才发出。工作区会话不关，后续消息可以再起命令；记录和日志保留，`ended_by` 为 `task_end`。停掉的命令不发退出通知，停止途中自己退出的也不发（按名字记在 `stopped_by` 里，和用户停止同一个办法）。普通对话的后台命令照旧跨 run 存活。
 - **评审后补的几条（2026-12-05）。** "卡片"只指审批和提问：工具自己抛 `RunSuspended`（`kind == "call"`）在任务对话里无人能续，按失败落盘。停止一个挂在卡片上的任务走 `stop_waiting`，那里同样停命令。`stop_running` 整体限时（`_TASK_END_TIMEOUT`），并把"shell 已退出、子进程还占着输出"的命令也停掉。启动清理遇到 `completed` 的检查点（结果还没写进 Session 进程就死了）时，用核心的已完成重放把它补进 Session，再删检查点。任务什么都没存下（首条提示被输入护栏拒绝）时，失败报告改说"另起一个子 agent"，不再建议 `send_to_subagent`。
 

@@ -9,6 +9,7 @@ import { cls } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { markupLabel, t } from '../core/i18n.js';
 import { html } from '../ui/preact-html.js';
+import { TabStrip } from '../ui/tab-strip.js';
 
 /**
  * @typedef {object} Head
@@ -46,40 +47,42 @@ export function drawPanelHead(root, h, on) {
     /** @type {'changes' | 'browse' | 'background'} */ mode,
     /** @type {string} */ name,
     /** @type {any} */ count = null,
-  ) => html`
-    <button
-      id=${`files-tab-${mode}`}
-      class=${cls('lv-files-tab', h.mode === mode && 'lv-active', mode !== 'background' && !h.files && 'lv-hidden')}
-      type="button"
-      role="tab"
-      aria-selected=${String(h.mode === mode)}
-      onClick=${() => on.tab(mode)}
-    >
+  ) => ({
+    value: mode,
+    id: `files-tab-${mode}`,
+    hidden: mode !== 'background' && !h.files,
+    label: html`
       <span>${name}</span>
       ${count}
-    </button>
-  `;
+    `,
+  });
+  const tabs = [
+    tab(
+      'changes',
+      markupLabel('files.changes', 'Changes'),
+      html`
+        <span id="files-changes-stat" class="lv-files-tab-stat">
+          ${h.added ? html`<span class="lv-add">${`+${h.added}`}</span>` : null}
+          ${h.removed ? html`<span class="lv-del">${`−${h.removed}`}</span>` : null}
+        </span>
+      `,
+    ),
+    tab('browse', markupLabel('files.tab', 'Files')),
+    tab(
+      'background',
+      markupLabel('bg.tab', 'Background'),
+      html`<span id="files-bg-count" class="lv-files-tab-count">${h.bgCount || null}</span>`,
+    ),
+  ];
   const list = t(h.listBeside ? 'files.hideList' : 'files.showList');
   render(
     html`
-      <div class="lv-files-tabs" role="tablist" aria-label="Panel">
-        ${tab(
-          'changes',
-          markupLabel('files.changes', 'Changes'),
-          html`
-            <span id="files-changes-stat" class="lv-files-tab-stat">
-              ${h.added ? html`<span class="lv-add">${`+${h.added}`}</span>` : null}
-              ${h.removed ? html`<span class="lv-del">${`−${h.removed}`}</span>` : null}
-            </span>
-          `,
-        )}
-        ${tab('browse', markupLabel('files.tab', 'Files'))}
-        ${tab(
-          'background',
-          markupLabel('bg.tab', 'Background'),
-          html`<span id="files-bg-count" class="lv-files-tab-count">${h.bgCount || null}</span>`,
-        )}
-      </div>
+      <${TabStrip}
+        label="Panel"
+        tabs=${tabs}
+        value=${h.mode}
+        onPick=${(/** @type {string} */ mode) => on.tab(/** @type {Head['mode']} */ (mode))}
+      />
       <div class="lv-files-head-actions">
         <!-- Only beside an open file, given room (styles.css) -->
         <button

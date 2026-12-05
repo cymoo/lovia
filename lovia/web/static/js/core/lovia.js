@@ -31,9 +31,15 @@ const host = {
   newChat: () => {},
   /** @param {string} _id @returns {Promise<void>} */
   openSession: async (_id) => {},
-  /** @param {string} _text @param {{ type: 'info' | 'error' }} _opts */
+  /** @param {string} _text @param {ToastOpts} _opts */
   toast: (_text, _opts) => {},
 };
+
+/**
+ * What `lovia.toast` hands the page: the public options, checked.
+ * @typedef {{ type: 'info' | 'error', timeout?: number,
+ *   action?: { label: string, run: () => void } }} ToastOpts
+ */
 
 /**
  * Supply the parts of the API the page implements.
@@ -156,7 +162,18 @@ export const lovia = Object.freeze({
     return host.openSession(String(id));
   },
   toast(text, opts) {
-    host.toast(String(text), { type: opts?.type === 'error' ? 'error' : 'info' });
+    /** @type {ToastOpts} */
+    const shown = { type: opts?.type === 'error' ? 'error' : 'info' };
+    const timeout = opts?.timeout;
+    if (typeof timeout === 'number' && timeout >= 0) shown.timeout = timeout;
+    const action = opts?.action;
+    if (action != null) {
+      if (typeof action.label !== 'string' || !action.label || typeof action.run !== 'function') {
+        throw new TypeError('lovia.toast: expected action { label, run }');
+      }
+      shown.action = { label: action.label, run: () => action.run() };
+    }
+    host.toast(String(text), shown);
   },
   fetch(path, init) {
     return request(appPath('fetch', path), init);

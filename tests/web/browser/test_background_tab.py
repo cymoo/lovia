@@ -186,6 +186,23 @@ def test_a_failure_while_the_list_is_away_is_flagged_until_seen(
     expect(button).to_have_text("1 background task ended")
 
 
+def test_a_failed_command_reads_the_same_in_its_card_and_its_row(
+    page: Any, site: Site
+) -> None:
+    # The card's mark said "Exit code 5" in amber; the row, "Failed · exit
+    # code 5" in red.
+    chat, gate = new_chat(), token()
+    site.start_command(chat, held_command(gate, code=5), "Lint")
+    open_chat(page, site, chat)
+    site.release(gate)
+    mark = page.locator("details.lv-process-card .lv-context-trigger")
+    expect(mark).to_have_text("Failed · exit code 5")
+    open_background(page)
+    expect(line(page, "Lint")).to_have_text("Failed · exit code 5")
+    red = line(page, "Lint").evaluate("el => getComputedStyle(el).color")
+    expect(mark).to_have_css("color", red)
+
+
 def test_a_task_that_fails_while_watched_is_flagged_too(page: Any, site: Site) -> None:
     chat, gate = new_chat(), site.model.gate()
     site.spawn(chat, "Doomed", Step(gate=gate, status=400))

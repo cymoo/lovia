@@ -118,8 +118,10 @@ def test_a_run_over_the_mark_draws_a_proactive_card_and_a_reload_keeps_it(
     badge = card.locator(".lv-context-badge")
     expect(badge).to_have_text(SHRANK)
     expect(badge).not_to_have_class(re.compile(r"--grow"))
+    # The view was over the stub's window before sending, and fixed before
+    # it was sent: no percentage past 100.
     expect(card.locator(".lv-context-detail")).to_have_text(
-        re.compile(r"^context was \d+% full · summary covers \d+ messages$")
+        re.compile(r"^context was over the limit · summary covers \d+ messages$")
     )
     live = card_text(page)
     check_summary(card)
@@ -155,10 +157,12 @@ def test_a_call_refused_as_over_the_window_draws_an_overflow_recovery_card(
     expect(trigger).to_have_class(re.compile(r"\blv-context-trigger--reactive\b"))
     expect(card.locator(".lv-context-flow")).to_have_text(FLOW)
     expect(card.locator(".lv-context-badge")).to_have_text(SHRANK)
-    # Every bullet the policy wrote, in its order.
+    # Every bullet the policy wrote, in its order. Refused as over the
+    # window: no percentage (it read "231% full", of half the 8K the
+    # refusal named).
     expect(card.locator(".lv-context-detail")).to_have_text(
         re.compile(
-            r"^context was \d+% full · summary covers \d+ messages"
+            r"^context was over the limit · summary covers \d+ messages"
             r" · older messages dropped without a summary$"
         )
     )

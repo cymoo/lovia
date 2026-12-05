@@ -376,7 +376,7 @@ internal. They moved into feature folders after 0.9.360:
 | `send(text)` | Send `text` as the user; while a run streams it is queued for the next turn |
 | `setDraft(text)` | Put `text` in the composer for the user to edit and send |
 | `newChat()` / `openSession(id)` | Show a new chat / chat `id`, closing any view |
-| `toast(text, { type })` | A transient notice; `type` is `"info"` (default) or `"error"` |
+| `toast(text, { type, timeout, action })` | A transient notice; `type` is `"info"` (default) or `"error"`; `timeout` is in ms (`0` keeps it until clicked); `action: { label, run }` adds a button that runs `run` and dismisses the notice |
 | `fetch(path, init)` | `fetch` for an app route — yours, or one of the [HTTP API](http-api.md)'s: `path` starts with `/` and gets the [path prefix](#serving-under-a-path-prefix); a 401 gets the page's sign-in handling |
 | `url(path)` | The URL of an app path, path prefix included — for `<img src>`, `EventSource`, links |
 | `t(key, params)` | A UI string in the page's language, including your [own keys](#wording-and-languages) |

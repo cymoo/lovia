@@ -155,6 +155,25 @@ test('actions reach the page, normalized', async () => {
   assert.ok(Object.isFrozen(state));
 });
 
+test('toast() passes a timeout and an action through, and nothing else', () => {
+  const calls = [];
+  configureLovia({ toast: (text, opts) => calls.push([text, opts]) });
+  const ran = [];
+  const action = { label: 'Undo', run() { ran.push(this === action); } };
+  lovia.toast('Archived', { timeout: 0, action, key: 'k', type: 'success' });
+  lovia.toast('Saved', { timeout: -1 }); // not a timeout: the default
+  const [[text, opts], [, plain]] = calls;
+  assert.equal(text, 'Archived');
+  assert.deepEqual(Object.keys(opts), ['type', 'timeout', 'action']);
+  assert.equal(opts.type, 'info');
+  assert.equal(opts.timeout, 0);
+  assert.equal(opts.action.label, 'Undo');
+  opts.action.run();
+  assert.deepEqual(ran, [true]); // called as the caller's method
+  assert.deepEqual(plain, { type: 'info' });
+  assert.throws(() => lovia.toast('x', { action: { label: 'Go' } }), /expected action \{ label, run \}/);
+});
+
 test('url() turns an app path into a URL under the mount prefix', () => {
   try {
     assert.equal(lovia.url('/api/events'), '/api/events');

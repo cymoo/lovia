@@ -605,10 +605,16 @@ class Compaction:
         # decisions worth surfacing — the calibration ratio stays internal.
         # The token numbers describe this call; the decision counts are
         # cumulative session state, and say so.
+        # The fill is against the model's window, as the UI's ring shows it —
+        # not the budget's usable share, which a small window halves. Past
+        # the window, or refused as over it, a percentage says nothing.
         detail: list[str] = []
         if budget is not None:
-            pct = round(budget.pressure(tokens_before) * 100)
-            detail.append(f"context was {pct}% full")
+            if req.overflow or window is None or tokens_before > window:
+                detail.append("context was over the limit")
+            else:
+                pct = round(100 * tokens_before / window)
+                detail.append(f"context was {pct}% full")
         if state.offloaded:
             detail.append(
                 f"{_plural(len(state.offloaded), 'tool result')} offloaded in total"

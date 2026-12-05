@@ -377,15 +377,22 @@ def test_window_lovia_toast_passes_the_text_and_whether_it_is_an_error(
     expect(toasts(page).last).to_have_class(re.compile(r"\blv-toast-info\b"))
 
 
-def test_window_lovia_toast_takes_no_key_timeout_or_action(page: Any) -> None:
+def test_window_lovia_toast_takes_a_timeout_and_an_action_but_no_key(
+    page: Any,
+) -> None:
     page.evaluate(
         """() => {
-            window.lovia.toast('One', { key: 'k' });
+            window.lovia.toast('One', { key: 'k', timeout: 1000 });
             window.lovia.toast('Two', { key: 'k', timeout: 0,
-                action: { label: 'Go', run() {} } });
+                action: { label: 'Go', run() { window.__went = true; } } });
         }"""
     )
     assert texts(page) == ["One", "Two"]  # not one notice updated
-    expect(page.locator(".lv-toast-action")).to_have_count(0)
+    one, two = toasts(page).filter(has_text="One"), toasts(page).filter(has_text="Two")
+    tick(page, 1100)
+    expect(one).not_to_have_class(SHOWN)  # its own timeout, not the default
     tick(page, TIMEOUT + 100)
-    expect(toasts(page).filter(has_text="Two")).not_to_have_class(SHOWN)
+    expect(two).to_have_class(SHOWN)  # 0: stays until used
+    two.get_by_role("button", name="Go").click()
+    assert page.evaluate("() => window.__went") is True
+    expect(two).not_to_have_class(SHOWN)

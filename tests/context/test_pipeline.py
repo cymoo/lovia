@@ -284,6 +284,37 @@ async def test_notice_describes_the_burst_it_reports():
     assert second.tokens_before > second.tokens_after
 
 
+def _fill_line(res: ContextResult) -> str:
+    return next(d for d in res.detail if d.startswith("context was "))
+
+
+async def test_the_fill_line_is_the_window_the_ring_shows():
+    # The composer's ring shows the prompt against the model's window; the
+    # card says the same. Not against the room left after the output
+    # reserve: on a 10K window that is 5K, and a prompt that fit read "140%".
+    pipeline = Compaction(context_window=10_000, summarizer=FakeSummarizer())
+    res = await pipeline.compact(req([user("x" * 400) for _ in range(70)]))
+    assert res.compacted is True and res.window == 10_000
+    assert res.tokens_before is not None and 5_000 < res.tokens_before < 10_000
+    pct = round(100 * res.tokens_before / 10_000)
+    assert _fill_line(res) == f"context was {pct}% full"
+
+
+async def test_past_the_window_the_fill_line_says_so_instead_of_a_percent():
+    entries = [user("x" * 400) for _ in range(200)]  # ~20K tokens
+    pipeline = Compaction(context_window=10_000, summarizer=FakeSummarizer())
+    # Over the window before sending, and refused as over it.
+    for overflow in (False, True):
+        res = await pipeline.compact(req(entries, overflow=overflow))
+        assert res.compacted is True
+        assert _fill_line(res) == "context was over the limit"
+    # Refused with no window known: over whatever the limit was.
+    res = await Compaction(summarizer=FakeSummarizer()).compact(
+        req(entries, overflow=True)
+    )
+    assert _fill_line(res) == "context was over the limit"
+
+
 async def test_decisions_are_monotonic_and_prefix_stable_across_growth():
     """The headline cache-stability property: decisions only accumulate, and a
     non-compacting turn's view extends the previous turn's view verbatim."""

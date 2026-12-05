@@ -209,6 +209,24 @@ def test_the_note_is_asked_again_when_another_chat_of_the_project_opens(
     expect(page.locator(NOTE)).to_be_hidden()
 
 
+def test_a_switch_to_another_folder_asks_once(page: Any, site: Site) -> None:
+    ids = site.chats(chat("In ws", root=site.ws), chat("In other", root=site.other))
+    mcp_file(site.other, PENDING)
+    opened(page, site, ids["In ws"])
+    asked: list = []
+    page.on(
+        "request",
+        lambda r: (
+            asked.append(r.url.split("?")[1]) if "/project/mcp?" in r.url else None
+        ),
+    )
+    with page.expect_response(LISTING):
+        page.evaluate("id => window.lovia.openSession(id)", ids["In other"])
+    expect(page.locator(NOTE_TEXT)).to_have_text(says(2))
+    settle(page)
+    assert asked == [f"session={ids['In other']}"]
+
+
 def test_a_new_chat_in_the_project_is_asked_again(page: Any, site: Site) -> None:
     ids = two_chats_in_ws(site)
     opened(page, site, ids["First"])

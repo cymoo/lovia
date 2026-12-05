@@ -46,6 +46,20 @@ async function refresh() {
   renderNote();
 }
 
+let _queued = false;
+/**
+ * One refresh for every reason given in the same turn: a switch to a chat in
+ * another folder changes both the chat and the folder.
+ */
+function queueRefresh() {
+  if (_queued) return;
+  _queued = true;
+  queueMicrotask(() => {
+    _queued = false;
+    void refresh();
+  });
+}
+
 function renderNote() {
   const note = document.getElementById('mcp-pending');
   if (!note) return;
@@ -74,9 +88,9 @@ export function initProjectMcp() {
   // Another chat is open (the file may have changed since the last one, in
   // the same directory), the chat's directory changed, a run that may have
   // edited the file ended, or Settings switched a server.
-  store.on('session-id', refresh);
-  store.on('workspace-scope-changed', refresh);
-  store.on('run-end', refresh);
-  store.on('project-mcp-changed', refresh);
+  store.on('session-id', queueRefresh);
+  store.on('workspace-scope-changed', queueRefresh);
+  store.on('run-end', queueRefresh);
+  store.on('project-mcp-changed', queueRefresh);
   refresh();
 }

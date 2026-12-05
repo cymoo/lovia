@@ -523,11 +523,41 @@ _INSTRUCTIONS_BOUNDED = (
 
 _INSTRUCTIONS_DETACHED = (
     _INSTRUCTIONS_COMMON
-    + "\nYou may end your reply while subagents run. With nothing else to "
-    "do, end it, say what you started, and take each report up when it "
-    "arrives. Call `wait_subagents` only when a later step of this reply "
-    "needs a result."
+    + "\nEach report is delivered to you as a message on its own, so you may "
+    "end your reply while subagents run. With nothing else to do, end it, "
+    "say what you started, and take each report up when it arrives. Call "
+    "`wait_subagents` only when a later step of this reply needs a result."
 )
+
+# Detached mode: the report comes without a wait, so the tool results that
+# would otherwise invite one say so instead.
+_COMES_ON_ITS_OWN = (
+    "Each report is delivered to you as a message on its own: go on with "
+    "other work or end your reply"
+)
+
+
+def _at_capacity(live: list[_Record], then: str, *, detached: bool) -> str:
+    """The refusal at ``max_concurrent``; ``then`` is what to do again."""
+    if detached and all(r.token.is_cancelled for r in live):
+        # A cancelled child sends no report, so none would come to retry on.
+        return (
+            f"At the limit of {len(live)} running subagents "
+            f"({_running_summary(live)}). A slot frees as soon as a stopping "
+            f"one ends, with no report: {then} again shortly, or "
+            "wait_subagents for it first."
+        )
+    if detached:
+        return (
+            f"At the limit of {len(live)} running subagents "
+            f"({_running_summary(live)}). {_COMES_ON_ITS_OWN}, and {then} "
+            "after one finishes, or cancel one now."
+        )
+    return (
+        f"At capacity ({len(live)} subagents running: "
+        f"{_running_summary(live)}). wait_subagents for one to "
+        f"finish, or cancel one, then {then} again."
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -985,11 +1015,7 @@ class Subagents:
                 )
             live = registry.live()
             if len(live) >= self.max_concurrent:
-                return (
-                    f"At capacity ({len(live)} subagents running: "
-                    f"{_running_summary(live)}). wait_subagents for one to "
-                    "finish, or cancel one, then spawn again."
-                )
+                return _at_capacity(live, "spawn", detached=self.deliver is not None)
             seed: ForkSeed | None = None
             if kind == "fork":
                 seed = ctx._fork_seed() if ctx._fork_seed is not None else None
@@ -1032,8 +1058,14 @@ class Subagents:
             name=_SPAWN,
             description=(
                 "Start a background subagent on a task and return immediately "
-                "with its id. It runs on its own; its report arrives as a "
-                "later message (or via wait_subagents)."
+                "with its id. It runs on its own; "
+                + (
+                    "its report is delivered to you as a message when it "
+                    "finishes, with no wait needed."
+                    if self.deliver is not None
+                    else "its report arrives as a later message (or via "
+                    "wait_subagents)."
+                )
             ),
             parameters={
                 "type": "object",
@@ -1078,10 +1110,8 @@ class Subagents:
             )
         live = registry.live()
         if len(live) >= self.max_concurrent:
-            return (
-                f"At capacity ({len(live)} subagents running: "
-                f"{_running_summary(live)}). wait_subagents for one to "
-                f"finish, or cancel one, then send to {rec.id} again."
+            return _at_capacity(
+                live, f"send to {rec.id}", detached=self.deliver is not None
             )
         recalled = rec.child is None
         if rec.child is None and rec.fork:
@@ -1205,8 +1235,14 @@ class Subagents:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     running = [r for r in targets if not r.ended]
+                    summary = _running_summary(running)
+                    if self.deliver is not None:
+                        return (
+                            f"Timed out; still running: {summary}. "
+                            f"{_COMES_ON_ITS_OWN} rather than wait again."
+                        )
                     return (
-                        f"Timed out; still running: {_running_summary(running)}. "
+                        f"Timed out; still running: {summary}. "
                         "Keep working and check again, or cancel_subagent."
                     )
                 if ctx.cancel_token.is_cancelled:
@@ -1339,6 +1375,8 @@ class Subagents:
                     "Do not finish your reply while they run — wait_subagents "
                     "or cancel_subagent first."
                 )
+            else:
+                lines.append("Their reports are delivered to you as messages.")
             text = "<system-reminder>\n" + "\n".join(lines) + "\n</system-reminder>"
             return [InputEntry(role="user", content=text)]
 

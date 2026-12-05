@@ -521,8 +521,8 @@ def _render_command_result(result: Any, ctx: RunContext[Any]) -> Any:
     if isinstance(result, ProcessStart):
         return (
             f"started background process {result.process_id} "
-            f"(pid {result.pid}). Poll read_process_output"
-            f"('{result.process_id}') for its output; "
+            f"(pid {result.pid}). read_process_output"
+            f"('{result.process_id}') reads its output; "
             f"kill_process('{result.process_id}') stops it."
         )
     if not isinstance(result, CommandResult):
@@ -661,8 +661,7 @@ def _render_process_output(result: Any, ctx: RunContext[Any]) -> Any:
         "exit code.\n"
         "- Returns immediately — it reports what is there now, never waits "
         "for more. If a just-started process shows no output yet, do other "
-        "work (or briefly `sleep`) before reading again rather than polling "
-        "in a tight loop.\n"
+        "work before reading again rather than polling in a tight loop.\n"
         "- Reading an exited process is fine: it reports the exit code and "
         "whatever output remains.\n"
         "- Between reads only the newest output is buffered (older text is "

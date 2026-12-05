@@ -979,6 +979,7 @@ def test_build_agent_declares_render_surface(
 
     from lovia.run_context import RunContext
     from lovia.web import SURFACE_NOTE
+    from lovia.web.processes import EXIT_WAKE_NOTE
 
     monkeypatch.chdir(tmp_path)
     agent = builder.build_agent(_DEPLOY, ChatStore.in_memory(), _provider())
@@ -986,6 +987,34 @@ def test_build_agent_declares_render_surface(
     ctx = RunContext(deps=None, entries=[], agent=agent)
     system_prompt = asyncio.run(agent.render_system_prompt(ctx))
     assert SURFACE_NOTE in system_prompt
+    # A command's exit wakes the chat (web/processes.py): no sleeping on it.
+    assert EXIT_WAKE_NOTE in system_prompt
+
+
+def test_a_fork_is_told_its_chat_is_not_woken_by_a_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A fork runs on the parent's very system prompt (prompt cache), and a
+    # task chat is not woken once its report is out: the note says so.
+    import asyncio
+
+    from lovia.run_context import RunContext
+    from lovia.web.processes import EXIT_WAKE_NOTE
+    from lovia.web.subagents import as_fork
+
+    monkeypatch.chdir(tmp_path)
+    agent = builder.build_agent(_DEPLOY, ChatStore.in_memory(), _provider())
+    fork = as_fork(agent)
+
+    def prompt(a: Agent) -> str:
+        return asyncio.run(
+            a.render_system_prompt(RunContext(deps=None, entries=[], agent=a))
+        )
+
+    assert prompt(fork) == prompt(agent)
+    assert EXIT_WAKE_NOTE in prompt(fork)
+    assert "unless another agent started you" in EXIT_WAKE_NOTE
+    assert "read its output before your final message" in EXIT_WAKE_NOTE
 
 
 def test_a_profiles_max_tokens_rides_on_its_provider() -> None:

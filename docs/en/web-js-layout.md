@@ -22,7 +22,8 @@ a tool.
 ## The layout
 
 `main.js` stays at the top of `js/`. Beside it, `core/` holds what the whole
-app runs on (the API client, the store, translations, the `window.lovia`
+app runs on (the API client, the store, translations — `i18n.js`, with its
+English and Chinese strings in `i18n/` — the `window.lovia`
 surface, the views router, the chat's directories); `ui/` the shared building
 blocks (icons, menus and dialogs, toasts, Preact helpers). The rest is one
 folder per part of the page: `chat/` (the transcript, with `composer/`,

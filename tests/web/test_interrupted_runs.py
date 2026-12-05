@@ -707,3 +707,35 @@ async def test_a_discarded_run_takes_what_waited_with_it(monkeypatch) -> None:
         await _wait_run(ac, "s1", gone=True)
     assert _said(provider) == ["anew"]
     assert NEWS not in repr(await store.session.load("s1"))
+
+
+async def test_a_report_does_not_lift_a_limit_met_while_it_was_checked() -> None:
+    """The report set out to continue a run a failure cut. While its
+    run_deps hook ran, the person continued that run and it met its turn
+    limit: the report waits with it, and grants no fresh allowance."""
+    from lovia.checkpointer import RunHead
+
+    store = ChatStore.in_memory()
+    await _cut_off_by_shutdown(store, key="bot", name="bot", why="ProviderError")
+
+    async def meanwhile(trigger) -> None:  # type: ignore[no-untyped-def]
+        if trigger.source.startswith("subagent-report"):
+            await store.checkpointer.append(
+                "run-1",
+                [],
+                RunHead(
+                    agent_name="bot",
+                    usage=Usage(),
+                    turns=2,
+                    status="interrupted",
+                    error={"type": "MaxTurnsExceeded", "message": "out of turns"},
+                ),
+            )
+
+    provider = ScriptedProvider([text("never")])
+    app = _app(Agent(name="bot", model=provider), store=store, run_deps=meanwhile)
+    async with _client(app) as ac:
+        await subagent_deliver(app.state.deps)(_report("s1", text=NEWS))
+        assert (await ac.get("/api/runs")).json() == []
+    assert provider.calls == []
+    assert await _waiting_with_run(store) == [NEWS]

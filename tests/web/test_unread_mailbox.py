@@ -357,3 +357,43 @@ async def test_without_a_checkpointer_a_stops_report_comes_after_the_run() -> No
     assert entries[-1] == InputEntry(
         role="user", content="[subagent t1] findings", origin="subagent"
     )
+
+
+async def test_a_shutdown_leaves_the_unread_report_with_the_run_it_cut() -> None:
+    """The cut run stays resumable, and the report it had not read was
+    dropped with its mailbox: it waits on the run's record instead, and the
+    run reads it, once, when it is resumed after the restart."""
+    from lovia.web.waiting import find_interrupted, resume_interrupted
+
+    wait, entered, release = _gated_tool()
+    provider = ScriptedProvider([call("wait", {}), text("noted")])
+    agent = Agent(name="bot", model=provider, tools=[wait])
+    store = ChatStore.in_memory()
+    deps = create_app(agent, store=store, titles=False).state.deps
+    await deps.store.upsert("s12", agent="bot", title="chat")
+    await _start(deps, agent, "s12", "go")
+    await asyncio.wait_for(entered.wait(), 5)
+    deps.supervisor.get("s12").inject("[subagent t1] findings", origin="subagent")
+    closing = asyncio.create_task(deps.supervisor.shutdown(grace=5.0))
+    await asyncio.sleep(0)  # the run is told to stop, then its tool returns
+    release.set()
+    await closing
+
+    (record,) = await store.list_runs()
+    assert record.status == "interrupted"
+    assert [e["content"] for e in record.waiting_for["queued"]] == [
+        "[subagent t1] findings"
+    ]
+    assert await store.session.load("s12") == []
+
+    again = create_app(agent, store=store, titles=False).state.deps  # the restart
+    interrupted = await find_interrupted(again, "s12")
+    assert interrupted is not None
+    await resume_interrupted(again, "s12", interrupted, message="go on")
+
+    async def finished() -> bool:
+        return [r.status for r in await store.list_runs()] == ["completed"]
+
+    await _poll(finished)
+    said = [str(m.content) for m in provider.calls[-1] if m.role == "user"]
+    assert said == ["go", "[subagent t1] findings", "go on"]

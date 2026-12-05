@@ -354,6 +354,10 @@ async def resume_interrupted(
         # checkpoint: what is queued for that card must not be bypassed.
         if await find_waiting(deps, sid) is not None:
             return None
+        # ...or resumed and cut off by a limit since: only a person's message
+        # lifts one (the caller's, a report's, waits with the run).
+        if origin != "user" and interrupted_by(current) in ("max_turns", "budget"):
+            return None
         return await deps.supervisor.start_resume(
             session_id=sid,
             agent=agent,

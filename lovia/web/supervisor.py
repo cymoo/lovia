@@ -1480,8 +1480,20 @@ class RunController:
                     source=self.source,
                 ),
             )
-            if unread:
+            shut_down = self.supervisor._closing or (
+                self.cancel.is_cancelled and not self._user_cancelled
+            )
+            if unread and not shut_down:
                 self.supervisor._redeliver_later(sid, unread)
+            elif status == "interrupted" and not settled:
+                # A shutdown delivers nothing again, and left the run to be
+                # resumed: what it had not read waits on its record, now
+                # that the record reads "interrupted" (queue_for_run).
+                for item in unread:
+                    try:
+                        await store.queue_for_run(record_id, _queued_entry(item))
+                    except Exception as exc:  # pragma: no cover - defensive
+                        log.warning("run record write failed for %s: %s", sid, exc)
             if (
                 self.is_task
                 and status != "waiting"
@@ -1503,7 +1515,9 @@ class RunController:
         is written (:func:`~lovia.web.notify.redeliver`): a report or an exit
         notice. A person's or a schedule's message is dropped, as on a stop
         of a waiting run: no guardrail saw it, and the page shows it unsent.
-        Nothing goes on a shutdown, nor out of a chat being deleted.
+        On a shutdown nothing is delivered again: it waits with a run left
+        resumable, and is dropped otherwise (the caller's call). Nothing
+        goes out of a chat being deleted.
 
         Only what goes is taken out: a task's mailbox is its parent's
         ``send_to_subagent`` channel too (``ChildSpec.mailbox``), and the
@@ -1512,12 +1526,9 @@ class RunController:
         from .waiting import KEPT_ORIGINS
 
         unread = self.mailbox.pending()
-        shutdown = self.supervisor._closing or (
-            self.cancel.is_cancelled and not self._user_cancelled
-        )
         kept = (
             []
-            if shutdown or self._discard_partial
+            if self._discard_partial
             else [
                 i
                 for i in unread

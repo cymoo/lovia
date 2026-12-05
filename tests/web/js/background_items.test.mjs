@@ -80,7 +80,7 @@ test('how a command ended', () => {
   assert.deepEqual([state(done('a', 0)).state, state(done('a', 0)).failed], ['completed', false]);
   assert.deepEqual([state(done('a', 2)).state, state(done('a', 2)).failed], ['failed', true]);
   const killed = { status: 'killed', exit_code: -9 };
-  for (const by of ['user', 'model', 'shutdown', 'closed']) {
+  for (const by of ['user', 'model', 'rewind', 'shutdown', 'closed']) {
     const item = state(cmd('a', { ...killed, ended_by: by }));
     assert.deepEqual([item.state, item.failed, item.endedBy], ['stopped', false, by]);
   }

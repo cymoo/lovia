@@ -6,6 +6,8 @@ import asyncio
 import base64
 import binascii
 import json
+import logging
+import re
 import time
 from typing import Any, cast
 from weakref import WeakValueDictionary
@@ -21,7 +23,12 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 from ...checkpointer import RunSnapshot
 from ...parts import ImagePart
 from ...plugins import todos_from_entries
-from ...transcript import InputEntry, ToolResultEntry, entries_to_messages
+from ...transcript import (
+    InputEntry,
+    ToolResultEntry,
+    TranscriptEntry,
+    entries_to_messages,
+)
 from ...types import JsonObject
 from ..errors import WebError, task_chat_read_only
 from ..followups import FollowupRequest
@@ -52,6 +59,7 @@ from ..schemas import (
     TodosResponse,
 )
 from ...runtime.loop import pending_tool_calls
+from ..subagents import stop_rewound
 from ..supervisor import RunController, agent_grant_context
 from ..titles import provisional_title
 from ..waiting import RESUMABLE, find_waiting, interrupted_by
@@ -74,6 +82,8 @@ from .serialization import (
     user_turn_refs,
     view_messages,
 )
+
+log = logging.getLogger(__name__)
 
 
 def _waits_on(waiting_for: JsonObject | None) -> WaitsOn | None:
@@ -103,6 +113,43 @@ def _in_flight(snapshot: RunSnapshot) -> Run:
     so its turns get no ref until it finishes (the stream's refs frame) — a ref
     never names a turn its run has not written yet."""
     return Run(None, list(snapshot.entries))
+
+
+# What a tool result says of the background work its call started: a task
+# leg (spawn_subagent, or send_to_subagent going on with a finished task; see
+# plugins/subagents.py) and a command (the shell tool, workspace/tools.py).
+# By what the result names, not by call id: some providers reuse those.
+# tests/web pins these to the texts.
+_LEG_STARTED = re.compile(
+    r"Subagent t\d+ (?:\(.*?\) started in the background|continues with your "
+    r"message) \[spawn ([0-9a-f]+)\]"
+)
+_COMMAND_STARTED = re.compile(r"started background process (\S+) ")
+
+
+async def _stop_cut_work(
+    deps: RouterDeps, session_id: str, cut: list[TranscriptEntry]
+) -> None:
+    """Stop the background work the tool calls in ``cut`` started, a rewind
+    having taken them out of the chat: such work belongs to the call that
+    started it, and nothing left in the chat would know its report or its
+    exit notice. What the calls of the kept part started goes on.
+
+    Never raises: the rewind is done by now."""
+    results = [e.output for e in cut if isinstance(e, ToolResultEntry)]
+    try:
+        spawns = {m[1] for out in results if (m := _LEG_STARTED.match(out))}
+        if spawns:
+            await stop_rewound(deps, session_id, spawns)
+        commands = {m[1] for out in results if (m := _COMMAND_STARTED.match(out))}
+        if commands:
+            await deps.processes.stop_running(session_id, cut=commands)
+    except Exception:  # noqa: BLE001 — best effort
+        log.warning(
+            "rewind of %s: could not stop what its cut turns started",
+            session_id,
+            exc_info=True,
+        )
 
 
 async def _session_view(
@@ -721,6 +768,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
         # ordinal mapping agrees with what the client saw. Read-only for now:
         # nothing is destroyed until the ordinal validates.
         ckpt_user_turns = 0
+        dropped: list[TranscriptEntry] = []  # the checkpoint's, cut whole
         runs = segments_runs(await session.segments(session_id))
         entries = [e for run in runs for e in run.entries]
         stale = await store.get_active_run_id(session_id)
@@ -733,6 +781,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                     if isinstance(e, InputEntry) and e.role == "user"
                 )
                 runs.append(_in_flight(snapshot))
+                dropped = list(snapshot.entries)
         user_turn = req.user_turn
         if req.ref is not None:
             refs = user_turn_refs(runs)
@@ -762,6 +811,8 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                 await store.checkpointer.delete(stale)
             await store.clear_active_run_id(session_id, expected=stale)
         removed = 0 if cut is None else await rewind(session_id, keep_entries=cut)
+        gone = [] if cut is None else entries[cut:]
+        await _stop_cut_work(deps, session_id, gone + dropped)
         meta = await store.get(session_id)
         now = time.time()
         view, _, _ = await _session_view(

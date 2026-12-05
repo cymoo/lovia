@@ -29,7 +29,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..agent import Agent
@@ -212,6 +212,15 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
     """
 
     async def run_child(spec: ChildSpec) -> "RunResult":
+        # Known from before anything awaits, so a rewind that cuts the spawn
+        # finds the leg however far it has got (see ``stop_rewound``).
+        deps._task_legs[spec.spawn_id] = False
+        try:
+            return await run_leg(spec)
+        finally:
+            del deps._task_legs[spec.spawn_id]
+
+    async def run_leg(spec: ChildSpec) -> "RunResult":
         from ..runtime.result import RunResult
         from .titles import provisional_title
 
@@ -353,6 +362,8 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         async with gate as alive:
             if not alive:
                 raise RunCancelled("the chat that spawned this task was deleted")
+            if deps._task_legs[spec.spawn_id]:  # while run_deps ran
+                raise RunCancelled(_REWOUND)
             if task is None:
                 try:
                     if spec.seed is not None:
@@ -488,6 +499,10 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         if (me := asyncio.current_task()) is not None:
             deps.supervisor.reports(me)
         watcher = asyncio.create_task(watch_token())
+        if deps._task_legs[spec.spawn_id]:
+            # Rewound between the look above and the start: the rewind found
+            # no run to stop.
+            deps.supervisor.cancel(child_sid, reason=_REWOUND)
         try:
             # Across suspensions: a card nobody answered in time suspends the
             # task, and answering it (in its chat, or in the tray of the chat
@@ -505,6 +520,10 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             child_sid,
             final.final_status if final is not None else "stopped while waiting",
         )
+        if deps._task_legs[spec.spawn_id]:
+            # However it ended, a stop being cooperative: the chat that would
+            # read its report no longer spawned it.
+            raise RunCancelled(_REWOUND)
         # A shutdown's stop is nobody's choice, unlike a cancel: the parent
         # is told, as of any cut, or after the restart it waits for a task
         # that is no longer running.
@@ -539,6 +558,30 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
         )
 
     return run_child
+
+
+_REWOUND = "its spawn was rewound out of the chat"
+
+
+async def stop_rewound(
+    deps: "RouterDeps", parent: str, spawn_ids: Collection[str]
+) -> None:
+    """Stop the tasks of chat ``parent`` that the spawns ``spawn_ids``
+    started, a rewind having cut those spawns out of it: each as a person's
+    stop of it would, and with no report. Their chats stay."""
+    for spawn_id in deps._task_legs.keys() & spawn_ids:
+        deps._task_legs[spawn_id] = True
+    for row in await deps.store.list_children(parent):
+        if row.origin_ref not in spawn_ids:
+            continue
+        try:
+            if deps.supervisor.cancel(row.id, reason=_REWOUND):
+                continue
+            # Suspended on a card: no run to cancel, so stop the waiting one.
+            if (waiting := await find_waiting(deps, row.id)) is not None:
+                await stop_waiting(deps, waiting)
+        except Exception:  # noqa: BLE001 — the rewind itself stands
+            log.warning("could not stop rewound task %s", row.id, exc_info=True)
 
 
 def _wire(deps: "RouterDeps") -> int:

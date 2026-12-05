@@ -7,13 +7,7 @@ import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from '../c
 import { toast } from '../ui/toast.js';
 import { api, apiError, basePath, readSSE } from '../core/api.js';
 import { copyToClipboard } from '../ui/copy.js';
-import {
-  forkChat,
-  liveTasks,
-  loadSessions,
-  offerToStop,
-  offerToStopTasks,
-} from '../sidebar/sessions.js';
+import { forkChat, loadSessions, offerToStopTasks } from '../sidebar/sessions.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, noteChanged } from '../files/changed-files.js';
@@ -304,15 +298,11 @@ async function rewindTo(node, message) {
   // Before the rewind: a chat from before chats had a directory picks one
   // first, or the turns after this one would go with nothing to replace them.
   if (!(await ensureLinked())) return false;
-  const sid = store.sessionId;
-  // Tasks the replaced reply started keep running, and would report into the
-  // new one: offer to stop them, as a stop does (all of the chat's live
-  // tasks; a stopped one sends no report). Looked up alongside the rewind:
-  // before the new reply exists, and with no pause between rewind and resend.
-  const tasks = sid ? liveTasks(sid) : Promise.resolve([]);
+  // The server stops the tasks and background commands the replaced turns
+  // started; what earlier turns started goes on, so there is nothing to offer.
   try {
     const res = await api.rewindSession(
-      sid,
+      store.sessionId,
       ref ? { ref } : { user_turn: Number(userTurn) },
     );
     renderHistory(res.entries || []);
@@ -325,7 +315,6 @@ async function rewindTo(node, message) {
   document.getElementById('empty-state')?.remove();
   appendUserTurn(message);
   runStream(message); // fire-and-forget: its own finally restores the UI
-  void tasks.then(offerToStop);
   return true;
 }
 

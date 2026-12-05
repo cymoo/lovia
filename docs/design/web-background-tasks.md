@@ -288,3 +288,5 @@ class ProcessChunk:
 第 2 步是公开行为变化（`Workspace` 协议多两个方法，`ProcessStatus` 多字段）。1.0 之前，补丁版本直接改，不留兼容层。
 
 2026-12-05 起：子任务的对话对人只读，子任务起的后台命令随它的 run 结束而停止（`ended_by: "task_end"`，界面显示「随任务结束」），不再跨 run 存活；普通对话的不变。见 [chat-wake.md](chat-wake.md) 文末「任务对话只读」。
+
+同日（#727）：回退把一次工具调用切出对话时，它起的子任务和后台命令一并停止（命令的 `ended_by: "rewind"`，界面显示「随回退结束」）。见 [chat-wake.md](chat-wake.md) 文末「回退停掉被切掉的调用起的后台工作」。

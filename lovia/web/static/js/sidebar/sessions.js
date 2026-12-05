@@ -498,7 +498,7 @@ async function stopTasks(ids) {
  * @param {string} sid
  * @returns {Promise<string[]>}
  */
-export async function liveTasks(sid) {
+async function liveTasks(sid) {
   try {
     // Runs fetched now, not the cached set: a task started a moment ago may
     // not be in it yet.
@@ -517,7 +517,7 @@ export async function liveTasks(sid) {
  * Say that tasks still run, and offer to stop them.
  * @param {string[]} live task ids (from liveTasks)
  */
-export function offerToStop(live) {
+function offerToStop(live) {
   if (!live.length) return;
   toast(t('toast.tasksStillRunning', { n: live.length }), {
     timeout: 10_000,

@@ -105,8 +105,10 @@ still running in the background: two tasks and two commands.*
   subagents. When a subagent reports or messages mid-run, or a background
   command exits, the chat
   picks the work up again on its own (one stopped at its turn or budget limit
-  waits for your message, and reads them with it). A subagent's own chat is view-only,
-  and its commands stop when its run ends. `/goal` holds it to a goal until that
+  waits for your message, and reads them with it). A subagent's own chat is
+  view-only, and its commands stop when its run ends. Editing or regenerating
+  an earlier message stops the subagents and background commands the removed
+  turns started. `/goal` holds it to a goal until that
   is met. The Files panel shows the folder beside the chat; ⌘P (Ctrl+P) goes
   to any file in it.
 - **Many projects at once.** Chats are grouped by workspace. Each has its own

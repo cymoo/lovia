@@ -94,7 +94,8 @@ def test_two_quick_switches_end_where_the_server_does(
     switch.click()
     with a_redraw(page):
         release()
-    assert len(sent.of("PATCH", a)) == 2
+    # The second click lands while the first is out: one switch, one write.
+    assert len(sent.of("PATCH", a)) == 1
     stored = sched.get(a)["active"]
     expect(row(page, "Alpha").get_by_role("switch")).to_have_attribute(
         "aria-checked", "true" if stored else "false"

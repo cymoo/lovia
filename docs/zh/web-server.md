@@ -313,7 +313,7 @@ ui = ChatUI(
 )
 ```
 
-- key 见 `lovia/web/static/js/core/i18n.js`（`nav.newChat`、`composer.placeholder` 等）。如果在界面
+- key 见 `lovia/web/static/js/core/i18n/en.js`（`nav.newChat`、`composer.placeholder` 等）。如果在界面
   自带的前缀下写了一个界面没有的 key（拼错了，或者新版本改了名），浏览器 console 里会有警告。
 - 界面没带的语言（上例的 `ja`）会出现在设置的语言列表里；缺少的文案回退到英文。
 - 自己前缀下的 key（`acme.help`）通过 `data-i18n`（文本）、`data-i18n-title`、

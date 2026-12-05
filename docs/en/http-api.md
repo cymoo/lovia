@@ -185,7 +185,7 @@ normalizes all three.
 | Method & path | Purpose |
 | --- | --- |
 | `GET /healthz` | liveness (served by `create_app`, not `build_api_router`) |
-| `GET /api/info` | title, agents, default agent, version, feature flags, `workspace_modes: {modes, default}` when chats can pick a permission mode (`create_app(workspaces=)`; else `null`), and `desktop: {reveal, edit}` when the server can show files on its own desktop (`reveal`: `finder`, `explorer` or `folder`; else `null`). `take_seconds` is the longest voice-input take the transcription service accepts, where the server knows it (else `null`) |
+| `GET /api/info` | title, agents, default agent, version, [`features`](#feature-flags), `workspace_modes: {modes, default}` when chats can pick a permission mode (`create_app(workspaces=)`; else `null`), and `desktop: {reveal, edit}` when the server can show files on its own desktop (`reveal`: `finder`, `explorer` or `folder`; else `null`). `take_seconds` is the longest voice-input take the transcription service accepts, where the server knows it (else `null`) |
 | `GET /api/agents` · `GET /api/agents/{name}` | agent introspection (instructions, tools, capabilities — `workspace`, `vision`: whether its model sees images) |
 | `POST /api/chat` | one **blocking** turn → `{output, session_id, usage}`: a supervised Run, waited for ([details](#blocking-turns)) |
 | `POST /api/chat/stream` | **SSE**: start a run, or attach to the session's live run (injecting the new message). A chat whose last run was interrupted (a limit, a failure, a shutdown) continues that run instead, the message read at its next turn and its limits counted afresh; `POST /api/chat` does the same |
@@ -230,7 +230,7 @@ normalizes all three.
 | `GET /api/workspaces/dirs?path=` | completions for a directory being typed: subdirectory paths as typed (`~` kept), within what may be added. With `&host=` — the front of a remote location's key, `ssh://box` — the folders are that host's; a host that isn't offered or can't be reached suggests nothing |
 | `POST /api/sessions/associate` | `{session_ids, root}` → `{associated, root}`: bind chats from before chats had a directory (`workspace_root: null`) to one, for good — one at a time is `PATCH /api/sessions/{id}` with `workspace_root`. A chat whose run is live in another directory (a schedule fire in the agent's own) is refused with `run_active` until it ends |
 | `GET /api/skills?agent=` | the skills a run sees → `[{name, description}]`, in the prompt index's order: the agent built as the run builds it (a [workspace switch](web-ui.md#workspaces)'s project hooks included), then each `Skills` plugin's catalog with its filter and precedence. `?session_id=` for an existing chat, `?root=` for a draft about to open there |
-| `GET` / `PUT /api/memory?agent=` | read / replace the [Memory notes](memory.md#how-memories-get-written) (`{content, used, budget}`) |
+| `GET` / `PUT` / `DELETE /api/memory?agent=&layer=&session_id=&root=` | read / replace / clear the [Memory notes](memory.md#how-memories-get-written) → `{content, used, budget, layer, scope_key}`. `layer` is `user` (the default: what the agent remembers about the user) or `project` — the project of the chat `session_id` names (its agent's memory, whatever `agent` says), of a draft about to open in `root` (checked like a new chat's), else of the agent's own directory; `scope_key` names that project (`null` for `user`). `PUT` takes `{content}` and answers with the notes as stored. `DELETE` forgets a project for good — its notes and its conversation archive — and answers with the now-empty notes; only with `layer=project` (400 `invalid_request` otherwise). 404 `feature_unavailable` when the agent has no memory, or for `layer=project` when its memory is not kept per project; 400 `invalid_request` when the chat belongs to no project; 404 `session_not_found` |
 | `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI-internal**, serving the CLI's built-in settings UI and not part of the [stable API](stability.md): the CLI's [model configuration](web-ui.md#models-and-switching), [skill directories](web-ui.md#skills), [MCP servers](web-ui.md#mcp-servers) and [assistant settings](web-ui.md#the-assistant) — present only when `/api/info` reports `features.settings`. Keys are write-only (`null` keeps, `""` clears; reads carry `{set, hint}`); MCP `env` and `headers` values read back masked, and a mask sent back unchanged keeps the stored value; `…/secrets` returns one server's values unmasked (Settings' Show secrets), to a local origin or with the token. Writes validate the whole document, persist it, and hot-swap the served agents. `GET /api/config/skills` reports per-directory discovery |
 
 `POST /api/chat` and `/api/chat/stream` take
@@ -271,6 +271,28 @@ run does. `"inject"` (the default) steers it into that run; `"reject"` answers
 run of its own, such as a follow-up queued until the current run ends. A chat
 already busy on arrival is refused before anything runs or is written; a run
 that starts meanwhile is still refused, with no injection and no new run.
+
+### Feature flags
+
+`/api/info`'s `features` says what this server can do. Every key is a boolean
+and always present:
+
+| Key | True when |
+| --- | --- |
+| `checkpointing` | the store has a checkpointer: an interrupted run keeps a checkpoint and can be resumed |
+| `titles` | new chats get a generated title |
+| `followups` | `POST /api/sessions/{id}/followups` can return suggestions |
+| `transcription` | `POST /api/transcribe` has a transcriber; on the CLI's server Settings can turn it on and off while the server runs |
+| `workspace` | at least one agent has a workspace: the `/api/workspace/*` routes have files to serve |
+| `memory` | at least one agent has the Memory plugin: `/api/memory` has notes to serve |
+| `rewind` | the session store can drop a chat's tail: `POST /api/sessions/{id}/rewind` works (else 501) |
+| `settings` | the `/api/config/*` routes exist: the server is configured from the page (the CLI's server only) |
+| `chat_model` | a chat may pick its model: `model` on a chat request and on `PATCH /api/sessions/{id}` |
+| `workspace_switch` | chats pick a directory and a permission mode (`create_app(workspaces=)`): `/api/workspaces`, and `workspace_root` / `workspace_mode` on a chat request |
+| `originals` | the `/api/originals` routes exist: the earlier versions of the files a chat changed |
+
+Schedules (`/api/schedules`) and lifecycle events (`/api/events`) are part of
+every server and have no flag.
 
 ### Lifecycle events
 

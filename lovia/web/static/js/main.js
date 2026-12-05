@@ -300,7 +300,7 @@ window.lovia = lovia;
   document.getElementById('prompt')?.focus();
 
   const info = await infoPromise;
-  if (info?.features?.scheduling) enableSchedules();
+  if (info) enableSchedules(); // every server has schedules
   if (info) store.canRewind = !!info.features?.rewind;
   if (info) store.canSuggest = !!info.features?.followups;
   if (info) {
@@ -324,9 +324,9 @@ window.lovia = lovia;
   } else {
     initAgentChip(); // an opened chat still syncs to its own agent
   }
-  // Push instead of poll: the lifecycle stream replaces the sidebar's run
-  // polling wherever the server (and browser) support it.
-  if (info?.features?.events) initEventStream();
+  // Push instead of poll: the lifecycle stream (every server has one)
+  // replaces the sidebar's run polling wherever the browser supports it.
+  if (info) initEventStream();
   // Voice input, where the server can transcribe. Settings turns that on and
   // off while the page is open, so the answer is asked again on every change.
   void syncVoice(info);

@@ -673,10 +673,11 @@ def test_scheduler_lifespan_fires_end_to_end(embedded: bool) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_info_advertises_scheduling() -> None:
-    app = _app(_agent([text("hi")]), ChatStore.in_memory())
-    info = TestClient(app).get("/api/info").json()
-    assert info["features"]["scheduling"] is True
+def test_scheduling_has_no_feature_flag() -> None:
+    # Every server has schedules: /api/info has nothing to say about them.
+    c = TestClient(_app(_agent([text("hi")]), ChatStore.in_memory()))
+    assert "scheduling" not in c.get("/api/info").json()["features"]
+    assert c.get("/api/schedules").json() == []
 
 
 def test_api_schedule_crud() -> None:

@@ -72,10 +72,11 @@ async def _collect(sub, *, until: set[str], timeout: float = 5.0):
     raise AssertionError(f"bus never delivered {until}; got {[e for e, _d in events]}")
 
 
-def test_info_advertises_events() -> None:
+def test_events_have_no_feature_flag() -> None:
+    # Every server has the lifecycle stream: /api/info doesn't advertise it.
     app = _app(Agent(name="bot", model=ScriptedProvider([text("hi")])))
     info = TestClient(app).get("/api/info").json()
-    assert info["features"]["events"] is True
+    assert "events" not in info["features"]
 
 
 @pytest.mark.asyncio

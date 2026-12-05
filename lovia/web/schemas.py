@@ -326,6 +326,41 @@ class DesktopInfo(BaseModel):
     edit: bool
 
 
+class Features(BaseModel):
+    """What this server can do (``ServerInfo.features``). Every key is always
+    present; what every server has (schedules, ``/api/events``) has no key."""
+
+    # The store has a checkpointer: an interrupted run can be resumed.
+    checkpointing: bool
+    # New chats get a generated title.
+    titles: bool
+    # Truthy for both ``followups=True`` and a custom FollowupFn, so the UI
+    # only asks for chips on servers that can produce them.
+    followups: bool
+    # Voice input, as configured at this moment (Settings can turn it on and
+    # off while the server runs).
+    transcription: bool
+    # Some agent has a workspace / the Memory plugin.
+    workspace: bool
+    memory: bool
+    # Edit-and-resend / regenerate need the store's off-protocol rewind (both
+    # bundled stores have it; custom ones may not).
+    rewind: bool
+    # /api/config exists: the server is configured from the UI
+    # (``default_app`` only — never an app from ``create_app``).
+    settings: bool
+    # A chat may pick its own model (a request's ``model``, a session PATCH):
+    # where there are models to pick from.
+    chat_model: bool
+    # create_app(workspaces=): chats pick a mode, and a directory from
+    # GET /api/workspaces (whose can_add says if any beyond the agent's own
+    # may be added).
+    workspace_switch: bool
+    # /api/originals: the earlier versions of the files a chat's file tools
+    # wrote, with a diff and a restore.
+    originals: bool
+
+
 class ServerInfo(BaseModel):
     """Server-level capabilities, for a custom UI to introspect on load."""
 
@@ -336,7 +371,7 @@ class ServerInfo(BaseModel):
     # False only when the CLI serves its not-yet-configured state (no agents
     # to chat with until /api/config receives a model).
     configured: bool = True
-    features: dict[str, bool] = Field(default_factory=dict)
+    features: Features
     # The longest take voice input's service accepts, in seconds, where it
     # is known: the page stops recording just short of it. None: the page's
     # own cap.

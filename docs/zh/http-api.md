@@ -174,7 +174,7 @@ API 路由抛出的错误都使用同一种响应体：
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /healthz` | 存活检查（由 `create_app` 提供，不属于 `build_api_router`） |
-| `GET /api/info` | 标题、Agent 列表、默认 Agent、版本和功能开关；对话可以选择权限模式时（`create_app(workspaces=)`）还有 `workspace_modes: {modes, default}`，否则为 `null`；服务能在自己的桌面上显示文件时还有 `desktop: {reveal, edit}`（`reveal` 取 `finder`、`explorer` 或 `folder`），否则为 `null`。`take_seconds` 是转写服务接受的最长语音输入秒数，服务端不知道时为 `null` |
+| `GET /api/info` | 标题、Agent 列表、默认 Agent、版本和[功能开关](#功能开关) `features`；对话可以选择权限模式时（`create_app(workspaces=)`）还有 `workspace_modes: {modes, default}`，否则为 `null`；服务能在自己的桌面上显示文件时还有 `desktop: {reveal, edit}`（`reveal` 取 `finder`、`explorer` 或 `folder`），否则为 `null`。`take_seconds` 是转写服务接受的最长语音输入秒数，服务端不知道时为 `null` |
 | `GET /api/agents` · `GET /api/agents/{name}` | 查看 Agent 的 instructions、工具和能力（`workspace`、`vision`：模型能否看图） |
 | `POST /api/chat` | 执行一次**阻塞式** Turn → `{output, session_id, usage}`：托管 Run，请求等待其结束（[详见](#阻塞式-turn)） |
 | `POST /api/chat/stream` | **SSE**：启动 Run，或连接到 Session 中正在执行的 Run（新消息会作为追加指令注入）。对话的上一个 Run 被中断时（达到上限、出错或服务关闭），消息会让那个 Run 接着运行：在下一轮读到这条消息，各项上限从此处重新计算；`POST /api/chat` 也是如此 |
@@ -219,7 +219,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /api/workspaces/dirs?path=` | 输入目录时的补全：按输入的写法返回子目录路径（保留 `~`），只限可添加的范围。带上 `&host=`（远程位置键的前半段，如 `ssh://box`）时列出的是那台主机上的目录；主机不在允许范围内或连不上时返回空列表 |
 | `POST /api/sessions/associate` | `{session_ids, root}` → `{associated, root}`：把还没有目录的旧对话（`workspace_root: null`）关联到一个目录，关联后不能再改；单个对话也可以用 `PATCH /api/sessions/{id}` 的 `workspace_root`。对话里正有运行在另一个目录进行（比如定时任务在 Agent 自己的目录里跑）时，返回 `run_active`，等它结束后再关联 |
 | `GET /api/skills?agent=` | 一次 run 能看到的技能 → `[{name, description}]`，顺序同提示词索引：先按 run 的方式构造 agent（包括[工作区切换](web-ui.md#工作区)的项目钩子），再取每个 `Skills` 插件的 catalog，过滤和同名优先级照常生效。已有对话用 `?session_id=`，即将在某目录打开的草稿用 `?root=` |
-| `GET` / `PUT /api/memory?agent=` | 读取 / 替换 [Memory Notes](memory.md#记忆如何写入)（`{content, used, budget}`） |
+| `GET` / `PUT` / `DELETE /api/memory?agent=&layer=&session_id=&root=` | 读取 / 替换 / 清空 [Memory Notes](memory.md#记忆如何写入) → `{content, used, budget, layer, scope_key}`。`layer` 取 `user`（默认：Agent 记住的关于用户的内容）或 `project`：`session_id` 指定的对话所在的项目（用的是该对话的 Agent 的记忆，与 `agent` 无关），或即将在 `root` 打开的草稿的项目（按新对话的规则校验），都不带则是 Agent 自己目录的项目；`scope_key` 是这个项目的键（`user` 层为 `null`）。`PUT` 接收 `{content}`，返回实际存下的内容。`DELETE` 彻底忘掉一个项目——它的 Notes 和对话归档，不可恢复——并返回清空后的 Notes；只能用于 `layer=project`（否则 400 `invalid_request`）。Agent 没有记忆、或它的记忆不按项目划分却请求 `layer=project` 时返回 404 `feature_unavailable`；对话不属于任何项目时返回 400 `invalid_request`；对话不存在时返回 404 `session_not_found` |
 | `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI 内部接口**，服务于 CLI 内置的设置界面，不属于[稳定 API](stability.md)：CLI 的[模型配置](web-ui.md#模型配置与切换)、[Skill 目录](web-ui.md#skills)、[MCP 服务器](web-ui.md#mcp-服务器)与[助手的设置](web-ui.md#助手)——仅当 `/api/info` 报告 `features.settings` 时存在。密钥只写不读（`null` 保留、`""` 清除；读取返回 `{set, hint}`）；MCP 的 `env` 和 `headers` 值读取时打码，原样发回的打码值保留已存的值；`…/secrets` 返回单个服务器未打码的值（设置里的“显示密钥”），需本机访问或带令牌。写入会整体校验、持久化并热切换所服务的 Agent。`GET /api/config/skills` 返回逐目录的发现报告 |
 
 `POST /api/chat` 和 `/api/chat/stream` 的请求体为 `{message, session_id?, agent?, attachments?, context?}`，
@@ -245,6 +245,26 @@ API 路由抛出的错误都使用同一种响应体：
 把它作为追加指令注入该 Run；`"reject"` 改为返回 409 `run_active`，绝不注入——用于必须单独
 启动一次 Run 的消息，例如排队到本轮结束后再发送的 follow-up。请求到达时对话已经忙碌，会在执行
 任何逻辑、写入任何数据之前拒绝；期间另有 Run 启动时同样拒绝，既不注入，也不启动新 Run。
+
+### 功能开关
+
+`/api/info` 的 `features` 说明这个服务端具备哪些能力。每个键都是布尔值，且总是存在：
+
+| 键 | 为 true 的条件 |
+| --- | --- |
+| `checkpointing` | 存储带 checkpointer：被中断的 Run 留有 checkpoint，可以恢复 |
+| `titles` | 新对话会自动生成标题 |
+| `followups` | `POST /api/sessions/{id}/followups` 能返回追问建议 |
+| `transcription` | `POST /api/transcribe` 配置了转写服务；在 CLI 的服务端上，设置里可以在运行期间开关 |
+| `workspace` | 至少有一个 Agent 带工作区：`/api/workspace/*` 有文件可读 |
+| `memory` | 至少有一个 Agent 带 Memory 插件：`/api/memory` 有 Notes 可读 |
+| `rewind` | Session 存储支持截掉对话的尾部：`POST /api/sessions/{id}/rewind` 可用（否则 501） |
+| `settings` | 存在 `/api/config/*` 路由：服务端在页面里配置（仅 CLI 的服务端） |
+| `chat_model` | 对话可以自选模型：聊天请求和 `PATCH /api/sessions/{id}` 里的 `model` |
+| `workspace_switch` | 对话可以选目录和权限模式（`create_app(workspaces=)`）：`/api/workspaces`，以及聊天请求里的 `workspace_root` / `workspace_mode` |
+| `originals` | 存在 `/api/originals` 路由：对话改过的文件之前的版本 |
+
+定时任务（`/api/schedules`）和生命周期事件（`/api/events`）每个服务端都有，没有对应的开关。
 
 ### 生命周期事件
 

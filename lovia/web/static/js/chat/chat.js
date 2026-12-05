@@ -2,7 +2,8 @@
 import { currentLang, t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { draftWorkspaceMode } from './composer/workspace-mode.js';
-import { cfg, chatModelSeesImages, sendModel } from '../settings/model-config.js';
+import { cfg } from '../settings/config.js';
+import { chatModelSeesImages, sendModel } from './composer/model-chip.js';
 import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from '../core/workspaces.js';
 import { toast } from '../ui/toast.js';
 import { api, apiError, basePath, readSSE } from '../core/api.js';

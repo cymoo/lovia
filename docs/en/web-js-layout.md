@@ -106,7 +106,7 @@ does something you need, ask for it on `window.lovia` instead.
 | `js/memory.js` | `js/settings/memory.js` |
 | `js/message-actions.js` | `js/chat/message-actions.js` |
 | `js/model-chip-view.js` | `js/chat/composer/model-chip-view.js` |
-| `js/model-config.js` | `js/settings/model-config.js` |
+| `js/model-config.js` | `js/settings/config.js`, `js/chat/composer/model-chip.js` |
 | `js/model-pick.js` | `js/chat/composer/model-pick.js` |
 | `js/models-pane-view.js` | `js/settings/models-pane-view.js` |
 | `js/models-pane.js` | `js/settings/models-pane.js` |
@@ -209,3 +209,9 @@ each module's path as it is now; this one is for a path taken from 0.9.360 to
 | `js/settings/looks.js` | `js/settings/appearance-pane.js` |
 | `js/settings/shell.js` | `js/settings/settings-model.js` |
 | `js/settings/voice-settings.js` | `js/settings/voice-pane-view.js` |
+
+One module was split, the only one whose exports moved:
+`js/settings/model-config.js` is now `js/settings/config.js` (the server's
+config as the page holds it: `loadConfig`, `cfg`, `refreshAgents`) and
+`js/chat/composer/model-chip.js` (the chat's own model and the composer's
+chip: `sendModel`, `chatModelInfo`, `chatModelSeesImages`).

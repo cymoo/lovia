@@ -26,7 +26,8 @@ import {
 import { enableSchedules } from './schedules/schedules.js';
 import { initFiles } from './files/files.js';
 import { initBackground } from './background/background.js';
-import { initModelConfig } from './settings/model-config.js';
+import { initConfig } from './settings/config.js';
+import { initModelChip } from './chat/composer/model-chip.js';
 import { initWorkspaceMode } from './chat/composer/workspace-mode.js';
 import { initWorkspaces } from './core/workspaces.js';
 import { initWorkspaceChip } from './workspaces/chip.js';
@@ -308,7 +309,8 @@ window.lovia = lovia;
     store.canConfigure = !!info.features?.settings;
     store.configured = info.configured !== false;
     // The model chip + first-run setup; a no-op on embedder servers.
-    initModelConfig();
+    initModelChip();
+    initConfig();
     // The permission-mode chip, where chats may pick one, then the agent's.
     initWorkspaceMode();
     initAgentChip();

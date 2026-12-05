@@ -11,7 +11,7 @@ import { toast } from '../ui/toast.js';
 import { GhostButton, ReadOnlyNotice, TextInput, cls, message } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { restoredDirs, rootMeta, withDir, withoutDir } from './skills-pane.js';
-import { cfg, loadConfig } from './model-config.js';
+import { cfg, loadConfig } from './config.js';
 import { saveQueue } from './save-queue.js';
 
 /** @typedef {import('./skills-pane.js').SkillRoot} SkillRoot */

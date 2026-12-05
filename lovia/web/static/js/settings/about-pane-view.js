@@ -7,7 +7,7 @@ import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { html } from '../ui/preact-html.js';
 import { aboutRows } from './about-pane.js';
-import { cfg } from './model-config.js';
+import { cfg } from './config.js';
 
 /** Drawn anew on every `config-loaded`: one that arrives after the tab opened too. */
 function AboutPane() {

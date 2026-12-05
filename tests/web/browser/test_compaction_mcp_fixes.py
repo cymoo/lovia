@@ -1,8 +1,8 @@
 """Fixes to the compaction card and the project MCP note (#638), each with
 a test that failed before it:
 
-* a reloaded chat draws a run's compaction card where the live run drew
-  it: above the answer of the model call that followed the compaction;
+* a reloaded chat draws each of a run's compaction cards where the live run
+  drew it: above what the model call that followed the compaction said;
 * the MCP note is asked again when another chat of the same project opens;
 * the note says "1 MCP server" and "2 MCP servers".
 
@@ -12,6 +12,7 @@ a test that failed before it:
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Iterator
 
 import pytest
@@ -115,7 +116,7 @@ def test_a_reloaded_card_sits_above_the_reply_as_it_did_live(
     expect(page.locator(REPLIES).last.locator(".lv-body")).to_have_text("The reply.")
 
 
-def test_after_several_compactions_the_card_sits_where_the_last_one_did(
+def test_after_several_compactions_each_card_sits_where_it_did_live(
     page: Any,
     site: Site,
     model: Model,  # noqa: F811
@@ -134,17 +135,43 @@ def test_after_several_compactions_the_card_sits_where_the_last_one_did(
     assert len(model.calls) == 3
     live = layout(page)
     assert live == ["card", "steps", "card", "text"]
-    last = page.locator(CARD).last.get_attribute("title")
-    assert last is not None and last.startswith("reason: reactive")
+    titles = page.locator(CARD).evaluate_all("cs => cs.map(c => c.title)")
 
-    # Only the run's last compaction is saved: its card, where it was.
+    open_app(page, site.url, chat_id)
+    expect(page.locator(CARD)).to_have_count(2)
+    assert layout(page) == live
+    assert page.locator(CARD).evaluate_all("cs => cs.map(c => c.title)") == titles
+
+
+def test_a_stopped_run_keeps_its_card(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    chat_id = long_chat(site, runs=4)
+    gate = threading.Event()
+    model.steps = [Step(text="Never seen.", gate=gate)]
+    open_app(page, site.url, chat_id)
+    send(page, "One more")
+    expect(page.locator(CARD)).to_have_count(1)  # compacted; the call is held
+    page.locator("#stop").click()
+    idle(page)
+    gate.set()
+
     open_app(page, site.url, chat_id)
     expect(page.locator(CARD)).to_have_count(1)
-    assert layout(page) == live[1:]
-    expect(page.locator(CARD)).to_have_attribute("title", last)
+    # Under the question it was for; no answer came, so not in a reply.
+    question = page.locator("#transcript .lv-turn.lv-user").last
+    expect(question).to_contain_text("One more")
+    assert question.evaluate(
+        "q => !!(q.compareDocumentPosition(document.querySelector("
+        "'#transcript .lv-context-notice')) & Node.DOCUMENT_POSITION_FOLLOWING)"
+    )
 
 
-def test_a_saved_run_s_card_sits_above_its_last_answer(page: Any, site: Site) -> None:
+def test_a_saved_run_s_card_sits_above_the_call_it_shaped(
+    page: Any, site: Site
+) -> None:
     notice = {
         "reason": "summary",
         "reactive": False,
@@ -152,6 +179,7 @@ def test_a_saved_run_s_card_sits_above_its_last_answer(page: Any, site: Site) ->
         "tokens_before": 9000,
         "tokens_after": 3000,
         "detail": [],
+        "position": 1,  # after the run's input
     }
     ids = site.chats(
         {
@@ -160,7 +188,7 @@ def test_a_saved_run_s_card_sits_above_its_last_answer(page: Any, site: Site) ->
                 {"entries": [{"user": "First"}, {"assistant": "One."}]},
                 {
                     "entries": [{"user": "Second"}, {"assistant": "Two."}],
-                    "meta": {"context_notice": notice},
+                    "meta": {"context_notice": [notice]},
                 },
                 {"entries": [{"user": "Third"}, {"assistant": "Three."}]},
             ],

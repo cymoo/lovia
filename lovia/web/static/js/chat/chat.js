@@ -2234,8 +2234,8 @@ function renderHistoryWindow({ stickBottom }) {
       if (it.timestamp) setTurnTimestamp(currentBubble.closest('.lv-turn'), it.timestamp);
       if (it.duration != null) stampDuration(currentBubble, it.duration);
     } else if (it.role === 'context_compacted') {
-      // A run's notice, just above its last answer (replayOrder): in that
-      // answer's bubble, as live — the transcript if the run had no answer.
+      // A run's notice, where it happened: above what the call it shaped
+      // said, in that answer's bubble as live — the transcript if none came.
       const next = shown[i + 1];
       if (!currentBubble && next?.role === 'assistant') openReply(next.timestamp);
       appendContextCompacted(currentBubble || transcriptEl, it.compaction);

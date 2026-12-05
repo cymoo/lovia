@@ -77,8 +77,8 @@ agent = Agent(..., context_policy=NoopContextPolicy())
   用户消息本身就超窗时向外暴露；其 hint 会说明该怎么办。
 
 每次压缩都会发出 [`ContextCompacted` 事件](streaming.md#上下文)，其中带有
-`CompactionNotice`（原因、压缩前后 token、便于阅读的 detail）。Web UI 会实时渲染它，并在重新加载时
-回放最后一个 notice。摘要生成期间，事件流会带一对 `ContextCompacting`，Web UI 在等待圆点旁
+`CompactionNotice`（原因、压缩前后 token、便于阅读的 detail，以及它在本次运行中的 `position`）。Web UI 会实时渲染它，
+并在重新加载时把每个 notice 回放在它发生的位置。摘要生成期间，事件流会带一对 `ContextCompacting`，Web UI 在等待圆点旁
 显示“正在压缩上下文…”。
 
 ## 配置

@@ -158,6 +158,7 @@ class ContextCompactedData(TypedDict):
     tokens_before: int | None
     tokens_after: int | None
     detail: list[str]
+    position: int | None
 
 
 class _ErrorRequired(TypedDict):

@@ -116,8 +116,9 @@ of looking stalled. Quick compactions emit neither.
 
 `ContextCompacted.notice` is a JSON-safe `CompactionNotice` (reason,
 reactive flag, token before/after, policy-authored `detail` lines, optional
-summary) — the same object the web UI replays when a finished session is
-reloaded.
+summary, and `position`: how many of the run's own entries came before it)
+— the same object the web UI replays, in that place, when a finished session
+is reloaded.
 
 ## Patterns
 

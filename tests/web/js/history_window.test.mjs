@@ -13,7 +13,6 @@ import {
   loadEarlier,
   loadHistory,
   refetchedHistory,
-  replayOrder,
 } from '../../../lovia/web/static/js/chat/history-window.js';
 
 /** `n` exchanges: user, assistant. */
@@ -89,54 +88,15 @@ test('a refetch keeps the window start and stays stale, clamped to a shorter cop
   assert.equal(h.start, 20);
 });
 
-// ---- where a run's compaction notice is drawn --------------------------------
-
-const roles = (entries) => entries.map((e) => (e.role === 'assistant' ? `a:${e.content}` : e.role));
-const notice = { role: 'context_compacted', content: null, compaction: {} };
-
-test("a run's notice moves up to just before the run's last answer", () => {
-  const entries = [
-    { role: 'user', content: 'q' },
-    { role: 'assistant', content: '', tool_calls: [{ id: 'c1' }] },
+test('a mid-loop start keeps a compaction card with what follows it', () => {
+  const step = [
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c' }] },
     { role: 'tool', content: 'r' },
-    { role: 'assistant', content: 'final' },
-    notice,
   ];
-  assert.deepEqual(roles(replayOrder(entries)), ['user', 'a:', 'tool', 'context_compacted', 'a:final']);
-  assert.equal(entries.at(-1), notice, 'the history in hand is not reordered in place');
-});
-
-test('in a one-call run the notice opens the reply', () => {
-  const entries = [...chat(1), notice, ...chat(1)];
-  assert.deepEqual(roles(replayOrder(entries)), ['user', 'context_compacted', 'a:a0', 'user', 'a:a0']);
-});
-
-test('each run moves its own notice; a run without one is left alone', () => {
-  const entries = [...chat(1), notice, ...chat(1), ...chat(1), notice];
-  assert.deepEqual(roles(replayOrder(entries)), [
-    'user', 'context_compacted', 'a:a0',
-    'user', 'a:a0',
-    'user', 'context_compacted', 'a:a0',
-  ]);
-});
-
-test('a run that ends in anything but an answer keeps its notice where it is', () => {
-  const noAnswer = [{ role: 'user', content: 'q' }, notice];
-  assert.deepEqual(roles(replayOrder(noAnswer)), ['user', 'context_compacted']);
-  const toolLast = [
-    { role: 'user', content: 'q' },
-    { role: 'assistant', content: '', tool_calls: [{ id: 'c1' }] },
-    { role: 'tool', content: 'r' },
-    notice,
-  ];
-  assert.deepEqual(roles(replayOrder(toolLast)), ['user', 'a:', 'tool', 'context_compacted']);
-});
-
-test('a loaded or refetched history is in that order', () => {
-  const h = createHistory();
-  loadHistory(h, [...chat(1), notice], null, { streaming: false });
-  assert.deepEqual(roles(h.entries), ['user', 'context_compacted', 'a:a0']);
-  refetchedHistory(h, [...chat(2), notice], null);
-  assert.deepEqual(roles(h.entries), ['user', 'a:a0', 'user', 'context_compacted', 'a:a1']);
-  assert.deepEqual(replayOrder(undefined), []);
+  const card = { role: 'context_compacted', content: null, compaction: {} };
+  const loop = Array.from({ length: 200 }, () => step).flat();
+  const entries = [{ role: 'user', content: 'go' }, ...loop.slice(0, 300), card, ...loop.slice(300)];
+  assert.equal(alignStart(entries, 302), 301, 'the card, not the answer after it');
+  assert.equal(alignStart(entries, 301), 301);
+  assert.equal(alignStart(entries, 303), 303, 'a start past the answer stays');
 });

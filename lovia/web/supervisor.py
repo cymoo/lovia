@@ -24,7 +24,7 @@ import time
 import uuid
 import weakref
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from .. import events
@@ -39,7 +39,7 @@ from ..runner import Runner
 from ..runtime.checkpoint import CheckpointWriter
 from ..runtime.loop import pending_tool_calls
 from ..runtime.resume import normalize_replayed_entries
-from ..session import STATE_META_KEY, TIMING_META_KEY
+from ..session import NOTICE_META_KEY, STATE_META_KEY, TIMING_META_KEY
 from ..steering import Injected, InjectedContent, Mailbox
 from ..transcript import (
     AssistantTextEntry,
@@ -419,6 +419,9 @@ class RunController:
         # times its messages from it.
         self.history_runs: Runs = []
         self.completed_mirror: list[TranscriptEntry] = []
+        # The leg's compactions, as its finished segment would stow them: a
+        # stop saves them with what the mirror shows.
+        self._compactions: list[events.CompactionNotice] = []
         # The leg the mirror shows — trails ``run_id`` across an auto-chain hop
         # until the next leg resets the mirror; None before the first leg.
         self._mirror_run_id: str | None = None
@@ -720,6 +723,7 @@ class RunController:
             self._write_frozen(
                 run_id if entries else None,
                 entries,
+                list(self._compactions),
                 notices,
                 time.time(),
                 self.run_id,
@@ -772,12 +776,13 @@ class RunController:
         self,
         run_id: str | None,
         entries: list[TranscriptEntry],
+        compactions: list[events.CompactionNotice],
         notices: list[TranscriptEntry],
         stopped_at: float,
         pointer: str | None,
     ) -> None:
         if run_id is not None:
-            await self._write_seen(run_id, entries, stopped_at, pointer)
+            await self._write_seen(run_id, entries, compactions, stopped_at, pointer)
         if notices:
             assert self.deps.session is not None  # freeze() checked
             try:
@@ -798,12 +803,13 @@ class RunController:
     ) -> None:
         # Shielded: a caller giving up on this write must not cancel that one.
         await asyncio.shield(prior)
-        await self._write_frozen(None, [], notices, time.time(), None)
+        await self._write_frozen(None, [], [], notices, time.time(), None)
 
     async def _write_seen(
         self,
         run_id: str,
         entries: list[TranscriptEntry],
+        compactions: list[events.CompactionNotice],
         stopped_at: float,
         pointer: str | None,
     ) -> None:
@@ -834,6 +840,10 @@ class RunController:
                 # in this chat seeds from the latest segment, and without it
                 # would estimate uncalibrated and re-derive every decision.
                 meta[STATE_META_KEY] = snapshot.context_state
+            if compactions:
+                # Its compaction cards, each where it happened, as a finished
+                # run's segment has them.
+                meta[NOTICE_META_KEY] = [asdict(n) for n in compactions]
             await session.append(
                 self.session_id, entries, run_id=run_id, meta=meta or None
             )
@@ -877,6 +887,8 @@ class RunController:
             ),
         ) or (isinstance(ev, events.ContextCompacting) and ev.active):
             self.in_flight_buffer.append(ev)
+        if isinstance(ev, events.ContextCompacted):
+            self._compactions.append(ev.notice)
         if isinstance(ev, events.UserMessageInjected):
             self.current_turn_entries.append(
                 InputEntry(role="user", content=ev.content, origin=ev.origin)
@@ -1063,6 +1075,7 @@ class RunController:
                 segments = await session.segments(sid) if session is not None else []
                 self.history_runs = segments_runs(segments)
                 self.completed_mirror = list(seed)
+                self._compactions = []
                 self._mirror_run_id = self.run_id
                 self.current_turn_entries = []
                 self.in_flight_buffer = []

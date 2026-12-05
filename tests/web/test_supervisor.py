@@ -23,7 +23,7 @@ from lovia.exceptions import ProviderError  # noqa: E402
 from lovia.messages import AssistantTurn, ToolCall, Usage  # noqa: E402
 from lovia.reliability import RetryPolicy, RunBudget  # noqa: E402
 from lovia.context import CompactionRequest, ContextResult  # noqa: E402
-from lovia.session import STATE_META_KEY, TIMING_META_KEY  # noqa: E402
+from lovia.session import NOTICE_META_KEY, STATE_META_KEY, TIMING_META_KEY  # noqa: E402
 from lovia.transcript import InputEntry, TextDelta, ToolResultEntry  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
@@ -962,6 +962,47 @@ async def test_the_run_after_a_stop_keeps_the_context_policys_state() -> None:
     stopped, _ = await store.session.segments("s1")
     assert (stopped.meta or {})[STATE_META_KEY] == {"calls": 1}
     assert policy.seen == [0, 1]  # the second run picked up where the first left
+
+
+class _CompactingPolicy:
+    """Reports a compaction before every model call."""
+
+    async def compact(self, req: CompactionRequest) -> ContextResult:
+        return ContextResult(entries=list(req.entries), compacted=True, reason="r")
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_run_keeps_its_compactions_where_they_happened() -> None:
+    """A stopped run's segment carries its compaction notices, each with its
+    position, as a finished run's does: a reload draws its cards again."""
+    release = asyncio.Event()
+    provider = ScriptedProvider([call("block", {}, call_id="c1"), text("unused")])
+    agent = Agent(
+        name="bot",
+        model=provider,
+        tools=[_blocking_tool(release)],
+        context_policy=_CompactingPolicy(),
+    )
+    store = ChatStore.in_memory()
+    async with _client(_app(agent, store=store)) as ac:
+        task, _ = _spawn(
+            ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"}
+        )
+        await _wait_calls(provider, 1)
+        await _wait_run(ac, "s1")
+        await ac.post("/api/chat/cancel", params={"session_id": "s1"})
+        release.set()
+        await _kill(task)
+        detail = (await ac.get("/api/sessions/s1")).json()
+    [stopped] = await store.session.segments("s1")
+    notices = (stopped.meta or {})[NOTICE_META_KEY]
+    assert [(n["reason"], n["position"]) for n in notices] == [("r", 1)]
+    # Above the call it shaped, under the question.
+    assert [e["role"] for e in detail["entries"]][:3] == [
+        "user",
+        "context_compacted",
+        "assistant",
+    ]
 
 
 @pytest.mark.asyncio

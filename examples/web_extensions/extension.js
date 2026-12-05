@@ -9,7 +9,7 @@ import { useState } from 'preact/hooks';
 
 const { lovia } = window;
 
-// ---- Tool views ----------------------------------------------------------
+// ---- Tool cards ----------------------------------------------------------
 
 /**
  * The string for `key`, or null when there is none (`t` hands back the key).
@@ -24,7 +24,7 @@ function label(key, params) {
 // Every tool: a plain-language line instead of `name(args)` — "Opening a
 // ticket", then "Opened a ticket" once it settled. A tool without strings of
 // its own keeps the default line.
-lovia.registerToolView('*', {
+lovia.registerToolCard('*', {
   summary(tool) {
     const settled = tool.status === 'done' ? label(`acme.tool.${tool.name}.done`) : null;
     return settled ?? label(`acme.tool.${tool.name}`);
@@ -45,7 +45,7 @@ function hits(result) {
   }
 }
 
-lovia.registerToolView('search_docs', {
+lovia.registerToolCard('search_docs', {
   summary(tool) {
     const query = String(/** @type {any} */ (tool.args)?.query ?? '');
     return tool.status === 'done'
@@ -113,7 +113,7 @@ lovia.on('run-end', ({ sessionId, status, usage }) => {
   showTokens();
 });
 
-lovia.on('session', showTokens);
+lovia.on('chat', showTokens);
 
 // ---- Actions -------------------------------------------------------------
 

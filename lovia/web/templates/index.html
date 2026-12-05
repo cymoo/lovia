@@ -142,25 +142,25 @@
     <section id="transcript" class="lv-transcript" aria-live="polite" data-part="transcript">
       <div class="lv-empty-state" id="empty-state" data-part="welcome">
         {% block welcome %}
-        {% if empty_title is none %}
+        {% if welcome_title is none %}
         <h2 data-i18n="welcome.title">Where shall we begin?</h2>
         {% else %}
-        <h2>{{ empty_title }}</h2>
+        <h2>{{ welcome_title }}</h2>
         {% endif %}
-        {% if empty_description is none %}
+        {% if welcome_description is none %}
         <p data-i18n="welcome.description">A good question is already half the answer.</p>
-        {% elif empty_description is string %}
-        <p>{{ empty_description }}</p>
+        {% elif welcome_description is string %}
+        <p>{{ welcome_description }}</p>
         {% else %}
         <ul>
-          {% for item in empty_description %}
+          {% for item in welcome_description %}
           <li>{{ item }}</li>
           {% endfor %}
         </ul>
         {% endif %}
-        {% if empty_examples %}
+        {% if welcome_examples %}
         <div class="lv-empty-examples">
-          {% for example in empty_examples %}
+          {% for example in welcome_examples %}
           <button type="button" class="lv-chip lv-empty-example">{{ example }}</button>
           {% endfor %}
         </div>

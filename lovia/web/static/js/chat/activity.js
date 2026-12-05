@@ -15,7 +15,7 @@
 
 import { t } from '../core/i18n.js';
 import { icon } from '../ui/icons.js';
-import { toolLabel } from '../render/tool-views.js';
+import { toolLabel } from '../render/tool-cards.js';
 
 /**
  * Whether `node` is a working step that may fold into a group. A tool card
@@ -112,7 +112,7 @@ function relabel(group) {
 
 /**
  * Refresh the line of the group holding `node`: the step's own line changed
- * (a tool view's summary follows the call's status and result).
+ * (a tool card's summary follows the call's status and result).
  * @param {Element} node
  */
 export function relabelStep(node) {

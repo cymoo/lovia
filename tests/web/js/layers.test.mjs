@@ -46,7 +46,7 @@ const folder = (/** @type {string} */ file) => (file.includes(path.sep) ? file.s
 const ALLOWED = new Set([
   // window.lovia is a facade over the registries the features own.
   'core/lovia.js -> render/components.js',
-  'core/lovia.js -> render/tool-views.js',
+  'core/lovia.js -> render/tool-cards.js',
   'core/lovia.js -> chat/message-actions.js',
   'core/lovia.js -> chat/composer/commands.js',
 ]);

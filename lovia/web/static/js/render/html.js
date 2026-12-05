@@ -156,7 +156,7 @@ function readTokens() {
 // and they should not pause again.
 const started = new WeakSet();
 
-/** @type {import('./components.js').Render} */
+/** @type {LoviaRenderer['render']} */
 function renderHtml(el, props, ctx) {
   const { html, title } = normalizePage(props); // throws → the failure notice
   const L = LABELS[ctx.lang] || LABELS.en;
@@ -212,7 +212,7 @@ function renderHtml(el, props, ctx) {
 /**
  * The export carries no scripts, so the page exports as a note and its
  * source.
- * @type {import('./components.js').Snapshot}
+ * @type {NonNullable<LoviaRenderer['snapshot']>}
  */
 export function htmlSnapshot(props, ctx) {
   const { html, title } = normalizePage(props);

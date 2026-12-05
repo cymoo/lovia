@@ -38,7 +38,7 @@ design tokens, `data-part` attributes, `data-i18n` keys and `window.lovia`.
 
 **Built-in tool names** — `read_file`, `shell`, `todo_write`, `recall_tool_result`
 and the rest. A name is stored in every transcript that called it, and tool
-views, approval rules and evals match on it, so renaming one is a breaking
+cards, approval rules and evals match on it, so renaming one is a breaking
 change.
 
 **Commands and environment variables** — the `lovia` and `lovia web`

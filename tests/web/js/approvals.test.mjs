@@ -24,10 +24,10 @@ import {
   foldCommand,
   splitNote,
 } from '../../../lovia/web/static/js/chat/approvals/approvals.js';
-import { setDefaultView } from '../../../lovia/web/static/js/render/tool-views.js';
+import { setDefaultCard } from '../../../lovia/web/static/js/render/tool-cards.js';
 
 test('the question uses the tool label, else names the tool', () => {
-  setDefaultView('shell', { label: () => 'Run command' });
+  setDefaultCard('shell', { label: () => 'Run command' });
   assert.equal(approvalHeading('shell'), 'Run command?');
   assert.equal(approvalHeading('create_schedule'), 'Allow create_schedule?');
   // A deferred MCP tool is asked as itself, not as the tool that runs it.

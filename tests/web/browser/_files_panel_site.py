@@ -283,7 +283,7 @@ def open_panel(page: Any, site: Site, chat: str, tab: str = CHANGES) -> None:
 
 
 def switch_chat(page: Any, chat: str) -> None:
-    page.evaluate("id => window.lovia.openSession(id)", chat)
+    page.evaluate("id => window.lovia.openChat(id)", chat)
 
 
 class LateAnswer:

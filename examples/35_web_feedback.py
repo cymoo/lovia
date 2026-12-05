@@ -112,9 +112,9 @@ UI = ChatUI(
     assets=Path(__file__).parent / "web_feedback",
     scripts=["feedback.js"],
     styles=["feedback.css"],
-    empty_title="Rate the answers",
-    empty_description="Hover an answer for 👍 / 👎; ratings outlive reloads and rewinds.",
-    empty_examples=[
+    welcome_title="Rate the answers",
+    welcome_description="Hover an answer for 👍 / 👎; ratings outlive reloads and rewinds.",
+    welcome_examples=[
         "Explain HTTP caching in three sentences.",
         "Write a haiku about tea.",
     ],

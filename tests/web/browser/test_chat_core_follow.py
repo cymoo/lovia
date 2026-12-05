@@ -136,30 +136,18 @@ def test_a_long_chat_of_short_replies_opens_at_its_bottom(
     expect(page.locator("#scroll-bottom")).not_to_have_class(SHOWN)
 
 
-def test_a_chat_of_long_replies_opens_short_of_its_bottom(
-    page: Any, site: Site
-) -> None:
-    # Looks wrong: the history lands at `scrollTop = scrollHeight` while the
-    # replies off screen still count their placeholder height
-    # (`content-visibility: auto` on `.lv-turn.lv-assistant`, 180px); the
-    # replies it lands on then lay out to their real height and the browser
-    # keeps what is above them still. A chat whose last replies are long
-    # opens screens above its end, and nothing brings it down.
+def test_a_chat_of_long_replies_opens_at_its_bottom(page: Any, site: Site) -> None:
+    # The history lands at `scrollTop = scrollHeight` while the replies off
+    # screen still count their placeholder height (`content-visibility: auto`
+    # on `.lv-turn.lv-assistant`, 180px); the replies it lands on then lay out
+    # to their real height. The view goes down again until it is at the end.
     ids = site.chats(long_chat("follow-6"))
     open_app(page, site.url, ids["Long"])
     expect(replies(page)).to_have_count(30)
     expect(page.get_by_text("Answer 29, line 0.")).to_be_attached()
-    frames(page)
-    frames(page)
-    assert gap(page) > 2 * page.evaluate(
-        "() => document.getElementById('transcript').clientHeight"
-    )
-    expect(page.get_by_text("Answer 29, line 39.")).not_to_be_in_viewport()
-    expect(users(page).last).not_to_be_in_viewport()
-    # The way down is offered.
-    expect(page.locator("#scroll-bottom")).to_have_class(SHOWN)
-    page.locator("#scroll-bottom").click()
+    at_bottom(page)
     expect(page.get_by_text("Answer 29, line 39.")).to_be_in_viewport()
+    expect(page.locator("#scroll-bottom")).not_to_have_class(SHOWN)
 
 
 # Where the user turn saying `text` starts, below the transcript's top.
@@ -245,15 +233,8 @@ def test_sending_brings_a_reader_far_up_back_down_and_follows_the_reply(
     site: Site,
     model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
-    # Short replies: the chat opens at its bottom with the turns there laid
-    # out, so where the send lands is not muddled by the opening's own
-    # trouble with long ones (test_a_chat_of_long_replies_opens_short_…).
-    # The reply comes in short pieces. A screenful in one piece, landing
-    # right after the send, has been seen to leave the view short of the
-    # bottom, now and then (3 runs in 11 here): scrollDown() decides
-    # whether to keep following a frame after it scrolls, and a reply grown
-    # by more than STICKY_SCROLL_PX in that frame reads as the reader having
-    # left the bottom. (Looks wrong; not pinned here, being a race.)
+    # Short replies, in short pieces: where the send lands is what is tested
+    # here, not how the view keeps up with a long one.
     ids = site.chats(long_chat("follow-3", 60, short))
     more = hold()
     model.script("follow-3", Step(parts=["Fresh start.\n\n", more, "More to say.\n\n"]))

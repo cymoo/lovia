@@ -95,6 +95,12 @@ def layout(page: Any, reply: int = -1) -> list:
     )
 
 
+def box(locator: Any) -> tuple:
+    """Where ``locator`` sits across the page: its left edge and width."""
+    b = locator.bounding_box()
+    return (round(b["x"]), round(b["width"]))
+
+
 def test_a_reloaded_card_sits_above_the_reply_as_it_did_live(
     page: Any,
     site: Site,
@@ -181,15 +187,22 @@ def test_a_stopped_run_keeps_its_card(
     idle(page)
     gate.set()
 
+    live = box(page.locator(CARD))
+
     open_app(page, site.url, chat_id)
     expect(page.locator(CARD)).to_have_count(1)
-    # Under the question it was for; no answer came, so not in a reply.
-    question = page.locator("#transcript .lv-turn.lv-user").last
-    expect(question).to_contain_text("One more")
-    assert question.evaluate(
-        "q => !!(q.compareDocumentPosition(document.querySelector("
-        "'#transcript .lv-context-notice')) & Node.DOCUMENT_POSITION_FOLLOWING)"
+    # In a reply under the question it was for, as live, though no answer came.
+    replies = page.locator(REPLIES)
+    expect(replies).to_have_count(5)
+    expect(page.locator("#transcript .lv-turn.lv-user").last).to_contain_text(
+        "One more"
     )
+    assert layout(page) == ["card"]
+    # In the chat's column, as wide as it was live, like every other reply.
+    assert box(replies.last) == box(replies.first)
+    assert box(page.locator(CARD)) == live
+    card, reply = box(page.locator(CARD)), box(replies.last)
+    assert reply[0] <= card[0] and card[0] + card[1] <= reply[0] + reply[1]
 
 
 def test_a_saved_run_s_card_sits_above_the_call_it_shaped(

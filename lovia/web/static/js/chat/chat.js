@@ -2235,13 +2235,17 @@ function renderHistoryWindow({ stickBottom }) {
       if (it.duration != null) stampDuration(currentBubble, it.duration);
     } else if (it.role === 'context_compacted') {
       // A run's notice, where it happened: above what the call it shaped
-      // said, in that answer's bubble as live — the transcript if none came.
-      // Past any notices beside it: a summary, then an overflow's retry.
-      let j = i + 1;
-      while (shown[j]?.role === 'context_compacted') j++;
-      const next = shown[j];
-      if (!currentBubble && next?.role === 'assistant') openReply(next.timestamp);
-      appendContextCompacted(currentBubble || transcriptEl, it.compaction);
+      // said, in that reply's bubble as live — opened for it when it comes
+      // first, even when no answer follows (a run stopped mid-call). Timed
+      // as the answer past any notices beside it (a summary, then an
+      // overflow's retry), else as itself.
+      if (!currentBubble) {
+        let j = i + 1;
+        while (shown[j]?.role === 'context_compacted') j++;
+        const next = shown[j];
+        openReply(next?.role === 'assistant' ? next.timestamp : it.timestamp);
+      }
+      appendContextCompacted(currentBubble, it.compaction);
     }
   }
 

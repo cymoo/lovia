@@ -3096,76 +3096,47 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
   _awaiting = { text: '' }; // dots from the send, not from the first frame
   syncAwaiting();
   _lastErrorCode = '';
-  const streamEpoch = store.chatEpoch;
-  // Set on every path that already surfaced a failure (or a deliberate abort),
-  // so the finally's dropped-connection check doesn't fire on top of it.
-  let terminal = false;
-  let cancelled = false;
-  const flags = { readFailed: false };
-
-  _resumeAutoScroll();
-  _streamAbortController = new AbortController();
-
-  try {
-    const res = await api.streamChat(
-      {
-        message,
-        agent: store.agent,
-        // A new chat sends the id its uploads went under: the chat is made with it.
-        session_id: store.sessionId || _draftId,
-        attachments: attachments?.length ? attachments : undefined,
-        context: collectContext(),
-        busy,
-        workspace_mode: draftWorkspaceMode(),
-        workspace: draftWorkspaceRoot(),
-        // The model the chip shows: a pick whose save is still on its way
-        // can't lose to this run's start.
-        model: sendModel(),
-      },
-      { signal: _streamAbortController.signal }
-    );
-
-    if (!res.ok || !res.body) {
-      terminal = true;
+  let refusalDrawn = false;
+  await showStream(stream, {
+    request: (signal) =>
+      api.streamChat(
+        {
+          message,
+          agent: store.agent,
+          // A new chat sends the id its uploads went under: the chat is made with it.
+          session_id: store.sessionId || _draftId,
+          attachments: attachments?.length ? attachments : undefined,
+          context: collectContext(),
+          busy,
+          workspace_mode: draftWorkspaceMode(),
+          workspace: draftWorkspaceRoot(),
+          // The model the chip shows: a pick whose save is still on its way
+          // can't lose to this run's start.
+          model: sendModel(),
+        },
+        { signal },
+      ),
+    refused: async (res, left) => {
       // The server's message (e.g. "too many concurrent runs") beats a bare
       // status line.
       const err = await apiError(res);
       if (queued) {
         outcome.refused = { code: err.code ?? '', message: err.message };
-        return outcome;
+        return;
       }
       // Switched chats while the refusal was read: its message must not land
       // in the composer of the chat now open.
-      if (store.chatEpoch !== streamEpoch) return outcome;
+      if (left()) return;
       _lastErrorCode = err.code ?? '';
       appendErrorNotice(err.message, err.code);
       restorePrompt(message); // never taken: send it again from the composer
       announce(t('a11y.runFailed'), { assertive: true });
-      return;
-    }
-
-    runStarted();
-    // The run is registered — messages that raced the previous run's end can
-    // re-enter the queue now (each as its own turn).
-    drainPendingResend();
-
-    for await (const ev of readStream(res, flags)) {
-      if (store.chatEpoch !== streamEpoch) {
-        _streamAbortController?.abort();
-        return outcome;
-      }
-      await handleEvent(ev, stream);
-    }
-  } catch (err) {
-    // A session switch / new chat detaches by bumping the epoch and aborting
-    // the fetch — not an error, and the view we left is gone. Leave it alone.
-    if (store.chatEpoch !== streamEpoch) return outcome;
-    terminal = true;
+      refusalDrawn = true;
+    },
     // A queued message that broke off before the server named its run: its
     // fate is unknown, which the queue reports.
-    if (queued && !outcome.admitted) return outcome;
-    if (err.name === 'AbortError') {
-      cancelled = true;
+    quiet: () => queued && !outcome.admitted,
+    stopped: () => {
       // The stop's word on a card still waiting never reaches this page,
       // which stopped reading: settle the card as that word would.
       for (const [id, entry] of store.approvals) {
@@ -3176,32 +3147,114 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
       ensureBody();
       if (!store.rawText) store.rawText = t('chat.cancelled');
       flushRender(true);
-    } else {
-      ensureBody();
-      const raw = err.message ?? String(err);
-      const hint = humanizeError(raw, err.code);
-      store.rawText += `\n\n> ⚠️ **${t('chat.error')}:** ${hint ? `${hint} (${raw})` : raw}`;
-      flushRender(true);
+    },
+    failed: () => {
       if (outcome.admitted) {
         appendContinueRow();
       } else {
         restorePrompt(message);
         announce(t('a11y.runFailed'), { assertive: true });
       }
+    },
+    cleanup: () => {
+      _onAdmit = null;
+    },
+    settle: () => ({ sessionId: store.sessionId, message }),
+  });
+  // A refusal drawn in the chat has never returned an outcome.
+  if (refusalDrawn) return;
+  return outcome;
+}
+
+/**
+ * What a send's stream and a reattach's do differently.
+ * @typedef {object} StreamKind
+ * @property {(signal: AbortSignal) => Promise<Response>} request Opens it.
+ * @property {boolean} [recheck] Look for a chat switch right after the
+ *   request, before its answer is read.
+ * @property {(res: Response, left: () => boolean) => void | Promise<void>} refused
+ *   The server turned the request away. `left`: a switch superseded the stream.
+ * @property {() => boolean} [quiet] The stream broke: true to draw nothing.
+ * @property {() => void} [stopped] It was aborted (a Stop).
+ * @property {() => void} [failed] It broke otherwise, after the error is drawn.
+ * @property {() => void} [cleanup] At its end, even when superseded.
+ * @property {() => { sessionId: string | null, message?: string }} settle
+ *   settleStream's `opts`, read at the end.
+ */
+
+/**
+ * Open a stream into the turn its caller started and draw its events to its
+ * end (runStream, runReconnect).
+ * @param {import('./run-session.js').StreamState} stream
+ * @param {StreamKind} kind
+ * @returns {Promise<'left' | 'refused' | 'broke' | 'ended'>} `left`: a chat
+ *   switch superseded it, and the view is no longer its own.
+ */
+async function showStream(
+  stream,
+  { request, recheck = false, refused, quiet, stopped, failed, cleanup, settle },
+) {
+  const streamEpoch = store.chatEpoch;
+  const left = () => store.chatEpoch !== streamEpoch;
+  // Set on every path that already surfaced a failure (or a deliberate abort),
+  // so the finally's dropped-connection check doesn't fire on top of it.
+  let terminal = false;
+  let cancelled = false;
+  const flags = { readFailed: false };
+
+  _resumeAutoScroll();
+  _streamAbortController = new AbortController();
+
+  try {
+    const res = await request(_streamAbortController.signal);
+    if (recheck && left()) return 'left';
+
+    if (!res.ok || !res.body) {
+      terminal = true;
+      await refused(res, left);
+      return 'refused';
     }
+
+    runStarted();
+    // The run is registered — messages that raced the previous run's end can
+    // re-enter the queue now (each as its own turn).
+    drainPendingResend();
+
+    for await (const ev of readStream(res, flags)) {
+      if (left()) {
+        _streamAbortController?.abort();
+        return 'left';
+      }
+      await handleEvent(ev, stream);
+    }
+  } catch (err) {
+    // A session switch / new chat detaches by bumping the epoch and aborting
+    // the fetch — not an error, and the view we left is gone. Leave it alone.
+    if (left()) return 'left';
+    terminal = true;
+    if (quiet?.()) return 'broke';
+    if (err.name === 'AbortError') {
+      cancelled = true;
+      stopped?.();
+    } else {
+      ensureBody();
+      const raw = err.message ?? String(err);
+      const hint = humanizeError(raw, err.code);
+      store.rawText += `\n\n> ⚠️ **${t('chat.error')}:** ${hint ? `${hint} (${raw})` : raw}`;
+      flushRender(true);
+      failed?.();
+    }
+    return 'broke';
   } finally {
     cancelRender();
-    _onAdmit = null;
+    cleanup?.();
     // If a switch superseded this stream, its DOM/UI now belong to another view;
     // do only the connection-local cleanup above and skip the rest.
-    if (store.chatEpoch === streamEpoch) {
-      settleStream(stream, { cancelled, readFailed: flags.readFailed, terminal }, {
-        sessionId: store.sessionId,
-        message,
-      });
+    if (!left()) {
+      settleStream(stream, { cancelled, readFailed: flags.readFailed, terminal }, settle());
     }
   }
-  return outcome;
+  return 'ended';
 }
 
 /**
@@ -3270,61 +3323,21 @@ async function runReconnect(sessionId) {
   _stream = stream;
   enterStreamingUI();
   startAssistantTurn();
-  const streamEpoch = store.chatEpoch;
-  let terminal = false; // see runStream — gates the dropped-connection check
-  let cancelled = false;
-  const flags = { readFailed: false };
-  let outcome = /** @type {'attached' | 'norun' | 'error'} */ ('attached');
-
-  _resumeAutoScroll();
-  _streamAbortController = new AbortController();
-
-  try {
-    const res = await api.reconnect(sessionId, {
-      signal: _streamAbortController.signal,
-    });
-    if (store.chatEpoch !== streamEpoch) return 'attached'; // switched away mid-request
-
-    if (!res.ok || !res.body) {
-      terminal = true;
+  const end = await showStream(stream, {
+    request: (signal) => api.reconnect(sessionId, { signal }),
+    recheck: true, // switched away mid-request
+    refused: () => {
       // 404 = nothing to reconnect, 409 = already running or agent gone.
       // Either way: silently remove the empty placeholder and let the user
       // see the already-rendered history without an error message.
       store.turnNode?.remove();
       store.turnNode = null;
-      return 'norun';
-    }
-
-    runStarted();
-    drainPendingResend(); // same re-queue point as runStream
-
-    for await (const ev of readStream(res, flags)) {
-      if (store.chatEpoch !== streamEpoch) {
-        _streamAbortController?.abort();
-        return 'attached';
-      }
-      await handleEvent(ev, stream);
-    }
-  } catch (err) {
-    if (store.chatEpoch !== streamEpoch) return 'attached'; // detached by a switch — not an error
-    terminal = true;
-    outcome = 'error';
-    cancelled = err.name === 'AbortError';
-    if (err.name !== 'AbortError') {
-      ensureBody();
-      const raw = err.message ?? String(err);
-      const hint = humanizeError(raw, err.code);
-      store.rawText += `\n\n> ⚠️ **${t('chat.error')}:** ${hint ? `${hint} (${raw})` : raw}`;
-      flushRender(true);
-    }
-  } finally {
-    cancelRender();
-    // A switch superseded this reconnect: its DOM/UI belong to another view now.
-    if (store.chatEpoch === streamEpoch) {
-      settleStream(stream, { cancelled, readFailed: flags.readFailed, terminal }, { sessionId });
-    }
-  }
-  return outcome;
+    },
+    settle: () => ({ sessionId }),
+  });
+  if (end === 'refused') return 'norun';
+  // A switch that superseded it is not an error.
+  return end === 'broke' ? 'error' : 'attached';
 }
 
 /**

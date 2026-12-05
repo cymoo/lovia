@@ -100,6 +100,18 @@ export function rowView(s, { writable, testing, here, t }) {
   };
 }
 
+/** Still to be turned on or off: a server that can't run (`error`) can't be. @param {OwnServer} s */
+const undecided = (s) => s.state === 'pending' && !s.error;
+
+/**
+ * How many servers the project's .mcp.json names that are still to be
+ * turned on or off: the line over the composer (project-mcp.js) says so.
+ * @param {Listing | null} listing null: no project to ask about.
+ */
+export function undecidedCount(listing) {
+  return (listing?.servers ?? []).filter(undecided).length;
+}
+
 /**
  * A server the project's .mcp.json names: what it runs, the entry as
  * written — what turning it on agrees to — and its switch.
@@ -110,7 +122,7 @@ export function ownRowView(s, writable) {
   return {
     on: s.state === 'on',
     switchOff: !!s.error || !writable,
-    undecided: s.state === 'pending' && !s.error,
+    undecided: undecided(s),
     deferred: s.spec.defer === true,
     target: specTarget(s.spec),
     // Under it: why it can't run, else (on) its last connection.

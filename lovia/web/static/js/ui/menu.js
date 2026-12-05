@@ -3,6 +3,7 @@
 import { render } from '../../vendor/preact.js';
 import { cls } from './form-view.js';
 import { glyph } from './glyph.js';
+import { topModal } from './modal.js';
 import { html } from './preact-html.js';
 
 /**
@@ -82,8 +83,7 @@ export function openMenu(at, items, { align = 'end', owner } = {}) {
   );
   // Into the topmost modal dialog, wherever the menu was opened from: a context
   // menu has no opener to look up from, and outside that dialog it is inert.
-  const modals = document.querySelectorAll('dialog:modal');
-  (modals[modals.length - 1] || document.body).append(menu);
+  (topModal() || document.body).append(menu);
   menu.showPopover();
 
   // Under the opener, right-aligned to it; flipped above when it would run off

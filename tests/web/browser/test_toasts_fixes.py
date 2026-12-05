@@ -59,7 +59,9 @@ def live(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811
 @pytest.fixture
 def page(live: Any) -> Any:
     """The page loaded, its clock paused."""
-    live.clock.pause_at(live.evaluate("() => Date.now()") + 1)
+    # A second ahead: the page's clock runs on until the pause lands, and
+    # pausing in its past throws.
+    live.clock.pause_at(live.evaluate("() => Date.now()") + 1000)
     return live
 
 
@@ -103,16 +105,32 @@ def ask(page: Any, question: str) -> None:
     )
 
 
-def in_top_modal(page: Any) -> bool:
-    """Whether the notices' container is in the topmost modal dialog (the
-    last one open, in document order), in the top layer."""
-    return page.evaluate(
-        """() => {
+def holds_notices(dialog: Any) -> bool:
+    """Whether the notices' container is in ``dialog``, in the top layer."""
+    return dialog.evaluate(
+        """(d) => {
             const c = document.getElementById('toast-container');
-            const modals = [...document.querySelectorAll('dialog:modal')];
-            return c.parentElement === modals.at(-1) && c.matches(':popover-open');
+            return c.parentElement === d && c.matches(':popover-open');
         }"""
     )
+
+
+def two_dialogs(page: Any) -> tuple:
+    """Two modal dialogs of the page's own, ``first`` before ``second`` in
+    the document but opened after it: ``first`` is on top."""
+    page.evaluate(
+        """() => {
+            for (const name of ['first', 'second']) {
+                const d = document.createElement('dialog');
+                d.id = name;
+                d.textContent = `The ${name} dialog`;
+                document.body.append(d);
+            }
+            document.getElementById('second').showModal();
+            document.getElementById('first').showModal();
+        }"""
+    )
+    return page.locator("#first"), page.locator("#second")
 
 
 # ---- over a modal dialog -------------------------------------------------------------
@@ -149,7 +167,7 @@ def test_notices_follow_the_topmost_dialog_and_come_back_when_it_closes(
     confirm = live.locator("dialog.lv-custom-dialog", has_text="Delete it?")
     expect(confirm).to_be_visible()
     toast(live, "Over the confirm", timeout=0)
-    assert in_top_modal(live)
+    assert holds_notices(confirm)
     notice = toasts(live).filter(has_text="Over the confirm")
     expect(notice).to_have_css("opacity", "1")
     painted_on_top(live, notice)
@@ -162,7 +180,7 @@ def test_notices_follow_the_topmost_dialog_and_come_back_when_it_closes(
     live.keyboard.press("Escape")
     expect(confirm).to_have_count(0)
     expect(settings).to_be_visible()
-    assert in_top_modal(live)
+    assert holds_notices(settings)
     still = toasts(live).filter(has_text="Still here")
     click_at(live, still)
     expect(still).to_have_count(0)
@@ -194,6 +212,62 @@ def test_a_notice_shown_before_settings_opens_stays_on_top_and_usable(
     assert live.evaluate("() => window.__ran") == ["Undo"]
     expect(notice).to_have_count(0)
     expect(dialog).to_be_visible()
+
+
+def test_notices_go_in_the_dialog_opened_last_not_the_last_in_the_page(
+    live: Any,
+) -> None:
+    first, second = two_dialogs(live)
+    toast(live, "Saved", timeout=0)
+    assert holds_notices(first)
+    notice = toasts(live).filter(has_text="Saved")
+    expect(notice).to_have_css("opacity", "1")
+    click_at(live, notice)
+    expect(notice).to_have_count(0)
+    expect(first).to_be_visible()
+    expect(second).to_be_visible()
+
+
+def test_a_menu_goes_in_the_dialog_opened_last_not_the_last_in_the_page(
+    live: Any,
+) -> None:
+    first, _ = two_dialogs(live)
+    live.evaluate(
+        """async () => {
+            const main = document.querySelector('script[type=module][src*="js/main.js"]');
+            const { openMenu } = await import(new URL('ui/menu.js', main.src).href);
+            openMenu({ x: 40, y: 40 }, [
+                { label: 'Rename', onSelect: () => { window.__picked = 'Rename'; } },
+            ]);
+        }"""
+    )
+    item = live.get_by_role("menuitem", name="Rename")
+    expect(item).to_be_visible()
+    assert item.evaluate("(i, d) => d.contains(i)", first.element_handle())
+    click_at(live, item)
+    assert live.evaluate("() => window.__picked") == "Rename"
+
+
+def test_a_dialog_taken_out_while_open_leaves_its_notices_shown(live: Any) -> None:
+    first, second = two_dialogs(live)
+    toast(live, "The app was updated", timeout=0, action="Reload")
+    notice = toasts(live).filter(has_text="The app was updated")
+    expect(notice).to_have_css("opacity", "1")
+    # Removed without close(), as a framework unmounting it would.
+    first.evaluate("d => d.remove()")
+    expect(notice).to_be_visible()
+    assert holds_notices(second)
+    second.evaluate("d => d.remove()")
+    expect(notice).to_be_visible()
+    assert live.evaluate(
+        """() => {
+            const c = document.getElementById('toast-container');
+            return c.parentElement === document.body && c.matches(':popover-open');
+        }"""
+    )
+    click_at(live, notice.get_by_role("button", name="Reload"))
+    assert live.evaluate("() => window.__ran") == ["Reload"]
+    expect(notice).to_have_count(0)
 
 
 # ---- how long a notice shows ------------------------------------------------------------

@@ -6,6 +6,7 @@
 // notice's timer and draws the list into #toast-container with Preact.
 import { render } from '../../vendor/preact.js';
 import { cls } from './form-view.js';
+import { onModalChange, topModal } from './modal.js';
 import { html } from './preact-html.js';
 import { arrive, countdown, defaultTimeout, drop, hold, leave, show } from './toast-list.js';
 
@@ -19,28 +20,33 @@ const _timers = new Map();
 const _clocks = new Map();
 /** Notices under the pointer or with focus in them. @type {Set<number>} */
 const _held = new Set();
-let _watching = false;
+/** #toast-container, once found or made. @type {HTMLElement | null} */
+let _host = null;
 
 function container() {
-  let el = document.getElementById('toast-container');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'toast-container';
-    el.className = 'lv-toast-container';
-    el.setAttribute('aria-live', 'polite');
-    document.body.appendChild(el);
+  if (!_host) {
+    _host = document.getElementById('toast-container');
+    if (!_host) {
+      _host = document.createElement('div');
+      _host.id = 'toast-container';
+      _host.className = 'lv-toast-container';
+      _host.setAttribute('aria-live', 'polite');
+      document.body.appendChild(_host);
+    }
+    if ('popover' in _host) {
+      const host = _host;
+      onModalChange(() => place(host)); // follow modal dialogs as they open and close
+      // A dialog taken out of the page while open (not closed) takes the
+      // container with it: put it back. One check per batch of changes.
+      new MutationObserver(() => host.isConnected || place(host)).observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+      });
+    }
   }
-  if (!('popover' in el)) return el; // no top layer: the fixed container still shows
-  if (!_watching) {
-    _watching = true;
-    // Follow modal dialogs as they open and close, whoever opens them.
-    new MutationObserver((records) => {
-      const host = document.getElementById('toast-container');
-      if (host && records.some((r) => r.target instanceof HTMLDialogElement)) place(host);
-    }).observe(document.documentElement, { subtree: true, attributeFilter: ['open'] });
-  }
-  place(el);
-  return el;
+  // No top layer: the fixed container still shows.
+  if ('popover' in _host) place(_host);
+  return _host;
 }
 
 /**
@@ -52,8 +58,7 @@ function container() {
  * @param {HTMLElement} el
  */
 function place(el) {
-  const modals = document.querySelectorAll('dialog:modal');
-  const home = modals[modals.length - 1] || document.body;
+  const home = topModal() || document.body;
   if (el.parentElement !== home) home.append(el);
   // (any-cast: the bundled TS lib predates the Popover API.)
   const pop = /** @type {any} */ (el);
@@ -83,7 +88,7 @@ export function toast(message, { type = 'info', timeout = defaultTimeout(type), 
   if (id === null) return; // both slots carry errors: this ordinary notice is discarded
   commit(list);
   if (sticky) _clocks.delete(id);
-  else _clocks.set(id, countdown(timeout, Date.now(), _held.has(id)));
+  else _clocks.set(id, countdown(timeout, performance.now(), _held.has(id)));
   run(id);
   if (id === fresh) requestAnimationFrame(() => commit(show(_list, id)));
 }
@@ -108,7 +113,7 @@ function holdNotice(id, held) {
   if (held) _held.add(id);
   else _held.delete(id);
   const c = _clocks.get(id);
-  const next = c && hold(c, held, Date.now());
+  const next = c && hold(c, held, performance.now());
   if (!next || next === c) return; // it stays, is leaving, or already was
   _clocks.set(id, next);
   run(id);
@@ -131,8 +136,7 @@ function commit(/** @type {import('./toast-list.js').Notice[]} */ list) {
     _clocks.delete(id);
     _held.delete(id);
   }
-  const host = document.getElementById('toast-container');
-  if (host) render(html`<${Toasts} list=${list} />`, host);
+  if (_host?.isConnected) render(html`<${Toasts} list=${list} />`, _host);
 }
 
 /** @param {Event} e */

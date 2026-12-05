@@ -93,7 +93,13 @@ import {
 import { renderEmptyState } from './chat-welcome.js';
 import { pollForTitle, stopTitlePolling } from './chat-title.js';
 import { noteEvent, openStream, requestStop, streamEnd } from './run-session.js';
-import { createHistory, loadEarlier, loadHistory, refetchedHistory } from './history-window.js';
+import {
+  createHistory,
+  indexHistory,
+  loadEarlier,
+  loadHistory,
+  refetchedHistory,
+} from './history-window.js';
 import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './composer/chat-attachments.js';
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
@@ -524,6 +530,32 @@ function previousTurn(node) {
   return prev;
 }
 
+// ---- The cursor: where the stream writes -------------------------------
+// The store's turnNode, bubble, body + rawText, reasoning* and toolNodes.
+
+/** The text block is over: the next delta opens a new body. */
+function closeBody() {
+  store.body = null;
+  store.rawText = '';
+}
+
+/** The thinking block is over: the next reasoning opens a new fold. */
+function resetReasoning() {
+  store.reasoningText = '';
+  store.reasoningNode = null;
+  store.reasoningStart = 0;
+  store.reasoningEnd = 0;
+}
+
+/** No turn is being written. The approvals are the caller's to clear or settle. */
+function clearCursor() {
+  store.turnNode = null;
+  store.bubble = null;
+  closeBody();
+  store.toolNodes.clear();
+  resetReasoning();
+}
+
 function startAssistantTurn(ts) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return {};
@@ -532,14 +564,10 @@ function startAssistantTurn(ts) {
   transcriptEl.appendChild(node);
   store.turnNode = node;
   store.bubble = node.querySelector('.lv-bubble');
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   store.toolNodes.clear();
   store.approvals.clear();
-  store.reasoningText = '';
-  store.reasoningNode = null;
-  store.reasoningStart = 0;
-  store.reasoningEnd = 0;
+  resetReasoning();
   scrollDown();
   return { node, bubble: store.bubble };
 }
@@ -574,12 +602,8 @@ function resumeTailAssistantTurn() {
   // The rest starts clean: what's in the bubble is finished history, and the
   // continuation is a fresh model turn — its first delta opens a new body, its
   // thinking a new <details>, exactly as they render when nobody reconnected.
-  store.body = null;
-  store.rawText = '';
-  store.reasoningText = '';
-  store.reasoningNode = null;
-  store.reasoningStart = 0;
-  store.reasoningEnd = 0;
+  closeBody();
+  resetReasoning();
   scrollDown();
   return true;
 }
@@ -653,8 +677,7 @@ function appendTool(call) {
   // Its approval was decided before it started: show how it was allowed.
   const approval = store.approvals.get(call.id);
   if (approval?.outcome && !approval.spent) setApprovalBadge(node, approval);
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   scrollDown();
 }
 
@@ -715,16 +738,8 @@ function clearPlanView() {
 function resetChatView() {
   _lastDateKey = null;
   _userTurnCount = 0;
-  store.bubble = null;
-  store.turnNode = null;
-  store.body = null;
-  store.rawText = '';
-  store.toolNodes.clear();
+  clearCursor();
   store.approvals.clear();
-  store.reasoningText = '';
-  store.reasoningNode = null;
-  store.reasoningStart = 0;
-  store.reasoningEnd = 0;
   _queuedTurns = [];
   _pendingResend = [];
   clearPlanView();
@@ -753,13 +768,14 @@ function resetChatView() {
 // history the same way.
 
 /**
+ * @param {HTMLElement | null} bubble The reply the card goes under.
  * @param {{ id: string, name: string, arguments: string, reason?: string, scopes?: string[], granted?: boolean, expires_at?: number | null }} call
  * @param {{ restored?: boolean, draft?: import('./approvals/approval-card.js').CardDraft | null }} [opts]
  *   `restored`: drawn with the chat's history, not just asked — no
  *   announcement, no focus. `draft`: what the card starts from.
  */
-function appendApproval(call, { restored = false, draft = null } = {}) {
-  if (!store.bubble) return;
+function appendApproval(bubble, call, { restored = false, draft = null } = {}) {
+  if (!bubble) return;
   const scopes = call.scopes ?? [];
   // Newest wins: a provider may reuse a call id across turns, and a frame is
   // always about the latest request under it — a resumed run asking a
@@ -802,19 +818,16 @@ function appendApproval(call, { restored = false, draft = null } = {}) {
       if (store.sessionId !== sessionId || entry?.call !== call || entry.settled) return;
       findToolNode(call.id)?.querySelector('summary > .lv-tool-approval')?.remove();
       toast(t('approval.notSent'), { type: 'error' });
-      const bubble = store.bubble;
-      if (entry.suspended) store.bubble = entry.bubble ?? bubble;
-      appendApproval(call, { restored: !!entry.suspended, draft: left });
+      const under = entry.suspended ? entry.bubble ?? store.bubble : store.bubble;
+      appendApproval(under, call, { restored: !!entry.suspended, draft: left });
       if (entry.suspended) suspendApproval(call.id);
-      store.bubble = bubble;
     },
   }, draft);
   const entry = store.approvals.get(call.id);
   entry.card = node;
-  entry.bubble = store.bubble;
-  appendBubbleContent(store.bubble, node);
-  store.body = null;
-  store.rawText = '';
+  entry.bubble = bubble;
+  appendBubbleContent(bubble, node);
+  closeBody();
   scrollDown();
   if (restored) return;
   // The run is now blocked on the user — say so past the aria-busy transcript,
@@ -892,11 +905,8 @@ function showWaitingCard(call) {
   const bubbles = document.querySelectorAll('#transcript .lv-turn:not(.lv-user) .lv-bubble');
   const bubble = /** @type {HTMLElement | undefined} */ (bubbles[bubbles.length - 1]);
   if (!bubble || store.streaming) return;
-  const prev = store.bubble;
-  store.bubble = bubble;
-  appendApproval({ ...call, expires_at: null }, { restored: true });
+  appendApproval(bubble, { ...call, expires_at: null }, { restored: true });
   suspendApproval(call.id);
-  store.bubble = prev;
 }
 
 /**
@@ -1191,8 +1201,7 @@ function appendQuestion(call) {
   setToolStatus(findToolNode(call.id), 'awaiting');
   store.emit('tool-awaiting');
   appendBubbleContent(store.bubble, node);
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   scrollDown();
   // The run is now parked on the user — same signals as an approval card.
   announce(t('a11y.questionAsked'), { assertive: true });
@@ -1403,8 +1412,7 @@ function appendErrorNotice(message, code) {
   note.appendChild(main);
   appendBubbleContent(store.bubble, note);
   // Begin a fresh body so any recovery text doesn't merge into the pre-error one.
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   scrollDown();
 }
 
@@ -1707,16 +1715,8 @@ function finalizeCurrentAssistantTurn() {
       addMessageActions(store.bubble);
     }
   }
-  store.turnNode = null;
-  store.bubble = null;
-  store.body = null;
-  store.rawText = '';
-  store.toolNodes.clear();
+  clearCursor();
   settleApprovals();
-  store.reasoningNode = null;
-  store.reasoningText = '';
-  store.reasoningStart = 0;
-  store.reasoningEnd = 0;
 }
 
 /**
@@ -2043,38 +2043,16 @@ function renderHistoryWindow({ stickBottom }) {
   transcriptEl.innerHTML = '';
   if (stickBottom) _resumeAutoScroll();
   resetChatView();
-  store.bubble = null;
-  store.body = null;
-  store.rawText = '';
-  store.toolNodes.clear();
-  store.approvals.clear();
 
-  // Results are paired from the FULL history — a window boundary must not
-  // orphan a call from its result. Each goes to the earliest call before it
-  // with its id still unanswered, not to the id alone: a provider may reuse
-  // ids, and a later call's result must not stand in for an earlier one's.
-  /** @type {Map<object, { text: string, isError: boolean, images: any }>} */
-  const pendingResults = new Map();
-  /** @type {Map<string, object[]>} */
-  const unanswered = new Map();
-  for (const it of entries) {
-    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
-      const queue = unanswered.get(call.id);
-      if (queue) queue.push(call);
-      else unanswered.set(call.id, [call]);
-    }
-    // History entries are MessageOut (role + tool_call_id), with no `type`
-    // field — gating on `it.type` here left every result unmatched and hidden.
-    if (it.role === 'tool' && it.tool_call_id) {
-      const call = unanswered.get(it.tool_call_id)?.shift();
-      if (call)
-        pendingResults.set(call, {
-          text: contentText(it.content),
-          isError: !!it.is_error,
-          images: it.images,
-        });
-    }
-  }
+  // From the FULL history, whatever the window: each call's result, each
+  // reply's writes (its files-changed card lists them all), and the absolute
+  // user-turn numbering.
+  const {
+    results: pendingResults,
+    writesByReply,
+    userTurns,
+    userTurnsBefore,
+  } = indexHistory(entries, start, contentText);
   // The plan, also from the full history: the latest update may sit above the
   // window. A failed update never changed the plan; one still pending shows
   // once it lands (live).
@@ -2096,29 +2074,8 @@ function renderHistoryWindow({ stickBottom }) {
   }
   showPlan(plan, { update: false, lastTurn });
 
-  // Each reply's writes, also from the full history: a long reply's first
-  // ones may sit above the window, and its files-changed card lists them all.
-  // Keyed by the replies' user-message count, like `userIdx` below.
-  /** @type {Map<number, [string, string][]>} */
-  const writesByReply = new Map();
-  let replyOf = 0;
-  for (const it of entries) {
-    if (it.role === 'user') replyOf++;
-    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
-      const result = pendingResults.get(call);
-      if (!result || result.isError) continue;
-      const writes = writesByReply.get(replyOf) ?? [];
-      writes.push([call.name, result.text]);
-      writesByReply.set(replyOf, writes);
-    }
-  }
-
-  // Absolute user-turn numbering spans the FULL history — the rendered
-  // window may start mid-transcript.
-  _userTurnCount = entries.filter((e) => e.role === 'user').length;
-  let userIdx = entries
-    .slice(0, start)
-    .filter((e) => e.role === 'user').length;
+  _userTurnCount = userTurns;
+  let userIdx = userTurnsBefore; // keys writesByReply too
 
   if (start > 0) {
     const more = document.createElement('button');
@@ -2244,8 +2201,7 @@ function renderHistoryWindow({ stickBottom }) {
   transcriptEl.querySelectorAll('.lv-turn.lv-streaming').forEach(n => n.classList.remove('lv-streaming'));
   renderAllMessageActions(); // the replies were still marked streaming above
   store.bubble = null;
-  store.body = null;
-  store.rawText = '';
+  closeBody();
   if (stickBottom) {
     // Land at the bottom now (content is static at this point) and record it as
     // _lastScrollTop so the swap's async scroll event reads as "no movement";
@@ -2524,12 +2480,10 @@ async function applyEvent({ event, data }, stream) {
       // stream — and store.reasoningNode is null between turns, so it only
       // ever refers to the current interrupted turn.
       cancelRender();
-      if (store.body) { store.body.remove(); store.body = null; }
-      store.rawText = '';
-      if (store.reasoningNode) { removeStep(store.reasoningNode); store.reasoningNode = null; }
-      store.reasoningText = '';
-      store.reasoningStart = 0;
-      store.reasoningEnd = 0;
+      store.body?.remove();
+      closeBody();
+      if (store.reasoningNode) removeStep(store.reasoningNode);
+      resetReasoning();
       // The replacing attempt is under way: wait on it (keeping a retry line
       // that's showing; a reconnect's replayed deltas cleared any other).
       if (!_awaiting) _awaiting = { text: '' };
@@ -2538,8 +2492,7 @@ async function applyEvent({ event, data }, stream) {
     case 'message_completed':
       cancelRender();
       if (store.body && store.rawText) flushRender(true);
-      store.body = null;
-      store.rawText = '';
+      closeBody();
       if (!store.reasoningNode && data.message?.reasoning && store.bubble) {
         ensureReasoning();
         store.reasoningText = data.message.reasoning;
@@ -2548,10 +2501,7 @@ async function applyEvent({ event, data }, stream) {
         store.reasoningEnd = Date.now();
       }
       finalizeReasoning();
-      store.reasoningNode = null;
-      store.reasoningText = '';
-      store.reasoningStart = 0;
-      store.reasoningEnd = 0;
+      resetReasoning();
       addCallUsage(data.usage);
       break;
 
@@ -2675,7 +2625,7 @@ async function applyEvent({ event, data }, stream) {
     }
 
     case 'approval_required':
-      appendApproval(data);
+      appendApproval(store.bubble, data);
       break;
 
     case 'approval_resolved':
@@ -3157,76 +3107,47 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
   _awaiting = { text: '' }; // dots from the send, not from the first frame
   syncAwaiting();
   _lastErrorCode = '';
-  const streamEpoch = store.chatEpoch;
-  // Set on every path that already surfaced a failure (or a deliberate abort),
-  // so the finally's dropped-connection check doesn't fire on top of it.
-  let terminal = false;
-  let cancelled = false;
-  const flags = { readFailed: false };
-
-  _resumeAutoScroll();
-  _streamAbortController = new AbortController();
-
-  try {
-    const res = await api.streamChat(
-      {
-        message,
-        agent: store.agent,
-        // A new chat sends the id its uploads went under: the chat is made with it.
-        session_id: store.sessionId || _draftId,
-        attachments: attachments?.length ? attachments : undefined,
-        context: collectContext(),
-        busy,
-        workspace_mode: draftWorkspaceMode(),
-        workspace_root: draftWorkspaceRoot(),
-        // The model the chip shows: a pick whose save is still on its way
-        // can't lose to this run's start.
-        model: sendModel(),
-      },
-      { signal: _streamAbortController.signal }
-    );
-
-    if (!res.ok || !res.body) {
-      terminal = true;
+  let refusalDrawn = false;
+  await showStream(stream, {
+    request: (signal) =>
+      api.streamChat(
+        {
+          message,
+          agent: store.agent,
+          // A new chat sends the id its uploads went under: the chat is made with it.
+          session_id: store.sessionId || _draftId,
+          attachments: attachments?.length ? attachments : undefined,
+          context: collectContext(),
+          busy,
+          workspace_mode: draftWorkspaceMode(),
+          workspace_root: draftWorkspaceRoot(),
+          // The model the chip shows: a pick whose save is still on its way
+          // can't lose to this run's start.
+          model: sendModel(),
+        },
+        { signal },
+      ),
+    refused: async (res, left) => {
       // The server's message (e.g. "too many concurrent runs") beats a bare
       // status line.
       const err = await apiError(res);
       if (queued) {
         outcome.refused = { code: err.code ?? '', message: err.message };
-        return outcome;
+        return;
       }
       // Switched chats while the refusal was read: its message must not land
       // in the composer of the chat now open.
-      if (store.chatEpoch !== streamEpoch) return outcome;
+      if (left()) return;
       _lastErrorCode = err.code ?? '';
       appendErrorNotice(err.message, err.code);
       restorePrompt(message); // never taken: send it again from the composer
       announce(t('a11y.runFailed'), { assertive: true });
-      return;
-    }
-
-    runStarted();
-    // The run is registered — messages that raced the previous run's end can
-    // re-enter the queue now (each as its own turn).
-    drainPendingResend();
-
-    for await (const ev of readStream(res, flags)) {
-      if (store.chatEpoch !== streamEpoch) {
-        _streamAbortController?.abort();
-        return outcome;
-      }
-      await handleEvent(ev, stream);
-    }
-  } catch (err) {
-    // A session switch / new chat detaches by bumping the epoch and aborting
-    // the fetch — not an error, and the view we left is gone. Leave it alone.
-    if (store.chatEpoch !== streamEpoch) return outcome;
-    terminal = true;
+      refusalDrawn = true;
+    },
     // A queued message that broke off before the server named its run: its
     // fate is unknown, which the queue reports.
-    if (queued && !outcome.admitted) return outcome;
-    if (err.name === 'AbortError') {
-      cancelled = true;
+    quiet: () => queued && !outcome.admitted,
+    stopped: () => {
       // The stop's word on a card still waiting never reaches this page,
       // which stopped reading: settle the card as that word would.
       for (const [id, entry] of store.approvals) {
@@ -3237,32 +3158,114 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
       ensureBody();
       if (!store.rawText) store.rawText = t('chat.cancelled');
       flushRender(true);
-    } else {
-      ensureBody();
-      const raw = err.message ?? String(err);
-      const hint = humanizeError(raw, err.code);
-      store.rawText += `\n\n> ⚠️ **${t('chat.error')}:** ${hint ? `${hint} (${raw})` : raw}`;
-      flushRender(true);
+    },
+    failed: () => {
       if (outcome.admitted) {
         appendContinueRow();
       } else {
         restorePrompt(message);
         announce(t('a11y.runFailed'), { assertive: true });
       }
+    },
+    cleanup: () => {
+      _onAdmit = null;
+    },
+    settle: () => ({ sessionId: store.sessionId, message }),
+  });
+  // A refusal drawn in the chat has never returned an outcome.
+  if (refusalDrawn) return;
+  return outcome;
+}
+
+/**
+ * What a send's stream and a reattach's do differently.
+ * @typedef {object} StreamKind
+ * @property {(signal: AbortSignal) => Promise<Response>} request Opens it.
+ * @property {boolean} [recheck] Look for a chat switch right after the
+ *   request, before its answer is read.
+ * @property {(res: Response, left: () => boolean) => void | Promise<void>} refused
+ *   The server turned the request away. `left`: a switch superseded the stream.
+ * @property {() => boolean} [quiet] The stream broke: true to draw nothing.
+ * @property {() => void} [stopped] It was aborted (a Stop).
+ * @property {() => void} [failed] It broke otherwise, after the error is drawn.
+ * @property {() => void} [cleanup] At its end, even when superseded.
+ * @property {() => { sessionId: string | null, message?: string }} settle
+ *   settleStream's `opts`, read at the end.
+ */
+
+/**
+ * Open a stream into the turn its caller started and draw its events to its
+ * end (runStream, runReconnect).
+ * @param {import('./run-session.js').StreamState} stream
+ * @param {StreamKind} kind
+ * @returns {Promise<'left' | 'refused' | 'broke' | 'ended'>} `left`: a chat
+ *   switch superseded it, and the view is no longer its own.
+ */
+async function showStream(
+  stream,
+  { request, recheck = false, refused, quiet, stopped, failed, cleanup, settle },
+) {
+  const streamEpoch = store.chatEpoch;
+  const left = () => store.chatEpoch !== streamEpoch;
+  // Set on every path that already surfaced a failure (or a deliberate abort),
+  // so the finally's dropped-connection check doesn't fire on top of it.
+  let terminal = false;
+  let cancelled = false;
+  const flags = { readFailed: false };
+
+  _resumeAutoScroll();
+  _streamAbortController = new AbortController();
+
+  try {
+    const res = await request(_streamAbortController.signal);
+    if (recheck && left()) return 'left';
+
+    if (!res.ok || !res.body) {
+      terminal = true;
+      await refused(res, left);
+      return 'refused';
     }
+
+    runStarted();
+    // The run is registered — messages that raced the previous run's end can
+    // re-enter the queue now (each as its own turn).
+    drainPendingResend();
+
+    for await (const ev of readStream(res, flags)) {
+      if (left()) {
+        _streamAbortController?.abort();
+        return 'left';
+      }
+      await handleEvent(ev, stream);
+    }
+  } catch (err) {
+    // A session switch / new chat detaches by bumping the epoch and aborting
+    // the fetch — not an error, and the view we left is gone. Leave it alone.
+    if (left()) return 'left';
+    terminal = true;
+    if (quiet?.()) return 'broke';
+    if (err.name === 'AbortError') {
+      cancelled = true;
+      stopped?.();
+    } else {
+      ensureBody();
+      const raw = err.message ?? String(err);
+      const hint = humanizeError(raw, err.code);
+      store.rawText += `\n\n> ⚠️ **${t('chat.error')}:** ${hint ? `${hint} (${raw})` : raw}`;
+      flushRender(true);
+      failed?.();
+    }
+    return 'broke';
   } finally {
     cancelRender();
-    _onAdmit = null;
+    cleanup?.();
     // If a switch superseded this stream, its DOM/UI now belong to another view;
     // do only the connection-local cleanup above and skip the rest.
-    if (store.chatEpoch === streamEpoch) {
-      settleStream(stream, { cancelled, readFailed: flags.readFailed, terminal }, {
-        sessionId: store.sessionId,
-        message,
-      });
+    if (!left()) {
+      settleStream(stream, { cancelled, readFailed: flags.readFailed, terminal }, settle());
     }
   }
-  return outcome;
+  return 'ended';
 }
 
 /**
@@ -3331,61 +3334,21 @@ async function runReconnect(sessionId) {
   _stream = stream;
   enterStreamingUI();
   startAssistantTurn();
-  const streamEpoch = store.chatEpoch;
-  let terminal = false; // see runStream — gates the dropped-connection check
-  let cancelled = false;
-  const flags = { readFailed: false };
-  let outcome = /** @type {'attached' | 'norun' | 'error'} */ ('attached');
-
-  _resumeAutoScroll();
-  _streamAbortController = new AbortController();
-
-  try {
-    const res = await api.reconnect(sessionId, {
-      signal: _streamAbortController.signal,
-    });
-    if (store.chatEpoch !== streamEpoch) return 'attached'; // switched away mid-request
-
-    if (!res.ok || !res.body) {
-      terminal = true;
+  const end = await showStream(stream, {
+    request: (signal) => api.reconnect(sessionId, { signal }),
+    recheck: true, // switched away mid-request
+    refused: () => {
       // 404 = nothing to reconnect, 409 = already running or agent gone.
       // Either way: silently remove the empty placeholder and let the user
       // see the already-rendered history without an error message.
       store.turnNode?.remove();
       store.turnNode = null;
-      return 'norun';
-    }
-
-    runStarted();
-    drainPendingResend(); // same re-queue point as runStream
-
-    for await (const ev of readStream(res, flags)) {
-      if (store.chatEpoch !== streamEpoch) {
-        _streamAbortController?.abort();
-        return 'attached';
-      }
-      await handleEvent(ev, stream);
-    }
-  } catch (err) {
-    if (store.chatEpoch !== streamEpoch) return 'attached'; // detached by a switch — not an error
-    terminal = true;
-    outcome = 'error';
-    cancelled = err.name === 'AbortError';
-    if (err.name !== 'AbortError') {
-      ensureBody();
-      const raw = err.message ?? String(err);
-      const hint = humanizeError(raw, err.code);
-      store.rawText += `\n\n> ⚠️ **${t('chat.error')}:** ${hint ? `${hint} (${raw})` : raw}`;
-      flushRender(true);
-    }
-  } finally {
-    cancelRender();
-    // A switch superseded this reconnect: its DOM/UI belong to another view now.
-    if (store.chatEpoch === streamEpoch) {
-      settleStream(stream, { cancelled, readFailed: flags.readFailed, terminal }, { sessionId });
-    }
-  }
-  return outcome;
+    },
+    settle: () => ({ sessionId }),
+  });
+  if (end === 'refused') return 'norun';
+  // A switch that superseded it is not an error.
+  return end === 'broke' ? 'error' : 'attached';
 }
 
 /**

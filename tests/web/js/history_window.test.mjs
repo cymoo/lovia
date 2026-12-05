@@ -10,6 +10,7 @@ import {
   HISTORY_PAGE,
   alignStart,
   createHistory,
+  indexHistory,
   loadEarlier,
   loadHistory,
   refetchedHistory,
@@ -99,4 +100,72 @@ test('a mid-loop start keeps a compaction card with what follows it', () => {
   assert.equal(alignStart(entries, 302), 301, 'the card, not the answer after it');
   assert.equal(alignStart(entries, 301), 301);
   assert.equal(alignStart(entries, 303), 303, 'a start past the answer stays');
+});
+
+// ---- indexHistory ----------------------------------------------------------
+
+const text = (content) => String(content ?? '');
+const call = (id, name = 'write_file') => ({ id, name, arguments: '{}' });
+
+test('a result goes to the earliest unanswered call with its id', () => {
+  const first = call('call_0');
+  const second = call('call_0');
+  const open = call('call_1');
+  const entries = [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: '', tool_calls: [first] },
+    { role: 'tool', tool_call_id: 'call_0', content: 'one', images: ['i'] },
+    { role: 'assistant', content: '', tool_calls: [second, open] },
+    { role: 'tool', tool_call_id: 'call_0', content: 'two', is_error: true },
+    { role: 'tool', tool_call_id: 'nobody', content: 'stray' },
+  ];
+  const { results } = indexHistory(entries, 0, text);
+  assert.deepEqual(results.get(first), { text: 'one', isError: false, images: ['i'] });
+  assert.deepEqual(results.get(second), { text: 'two', isError: true, images: undefined });
+  assert.equal(results.has(open), false, 'still running');
+  assert.equal(results.size, 2);
+});
+
+test('a result is paired across the window boundary', () => {
+  const above = call('a');
+  const entries = [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: '', tool_calls: [above] },
+    { role: 'tool', tool_call_id: 'a', content: 'done' },
+  ];
+  assert.equal(indexHistory(entries, 2, text).results.get(above)?.text, 'done');
+});
+
+test("a reply's successful calls are listed under its user-message count", () => {
+  const entries = [
+    { role: 'assistant', content: '', tool_calls: [call('p', 'shell')] },
+    { role: 'tool', tool_call_id: 'p', content: 'before any message' },
+    { role: 'user', content: 'q0' },
+    { role: 'assistant', content: '', tool_calls: [call('a'), call('b', 'edit_file')] },
+    { role: 'tool', tool_call_id: 'a', content: 'wrote a' },
+    { role: 'tool', tool_call_id: 'b', content: 'denied', is_error: true },
+    { role: 'assistant', content: '', tool_calls: [call('c', 'edit_file'), call('d')] },
+    { role: 'tool', tool_call_id: 'c', content: 'edited c' },
+    { role: 'user', content: 'q1' },
+    { role: 'assistant', content: 'no calls' },
+  ];
+  const { writesByReply } = indexHistory(entries, 0, text);
+  assert.deepEqual([...writesByReply], [
+    [0, [['shell', 'before any message']]],
+    [1, [['write_file', 'wrote a'], ['edit_file', 'edited c']]],
+  ]);
+});
+
+test('user turns are counted over the whole history, and above the window', () => {
+  const entries = chat(5);
+  assert.deepEqual(
+    [0, 1, 4, 10, 99].map((start) => {
+      const { userTurns, userTurnsBefore } = indexHistory(entries, start, text);
+      return [userTurns, userTurnsBefore];
+    }),
+    [[5, 0], [5, 1], [5, 2], [5, 5], [5, 5]],
+  );
+  const empty = indexHistory([], 0, text);
+  assert.deepEqual([empty.userTurns, empty.userTurnsBefore], [0, 0]);
+  assert.equal(empty.results.size + empty.writesByReply.size, 0);
 });

@@ -63,7 +63,7 @@ export const ZH = {
   'session.scheduleGone': '定时任务已删除',
   'sched.chatCount': '{n} 个定时任务',
   'sched.chatCountTitle': '在这个对话里运行的定时任务',
-  // ---- welcome (ChatUI's empty_* override these)
+  // ---- welcome (ChatUI's welcome_* override these)
   'welcome.title': '从哪里开始？',
   'welcome.description': '问对了问题，答案就有了一半。',
   // ---- dialogs

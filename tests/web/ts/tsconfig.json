@@ -1,0 +1,17 @@
+{
+  // A TypeScript user's view of lovia.d.ts: strict, no allowJs, no
+  // skipLibCheck. The declarations must stand on their own here — no type
+  // that resolves only through the JS implementation, none that is `any`.
+  //   npx -p typescript@7.0.2 tsc -p tests/web/ts/tsconfig.json
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "noUnusedLocals": true
+  },
+  "files": ["lovia-api.ts"]
+}

@@ -102,7 +102,7 @@ def extension() -> str:
 const {{ lovia }} = window;
 
 // A plain-language line for one of your tools' cards:
-// lovia.registerToolView('order_status', {{
+// lovia.registerToolCard('order_status', {{
 //   summary: (tool) => (tool.status === 'done' ? 'Looked up the order' : 'Looking up the order…'),
 // }});
 

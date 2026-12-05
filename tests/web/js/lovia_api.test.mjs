@@ -22,7 +22,7 @@ test('the API surface is exactly the documented one', () => {
     'getRenderer',
     'newChat',
     'on',
-    'openSession',
+    'openChat',
     'openView',
     'provideContext',
     'ready',
@@ -30,7 +30,7 @@ test('the API surface is exactly the documented one', () => {
     'registerCommand',
     'registerMessageAction',
     'registerRenderer',
-    'registerToolView',
+    'registerToolCard',
     'registerView',
     'send',
     'setDraft',
@@ -40,7 +40,7 @@ test('the API surface is exactly the documented one', () => {
     'url',
     'version',
   ]);
-  assert.deepEqual([...EVENTS], ['session', 'agent', 'run-start', 'run-end', 'theme', 'view']);
+  assert.deepEqual([...EVENTS], ['chat', 'agent', 'run-start', 'run-end', 'theme', 'view']);
   assert.ok(Object.isFrozen(lovia));
 });
 
@@ -130,7 +130,7 @@ test('actions reach the page, normalized', async () => {
     send: (t) => calls.push(['send', t]),
     setDraft: (t) => calls.push(['setDraft', t]),
     newChat: () => calls.push(['newChat']),
-    openSession: async (id) => void calls.push(['openSession', id]),
+    openChat: async (id) => void calls.push(['openChat', id]),
     toast: (t, o) => calls.push(['toast', t, o.type]),
     state: () => ({ sessionId: 's1', agent: 'bot', theme: 'dark', lang: 'zh', busy: true }),
   });
@@ -138,14 +138,14 @@ test('actions reach the page, normalized', async () => {
   lovia.send('   '); // nothing to send
   lovia.setDraft('draft');
   lovia.newChat();
-  await lovia.openSession('s9');
+  await lovia.openChat('s9');
   lovia.toast('saved');
   lovia.toast('oops', { type: 'error' });
   assert.deepEqual(calls, [
     ['send', 'hi'],
     ['setDraft', 'draft'],
     ['newChat'],
-    ['openSession', 's9'],
+    ['openChat', 's9'],
     ['toast', 'saved', 'info'],
     ['toast', 'oops', 'error'],
   ]);

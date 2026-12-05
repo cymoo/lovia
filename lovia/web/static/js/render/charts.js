@@ -356,7 +356,7 @@ async function svgToPng({ svg, width, height }) {
   );
 }
 
-/** @type {import('./components.js').Render} */
+/** @type {LoviaRenderer['render']} */
 function renderChart(el, props, ctx) {
   const clean = sanitizeOption(props); // throws → the registry's failure notice
   const { heading, option } = liftTitle(clean);
@@ -438,7 +438,7 @@ const SNAPSHOT_SIZE = { width: 720, height: 360 };
 /**
  * The chart as an SVG image. ECharts' server-side rendering needs no DOM
  * node, and an <img> runs no script and takes no page CSS.
- * @type {import('./components.js').Snapshot}
+ * @type {NonNullable<LoviaRenderer['snapshot']>}
  */
 export async function chartSnapshot(props, ctx) {
   const { heading, option } = liftTitle(sanitizeOption(props));

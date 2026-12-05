@@ -4,7 +4,7 @@
 
 import { deferredTarget } from '../../render/builtin-views.js';
 import { currentLang, t } from '../../core/i18n.js';
-import { toolLabel } from '../../render/tool-views.js';
+import { toolLabel } from '../../render/tool-cards.js';
 
 /**
  * The tool a call asks to run: its own name, or for `call_mcp_tool` the

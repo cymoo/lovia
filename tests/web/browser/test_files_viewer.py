@@ -185,7 +185,7 @@ def test_another_chat_has_no_history_of_this_one(page: Any, site: Site) -> None:
     open_chat(page, site, CHAT)
     open_file(page, "notes.md")
     expect(page.locator(HISTORY)).to_be_visible()
-    page.evaluate("id => window.lovia.openSession(id)", OTHER)
+    page.evaluate("id => window.lovia.openChat(id)", OTHER)
     expect(page.locator(HISTORY)).to_be_hidden()
     expect(page.locator(UNDO)).to_be_hidden()
 
@@ -195,7 +195,7 @@ def test_a_late_version_list_does_not_fill_the_next_chat(page: Any, site: Site) 
     release = held(page, f"**/api/originals?session_id={CHAT}*")
     with page.expect_request("**/api/originals?*"):  # the file's versions, held
         page.click('#files-list .lv-file-row[data-path="notes.md"]')
-    page.evaluate("id => window.lovia.openSession(id)", OTHER)
+    page.evaluate("id => window.lovia.openChat(id)", OTHER)
     release()
     expect(page.locator("#files-viewer-body")).to_contain_text("new line")
     expect(page.locator(HISTORY)).to_be_hidden()

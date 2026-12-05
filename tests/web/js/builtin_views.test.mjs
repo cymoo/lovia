@@ -1,5 +1,5 @@
-// Built-in tool views (builtin-views.js): the card line of lovia's own tools,
-// and where they sit below the views a deployer registers.
+// Built-in tool cards (builtin-views.js): the card line of lovia's own tools,
+// and where they sit below the tool cards a deployer registers.
 //
 //   node --test tests/web/js/
 
@@ -9,11 +9,11 @@ import { test } from 'node:test';
 import './_english.mjs';
 import { builtinSummary } from '../../../lovia/web/static/js/render/builtin-views.js';
 import {
-  registerToolView,
+  registerToolCard,
+  toolCardChain,
+  toolCardField,
   toolLabel,
-  toolViewChain,
-  toolViewField,
-} from '../../../lovia/web/static/js/render/tool-views.js';
+} from '../../../lovia/web/static/js/render/tool-cards.js';
 
 test('a call reads as what it did and to what', () => {
   assert.equal(builtinSummary('read_file', { path: 'src/a.py' }), 'Read file src/a.py');
@@ -75,17 +75,17 @@ test('labels name a built-in tool; others keep their name', () => {
   assert.equal(toolLabel('order_status'), 'order_status');
 });
 
-test("a deployer's view — even the '*' fallback — beats the built-in one", () => {
-  const builtin = toolViewField('edit_file', 'summary');
+test("a deployer's tool card — even the '*' fallback — beats the built-in one", () => {
+  const builtin = toolCardField('edit_file', 'summary');
   assert.ok(builtin);
   const any = () => null; // covers only some tools
-  registerToolView('*', { summary: any });
+  registerToolCard('*', { summary: any });
   const own = () => 'own';
-  registerToolView('edit_file', { summary: own });
+  registerToolCard('edit_file', { summary: own });
   // Most specific first; a summary that returns nothing hands over to the
   // next, so a partial '*' leaves lovia's own lines in place.
-  assert.deepEqual(toolViewChain('edit_file', 'summary'), [own, any, builtin]);
-  assert.deepEqual(toolViewChain('write_file', 'summary').slice(0, 1), [any]);
-  assert.equal(toolViewChain('write_file', 'summary').length, 2);
-  assert.deepEqual(toolViewChain('order_status', 'summary'), [any]);
+  assert.deepEqual(toolCardChain('edit_file', 'summary'), [own, any, builtin]);
+  assert.deepEqual(toolCardChain('write_file', 'summary').slice(0, 1), [any]);
+  assert.equal(toolCardChain('write_file', 'summary').length, 2);
+  assert.deepEqual(toolCardChain('order_status', 'summary'), [any]);
 });

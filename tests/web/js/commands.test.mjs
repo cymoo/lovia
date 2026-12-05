@@ -81,6 +81,14 @@ test('a name is typed after a slash: lower-case, digits and dashes', () => {
   assert.throws(() => registerCommand('x', { ...ok, argument: 1 }), /argument/);
 });
 
+test('a command is kept as a frozen copy: changing the object later changes nothing', () => {
+  const command = { description: 'before', run() {} };
+  const dispose = registerCommand('copied', command);
+  command.description = 'after';
+  assert.equal(listCommands().find((c) => c.name === 'copied')?.description, 'before');
+  dispose();
+});
+
 test('offered in registration order, unless `when` says no — or throws', () => {
   let on = false;
   const undo = [

@@ -249,7 +249,7 @@ configureLovia({
   send: (text) => void sendText(text),
   setDraft,
   newChat: startNewChat,
-  openSession: (id) => switchSession(id),
+  openChat: (id) => switchSession(id),
   toast: (text, opts) => toast(text, opts),
 });
 // Before the extension scripts load: one may replace a built-in command.
@@ -260,7 +260,7 @@ configureViews({
   shown: closeSidebar, // on a phone, the drawer would cover it
 });
 store.on('tool-awaiting', noteAwaiting);
-store.on('session-id', (sessionId) => emitLovia('session', { sessionId }));
+store.on('session-id', (sessionId) => emitLovia('chat', { sessionId }));
 store.on('agent-changed', (agent) => emitLovia('agent', { agent }));
 store.on('theme-changed', (theme) => emitLovia('theme', { theme }));
 store.on('run-start', (payload) => emitLovia('run-start', payload));

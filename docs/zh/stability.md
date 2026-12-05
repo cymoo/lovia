@@ -33,7 +33,7 @@
 `data-part` 属性、`data-i18n` key 和 `window.lovia`。
 
 **内置工具名**：`read_file`、`shell`、`todo_write`、`recall_tool_result` 等。工具名会写进每条调用过它的
-transcript，工具视图、审批规则和评测也按名字匹配，所以给内置工具改名属于破坏性改动。
+transcript，工具卡片、审批规则和评测也按名字匹配，所以给内置工具改名属于破坏性改动。
 
 **命令与环境变量**：`lovia` 和 `lovia web` 命令及其子命令和参数（见 `lovia web --help`），以及文档中
 列出的环境变量：CLI 的见[CLI 选项](web-ui.md#cli-选项)，Provider 的见

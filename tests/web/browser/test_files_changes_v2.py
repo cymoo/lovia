@@ -533,7 +533,7 @@ def test_a_deleted_file_on_screen_survives_a_switch_to_another_chat(
     # QUIET's own comes: the viewer must decide once, not reopen forever.
     # Switched from a task of its own, so this call returns either way; the
     # wait's timeout is the driver's, which a page held by a loop can't stop.
-    page.evaluate("id => void setTimeout(() => window.lovia.openSession(id))", QUIET)
+    page.evaluate("id => void setTimeout(() => window.lovia.openChat(id))", QUIET)
     page.wait_for_function(
         f"() => window.lovia.state?.sessionId === '{QUIET}'", timeout=5000
     )

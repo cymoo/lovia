@@ -186,10 +186,10 @@ def test_the_note_follows_the_chat_and_the_workspace(page: Any, site: Site) -> N
     opened(page, site, ids["In ws"])
     expect(note(page)).to_be_visible()
     with page.expect_response(LISTING):
-        page.evaluate("id => window.lovia.openSession(id)", ids["In other"])
+        page.evaluate("id => window.lovia.openChat(id)", ids["In other"])
     expect(note(page)).to_be_hidden()
     with page.expect_response(LISTING):
-        page.evaluate("id => window.lovia.openSession(id)", ids["In ws"])
+        page.evaluate("id => window.lovia.openChat(id)", ids["In ws"])
     expect(note(page).locator(".lv-composer-note-text")).to_have_text(says(2))
     # A new chat opens where the last one was; another folder picked for it
     # is asked about in turn.
@@ -259,10 +259,10 @@ def test_an_older_slower_answer_is_dropped(page: Any, site: Site) -> None:
     opened(page, site, ids["In other"])
     expect(note(page)).to_be_hidden()
     release = held(page, f"**/api/config/project/mcp?session_id={ids['In ws']}")
-    page.evaluate("id => window.lovia.openSession(id)", ids["In ws"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["In ws"])
     expect(page.locator("#chat-title")).to_have_text("In ws")
     with page.expect_response(LISTING):
-        page.evaluate("id => window.lovia.openSession(id)", ids["In other"])
+        page.evaluate("id => window.lovia.openChat(id)", ids["In other"])
     expect(page.locator("#chat-title")).to_have_text("In other")
     release()  # "In ws"'s answer, with two servers waiting, comes last
     expect(note(page)).to_be_hidden()

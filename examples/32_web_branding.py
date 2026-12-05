@@ -61,9 +61,9 @@ UI = ChatUI(
     styles=["theme.css"],
     logo="logo.svg",
     favicon="favicon.svg",
-    empty_title="How can we help?",
-    empty_description="Ask about an order, a return, or anything Acme.",
-    empty_examples=["Where is order A-1001?", "How do I return an item?"],
+    welcome_title="How can we help?",
+    welcome_description="Ask about an order, a return, or anything Acme.",
+    welcome_examples=["Where is order A-1001?", "How do I return an item?"],
     messages={
         "en": {
             "composer.placeholder": "Ask Acme Support…",

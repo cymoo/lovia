@@ -9,7 +9,7 @@
 import { api, apiError } from '../core/api.js';
 import { t } from '../core/i18n.js';
 import { parseEnvelope, snapshotComponent } from '../render/components.js';
-import { TOOL_VIEW_KIND, toolInfo, toolViewField } from '../render/tool-views.js';
+import { TOOL_CARD_KIND, toolCardField, toolInfo } from '../render/tool-cards.js';
 import { toast } from '../ui/toast.js';
 import { escapeHtml } from '../core/util.js';
 
@@ -72,9 +72,9 @@ async function snapshotComponents(messages, toolArgs, toolNames, sessionId) {
       const text = contentText(m.content);
       let comp = m.is_error ? null : parseEnvelope(text, toolArgs[id]);
       const name = toolNames[id];
-      if (!comp && name && toolViewField(name, 'snapshot')) {
+      if (!comp && name && toolCardField(name, 'snapshot')) {
         comp = {
-          kind: TOOL_VIEW_KIND,
+          kind: TOOL_CARD_KIND,
           props: toolInfo({
             id,
             key: i, // no card here: the message's place is as unique

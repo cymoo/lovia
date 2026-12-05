@@ -17,7 +17,7 @@
 
 ## 新的布局
 
-`main.js` 仍在 `js/` 顶层。它旁边，`core/` 放整个应用依赖的部分（API 客户端、store、翻译、
+`main.js` 仍在 `js/` 顶层。它旁边，`core/` 放整个应用依赖的部分（API 客户端、store、翻译（`i18n.js`，中英文案在 `i18n/`）、
 `window.lovia` 接口、视图路由、对话的目录）；`ui/` 放共用的界面零件（图标、菜单和对话框、
 提示、Preact 辅助）。其余按页面的部分各占一个目录：`chat/`（对话记录，里面有 `composer/`、
 `voice/` 和 `approvals/`）、`render/`（回复里画出来的东西：工具卡片、组件、图表、表格、图示）、
@@ -96,7 +96,7 @@
 | `js/memory.js` | `js/settings/memory.js` |
 | `js/message-actions.js` | `js/chat/message-actions.js` |
 | `js/model-chip-view.js` | `js/chat/composer/model-chip-view.js` |
-| `js/model-config.js` | `js/settings/model-config.js` |
+| `js/model-config.js` | `js/settings/config.js`、`js/chat/composer/model-chip.js` |
 | `js/model-pick.js` | `js/chat/composer/model-pick.js` |
 | `js/models-pane-view.js` | `js/settings/models-pane-view.js` |
 | `js/models-pane.js` | `js/settings/models-pane.js` |
@@ -198,3 +198,8 @@
 | `js/settings/looks.js` | `js/settings/appearance-pane.js` |
 | `js/settings/shell.js` | `js/settings/settings-model.js` |
 | `js/settings/voice-settings.js` | `js/settings/voice-pane-view.js` |
+
+有一个模块被拆开了，也是唯一导出换了位置的：`js/settings/model-config.js` 现在是
+`js/settings/config.js`（页面持有的服务端配置：`loadConfig`、`cfg`、`refreshAgents`）和
+`js/chat/composer/model-chip.js`（对话自己的模型和输入框的模型 chip：`sendModel`、
+`chatModelInfo`、`chatModelSeesImages`）。

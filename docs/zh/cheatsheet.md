@@ -518,20 +518,14 @@ lovia.registerView('dashboard', { title: '仪表盘', render: (el) => drawDashbo
 
 ### 只要 API
 
-页面能做的一切都是 JSON + SSE API（`/api/docs`）。关掉内置页面，或者把路由挂进你自己的
-FastAPI 应用——单独的路由不带认证，要在前面加上你自己的：
+页面能做的一切都是 JSON + SSE API（`/api/docs`）。关掉内置页面；可以直接运行这个应用，
+也可以把它挂进你自己的 FastAPI 应用（在外层 lifespan 中进入它的 lifespan，见
+[HTTP API](http-api.md#挂载-create_app-应用)）：
 
 ```python
-from fastapi import FastAPI
-from lovia.web import ChatStore, RouterDeps, build_api_router, create_app
+from lovia.web import create_app
 
-# 方式一：只提供 API，沿用 create_app 的 token / auth 选项。
-app = create_app(agent, ui=False)
-
-# 方式二：把路由放进你自己的应用，用你自己的中间件和认证。
-deps = RouterDeps(agents={"bot": agent}, store=ChatStore.sqlite("chats.db"))
-app = FastAPI(lifespan=deps.lifespan)
-app.include_router(build_api_router(deps))
+app = create_app(agent, ui=False, token="...")   # 或 auth=你的依赖
 ```
 
 ```bash

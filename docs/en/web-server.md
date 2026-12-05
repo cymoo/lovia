@@ -348,7 +348,7 @@ ui = ChatUI(
 )
 ```
 
-- Keys are the ones in `lovia/web/static/js/core/i18n.js` (`nav.newChat`,
+- Keys are the ones in `lovia/web/static/js/core/i18n/en.js` (`nav.newChat`,
   `composer.placeholder`, …). A key you set under one of the UI's own prefixes
   that the UI doesn't have — a typo, or a string a release renamed — is logged
   as a warning in the browser console.
@@ -1126,7 +1126,7 @@ serve(create_app(agent, token="s3cret"), host="0.0.0.0")   # fixed token
 serve(agent, host="0.0.0.0")                                # generated + printed
 ```
 
-The token guards the business routes registered by `build_api_router`.
+The token guards every API route.
 `/healthz`, `/api/docs`, `/api/openapi.json`, the UI shell, and static assets
 remain public. The apps `lovia web` builds also answer the probe at `/health`
 (an `--app` app is served as built). Clients can supply the token in two ways:
@@ -1194,8 +1194,8 @@ token check's own 401 (code `server_token`) keeps its token prompt.
 
 `create_app()` alone enables no authentication; under another ASGI server,
 pass `token` or `auth` yourself. `serve()` only judges apps built by
-`create_app()` — an app of your own that mounts `build_api_router` keeps its
-own middleware and is run as is.
+`create_app()` — an app of your own, one that mounts a lovia app say, keeps
+its own middleware and is run as is.
 
 ## Run deps
 

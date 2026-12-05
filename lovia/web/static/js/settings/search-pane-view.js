@@ -35,7 +35,7 @@ import {
   testStatus,
   trustOf,
 } from './search-pane.js';
-import { cfg, loadConfig } from './model-config.js';
+import { cfg, loadConfig } from './config.js';
 import { saveQueue } from './save-queue.js';
 
 /**

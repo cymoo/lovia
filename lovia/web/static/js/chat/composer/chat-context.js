@@ -3,7 +3,7 @@
 import { t } from '../../core/i18n.js';
 import { store } from '../../core/store.js';
 import { api } from '../../core/api.js';
-import { chatModelInfo } from '../../settings/model-config.js';
+import { chatModelInfo } from './model-chip.js';
 import { appendBubbleContent } from '../chat-dom.js';
 import { compactionCard } from '../compaction-card-view.js';
 import { compactionFace, contextFill, formatTokens, meterFace, popoverRows } from './context-meter.js';

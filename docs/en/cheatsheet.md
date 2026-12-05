@@ -537,21 +537,14 @@ bundled chat, extended with React pages drawn as lovia views.
 
 ### Only the API
 
-Everything the page does is a JSON + SSE API (`/api/docs`). Turn the page off,
-or mount the router into your own FastAPI app — where the router alone has no
-auth, so put yours in front:
+Everything the page does is a JSON + SSE API (`/api/docs`). Turn the page off;
+run the app as it is, or mount it into your own FastAPI app (enter its
+lifespan from yours — see [HTTP API](http-api.md#mounting-a-create_app-app)):
 
 ```python
-from fastapi import FastAPI
-from lovia.web import ChatStore, RouterDeps, build_api_router, create_app
+from lovia.web import create_app
 
-# Either: the API alone, with create_app's token / auth options.
-app = create_app(agent, ui=False)
-
-# Or: the router inside your own app, your middleware and auth.
-deps = RouterDeps(agents={"bot": agent}, store=ChatStore.sqlite("chats.db"))
-app = FastAPI(lifespan=deps.lifespan)
-app.include_router(build_api_router(deps))
+app = create_app(agent, ui=False, token="...")   # or auth=your_dependency
 ```
 
 ```bash

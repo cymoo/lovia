@@ -268,12 +268,7 @@ class RouterDeps:
         workspaces with their background processes, and ends ``/api/events``
         streams.
 
-        :func:`~lovia.web.create_app` enters it for you. An app mounting
-        :func:`~lovia.web.build_api_router` passes it straight to FastAPI —
-        ``FastAPI(lifespan=deps.lifespan)`` — or enters it inside its own::
-
-            async with deps.lifespan():
-                yield
+        :func:`~lovia.web.create_app` enters it as part of the app's lifespan.
         """
         from ..scheduler import Scheduler
         from ..waiting import settle_leftovers

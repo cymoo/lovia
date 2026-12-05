@@ -8,12 +8,11 @@ exposes the interactive schema at `/api/docs`.
 | --- | --- |
 | `create_app(agent, ui=False)` | You want a standalone service without the bundled page |
 | `create_app(...)` | You want a complete ASGI app but will start the server yourself |
-| `build_api_router(...)` | An existing FastAPI app already owns middleware and lifecycle |
-| `app.mount(prefix, create_app(...))` | An existing app should host a complete lovia app under a prefix |
+| `app.mount(prefix, create_app(...))` | An existing app should host lovia under a prefix |
 
 ## Serving the API without the UI
 
-Two depths. Turn the page off:
+Turn the page off:
 
 ```python
 from lovia.web import create_app
@@ -21,68 +20,39 @@ from lovia.web import create_app
 app = create_app(agent, ui=False)   # no GET / and no /static — API only
 ```
 
-…or mount the router into your own FastAPI app (your middleware, your auth,
-your lifecycle):
+Run it as it is, or mount it into your own FastAPI app (below).
 
-```python
-from fastapi import FastAPI
+### Mounting a `create_app()` app
 
-from lovia.web import ChatStore, RouterDeps, build_api_router
-
-deps = RouterDeps(agents={"bot": agent}, store=ChatStore.in_memory())
-app = FastAPI(lifespan=deps.lifespan)
-app.include_router(build_api_router(deps))
-```
-
-`RouterDeps` is a plain dataclass — only `agents` and `store` are required;
-run settings (`max_turns`, `budget`, `retry`, `tracer`, `suspend_after`,
-`max_background_runs`, `scheduler_poll`, title options) are fields with the
-same defaults `create_app` uses.
-
-`deps.lifespan` runs the machinery behind the API: on startup it settles runs
-a dead process left `running` and starts the schedule poller; on shutdown it
-winds live runs down to resumable checkpoints and closes chat workspaces with
-their background processes. Without it, schedules never fire. If your app
-already has a lifespan, enter it inside yours:
+An app built by `create_app()` — with the page or with `ui=False` — can be
+mounted under a prefix of yours. Starlette runs only the outer app's
+lifespan — a mounted app's never starts, and nothing reports it — so enter it
+from yours:
 
 ```python
 from contextlib import asynccontextmanager
 
+from fastapi import FastAPI
+
+lovia_app = create_app(agent, ui=False)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # your own startup
-    async with deps.lifespan():
+    async with lovia_app.router.lifespan_context(lovia_app):
         yield
     # your own shutdown
 
 app = FastAPI(lifespan=lifespan)
+app.mount("/lovia", lovia_app)            # API at /lovia/api/...
 ```
 
-Agents carrying the `Subagents` Plugin also need `wire_subagents(deps)`
-once (see [Web UI](web-ui.md#background-subagents)).
-
-### Mounting a `create_app()` app
-
-An app built by `create_app()` can also be mounted under a prefix of yours.
-Starlette runs only the outer app's lifespan — a mounted app's never starts,
-and nothing reports it — so enter it from yours:
-
-```python
-lovia_app = create_app(agent)
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    async with lovia_app.router.lifespan_context(lovia_app):
-        yield
-
-app = FastAPI(lifespan=lifespan)
-app.mount("/lovia", lovia_app)            # page at /lovia/, API at /lovia/api/...
-```
-
-That is the mounted app's whole lifespan: lovia's own machinery and the
-`lifespan=` you built it with, and for a `default_app()` what keeps the
-machine awake during a run. `lovia_app.state.deps.lifespan()` is only the
-first of those.
+That lifespan runs the machinery behind the API: on startup it settles runs a
+dead process left `running` and starts the schedule poller; on shutdown it
+winds live runs down to resumable checkpoints and closes chat workspaces with
+their background processes. It also enters the `lifespan=` you built the app
+with, and for a `default_app()` what keeps the machine awake during a run.
+Without it, schedules never fire.
 
 An app built with neither `token` nor `auth` is taken for this machine's own:
 to a request whose `Host` and `Origin` are local it offers the file manager
@@ -93,9 +63,9 @@ is served as a guarded app.
 
 ## Authentication
 
-With `create_app(token=...)`, every business route registered by
-`build_api_router` requires authentication. `serve(agent)` on a non-loopback
-host generates one when none was supplied.
+With `create_app(token=...)` or `create_app(auth=...)`, every API route
+requires authentication. `serve(agent)` on a non-loopback host generates a
+token when neither was supplied.
 
 Plain requests, `POST /api/chat/stream`, and `POST /api/chat/reconnect` send
 `Authorization: Bearer <token>`. `GET /api/events` uses `EventSource`, which
@@ -105,11 +75,8 @@ guard, so it stays open under `token` and `auth` alike. Missing or invalid crede
 return `401` with code `server_token` — distinct from a model provider
 rejecting its API key, which arrives as a run error (`provider_auth`).
 
-Apps mounting `build_api_router` themselves must add their own dependency,
-such as `token_dependency(token)` from `lovia.web` or any FastAPI
-authentication dependency — and their own health probe, since `/healthz` is
-not part of the router. `/api/docs` and `/api/openapi.json` belong to the
-FastAPI app rather than this router and remain public by default.
+`/api/docs` and `/api/openapi.json` are FastAPI's own and remain public by
+default.
 
 ## Errors
 
@@ -184,7 +151,7 @@ normalizes all three.
 
 | Method & path | Purpose |
 | --- | --- |
-| `GET /healthz` | liveness (served by `create_app`, not `build_api_router`) |
+| `GET /healthz` | liveness, open under `token` and `auth` |
 | `GET /api/info` | title, agents, default agent, version, feature flags, `workspace_modes: {modes, default}` when chats can pick a permission mode (`create_app(workspaces=)`; else `null`), and `desktop: {reveal, edit}` when the server can show files on its own desktop (`reveal`: `finder`, `explorer` or `folder`; else `null`). `take_seconds` is the longest voice-input take the transcription service accepts, where the server knows it (else `null`) |
 | `GET /api/agents` · `GET /api/agents/{name}` | agent introspection (instructions, tools, capabilities — `workspace`, `vision`: whether its model sees images) |
 | `POST /api/chat` | one **blocking** turn → `{output, session_id, usage}`: a supervised Run, waited for ([details](#blocking-turns)) |
@@ -432,7 +399,7 @@ metadata features.
 
 ## Sharp edges
 
-- **`build_api_router` alone has no authentication or rate limits.**
+- **The API has no rate limits, and no authentication unless you ask.**
   `create_app(token=...)` adds token authentication, and `serve()` never
   exposes the API anonymously off loopback ([Authentication](#authentication)). User identities, permissions, quotas,
   and other multi-user concerns belong in your gateway. `cors_origins` stays

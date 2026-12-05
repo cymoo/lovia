@@ -315,7 +315,7 @@ ui = ChatUI(
 )
 ```
 
-- key 见 `lovia/web/static/js/core/i18n.js`（`nav.newChat`、`composer.placeholder` 等）。如果在界面
+- key 见 `lovia/web/static/js/core/i18n/en.js`（`nav.newChat`、`composer.placeholder` 等）。如果在界面
   自带的前缀下写了一个界面没有的 key（拼错了，或者新版本改了名），浏览器 console 里会有警告。
 - 界面没带的语言（上例的 `ja`）会出现在设置的语言列表里；缺少的文案回退到英文。
 - 自己前缀下的 key（`acme.help`）通过 `data-i18n`（文本）、`data-i18n-title`、
@@ -960,7 +960,7 @@ serve(create_app(agent, token="s3cret"), host="0.0.0.0")   # 固定 token
 serve(agent, host="0.0.0.0")                                # 自动生成并打印
 ```
 
-token 会保护 `build_api_router` 注册的业务路由。`/healthz`、`/api/docs`、
+token 会保护所有 API 路由。`/healthz`、`/api/docs`、
 `/api/openapi.json`、UI 页面和静态资源默认不要求认证。`lovia web` 自己构建的 app 还会在
 `/health` 上应答健康检查（`--app` 传入的 app 按原样提供）。客户端可以通过以下方式提交 token：
 
@@ -1019,8 +1019,8 @@ app.add_middleware(
 返回的 401（错误码 `server_token`）仍然弹出 token 输入框。
 
 `create_app()` 本身默认不启用认证；交给其他 ASGI 服务器运行时，请自行传入 `token` 或
-`auth`。`serve()` 只检查由 `create_app()` 构建的应用；自行挂载 `build_api_router` 的应用
-沿用自身的中间件，按原样运行。
+`auth`。`serve()` 只检查由 `create_app()` 构建的应用；你自己的应用（例如挂载了
+lovia 应用的那个）沿用自身的中间件，按原样运行。
 
 ## 运行依赖
 

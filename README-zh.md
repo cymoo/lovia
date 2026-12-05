@@ -114,7 +114,7 @@ lovia web
 | --- | --- | --- |
 | 同一个助手，再加上你的工具 | `default_app(customize=...)` | `lovia web` 的全部：设置页、记忆、工作区、定时任务 |
 | 你自己的 Agent，放进换了品牌、加了扩展的聊天页面 | `create_app(agent, ui=ChatUI(...))` | 聊天页面：流式输出、审批、历史、文件 |
-| 你自己的前端 | `create_app(agent, ui=False)` 或 `build_api_router()` | 页面背后的 JSON + SSE API（`/api/docs`） |
+| 你自己的前端 | `create_app(agent, ui=False)` | 页面背后的 JSON + SSE API（`/api/docs`） |
 
 **同一个助手，再加上你的工具。** `default_app()` 构建的正是 `lovia web` 启动的应用，
 `customize` 把它构建的每个 Agent 交给你扩展：
@@ -157,8 +157,8 @@ serve(app)
 - **可运行的示例。** 示例 `26`–`27` 和 `31`–`35` 覆盖托管、组件、品牌定制和扩展脚本。
   [lovia-react](https://github.com/cymoo/lovia-react) 演示了用 React 视图扩展内置聊天页面。
 
-**你自己的前端。** `create_app(agent, ui=False)` 只提供 API；`build_api_router()` 把它挂进
-你自己的 FastAPI 应用，认证由你自己负责。
+**你自己的前端。** `create_app(agent, ui=False)` 只提供 API，可以单独运行，也可以用
+`app.mount(...)` 挂进你自己的 FastAPI 应用。
 
 **→ [Web 服务端指南](https://cymoo.github.io/lovia/zh/web-server/)** ·
 [HTTP API](https://cymoo.github.io/lovia/zh/http-api/) ·

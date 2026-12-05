@@ -1,19 +1,13 @@
-// model-config.js — the server's config as the page holds it, the chat's own
-// model, and the composer's model chip. All of it exists only when /api/info
-// reports features.settings (the CLI's default agent); embedder servers
-// render none of this. The Settings panes that edit the config are their own
-// modules (models-pane-view.js, search-pane-view.js, …).
-//
-// Data flow: GET /api/config is cached on store.modelConfig (keys arrive
-// masked — this file never holds a secret). Every write goes through
-// api.* → the server validates, persists and hot-swaps the served agent →
-// a config_changed event lands on /api/events → _onConfigChanged refreshes
-// the cache, the chip and the agent list in every open tab.
-import { api } from '../core/api.js';
-import { store } from '../core/store.js';
-import { t } from '../core/i18n.js';
-import { toast } from '../ui/toast.js';
-import { drawModelChip } from '../chat/composer/model-chip-view.js';
+// model-chip.js — the chat's own model, and the composer's chip that shows
+// and picks it. It exists only when /api/info reports features.settings (the
+// CLI's default agent). What a pick means is model-pick.js's, the chip is
+// drawn by model-chip-view.js, and the config it reads is settings/config.js's.
+import { api } from '../../core/api.js';
+import { store } from '../../core/store.js';
+import { t } from '../../core/i18n.js';
+import { toast } from '../../ui/toast.js';
+import { cfg, loadConfig } from '../../settings/config.js';
+import { drawModelChip } from './model-chip-view.js';
 import {
   activeProfile,
   chipFace,
@@ -24,11 +18,8 @@ import {
   pickedModel,
   pickValue,
   profileName,
-} from '../chat/composer/model-pick.js';
+} from './model-pick.js';
 
-// Refreshes are numbered as asked; `_configShown` is the one in the cache.
-let _configAsked = 0;
-let _configShown = 0;
 /**
  * A chat's picks still on their way: the last one's value and its answer.
  * @type {Map<string, { value: string | null, sent: Promise<any> }>}
@@ -36,33 +27,6 @@ let _configShown = 0;
 const _picks = new Map();
 /** Runs started on this page so far: which reply a pick was made during. */
 let _runsStarted = 0;
-
-/**
- * Fetch (or refresh) the masked config document into store.modelConfig.
- * Overlapping refreshes apply in the order asked, never backwards: an
- * answer older than the one in the cache is dropped, as it would put back
- * the config from before a change. Each caller gets what the cache holds.
- */
-export async function loadConfig() {
-  const mine = ++_configAsked;
-  const doc = await api.getConfig();
-  if (mine > _configShown) {
-    _configShown = mine;
-    store.modelConfig = doc;
-    drawChip();
-    store.emit('config-loaded', doc);
-  }
-  return store.modelConfig;
-}
-
-export function cfg() {
-  return store.modelConfig;
-}
-
-let _fieldIds = 0;
-
-/** A Settings form control's id, unique on the page, for its label to name it. */
-export const nextFieldId = () => `cfg-field-${++_fieldIds}`;
 
 // ---- the chat's own model -------------------------------------------------
 // A chat may run on a model other than the default: picked on the chip for a
@@ -75,7 +39,7 @@ export const nextFieldId = () => `cfg-field-${++_fieldIds}`;
 /**
  * Written only by setPick. Starts as an open chat on the default, as the
  * page is before the first chat is known.
- * @type {import('../chat/composer/model-pick.js').PickState}
+ * @type {import('./model-pick.js').PickState}
  */
 let _pick = { modelOf: null, draft: null, chat: null };
 
@@ -88,7 +52,7 @@ const profile = () => activeProfile(cfg(), picked());
 /**
  * The one way to change the chat's model: apply it, redraw the chip, then
  * tell the composer (context ring, attach) if the picked model changed.
- * @param {import('../chat/composer/model-pick.js').PickState} next
+ * @param {import('./model-pick.js').PickState} next
  */
 function setPick(next) {
   const before = picked();
@@ -144,7 +108,7 @@ let _chipRoot = null;
 
 /**
  * Draw the chip from the config and the chat's model as they are now. Called
- * by setPick and loadConfig — what the chip shows changes nowhere else.
+ * by setPick and on 'config-loaded' — what the chip shows changes nowhere else.
  */
 function drawChip() {
   if (!_chipRoot) return;
@@ -228,23 +192,12 @@ async function pickModel(id) {
   }
 }
 
-// The agent list carries the model id + workspace/vision capabilities the
-// composer reads (context popover row, attach button) — refetch after a swap.
-export async function refreshAgents() {
-  try {
-    store.agents = await api.listAgents();
-    store.emit('agents-loaded', store.agents);
-  } catch {
-    /* transient — the next boot resyncs */
-  }
-}
-
 async function openModelSettings() {
-  const { openSettings } = await import('./settings.js');
+  const { openSettings } = await import('../../settings/settings.js');
   openSettings('models');
 }
 
-/** @type {import('../chat/composer/model-chip-view.js').ChipActions} */
+/** @type {import('./model-chip-view.js').ChipActions} */
 const chipActions = {
   setup: openModelSettings,
   async canOpen() {
@@ -269,7 +222,7 @@ const chipActions = {
   manage: openModelSettings,
 };
 
-function initModelChip() {
+function mountChip() {
   // The composer bar's sending end, before the context ring and Send.
   const ring = document.getElementById('context-ring');
   const end = ring?.parentElement;
@@ -282,29 +235,14 @@ function initModelChip() {
   loadConfig().catch(() => {});
 }
 
-// ---- wiring ---------------------------------------------------------------
-
-function _onConfigChanged(data) {
-  // First configuration from another tab (or this one, races aside): the
-  // server just gained its agent — reboot into the normal chat surface.
-  if (!store.configured && data?.configured) {
-    location.reload();
-    return;
-  }
-  loadConfig()
-    .then(() => refreshAgents())
-    .catch(() => {});
-}
-
 /**
- * Boot the model-config surfaces (chip, hero hook, change events). Called
- * from main.js once /api/info resolved; a no-op unless the server reports
- * features.settings.
+ * Boot the chip and the chat's own model. Called from main.js once
+ * /api/info resolved; a no-op unless the server reports features.settings.
  */
-export function initModelConfig() {
+export function initModelChip() {
   if (!store.canConfigure) return;
-  initModelChip();
-  store.on('config-changed', _onConfigChanged);
+  mountChip();
+  store.on('config-loaded', () => drawChip());
   store.on('run-start', () => void _runsStarted++);
   // The open chat's own model: from its list row, then from its detail
   // (a task chat, or one the list doesn't carry).

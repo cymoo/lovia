@@ -13,7 +13,8 @@ from fastapi import Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia import Agent, Todo, __version__, tool  # noqa: E402
-from lovia.web import ChatUI, RouterDeps, create_app  # noqa: E402
+from lovia.web import ChatUI, create_app  # noqa: E402
+from lovia.web.api import RouterDeps  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
@@ -310,8 +311,9 @@ def test_template_i18n_keys_exist_in_the_bundled_strings() -> None:
 
     root = Path(lovia.web.__file__).parent
     html = (root / "templates" / "index.html").read_text(encoding="utf-8")
-    js = (root / "static" / "js" / "core" / "i18n.js").read_text(encoding="utf-8")
-    en = js[js.index("const EN = {") :]
+    en = (root / "static" / "js" / "core" / "i18n" / "en.js").read_text(
+        encoding="utf-8"
+    )
     keys = set(re.findall(r'data-i18n(?:-\w+)?="([^"]+)"', html))
     assert keys
     for key in keys:
@@ -1726,7 +1728,7 @@ def test_static_assets_are_gzipped_when_the_browser_accepts_it(tmp_path) -> None
 def test_build_api_router_is_embeddable() -> None:
     from fastapi import FastAPI
 
-    from lovia.web import RouterDeps, build_api_router
+    from lovia.web.api import RouterDeps, build_api_router
 
     deps = RouterDeps(
         agents={"bot": _make_agent([text("hi")])},

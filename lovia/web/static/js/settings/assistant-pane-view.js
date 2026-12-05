@@ -18,7 +18,7 @@ import { toast } from '../ui/toast.js';
 import { Field, Notice, ReadOnlyNotice, Segmented, SwitchRow, message } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { CAPABILITIES, asksForCommands, autoAllow } from './assistant-pane.js';
-import { cfg, loadConfig, nextFieldId, refreshAgents } from './model-config.js';
+import { cfg, loadConfig, nextFieldId, refreshAgents } from './config.js';
 import { saveQueue } from './save-queue.js';
 
 /** @param {string} mode */

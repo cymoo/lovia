@@ -138,7 +138,7 @@ credentials are needed; binding any other address requires a token.
 | --- | --- | --- |
 | The same assistant, plus your tools | `default_app(customize=...)` | All of `lovia web`: Settings, memory, workspaces, schedules |
 | Your own agent in a branded, extended chat page | `create_app(agent, ui=ChatUI(...))` | The chat page: streaming, approvals, history, files |
-| Your own front end | `create_app(agent, ui=False)` or `build_api_router()` | The JSON + SSE API behind the page (`/api/docs`) |
+| Your own front end | `create_app(agent, ui=False)` | The JSON + SSE API behind the page (`/api/docs`) |
 
 **The same assistant, plus your tools.** `default_app()` builds exactly what
 `lovia web` serves, and `customize` hands you each agent it builds:
@@ -185,8 +185,8 @@ serve(app)
   [lovia-react](https://github.com/cymoo/lovia-react) extends the bundled chat
   with React views.
 
-**Your own front end.** `create_app(agent, ui=False)` serves only the API.
-`build_api_router()` mounts it in your own FastAPI app, behind your own auth.
+**Your own front end.** `create_app(agent, ui=False)` serves only the API —
+on its own, or mounted into your own FastAPI app with `app.mount(...)`.
 
 **→ [Web server guide](https://cymoo.github.io/lovia/web-server/)** ·
 [HTTP API](https://cymoo.github.io/lovia/http-api/) ·

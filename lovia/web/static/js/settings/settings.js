@@ -4,7 +4,7 @@
 // Appearance (appearance-pane-view.js) and Memory (memory.js; when an agent
 // has it). The server's, shared by everyone on it, shown only when it reports
 // features.settings: Models, Assistant, Skills, MCP, Web search, Voice input
-// (config.json through model-config.js, assistant-pane-view.js,
+// (config.json through config.js, assistant-pane-view.js,
 // mcp-config.js, voice-pane-view.js). Then About. Drawn with Preact; what it
 // decides is settings-model.js's.
 import { render } from '../../vendor/preact.js';
@@ -17,7 +17,7 @@ import { glyph } from '../ui/glyph.js';
 import { api } from '../core/api.js';
 import { Segmented, Select, SettingsGroup, SettingsRow, Switch, cls, message } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
-import { cfg, loadConfig } from './model-config.js';
+import { cfg, loadConfig } from './config.js';
 import { saveQueue } from './save-queue.js';
 import { buildAboutPane } from './about-pane-view.js';
 import { buildSearchPane } from './search-pane-view.js';

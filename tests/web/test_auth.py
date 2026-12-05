@@ -27,7 +27,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia import Agent  # noqa: E402
 from lovia.exceptions import UserError  # noqa: E402
-from lovia.web import RouterDeps, build_api_router, create_app  # noqa: E402
+from lovia.web import create_app  # noqa: E402
+from lovia.web.api import RouterDeps, build_api_router  # noqa: E402
 from lovia.web.default import default_app  # noqa: E402
 from lovia.web.auth import TOKEN_COOKIE, generate_token, is_loopback  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402

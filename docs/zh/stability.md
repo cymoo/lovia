@@ -48,8 +48,8 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
 - `lovia.context` 的 Stage API：`Stage`、`StageContext`、各 stage 类（`OffloadToolResults`、
   `ClearToolResults`、`SummarizeHistory`）和 `Compaction(stages=...)`、`render_view`，以及提示词常量
   （`SUMMARY_SYSTEM_PROMPT`、`SUMMARY_WRAPPER`、`REQUIRED_SECTIONS`）。
-- `lovia.web.config`（CLI 的模型配置）、`lovia.web.builder`，以及 `lovia.web.api` 中
-  `lovia.web` 未导出的部分。
+- `lovia.web` 的子模块：`lovia.web.api`、`lovia.web.config`（CLI 的模型配置）、
+  `lovia.web.builder` 等。只有 `lovia.web` 本身导出的名字在承诺范围内。
 - 以 `_` 开头的名字。
 - 页面的 DOM 结构、CSS 类名、元素 id 和 JavaScript 模块（包括 `api.js`）。
 - `/api/config`、`/api/config/*` 与 `/api/originals*` 路由：它们服务于 CLI 内置的设置界面和文件面板。

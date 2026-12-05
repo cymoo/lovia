@@ -668,11 +668,8 @@ def wire_subagents(deps: "RouterDeps") -> int:
     """Adapt served ``Subagents`` plugins to web semantics; returns how many.
 
     ``create_app`` calls this automatically (disable with
-    ``create_app(..., wire_subagents=False)``); the helper exists for apps
-    that mount :func:`~lovia.web.build_api_router` into their own FastAPI
-    app, passing the same :class:`~lovia.web.RouterDeps`. See
-    :func:`subagent_runner` and :func:`subagent_deliver` for what the wiring
-    does.
+    ``create_app(..., wire_subagents=False)``). See :func:`subagent_runner`
+    and :func:`subagent_deliver` for what the wiring does.
     """
     return _wire(deps)
 

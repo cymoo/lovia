@@ -13,8 +13,9 @@ pytest.importorskip("fastapi")
 from lovia import Agent, RunContext, Subagents, tool  # noqa: E402
 from lovia.plugins.subagents import SubagentReport  # noqa: E402
 from lovia.transcript import InputEntry, ModelDelta, TranscriptEntry  # noqa: E402
-from lovia.web import create_app, subagent_deliver, wire_subagents  # noqa: E402
+from lovia.web import create_app  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
+from lovia.web.subagents import subagent_deliver, wire_subagents  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 
@@ -365,7 +366,7 @@ def test_create_app_auto_wires_and_manual_wire_is_idempotent() -> None:
 
 def test_wire_subagents_for_embedding_apps() -> None:
     # An app mounting build_api_router wires through the RouterDeps it built.
-    from lovia.web import RouterDeps
+    from lovia.web.api import RouterDeps
 
     plugin = Subagents()
     deps = RouterDeps(

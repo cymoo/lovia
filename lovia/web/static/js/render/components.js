@@ -14,7 +14,7 @@
 // labels and the render context through `configureComponents`, which keeps
 // this module unit-testable under node.
 
-import { Registry } from '../core/registry.js';
+import { Registry, frozenCopy } from '../core/registry.js';
 
 /**
  * @typedef {object} UiComponent
@@ -136,13 +136,18 @@ export function configureComponents(opts) {
  * The renderer registered for `kind` right now, so another can wrap it — e.g.
  * transform the props, then draw them with the built-in `chart`. Deliberately
  * the current object, not a lookup at call time: a wrapper re-registered under
- * the same kind must call the renderer it replaced, not itself.
+ * the same kind must call the renderer it replaced, not itself. Frozen: the
+ * copy registerRenderer kept.
  * @param {string} kind
  * @returns {LoviaRenderer | undefined}
  */
 export function getRenderer(kind) {
   return renderers.get(kind);
 }
+
+const RENDERER_FIELDS = new Set(['render', 'snapshot']);
+/** Kinds lovia keeps for itself (a tool card draws under `lovia.tool-card`). */
+const RESERVED = 'lovia.';
 
 /**
  * Register (or replace) the renderer for `kind`. Components of that kind
@@ -153,15 +158,37 @@ export function getRenderer(kind) {
  * @returns {() => void} Unregisters it, bringing back the renderer it replaced.
  */
 export function registerRenderer(kind, renderer) {
-  if (typeof kind !== 'string' || !KIND_RE.test(kind)) {
-    throw new TypeError(`lovia.registerRenderer: invalid kind ${JSON.stringify(kind)}`);
+  if (typeof kind !== 'string' || !KIND_RE.test(kind) || kind.startsWith(RESERVED)) {
+    throw new TypeError(
+      `lovia.registerRenderer: invalid kind ${JSON.stringify(kind)} ` +
+        `(a-z first, then a-z, 0-9, '_', '.', '-'; "${RESERVED}…" is reserved)`,
+    );
   }
-  if (typeof renderer?.render !== 'function') {
+  if (!renderer || typeof renderer !== 'object') {
     throw new TypeError('lovia.registerRenderer: expected { render: function, snapshot?: function }');
   }
-  if (renderer.snapshot != null && typeof renderer.snapshot !== 'function') {
+  const copy = frozenCopy('registerRenderer', renderer, RENDERER_FIELDS);
+  if (typeof copy.render !== 'function') {
+    throw new TypeError('lovia.registerRenderer: expected { render: function, snapshot?: function }');
+  }
+  if (copy.snapshot != null && typeof copy.snapshot !== 'function') {
     throw new TypeError('lovia.registerRenderer: snapshot must be a function');
   }
+  return add(kind, copy);
+}
+
+/**
+ * One of lovia's own renderers, under a reserved `lovia.` kind (not exposed
+ * on `window.lovia`).
+ * @param {string} kind
+ * @param {LoviaRenderer} renderer
+ */
+export function registerBuiltinRenderer(kind, renderer) {
+  return add(kind, Object.freeze({ ...renderer }));
+}
+
+/** @param {string} kind @param {LoviaRenderer} renderer */
+function add(kind, renderer) {
   const redraw = () => {
     for (const m of mounts) if (m.kind === kind) run(m);
   };

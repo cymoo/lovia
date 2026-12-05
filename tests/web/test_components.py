@@ -52,6 +52,7 @@ def test_ui_result_from_args(ref) -> None:
         (("Table", {}), {}, "invalid UI component kind"),
         (("9x", {}), {}, "invalid UI component kind"),
         (("x" * 65, {}), {}, "invalid UI component kind"),
+        (("lovia.tool-card", {}), {}, "is reserved"),
         (("table",), {}, "exactly one"),
         (("table", {}), {"from_args": True}, "exactly one"),
         (("table",), {"from_args": ""}, "invalid from_args"),
@@ -63,6 +64,10 @@ def test_ui_result_from_args(ref) -> None:
 def test_ui_result_rejects(args, kwargs, match) -> None:
     with pytest.raises(UserError, match=match):
         ui_result(*args, **kwargs)
+
+
+def test_ui_result_reserves_only_the_lovia_dot_prefix() -> None:
+    assert '"kind": "lovian"' in ui_result("lovian", {})
 
 
 def test_envelope_reaches_the_client_verbatim() -> None:

@@ -6,6 +6,28 @@
 // come in: a script that wraps a built-in renderer and later unregisters
 // leaves the built-in, not nothing.
 
+/**
+ * The one rule every public register* call applies to what it is given: a
+ * field it doesn't know is a mistake (a typo such as `snapshop`) and throws;
+ * what it keeps is a frozen shallow copy, so the caller can't change it
+ * afterwards, nor can whoever reads it back (getRenderer). Accessors are
+ * copied as accessors: a `get title()` stays live.
+ * @template {object} T
+ * @param {string} method The public name, for the error: `registerView`.
+ * @param {T} value
+ * @param {ReadonlySet<string>} fields The fields `value` may have.
+ * @returns {Readonly<T>}
+ */
+export function frozenCopy(method, value, fields) {
+  for (const key of Object.keys(value)) {
+    if (!fields.has(key)) {
+      throw new TypeError(`lovia.${method}: unknown field ${JSON.stringify(key)}`);
+    }
+  }
+  const copy = Object.defineProperties({}, Object.getOwnPropertyDescriptors(value));
+  return Object.freeze(/** @type {T} */ (copy));
+}
+
 /** @template T */
 export class Registry {
   /** @type {Map<string, { value: T }[]>} */

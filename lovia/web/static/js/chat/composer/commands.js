@@ -9,7 +9,7 @@
 // The registry and the lookup live here; the built-in commands are in
 // builtin-commands.js, a deployer's in its extension script.
 
-import { Registry } from '../../core/registry.js';
+import { Registry, frozenCopy } from '../../core/registry.js';
 import { toast } from '../../ui/toast.js';
 
 const FIELDS = new Set(['description', 'argument', 'when', 'run']);
@@ -37,11 +37,7 @@ export function registerCommand(name, command) {
   if (!command || typeof command !== 'object') {
     throw new TypeError(`lovia.registerCommand(${JSON.stringify(name)}): expected a command`);
   }
-  for (const key of Object.keys(command)) {
-    if (!FIELDS.has(key)) {
-      throw new TypeError(`lovia.registerCommand: unknown field ${JSON.stringify(key)}`);
-    }
-  }
+  command = frozenCopy('registerCommand', command, FIELDS);
   if (typeof command.description !== 'string' || !command.description) {
     throw new TypeError('lovia.registerCommand: `description` must be a non-empty string');
   }
@@ -54,7 +50,7 @@ export function registerCommand(name, command) {
   if (typeof command.run !== 'function') {
     throw new TypeError('lovia.registerCommand: `run` is required');
   }
-  return commands.add(name, Object.freeze({ ...command }));
+  return commands.add(name, command);
 }
 
 /** @param {string} name @param {LoviaCommand} command */

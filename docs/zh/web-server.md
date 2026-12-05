@@ -352,6 +352,10 @@ ui = ChatUI(
 所有 `register*` 调用和 `provideContext` 都会返回一个撤销函数，用法和 `on` 一样。撤销后，会恢复同一个
 key 下被它替换掉的那一项（比如你包装过的内置渲染器、更早注册的视图）；不管按什么顺序撤销，结果都对。
 
+所有 `register*` 调用都按同一规则检查传入的对象：不认识的字段会抛出 `TypeError` 并指出字段名（像
+`snapshop` 这样的拼写错误会立刻报错，而不是被悄悄忽略）；保存的是一份冻结的浅拷贝，之后再改你的对象
+不会有任何影响，`getRenderer` 返回的也是这份冻结的拷贝。
+
 ```js
 // ui/acme.js
 const { lovia } = window;
@@ -449,7 +453,7 @@ lovia.registerToolCard('web_search', {
 - 结果本身是 [UI 组件](#ui-组件)的，仍按那个组件绘制；卡片的 `summary` 照样生效。
 - 隐藏某个工具的卡片是 CSS 的事（`[data-part="tool"][data-tool="…"]`，见[样式](#样式)），
   不归注册的卡片管。
-- 以 `lovia.` 开头的 kind 归 lovia 自己使用，不要在这些名字下注册渲染器。
+- 以 `lovia.` 开头的 kind 归 lovia 自己使用：`registerRenderer` 和 `ui_result` 都会拒绝。
 
 ### 消息操作
 

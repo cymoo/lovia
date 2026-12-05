@@ -20,6 +20,18 @@ test('a tool card needs a name and at least one function field', () => {
   assert.throws(() => registerToolCard('t', {}), /expected \{ summary/);
   assert.throws(() => registerToolCard('t', { summary: 'x' }), /expected \{ summary/);
   assert.throws(() => registerToolCard('t', { render: () => {}, snapshot: 1 }), /expected/);
+  assert.throws(
+    () => registerToolCard('t', { summary: () => 'x', summery: () => 'x' }),
+    { name: 'TypeError', message: 'lovia.registerToolCard: unknown field "summery"' },
+  );
+});
+
+test('a card is kept as a frozen copy: changing the object later changes nothing', () => {
+  const summary = () => 'kept';
+  const card = { summary };
+  registerToolCard('copied', card);
+  card.summary = () => 'changed';
+  assert.equal(toolCardField('copied', 'summary'), summary);
 });
 
 test("each field falls back to the '*' card on its own", () => {

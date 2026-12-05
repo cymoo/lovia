@@ -9,9 +9,10 @@
 // No DOM access at import time (the pure helpers are unit-tested under node).
 
 import { t } from './i18n.js';
-import { Registry } from './registry.js';
+import { Registry, frozenCopy } from './registry.js';
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
+const VIEW_FIELDS = new Set(['title', 'render']);
 
 /** @type {Registry<LoviaView>} */
 const views = new Registry();
@@ -92,10 +93,14 @@ export function registerView(id, view) {
       `lovia.registerView: invalid id ${JSON.stringify(id)} (a-z, 0-9 and '-'; "lovia…" is reserved)`,
     );
   }
-  if (!view || typeof view.render !== 'function') {
+  if (!view || typeof view !== 'object') {
     throw new TypeError('lovia.registerView: expected a view with render(el, ctx)');
   }
-  return add(id, view);
+  const copy = frozenCopy('registerView', view, VIEW_FIELDS);
+  if (typeof copy.render !== 'function') {
+    throw new TypeError('lovia.registerView: expected a view with render(el, ctx)');
+  }
+  return add(id, copy);
 }
 
 /**

@@ -4,7 +4,7 @@
 // footers when watchMessageActions says the actions changed.
 
 import { ICONS, icon } from '../ui/icons.js';
-import { Registry } from '../core/registry.js';
+import { Registry, frozenCopy } from '../core/registry.js';
 import { toast } from '../ui/toast.js';
 
 const FIELDS = new Set(['label', 'icon', 'when', 'pressed', 'run']);
@@ -27,11 +27,7 @@ export function registerMessageAction(id, action) {
   if (!action || typeof action !== 'object') {
     throw new TypeError(`lovia.registerMessageAction(${JSON.stringify(id)}): expected an action`);
   }
-  for (const key of Object.keys(action)) {
-    if (!FIELDS.has(key)) {
-      throw new TypeError(`lovia.registerMessageAction: unknown field ${JSON.stringify(key)}`);
-    }
-  }
+  action = frozenCopy('registerMessageAction', action, FIELDS);
   if (typeof action.label !== 'string' || !action.label) {
     throw new TypeError('lovia.registerMessageAction: `label` must be a non-empty string');
   }
@@ -44,7 +40,7 @@ export function registerMessageAction(id, action) {
     }
   }
   if (!action.run) throw new TypeError('lovia.registerMessageAction: `run` is required');
-  const dispose = actions.add(id, Object.freeze({ ...action }), refreshMessageActions);
+  const dispose = actions.add(id, action, refreshMessageActions);
   refreshMessageActions();
   return dispose;
 }

@@ -394,6 +394,12 @@ it, like `on`. Undoing brings back what it replaced under the same key (a
 built-in renderer you wrapped, an earlier view), whatever order the undos
 come in.
 
+Every `register*` call checks its object the same way: a field it doesn't
+know throws a `TypeError` naming it (a typo like `snapshop` fails at once
+instead of being ignored), and what it keeps is a frozen shallow copy —
+changing your object afterwards changes nothing, and `getRenderer` returns
+that frozen copy.
+
 ```js
 // ui/acme.js
 const { lovia } = window;
@@ -504,8 +510,8 @@ lovia.registerToolCard('web_search', {
   that component; the card's `summary` still applies.
 - Hiding a tool's cards is CSS's job (`[data-part="tool"][data-tool="…"]`, see
   [Styling](#styling)), not a registered card's.
-- Kinds starting with `lovia.` are lovia's own: don't register renderers under
-  them.
+- Kinds starting with `lovia.` are lovia's own: `registerRenderer` and
+  `ui_result` reject them.
 
 ### Message actions
 

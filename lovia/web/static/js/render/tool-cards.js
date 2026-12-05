@@ -2,7 +2,7 @@
 // `window.lovia.registerToolCard(name | '*', card)`. A pure registry (no DOM):
 // tools.js applies them to the cards, export.js asks them for snapshots.
 
-import { Registry } from '../core/registry.js';
+import { Registry, frozenCopy } from '../core/registry.js';
 
 // A card (LoviaToolCard) and what it sees of a call (LoviaToolInfo) are
 // public types, declared in lovia.d.ts.
@@ -11,7 +11,7 @@ import { Registry } from '../core/registry.js';
 const ANY_TOOL = '*';
 /** The component kind tools.js draws a card's `render` / `snapshot` under. */
 export const TOOL_CARD_KIND = 'lovia.tool-card';
-const FIELDS = ['summary', 'render', 'snapshot'];
+const FIELDS = new Set(['summary', 'render', 'snapshot']);
 
 /** @type {Registry<LoviaToolCard>} */
 const cards = new Registry();
@@ -36,17 +36,17 @@ export function registerToolCard(name, card) {
   if (typeof name !== 'string' || !name) {
     throw new TypeError('lovia.registerToolCard: expected a tool name or "*"');
   }
-  const given = FIELDS.filter((f) => card?.[f] != null);
-  if (!given.length || given.some((f) => typeof card[f] !== 'function')) {
-    throw new TypeError(
-      'lovia.registerToolCard: expected { summary?, render?, snapshot? } functions',
-    );
+  const expected = 'lovia.registerToolCard: expected { summary?, render?, snapshot? } functions';
+  if (!card || typeof card !== 'object') throw new TypeError(expected);
+  const copy = frozenCopy('registerToolCard', card, FIELDS);
+  const given = [...FIELDS].filter((f) => copy[f] != null);
+  if (!given.length || given.some((f) => typeof copy[f] !== 'function')) {
+    throw new TypeError(expected);
   }
   const notify = () => {
     for (const fn of watchers) fn(name);
   };
-  const frozen = Object.freeze({ summary: card.summary, render: card.render, snapshot: card.snapshot });
-  const dispose = cards.add(name, frozen, notify);
+  const dispose = cards.add(name, copy, notify);
   notify();
   return dispose;
 }

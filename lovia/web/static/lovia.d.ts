@@ -223,19 +223,22 @@ interface LoviaApi {
 
   // Every register* call, and provideContext, returns a function that undoes
   // it. Undoing brings back what it replaced under the same key (a built-in
-  // renderer, an earlier view), whatever order the undos come in.
+  // renderer, an earlier view), whatever order the undos come in. A field the
+  // call doesn't know throws a TypeError naming it; what it keeps is a frozen
+  // shallow copy of the object.
 
   /**
    * Draw the UI component `kind` that tools return with `ui_result(kind, …)`
    * (a lower-case letter, then up to 63 of a-z, 0-9, '_', '.', '-'), or
-   * replace the renderer under it — a built-in included.
+   * replace the renderer under it — a built-in included. Kinds starting with
+   * `lovia.` are reserved.
    */
   registerRenderer(kind: string, renderer: LoviaRenderer): () => void;
   /**
-   * The renderer registered for `kind` right now, e.g. to wrap a built-in
-   * one; undefined when there is none.
+   * The renderer registered for `kind` right now (the frozen copy kept), e.g.
+   * to wrap a built-in one; undefined when there is none.
    */
-  getRenderer(kind: string): LoviaRenderer | undefined;
+  getRenderer(kind: string): Readonly<LoviaRenderer> | undefined;
   /** Change how tool `name`'s cards (or, with '*', every other tool's) read. */
   registerToolCard(name: string, card: LoviaToolCard): () => void;
   /** Add a button to messages' footers, or replace the one under `id`. */

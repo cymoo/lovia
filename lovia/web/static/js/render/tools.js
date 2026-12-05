@@ -12,7 +12,7 @@ import { api } from '../core/api.js';
 import {
   mountComponent,
   parseEnvelope,
-  registerRenderer,
+  registerBuiltinRenderer,
   unmountComponent,
 } from './components.js';
 import { renderLineDiff } from './diff.js';
@@ -92,7 +92,7 @@ export function findPendingToolNode(bubble, id) {
 
 // A tool card's `render` draws through the component machinery (errors
 // contained, async cleanup, theme re-renders), under a kind of lovia's own.
-registerRenderer(TOOL_CARD_KIND, {
+registerBuiltinRenderer(TOOL_CARD_KIND, {
   render: (el, props, ctx) => {
     const tool = /** @type {LoviaToolInfo} */ (props);
     return toolCardField(tool.name, 'render')?.(el, tool, ctx);

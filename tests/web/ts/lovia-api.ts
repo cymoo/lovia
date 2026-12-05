@@ -44,8 +44,13 @@ const kpis: LoviaRenderer = {
 };
 const offKpis: () => void = lovia.registerRenderer('kpis', kpis);
 offKpis();
-const chart: LoviaRenderer | undefined = lovia.getRenderer('chart');
+const chart = lovia.getRenderer('chart');
 if (chart) lovia.registerRenderer('trend', { render: (el, p, ctx) => chart.render(el, p, ctx) });
+// The frozen copy getRenderer hands back still registers as a renderer.
+const wrapped: LoviaRenderer | undefined = chart;
+if (wrapped) lovia.registerRenderer('chart', wrapped);
+// @ts-expect-error — and it can't be written to
+if (chart) chart.snapshot = undefined;
 // @ts-expect-error — a typo of `snapshot`
 lovia.registerRenderer('kpis', { render() {}, snapshop: () => '' });
 // @ts-expect-error — a snapshot context has no send

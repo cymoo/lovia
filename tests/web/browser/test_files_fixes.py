@@ -64,13 +64,13 @@ def test_a_late_change_list_is_not_drawn_over_the_next_chat_in_its_folder(
     page: Any, site: Site
 ) -> None:
     load(page, f"{site.url}?session={CHAT}")
-    release = held(page, f"**/api/workspace/changes?*session={CHAT}*")
+    release = held(page, f"**/api/workspace/changes?*session_id={CHAT}*")
     with page.expect_request("**/api/workspace/changes*"):
         page.click("#files-btn")
     switch_chat(page, OTHER)  # the same folder: no new listing of its own
     # Its own list, asked without waiting for the last chat's.
     expect(names(page)).to_have_text(["guide.md"])
-    with nothing_newer(page, f"**/api/workspace/changes?*session={OTHER}*"):
+    with nothing_newer(page, f"**/api/workspace/changes?*session_id={OTHER}*"):
         release()  # CHAT's, asked with CHAT's files
         expect(names(page)).to_have_text(["guide.md"])
         expect(page.locator(STAT)).to_have_text("+2")
@@ -80,7 +80,7 @@ def test_the_next_chats_list_says_loading_not_that_it_changed_nothing(
     page: Any, site: Site
 ) -> None:
     open_panel(page, site, CHAT)
-    pattern = f"**/api/workspace/changes?*session={OTHER}*"
+    pattern = f"**/api/workspace/changes?*session_id={OTHER}*"
     release = held(page, pattern)
     with page.expect_request(pattern):
         switch_chat(page, OTHER)  # it changed docs/guide.md
@@ -170,7 +170,7 @@ def test_the_last_tabs_rows_open_nothing_until_the_new_tabs_list_is_in(
     open_panel(page, site, CHAT, BROWSE)
     load(page, f"{site.url}?session={CHAT}")
     expect(names(page)).to_have_text(ROOT)
-    release = held(page, f"**/api/workspace/changes?*session={CHAT}*")
+    release = held(page, f"**/api/workspace/changes?*session_id={CHAT}*")
     with page.expect_request("**/api/workspace/changes*"):
         page.click(CHANGES)
     stale = row(page, "report.md")
@@ -310,7 +310,7 @@ def test_a_click_while_the_next_list_loads_keeps_focus_out_of_it(
 ) -> None:
     open_panel(page, site, CHAT)
     row(page, "report.md").focus()
-    pattern = f"**/api/workspace/changes?*session={OTHER}*"
+    pattern = f"**/api/workspace/changes?*session_id={OTHER}*"
     release = held(page, pattern)
     with page.expect_request(pattern):
         switch_chat(page, OTHER)  # CHAT's rows go; OTHER's are on their way

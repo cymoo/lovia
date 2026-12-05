@@ -404,14 +404,14 @@ def test_a_late_change_list_does_not_fill_the_next_chats_folder(
     page: Any, site: Site
 ) -> None:
     load(page, f"{site.url}?session={CHAT}")
-    release = held(page, f"**/api/workspace/changes?*session={CHAT}*")
+    release = held(page, f"**/api/workspace/changes?*session_id={CHAT}*")
     with page.expect_request("**/api/workspace/changes*"):
         page.click("#files-btn")
     switch_chat(page, ALT)
     expect(names(page)).to_have_text(["report.md"])
     # A newer ALT list (one its history's replay asks for) could otherwise
     # draw over the late one before the test looks.
-    with nothing_newer(page, f"**/api/workspace/changes?*session={ALT}*"):
+    with nothing_newer(page, f"**/api/workspace/changes?*session_id={ALT}*"):
         release()
         expect(names(page)).to_have_text(["report.md"])
         expect(page.locator(OTHERS)).to_have_count(0)
@@ -440,11 +440,11 @@ def test_a_late_change_map_from_before_a_tab_switch_is_dropped(
 def test_a_late_change_map_of_the_last_folder_is_dropped(page: Any, site: Site) -> None:
     open_panel(page, site, CHAT)
     expect(page.locator(STAT)).to_have_text("+2−1")
-    release = held(page, f"**/api/workspace/changes?*session={CHAT}*")
+    release = held(page, f"**/api/workspace/changes?*session_id={CHAT}*")
     with page.expect_request("**/api/workspace/changes?*"):
         page.click(BROWSE)  # the change map, asked beside the tree, held
     # ALT's own map, whenever it is asked, waits: only the late one can land.
-    with nothing_newer(page, f"**/api/workspace/changes?*session={ALT}*"):
+    with nothing_newer(page, f"**/api/workspace/changes?*session_id={ALT}*"):
         switch_chat(page, ALT)  # its report.md is not the one git counted
         expect(names(page)).to_have_text(["docs", "report.md"])
         expect(page.locator("#transcript")).to_contain_text(f"Write ({ALT})")

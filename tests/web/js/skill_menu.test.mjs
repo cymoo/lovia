@@ -93,7 +93,7 @@ test('commands come first, under their own heading, and hide a skill of their na
     { name: 'mcp', description: 'a skill named like a command' },
   ]);
   const { items } = await loadSlash();
-  assert.deepEqual(plain(asked), [{ session: 's1' }]);
+  assert.deepEqual(plain(asked), [{ session_id: 's1' }]);
   const names = (list) => Array.from(list, (i) => i.name);
   assert.deepEqual(names(items), ['mcp', 'rename', 'review']);
   assert.deepEqual(Array.from(items, (i) => !!i.command), [true, true, false]);

@@ -141,7 +141,7 @@ async function answered(p, got) {
 test('lists the files a mention can spell, for the open chat', async () => {
   const p = paths();
   const list = await answered(p, LIST);
-  assert.deepEqual(plain(p.fetches[0].where), { session: 's1' });
+  assert.deepEqual(plain(p.fetches[0].where), { session_id: 's1' });
   // The quote-bearing path is out.
   assert.deepEqual(list, { items: ['src/app.py', 'src/my file.py'], note: null });
 });
@@ -185,7 +185,7 @@ test('a chat linked to a folder drops the list it had under the same id', async 
   p.store.emit('workspace-scope-changed', '/linked');
   const list = await answered(p, { paths: ['linked.txt'], truncated: false });
   assert.equal(p.fetches.length, 2); // the old list is gone: fetched afresh
-  assert.deepEqual(plain(p.fetches[1].where), { session: 's1' });
+  assert.deepEqual(plain(p.fetches[1].where), { session_id: 's1' });
   assert.deepEqual(list.items, ['linked.txt']);
 });
 
@@ -204,7 +204,7 @@ test('each chat keeps its own list', async () => {
   await answered(p, LIST);
   p.store.sessionId = 's2';
   p.loadPaths();
-  assert.deepEqual(plain(p.fetches[1].where), { session: 's2' });
+  assert.deepEqual(plain(p.fetches[1].where), { session_id: 's2' });
 });
 
 test('no workspace, no fetch and no list', async () => {

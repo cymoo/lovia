@@ -187,7 +187,9 @@ def test_a_run_remembers_into_its_chat_project(
         sid = res.json()["session_id"]
 
         key = _key(proj["other"])
-        data = c.get("/api/memory", params={"layer": "project", "session": sid}).json()
+        data = c.get(
+            "/api/memory", params={"layer": "project", "session_id": sid}
+        ).json()
         assert data["content"] == "- [2026-01] builds with uv"
         assert (data["layer"], data["scope_key"]) == ("project", key)
         # A draft names the same project by its directory.
@@ -195,7 +197,7 @@ def test_a_run_remembers_into_its_chat_project(
             "/api/memory", params={"layer": "project", "root": str(proj["other"])}
         ).json()
         assert draft == data
-        user = c.get("/api/memory", params={"session": sid}).json()
+        user = c.get("/api/memory", params={"session_id": sid}).json()
         assert user["content"] == "- [2026-01] prefers short answers"
         assert user["scope_key"] is None
         # The agent's own directory is a project of its own, still empty.
@@ -205,18 +207,20 @@ def test_a_run_remembers_into_its_chat_project(
         # Edit a project's notes; the user's stay as they were.
         put = c.put(
             "/api/memory",
-            params={"layer": "project", "session": sid},
+            params={"layer": "project", "session_id": sid},
             json={"content": "- [2026-01] builds with uv\n- [2026-01] CI on Actions"},
         ).json()
         assert put["scope_key"] == key and put["content"].count("\n") == 1
         assert c.get("/api/memory").json()["content"] == user["content"]
 
         # Clearing a project forgets it; "about me" has no clear.
-        cleared = c.delete("/api/memory", params={"layer": "project", "session": sid})
+        cleared = c.delete(
+            "/api/memory", params={"layer": "project", "session_id": sid}
+        )
         assert cleared.status_code == 200
         assert cleared.json()["content"] == ""
         assert c.get("/api/memory").json()["content"] == user["content"]
-        assert c.delete("/api/memory", params={"session": sid}).status_code == 400
+        assert c.delete("/api/memory", params={"session_id": sid}).status_code == 400
 
 
 async def test_a_general_chat_keeps_only_user_memory(
@@ -230,7 +234,7 @@ async def test_a_general_chat_keeps_only_user_memory(
             "/api/chat", json={"message": "hi", "workspace": str(proj["general"])}
         )
         sid = res.json()["session_id"]
-        r = c.get("/api/memory", params={"layer": "project", "session": sid})
+        r = c.get("/api/memory", params={"layer": "project", "session_id": sid})
         assert r.status_code == 400
         draft = {"layer": "project", "root": str(proj["general"])}
         assert c.get("/api/memory", params=draft).status_code == 400
@@ -272,9 +276,9 @@ def test_a_chat_whose_directory_is_refused_keeps_about_me(
             "/api/chat", json={"message": "hi", "workspace": str(proj["other"])}
         ).json()["session_id"]
     with served(None) as c:
-        r = c.get("/api/memory", params={"layer": "project", "session": sid})
+        r = c.get("/api/memory", params={"layer": "project", "session_id": sid})
         assert r.status_code == 409
-        assert c.get("/api/memory", params={"session": sid}).status_code == 200
+        assert c.get("/api/memory", params={"session_id": sid}).status_code == 200
 
 
 def test_without_a_switch_the_project_is_the_agent_directory(
@@ -292,7 +296,9 @@ def test_without_a_switch_the_project_is_the_agent_directory(
     )
     with TestClient(create_app(bot, store=ChatStore.in_memory(), titles=False)) as c:
         sid = c.post("/api/chat", json={"message": "hi"}).json()["session_id"]
-        data = c.get("/api/memory", params={"layer": "project", "session": sid}).json()
+        data = c.get(
+            "/api/memory", params={"layer": "project", "session_id": sid}
+        ).json()
         assert data["scope_key"] == _key(proj["launch"])
         assert data["content"] == "- [2026-01] ships on Fridays"
         assert c.get("/api/memory", params={"layer": "project"}).json() == data

@@ -213,7 +213,7 @@ def test_the_files_panel_reads_a_remote_chats_directory(remote_chat, places) -> 
     (there / "tmp" / "scratch.txt").write_text("x")
     (there / ".env").write_text("SECRET=1")
     (places[0] / "local-only.txt").write_text("not over there")
-    at = {"session": sid}
+    at = {"session_id": sid}
 
     assert c.get("/api/workspace", params=at).json()["name"] == "there"
     listed = c.get("/api/workspace/files", params=at).json()
@@ -265,7 +265,7 @@ def test_the_at_menu_lists_a_remote_chats_files(remote_chat, places) -> None:
     c, sid, there = remote_chat
     seed_repo(there)
     (places[0] / "local-only.txt").write_text("not over there")
-    body = c.get("/api/workspace/paths", params={"session": sid}).json()
+    body = c.get("/api/workspace/paths", params={"session_id": sid}).json()
     # The remote chat's own agent has no denied_paths: secrets.env shows.
     assert body == {"paths": sorted([*EXPECTED, "secrets.env"]), "truncated": False}
     draft = c.get("/api/workspace/paths", params={"root": f"remote://far{there}"})
@@ -295,7 +295,7 @@ def test_raw_serves_a_remote_file_in_pieces(remote_chat, monkeypatch) -> None:
     (there / "data.bin").write_bytes(blob)
     (there / "pic.png").write_bytes(_PNG)
     (there / "报告 1.txt").write_text("text")
-    at = {"session": sid}
+    at = {"session_id": sid}
 
     got = c.get("/api/workspace/raw", params={**at, "path": "data.bin", "download": 1})
     assert got.status_code == 200 and got.content == blob

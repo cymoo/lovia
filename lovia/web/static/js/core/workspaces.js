@@ -398,7 +398,7 @@ export async function initWorkspaces() {
   }
   setWorkspaceScope(() => {
     const id = store.sessionId;
-    if (id) return { session: id };
+    if (id) return { session_id: id };
     const root = draftRoot();
     return root ? { root } : {};
   });

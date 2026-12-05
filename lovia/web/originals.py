@@ -987,7 +987,7 @@ class OriginalsListing(BaseModel):
 
 
 class RestoreRequest(BaseModel):
-    session: str = Field(min_length=1, max_length=200)
+    session_id: str = Field(min_length=1, max_length=200)
     key: str = Field(min_length=1, max_length=64)
     version: str = Field(min_length=1, max_length=64)
 
@@ -1372,9 +1372,9 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
 
     @router.get("/api/originals", response_model=OriginalsListing)
     async def list_originals(
-        session: str = Query(..., min_length=1, max_length=200),
+        session_id: str = Query(..., min_length=1, max_length=200),
     ) -> OriginalsListing:
-        chat, _ = await top(session)
+        chat, _ = await top(session_id)
         entries = await store.entries(chat)
         return OriginalsListing(
             entries=[
@@ -1386,14 +1386,14 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
     @router.get("/api/originals/content")
     async def version_content(
         request: Request,
-        session: str = Query(..., min_length=1, max_length=200),
+        session_id: str = Query(..., min_length=1, max_length=200),
         key: str = Query(..., min_length=1, max_length=64),
         version: str = Query(..., min_length=1, max_length=64),
         download: bool = Query(False),
     ) -> Response:
         """A version's bytes, served as ``/api/workspace/raw`` serves the
         file: inline only for images and PDFs, any file with ``download``."""
-        chat, _ = await top(session)
+        chat, _ = await top(session_id)
         entry, v = await version_of(chat, key, version)
         data = await content(chat, v)
         name = PurePosixPath(entry.path).name
@@ -1407,14 +1407,14 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
 
     @router.get("/api/originals/diff", response_model=WorkspaceDiff)
     async def version_diff(
-        session: str = Query(..., min_length=1, max_length=200),
+        session_id: str = Query(..., min_length=1, max_length=200),
         key: str = Query(..., min_length=1, max_length=64),
         version: str = Query(..., min_length=1, max_length=64),
     ) -> WorkspaceDiff:
         """The version against the file as it is now, unified: ``binary``
         when either side is not UTF-8, ``truncated`` (and no diff) when
         either is over 1 MB or 20,000 lines."""
-        chat, agent_key = await top(session)
+        chat, agent_key = await top(session_id)
         entry, v = await version_of(chat, key, version)
         old = await content(chat, v)
         cfg = workspace(agent_key, entry.workspace, None)
@@ -1440,7 +1440,7 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
     async def restore(body: RestoreRequest) -> Restored:
         """Write a version back (design §5): what the file holds now is kept
         first as a ``before_restore`` version, whose id comes back."""
-        chat, agent_key = await top(body.session)
+        chat, agent_key = await top(body.session_id)
         # By file alone: two chats can hold versions of one file.
         queue = queues.get(body.key)
         if queue is None:

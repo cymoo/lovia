@@ -157,7 +157,7 @@ def test_a_chat_works_at_the_remote_location_it_was_opened_in(places) -> None:
     key = f"remote://far{there}"
     with _client(agent, WorkspaceSwitch(remotes={"far": far})) as c:
         try:
-            res = c.post("/api/chat", json={"message": "go", "workspace": key})
+            res = c.post("/api/chat", json={"message": "go", "workspace_root": key})
             assert res.status_code == 200, res.text
             sid = res.json()["session_id"]
             # The tool ran over there, not in the agent's own directory.
@@ -197,7 +197,8 @@ def remote_chat(places):
     with _client(agent, switch) as c:
         try:
             res = c.post(
-                "/api/chat", json={"message": "go", "workspace": f"remote://far{there}"}
+                "/api/chat",
+                json={"message": "go", "workspace_root": f"remote://far{there}"},
             )
             assert res.status_code == 200, res.text
             yield c, res.json()["session_id"], there
@@ -213,7 +214,7 @@ def test_the_files_panel_reads_a_remote_chats_directory(remote_chat, places) -> 
     (there / "tmp" / "scratch.txt").write_text("x")
     (there / ".env").write_text("SECRET=1")
     (places[0] / "local-only.txt").write_text("not over there")
-    at = {"session": sid}
+    at = {"session_id": sid}
 
     assert c.get("/api/workspace", params=at).json()["name"] == "there"
     listed = c.get("/api/workspace/files", params=at).json()
@@ -265,7 +266,7 @@ def test_the_at_menu_lists_a_remote_chats_files(remote_chat, places) -> None:
     c, sid, there = remote_chat
     seed_repo(there)
     (places[0] / "local-only.txt").write_text("not over there")
-    body = c.get("/api/workspace/paths", params={"session": sid}).json()
+    body = c.get("/api/workspace/paths", params={"session_id": sid}).json()
     # The remote chat's own agent has no denied_paths: secrets.env shows.
     assert body == {"paths": sorted([*EXPECTED, "secrets.env"]), "truncated": False}
     draft = c.get("/api/workspace/paths", params={"root": f"remote://far{there}"})
@@ -295,7 +296,7 @@ def test_raw_serves_a_remote_file_in_pieces(remote_chat, monkeypatch) -> None:
     (there / "data.bin").write_bytes(blob)
     (there / "pic.png").write_bytes(_PNG)
     (there / "报告 1.txt").write_text("text")
-    at = {"session": sid}
+    at = {"session_id": sid}
 
     got = c.get("/api/workspace/raw", params={**at, "path": "data.bin", "download": 1})
     assert got.status_code == 200 and got.content == blob
@@ -510,7 +511,7 @@ def test_copies_a_host_now_refuses_stay_read_only(places, host_tmp) -> None:
             first = {
                 "message": "go",
                 "session_id": sid,
-                "workspace": f"remote://far{there}",
+                "workspace_root": f"remote://far{there}",
                 "workspace_mode": "trusted",
                 "attachments": [
                     {"name": "notes.txt", "mime": "text/plain", "kind": "file"}
@@ -552,7 +553,7 @@ def test_a_remote_run_reads_the_hosts_copy_and_never_writes_it(
                 json={
                     "message": "go",
                     "session_id": sid,
-                    "workspace": f"remote://far{there}",
+                    "workspace_root": f"remote://far{there}",
                     "workspace_mode": "trusted",
                     "attachments": [
                         {"name": "notes.txt", "mime": "text/plain", "kind": "file"}
@@ -716,7 +717,7 @@ def test_a_host_that_cannot_be_reached_is_said_so_not_dropped(places) -> None:
                 json={
                     "message": "look",
                     "session_id": draft,
-                    "workspace": key,
+                    "workspace_root": key,
                     "attachments": [att],
                 },
             )
@@ -728,7 +729,8 @@ def test_a_host_that_cannot_be_reached_is_said_so_not_dropped(places) -> None:
         # A message with none, to a chat that has some: its run puts them on
         # the host first, and that is where it learns the host is gone.
         bare = c.post(
-            "/api/chat", json={"message": "look", "session_id": draft, "workspace": key}
+            "/api/chat",
+            json={"message": "look", "session_id": draft, "workspace_root": key},
         )
         assert (bare.status_code, bare.json()["detail"]["code"]) == (
             502,
@@ -772,7 +774,7 @@ def test_the_chat_mode_is_enforced_on_the_host(places) -> None:
                 "/api/chat",
                 json={
                     "message": "go",
-                    "workspace": f"remote://far{there}",
+                    "workspace_root": f"remote://far{there}",
                     "workspace_mode": "readonly",
                 },
             )
@@ -855,7 +857,7 @@ def test_remote_locations_are_refused_where_they_are_not_offered(places) -> None
         (WorkspaceSwitch(remotes={"other": _far()}), "no remote host named 'far'"),
     ):
         with _client(_agent(here, [text("x")]), switch) as c:
-            res = c.post("/api/chat", json={"message": "go", "workspace": key})
+            res = c.post("/api/chat", json={"message": "go", "workspace_root": key})
             assert res.status_code == 409, res.text
             error = res.json()["detail"]
             assert error["code"] == "workspace_not_allowed" and said in error["hint"]
@@ -863,7 +865,7 @@ def test_remote_locations_are_refused_where_they_are_not_offered(places) -> None
     with _client(_agent(here, [text("x")]), WorkspaceSwitch(remotes="any")) as c:
         res = c.post(
             "/api/chat",
-            json={"message": "go", "workspace": "ssh://-oProxyCommand=evil/srv"},
+            json={"message": "go", "workspace_root": "ssh://-oProxyCommand=evil/srv"},
         )
         assert res.status_code == 400, res.text
         assert res.json()["detail"]["code"] == "invalid_request"
@@ -977,7 +979,7 @@ def test_a_remote_chat_gets_the_remote_hook_not_the_local_one(places) -> None:
         try:
             res = c.post(
                 "/api/chat",
-                json={"message": "go", "workspace": f"remote://far{there}"},
+                json={"message": "go", "workspace_root": f"remote://far{there}"},
             )
             assert res.status_code == 200, res.text
         finally:
@@ -1057,7 +1059,7 @@ def test_a_remote_chat_reads_its_own_projects_instructions(places) -> None:
         try:
             res = c.post(
                 "/api/chat",
-                json={"message": "go", "workspace": f"remote://far{there}"},
+                json={"message": "go", "workspace_root": f"remote://far{there}"},
             )
             assert res.status_code == 200, res.text
             # Edited between runs: the next run sees the new text, while both
@@ -1146,7 +1148,7 @@ def test_a_sandboxed_agent_is_not_quietly_unsandboxed_on_a_remote(places) -> Non
     key = f"remote://far{there}"
     switch = WorkspaceSwitch(remotes={"far": _far()})
     with _client(agent, switch) as c:
-        res = c.post("/api/chat", json={"message": "go", "workspace": key})
+        res = c.post("/api/chat", json={"message": "go", "workspace_root": key})
         assert res.status_code == 409, res.text
         detail = res.json()["detail"]
         assert detail["code"] == "workspace_not_allowed"
@@ -1181,14 +1183,18 @@ def test_a_sandbox_that_comes_with_a_mode_is_caught_for_that_mode(places) -> Non
             # A new chat in a built mode: refused, and nothing is left behind.
             res = c.post(
                 "/api/chat",
-                json={"message": "go", "workspace": key, "workspace_mode": "coding"},
+                json={
+                    "message": "go",
+                    "workspace_root": key,
+                    "workspace_mode": "coding",
+                },
             )
             assert res.status_code == 409, res.text
             assert res.json()["detail"]["code"] == "workspace_not_allowed"
             assert c.get("/api/sessions").json() == []
 
             # On the agent's own policy (no mode, so no ``build``): fine.
-            res = c.post("/api/chat", json={"message": "go", "workspace": key})
+            res = c.post("/api/chat", json={"message": "go", "workspace_root": key})
             assert res.status_code == 200, res.text
             sid = res.json()["session_id"]
 

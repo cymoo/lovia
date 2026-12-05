@@ -133,7 +133,7 @@ export function insertSlash(text, item) {
  */
 export async function loadSlash() {
   const where = store.sessionId
-    ? { session: store.sessionId }
+    ? { session_id: store.sessionId }
     : { agent: store.agent || undefined, root: draftWorkspaceRoot() || undefined };
   const skills = await api.listSkills(where).catch(() => []);
   return { items: slashItems(listCommands(), skills) };

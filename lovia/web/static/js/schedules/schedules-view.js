@@ -9,7 +9,7 @@ import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { currentView, openView } from '../core/views.js';
 import { switchSession } from '../sidebar/navigate.js';
-import { focusLost } from '../ui/form-view.js';
+import { Switch, focusLost } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';
 import { html } from '../ui/preact-html.js';
@@ -128,30 +128,6 @@ function moreMenu(at, s, done, { run = true } = {}) {
 
 // ---- parts --------------------------------------------------------------------
 
-/**
- * @param {{ on: boolean, label: string, onChange: (on: boolean) => void,
- *   btn?: import('../../vendor/preact-hooks.js').Ref<HTMLButtonElement | null> }} props
- */
-function Switch({ on, label, onChange, btn = undefined }) {
-  return html`
-    <button
-      ref=${btn}
-      class="lv-switch"
-      type="button"
-      role="switch"
-      aria-checked=${String(on)}
-      aria-label=${label}
-      title=${label}
-      onClick=${(/** @type {MouseEvent} */ e) => {
-        e.stopPropagation();
-        onChange(!on);
-      }}
-    >
-      <span class="lv-switch-knob"></span>
-    </button>
-  `;
-}
-
 /** @param {{ st: Status }} props */
 function Dot({ st }) {
   return html`
@@ -259,10 +235,12 @@ function ScheduleRow({ s, data, env, refresh }) {
         ${row.toggle &&
         html`
           <${Switch}
-            btn=${sw}
+            ref=${sw}
             on=${row.toggle.on}
             label=${row.toggle.label}
-            onChange=${async (/** @type {boolean} */ on) => {
+            title=${row.toggle.label}
+            stop=${true}
+            onFlip=${async (/** @type {boolean} */ on) => {
               // Set before the redraw it asked for (150 ms on).
               if (await setActive(s, on)) _aim = s.id;
             }}
@@ -486,7 +464,9 @@ export function SchedulePage({ s, data, env, history, limit, refresh, more }) {
               <${Switch}
                 on=${page.toggle.on}
                 label=${page.toggle.label}
-                onChange=${(/** @type {boolean} */ on) => setActive(s, on)}
+                title=${page.toggle.label}
+                stop=${true}
+                onFlip=${(/** @type {boolean} */ on) => setActive(s, on)}
               />
             </label>
           `}

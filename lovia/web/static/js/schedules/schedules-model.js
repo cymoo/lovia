@@ -28,7 +28,7 @@ const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
  * @typedef {import('./schedule-time.js').Schedule & {
  *   agent?: string | null, session_id?: string | null, session_title?: string | null,
  *   workspace_root?: string | null, workspace_mode?: string | null,
- *   last_status?: string | null, last_error?: string | null,
+ *   last_status?: string | null, last_error?: { message: string, code: string } | null,
  *   until?: string | null, max_fires?: number | null, expires_at?: number | null,
  *   fire_count?: number, created_at: number }} Row
  * @typedef {'running' | 'active' | 'paused' | 'done'} Status
@@ -163,7 +163,7 @@ export function rowView(s, firing, env, now = Date.now()) {
     facts: extraFacts(s, env),
     last:
       ok || s.last_status === 'error'
-        ? { ok, title: ok ? t('sched.lastOk') : t('sched.lastError', { error: s.last_error || '' }) }
+        ? { ok, title: ok ? t('sched.lastOk') : t('sched.lastError', { error: s.last_error?.message || '' }) }
         : null,
     toggle: switchOf(s, now),
   };
@@ -260,9 +260,11 @@ const RUN_GLYPH = /** @type {Record<string, string>} */ ({
 
 /** @param {any} r A run record. @returns {RunView} */
 export function runView(r) {
+  /** @type {string | undefined} */
+  const error = r.error?.message;
   let detail = '';
-  if (r.error) {
-    detail = r.error;
+  if (error) {
+    detail = error;
   } else {
     const bits = [];
     if (r.finished_at && r.finished_at > r.started_at) {
@@ -279,7 +281,7 @@ export function runView(r) {
     whenTitle: formatDateTime(r.started_at, { seconds: true }),
     label: t(`sched.run.${r.status}`) || r.status,
     detail,
-    detailTitle: r.error || undefined,
+    detailTitle: error || undefined,
     chat: r.session_id || null,
   };
 }

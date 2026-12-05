@@ -22,7 +22,7 @@ let _asked = 0; // bumped per request: a slower, older answer is dropped
 
 /** Whose project: the open chat's, or the directory a draft opens in. */
 function chatScope() {
-  return store.sessionId ? { session: store.sessionId } : { root: draftWorkspaceRoot() };
+  return store.sessionId ? { session_id: store.sessionId } : { root: draftWorkspaceRoot() };
 }
 
 /** Settings → MCP, on the project `listing` is of — or on every project's. */

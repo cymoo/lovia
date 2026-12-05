@@ -26,7 +26,7 @@ needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not inst
 
 def _changes(s: Any, paths: list[str]) -> dict[str, Any]:
     res = s.client.post(
-        "/api/workspace/changes", params={"session": s.chat}, json={"paths": paths}
+        "/api/workspace/changes", params={"session_id": s.chat}, json={"paths": paths}
     )
     assert res.status_code == 200, res.text
     return res.json()

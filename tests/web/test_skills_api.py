@@ -77,10 +77,10 @@ def test_a_local_project_lists_what_its_run_sees(setup) -> None:
         # A draft about to open in the project, then the chat once it exists.
         assert _listed(c, agent="bot", root=str(proj)) == want
         res = c.post(
-            "/api/chat", json={"message": "/review now", "workspace": str(proj)}
+            "/api/chat", json={"message": "/review now", "workspace_root": str(proj)}
         )
         assert res.status_code == 200, res.text
-        assert _listed(c, session=res.json()["session_id"]) == want
+        assert _listed(c, session_id=res.json()["session_id"]) == want
         # The agent's own directory without a project: its own skills.
         assert ("launch-only", "the launch directory's") in _listed(c, agent="bot")
     (system, *_rest, last) = provider.calls[0]
@@ -101,7 +101,7 @@ def test_a_filtered_out_skill_is_not_offered(tmp_path: Path) -> None:
     with TestClient(create_app(agent, store=ChatStore.in_memory(), titles=False)) as c:
         assert _listed(c) == [("public", "for everyone")]
         sid = c.post("/api/chat", json={"message": "hi"}).json()["session_id"]
-        assert _listed(c, session=sid) == [("public", "for everyone")]
+        assert _listed(c, session_id=sid) == [("public", "for everyone")]
     assert _index(str(provider.calls[0][0].content)) == [("public", "for everyone")]
 
 
@@ -109,7 +109,7 @@ def test_an_agent_without_skills_lists_none() -> None:
     agent = Agent(name="bot", model=ScriptedProvider([]))
     with TestClient(create_app(agent, store=ChatStore.in_memory(), titles=False)) as c:
         assert _listed(c) == []
-        res = c.get("/api/skills", params={"session": "nope"})
+        res = c.get("/api/skills", params={"session_id": "nope"})
         assert res.status_code == 404
         assert res.json()["detail"]["code"] == "session_not_found"
 
@@ -135,9 +135,9 @@ def test_a_remote_chat_lists_only_the_global_skills(setup, tmp_path: Path) -> No
     with TestClient(app) as c:
         try:
             assert _listed(c, agent="bot", root=key) == want
-            res = c.post("/api/chat", json={"message": "go", "workspace": key})
+            res = c.post("/api/chat", json={"message": "go", "workspace_root": key})
             assert res.status_code == 200, res.text
-            assert _listed(c, session=res.json()["session_id"]) == want
+            assert _listed(c, session_id=res.json()["session_id"]) == want
         finally:
             c.portal.call(far.aclose)
     assert _index(str(provider.calls[0][0].content)) == want

@@ -21,6 +21,7 @@
 import { api } from '../../core/api.js';
 import { store } from '../../core/store.js';
 import { t } from '../../core/i18n.js';
+import { MODES, modeFace } from '../../core/modes.js';
 import { toast } from '../../ui/toast.js';
 import { modeChipFace, modeMenuItems } from './composer-chips.js';
 import { drawMenuChip } from './menu-chip-view.js';
@@ -45,14 +46,6 @@ let _shownId = /** @type {string | null} */ (null);
  * @type {{ id: string, run: string | undefined, mode: string | null } | null}
  */
 let _reply = null;
-
-const ORDER = ['readonly', 'coding', 'trusted'];
-/** Each mode's glyph: view, edit, everything. */
-const GLYPH = /** @type {Record<string, string>} */ ({
-  readonly: 'shield-check',
-  coding: 'shield-pen',
-  trusted: 'shield-alert',
-});
 
 function offer() {
   return store.serverInfo?.workspace_modes || null;
@@ -83,12 +76,12 @@ function defaultMode() {
  */
 function label(mode) {
   const named = mode || own();
-  return named ? t(`cfg.mode${named[0].toUpperCase()}${named.slice(1)}`) : t('mode.default');
+  return named ? t(modeFace(named).label) : t('mode.default');
 }
 
 /** A mode's icon name. @param {string | null | undefined} mode */
 function glyphName(mode) {
-  return GLYPH[mode || own() || ''] || 'shield-check';
+  return modeFace(mode || own() || '').glyph;
 }
 
 /**
@@ -99,8 +92,8 @@ function glyphName(mode) {
 function effective(mode) {
   const modes = offer()?.modes || [];
   if (!mode || modes.includes(mode)) return mode ?? null;
-  const rank = ORDER.indexOf(mode);
-  const below = modes.filter((m) => ORDER.indexOf(m) <= rank);
+  const rank = MODES.indexOf(mode);
+  const below = modes.filter((m) => MODES.indexOf(m) <= rank);
   return below[below.length - 1] ?? null;
 }
 

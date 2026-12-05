@@ -152,7 +152,7 @@ function reloadChatSchedulesSoon() {
   _chipTimer = setTimeout(loadChatSchedules, 300);
 }
 
-/** Serve the page: on a server with scheduling (main.js, from /api/info). */
+/** Serve the page (main.js, once /api/info answered). */
 export function enableSchedules() {
   registerBuiltinView(VIEW, {
     get title() {

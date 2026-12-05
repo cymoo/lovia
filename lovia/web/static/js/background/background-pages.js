@@ -92,7 +92,7 @@ export function taskInfo(item) {
  */
 export function taskBody(item, summary) {
   if (!summary) return { prompt: '', step: '', stepHidden: false, answer: null };
-  const text = summary.error || summary.report || '';
+  const text = summary.error?.message || summary.report || '';
   return {
     // Before the first checkpoint the transcript has nothing yet: the title
     // is the prompt's start.

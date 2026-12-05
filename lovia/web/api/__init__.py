@@ -16,7 +16,7 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
 from ... import __version__
 from .. import desktop
-from ..schemas import DesktopInfo, ServerInfo, WorkspaceModesInfo
+from ..schemas import DesktopInfo, Features, ServerInfo, WorkspaceModesInfo
 from .agents import build_agents_router
 from .attachments import build_attachments_router
 from .chat import build_chat_router
@@ -72,41 +72,21 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
             # agents): the UI then shows the first-run setup instead of chat.
             configured=bool(deps.agents),
             take_seconds=deps.take_seconds(),
-            features={
-                "checkpointing": deps.store.checkpointer is not None,
-                "titles": deps.titles,
-                # Truthy for both `followups=True` and a custom FollowupFn, so
-                # the UI only asks for chips on servers that can produce them.
-                "followups": bool(deps.followups),
-                # Voice input, as configured at this moment (Settings can
-                # turn it on and off while the server runs).
-                "transcription": deps.transcriber() is not None,
-                "scheduling": True,
-                "workspace": any(
+            features=Features(
+                checkpointing=deps.store.checkpointer is not None,
+                titles=deps.titles,
+                followups=bool(deps.followups),
+                transcription=deps.transcriber() is not None,
+                workspace=any(
                     files_config(a) is not None for a in deps.agents.values()
                 ),
-                "memory": any(
-                    memory_plugin(a) is not None for a in deps.agents.values()
-                ),
-                # Edit-and-resend / regenerate need the store's off-protocol
-                # rewind (both bundled stores have it; custom ones may not).
-                "rewind": hasattr(deps.session, "rewind"),
-                # The /api/events lifecycle stream (push instead of poll).
-                "events": True,
-                # /api/config exists: the server is configured from the UI
-                # (``default_app`` only — never an app from ``create_app``).
-                "settings": deps.config_runtime is not None,
-                # A chat may pick its own model (a request's ``model``, a
-                # session PATCH): where there are models to pick from.
-                "chat_model": deps.config_runtime is not None,
-                # create_app(workspaces=): chats pick a mode, and a directory
-                # from GET /api/workspaces (whose can_add says if any beyond
-                # the agent's own may be added).
-                "workspace_switch": deps.workspace_switch is not None,
-                # /api/originals: the earlier versions of the files a chat's
-                # file tools wrote, with a diff and a restore.
-                "originals": originals is not None,
-            },
+                memory=any(memory_plugin(a) is not None for a in deps.agents.values()),
+                rewind=hasattr(deps.session, "rewind"),
+                settings=deps.config_runtime is not None,
+                chat_model=deps.config_runtime is not None,
+                workspace_switch=deps.workspace_switch is not None,
+                originals=originals is not None,
+            ),
             workspace_modes=_workspace_modes(deps),
             desktop=(
                 DesktopInfo(reveal=desktop.reveal_kind(), edit=desktop.can_edit())

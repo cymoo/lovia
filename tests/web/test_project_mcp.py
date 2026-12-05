@@ -252,10 +252,10 @@ def test_the_chats_own_project_is_the_one_asked_about(served) -> None:
     client, provider, project = served
     _write(project, {"proj": _stub()})
     sid = client.post("/api/chat", json={"message": "hi"}).json()["session_id"]
-    assert client.get(URL, params={"session": sid}).json()["servers"]
-    res = client.put(URL, json={"session": sid, "name": "proj", "on": True})
+    assert client.get(URL, params={"session_id": sid}).json()["servers"]
+    res = client.put(URL, json={"session_id": sid, "name": "proj", "on": True})
     assert res.status_code == 200, res.text
-    assert client.get(URL, params={"session": "nope"}).status_code == 404
+    assert client.get(URL, params={"session_id": "nope"}).status_code == 404
     res = client.put(URL, json={"name": "absent", "on": True})
     assert res.status_code == 404
     assert res.json()["detail"]["code"] == "mcp_server_not_found"

@@ -108,7 +108,11 @@ def test_a_new_chat_works_in_the_directory_it_picked(dirs: tuple[Path, Path]) ->
     with _client(agent, WorkspaceSwitch()) as c:
         res = c.post(
             "/api/chat",
-            json={"message": "go", "workspace": str(other), "workspace_mode": "coding"},
+            json={
+                "message": "go",
+                "workspace_root": str(other),
+                "workspace_mode": "coding",
+            },
         )
         assert res.status_code == 200, res.text
         sid = res.json()["session_id"]
@@ -153,7 +157,7 @@ def test_a_refused_directory_writes_nothing(
             json={
                 "message": "go",
                 "session_id": "s1",
-                "workspace": ask.format(other=other, elsewhere=elsewhere),
+                "workspace_root": ask.format(other=other, elsewhere=elsewhere),
             },
         )
         assert res.status_code == status, res.text
@@ -166,7 +170,7 @@ def test_a_server_without_a_switch_refuses_a_directory(
 ) -> None:
     launch, other = dirs
     with _client(_agent(launch, []), None) as c:
-        res = c.post("/api/chat", json={"message": "go", "workspace": str(other)})
+        res = c.post("/api/chat", json={"message": "go", "workspace_root": str(other)})
         assert res.status_code == 400
 
 
@@ -179,7 +183,7 @@ def test_a_chat_in_a_directory_the_server_no_longer_allows_is_refused(
         _agent(launch, [text("one")]), WorkspaceSwitch(), ChatStore.sqlite(db)
     ) as c:
         sid = c.post(
-            "/api/chat", json={"message": "go", "workspace": str(other)}
+            "/api/chat", json={"message": "go", "workspace_root": str(other)}
         ).json()["session_id"]
     # The same chats (a restart: one store per server) under a server locked
     # to its own directory.
@@ -189,7 +193,7 @@ def test_a_chat_in_a_directory_the_server_no_longer_allows_is_refused(
         assert res.status_code == 409
         assert res.json()["detail"]["code"] == "workspace_not_allowed"
         # Nor do its files show.
-        res = c.post("/api/workspace/changes", params={"session": sid}, json={})
+        res = c.post("/api/workspace/changes", params={"session_id": sid}, json={})
         assert res.status_code == 409
     assert not (launch / "out.txt").exists() and not (other / "out.txt").exists()
 
@@ -204,7 +208,9 @@ def test_the_general_directory_is_created_on_first_use(
         items = c.get("/api/workspaces").json()["workspaces"]
         assert [i["kind"] for i in items] == ["default", "general"]
         assert not general.exists()  # listed, not made
-        res = c.post("/api/chat", json={"message": "go", "workspace": str(general)})
+        res = c.post(
+            "/api/chat", json={"message": "go", "workspace_root": str(general)}
+        )
         assert res.status_code == 200, res.text
     assert (general / "out.txt").is_file()
 
@@ -228,7 +234,7 @@ def test_attachments_resolve_in_the_draft_directory(dirs: tuple[Path, Path]) -> 
             json={
                 "message": "read it",
                 "session_id": sid,
-                "workspace": str(other),
+                "workspace_root": str(other),
                 "attachments": [
                     {"path": "notes.txt", "mime": "text/plain", "kind": "file"},
                     {"name": "pasted.txt", "mime": "text/plain", "kind": "file"},
@@ -248,7 +254,7 @@ def test_files_panel_reads_the_chat_directory(dirs: tuple[Path, Path]) -> None:
     (launch / "there.txt").write_text("y")
     with _client(_agent(launch, [text("ok")]), WorkspaceSwitch()) as c:
         sid = c.post(
-            "/api/chat", json={"message": "go", "workspace": str(other)}
+            "/api/chat", json={"message": "go", "workspace_root": str(other)}
         ).json()["session_id"]
 
         def listed(**scope: str) -> list[str]:
@@ -256,7 +262,7 @@ def test_files_panel_reads_the_chat_directory(dirs: tuple[Path, Path]) -> None:
             res = c.post("/api/workspace/changes", params=scope, json=body)
             return [e["path"] for e in res.json()["files"]]
 
-        assert listed(session=sid) == ["here.txt"]
+        assert listed(session_id=sid) == ["here.txt"]
         info = c.get("/api/workspace", params={"root": str(other)}).json()
         assert info["name"] == "other"
         assert listed() == ["there.txt"]
@@ -285,7 +291,7 @@ def test_agent_for_gets_each_run_with_its_directory(dirs: tuple[Path, Path]) -> 
             "/api/chat",
             json={
                 "message": "go",
-                "workspace": str(other),
+                "workspace_root": str(other),
                 "workspace_mode": "readonly",
             },
         )
@@ -615,7 +621,7 @@ def test_without_a_switch_a_chat_stored_elsewhere_is_refused_not_moved(
         ChatStore.sqlite(db),
     ) as c:
         sid = c.post(
-            "/api/chat", json={"message": "go", "workspace": str(other)}
+            "/api/chat", json={"message": "go", "workspace_root": str(other)}
         ).json()["session_id"]
         here = c.post("/api/chat", json={"message": "go"}).json()["session_id"]
     # The same chats on a server that dropped workspaces=.

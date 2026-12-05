@@ -265,7 +265,7 @@ export function loadEntries() {
   const session = store.sessionId;
   if (!originalsOn() || !session) return Promise.resolve(/** @type {Entry[]} */ ([]));
   if (_cache?.session !== session) {
-    const promise = api.originals({ session }).then(
+    const promise = api.originals({ session_id: session }).then(
       (r) => /** @type {Entry[]} */ (r.entries),
       () => {
         if (_cache?.promise === promise) _cache = null; // ask again next time
@@ -305,7 +305,7 @@ export function fetched(o, diff, vid, done) {
   if (o.asked[slot]?.vid === vid) return undefined;
   // By identity, not by version: A asked, then B, then A again are three asks.
   const mine = (o.asked[slot] = { vid });
-  const where = { session: store.sessionId, key: o.entry.key, version: vid };
+  const where = { session_id: store.sessionId, key: o.entry.key, version: vid };
   const ask = diff ? api.originalDiff(where) : textOf(api.originalUrl({ ...where, download: true }));
   ask
     .then((value) => ({ vid, value }), (error) => ({ vid, error }))
@@ -330,7 +330,7 @@ async function textOf(url) {
 
 /** @param {Orig} o @param {string} vid @param {boolean} [download] */
 const contentUrl = (o, vid, download = false) =>
-  api.originalUrl({ session: store.sessionId, key: o.entry.key, version: vid, download });
+  api.originalUrl({ session_id: store.sessionId, key: o.entry.key, version: vid, download });
 
 /** Version `vid`'s download. @param {Orig} o @param {string} vid */
 export const versionUrl = (o, vid) => contentUrl(o, vid, true);
@@ -479,7 +479,7 @@ async function writeBack(path, o, ver, latest) {
   /** @param {string} version @returns {Promise<string | null | undefined>} undefined: refused */
   const write = async (version) => {
     try {
-      const { undo } = await api.restoreOriginal({ session, key, version });
+      const { undo } = await api.restoreOriginal({ session_id: session, key, version });
       o.done = true; // "Undo changes" goes, until a new diff says otherwise
       forgetEntries();
       restored(path);

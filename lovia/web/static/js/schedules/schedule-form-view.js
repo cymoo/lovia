@@ -29,6 +29,7 @@ import { cls } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';
 import { html } from '../ui/preact-html.js';
+import { TabStrip } from '../ui/tab-strip.js';
 import { toast } from '../ui/toast.js';
 import { showDialog } from '../ui/dialog.js';
 import { openMenu } from '../ui/menu.js';
@@ -97,53 +98,18 @@ function CardRow({ label, children }) {
   `;
 }
 
-/** The keys that move along a tab strip: how far, or to which end. */
-const TAB_KEYS = /** @type {Record<string, (at: number, n: number) => number>} */ ({
-  ArrowRight: (at, n) => (at + 1) % n,
-  ArrowLeft: (at, n) => (at + n - 1) % n,
-  Home: () => 0,
-  End: (_at, n) => n - 1,
-});
-
 /**
- * A strip of a few fixed choices (the Files panel's look). One tab stop, the
- * picked tab; the arrows, Home and End pick another and focus it.
+ * A strip of a few fixed choices (the Files panel's look).
  * @param {{ label: string, options: [string, string][], value: string, onPick: (v: string) => void }} props
  */
 function Tabs({ label, options, value, onPick }) {
-  const onKey = (/** @type {KeyboardEvent} */ e) => {
-    const move = TAB_KEYS[e.key];
-    if (!move) return;
-    e.preventDefault();
-    const strip = /** @type {HTMLElement} */ (e.currentTarget);
-    const next = move(options.findIndex(([v]) => v === value), options.length);
-    onPick(options[next][0]);
-    /** @type {HTMLElement | undefined} */ (strip.querySelectorAll('[role="tab"]')[next])?.focus();
-  };
   return html`
-    <div
-      class="lv-files-tabs"
-      role="tablist"
-      aria-label=${label}
-      onKeyDown=${onKey}
-    >
-      ${options.map(
-        ([v, text]) => html`
-          <button
-            key=${v}
-            class=${cls('lv-files-tab', v === value && 'lv-active')}
-            type="button"
-            tabindex=${v === value ? 0 : -1}
-            data-value=${v}
-            role="tab"
-            aria-selected=${String(v === value)}
-            onClick=${() => onPick(v)}
-          >
-            ${text}
-          </button>
-        `,
-      )}
-    </div>
+    <${TabStrip}
+      label=${label}
+      tabs=${options.map(([v, text]) => ({ value: v, label: text }))}
+      value=${value}
+      onPick=${onPick}
+    />
   `;
 }
 

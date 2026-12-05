@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
+import { MODES, modeFace } from '../../../lovia/web/static/js/core/modes.js';
+
 const source = readFileSync(new URL('../../../lovia/web/static/js/chat/composer/workspace-mode.js', import.meta.url), 'utf8')
   .replace(/^import .*;$/gm, '')
   .replace(/^export /gm, '');
@@ -21,6 +23,8 @@ function load(info, agents = [], agent = null) {
       on: () => {},
     },
     t: (key) => key,
+    MODES,
+    modeFace,
     icon: () => '',
     toast: () => {},
     api: {},
@@ -77,6 +81,8 @@ test('a switch says when it reaches the reply in flight', async () => {
   const context = {
     store,
     t: (key) => key,
+    MODES,
+    modeFace,
     icon: () => '',
     toast: (text) => toasts.push(text),
     api: {

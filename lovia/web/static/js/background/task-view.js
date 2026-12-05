@@ -200,7 +200,7 @@ export function taskGuest(first, { stop, open }) {
     wrap: false,
     info,
     content,
-    text: () => summary?.report || summary?.error || summary?.prompt || item.title,
+    text: () => summary?.report || summary?.error?.message || summary?.prompt || item.title,
     mount() {
       mounted = true;
       mounts++;

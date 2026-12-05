@@ -326,6 +326,41 @@ class DesktopInfo(BaseModel):
     edit: bool
 
 
+class Features(BaseModel):
+    """What this server can do (``ServerInfo.features``). Every key is always
+    present; what every server has (schedules, ``/api/events``) has no key."""
+
+    # The store has a checkpointer: an interrupted run can be resumed.
+    checkpointing: bool
+    # New chats get a generated title.
+    titles: bool
+    # Truthy for both ``followups=True`` and a custom FollowupFn, so the UI
+    # only asks for chips on servers that can produce them.
+    followups: bool
+    # Voice input, as configured at this moment (Settings can turn it on and
+    # off while the server runs).
+    transcription: bool
+    # Some agent has a workspace / the Memory plugin.
+    workspace: bool
+    memory: bool
+    # Edit-and-resend / regenerate need the store's off-protocol rewind (both
+    # bundled stores have it; custom ones may not).
+    rewind: bool
+    # /api/config exists: the server is configured from the UI
+    # (``default_app`` only — never an app from ``create_app``).
+    settings: bool
+    # A chat may pick its own model (a request's ``model``, a session PATCH):
+    # where there are models to pick from.
+    chat_model: bool
+    # create_app(workspaces=): chats pick a mode, and a directory from
+    # GET /api/workspaces (whose can_add says if any beyond the agent's own
+    # may be added).
+    workspace_switch: bool
+    # /api/originals: the earlier versions of the files a chat's file tools
+    # wrote, with a diff and a restore.
+    originals: bool
+
+
 class ServerInfo(BaseModel):
     """Server-level capabilities, for a custom UI to introspect on load."""
 
@@ -336,7 +371,7 @@ class ServerInfo(BaseModel):
     # False only when the CLI serves its not-yet-configured state (no agents
     # to chat with until /api/config receives a model).
     configured: bool = True
-    features: dict[str, bool] = Field(default_factory=dict)
+    features: Features
     # The longest take voice input's service accepts, in seconds, where it
     # is known: the page stops recording just short of it. None: the page's
     # own cap.
@@ -402,7 +437,7 @@ class ChatRequest(BaseModel):
     # A new chat's directory (an absolute path; ``~`` expands), on a server
     # with create_app(workspaces=); None: the agent's own. Fixed for the
     # chat's life — an existing chat ignores it.
-    workspace: str | None = Field(default=None, max_length=4096)
+    workspace_root: str | None = Field(default=None, max_length=4096)
     # The run's model, on a server whose chats pick one
     # (``features.chat_model``); an explicit null: the server's default. A new
     # chat keeps it as its own; for an existing one it is this message's run's
@@ -546,6 +581,34 @@ class SessionOrigin(BaseModel):
     exists: bool = True
 
 
+class RunErrorOut(BaseModel):
+    """Why a run did not complete — the one shape of it, on a chat, a chat's
+    summary, a run record, a schedule and the ``run_finished`` event."""
+
+    message: str
+    # A RunErrorCode (lovia/web/errors.py), always.
+    code: str
+
+    @classmethod
+    def recorded(
+        cls, message: str | None, code: str | None, status: str
+    ) -> RunErrorOut | None:
+        """A run record's ``error`` / ``error_code`` / ``status`` as the API
+        tells them; None when it holds no error.
+
+        A record keeps a code only when an exception ended the run. A stop
+        keeps none — the user's and a shutdown's both read ``cancelled`` —
+        nor does a schedule's fire that started no run, nor a record from
+        before codes were kept: those read ``internal``, "anything else".
+        """
+        if not message:
+            return None
+        if not code:
+            stopped = status == "cancelled" or message == "cancelled"
+            code = "cancelled" if stopped else "internal"
+        return cls(message=message, code=code)
+
+
 class SessionDetail(BaseModel):
     id: str
     title: str | None = None
@@ -564,9 +627,9 @@ class SessionDetail(BaseModel):
     # "max_turns", "budget" or "error") — the next message continues it.
     waiting: dict[str, Any] | None = None
     # The chat's last run, when it failed for good and nothing ran since: its
-    # error as ``{message, code}`` (``code`` a RunErrorCode, or null) — what
-    # the run's ``error`` frame said, for a page opened afterwards.
-    last_error: dict[str, Any] | None = None
+    # error — what the run's ``error`` frame said, for a page opened
+    # afterwards.
+    last_error: RunErrorOut | None = None
     pinned: bool = False
     # Put away by the user: left out of GET /api/sessions unless asked for.
     archived: bool = False
@@ -653,7 +716,7 @@ class SessionSummary(BaseModel):
     # The last answer, once no run is live or waiting.
     report: str | None = None
     # Why the latest run failed.
-    error: str | None = None
+    error: RunErrorOut | None = None
 
 
 class RunInfo(BaseModel):
@@ -709,9 +772,8 @@ class RunRecordInfo(BaseModel):
         "skipped",
         "waiting",
     ]
-    error: str | None = None
-    # ``error``'s RunErrorCode, when an exception ended the run.
-    error_code: str | None = None
+    # Why it did not complete; None for one that did, or still runs or waits.
+    error: RunErrorOut | None = None
     started_at: float
     finished_at: float | None = None
     # Token spend, when known: {input_tokens, output_tokens, total_tokens}.
@@ -732,7 +794,7 @@ class ScheduleSpec(BaseModel):
     agent: str | None = None
     session_id: str | None = None
     # Where a fire's fresh chat works, as for a new chat (ChatRequest's
-    # ``workspace`` / ``workspace_mode``); a continued chat keeps its own.
+    # ``workspace_root`` / ``workspace_mode``); a continued chat keeps its own.
     workspace_root: str | None = Field(default=None, max_length=4096)
     workspace_mode: Literal["readonly", "coding", "trusted"] | None = None
     trigger_kind: Literal["cron", "every", "at"]
@@ -796,9 +858,9 @@ class ScheduleInfo(BaseModel):
     last_session_id: str | None = None
     # Outcome of the schedule's most recent run, derived from its run records:
     # "ok" | "error" | None (never fired or still running); ``last_error``
-    # carries the message behind an "error".
+    # is what is behind an "error".
     last_status: str | None = None
-    last_error: str | None = None
+    last_error: RunErrorOut | None = None
     created_at: float
     updated_at: float
     # Stop condition + safety nets (see ScheduleSpec). ``fire_count`` counts

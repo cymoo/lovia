@@ -51,6 +51,7 @@ from ..schemas import (
     RewindResponse,
     RunInfo,
     WaitsOn,
+    RunErrorOut,
     RunRecordInfo,
     SessionDetail,
     SessionOrigin,
@@ -75,6 +76,7 @@ from .serialization import (
     message_to_json_dict,
     origin_kind,
     tool_result_flags,
+    run_error,
     run_record,
     segments_runs,
     segments_to_out,
@@ -257,7 +259,7 @@ async def _session_view(
     )
 
 
-async def _last_error(deps: RouterDeps, session_id: str) -> JsonObject | None:
+async def _last_error(deps: RouterDeps, session_id: str) -> RunErrorOut | None:
     """The error of the chat's last run, when it failed for good (no
     checkpoint is kept to say so) and what it left is still the chat's tail."""
     last = (await deps.store.latest_runs([session_id])).get(session_id)
@@ -269,7 +271,7 @@ async def _last_error(deps: RouterDeps, session_id: str) -> JsonObject | None:
     segments = await deps.session.segments(session_id)
     if not any(seg.run_id == last.id for seg in segments):
         return None
-    return {"message": last.error, "code": last.error_code}
+    return run_error(last)
 
 
 def build_sessions_router(deps: RouterDeps) -> APIRouter:

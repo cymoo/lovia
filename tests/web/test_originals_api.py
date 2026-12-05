@@ -71,7 +71,7 @@ class _Served:
         return self.client.get(
             f"/api/originals/{route}",
             params={
-                "session": self.chat,
+                "session_id": self.chat,
                 "key": self.key(path),
                 "version": version.id,
                 **params,
@@ -81,7 +81,7 @@ class _Served:
     def restore(self, path: str, version: str) -> Any:
         return self.client.post(
             "/api/originals/restore",
-            json={"session": self.chat, "key": self.key(path), "version": version},
+            json={"session_id": self.chat, "key": self.key(path), "version": version},
         )
 
 
@@ -161,7 +161,7 @@ async def test_every_route_is_behind_the_guard_before_its_body(
     assert statuses["POST /api/originals/restore"] == 401
     with TestClient(app) as client:
         for route in ("", "/content", "/diff"):
-            res = client.get(f"/api/originals{route}", params={"session": "x"})
+            res = client.get(f"/api/originals{route}", params={"session_id": "x"})
             assert res.status_code == 401, route
 
 
@@ -175,7 +175,7 @@ def test_the_feature_is_on_only_where_versions_are_kept(tmp_path: Path) -> None:
         )
         with TestClient(app, base_url="http://localhost") as client:
             assert client.get("/api/info").json()["features"]["originals"] is kept
-            listing = client.get("/api/originals", params={"session": "x"})
+            listing = client.get("/api/originals", params={"session_id": "x"})
             assert listing.status_code == 404
             detail = listing.json()["detail"]
             if kept:
@@ -193,7 +193,7 @@ def test_a_tasks_id_lists_its_top_chats_versions(served: Any) -> None:
     s = served()
     v = s.keep("a.txt", b"old", label="fix it")
     s.keep("new.txt", None, existed=False)
-    res = s.client.get("/api/originals", params={"session": s.task})
+    res = s.client.get("/api/originals", params={"session_id": s.task})
     assert res.status_code == 200, res.text
     entries = res.json()["entries"]
     assert [(e["path"], e["key"], e["workspace"]) for e in entries] == [
@@ -203,7 +203,7 @@ def test_a_tasks_id_lists_its_top_chats_versions(served: Any) -> None:
     (first,) = entries[0]["versions"]
     assert first["id"] == v.id and first["label"] == "fix it" and first["kept"]
     assert entries[1]["versions"][0]["existed"] is False
-    missing = s.client.get("/api/originals", params={"session": uuid.uuid4().hex})
+    missing = s.client.get("/api/originals", params={"session_id": uuid.uuid4().hex})
     assert _code(missing) == "session_not_found"
 
 
@@ -216,7 +216,7 @@ def test_content_answers_as_the_raw_file_does(served: Any) -> None:
         mine = s.get("content", "r.html", v, download=download)
         raw = s.client.get(
             "/api/workspace/raw",
-            params={"session": s.chat, "path": "r.html", "download": download},
+            params={"session_id": s.chat, "path": "r.html", "download": download},
         )
         assert mine.status_code == raw.status_code == (200 if download else 415)
         if download:
@@ -232,7 +232,7 @@ def test_content_answers_as_the_raw_file_does(served: Any) -> None:
             etag = mine.headers["etag"]
     cached = s.client.get(
         "/api/originals/content",
-        params={"session": s.chat, "key": s.key("r.html"), "version": v.id},
+        params={"session_id": s.chat, "key": s.key("r.html"), "version": v.id},
         headers={"if-none-match": etag},
     )
     assert cached.status_code == 415  # inline HTML: never, cached or not
@@ -241,7 +241,7 @@ def test_content_answers_as_the_raw_file_does(served: Any) -> None:
     again = s.client.get(
         "/api/originals/content",
         params={
-            "session": s.chat,
+            "session_id": s.chat,
             "key": s.key("r.html"),
             "version": v.id,
             "download": True,
@@ -510,7 +510,7 @@ def test_restores_of_one_file_go_one_at_a_time(served: Any) -> None:
         async with httpx.AsyncClient(
             transport=transport, base_url="http://localhost"
         ) as ac:
-            body = {"session": s.chat, "key": s.key("a.txt"), "version": v.id}
+            body = {"session_id": s.chat, "key": s.key("a.txt"), "version": v.id}
             res = await asyncio.gather(
                 *(ac.post("/api/originals/restore", json=body) for _ in range(2))
             )

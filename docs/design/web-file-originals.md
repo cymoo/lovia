@@ -122,7 +122,7 @@
 
 | 接口 | 返回 |
 | --- | --- |
-| `GET /api/originals?session=` | 这个对话的条目和各自的版本（不含内容） |
+| `GET /api/originals?session_id=` | 这个对话的条目和各自的版本（不含内容） |
 | `GET /api/originals/content` | 某个版本的内容。响应头照搬 `/api/workspace/raw`（`nosniff`，HTML 只在沙箱里渲染）；带 `download` 时作为附件下载 |
 | `GET /api/originals/diff` | 某个版本与当前内容的 unified diff，结构与 `/api/workspace/diff` 相同（`{diff, binary, truncated}`） |
 | `POST /api/originals/restore` | 把文件写回某个版本，返回可用来撤销的版本 id（§5） |

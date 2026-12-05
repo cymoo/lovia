@@ -151,13 +151,13 @@ def test_a_draft_and_a_chat_list_their_own_directory(tmp_path: Path) -> None:
         draft = c.get("/api/workspace/paths", params={"root": str(other)})
         assert draft.json()["paths"] == EXPECTED
         sid = c.post(
-            "/api/chat", json={"message": "go", "workspace": str(other)}
+            "/api/chat", json={"message": "go", "workspace_root": str(other)}
         ).json()["session_id"]
-        chat = c.get("/api/workspace/paths", params={"session": sid})
+        chat = c.get("/api/workspace/paths", params={"session_id": sid})
         assert chat.json()["paths"] == EXPECTED
         # A file made after the first listing is in the next one.
         (other / "src" / "later.py").write_text("")
-        again = c.get("/api/workspace/paths", params={"session": sid}).json()
+        again = c.get("/api/workspace/paths", params={"session_id": sid}).json()
         assert "src/later.py" in again["paths"]
 
 

@@ -165,7 +165,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
                 )
             return deps.chat_binding(agent, meta)
         mode = req.workspace_mode or (switch.default_mode if switch else None)
-        return deps.requested_binding(agent, mode, req.workspace)
+        return deps.requested_binding(agent, mode, req.workspace_root)
 
     def scope(
         agent: Agent[Any], meta: ChatMeta | None, req: ChatRequest, binding: ChatBinding

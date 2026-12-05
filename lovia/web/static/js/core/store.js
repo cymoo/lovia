@@ -2,8 +2,21 @@
 const _listeners = new Map();
 /** @type {string | null} */
 let _sessionId = null;
+/** @type {string | null} */
+let _parentId = null;
 
 export const store = {
+  // The chat that spawned the one on screen, when that is a subagent's task
+  // chat (null: any other chat, or not known yet). Every change emits
+  // 'parent-id'.
+  get currentParentId() {
+    return _parentId;
+  },
+  set currentParentId(id) {
+    if (id === _parentId) return;
+    _parentId = id;
+    this.emit('parent-id', id);
+  },
   // The chat on screen (null: a new, unsaved one). Set from several places
   // (switching, a new chat, a run's `session` event); every change emits
   // 'session-id' so listeners don't have to track them all.

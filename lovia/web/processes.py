@@ -52,6 +52,9 @@ _EVERY = 2.0
 
 # How long a closing session may take to hand over what its commands wrote.
 _CLOSE_TIMEOUT = 2.0
+# How long a task's end waits for its commands to stop (``stop_running``):
+# longer than one stop takes to give up on a process's output.
+_TASK_END_TIMEOUT = 5.0
 
 # A remote host's clock is taken to agree with ours within this.
 _SAME_CLOCK = 5.0
@@ -65,7 +68,8 @@ class _Watch:
     known: dict[str, ProcessStatus] = field(default_factory=dict)
     # Commands that have their record, or never will.
     settled: set[str] = field(default_factory=set)
-    user_stops: set[str] = field(default_factory=set)
+    # Who stopped a command from outside its run: the user, or its task's end.
+    stopped_by: dict[str, EndedBy] = field(default_factory=dict)
     # What each command does, as the model said starting it (shell's
     # `description`): the engine keeps no such thing.
     titles: dict[str, str] = field(default_factory=dict)
@@ -247,15 +251,15 @@ class ProcessWatcher:
         if before != {s.process_id: s.status for s in statuses}:
             self._announce(session_id, watch)
         # Ended on its own since the last look (or before the first one), and
-        # nobody has told the model yet. A kill reads "killed"; a user's stop
-        # can race a natural exit, so it is checked by name.
+        # nobody has told the model yet. A kill reads "killed"; a stop from
+        # outside can race a natural exit, so it is checked by name.
         exited = [
             s
             for s in statuses
             if s.status == "exited"
             and before.get(s.process_id) != "exited"
             and not s.exit_seen
-            and s.process_id not in watch.user_stops
+            and s.process_id not in watch.stopped_by
         ]
         if exited and not self._silent:
             self._notify(session_id, watch, exited)
@@ -506,8 +510,46 @@ class ProcessWatcher:
         session = self._live(session_id)
         watch = self._watch(session_id)
         assert watch is not None
-        watch.user_stops.add(process_id)
+        watch.stopped_by[process_id] = "user"
         await session.stop_process(process_id)
+        await self._look_quietly(session_id)
+
+    async def stop_running(self, session_id: str) -> None:
+        """Stop what still runs in a task's chat, its task being over. No
+        exit notice follows, even for a command that exits on its own while
+        this is under way: there is no run left to read one. The session
+        stays open, and each command leaves its record.
+
+        Bounded as a whole: a host that answers slowly (or not at all) holds
+        the task's report up no longer than that."""
+        try:
+            await asyncio.wait_for(self._stop_running(session_id), _TASK_END_TIMEOUT)
+        except asyncio.TimeoutError:
+            log.warning("stopping %s's commands took too long: left", session_id)
+
+    async def _stop_running(self, session_id: str) -> None:
+        session = self._deps.workspaces.get(session_id)
+        watch = self._watch(session_id)
+        if session is None or watch is None:
+            return
+        # Also a shell that exited while something it started still holds
+        # its output: that child is the command's too.
+        left = [
+            s.process_id
+            for s in await self._statuses(watch)
+            if (s.status == "running" or (s.status == "exited" and not s.output_closed))
+            and s.process_id not in watch.stopped_by
+        ]
+        if not left:
+            return
+        for process_id in left:
+            watch.stopped_by[process_id] = "task_end"
+        stops = await asyncio.gather(
+            *(session.stop_process(p) for p in left), return_exceptions=True
+        )
+        for stop in stops:
+            if isinstance(stop, Exception):
+                log.debug("stopping a process of %s failed: %r", session_id, stop)
         await self._look_quietly(session_id)
 
     def _live(self, session_id: str) -> WorkspaceSession:
@@ -526,12 +568,13 @@ class ProcessWatcher:
 
 # What the served assistant is told of :func:`exit_notice`, so it ends its
 # reply instead of sleeping or polling until a command is done. A fork reads
-# it too (same instructions, kept byte-equal for the prompt cache), and a task
-# chat is not woken once its report is out (notify_chat holds the notice).
+# it too (same instructions, kept byte-equal for the prompt cache), and a
+# task's commands end with its run (the supervisor stops them as it ends).
 EXIT_WAKE_NOTE = (
     "A background command that exits on its own wakes this chat with a "
     "notice, so don't sleep or poll to wait for it — unless another agent "
-    "started you: then read its output before your final message."
+    "started you: your background commands are stopped when you finish, so "
+    "read what you need from them before your final message."
 )
 
 
@@ -561,4 +604,4 @@ def _cut(line: str, limit: int = 200) -> str:
 def _ended_by(watch: _Watch, status: ProcessStatus) -> EndedBy:
     if status.status == "exited":
         return "exit"
-    return "user" if status.process_id in watch.user_stops else "model"
+    return watch.stopped_by.get(status.process_id, "model")

@@ -56,7 +56,7 @@ from lovia.web.vision import DESCRIBE_IMAGE  # noqa: E402
 
 from ..plugins.test_subagents_fork import Forking, _spawn_tool  # noqa: E402
 from ..scripted_provider import ScriptedProvider, batch, call, text  # noqa: E402
-from .test_interrupted_runs import _Flaky, _gateway_down, _stream  # noqa: E402
+from .test_interrupted_runs import _Flaky, _gateway_down  # noqa: E402
 from .test_subagents import GatedProvider, _app, _none, _poll, _task_of  # noqa: E402
 from .test_supervisor import _client, _wait_run  # noqa: E402
 
@@ -445,9 +445,14 @@ async def test_an_answer_resumes_a_fork_under_its_guardrail() -> None:
     await _still_refused(store, ran)
 
 
-async def test_a_message_continues_a_cut_off_fork_under_its_guardrail() -> None:
+async def test_a_cut_off_fork_is_settled_into_its_chat() -> None:
+    # Nobody continues a run in a task chat (it takes no message), so one cut
+    # off there keeps no checkpoint: the chat holds what it did, an exit
+    # notice resumes nothing, and the parent's follow-up starts from there.
+    from lovia.web.notify import notify_chat
+
     ran: list[str] = []
-    provider = _Flaky([call("note", {}), _gateway_down(), _REFUSED, text("done")])
+    provider = _Flaky([call("note", {}, call_id="n1"), _gateway_down()])
     agent = _resumable(provider, ran)
     store = ChatStore.in_memory()
     app = create_app(
@@ -456,12 +461,21 @@ async def test_a_message_continues_a_cut_off_fork_under_its_guardrail() -> None:
     async with _client(app) as ac:
         await _start_fork(app, agent)
         await _wait_run(ac, "t1", gone=True)
-        assert (await ac.get("/api/sessions/t1")).json()["waiting"]["kind"] == "message"
-        evs = await _stream(
-            ac, "/api/chat/stream", json={"message": "go on", "session_id": "t1"}
+        detail = (await ac.get("/api/sessions/t1")).json()
+        assert detail["waiting"] is None and detail["active_run_id"] is None
+        assert "gateway" in detail["last_error"]["message"]
+        assert await store.get_active_run_id("t1") is None
+        assert _results(await store.session.load("t1")) == {"n1": "noted"}
+        res = await ac.post(
+            "/api/chat/stream", json={"message": "go on", "session_id": "t1"}
         )
-        assert [e for e, _ in evs][-1] == "done"
-    await _still_refused(store, ran)
+        assert res.json()["detail"]["code"] == "task_chat_read_only"
+        await notify_chat(
+            app.state.deps, "t1", "build done", origin="process", source="process:x"
+        )
+    assert len(provider.calls) == 2  # kept in the chat: no run read it
+    (last,) = (await store.latest_runs(["t1"])).values()
+    assert (last.source, last.status) == ("subagent:t1:fork", "failed")
 
 
 async def _cut_off(store: ChatStore, source: str, model: str | None = None) -> None:
@@ -497,19 +511,45 @@ async def _cut_off(store: ChatStore, source: str, model: str | None = None) -> N
     )
 
 
-async def test_a_page_reattaching_after_a_restart_resumes_a_fork_guarded() -> None:
+async def test_a_restart_settles_what_a_kill_left_of_a_fork() -> None:
+    # The process died with the fork's run in its checkpoint: the next one
+    # folds it into the task chat at startup, and a page opening the chat
+    # resumes nothing (its report would have nowhere to go).
     store = ChatStore.in_memory()
     await _cut_off(store, "subagent:t1:fork")
-    ran: list[str] = []
-    app = create_app(
-        _resumable(ScriptedProvider([_REFUSED, text("done")]), ran),
-        store=store,
-        titles=False,
+    provider = ScriptedProvider([])
+    app = create_app(_resumable(provider, []), store=store, titles=False)
+    async with app.router.lifespan_context(app), _client(app) as ac:
+        assert await store.get_active_run_id("t1") is None
+        assert store.checkpointer is not None
+        assert await store.checkpointer.load("run-1") is None
+        assert _said(await store.session.load("t1")) == ["go"]
+        detail = (await ac.get("/api/sessions/t1")).json()
+        assert detail["active_run_id"] is None and detail["waiting"] is None
+        res = await ac.post("/api/chat/reconnect", params={"session_id": "t1"})
+        assert res.json()["detail"]["code"] == "run_not_found"
+    assert not provider.calls
+
+
+async def test_a_restart_saves_a_result_a_kill_left_unsaved() -> None:
+    # The run completed (its checkpoint says so), and the process died before
+    # the chat was handed it: the result is saved, not dropped with the rest.
+    store = ChatStore.in_memory()
+    await _cut_off(store, "subagent:t1")
+    assert store.checkpointer is not None
+    await store.checkpointer.append(
+        "run-1",
+        [AssistantTextEntry(content="found it")],
+        RunHead(agent_name="bot", usage=Usage(), turns=1, status="completed"),
     )
-    async with _client(app) as ac:
-        evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "t1"})
-    assert [e for e, _ in evs][-1] == "done"
-    await _still_refused(store, ran)
+    provider = ScriptedProvider([])
+    app = create_app(_resumable(provider, []), store=store, titles=False)
+    async with app.router.lifespan_context(app):
+        entries = await store.session.load("t1")
+        assert [getattr(e, "content", None) for e in entries] == ["go", "found it"]
+        assert await store.get_active_run_id("t1") is None
+        assert await store.checkpointer.load("run-1") is None
+    assert not provider.calls
 
 
 # --------------------------------------------------------------------------- #

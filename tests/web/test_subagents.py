@@ -398,7 +398,7 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
     [
         ("run_active", None, True, "unfinished work"),  # a run got there first
         ("too_many_runs", None, True, "limit"),
-        (None, "r-cut", True, "unfinished work"),  # a cut-off run is not replaced
+        ("run_waiting", None, True, "unfinished work"),  # suspended on a card
         # A pointer a crash left after its checkpoint went holds nothing back.
         ("too_many_runs", "r-stale", True, "limit"),
         # Its task never got in (a guardrail): nothing to go on from.
@@ -449,16 +449,8 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
             "t", [InputEntry(role="user", content="dig", origin="agent")]
         )
 
-    async def load(run_id: str) -> Any:
-        from types import SimpleNamespace
-
-        # Only r-cut is a resumable checkpoint; r-stale's went (or finished).
-        return SimpleNamespace(status="interrupted") if run_id == "r-cut" else None
-
-    monkeypatch.setattr(deps.store.checkpointer, "load", load)
-
     async def busy(**_kw: Any) -> Any:
-        assert code is not None, "a cut-off task chat starts nothing"
+        assert code is not None, "a chat that kept nothing starts nothing"
         raise WebError(409, code, "refused")
 
     monkeypatch.setattr(deps.supervisor, "start", busy)

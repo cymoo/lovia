@@ -242,6 +242,8 @@ def _make_tool(store: ChatStore) -> Tool:
             else (ctx.agent.name if ctx.agent is not None else None)
         )
         meta = await store.get(ctx.session_id) if ctx.session_id else None
+        if meta is not None and meta.parent_id:
+            session_id = None  # a task's chat takes no fire: each gets its own
         binding = (
             server.inherited(made_by, meta)
             if server

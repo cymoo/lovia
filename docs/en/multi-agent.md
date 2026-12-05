@@ -138,7 +138,7 @@ models=(), current_model=None)`:
   in-process that is the runner's default turn limit (`200`) and no budget;
   under the web server it is the server's `max_turns` and `budget`. A value
   you set wins in both, on every leg of a web task (a resume after an
-  approval, a message in its chat). A `run_child` override gets them as
+  approval, a follow-up from its parent). A `run_child` override gets them as
   `ChildSpec.max_turns` / `ChildSpec.budget`, `None` meaning its own default.
 - **Lifecycle is keyed on `deliver`.** With the default (`deliver=None`,
   *bounded*), reports push into the run's mailbox and anything still running

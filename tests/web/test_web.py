@@ -1742,7 +1742,9 @@ def test_inject_looks_the_run_up_again_after_its_content_resolves(monkeypatch) -
 
     app = _app(_make_agent([text("hi")]))
     ended = SimpleNamespace(
-        agent=None, inject=lambda *a, **k: pytest.fail("steered a run that ended")
+        agent=None,
+        is_task=False,
+        inject=lambda *a, **k: pytest.fail("steered a run that ended"),
     )
     lookups: list[str] = []
 

@@ -28,8 +28,10 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
+from ..agent import Agent
 from ..approvals import Approval
-from ..checkpointer import RunSnapshot
+from ..checkpointer import CheckpointOptions, RunSnapshot
+from ..runner import Runner
 from ..runtime.loop import pending_tool_calls
 from ..runtime.resume import normalize_replayed_entries
 from ..session import NOTICE_META_KEY, STATE_META_KEY, TIMING_META_KEY
@@ -389,23 +391,13 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
         for e in map(entry_from_dict, queued)
         if isinstance(e, InputEntry) and (e.origin is None or e.origin in KEPT_ORIGINS)
     ]
-    meta: JsonObject = {}
-    if snapshot.started_at is not None:
-        meta[TIMING_META_KEY] = {
-            "started_at": snapshot.started_at,
-            "finished_at": time.time(),
-        }
-    if snapshot.context_state:
-        meta[STATE_META_KEY] = snapshot.context_state
-    if snapshot.context_notices:
-        meta[NOTICE_META_KEY] = snapshot.context_notices
     try:
         if session is not None and entries:
             await session.append(
                 sid,
                 normalize_replayed_entries(entries),
                 run_id=snapshot.run_id,
-                meta=meta or None,
+                meta=_segment_meta(snapshot) or None,
             )
     except BaseException:
         # Nothing saved: the run waits on, as it was.
@@ -426,6 +418,13 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
         # After the record says so: a follower woken here reads "cancelled".
         deps.supervisor.forget(sid)
     log.info("run stop requested: session=%s (a stop while it waited on approval)", sid)
+    meta = await store.get(sid)
+    if meta is not None and meta.parent_id:
+        # A task's commands end with its run, as when a live one ends.
+        try:
+            await deps.processes.stop_running(sid)
+        except Exception as exc:  # noqa: BLE001 — the stop itself has landed
+            log.warning("stopping %s's commands failed: %r", sid, exc)
     deps.emit(
         "run_finished",
         RunFinishedData(
@@ -437,6 +436,84 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
         ),
     )
     return True
+
+
+_LOST = "Interrupted: the server went down before this tool returned; its outcome is unknown."
+
+
+async def settle_task_leftovers(deps: RouterDeps) -> None:
+    """Fold the runs a dead process left in subagent task chats into those
+    chats, and drop their checkpoints. Call once at startup, after
+    ``sweep_stale_runs``.
+
+    A task's run is nobody's to resume: the run that awaited it went with the
+    process, and its chat takes no message. A live process settles one as it
+    ends (the supervisor's ``finally``); this is for the ones a kill left. The
+    chat keeps what was done, and a follow-up from its parent goes on from it.
+    """
+    store, session = deps.store, deps.session
+    if store.checkpointer is None:
+        return
+    for sid, run_id in await store.task_run_pointers():
+        try:
+            snapshot = await store.checkpointer.load(run_id)
+            if (
+                session is not None
+                and snapshot is not None
+                and snapshot.status == "completed"
+            ):
+                # Finished, but the process died before its Session append:
+                # the core's replay of a completed run saves it (once,
+                # whatever was saved) and drops the checkpoint. The agent
+                # only names the run; a replay calls no model.
+                await Runner.run(
+                    Agent(name=snapshot.agent_name),
+                    "",
+                    session=session,
+                    session_id=sid,
+                    checkpoint=CheckpointOptions(
+                        checkpointer=store.checkpointer,
+                        run_id=run_id,
+                        delete_on_success=True,
+                    ),
+                )
+            elif (
+                session is not None
+                and snapshot is not None
+                and snapshot.status in RESUMABLE
+            ):
+                entries = drop_system_entries(list(snapshot.entries))
+                entries += [
+                    ToolResultEntry(call_id=call.id, output=_LOST, is_error=True)
+                    for call in pending_tool_calls(entries)
+                ]
+                if entries:
+                    await session.append(
+                        sid,
+                        normalize_replayed_entries(entries),
+                        run_id=snapshot.run_id,
+                        meta=_segment_meta(snapshot) or None,
+                    )
+            if snapshot is not None:
+                await store.checkpointer.delete(run_id)
+            await store.clear_active_run_id(sid, expected=run_id)
+        except Exception:  # noqa: BLE001 — one chat's leftover must not stop startup
+            log.warning("settling task chat %s's run failed", sid, exc_info=True)
+
+
+def _segment_meta(snapshot: RunSnapshot) -> JsonObject:
+    """What a Session segment keeps of the run ``snapshot`` held, ended now."""
+    meta: JsonObject = {}
+    if snapshot.started_at is not None:
+        meta[TIMING_META_KEY] = {
+            "started_at": snapshot.started_at,
+            "finished_at": time.time(),
+        }
+    if snapshot.context_state:
+        meta[STATE_META_KEY] = snapshot.context_state
+    if snapshot.context_notices:
+        meta[NOTICE_META_KEY] = snapshot.context_notices
+    return meta
 
 
 def _queued(waiting_for: JsonObject) -> list[Injected]:

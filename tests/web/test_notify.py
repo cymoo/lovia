@@ -11,8 +11,8 @@ from lovia.transcript import InputEntry  # noqa: E402
 from lovia.web.notify import notify_chat  # noqa: E402
 from lovia.web.store import RunRow  # noqa: E402
 
-from ..scripted_provider import ScriptedProvider, text  # noqa: E402
-from .test_subagents import _app, _none, _poll  # noqa: E402
+from ..scripted_provider import ScriptedProvider  # noqa: E402
+from .test_subagents import _app  # noqa: E402
 
 
 async def _task_chat(deps, last_source: str) -> None:
@@ -40,12 +40,15 @@ async def test_a_finished_task_chat_keeps_the_message_and_starts_nothing() -> No
     assert (await deps.store.latest_runs(["t1"]))["t1"].id == "r1"  # no new run
 
 
-async def test_a_task_chat_someone_continued_is_woken() -> None:
-    deps = _app(Agent(name="bot", model=ScriptedProvider([text("on it")]))).state.deps
-    await _task_chat(deps, "user")
+@pytest.mark.parametrize("source", ["user", "subagent-report:t2"])
+async def test_an_idle_task_chat_is_never_woken(source: str) -> None:
+    # Whatever ran there last: a person's message from before task chats
+    # became read-only, or a nested task's report.
+    provider = ScriptedProvider([])
+    deps = _app(Agent(name="bot", model=provider)).state.deps
+    await _task_chat(deps, source)
 
     await notify_chat(deps, "t1", "build done", origin="process", source="process:x")
-    await _poll(lambda: _none(deps.supervisor.get("t1")))
 
-    latest = (await deps.store.latest_runs(["t1"]))["t1"]
-    assert (latest.source, latest.status) == ("process:x", "completed")
+    assert deps.supervisor.get("t1") is None and not provider.calls
+    assert (await deps.store.latest_runs(["t1"]))["t1"].id == "r1"  # no new run

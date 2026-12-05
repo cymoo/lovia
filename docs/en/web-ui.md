@@ -688,8 +688,12 @@ sees the same list.
 While a chat has background work, a line of text over the composer says the
 one thing that matters most: how many tasks wait on your approval (or answer),
 a failure you haven't seen, how many run (the words shimmer while a task
-works), or that they all ended. Click it to open or close the tab. In a task's
-own chat the top bar has *← Back to main chat*. A chat with commands running
+works), or that they all ended. Click it to open or close the tab. A task's
+own chat is view-only: where the message box would be, a line says so and
+leads back to the main chat (so does *← Back to main chat* in the top bar).
+You watch it there, answer its approval and question cards, and stop it;
+what it should do next you tell the assistant in the main chat, which passes
+it on. A chat with commands running
 has a hollow dot in the sidebar. An agent without a Workspace has this tab
 alone.
 
@@ -704,7 +708,10 @@ report; *Open full chat* shows the rest.
 
 Background processes belong to the chat rather than one Run. Finishing a Run
 does not stop them; deleting the chat or stopping the Web server reaps them,
-and a server restart does not restore them. See
+and a server restart does not restore them. A task's commands are the
+exception: they are stopped when the task's Run ends (finished, failed, cut
+off or stopped — not while it waits on a card), since nobody is left to read
+them; the list shows them as *Ended with its task*, logs kept. See
 [Workspace](workspace.md#background-processes) for the full lifecycle.
 
 A command that ends on its own tells the chat: a card says it ended and with
@@ -1226,8 +1233,7 @@ fork runs on the model of the run that spawned it and keeps every tool, but is
 refused the Subagents tools, the Scheduling tools (`start_session`
 too), memory writes, `ask_human` and `show_chart` / `show_table` /
 `show_html` — on every leg of the task, follow-ups and resumes included.
-Its runs are recorded under source `subagent:<session>:fork`. A message you
-send in its chat yourself runs the assistant as in any chat. The fork's Files
+Its runs are recorded under source `subagent:<session>:fork`. The fork's Files
 panel lists what the parent chat changed too, and a task card it inherited
 finds no task there.
 
@@ -1260,9 +1266,8 @@ with the task's title and *View task*; it marks no outcome, since the task goes 
 A task is not owned by the parent Run, so stopping the parent does not stop the
 task — the stop notice says which tasks still run and offers **Stop them too**,
 and so does editing or regenerating a reply (a stopped task sends no report);
-deleting the parent chat stops its tasks and deletes them with it. A task's approval pauses it like any other run: the chat that spawned it keeps waiting on it, and answering the card (in the task's chat or the parent's tray) lets it finish. A server shutdown stops tasks rather than pausing them, and unfinished tasks are not
-resumed after a server restart (opening a fork's chat carries its cut-off run
-on there, but no report reaches the parent).
+deleting the parent chat stops its tasks and deletes them with it. A task's approval pauses it like any other run: the chat that spawned it keeps waiting on it, and answering the card (in the task's chat or the parent's tray) lets it finish. A task cut off by a limit or a failure reports that to the parent; its chat keeps what it did, and the assistant can continue it from there with a follow-up. A server shutdown stops tasks rather than pausing them, and unfinished tasks are not
+resumed after a server restart: their chats keep what was done.
 
 A task's approval card shows in the chat that spawned it too, above the
 composer, under the task's name with a link to open it; answering either copy

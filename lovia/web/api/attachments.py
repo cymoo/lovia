@@ -31,7 +31,7 @@ from ..attachments import (
     safe_upload_name,
     save_attachment,
 )
-from ..errors import WebError
+from ..errors import WebError, task_chat_read_only
 from ..media import is_preview_image, model_image_mime, preview_image_mime
 from ...parts import sniff_image_mime
 from ...workspace import WorkspaceLimits
@@ -111,6 +111,8 @@ def build_attachments_router(deps: RouterDeps) -> APIRouter:
         name.
         """
         meta = await deps.store.get(session_id)
+        if meta is not None and meta.parent_id:
+            raise task_chat_read_only()
         picked = deps.pick(deps.agent_of(meta) if meta else agent)
         name = safe_upload_name(file.filename or "upload")
         if files_config(picked) is None:

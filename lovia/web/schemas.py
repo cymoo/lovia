@@ -209,11 +209,13 @@ class ProcessInfo(BaseModel):
     # Unix seconds by this server's clock.
     started_at: float = 0.0
     ended_at: float | None = None
-    # What ended it: itself, the user (the kill route), the model, the server
-    # going down, its workspace session closing, or a lost connection.
-    ended_by: Literal["exit", "user", "model", "shutdown", "closed", "lost"] | None = (
-        None
-    )
+    # What ended it: itself, the user (the kill route), the model, the end of
+    # its subagent task, the server going down, its workspace session closing,
+    # or a lost connection.
+    ended_by: (
+        Literal["exit", "user", "model", "task_end", "shutdown", "closed", "lost"]
+        | None
+    ) = None
     output_chars: int = 0
     last_line: str = ""
 

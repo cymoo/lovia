@@ -68,6 +68,7 @@ ErrorCode = Literal[
     "run_waiting",
     "run_interrupted",
     "run_unfinished",
+    "task_chat_read_only",
     "nothing_to_fork",
     "run_cancelled",
     "agent_unregistered",
@@ -133,6 +134,17 @@ class WebError(HTTPException):
             message, hint = str(exc), None
         # A message-less exception (a bare ConnectError) names its class.
         return cls(status_code, code, message or type(exc).__name__, hint=hint)
+
+
+def task_chat_read_only() -> WebError:
+    """The refusal of a person's message to a subagent's task chat."""
+    return WebError(
+        409,
+        "task_chat_read_only",
+        "a task's chat takes no messages",
+        hint="send instructions from the chat that spawned the task: its "
+        "agent passes them on",
+    )
 
 
 RunErrorCode = Literal[

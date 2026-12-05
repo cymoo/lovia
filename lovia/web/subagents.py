@@ -57,7 +57,7 @@ from .notify import notify_chat
 from .originals import FileOriginals
 from .run_deps import RunTrigger, build_run_deps
 from .sse import SessionCreatedData
-from .waiting import RESUMABLE, find_waiting, stop_waiting
+from .waiting import find_waiting, stop_waiting
 
 if TYPE_CHECKING:
     from ..runtime.result import RunResult
@@ -90,26 +90,16 @@ def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
     return deliver
 
 
-# Why a follow-up could not go on in a task's chat. That work is settled in
-# the task chat, which the parent can't see: waiting and sending again is a
-# guess, so the text names what it can do instead.
+# Why a follow-up could not go on in a task's chat: a run of its is going, or
+# waits on a card that is the user's to answer. The parent can't see either,
+# and waiting and sending again is a guess, so the text names what it can do
+# instead. (A run that was cut off holds nothing: the supervisor settles it
+# into the chat as it ends, and the follow-up goes on from there.)
 _TASK_CHAT_BUSY = (
-    "its chat has unfinished work (a run going, one waiting on an approval, or "
-    "one cut off), settled in that chat. Don't send again: spawn a new "
-    "subagent with everything it needs, or tell the user"
+    "its chat has unfinished work (a run going, or one waiting on the user's "
+    "approval or answer). Don't send again: spawn a new subagent with "
+    "everything it needs, or tell the user"
 )
-
-
-async def _unfinished(deps: "RouterDeps", sid: str) -> bool:
-    """Whether chat ``sid`` has a run that may go on (waiting on a card, or
-    cut off): its pointer names a resumable checkpoint. One a crash left
-    behind — gone, or finished — holds nothing back."""
-    store = deps.store
-    run_id = await store.get_active_run_id(sid)
-    if run_id is None or store.checkpointer is None:
-        return False
-    snapshot = await store.checkpointer.load(run_id)
-    return snapshot is not None and snapshot.status in RESUMABLE
 
 
 async def _task_chat(deps: "RouterDeps", spec: ChildSpec) -> "ChatMeta":
@@ -400,12 +390,13 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             # itself — the gate covers the parent's tree, under the same lock).
             elif child_sid in deps._deleting or await deps.store.get(child_sid) is None:
                 raise RuntimeError("its task chat was deleted; spawn a new subagent")
-            # … or hold unfinished work (a run going, one waiting on a card,
-            # one cut off, whatever its agent): not the parent's to take over.
-            # It runs under the task chat's own mode, which a switch of the
+            # … or hold unfinished work (a run going, or one waiting on a
+            # card, whatever its agent): not the parent's to take over. It
+            # runs under the task chat's own mode, which a switch of the
             # parent's already reaches.
-            elif deps.supervisor.get(child_sid) is not None or await _unfinished(
-                deps, child_sid
+            elif (
+                deps.supervisor.get(child_sid) is not None
+                or await find_waiting(deps, child_sid) is not None
             ):
                 raise RuntimeError(_TASK_CHAT_BUSY)
             # … or keep nothing to go on from (its task never got in: an input
@@ -439,7 +430,8 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                     autostart=True,
                     source=source,
                     # The parent's send_to_subagent pushes into this same
-                    # channel, joining whatever the task chat's own /inject sends.
+                    # channel, beside the reports and exit notices the task's
+                    # chat is sent.
                     mailbox=spec.mailbox,
                     client=client,
                     run_deps=run_deps,
@@ -457,11 +449,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                         "the server is at its concurrent-run limit; "
                         "wait for other work to finish and try again"
                     ) from exc
-                if task is not None and exc.code in (
-                    "run_active",
-                    "run_waiting",
-                    "run_interrupted",
-                ):
+                if task is not None and exc.code in ("run_active", "run_waiting"):
                     # Someone got there first, since the look above.
                     raise RuntimeError(_TASK_CHAT_BUSY) from exc
                 raise
@@ -527,7 +515,20 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             )
         if ctrl.final_status == "cancelled":
             raise RunCancelled("subagent stopped")
-        raise RuntimeError(ctrl.final_error or "subagent run did not complete")
+        # Cut off (a limit, a failure): its chat keeps what it did, and takes
+        # a follow-up. The parent is told, or it would only spawn again. A
+        # task refused before it began (an input guardrail) kept nothing.
+        why = ctrl.final_error or "the run did not complete"
+        if await deps.session.load(child_sid):
+            raise RuntimeError(
+                f"{why}\n"
+                "What it did so far is kept: send_to_subagent continues it from there."
+            )
+        raise RuntimeError(
+            f"{why}\n"
+            "Nothing of it is kept: to try again, spawn a new subagent with a "
+            "prompt it accepts."
+        )
 
     return run_child
 

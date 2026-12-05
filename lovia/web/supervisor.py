@@ -1256,10 +1256,11 @@ class RunController:
                 # The card no longer has a deadline: it waits for its answer.
                 card = {**approval_data(self._suspended), "expires_at": None}
                 waiting_for = {"kind": "approval", "request": cast(JsonObject, card)}
-            elif exc.call is not None:
+            elif exc.call is not None and not (self.is_task and exc.question is None):
                 # An ask_human question (the exception carries its text: it is
                 # answered with POST /api/chat/answer), or another tool that
-                # put its answer off (a message resumes it).
+                # put its answer off (a message resumes it). Not that one in a
+                # task's chat, which takes no message: it ends there, below.
                 request: JsonObject = {
                     "id": exc.call.id,
                     "name": exc.call.name,
@@ -1299,8 +1300,25 @@ class RunController:
             #     durable copy survives a reload (no resume, hence no double-count).
             #   * transient interrupt / graceful shutdown -> keep the checkpoint so
             #     a reconnect can resume it; the Session is left untouched.
+            #   * the same in a subagent's task chat -> as a failure: nobody
+            #     continues a run there (the chat takes no message, and the run
+            #     that awaited it has its outcome), so a checkpoint would only
+            #     hold the chat against its parent's follow-up. Only a run
+            #     waiting on a card (an approval, a question) keeps one there.
             #   * success -> the loop already persisted + cleared; nothing to do.
             rid = self.run_id
+            settled = (
+                self.is_task
+                and not succeeded
+                and waiting_for is None
+                and not self._user_cancelled
+            )
+            if (
+                settled
+                and self.final_exception is not None
+                and not self.cancel.is_cancelled  # a shutdown is no failure
+            ):
+                failed_terminally = True
             # A leg that didn't complete published no RunCompleted, so its
             # spend lives only in the checkpoint head — fold it in before the
             # snapshot is (possibly) deleted below. Best effort, like the rest
@@ -1317,12 +1335,12 @@ class RunController:
             if (
                 store.checkpointer is not None
                 and rid
-                and (self._user_cancelled or failed_terminally)
+                and (self._user_cancelled or failed_terminally or settled)
             ):
                 # A user stop froze at cancel time; a failure freezes now. Either
                 # way the write lands before the checkpoint goes, so the run is
                 # never in neither place. ``_discard_partial``: being deleted.
-                if failed_terminally and not self._discard_partial:
+                if (failed_terminally or settled) and not self._discard_partial:
                     self.freeze()
                 if self._frozen is not None:
                     await self._frozen
@@ -1451,6 +1469,21 @@ class RunController:
             )
             if unread:
                 self.supervisor._redeliver_later(sid, unread)
+            if (
+                self.is_task
+                and status != "waiting"
+                and not self.supervisor._closing
+                and not self._discard_partial
+            ):
+                # A task's background commands end with its run, however it
+                # ended: nobody is left to read their exit. Not when it only
+                # paused on a card (it goes on), nor when the session is about
+                # to close anyway (shutdown, the chat's deletion). Before this
+                # run's task ends, so the task's report follows the stop.
+                try:
+                    await deps.processes.stop_running(sid)
+                except Exception as exc:  # noqa: BLE001 — the report still goes
+                    log.warning("stopping %s's commands failed: %r", sid, exc)
 
     def _unread(self) -> list[Injected]:
         """Take what this run leaves unread that goes again, once its record

@@ -1798,6 +1798,16 @@ class ChatStore:
         )
         return json.loads(raw) if raw else None
 
+    async def task_run_pointers(self) -> Sequence[tuple[str, str]]:
+        """``(session_id, run_id)`` for every subagent task chat that has an
+        active-run pointer."""
+        return await self._read_all(
+            "SELECT id, active_run_id FROM chat_sessions "
+            "WHERE parent_id IS NOT NULL AND active_run_id IS NOT NULL",
+            (),
+            lambda row: (row[0], row[1]),
+        )
+
     async def clear_active_run_id(
         self, session_id: str, *, expected: str | None = None
     ) -> None:

@@ -272,8 +272,10 @@ class RouterDeps:
                 yield
         """
         from ..scheduler import Scheduler
+        from ..waiting import settle_task_leftovers
 
         await self.store.sweep_stale_runs()
+        await settle_task_leftovers(self)
         await self._sweep_folders()
         sweeper = asyncio.create_task(self._sweep_hourly())
         watcher = asyncio.create_task(self.processes.run())

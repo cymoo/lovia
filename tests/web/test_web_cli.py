@@ -995,7 +995,7 @@ def test_a_fork_is_told_its_chat_is_not_woken_by_a_command(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # A fork runs on the parent's very system prompt (prompt cache), and a
-    # task chat is not woken once its report is out: the note says so.
+    # task's commands are stopped once it has answered: the note says so.
     import asyncio
 
     from lovia.run_context import RunContext
@@ -1014,7 +1014,8 @@ def test_a_fork_is_told_its_chat_is_not_woken_by_a_command(
     assert prompt(fork) == prompt(agent)
     assert EXIT_WAKE_NOTE in prompt(fork)
     assert "unless another agent started you" in EXIT_WAKE_NOTE
-    assert "read its output before your final message" in EXIT_WAKE_NOTE
+    assert "commands are stopped when you finish" in EXIT_WAKE_NOTE
+    assert "before your final message" in EXIT_WAKE_NOTE
 
 
 def test_a_profiles_max_tokens_rides_on_its_provider() -> None:

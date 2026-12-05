@@ -395,7 +395,8 @@ export const api = {
   // Every file under the root, root-relative and sorted (the agent's own
   // globbed listing: git's ignore rules, no dotfiles, no denied paths):
   // { paths, truncated }. Scoped like listSkills, so callers can key a cache.
-  /** @param {{ session?: string, agent?: string, root?: string }} [where] */
+  // `hidden`: dotfiles too, as the Files panel's tree shows them (its search).
+  /** @param {{ session?: string, agent?: string, root?: string, hidden?: number }} [where] */
   workspacePaths: (where = {}) => request(`/api/workspace/paths${qs(where)}`).then(_json),
   // The chat's own files (`paths`, as its tool calls spelled them), then —
   // in a git work tree — the other uncommitted changes: { git, truncated, files }.

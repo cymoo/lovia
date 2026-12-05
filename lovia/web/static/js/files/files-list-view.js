@@ -9,15 +9,17 @@ import { glyph } from '../ui/glyph.js';
 import { t } from '../core/i18n.js';
 import { html } from '../ui/preact-html.js';
 import { formatBytes, formatTimeSmart } from '../core/util.js';
+import { goFoot } from './go-to-file.js';
 
 /** @typedef {import('./files-list.js').Row} Row */
 /** @typedef {import('./files-list.js').TreeItem} TreeItem */
 
 /**
- * What the list shows: a list, a folder tree, the wait or the failure, or
- * nothing (the tree's root on its way, a place just left).
+ * What the list shows: a list, a folder tree, Go to file's results, the wait
+ * or the failure, or nothing (the tree's root on its way, a place just left).
  * @typedef {{ kind: 'changes', items: import('./files-list.js').ChangesItem[], stop: string | null }
  *   | { kind: 'tree', items: TreeItem[], empty: 'noMatch' | 'emptyDir' | null, stop: string | null }
+ *   | import('./go-to-file.js').GoView
  *   | { kind: 'loading' } | { kind: 'failed', message: string } | { kind: 'pending' }} ListView
  */
 
@@ -28,6 +30,9 @@ import { formatBytes, formatTimeSmart } from '../core/util.js';
  * @property {() => void} others Fold or unfold the other changes.
  * @property {(dir: string) => void} more
  * @property {() => void} retry
+ * @property {(path: string) => void} pick A result's click.
+ * @property {(path: string, e: MouseEvent) => void} goMenu A result's right-click: a file row's menu.
+ * @property {(path: string) => void} goHover The pointer moved over a result: it becomes the active one.
  */
 
 /** One line: the full path, then size, time and the rest. @param {Row} row */
@@ -214,9 +219,78 @@ function Tree({ view, on }) {
   return treeItems(view.items, view.stop, on);
 }
 
+/** @param {import('./go-to-file.js').Part[]} runs */
+const marked = (runs) => runs.map((p) => (p.hit ? html`<mark class="lv-files-go-hit">${p.text}</mark>` : p.text));
+
+/** A failure, and its retry. @param {string} message @param {ListActions} on */
+const failedNote = (message, on) => html`
+  <div class="lv-files-empty">
+    ${message}
+    <button type="button" class="lv-btn lv-btn-ghost lv-btn-sm lv-files-empty-action" onClick=${on.retry}>
+      ${glyph('refresh-cw', 14)}
+      ${t('files.retry')}
+    </button>
+  </div>
+`;
+
 /**
- * Draw the list into `root` (#files-list). The change list and the tree are
- * different components: switching tabs draws the other one afresh.
+ * Go to file's results: one option per file, its name over its folder. They
+ * never take focus — the filter keeps it (its aria-activedescendant).
+ * @param {{ view: import('./go-to-file.js').GoView, on: ListActions }} props
+ */
+function GoList({ view, on }) {
+  if ('wait' in view) return html`<div class="lv-files-empty">${t('files.searching')}</div>`;
+  if ('failed' in view) return failedNote(view.failed, on);
+  const foot = goFoot({ total: view.total, shown: view.hits.length, cut: view.cut })
+    .map(([key, nums]) => {
+      /** @type {Record<string, string>} */
+      const params = {};
+      for (const [k, v] of Object.entries(nums)) params[k] = v.toLocaleString(); // 20,000
+      return t(key, params);
+    })
+    .join(' · ');
+  return html`
+    <div
+      id="files-go"
+      role="listbox"
+      aria-label=${t('files.goResults')}
+      onPointerDown=${(/** @type {PointerEvent} */ e) => e.preventDefault()}
+    >
+      ${view.hits.map(
+        (hit, i) => html`
+          <div
+            key=${hit.path}
+            id=${`files-go-${i}`}
+            class=${cls('lv-file-row', 'lv-files-go-row', hit.open && 'lv-active')}
+            role="option"
+            aria-selected=${String(i === view.active)}
+            data-path=${hit.path}
+            title=${hit.path}
+            onClick=${() => on.pick(hit.path)}
+            onMouseMove=${() => i !== view.active && on.goHover(hit.path)}
+            onContextMenu=${(/** @type {MouseEvent} */ e) => on.goMenu(hit.path, e)}
+          >
+            <span class="lv-file-row-icon">
+              ${glyph(hit.icon, 15)}
+            </span>
+            <span class="lv-file-row-main">
+              <span class="lv-file-row-name">${marked(hit.name)}</span>
+              <span class="lv-file-row-dir">
+                <bdi>${marked(hit.dir)}</bdi>
+              </span>
+            </span>
+          </div>
+        `,
+      )}
+    </div>
+    ${view.hits.length ? null : html`<div class="lv-files-empty">${t('files.noMatch')}</div>`}
+    ${foot ? html`<div class="lv-files-go-foot">${foot}</div>` : null}
+  `;
+}
+
+/**
+ * Draw the list into `root` (#files-list). The change list, the tree and Go
+ * to file's results are different components: switching draws the other one afresh.
  * @param {HTMLElement} root
  * @param {ListView} view
  * @param {ListActions} on
@@ -226,17 +300,8 @@ export function drawFilesList(root, view, on) {
   let body = null;
   if (view.kind === 'changes') body = html`<${Changes} view=${view} on=${on} />`;
   else if (view.kind === 'tree') body = html`<${Tree} view=${view} on=${on} />`;
+  else if (view.kind === 'go') body = html`<${GoList} view=${view} on=${on} />`;
   else if (view.kind === 'loading') body = html`<div class="lv-files-empty">${t('files.loading')}</div>`;
-  else if (view.kind === 'failed') {
-    body = html`
-      <div class="lv-files-empty">
-        ${view.message}
-        <button type="button" class="lv-btn lv-btn-ghost lv-btn-sm lv-files-empty-action" onClick=${on.retry}>
-          ${glyph('refresh-cw', 14)}
-          ${t('files.retry')}
-        </button>
-      </div>
-    `;
-  }
+  else if (view.kind === 'failed') body = failedNote(view.message, on);
   render(body, root);
 }

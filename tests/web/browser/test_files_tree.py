@@ -80,7 +80,9 @@ def test_browse_shows_the_root_as_a_tree_marking_this_chats_files(
     expect(row(page, "report.md")).to_have_class(touched)
     expect(row(page, "README.md")).not_to_have_class(touched)
     filter_box = page.locator("#files-filter")
-    expect(filter_box).to_have_attribute("placeholder", "Filter open folders…")
+    expect(filter_box).to_have_attribute(
+        "placeholder", re.compile(r"^Go to file… \((⌘P|Ctrl\+P)\)$")
+    )
     page.click(CHANGES)
     expect(page.locator(LIST)).not_to_have_attribute("role", "tree")
     expect(filter_box).to_have_attribute("placeholder", "Filter files…")
@@ -181,22 +183,6 @@ def test_the_tree_follows_the_chat_to_its_folder(page: Any, site: Site) -> None:
     expect(page.locator("#files-filter")).to_have_value("")
     row(page, "docs").click()
     expect(names(page)).to_have_text(["docs", "only-alt.md", "report.md"])
-
-
-def test_the_filter_in_browse_searches_only_the_open_folders(
-    page: Any, site: Site
-) -> None:
-    open_panel(page, site, CHAT, BROWSE)
-    row(page, "docs").click()
-    expect(row(page, "docs/guide.md")).to_be_visible()
-    page.fill("#files-filter", "guide")
-    expect(names(page)).to_have_text(
-        ["docs", "guide.md"]
-    )  # the folder above a hit stays
-    page.fill("#files-filter", "main")  # src is closed: not searched
-    expect(page.locator(LIST)).to_have_text("No files match the filter.")
-    page.fill("#files-filter", "")
-    expect(names(page)).to_have_text(DOCS_OPEN)
 
 
 # ---- The keyboard ----------------------------------------------------------------

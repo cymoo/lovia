@@ -27,7 +27,7 @@ import { CHAT_MIN_W, isPhone, setSidebarAutoCollapsed, widthDivider } from '../u
 import { menuOpen, openMenu } from '../ui/menu.js';
 import { toast } from '../ui/toast.js';
 import { icon } from '../ui/icons.js';
-import { isRemote, scopeRoot } from '../core/workspaces.js';
+import { draftWorkspaceRoot, isRemote, scopeRoot } from '../core/workspaces.js';
 import { desktopItems } from '../core/desktop.js';
 import { renderMermaid } from '../render/diagrams.js';
 import * as originals from './originals.js';
@@ -70,6 +70,7 @@ import {
 } from './files-list.js';
 import { drawFilesButton, drawFilter, drawPanelHead } from './files-head-view.js';
 import { drawFilesList } from './files-list-view.js';
+import { goKey, goView, isGoShortcut, step } from './go-to-file.js';
 import { focusLost } from '../ui/form-view.js';
 import { IMAGE_EXT, normalizeRel, workspaceImageUrl } from '../core/util.js';
 
@@ -113,7 +114,9 @@ const state = {
   stat: { added: 0, removed: 0 }, // the Changes tab's count
   bgCount: '', // the Background tab's (background.js)
   filterText: '', // the filter as typed
-  filter: '', // case-insensitive substring over listed paths
+  // Changes: a case-insensitive substring of the listed paths. Files: Go to
+  // file, over every file in the workspace (`go`).
+  filter: '',
   wrap: localStorage.getItem('lovia-files-wrap') !== '0', // wrap long lines
   listBeside: localStorage.getItem('lovia-files-list') !== '0', // beside an open file, given room
   /** @type {import('./viewer-chrome.js').Viewing | null} What the viewer's body shows. */
@@ -266,6 +269,7 @@ const filesShown = () => state.open && state.mode !== 'background';
 function setOpen(open, { persist = true } = {}) {
   if (open && !state.available) selectTab('background');
   state.open = open;
+  if (!open) go.on = false; // opened again, the search asks again
   els.panel.classList.toggle('lv-open', state.open);
   els.btn?.setAttribute('aria-expanded', String(filesShown()));
   if (persist && state.available) {
@@ -316,7 +320,8 @@ let _tabsFitted = '';
 function drawHead() {
   if (!els.btn) return; // not wired up (yet)
   const { added, removed } = state.stat;
-  const collapse = state.mode === 'browse' && tree.open.size > 0;
+  // Not over Go to file's results: there is no tree there to fold.
+  const collapse = state.mode === 'browse' && tree.open.size > 0 && !searching();
   // A replacement template may leave the head or the filter out.
   if (els.head) {
     drawPanelHead(
@@ -336,7 +341,17 @@ function drawHead() {
     );
   }
   if (els.search) {
-    drawFilter(els.search, { browse: state.mode === 'browse', value: state.filterText }, headActions.filter);
+    const hits = searching() && _goView && 'hits' in _goView ? _goView : null;
+    drawFilter(
+      els.search,
+      {
+        browse: state.mode === 'browse',
+        value: state.filterText,
+        shortcut: MAC ? '⌘P' : 'Ctrl+P',
+        go: searching() ? { active: hits?.hits.length ? hits.active : null } : null,
+      },
+      headActions,
+    );
   }
   drawFilesButton(els.btn, state.unseen.size);
   // What the head holds changed: the tabs' names may have to give way.
@@ -362,12 +377,36 @@ const headActions = {
   refresh: () => {
     if (state.mode === 'background') store.emit('panel-changed'); // lists anew
     void refresh(); // the file tab's list, or (off it) the Changes count
+    if (searching()) void fetchPaths(); // and the results', which are the list on screen
   },
   close: () => setOpen(false),
   filter: (text) => {
+    const was = state.filter;
     state.filterText = text;
     state.filter = text.trim();
+    go.active = null; // the keys start again from the best match
     drawList();
+    if (searching() && state.filter !== was) els.list.scrollTop = 0;
+  },
+  filterKey: (e) => {
+    if (!searching()) return; // the tree's filter and Changes': the input's own keys
+    const act = goKey(e);
+    if (!act) return;
+    e.preventDefault();
+    if (act === 'clear') {
+      // Back to the tree; the next Esc is the panel's (it does not reach it now).
+      e.stopPropagation();
+      clearFilter();
+      drawList();
+      return;
+    }
+    const v = _goView && 'hits' in _goView && _goView.hits.length ? _goView : null;
+    if (!v) return;
+    if (act === 'open') return pickGo(v.hits[v.active].path);
+    const to = step(v.active, v.hits.length, act);
+    go.active = v.hits[to].path;
+    drawList();
+    document.getElementById(`files-go-${to}`)?.scrollIntoView({ block: 'nearest' });
   },
 };
 
@@ -375,6 +414,7 @@ const headActions = {
 function clearFilter() {
   state.filterText = '';
   state.filter = '';
+  go.active = null;
   drawHead();
 }
 
@@ -606,6 +646,7 @@ function selectTab(mode) {
   if (mode === 'browse') els.list.setAttribute('role', 'tree');
   else els.list.removeAttribute('role');
   if (mode === 'background') dropListing();
+  syncGo(); // the search closes with its tab, and asks again when back on it
   drawHead();
 }
 
@@ -652,6 +693,7 @@ async function setMode(mode, { restore = true, carry = false } = {}) {
     selectTab(mode);
   }
   if (filesShown()) clearUnseen();
+  if (searching()) drawList(); // Go to file waits for no folder listing
   store.emit('panel-changed');
   await refresh();
 }
@@ -892,6 +934,7 @@ function listKeydown(e) {
  * @param {{ pinned?: string | null }} [o]
  */
 function drawList({ pinned = null } = {}) {
+  syncGo();
   if (state.mode !== 'background') {
     const focused = els.list.contains(document.activeElement)
       ? /** @type {HTMLElement} */ (document.activeElement)
@@ -899,6 +942,10 @@ function drawList({ pinned = null } = {}) {
     const head = focused?.dataset.head ?? null;
     const owed = head !== null || (_focusOwed && focusLost());
     const view = listView(pinned, head);
+    _goView = view.kind === 'go' ? view : null;
+    // The results are a listbox of their own, inside: no tree while they show.
+    if (view.kind === 'go') els.list.removeAttribute('role');
+    else if (state.mode === 'browse') els.list.setAttribute('role', 'tree');
     _rows = view.kind === 'changes' || view.kind === 'tree' ? view.rows : [];
     moveStop(_drawnStop); // the tab stop as last drawn, so Preact's diff applies to it
     drawFilesList(els.list, view, listActions);
@@ -950,6 +997,10 @@ function moveStop(row) {
  * @returns {import('./files-list-view.js').ListView & { rows?: import('./files-list.js').Row[] }}
  */
 function listView(pinned, focused) {
+  if (searching()) {
+    const open = fileViewing()?.path ?? null;
+    return goView(go.list, state.filter, { active: go.active, open, failed: go.failed });
+  }
   if (state.slow === state.mode) return { kind: 'loading' };
   if (state.failure !== null) return { kind: 'failed', message: state.failure };
   if (state.mode === 'changes' && state.unlisted) return { kind: 'pending' }; // "Loading…" once the wait is felt
@@ -1007,8 +1058,109 @@ const listActions = {
     const first = tree.listings.get(dir)?.[shown];
     if (first && focusGone()) rowByHead(dir ? `${dir}/${basename(first.path)}` : first.path)?.focus();
   },
-  retry: () => void refresh(),
+  retry: () => void (searching() ? fetchPaths() : refresh()),
+  pick: (path) => pickGo(path),
+  // One picked row at a time, as in a quick-open list: the pointer moves it
+  // (on a move, not on a row scrolled under a still pointer).
+  goHover: (path) => {
+    go.active = path;
+    drawList();
+  },
+  goMenu: (path, e) => rowMenu({ path, is_dir: false }, e, /** @type {HTMLElement} */ (e.currentTarget)),
 };
+
+// ---- Go to file ------------------------------------------------------------
+// Typed in, the Files tab's filter searches every file in the workspace: the
+// list the composer's `@` menu matches against (/api/workspace/paths), asked
+// for once each time the search opens and kept while typing — a large tree
+// on another host takes seconds. A run's end asks again (it may have made
+// files); a list of another chat or folder is never shown, nor kept when it
+// lands late.
+const MAC = /mac/i.test(navigator.platform);
+const go = {
+  key: /** @type {string | null} */ (null), // the place `list` is of
+  /** @type {{ paths: string[], truncated: boolean } | null} */
+  list: null,
+  failed: /** @type {string | null} */ (null), // why the list didn't come, when there is none
+  ticket: 0, // the newest ask; an older one's answer is dropped
+  on: false, // the search is open, and asked for its list
+  active: /** @type {string | null} */ (null), // the result the keys are on; null: the first
+};
+/** The results last drawn, for the keys. @type {import('./go-to-file.js').GoView | null} */
+let _goView = null;
+
+/** The Files tab's filter has text: it is Go to file. */
+const searching = () => state.mode === 'browse' && !!state.filter;
+
+/** Where the panel's files are, as /api/workspace/paths takes it (the `@` menu's own). */
+function pathsWhere() {
+  return store.sessionId
+    ? { session: store.sessionId }
+    : { agent: store.agent || undefined, root: draftWorkspaceRoot() || undefined };
+}
+
+/** The search opened, or now searches another place: ask for its files. */
+function syncGo() {
+  if (!(state.open && state.available && searching())) {
+    go.on = false;
+    return;
+  }
+  if (go.on && go.key === JSON.stringify(pathsWhere())) return;
+  go.on = true;
+  void fetchPaths();
+}
+
+/** Ask for the workspace's files. The place's last list stays up until they land. */
+async function fetchPaths() {
+  const where = pathsWhere();
+  const key = JSON.stringify(where);
+  if (go.key !== key) {
+    go.key = key;
+    go.list = null;
+  }
+  go.failed = null;
+  const ticket = ++go.ticket;
+  let got = null;
+  let failed = null;
+  try {
+    got = await api.workspacePaths({ ...where, hidden: 1 }); // the dotfiles the tree shows
+  } catch (err) {
+    failed = err?.message || t('files.loadFailed');
+  }
+  if (ticket !== go.ticket) return; // another place, or a newer ask, owns the list now
+  if (got) go.list = { paths: got.paths, truncated: !!got.truncated };
+  else if (!go.list) go.failed = failed; // else the last list is still worth searching
+  if (filesShown() && searching()) drawList();
+}
+
+/** The place the search was of is left: its list goes, and an answer still out is dropped. */
+function dropPaths() {
+  go.ticket++;
+  go.key = null;
+  go.list = null;
+  go.failed = null;
+  go.on = false;
+}
+
+/** A result's click, and Enter: the file opens, as from the tree. @param {string} path */
+function pickGo(path) {
+  go.active = path;
+  void openFile(path, { view: 'file' });
+  // Narrow, the file covers the filter: the way back is where the keys go.
+  if (focusGone()) chromeEl('files-viewer-back')?.focus();
+}
+
+/** ⌘P: the Files tab, its filter focused and selected — from anywhere, the panel closed or not. */
+function goToFile() {
+  if (state.mode !== 'browse') void setMode('browse');
+  if (!state.open) setOpen(true);
+  syncLayout();
+  // Narrow, an open file covers the filter: back to the list.
+  if ((state.viewing || state.opening) && !isWide()) closeViewer();
+  const input = /** @type {HTMLInputElement | null} */ (document.getElementById('files-filter'));
+  input?.focus();
+  input?.select();
+}
 
 /**
  * Whether the panel's files are on another host: the chat's directory says,
@@ -1147,6 +1299,11 @@ function leaveViewer() {
     /** @type {HTMLElement | null} */ (row ?? els.background.querySelector('[data-part]'))?.focus({
       preventScroll: true,
     });
+    return;
+  }
+  if (searching()) {
+    // Back on Go to file's results: the keys on the filter, its result still the active one.
+    document.getElementById('files-filter')?.focus({ preventScroll: true });
     return;
   }
   if (path) findRow(path)?.focus({ preventScroll: true });
@@ -1967,6 +2124,14 @@ export function initFiles() {
     if (act === 'leave') leaveViewer();
     else if (act === 'close') setOpen(false);
   });
+  // Go to file, from anywhere but a dialog — and over a dialog nothing, not
+  // the browser's print dialog either. Without a workspace there is nothing
+  // to go to, and it prints.
+  document.addEventListener('keydown', (e) => {
+    if (!isGoShortcut(e, MAC) || !state.available) return;
+    e.preventDefault();
+    if (!document.querySelector(':modal')) goToFile();
+  });
 
   store.on('agents-loaded', updateVisibility);
   store.on('agent-changed', () => {
@@ -1974,6 +2139,7 @@ export function initFiles() {
     state.touched.clear();
     state.revs.clear();
     clearFilter();
+    dropPaths();
     clearUnseen();
     closeViewer({ forget: false });
     clearList();
@@ -1986,6 +2152,7 @@ export function initFiles() {
   store.on('workspace-scope-changed', () => {
     parked.changes = parked.browse = null;
     clearFilter();
+    dropPaths();
     closeViewer({ forget: false });
     clearList();
     if (state.open) refresh();
@@ -2008,6 +2175,7 @@ export function initFiles() {
       void openFile(open.path, { silent: true });
     }
     parked.background = null; // the last chat's log or task
+    dropPaths(); // the search's list was the last chat's; this one asks for its own
     // A change list still out was asked with the last chat's files: its
     // answer is not this chat's, and this chat asks for its own (below).
     if (state.loading && state.mode === 'changes') dropListing();
@@ -2056,6 +2224,10 @@ export function initFiles() {
     if (v.view === 'diff' || ids(entry) !== ids(v.orig?.entry)) {
       void openFile(v.path, { silent: true });
     }
+  });
+  // A run may have made files: an open search asks again (the list stays up meanwhile).
+  store.on('run-end', () => {
+    if (go.on) void fetchPaths();
   });
   store.on('workspace-maybe-stale', () => {
     state.stale = true;

@@ -6,6 +6,7 @@ import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { draftWorkspaceRoot } from '../core/workspaces.js';
+import { matchFiles } from '../core/match-files.js';
 import { initCompleter } from './composer-complete.js';
 
 // The token being typed: `@` opening the message or after whitespace, then
@@ -34,44 +35,6 @@ export function atQuery(text, caret) {
  */
 export function mentionable(path) {
   return !/["\p{Cc}\p{Zl}\p{Zp}]/u.test(path);
-}
-
-/**
- * The paths matching `query`, case-insensitively, at most `limit`: file
- * names starting with it, then names containing it, then paths containing
- * it, then paths holding its characters in order. Shorter paths first in
- * each group, then by path.
- * @param {string[]} paths
- * @param {string} query
- * @param {number} [limit]
- * @returns {string[]}
- */
-export function matchFiles(paths, query, limit = SHOWN) {
-  const q = query.toLowerCase();
-  /** @type {string[][]} */
-  const tiers = [[], [], [], []];
-  for (const path of paths) {
-    const p = path.toLowerCase();
-    const name = p.slice(p.lastIndexOf('/') + 1);
-    if (name.startsWith(q)) tiers[0].push(path);
-    else if (name.includes(q)) tiers[1].push(path);
-    else if (p.includes(q)) tiers[2].push(path);
-    else if (inOrder(p, q)) tiers[3].push(path);
-  }
-  const out = [];
-  for (const tier of tiers) {
-    tier.sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
-    out.push(...tier.slice(0, limit - out.length));
-    if (out.length >= limit) break;
-  }
-  return out;
-}
-
-/** @param {string} s @param {string} q */
-function inOrder(s, q) {
-  let i = 0;
-  for (const ch of s) if (ch === q[i] && ++i === q.length) return true;
-  return false;
 }
 
 /**
@@ -144,7 +107,7 @@ export function initFileMenu(input) {
     label: () => t('composer.files'),
     query: atQuery,
     load: loadPaths,
-    match: (items, query) => matchFiles(items, query),
+    match: (items, query) => matchFiles(items, query, SHOWN),
     row(path) {
       const cut = path.lastIndexOf('/');
       const name = document.createElement('span');

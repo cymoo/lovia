@@ -95,7 +95,8 @@ export function harness(spec, init, apiName, { store: storeExtra = {}, commands 
     },
     ...storeExtra,
   };
-  const context = evaluate(['chat/composer-complete.js', spec], [init], {
+  // match-files.js: what file-menu.js imports to rank paths (pure, shared).
+  const context = evaluate(['core/match-files.js', 'chat/composer-complete.js', spec], [init], {
     api: {
       [apiName]: (where) =>
         new Promise((resolve, reject) => {

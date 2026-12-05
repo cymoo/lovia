@@ -6122,6 +6122,41 @@ body.lv-files-resizing {
   direction: rtl; /* ellipsis on the left: the nearest folder stays */
 }
 
+/* ---- Files: Go to file's results (files-list-view.js GoList) ---- */
+/* Two lines: the name, its folder dimmed under it. Focus stays in the filter:
+   the row the keys are on is the selected option. */
+.lv-files-go-row {
+  height: auto;
+  padding-block: 4px;
+}
+.lv-files-go-row .lv-file-row-main {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+.lv-files-go-row .lv-file-row-dir {
+  min-height: 1lh;
+  text-align: left; /* still cut on the left (rtl), but set from the left */
+}
+/* The pointer moves the selected row (files.js goHover): hover itself draws
+   nothing, or the keys moving on would leave two rows looking picked. */
+.lv-files-go-row:hover:not(.lv-active) {
+  background: none;
+}
+.lv-files-go-row[aria-selected="true"]:not(.lv-active) {
+  background: var(--lv-sidebar-hover);
+}
+.lv-files-go-hit {
+  background: none;
+  color: var(--lv-ink);
+  font-weight: 500;
+}
+.lv-files-go-foot {
+  padding: 8px 10px 2px;
+  font-size: 12px;
+  color: var(--lv-muted-2);
+}
+
 /* ---- Browse: the folder tree (files.js treeLevel) ---- */
 /* Indent 12px a level; the chevron's 14px column comes first. */
 .lv-tree-row {

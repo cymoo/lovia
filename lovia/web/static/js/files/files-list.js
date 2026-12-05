@@ -171,8 +171,8 @@ export function changeStat(files, own, uncounted = false) {
 /** The Files button's count. @param {number} n */
 export const badgeText = (n) => (n ? (n > 9 ? '9+' : String(n)) : null);
 
-/** @param {Entry} entry @param {boolean} open */
-function iconName(entry, open) {
+/** A row's icon. @param {Entry} entry @param {boolean} open */
+export function iconName(entry, open) {
   if (open) return 'folder-open';
   if (entry.is_dir) return 'folder';
   const e = ext(entry.path);

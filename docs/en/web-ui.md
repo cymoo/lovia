@@ -641,6 +641,18 @@ move through it. An open file's "⋯" menu shows it in the tree. A folder too
 large for the workspace's listing cap (`max_list_results`) lists that many
 entries and says so.
 
+**Go to file.** Typing in the Files tab's filter searches every file in the
+workspace, open folders or not, and lists the matches in place of the tree —
+the composer's `@` menu's list (above) plus the dotfiles the tree shows, in the
+same order: file names first, then folders, then the letters in order. A file
+git ignores is in the tree but not in the search. ↑/↓ move, Enter or a click opens the
+file, Esc clears the filter and brings the tree back. **⌘P** (Ctrl+P on
+Windows and Linux) goes there from anywhere, opening the panel if it is
+closed. The list is fetched each time the search opens, and again when a run
+ends while it is open;
+past about 20,000 entries only the first are searched, and the footer says so.
+The Changes tab's filter only narrows its own list.
+
 When the browser is on the machine lovia web runs on (a loopback server with
 no token), a row's right-click menu, an open file's "⋯" menu and a project's
 sidebar menu also **show it in Finder** (Explorer; on Linux, open its folder),

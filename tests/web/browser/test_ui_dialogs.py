@@ -160,6 +160,7 @@ def test_question_mark_opens_the_keyboard_shortcuts(page: Any, site: Site) -> No
             re.compile(r"^(⌘|Ctrl) \+ K$"),
             re.compile(r"^(⌘|Ctrl) \+ Shift \+ O$"),
             re.compile(r"^(⌘|Ctrl) \+ B$"),
+            re.compile(r"^(⌘|Ctrl) \+ P$"),
             "Esc",
             "?",
         ]
@@ -171,6 +172,7 @@ def test_question_mark_opens_the_keyboard_shortcuts(page: Any, site: Site) -> No
             "Filter chats",
             "New chat",
             "Collapse / show the sidebar",
+            "Go to file",
             "Close panels and dialogs",
             "This help",
         ]

@@ -14,17 +14,13 @@ import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
+import { modeFace } from '../core/modes.js';
 import { toast } from '../ui/toast.js';
 import { Field, Notice, ReadOnlyNotice, Segmented, SwitchRow, message } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { CAPABILITIES, asksForCommands, autoAllow } from './assistant-pane.js';
 import { cfg, loadConfig, nextFieldId, refreshAgents } from './config.js';
 import { saveQueue } from './save-queue.js';
-
-/** @param {string} mode */
-export function modeLabel(mode) {
-  return t(`cfg.mode${mode[0].toUpperCase()}${mode.slice(1)}`);
-}
 
 /**
  * The form over the config as it was when drawn: saves go one at a time, in
@@ -129,14 +125,14 @@ function AssistantForm({ config: c, draft, onRefused }) {
         <${Field} label=${t('assistant.mode')}>
           <${Segmented}
             label=${t('assistant.mode')}
-            options=${perms.modes.map((/** @type {string} */ m) => [m, modeLabel(m)])}
+            options=${perms.modes.map((/** @type {string} */ m) => [m, t(modeFace(m).label)])}
             value=${mode}
             onPick=${pickMode}
             disabled=${off}
           />
           <div class="lv-assistant-card">
             <div class="lv-assistant-card-note">
-              ${t('assistant.modeHint', { mode: t(`cfg.modeHint_${mode}`) })}
+              ${t('assistant.modeHint', { mode: t(modeFace(mode).hint) })}
             </div>
             <div
               class="lv-assistant-card-group"

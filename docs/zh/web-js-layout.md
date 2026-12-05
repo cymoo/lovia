@@ -30,7 +30,7 @@
 `chat/chat.js` 拆开了。留在里面的是中枢：把一次运行的事件画进对话记录（`applyEvent`），
 打开和结束流（`runStream`、`runReconnect`、`showStream`、`settleStream`），还有发送队列和插话、
 审批卡片的流程、历史重绘（`renderHistoryWindow`）和光标（流正在写入的那一轮和气泡）。
-其他模块都不导入 `chat.js`。它们需要 `chat.js` 提供的东西，由 `chat.js` 调用
+从它拆出去的模块都不导入 `chat.js`。它们需要 `chat.js` 提供的东西，由 `chat.js` 调用
 `init…()` 或 `bind…()` 交给它们。
 
 - `chat-view-state.js`：屏幕上是哪个对话、画出来的内容有多新。手上的历史和它的窗口、

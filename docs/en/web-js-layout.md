@@ -46,7 +46,7 @@ events to the transcript (`applyEvent`), opens and ends streams
 (`runStream`, `runReconnect`, `showStream`, `settleStream`), and holds the
 send queue and steering, the approval cards' flow, the history redraw
 (`renderHistoryWindow`) and the cursor (the turn and bubble a stream writes
-into). The other modules import nothing from `chat.js`. What they need from
+into). The modules split out of it import nothing from `chat.js`. What they need from
 it is handed to them in an `init…()` or `bind…()` call that `chat.js`
 makes.
 

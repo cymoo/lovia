@@ -17,6 +17,11 @@ record: a person's message to the chat resumes it and joins it
 (:func:`resume_interrupted`), never a fresh run beside it. One cut off by a
 limit or a failure waits for that message (:func:`interrupted_by`); one cut
 off by a shutdown resumes when a page reconnects.
+
+Either way, a message kept for the chat while its run is stopped like this
+waits on that run's record (``queued``), not in the Session, where it would
+sit above the run's own turns: the run reads it when it starts again, and
+it goes with a run that is discarded instead.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Iterable, cast
 
 from ..agent import Agent
 from ..approvals import Approval
@@ -200,9 +205,9 @@ async def resume_waiting(
                 resumed=True,
             ),
         )
-        inbox = _queued(claimed)
-        if message is not None:
-            inbox.append(Injected(message, "user", uuid.uuid4().hex))
+        # After what was queued with the card: the run takes that off its
+        # record as it starts (``RunController._run``).
+        inbox = [] if message is None else [Injected(message, "user", uuid.uuid4().hex)]
         answers = {waiting.call_id: answer} if answer and waiting.call_id else {}
         ctrl = await deps.supervisor.start_resume(
             session_id=sid,
@@ -348,6 +353,10 @@ async def resume_interrupted(
         # ...or resumed and suspended on a card since, under the same
         # checkpoint: what is queued for that card must not be bypassed.
         if await find_waiting(deps, sid) is not None:
+            return None
+        # ...or resumed and cut off by a limit since: only a person's message
+        # lifts one (the caller's, a report's, waits with the run).
+        if origin != "user" and interrupted_by(current) in ("max_turns", "budget"):
             return None
         return await deps.supervisor.start_resume(
             session_id=sid,
@@ -527,12 +536,12 @@ def _segment_meta(snapshot: RunSnapshot) -> JsonObject:
     return meta
 
 
-def _queued(waiting_for: JsonObject) -> list[Injected]:
-    """The messages a waiting run had not read yet, oldest first: back as the
-    mailbox held them. A record from before origins and tokens names neither;
-    such a message is shown as the user's, as it was then."""
+def queued_messages(queued: Iterable[JsonObject]) -> list[Injected]:
+    """The messages that waited on a stopped run's record, oldest first: back
+    as a mailbox holds them. A record from before origins and tokens names
+    neither; such a message is shown as the user's, as it was then."""
     out: list[Injected] = []
-    for raw in cast("list[dict[str, Any]]", waiting_for.get("queued") or []):
+    for raw in cast("Iterable[dict[str, Any]]", queued):
         entry = cast(InputEntry, entry_from_dict(raw))
         token = raw.get("token") or uuid.uuid4().hex
         out.append(Injected(entry.content, entry.origin or "user", token))

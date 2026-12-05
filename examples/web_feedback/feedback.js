@@ -43,7 +43,7 @@ async function load(sessionId) {
   lovia.refreshMessageActions();
 }
 
-lovia.on('chat',({ sessionId }) => void load(sessionId));
+lovia.on('chat', ({ sessionId }) => void load(sessionId));
 
 /**
  * @param {LoviaMessageRef} msg

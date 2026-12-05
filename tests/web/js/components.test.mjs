@@ -312,6 +312,21 @@ test('an unknown field throws, naming it', () => {
   assert.equal(getRenderer('typo'), undefined);
 });
 
+test('a class instance is refused: its methods would not be copied', () => {
+  class Card {
+    render() {}
+  }
+  assert.throws(() => registerRenderer('card', /** @type {any} */ (new Card())), {
+    name: 'TypeError',
+    message: 'lovia.registerRenderer: expected a plain object, not a class instance',
+  });
+});
+
+test("a tool's output cannot name one of lovia's own kinds", () => {
+  assert.equal(parseEnvelope('{"lovia_ui": {"kind": "lovia.tool-card", "props": {}}}'), null);
+  assert.deepEqual(parseEnvelope('{"lovia_ui": {"kind": "lovian", "props": {}}}'), { kind: 'lovian', props: {} });
+});
+
 test('kinds starting with "lovia." are reserved', () => {
   assert.throws(() => registerRenderer('lovia.tool-card', { render() {} }), /reserved/);
   assert.throws(() => registerRenderer('lovia.mine', { render() {} }), /reserved/);

@@ -400,7 +400,8 @@ Every `register*` call checks its object the same way: a field it doesn't
 know throws a `TypeError` naming it (a typo like `snapshop` fails at once
 instead of being ignored), and what it keeps is a frozen shallow copy —
 changing your object afterwards changes nothing, and `getRenderer` returns
-that frozen copy.
+that frozen copy. Pass a plain object (a class instance is refused), and keep
+state in a closure, not on the object.
 
 ```js
 // ui/acme.js

@@ -67,6 +67,8 @@ export function parseEnvelope(text, args) {
   if (!env || typeof env !== 'object' || typeof env.kind !== 'string' || !KIND_RE.test(env.kind)) {
     return null;
   }
+  // lovia's own kinds are drawn by the page, never named by a tool's output.
+  if (env.kind.startsWith('lovia.')) return null;
   if ('props' in env) {
     const data = typeof env.data === 'string' && REF_RE.test(env.data) ? env.data : undefined;
     return data ? { kind: env.kind, props: env.props, data } : { kind: env.kind, props: env.props };

@@ -19,6 +19,11 @@
  * @returns {Readonly<T>}
  */
 export function frozenCopy(method, value, fields) {
+  // Only own fields are copied, so a class instance would lose its methods.
+  const proto = value ? Object.getPrototypeOf(value) : Object.prototype;
+  if (proto !== Object.prototype && proto !== null) {
+    throw new TypeError(`lovia.${method}: expected a plain object, not a class instance`);
+  }
   for (const key of Object.keys(value)) {
     if (!fields.has(key)) {
       throw new TypeError(`lovia.${method}: unknown field ${JSON.stringify(key)}`);

@@ -9,12 +9,12 @@ import { html } from './ui/preact-html.js';
 import {
   detachStream,
   followRun,
-  initComposer,
+  initChat,
   renderHistory,
   resetChatForNewSession,
   sendText,
-  setDraft,
 } from './chat/chat.js';
+import { setDraft } from './chat/composer/composer.js';
 import { renderEmptyState } from './chat/chat-welcome.js';
 import { initSessions, loadFirstSessions } from './sidebar/sessions.js';
 import { initEventStream } from './sidebar/run-watch.js';
@@ -282,7 +282,7 @@ window.lovia = lovia;
   });
   initTheme();
   initSidebarToggle();
-  initComposer();
+  initChat();
   initSessions();
   initFiles();
   initBackground();

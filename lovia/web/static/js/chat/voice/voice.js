@@ -3,8 +3,9 @@
 //
 // Loaded only where the server can transcribe (main.js, on
 // features.transcription), and the rest of the page does not know it exists:
-// it reaches the composer through chat.js's general exports (insertText,
-// appendDraft, composerChat, gateSend), draws its own controls
+// it reaches the composer through its general exports (composer.js's
+// insertText, composerChat and gateSend, composer-drafts.js's appendDraft),
+// draws its own controls
 // (voice-view.js, from voice-take.js's decisions), and marks the composer
 // form with data-voice for the stylesheet. Nothing imports it.
 //
@@ -14,7 +15,7 @@
 // chat keeps at most one that is working, failed or dropped.
 
 import { api } from '../../core/api.js';
-import { composerChat, gateSend, insertText } from '../chat.js';
+import { composerChat, gateSend, insertText } from '../composer/composer.js';
 import { appendDraft } from '../composer/composer-drafts.js';
 import { t } from '../../core/i18n.js';
 import { lovia } from '../../core/lovia.js';

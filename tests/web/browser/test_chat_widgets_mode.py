@@ -1,4 +1,4 @@
-"""The composer's permission-mode chip (``chat/workspace-mode.js``): what a
+"""The composer's permission-mode chip (``chat/composer/workspace-mode.js``): what a
 new chat starts in and carries with its first message, switching an open
 chat's mode (and what the server is told), a switch mid-run, another tab's
 switch, a failed or late answer, and Settings changing the default.

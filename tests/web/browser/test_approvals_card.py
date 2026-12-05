@@ -1,4 +1,4 @@
-"""Approval cards in the chat (``chat/chat-approvals.js``, placed by
+"""Approval cards in the chat (``chat/approvals/chat-approvals.js``, placed by
 ``chat/chat.js``): what a card asking to run a call shows, deciding it by
 mouse and keyboard, its "always allow" scopes and the grants they leave,
 where focus goes, a decision that is slow, fails or loses to another tab,

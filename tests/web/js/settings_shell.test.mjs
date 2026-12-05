@@ -1,4 +1,4 @@
-// shell.js: the Settings dialog's tabs, the one it opens on, and what
+// settings-model.js: the Settings dialog's tabs, the one it opens on, and what
 // General's rows show.
 //
 //   node --test tests/web/js/
@@ -12,7 +12,7 @@ import {
   startTab,
   tabGroups,
   tabLabel,
-} from '../../../lovia/web/static/js/settings/shell.js';
+} from '../../../lovia/web/static/js/settings/settings-model.js';
 
 test('every tab in three groups where Settings edits the config', () => {
   assert.deepEqual(tabGroups({ memory: true, configure: true }), [

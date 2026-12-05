@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { compactionFace } from '../../../lovia/web/static/js/chat/context-meter.js';
+import { compactionFace } from '../../../lovia/web/static/js/chat/composer/context-meter.js';
 
 const t = (key) => key;
 

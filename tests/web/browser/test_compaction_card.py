@@ -1,5 +1,5 @@
 """The card a context compaction leaves in the transcript
-(``appendContextCompacted`` in ``chat/chat-context.js``): drawn live from a
+(``appendContextCompacted`` in ``chat/composer/chat-context.js``): drawn live from a
 run's ``context_compacted`` event, and again from the saved chat on a
 reload.
 

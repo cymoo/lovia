@@ -1,4 +1,4 @@
-"""The "Files changed" card at the end of a reply (``files/changed-files.js``):
+"""The "Files changed" card at the end of a reply (``chat/changed-files.js``):
 which paths it lists and in what order, how it grows while the reply works,
 how a long list folds, what a path opens, and that a reload draws it again
 from the history.

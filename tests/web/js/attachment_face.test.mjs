@@ -10,7 +10,7 @@ import {
   attachmentMeta,
   thumbBroken,
   trayChipFace,
-} from '../../../lovia/web/static/js/chat/attachment-face.js';
+} from '../../../lovia/web/static/js/chat/composer/attachment-face.js';
 
 test('a chip is named by the file, else its path', () => {
   assert.equal(attachmentLabel({ name: 'a.txt', path: 'docs/a.txt' }), 'a.txt');

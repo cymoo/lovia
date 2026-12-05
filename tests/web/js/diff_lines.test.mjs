@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { diffLines, diffShown } from '../../../lovia/web/static/js/files/diff-lines.js';
+import { diffLines, diffShown } from '../../../lovia/web/static/js/files/viewer/diff-lines.js';
 
 const row = (kind, old, nu, text) => ({ kind, old, new: nu, text });
 

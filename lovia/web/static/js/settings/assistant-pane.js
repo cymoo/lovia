@@ -1,4 +1,4 @@
-// What Settings → Assistant decides (drawn by assistant-config.js).
+// What Settings → Assistant decides (drawn by assistant-pane-view.js).
 
 /**
  * The capability switches, in order: each one's key in the assistant's

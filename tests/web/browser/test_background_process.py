@@ -1,6 +1,6 @@
 """A background command's page in the Files panel's viewer
-(``files/process-view.js``) and the log drawn in it (``files/log-view.js``,
-``files/log-text.js``): what it shows over the command's life, its actions,
+(``background/process-view.js``) and the log drawn in it (``background/log-view.js``,
+``background/log-text.js``): what it shows over the command's life, its actions,
 and that a log page answered late is not drawn into another command's page.
 
 The commands are started by the assistant itself (a stub model calls

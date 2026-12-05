@@ -16,8 +16,8 @@ import {
   pickFace,
   rememberedFace,
   trayAnnouncement,
-} from '../../../lovia/web/static/js/chat/approval-card.js';
-import { scopePick } from '../../../lovia/web/static/js/chat/approvals.js';
+} from '../../../lovia/web/static/js/chat/approvals/approval-card.js';
+import { scopePick } from '../../../lovia/web/static/js/chat/approvals/approvals.js';
 import { setDefaultView } from '../../../lovia/web/static/js/render/tool-views.js';
 
 setDefaultView('shell', { label: () => 'Run command' });

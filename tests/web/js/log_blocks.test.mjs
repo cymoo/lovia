@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createLogBlocks } from '../../../lovia/web/static/js/files/log-blocks.js';
+import { createLogBlocks } from '../../../lovia/web/static/js/background/log-blocks.js';
 
 const lines = (from, n) => Array.from({ length: n }, (_, i) => `l${from + i}\n`).join('');
 

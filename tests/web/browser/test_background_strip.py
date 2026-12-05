@@ -1,6 +1,6 @@
 """The line over the composer that says how the chat's background work stands
 and opens the Background tab, and the tab's Clear finished
-(``files/background.js``): which of the four states it shows, that a click
+(``background/background.js``): which of the four states it shows, that a click
 opens and closes the tab, that the topbar keeps only a task's way back, and
 that a clear hides what ended — kept on the server, taken back by Undo, and
 never what runs or ends later. Also the ended group's failures first.

@@ -21,7 +21,7 @@ import {
   placement,
   sections,
   want,
-} from '../../../lovia/web/static/js/chat/complete-menu.js';
+} from '../../../lovia/web/static/js/chat/composer/complete-menu.js';
 
 const LIST = { items: ['a', 'b', 'c'] };
 

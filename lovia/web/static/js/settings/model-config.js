@@ -13,7 +13,7 @@ import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
-import { drawModelChip } from '../chat/model-chip-view.js';
+import { drawModelChip } from '../chat/composer/model-chip-view.js';
 import {
   activeProfile,
   chipFace,
@@ -24,7 +24,7 @@ import {
   pickedModel,
   pickValue,
   profileName,
-} from '../chat/model-pick.js';
+} from '../chat/composer/model-pick.js';
 
 // Refreshes are numbered as asked; `_configShown` is the one in the cache.
 let _configAsked = 0;
@@ -75,7 +75,7 @@ export const nextFieldId = () => `cfg-field-${++_fieldIds}`;
 /**
  * Written only by setPick. Starts as an open chat on the default, as the
  * page is before the first chat is known.
- * @type {import('../chat/model-pick.js').PickState}
+ * @type {import('../chat/composer/model-pick.js').PickState}
  */
 let _pick = { modelOf: null, draft: null, chat: null };
 
@@ -88,7 +88,7 @@ const profile = () => activeProfile(cfg(), picked());
 /**
  * The one way to change the chat's model: apply it, redraw the chip, then
  * tell the composer (context ring, attach) if the picked model changed.
- * @param {import('../chat/model-pick.js').PickState} next
+ * @param {import('../chat/composer/model-pick.js').PickState} next
  */
 function setPick(next) {
   const before = picked();
@@ -244,7 +244,7 @@ async function openModelSettings() {
   openSettings('models');
 }
 
-/** @type {import('../chat/model-chip-view.js').ChipActions} */
+/** @type {import('../chat/composer/model-chip-view.js').ChipActions} */
 const chipActions = {
   setup: openModelSettings,
   async canOpen() {

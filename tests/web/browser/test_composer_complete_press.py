@@ -1,6 +1,6 @@
 """The composer's ``@`` menu under a press held while typing: the list is
 refiltered under the pointer, and the release must not pick an option the
-user never pressed (``chat/composer-complete.js`` keys its rows by item).
+user never pressed (``chat/composer/composer-complete.js`` keys its rows by item).
 
 ``lovia web`` on a model stub in this process (``_composer_complete_site.py``),
 its path list answered by the test. Skipped without ``playwright``.

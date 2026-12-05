@@ -1,4 +1,4 @@
-// What Settings → Voice input decides (drawn by voice-settings.js): the
+// What Settings → Voice input decides (drawn by voice-pane-view.js): the
 // connections offered, where a recording goes, whether the typed fields
 // have something to save, and what a save or a pick sends.
 

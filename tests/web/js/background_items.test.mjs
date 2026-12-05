@@ -18,7 +18,7 @@ import {
   stripView,
   taskName,
   taskState,
-} from '../../../lovia/web/static/js/files/background-items.js';
+} from '../../../lovia/web/static/js/background/background-items.js';
 
 const cmd = (id, over = {}) => ({
   process_id: id,

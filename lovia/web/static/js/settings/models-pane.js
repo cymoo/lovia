@@ -1,7 +1,7 @@
 // models-pane.js — what Settings → Models decides, as plain functions of the
 // masked config (GET /api/config) and a form's draft. No DOM: the pane
 // (models-pane-view.js) calls these, and so do the unit tests.
-import { profileName } from '../chat/model-pick.js';
+import { profileName } from '../chat/composer/model-pick.js';
 
 /**
  * A model form as typed so far: every field as its text, plus the choices.

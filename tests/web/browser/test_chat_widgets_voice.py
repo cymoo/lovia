@@ -1,4 +1,4 @@
-"""Voice input (``chat/voice.js``): the microphone in the composer, a take
+"""Voice input (``chat/voice/voice.js``): the microphone in the composer, a take
 recorded and transcribed into the message (tap then ✓, ↑ to send too, or
 hold to talk), cancelling and restoring one, a failed transcription and its
 retry, what the composer's send does meanwhile, a take answered after its

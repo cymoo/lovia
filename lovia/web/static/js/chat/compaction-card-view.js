@@ -6,7 +6,7 @@ import { cls } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
 
-/** @param {{ face: ReturnType<typeof import('./context-meter.js').compactionFace> }} props */
+/** @param {{ face: ReturnType<typeof import('./composer/context-meter.js').compactionFace> }} props */
 function CompactionCard({ face }) {
   const { trigger, badge, summary } = face;
   return html`
@@ -44,7 +44,7 @@ function CompactionCard({ face }) {
  * The card, to put in a reply. It never changes once drawn, so it is drawn
  * in a container of its own and taken out of it: the transcript holds the
  * card itself, as it always has.
- * @param {ReturnType<typeof import('./context-meter.js').compactionFace>} face
+ * @param {ReturnType<typeof import('./composer/context-meter.js').compactionFace>} face
  * @returns {HTMLElement}
  */
 export function compactionCard(face) {

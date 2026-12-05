@@ -1,4 +1,4 @@
-"""A selection in a running command's log (``files/log-view.js``) survives
+"""A selection in a running command's log (``background/log-view.js``) survives
 the output that comes after it: copying a line from a busy command works.
 
 The command is started by the assistant itself (a stub model calls ``shell``

@@ -1,5 +1,5 @@
-"""The composer's ``/`` menu (``chat/skill-menu.js`` on
-``chat/composer-complete.js``) as a user meets it: where it opens, what it
+"""The composer's ``/`` menu (``chat/composer/skill-menu.js`` on
+``chat/composer/composer-complete.js``) as a user meets it: where it opens, what it
 lists and in what order, the keys and the mouse, what a pick leaves in the
 composer or runs, when the list is loaded and what a late one does.
 

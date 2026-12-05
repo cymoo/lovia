@@ -1,12 +1,12 @@
 // settings.js — the Settings dialog: a left-rail shell in a wide dialog, its
 // tabs in three groups. Yours: General (this browser's preferences in
 // localStorage — language, Enter behavior, notifications, sound),
-// Appearance (appearance.js) and Memory (memory.js; when an agent has it).
-// The server's, shared by everyone on it, shown only when it reports
+// Appearance (appearance-pane-view.js) and Memory (memory.js; when an agent
+// has it). The server's, shared by everyone on it, shown only when it reports
 // features.settings: Models, Assistant, Skills, MCP, Web search, Voice input
-// (config.json through model-config.js, assistant-config.js, mcp-config.js,
-// voice-settings.js). Then About. Drawn with Preact; what it decides is
-// shell.js's.
+// (config.json through model-config.js, assistant-pane-view.js,
+// mcp-config.js, voice-pane-view.js). Then About. Drawn with Preact; what it
+// decides is settings-model.js's.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { showDialog } from '../ui/dialog.js';
@@ -23,12 +23,12 @@ import { buildAboutPane } from './about-pane-view.js';
 import { buildSearchPane } from './search-pane-view.js';
 import { buildSkillsPane } from './skills-pane-view.js';
 import { buildModelsPane } from './models-pane-view.js';
-import { buildAssistantPane } from './assistant-config.js';
+import { buildAssistantPane } from './assistant-pane-view.js';
 import { mcpPane } from './mcp-config.js';
-import { buildVoicePane } from './voice-settings.js';
+import { buildVoicePane } from './voice-pane-view.js';
 import { hasMemory, memoryPane } from './memory.js';
-import { buildAppearancePane, initAppearance } from './appearance.js';
-import { enterHint, proxyPick, startTab, tabGroups, tabLabel } from './shell.js';
+import { buildAppearancePane, initAppearance } from './appearance-pane-view.js';
+import { enterHint, proxyPick, startTab, tabGroups, tabLabel } from './settings-model.js';
 
 const NOTIF_KEY = 'lovia-notify';
 const SOUND_KEY = 'lovia-sound';

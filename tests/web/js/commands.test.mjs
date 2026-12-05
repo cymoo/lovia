@@ -12,7 +12,7 @@ import {
   listCommands,
   registerCommand,
   runCommand,
-} from '../../../lovia/web/static/js/chat/commands.js';
+} from '../../../lovia/web/static/js/chat/composer/commands.js';
 
 const names = () => listCommands().map((c) => c.name);
 
@@ -27,7 +27,7 @@ test('built-ins offer review in a workspace and branch in a branchable chat', as
   const branches = [];
   let chat = null;
   const commands = evaluate(
-    ['core/registry.js', 'chat/commands.js', 'chat/builtin-commands.js'],
+    ['core/registry.js', 'chat/composer/commands.js', 'chat/composer/builtin-commands.js'],
     ['initBuiltinCommands', 'listCommands', 'runCommand'],
     {
       store,

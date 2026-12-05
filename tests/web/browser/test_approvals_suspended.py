@@ -1,4 +1,4 @@
-"""Approval cards nobody answered in time (``chat/chat-approvals.js``,
+"""Approval cards nobody answered in time (``chat/approvals/chat-approvals.js``,
 suspended by ``chat/chat.js``): the run pauses on the card, the card stays
 and says so, and answering it — at once, after a reload, or from another
 tab — resumes the run.

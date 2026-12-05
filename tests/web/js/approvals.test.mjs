@@ -23,7 +23,7 @@ import {
   shellMeta,
   foldCommand,
   splitNote,
-} from '../../../lovia/web/static/js/chat/approvals.js';
+} from '../../../lovia/web/static/js/chat/approvals/approvals.js';
 import { setDefaultView } from '../../../lovia/web/static/js/render/tool-views.js';
 
 test('the question uses the tool label, else names the tool', () => {

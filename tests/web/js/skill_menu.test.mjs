@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { evaluate, plain } from './composer_harness.mjs';
 
 const { slashQuery, matchSkills, insertSkill } = evaluate(
-  ['chat/skill-menu.js'],
+  ['chat/composer/skill-menu.js'],
   ['slashQuery', 'matchSkills', 'insertSkill'],
 );
 
@@ -69,7 +69,7 @@ const SKILLS = [{ name: 'review', description: 'r' }];
 function slash(skills) {
   const asked = [];
   const context = evaluate(
-    ['chat/skill-menu.js'],
+    ['chat/composer/skill-menu.js'],
     ['slashItems', 'matchSlash', 'insertSlash', 'runsOnPick', 'loadSlash', 'slashKey'],
     {
       api: {

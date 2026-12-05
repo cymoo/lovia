@@ -1,4 +1,4 @@
-"""The composer's agent chip (``chat/agent-chip.js``), shown where a server
+"""The composer's agent chip (``chat/composer/agent-chip.js``), shown where a server
 serves more than one agent: a new chat picks its agent there and its first
 message goes with it; an opened chat names its own and cannot change it; a
 new chat starts on the agent of the latest chat; a chat whose agent is gone

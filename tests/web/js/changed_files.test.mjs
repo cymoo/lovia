@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(
-  new URL('../../../lovia/web/static/js/files/changed-files.js', import.meta.url),
+  new URL('../../../lovia/web/static/js/chat/changed-files.js', import.meta.url),
   'utf8',
 )
   .replace(/^import .*;$/gm, '')

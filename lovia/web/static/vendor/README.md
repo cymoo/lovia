@@ -10,14 +10,14 @@ injects ECharts on the first chart and `js/render/diagrams.js` injects mermaid
 on the first diagram, each pinned by its own `integrity` constant.
 
 Preact is not a script tag either, nor optional: it is an ES module that
-`js/files/viewer-chrome-view.js` imports by relative path (`../../vendor/preact.js`),
+`js/files/viewer/viewer-chrome-view.js` imports by relative path (`../../../vendor/preact.js`),
 so it works under any path prefix and never meets a deployer's import map.
 A static import takes no `integrity`; its hash below is checked by the test.
 `preact.d.ts` beside it types the few exports the UI calls, for `checkJs`.
 The module carries no notice of its own, so `preact.LICENSE` ships beside it.
 
-Its hooks are an ES module the same way (`js/chat/model-chip-view.js` imports
-`../../vendor/preact-hooks.js`). Upstream they import Preact by bare specifier
+Its hooks are an ES module the same way (`js/chat/composer/model-chip-view.js` imports
+`../../../vendor/preact-hooks.js`). Upstream they import Preact by bare specifier
 (`preact`), which only resolves through an import map — and a deployer's
 import map would then decide what lovia's own modules load. So that import
 was rewritten to the relative file beside it, and no vendored module may keep

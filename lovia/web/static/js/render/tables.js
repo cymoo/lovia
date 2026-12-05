@@ -156,7 +156,7 @@ const LABELS = {
   },
 };
 
-/** @type {import('./components.js').Render} */
+/** @type {LoviaRenderer['render']} */
 function renderTable(el, props, ctx) {
   const { title, columns, rows } = normalizeTable(props); // throws → the failure notice
   const L = LABELS[ctx.lang] || LABELS.en;
@@ -315,7 +315,7 @@ function renderTable(el, props, ctx) {
 /**
  * Every row, as a plain table: an export is an archive, so nothing is paged
  * away.
- * @type {import('./components.js').Snapshot}
+ * @type {NonNullable<LoviaRenderer['snapshot']>}
  */
 export function tableSnapshot(props) {
   const { title, columns, rows } = normalizeTable(props);

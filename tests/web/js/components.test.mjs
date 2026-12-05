@@ -119,17 +119,17 @@ test('an unknown kind shows a notice, then upgrades once registered', () => {
   unmountComponent(/** @type {any} */ (e));
 });
 
-test('render is called as a method of its renderer', () => {
+test('render is called as a method of the renderer kept', () => {
   const e = el();
-  const renderer = {
-    seen: /** @type {unknown[]} */ ([]),
+  /** @type {unknown[]} */
+  const seen = [];
+  registerRenderer('method', {
     render(/** @type {any} */ _el, /** @type {unknown} */ props) {
-      this.seen.push(props);
+      seen.push(props, this === getRenderer('method'));
     },
-  };
-  registerRenderer('method', renderer);
+  });
   mountComponent(/** @type {any} */ (e), { kind: 'method', props: 1 });
-  assert.deepEqual(renderer.seen, [1]);
+  assert.deepEqual(seen, [1, true]);
   unmountComponent(/** @type {any} */ (e));
 });
 
@@ -149,14 +149,22 @@ test('re-registering a kind re-renders it, after the old cleanup', () => {
   });
 });
 
-test('getRenderer: the current renderer, or undefined', () => {
+test('getRenderer: the current renderer — a frozen copy — or undefined', () => {
   assert.equal(getRenderer('nobody'), undefined);
   const first = { render() {} };
   registerRenderer('got', first);
-  const held = getRenderer('got');
-  assert.equal(held, first);
+  const held = /** @type {any} */ (getRenderer('got'));
+  assert.notEqual(held, first);
+  assert.equal(held.render, first.render);
+  assert.ok(Object.isFrozen(held));
+  assert.throws(() => {
+    held.render = () => {}; // modules are strict: writing a frozen field throws
+  }, TypeError);
+  first.render = () => {}; // changing the object given changes nothing kept
+  assert.notEqual(getRenderer('got')?.render, first.render);
   registerRenderer('got', { render() {} });
-  assert.equal(held, first); // a held reference keeps the renderer it was given
+  assert.equal(getRenderer('got') === held, false);
+  assert.ok(held.render); // a held reference keeps the renderer it was given
 });
 
 test('a renderer can wrap the one it replaces, without recursion', () => {
@@ -293,6 +301,36 @@ test('invalid registrations throw', () => {
   const bad = /** @type {any} */ ([null, () => {}, {}, { render: 1 }, { render() {}, snapshot: 'x' }]);
   assert.throws(() => registerRenderer('Bad', { render() {} }), TypeError);
   for (const r of bad) assert.throws(() => registerRenderer('ok', r), TypeError);
+});
+
+test('an unknown field throws, naming it', () => {
+  const typo = /** @type {any} */ ({ render() {}, snapshop: () => '' });
+  assert.throws(() => registerRenderer('typo', typo), {
+    name: 'TypeError',
+    message: 'lovia.registerRenderer: unknown field "snapshop"',
+  });
+  assert.equal(getRenderer('typo'), undefined);
+});
+
+test('a class instance is refused: its methods would not be copied', () => {
+  class Card {
+    render() {}
+  }
+  assert.throws(() => registerRenderer('card', /** @type {any} */ (new Card())), {
+    name: 'TypeError',
+    message: 'lovia.registerRenderer: expected a plain object, not a class instance',
+  });
+});
+
+test("a tool's output cannot name one of lovia's own kinds", () => {
+  assert.equal(parseEnvelope('{"lovia_ui": {"kind": "lovia.tool-card", "props": {}}}'), null);
+  assert.deepEqual(parseEnvelope('{"lovia_ui": {"kind": "lovian", "props": {}}}'), { kind: 'lovian', props: {} });
+});
+
+test('kinds starting with "lovia." are reserved', () => {
+  assert.throws(() => registerRenderer('lovia.tool-card', { render() {} }), /reserved/);
+  assert.throws(() => registerRenderer('lovia.mine', { render() {} }), /reserved/);
+  registerRenderer('lovian', { render() {} }); // only the dotted prefix
 });
 
 // ---- snapshots -------------------------------------------------------------

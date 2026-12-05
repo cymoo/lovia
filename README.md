@@ -177,7 +177,7 @@ serve(app)
 - **Tool results that draw UI.** A tool returns `ui_result(kind, props)`.
   Tables, ECharts charts and sandboxed HTML pages are built in.
 - **A scriptable page.** Through `window.lovia`, your scripts add renderers,
-  tool views, slash commands, and whole views beside the chat. Template blocks,
+  tool cards, slash commands, and whole views beside the chat. Template blocks,
   design tokens and `data-i18n` keys change the page's markup, look and wording.
   `lovia web init-ui ui` scaffolds the directory.
 - **Worked examples.** Examples `26`–`27` and `31`–`35` cover serving,

@@ -166,7 +166,7 @@ def coerce_suggestions(items: object) -> list[str]:
     """
     if isinstance(items, (str, bytes)):
         # A bare string is one suggestion, not an iterable of characters —
-        # the same trap ``empty_examples`` guards against in :mod:`lovia.web.ui`.
+        # the same trap ``welcome_examples`` guards against in :mod:`lovia.web.ui`.
         items = [items]
     if not isinstance(items, Iterable):
         return []

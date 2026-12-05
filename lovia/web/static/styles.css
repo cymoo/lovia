@@ -24,6 +24,9 @@
 @layer lovia {
 
 /* ---- Design tokens ---------------------------------------------------- */
+/* A token marked `public` is part of the styling contract (the token table
+   in docs/en/web-server.md and its zh twin); the others are internal and
+   may change. */
 :root,
 [data-theme="light"] {
   /* Native form controls / scrollbars follow the active theme. */
@@ -32,86 +35,86 @@
   /* surfaces — warm neutral: a white chat canvas and a recessed sidebar
      behind a hairline edge.
      Mirrors the dark theme's ramp so both read as one system. */
-  --lv-bg: #ffffff;
-  --lv-sidebar-surface: #f5f5f1;
-  --lv-sidebar-edge: #ebebeb;
+  --lv-bg: #ffffff; /* public */
+  --lv-sidebar-surface: #f5f5f1; /* public */
+  --lv-sidebar-edge: #ebebeb; /* public */
   /* sidebar rows hover and select a step darker than the sidebar itself —
      black mixed into its tone (neutral, never muddy), so they hold on any
      sidebar a deployer picks. Opaque on purpose: a row's "⋯" repaints the
      row fill over its own. */
-  --lv-sidebar-hover: color-mix(in srgb, black 3.5%, var(--lv-sidebar-surface));
-  --lv-sidebar-active: color-mix(in srgb, black 6.5%, var(--lv-sidebar-surface));
-  --lv-surface: #ffffff;
-  --lv-surface-2: #f4f4f2;
-  --lv-surface-3: #ebebe8;
+  --lv-sidebar-hover: color-mix(in srgb, black 3.5%, var(--lv-sidebar-surface)); /* public */
+  --lv-sidebar-active: color-mix(in srgb, black 6.5%, var(--lv-sidebar-surface)); /* public */
+  --lv-surface: #ffffff; /* public */
+  --lv-surface-2: #f4f4f2; /* public */
+  --lv-surface-3: #ebebe8; /* public */
   /* Diagrams always render on a light "paper" (mermaid's light theme), even in
      dark mode — defined once here and intentionally NOT overridden for dark. */
   --lv-diagram-paper: #fcfcfb;
-  --lv-border: #e8e8e5;
-  --lv-border-strong: #d8d8d4;
+  --lv-border: #e8e8e5; /* public */
+  --lv-border-strong: #d8d8d4; /* public */
 
   /* ink ramp — warm near-black down to stone */
-  --lv-ink: #1b1b19;
-  --lv-ink-2: #3d3d3a;
-  --lv-muted: #666660;
-  --lv-muted-2: #9e9e98;
+  --lv-ink: #1b1b19; /* public */
+  --lv-ink-2: #3d3d3a; /* public */
+  --lv-muted: #666660; /* public */
+  --lv-muted-2: #9e9e98; /* public */
 
   /* brand accent — restrained green. Tints derive from it; set --lv-on-accent
      alongside a custom accent if its filled button needs different contrast. */
-  --lv-accent: #2d8a6e;
-  --lv-on-accent: #fff;
-  --lv-accent-hover: color-mix(in srgb, var(--lv-accent) 80%, black);
-  --lv-accent-soft: color-mix(in srgb, var(--lv-accent) 11%, var(--lv-surface));
-  --lv-accent-text: color-mix(in srgb, var(--lv-accent) 77%, black);
+  --lv-accent: #2d8a6e; /* public */
+  --lv-on-accent: #fff; /* public */
+  --lv-accent-hover: color-mix(in srgb, var(--lv-accent) 80%, black); /* public */
+  --lv-accent-soft: color-mix(in srgb, var(--lv-accent) 11%, var(--lv-surface)); /* public */
+  --lv-accent-text: color-mix(in srgb, var(--lv-accent) 77%, black); /* public */
 
   /* the user's voice — one quiet neutral fill, no outline or lift: the bubble's
      place on the right already says whose turn it is. Border and shadow stay
      tokens so a deployer can bring them back. */
-  --lv-user-surface: var(--lv-surface-2);
-  --lv-user-border: transparent;
+  --lv-user-surface: var(--lv-surface-2); /* public */
+  --lv-user-border: transparent; /* public */
   --lv-user-shadow: none;
 
   /* charts (charts.js reads these at render time) — the one place hues are
      plural: series need identity. Validated as an 8-slot categorical palette
      (CVD-separated in this order) against --lv-surface; three slots sit under 3:1
      here, so charts keep a legend/tooltip and the Source table view. */
-  --lv-chart-1: #2a78d6;
-  --lv-chart-2: #eb6834;
-  --lv-chart-3: #1baf7a;
-  --lv-chart-4: #eda100;
-  --lv-chart-5: #e87ba4;
-  --lv-chart-6: #008300;
-  --lv-chart-7: #4a3aa7;
-  --lv-chart-8: #e34948;
+  --lv-chart-1: #2a78d6; /* public */
+  --lv-chart-2: #eb6834; /* public */
+  --lv-chart-3: #1baf7a; /* public */
+  --lv-chart-4: #eda100; /* public */
+  --lv-chart-5: #e87ba4; /* public */
+  --lv-chart-6: #008300; /* public */
+  --lv-chart-7: #4a3aa7; /* public */
+  --lv-chart-8: #e34948; /* public */
   --lv-chart-text: var(--lv-muted);
   --lv-chart-title: var(--lv-ink);
   --lv-chart-axis: var(--lv-border-strong);
   --lv-chart-grid: var(--lv-border);
 
   /* status */
-  --lv-warn: #b06413;
+  --lv-warn: #b06413; /* public */
   --lv-warn-soft: #fbf3e6;
   --lv-warn-border: #ecd3a6;
-  --lv-danger: #c2483a;
+  --lv-danger: #c2483a; /* public */
   --lv-danger-hover: #ad3d30;
   --lv-danger-soft: #fbeeec;
   --lv-danger-border: #f0cfc9;
-  --lv-ok: #2d8a6e;
+  --lv-ok: #2d8a6e; /* public */
 
   /* elevation — two-layer, neutral */
-  --lv-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --lv-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 8px -2px rgba(0, 0, 0, 0.06);
-  --lv-shadow-md: 0 1px 3px rgba(0, 0, 0, 0.04), 0 8px 24px -8px rgba(0, 0, 0, 0.10);
-  --lv-shadow-lg: 0 4px 12px -2px rgba(0, 0, 0, 0.06), 0 20px 56px -12px rgba(0, 0, 0, 0.16);
+  --lv-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04); /* public */
+  --lv-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 8px -2px rgba(0, 0, 0, 0.06); /* public */
+  --lv-shadow-md: 0 1px 3px rgba(0, 0, 0, 0.04), 0 8px 24px -8px rgba(0, 0, 0, 0.10); /* public */
+  --lv-shadow-lg: 0 4px 12px -2px rgba(0, 0, 0, 0.06), 0 20px 56px -12px rgba(0, 0, 0, 0.16); /* public */
   /* menus and popovers: frosted, so what they float over still reads through */
   --lv-float-bg: color-mix(in srgb, var(--lv-surface) 84%, transparent);
   --lv-float-border: color-mix(in srgb, var(--lv-border-strong) 70%, transparent);
 
   /* type — system stacks only: no webfont request, native CJK rendering */
-  --lv-sans:
+  --lv-sans: /* public */
     -apple-system, BlinkMacSystemFont, "Segoe UI",
     "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
-  --lv-mono:
+  --lv-mono: /* public */
     ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* Settings → Appearance → Message font: serif */
   --lv-serif:
@@ -119,11 +122,11 @@
     "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", serif;
 
   /* shape */
-  --lv-radius-xs: 5px;
-  --lv-radius-sm: 8px;
-  --lv-radius: 12px;
-  --lv-radius-lg: 16px;
-  --lv-radius-xl: 22px;
+  --lv-radius-xs: 5px; /* public */
+  --lv-radius-sm: 8px; /* public */
+  --lv-radius: 12px; /* public */
+  --lv-radius-lg: 16px; /* public */
+  --lv-radius-xl: 22px; /* public */
 
   /* motion */
   --lv-t-fast: 120ms;
@@ -132,10 +135,10 @@
   --lv-ease: cubic-bezier(0.25, 0.6, 0.3, 1);
 
   /* layout */
-  --lv-sidebar-w: 272px;
+  --lv-sidebar-w: 272px; /* public */
   --lv-rail-w: 52px; /* the sidebar, collapsed to its icons */
   --lv-topbar-h: 58px;
-  --lv-content-w: 800px;
+  --lv-content-w: 800px; /* public */
 }
 
 [data-theme="dark"] {
@@ -2462,7 +2465,7 @@ body.lv-view-open #files-btn {
   vertical-align: middle;
 }
 /* The steps read as a timeline: one rail down the gutter, a status dot per
-   step (keyed on the public `data-status`, so deployer tool views get it
+   step (keyed on the public `data-status`, so deployer tool cards get it
    free), no hairlines between rows. A step's details indent past the rail. */
 .lv-activity-steps {
   --lv-rail-x: 4px;
@@ -2708,7 +2711,7 @@ body.lv-view-open #files-btn {
   text-overflow: ellipsis;
   flex: 1;
 }
-/* A tool view's summary line (lovia.registerToolView) stands in for name(args). */
+/* A tool card's summary line (lovia.registerToolCard) stands in for name(args). */
 .lv-tool.lv-tool--summary .lv-tool-name,
 .lv-tool.lv-tool--summary .lv-tool-args {
   display: none;

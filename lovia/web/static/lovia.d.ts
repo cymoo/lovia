@@ -5,9 +5,12 @@
 //   /// <reference path="<site-packages>/lovia/web/static/lovia.d.ts" />
 //
 // `python -c "import lovia.web, pathlib; print(pathlib.Path(lovia.web.__file__).parent / 'static/lovia.d.ts')"`
-// prints the path. tsc checks the implementation (js/core/lovia.js) against these
-// declarations, so they cannot drift apart. No top-level import or export:
-// this is a global declaration file.
+// prints the path. Every public type is declared here, prefixed `Lovia`, so the
+// file stands on its own in a strict TypeScript project (tests/web/ts pins
+// that). The implementation's JSDoc names these types, and tsc checks the
+// implementation (js/core/lovia.js and the registries it re-exports) against
+// them, so they cannot drift apart. No top-level import or export: this is a
+// global declaration file.
 
 interface LoviaState {
   /** The chat on screen; null for a new chat not saved yet. */
@@ -26,7 +29,7 @@ interface LoviaState {
 /** `lovia.on` event names and what each listener receives. */
 interface LoviaEvents {
   /** Another chat is on screen (null: a new one); also when a new chat gets saved. */
-  session: { sessionId: string | null };
+  chat: { sessionId: string | null };
   agent: { agent: string | null };
   /** A run began streaming into the chat: sent, or reattached after a reload. */
   'run-start': { sessionId: string | null };
@@ -47,8 +50,95 @@ interface LoviaEvents {
   view: { view: string | null };
 }
 
+/** What a renderer's `snapshot` (and a tool card's) gets beside the props. */
+interface LoviaSnapshotContext {
+  /** The component kind being drawn (a tool card draws under lovia's own). */
+  readonly kind: string;
+  readonly theme: 'light' | 'dark';
+  /** The page's language code: 'en', 'zh', or one added via ChatUI.messages. */
+  readonly lang: string;
+  /** The mount prefix, for requests to the deployer's own endpoints. */
+  readonly basePath: string;
+  /** The chat the component belongs to. */
+  readonly sessionId: string | null;
+  /** The tool call the component belongs to. */
+  readonly callId: string | null;
+}
+
+/** What a renderer's `render` (and a tool card's) gets beside the props. */
+interface LoviaRenderContext extends LoviaSnapshotContext {
+  /**
+   * True when the result just arrived on the live stream, false when a
+   * reopened chat replays it.
+   */
+  readonly live: boolean;
+  /**
+   * Post a user message, e.g. from a button. It works only inside a real
+   * click or keypress, and returns false otherwise.
+   */
+  send(text: string): boolean;
+}
+
+/** Draws the UI component of one kind (`lovia.registerRenderer`). */
+interface LoviaRenderer {
+  /**
+   * Draw the component into `el`. May be async; a returned function (or a
+   * promise of one) is its cleanup, run before it draws again or goes away.
+   */
+  render(
+    el: HTMLElement,
+    props: unknown,
+    ctx: LoviaRenderContext,
+  ): void | (() => void) | Promise<void | (() => void)>;
+  /**
+   * Static HTML for the chat's HTML export — a standalone file, so no
+   * script; the export sanitizes it. Without one, the export keeps the raw
+   * output.
+   */
+  snapshot?(props: unknown, ctx: LoviaSnapshotContext): string | Promise<string>;
+}
+
+/** What a tool card sees of one call: a frozen copy, rebuilt on every change. */
+interface LoviaToolInfo {
+  readonly id: string;
+  /**
+   * This card's own key, unique in the page: tells apart calls that share an
+   * `id` (some providers reuse them).
+   */
+  readonly key: number;
+  readonly name: string;
+  /** The parsed arguments; undefined when unparsable or too large to keep (over 256 KB). */
+  readonly args: unknown;
+  /** `awaiting`: the call waits for the user (a question). */
+  readonly status: 'running' | 'awaiting' | 'done' | 'error';
+  /** The output text; undefined until the call settles. */
+  readonly result: string | undefined;
+  readonly isError: boolean;
+  readonly images: any[] | undefined;
+}
+
+/** How a tool's card reads (`lovia.registerToolCard`): one field at least. */
+interface LoviaToolCard {
+  /**
+   * One line in place of the card's `name(args)`; null or undefined hands
+   * over to the `'*'` card, then lovia's own line, then `name(args)`.
+   */
+  summary?(tool: LoviaToolInfo): string | null | undefined;
+  /**
+   * Draw the card's body; called again on every change, after the previous
+   * call's cleanup. May return a cleanup function (or a promise of one).
+   */
+  render?(
+    el: HTMLElement,
+    tool: LoviaToolInfo,
+    ctx: LoviaRenderContext,
+  ): void | (() => void) | Promise<void | (() => void)>;
+  /** Static HTML for the chat's HTML export. */
+  snapshot?(tool: LoviaToolInfo, ctx: LoviaSnapshotContext): string | Promise<string>;
+}
+
 /** A page shown in the main area in place of the chat (`lovia.registerView`). */
-interface View {
+interface LoviaView {
   /** The title in the top bar while the view is open. */
   title?: string;
   /**
@@ -57,16 +147,16 @@ interface View {
    * is replaced, or draws again. The view isn't redrawn on a theme switch:
    * listen for `theme` if it needs to follow.
    */
-  render(el: HTMLElement, ctx: ViewContext): void | (() => void) | Promise<void | (() => void)>;
+  render(el: HTMLElement, ctx: LoviaViewContext): void | (() => void) | Promise<void | (() => void)>;
 }
 
-interface ViewContext {
+interface LoviaViewContext {
   /** What follows the id in `?view=<id>/<path>`; '' when nothing does. */
   readonly path: string;
 }
 
 /** A message in the chat on screen, as a message action sees it. */
-interface MessageRef {
+interface LoviaMessageRef {
   readonly sessionId: string | null;
   /**
    * The user message's id, `"<run_id>:<n>"`, stable across reloads and
@@ -80,22 +170,22 @@ interface MessageRef {
   readonly text: string;
 }
 
-/** A button in a message's footer, beside copy. */
-interface MessageAction {
+/** A button in a message's footer, beside copy (`lovia.registerMessageAction`). */
+interface LoviaMessageAction {
   /** The tooltip and accessible name. */
   label: string;
   /** A built-in icon name, SVG markup, or text such as an emoji; the label when absent. */
   icon?: string;
   /** Whether `msg` shows the action (default: every message), e.g. `m => m.ref !== null`. */
-  when?(msg: MessageRef): boolean;
+  when?(msg: LoviaMessageRef): boolean;
   /** Draw the button pressed (`aria-pressed`), e.g. a rating already given. */
-  pressed?(msg: MessageRef): boolean;
+  pressed?(msg: LoviaMessageRef): boolean;
   /** Called on a click; the button is disabled until it settles. A thrown error is toasted. */
-  run(msg: MessageRef): void | Promise<void>;
+  run(msg: LoviaMessageRef): void | Promise<void>;
 }
 
 /** A slash command of the composer: `/name`, optionally with text after it. */
-interface SlashCommand {
+interface LoviaCommand {
   /** One line, shown beside the name in the `/` menu. */
   description: string;
   /**
@@ -108,7 +198,10 @@ interface SlashCommand {
   argument?: string;
   /** Whether the command is offered now (default: always). */
   when?(): boolean;
-  /** `args` is the text after the name, trimmed. A thrown error is toasted. */
+  /**
+   * `args` is the text after the name, trimmed; `sessionId` is null in a new
+   * chat. A thrown error is toasted.
+   */
   run(ctx: { readonly args: string; readonly sessionId: string | null }): void | Promise<void>;
 }
 
@@ -130,30 +223,40 @@ interface LoviaApi {
 
   // Every register* call, and provideContext, returns a function that undoes
   // it. Undoing brings back what it replaced under the same key (a built-in
-  // renderer, an earlier view), whatever order the undos come in.
+  // renderer, an earlier view), whatever order the undos come in. A field the
+  // call doesn't know throws a TypeError naming it; what it keeps is a frozen
+  // shallow copy of the object.
 
-  /** Draw the UI component `kind` that tools return with `ui_result(kind, …)`. */
-  registerRenderer: typeof import('./js/render/components.js').registerRenderer;
-  /** The renderer registered for `kind`, e.g. to wrap a built-in one. */
-  getRenderer: typeof import('./js/render/components.js').getRenderer;
+  /**
+   * Draw the UI component `kind` that tools return with `ui_result(kind, …)`
+   * (a lower-case letter, then up to 63 of a-z, 0-9, '_', '.', '-'), or
+   * replace the renderer under it — a built-in included. Kinds starting with
+   * `lovia.` are reserved.
+   */
+  registerRenderer(kind: string, renderer: LoviaRenderer): () => void;
+  /**
+   * The renderer registered for `kind` right now (the frozen copy kept), e.g.
+   * to wrap a built-in one; undefined when there is none.
+   */
+  getRenderer(kind: string): Readonly<LoviaRenderer> | undefined;
   /** Change how tool `name`'s cards (or, with '*', every other tool's) read. */
-  registerToolView: typeof import('./js/render/tool-views.js').registerToolView;
+  registerToolCard(name: string, card: LoviaToolCard): () => void;
   /** Add a button to messages' footers, or replace the one under `id`. */
-  registerMessageAction(id: string, action: MessageAction): () => void;
+  registerMessageAction(id: string, action: LoviaMessageAction): () => void;
   /** Draw every message's actions again, after the state their `when` or `pressed` read changed. */
   refreshMessageActions(): void;
   /**
-   * Add the slash command `/name` (a-z, 0-9 and '-'), or replace the one
-   * under it — a built-in included. A message that starts with it runs the
-   * command in the page and is not sent.
+   * Add the slash command `/name` (a lower-case letter, then a-z, 0-9 and
+   * '-'), or replace the one under it — a built-in included. A message that
+   * starts with it runs the command in the page and is not sent.
    */
-  registerCommand(name: string, command: SlashCommand): () => void;
+  registerCommand(name: string, command: LoviaCommand): () => void;
   /**
-   * Add view `id` (a-z, 0-9 and '-'), or replace the one under it. Plain
-   * links open it: `<a href="?view=id">`. An open view whose id is left with
-   * nothing closes.
+   * Add view `id` (a-z, 0-9 and '-'; ids starting with `lovia` are
+   * reserved), or replace the one under it. Plain links open it:
+   * `<a href="?view=id">`. An open view whose id is left with nothing closes.
    */
-  registerView(id: string, view: View): () => void;
+  registerView(id: string, view: LoviaView): () => void;
   /** Show view `'id'`, or `'id/path'` (its `ctx.path`). The chat stays current underneath. */
   openView(target: string): void;
   /** Back to the chat, as it was. */
@@ -174,7 +277,7 @@ interface LoviaApi {
   /** Show a new, empty chat (closing any view). */
   newChat(): void;
   /** Show chat `id` (closing any view). */
-  openSession(id: string): Promise<void>;
+  openChat(id: string): Promise<void>;
   /**
    * A transient notification. `timeout` is 1–2147483647 ms, or 0 to stay
    * until clicked (anything else throws a TypeError);

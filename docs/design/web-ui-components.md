@@ -213,7 +213,7 @@ ChatUI(scripts=["ext/table.js", "https://cdn.example.com/x.js"])
   slash is optional). The same configuration therefore works at `/` and under
   a mount prefix.
 - A bare string is treated as a single script, not as a sequence of
-  characters, the same rule as `empty_examples`.
+  characters, the same rule as `welcome_examples` (then `empty_examples`).
 - lovia does not serve the files. The user mounts them, for example with
   `app.mount("/ext", StaticFiles(directory="ext"))`. The docs show the full
   snippet.

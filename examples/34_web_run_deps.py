@@ -95,9 +95,9 @@ UI = ChatUI(
     assets=Path(__file__).parent / "web_run_deps",
     scripts=["extension.js"],
     styles=["extension.css"],
-    empty_title="Ask the knowledge base",
-    empty_description="Pick one by the message box; answers come from it alone.",
-    empty_examples=["How do refunds work?", "Who am I signed in as?"],
+    welcome_title="Ask the knowledge base",
+    welcome_description="Pick one by the message box; answers come from it alone.",
+    welcome_examples=["How do refunds work?", "Who am I signed in as?"],
     messages={
         "en": {"acme.kb": "Knowledge base", "acme.user": "Signed in as"},
         "zh": {"acme.kb": "知识库", "acme.user": "当前用户"},

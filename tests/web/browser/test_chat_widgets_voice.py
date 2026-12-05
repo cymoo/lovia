@@ -310,7 +310,7 @@ def test_a_take_answered_after_leaving_goes_to_its_chats_draft(
     model.hearing.clear()
     page.click(DONE)
     expect(page.locator("#composer")).to_have_attribute("data-voice", "working")
-    page.evaluate("id => window.lovia.openSession(id)", ids["Went to"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Went to"])
     expect(page.locator("#chat-title")).to_have_text("Went to")
     assert phase(page) is None  # the take is its chat's, not on show here
     model.hearing.set()
@@ -318,7 +318,7 @@ def test_a_take_answered_after_leaving_goes_to_its_chats_draft(
         "Added to the draft of “Spoken in”"
     )
     expect(page.locator("#prompt")).to_have_value("")
-    page.evaluate("id => window.lovia.openSession(id)", ids["Spoken in"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Spoken in"])
     expect(page.locator("#prompt")).to_have_value(HEARD)
 
 
@@ -331,13 +331,13 @@ def test_leaving_the_chat_mid_take_keeps_what_was_recorded_as_a_draft(
     open_app(page, site.url, ids["Spoken in"])
     page.click(MIC)
     recording(page)
-    page.evaluate("id => window.lovia.openSession(id)", ids["Went to"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Went to"])
     expect(page.locator(".lv-toast")).to_contain_text(
         "Added to the draft of “Spoken in”"
     )
     expect(page.locator("#prompt")).to_have_value("")
     assert phase(page) is None
-    page.evaluate("id => window.lovia.openSession(id)", ids["Spoken in"])
+    page.evaluate("id => window.lovia.openChat(id)", ids["Spoken in"])
     expect(page.locator("#prompt")).to_have_value(HEARD)
     assert phase(page) is None
 

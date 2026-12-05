@@ -1559,7 +1559,7 @@ function addCopyButton(footer, markdown) {
  * A turn as message actions see it. A reply carries the ref of the user
  * message it answers: the nearest confirmed user turn above it.
  * @param {HTMLElement} turn
- * @returns {MessageRef}
+ * @returns {LoviaMessageRef}
  */
 function describeMessage(turn) {
   const role = turn.classList.contains('lv-user') ? 'user' : 'assistant';

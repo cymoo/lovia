@@ -14,7 +14,7 @@
 // labels and the render context through `configureComponents`, which keeps
 // this module unit-testable under node.
 
-import { Registry } from '../core/registry.js';
+import { Registry, frozenCopy } from '../core/registry.js';
 
 /**
  * @typedef {object} UiComponent
@@ -23,34 +23,9 @@ import { Registry } from '../core/registry.js';
  * @property {string} [data] Ref to the full props, stored with the chat.
  */
 /** @typedef {() => void} Cleanup */
-/**
- * @typedef {object} RenderContext
- * @property {string} kind
- * @property {'light' | 'dark'} theme
- * @property {string} lang The page's language code ('en', 'zh', or one a
- *   deployer added through ChatUI.messages).
- * @property {string} basePath The mount prefix, for the deployer's own endpoints.
- * @property {string | null} sessionId
- * @property {string | null} callId
- * @property {boolean} live True when the result just arrived on the live
- *   stream, false when a reopened chat replays it.
- * @property {(text: string) => boolean} send Post a user message; needs a user gesture.
- */
-/**
- * @typedef {(el: HTMLElement, props: unknown, ctx: RenderContext) =>
- *   void | Cleanup | Promise<void | Cleanup>} Render
- */
-/** @typedef {Omit<RenderContext, 'send' | 'live'>} SnapshotContext */
-/**
- * @typedef {(props: unknown, ctx: SnapshotContext) => string | Promise<string>} Snapshot
- *   Static HTML for the chat's HTML export — a standalone file, so no script;
- *   the export sanitizes it.
- */
-/**
- * @typedef {object} Renderer
- * @property {Render} render Draw the component into the chat.
- * @property {Snapshot} [snapshot] Without one, the export keeps the raw output.
- */
+// The public shapes — LoviaRenderer, LoviaRenderContext, LoviaSnapshotContext —
+// are declared in lovia.d.ts, so a TypeScript user who has only that file
+// gets them, and tsc checks this module against them.
 /**
  * @typedef {object} Mount
  * @property {HTMLElement} el
@@ -92,6 +67,8 @@ export function parseEnvelope(text, args) {
   if (!env || typeof env !== 'object' || typeof env.kind !== 'string' || !KIND_RE.test(env.kind)) {
     return null;
   }
+  // lovia's own kinds are drawn by the page, never named by a tool's output.
+  if (env.kind.startsWith('lovia.')) return null;
   if ('props' in env) {
     const data = typeof env.data === 'string' && REF_RE.test(env.data) ? env.data : undefined;
     return data ? { kind: env.kind, props: env.props, data } : { kind: env.kind, props: env.props };
@@ -109,13 +86,13 @@ export function parseEnvelope(text, args) {
   return props === undefined ? null : { kind: env.kind, props };
 }
 
-/** @type {Registry<Renderer>} */
+/** @type {Registry<LoviaRenderer>} */
 const renderers = new Registry();
 /** @type {Set<Mount>} */
 const mounts = new Set();
 
 const host = {
-  /** @type {() => Omit<RenderContext, 'kind' | 'callId' | 'live' | 'send'>} */
+  /** @type {() => Omit<LoviaRenderContext, 'kind' | 'callId' | 'live' | 'send'>} */
   context: () => ({ theme: 'light', lang: 'en', basePath: '', sessionId: null }),
   /** @type {(text: string) => boolean} */
   send: () => false,
@@ -161,32 +138,59 @@ export function configureComponents(opts) {
  * The renderer registered for `kind` right now, so another can wrap it — e.g.
  * transform the props, then draw them with the built-in `chart`. Deliberately
  * the current object, not a lookup at call time: a wrapper re-registered under
- * the same kind must call the renderer it replaced, not itself.
+ * the same kind must call the renderer it replaced, not itself. Frozen: the
+ * copy registerRenderer kept.
  * @param {string} kind
- * @returns {Renderer | undefined}
+ * @returns {LoviaRenderer | undefined}
  */
 export function getRenderer(kind) {
   return renderers.get(kind);
 }
+
+const RENDERER_FIELDS = new Set(['render', 'snapshot']);
+/** Kinds lovia keeps for itself (a tool card draws under `lovia.tool-card`). */
+const RESERVED = 'lovia.';
 
 /**
  * Register (or replace) the renderer for `kind`. Components of that kind
  * already on screen — waiting for it, or drawn by the one it replaces —
  * render again, so script load order never matters.
  * @param {string} kind
- * @param {Renderer} renderer
+ * @param {LoviaRenderer} renderer
  * @returns {() => void} Unregisters it, bringing back the renderer it replaced.
  */
 export function registerRenderer(kind, renderer) {
-  if (typeof kind !== 'string' || !KIND_RE.test(kind)) {
-    throw new TypeError(`lovia.registerRenderer: invalid kind ${JSON.stringify(kind)}`);
+  if (typeof kind !== 'string' || !KIND_RE.test(kind) || kind.startsWith(RESERVED)) {
+    throw new TypeError(
+      `lovia.registerRenderer: invalid kind ${JSON.stringify(kind)} ` +
+        `(a-z first, then a-z, 0-9, '_', '.', '-'; "${RESERVED}…" is reserved)`,
+    );
   }
-  if (typeof renderer?.render !== 'function') {
+  if (!renderer || typeof renderer !== 'object') {
     throw new TypeError('lovia.registerRenderer: expected { render: function, snapshot?: function }');
   }
-  if (renderer.snapshot != null && typeof renderer.snapshot !== 'function') {
+  const copy = frozenCopy('registerRenderer', renderer, RENDERER_FIELDS);
+  if (typeof copy.render !== 'function') {
+    throw new TypeError('lovia.registerRenderer: expected { render: function, snapshot?: function }');
+  }
+  if (copy.snapshot != null && typeof copy.snapshot !== 'function') {
     throw new TypeError('lovia.registerRenderer: snapshot must be a function');
   }
+  return add(kind, copy);
+}
+
+/**
+ * One of lovia's own renderers, under a reserved `lovia.` kind (not exposed
+ * on `window.lovia`).
+ * @param {string} kind
+ * @param {LoviaRenderer} renderer
+ */
+export function registerBuiltinRenderer(kind, renderer) {
+  return add(kind, Object.freeze({ ...renderer }));
+}
+
+/** @param {string} kind @param {LoviaRenderer} renderer */
+function add(kind, renderer) {
   const redraw = () => {
     for (const m of mounts) if (m.kind === kind) run(m);
   };

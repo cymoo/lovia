@@ -18,9 +18,9 @@ import {
   trayAnnouncement,
 } from '../../../lovia/web/static/js/chat/approvals/approval-card.js';
 import { scopePick } from '../../../lovia/web/static/js/chat/approvals/approvals.js';
-import { setDefaultView } from '../../../lovia/web/static/js/render/tool-views.js';
+import { setDefaultCard } from '../../../lovia/web/static/js/render/tool-cards.js';
 
-setDefaultView('shell', { label: () => 'Run command' });
+setDefaultCard('shell', { label: () => 'Run command' });
 
 test('a shell card is its command, the model note apart', () => {
   const face = cardFace({

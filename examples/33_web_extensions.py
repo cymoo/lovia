@@ -1,4 +1,4 @@
-"""Extend the chat UI's behavior with window.lovia: tool views, events, actions.
+"""Extend the chat UI's behavior with window.lovia: tool cards, events, actions.
 
 Run::
 
@@ -10,12 +10,12 @@ The page loads ``examples/web_extensions/extension.js`` (``ChatUI(scripts=...)``
 before it starts. The script uses only ``window.lovia``, the page's public
 script API:
 
-- **Tool views.** ``registerToolView('*', ...)`` gives every tool a friendly
+- **Tool cards.** ``registerToolCard('*', ...)`` gives every tool a friendly
   one-line summary instead of ``search_docs(query: …)``. ``search_docs`` gets a
-  view of its own: its card lists the hits as links (``render``), and the
-  chat's HTML export keeps them (``snapshot``).
+  card of its own: it lists the hits as links (``render``), and the chat's
+  HTML export keeps them (``snapshot``).
 - **Events.** ``run-start`` / ``run-end`` drive a "Working…" pill in the top
-  bar and a per-chat token counter; ``session`` resets the counter.
+  bar and a per-chat token counter; ``chat`` resets the counter.
 - **Actions.** A "Summarize" button in the composer sends a message
   (``lovia.send``), and a "New ticket" entry in the sidebar fills the composer
   with a template to edit (``lovia.setDraft``).
@@ -83,9 +83,9 @@ UI = ChatUI(
     assets=Path(__file__).parent / "web_extensions",
     scripts=["extension.js"],
     styles=["extension.css"],
-    empty_title="Acme Docs Assistant",
-    empty_description="Answers from the Acme documentation, with links.",
-    empty_examples=["How do I rotate an API key?", "What are the rate limits?"],
+    welcome_title="Acme Docs Assistant",
+    welcome_description="Answers from the Acme documentation, with links.",
+    welcome_examples=["How do I rotate an API key?", "What are the rate limits?"],
     messages={
         "en": {
             "acme.newTicket": "New ticket",

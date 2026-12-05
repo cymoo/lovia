@@ -174,10 +174,23 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 | 父 → 运行中的子 | `send_to_subagent` | 可用于之前的 run 派出的子 agent（§3） |
 | 子 → 父，结束时 | 报告，唤醒父对话 | 不变 |
 | 子 → 人，运行中 | 审批 / `ask_human` 进父对话的任务托盘 | 不变 |
-| 子 → 父，运行中 | 无 | **不做** |
+| 子 → 父，运行中 | 无 | **不做**（2026-12-05 改为 `send_to_parent`，见下） |
 | 父 → 已结束的子 | 无（web 里人可以在任务对话里继续说） | **继续它**（下文，Neo 2026-12-01 定为本轮做） |
 
 **不给子 agent 加 `send_to_parent`。** Claude Code 有这个能力，Codex 和 OpenCode 都没有（Codex 明确规定发给根的消息不起回合）。不加的理由：子 agent 运行中的每条消息都会成为父对话的一次注入或唤醒，四个子 agent 各自报进度就是一场唤醒风暴；子 agent 想问父 agent，最自然的写法是带着问题结束，报告本身就是消息；需要人拍板的，审批和 `ask_human` 已经进托盘。
+
+> **2026-12-05 改了这个决定，加上 `send_to_parent`**（Neo 定）。原因：用户要的是子 agent 跑到一半能说话——卡住了要父 agent 拍板、计划变了、有父 agent 现在就要的发现；带着问题结束会丢掉子 agent 已有的上下文，还要父 agent 再续一段。唤醒风暴靠提示词刹车，不设频率上限：工具说明和 fork 的开头都说"少用；只在父 agent 必须在报告之前知道时发——卡住要它决定、计划变了、它现在就要某个发现；父 agent 问进度时答一次；最后一条消息仍是报告；不报日常进度"。
+>
+> 形状：
+>
+> - **投递和报告同一条路。** 进程内没有 `deliver` 时推进父 run 的 mailbox（`origin="subagent"`，开头是框架写的 `[subagent t1: message] agent=… spawn=…`）；有 `deliver` 时调用它，参数是新的公开数据类 `SubagentMessage`（任务 id、agent 名、父 session、正文），`DeliverFn` 改为接收 `SubagentReport | SubagentMessage`。web 的 `deliver` 走 `notify_chat`，来源 `subagent-message:<id>`，唤醒规则和报告完全一样。核心的说法只到"作为消息送达父 agent"，不说"唤醒"：库用户的 `deliver` 不一定唤醒谁。
+> - **消息不是结局。** 不碰 `mailbox_token`、`ended`、`collected`；bounded 模式的 `not_done_yet` 照常拦住还有子 agent 在跑的父 run。`wait_subagents` 在父 run 的 mailbox 里有子 agent 的消息时提前返回（"t1 sent you a message (it follows). Still running: …"），消息留在 mailbox 里照常读入。
+> - **fork 的工具列表不变。** `allow_fork=True` 时父 agent 也登记同一个 `send_to_parent`（同名、同说明、同 schema、同位置），否则 fork 和父的工具列表不同，读不到缓存；父 run 自己调用时回"没有父 agent"。不开 fork 的父 agent 不多一个工具。fresh 子 agent 直接加上这个工具。
+> - **绑定在 mailbox 上，不在 agent 上。** 工具只有一个，处理函数按本 run 的 `ctx.mailbox` 找它属于哪个任务：每个任务段在 `_drive` 运行期间登记"这个 mailbox → 怎么送给父 agent"，结束即删。mailbox 是任务段唯一随处带着的东西：web 换成服务的 agent（fork、选了模型的目录子 agent、为工作区切换重建的自克隆）、挂起后同进程恢复（`Kept` 留着同一个 mailbox），都还是它。所以 web 只需在选定实际运行的 agent 之后补上工具（fresh 子 agent 被换掉时工具也没了），不用转交绑定。任务结束后在任务对话里起的 run 拿到新 mailbox，找不到绑定。
+> - **前端**：画成和报告同一种卡片，标题"子任务 t1 的消息"，旁边是任务对话的标题（页面知道时），没有完成/失败标记，头部有"查看子任务"。报告的正则只认 `done|failed`，不会把消息当报告。
+> - **不做**：每回合列出各子 agent 最近一次工具调用的状态行——后台面板已经显示每个任务的当前步骤。
+>
+> 父 agent 那边只在 detached 模式加一句：要了解运行中的子 agent，就 `send_to_subagent` 问它并结束回复，回答会作为消息到来；子 agent 的消息只在它要什么时才回。bounded 模式不加"结束回复"——bounded 收尾会取消还在跑的子 agent。
 
 **向已结束的子 agent 发消息即继续它。** 这是唯一值得的双向扩展：报告 → 父追问 → 子带着上下文继续 → 再报告。Claude Code（`SendMessage` 继续已完成的 agent）和 OpenCode（用子 sessionID 再调 task）都这么做。不需要新工具，`send_to_subagent` 对已结束任务的行为从"拒绝"变成"继续"：
 
@@ -193,7 +206,7 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 - **持久化投递**（失败的通知落库、重启后重放）：进程不跨重启；报告丢弃已有日志。Neo 在 #543 拒绝过为类似问题加账本。
 - **核心里的 `read_process_output(wait=...)`**：库用户的阻塞等待，和本次无关，等有人要。
 - **定时触发并入 `notify_chat`**：语义不同，见 §1。
-- **子 agent 运行中发消息给父**：见 §4。
+- **子 agent 运行中发消息给父**：见 §4（2026-12-05 已改为做）。
 - **按输出内容唤醒**（"日志里出现 ready 时叫我"，类似 Claude Code 的 Monitor）：模型可以写 `until grep -q ready log; do sleep 1; done` 作为一条后台命令，退出即唤醒。退出唤醒已经覆盖。
 - **run 收尾时注入会丢**（背景里那道缝）：现存 bug，影响所有 `inject` 调用方（用户的 `/inject` 和 `/api/chat`、定时触发、子 agent 报告），修法是让 run 在最后一次决定不再接一段时同步封住 mailbox，并让每个调用方处理"被拒"。范围是 supervisor 和 API，不是唤醒；见 #603。同一个 issue 记下：子 agent 报告的投递在关服快照之后仍可能注册新 run。
   #603 最终没有改调用方：正常结束时，清指针挪到最后一次检查之前，检查到 `_evict` 之间不再让出；其余结束方式在 `_evict` 后同步取出 mailbox 剩下的东西，报告和退出通知在记录写完后经 `redeliver` 重投（被截断 → 续跑；失败 → 作为新 run 的输入唤醒，过输入 guardrail）；停止则在 `freeze` 时就把它们取出，和那次写入一起单独 append 在被停的 turn 后面，`settle`/`drain` 都等得到，停止后马上发的下一条消息读得到。用户和定时的丢掉，关服时都不投（关服先取消在途的重投）。重投的消息 token 带 `again:`，再次没被读到只留存、不再续跑，免得一个读不到它的 run 被反复唤醒。被停的 run 在记录写成"cancelled"之后才离开 `_draining`。

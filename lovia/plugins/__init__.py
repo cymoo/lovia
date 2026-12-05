@@ -41,6 +41,7 @@ from .subagents import (
     DeliverFn,
     ForkSeed,
     RunChildFn,
+    SubagentMessage,
     SubagentReport,
     Subagents,
 )
@@ -82,6 +83,7 @@ __all__ = [
     "DeliverFn",
     "ForkSeed",
     "RunChildFn",
+    "SubagentMessage",
     "SubagentReport",
     "Subagents",
     "Todo",

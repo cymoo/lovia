@@ -1,7 +1,8 @@
 """Deliver a message nobody typed into a chat: inject, keep, queue, continue
 or start.
 
-A subagent's report is such a message: it may land in a chat with a live
+A subagent's report, or a message it sends while it runs, is such a
+message: it may land in a chat with a live
 run, a stopped one, one suspended on a card, one cut off, or an idle one.
 :func:`notify_chat` routes it the way the chat is:
 
@@ -31,6 +32,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..messages import user
+from ..plugins.subagents import _MESSAGE
 from ..steering import Injected
 from ..transcript import InputEntry, entry_to_dict
 from .errors import WebError
@@ -234,6 +236,8 @@ async def redeliver(deps: "RouterDeps", sid: str, unread: list[Injected]) -> Non
         if not isinstance(item.content, str):  # pragma: no cover - text only
             continue
         source = _SOURCES.get(item.origin, item.origin)
+        if item.origin == "subagent" and _MESSAGE.match(item.content):
+            source = "subagent-message:unread"  # a running task's, not its report
         try:
             if item.token.startswith(_AGAIN):
                 await _hold(

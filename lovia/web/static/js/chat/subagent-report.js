@@ -32,3 +32,25 @@ export function parseReport(text) {
 export function reportOf(text, origin) {
   return origin === 'subagent' || origin == null ? parseReport(text) : null;
 }
+
+// What a running task sends its parent (`send_to_parent`; `_sender` in
+// lovia/plugins/subagents.py): `[subagent t1: message] agent=NAME spawn=ID`,
+// then the text. Not a report: the task goes on.
+const MESSAGE = /^\[subagent ([^\s:\]]+): message\] agent=(.*?) spawn=([0-9a-f]+)(?:\n([\s\S]*))?$/;
+
+/**
+ * @typedef {{ id: string, agent: string, spawnId: string, body: string }} SubagentMessage
+ */
+
+/**
+ * The task's message a user turn is: a subagent's only, by `origin` (there
+ * were no such messages before records named one).
+ * @param {string} text
+ * @param {string | null} [origin]
+ * @returns {SubagentMessage | null}
+ */
+export function messageOf(text, origin) {
+  if (origin !== 'subagent') return null;
+  const m = MESSAGE.exec(text);
+  return m ? { id: m[1], agent: m[2], spawnId: m[3], body: m[4] ?? '' } : null;
+}

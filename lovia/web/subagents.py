@@ -10,7 +10,9 @@ through :func:`~lovia.web.notify.notify_chat`: injected into a live run,
 kept in a stopped chat, queued with a suspended one, continuing a cut-off one,
 or starting a run in an idle one (recorded under source
 ``subagent-report:<task id>``, distinct from the child task run's
-``subagent:<session>``, or ``subagent:<session>:fork`` for a fork's).
+``subagent:<session>``, or ``subagent:<session>:fork`` for a fork's). A
+running child's ``send_to_parent`` message goes the same way, under
+``subagent-message:<task id>``.
 
 Attaching the plugin stays the user's explicit choice; *adapting* an
 attached plugin to the serving context is automatic — ``create_app`` wires
@@ -38,10 +40,12 @@ from ..plugins.subagents import (
     ChildSpec,
     DeliverFn,
     RunChildFn,
+    SubagentMessage,
     SubagentReport,
     Subagents,
     _FORK_HEAD,
     _forked,
+    _with_parent_tool,
 )
 from ..run_context import RunContext
 from ..session import STATE_META_KEY
@@ -66,17 +70,18 @@ log = logging.getLogger(__name__)
 def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
     """Build the inject-or-start :data:`~lovia.plugins.DeliverFn` for ``deps``."""
 
-    async def deliver(report: SubagentReport) -> None:
-        sid = report.session_id
+    async def deliver(item: SubagentReport | SubagentMessage) -> None:
+        sid = item.session_id
         if sid is None:
-            log.info("subagent %s: no session to deliver to; dropped", report.id)
+            log.info("subagent %s: no session to deliver to; dropped", item.id)
             return
+        kind = "report" if isinstance(item, SubagentReport) else "message"
         await notify_chat(
             deps,
             sid,
-            report.text,
+            item.text,
             origin="subagent",
-            source=f"subagent-report:{report.id}",
+            source=f"subagent-{kind}:{item.id}",
         )
 
     return deliver
@@ -314,6 +319,11 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                 own = workspace_config(deps.agents.get(agent_key or "") or child)
                 if own is not None:
                     child = child.clone(workspace=own)
+        # The agent picked above may be a served one, without the tool a
+        # fresh child messages its parent with (a fork has it from its
+        # plugin). The supervisor keeps this agent across a suspension, and
+        # the tool finds the parent by the task's mailbox, which it keeps too.
+        child = _with_parent_tool(child)
         # Checked before the hook sees where the task works.
         binding = (
             deps.chat_binding(child, task)

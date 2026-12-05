@@ -157,7 +157,8 @@ def agent_grant_context(name: str, agent: "Agent[Any]") -> str:
 # What started the run this task serves: "user" | "schedule:<id>" |
 # "subagent:<session>" (a child task run; "subagent:<session>:fork" a
 # fork's) | "subagent-report:<task>" (the
-# clientless run that delivers a report) | "spawn:<session>" (a chat that
+# clientless run that delivers a report) | "subagent-message:<task>" (one
+# that delivers a running task's message) | "spawn:<session>" (a chat that
 # session's agent started). Set at the top of every supervised
 # task, so every log line emitted inside that task's context — core RunLoop
 # lines included, since ``create_task`` copies the context — can be

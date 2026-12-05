@@ -12,7 +12,9 @@ late tool result (which would break call/result pairing):
 * ``wait_subagents`` lets the model block for pending results — a report whose
   mailbox push has not been drained yet is *withdrawn* (:meth:`Mailbox.remove`)
   and returned as the tool result instead, so nothing is delivered twice;
-* ``cancel_subagent`` stops one child cooperatively.
+* ``cancel_subagent`` stops one child cooperatively;
+* a running child's ``send_to_parent`` reaches the parent the way its
+  report will, as a message, before it: the task is not over for it.
 
 Two lifecycle modes, keyed on :attr:`Subagents.deliver`:
 
@@ -116,7 +118,30 @@ class SubagentReport:
     """The rendered report message (the same form the mailbox path pushes)."""
 
 
-DeliverFn = Callable[[SubagentReport], Awaitable[None]]
+@dataclass
+class SubagentMessage:
+    """What a running subagent sent with ``send_to_parent``, as delivered to
+    a :data:`DeliverFn`. Not its report: the task is still running."""
+
+    id: str
+    """Task id (``t1``, ``t2``, …), as in :class:`SubagentReport`."""
+
+    agent: str
+    """The child's ``Agent.name``."""
+
+    session_id: str | None
+    """The parent run's session, captured at spawn — where the message belongs."""
+
+    text: str
+    """The rendered message (the same form the mailbox path pushes): a
+    ``[subagent t1: message]`` head, then what the child wrote."""
+
+
+DeliverFn = Callable[[SubagentReport | SubagentMessage], Awaitable[None]]
+"""Detached delivery: called with each finished subagent's
+:class:`SubagentReport`, and with each :class:`SubagentMessage` a running one
+sends its parent. Route both to the parent's conversation; ``.text`` is the
+message to put there."""
 
 
 @dataclass
@@ -318,11 +343,15 @@ _OWN_TOOLS = frozenset(
     {_SPAWN, "wait_subagents", "send_to_subagent", "cancel_subagent"}
 )
 
-# What a fork is told it is, above its task: facts only.
+# What a fork is told it is, above its task: facts, and when to message.
 _FORK_HEAD = (
     "The conversation above is context you share with the agent that started "
     "you. It carries on separately: it sees none of your work, only your "
-    "final message. You cannot start or manage subagents.\n\nYour task:\n"
+    "final message, which is your report, and what you send it with "
+    "send_to_parent. Send rarely: only when it must know before your report "
+    "(you are stuck and need its decision, the plan changes, or it needs a "
+    "finding now), or once to answer its progress check. You cannot start or "
+    "manage subagents.\n\nYour task:\n"
 )
 
 
@@ -346,6 +375,64 @@ def _forked(agent: "Agent[Any]") -> "Agent[Any]":
         return None
 
     return agent.clone(tool_guardrails=[*agent.tool_guardrails, fork_limits])
+
+
+# Where each running child's send_to_parent goes, by the id of its mailbox:
+# the one thing a task leg's run carries wherever it runs (in-process, or a
+# serving layer's run, the agent swapped and resumed after a suspension), and
+# only that leg's. Set while the leg runs (``_drive``), which keeps the
+# mailbox, and so its id, alive.
+_PARENTS: dict[int, Callable[[str], Awaitable[str]]] = {}
+_TO_PARENT = "send_to_parent"
+# How a message opens (``_sender``): wait_subagents finds one queued by it,
+# and the web chat draws it as a card (web/static/js/chat/subagent-report.js).
+_MESSAGE = re.compile(r"\[subagent (t\d+): message\] ")
+
+
+@tool(
+    name=_TO_PARENT,
+    description=(
+        "Send a message to your parent agent, the one that started you, while "
+        "you keep working; it is delivered to it as a message. Use it rarely: "
+        "only when your parent must know before your report — you are stuck "
+        "and need its decision, the plan changes, or it needs a finding now — "
+        "and once to answer a progress check from your parent. Do not send "
+        "routine progress. Your final message is still your report. A run no "
+        "agent started has no parent to send to."
+    ),
+)
+async def _send_to_parent(
+    ctx: RunContext[Any],
+    message: Annotated[str, "The message, standalone: what your parent needs."],
+) -> str:
+    body = message.strip()
+    if not body:
+        return "Nothing sent: the message was empty."
+    send = _PARENTS.get(id(ctx.mailbox))
+    if send is None:
+        return "This run has no parent agent: nothing sent."
+    return await send(body)
+
+
+def _with_parent_tool(agent: "Agent[Any]") -> "Agent[Any]":
+    """``agent`` as a fresh child runs: with ``send_to_parent``, unless it
+    has one already (its own, or from a Subagents plugin that forks)."""
+    if any(t.name == _TO_PARENT for t in agent.tools) or any(
+        isinstance(p, Subagents) and p.allow_fork for p in agent.plugins
+    ):
+        return agent
+    return agent.clone(tools=[*agent.tools, _send_to_parent])
+
+
+def _messages_from(mailbox: Mailbox) -> list[str]:
+    """The tasks whose messages are queued unread in ``mailbox``, in order."""
+    ids: list[str] = []
+    for item in mailbox.pending():
+        if item.origin != "subagent" or not isinstance(item.content, str):
+            continue
+        if (m := _MESSAGE.match(item.content)) and m[1] not in ids:
+            ids.append(m[1])
+    return ids
 
 
 class _Registry:
@@ -526,7 +613,10 @@ _INSTRUCTIONS_DETACHED = (
     + "\nEach report is delivered to you as a message on its own, so you may "
     "end your reply while subagents run. With nothing else to do, end it, "
     "say what you started, and take each report up when it arrives. Call "
-    "`wait_subagents` only when a later step of this reply needs a result."
+    "`wait_subagents` only when a later step of this reply needs a result. "
+    "To check on a running subagent, `send_to_subagent` it and end your "
+    "reply; its answer arrives as a message. Answer a subagent's message only "
+    "when it asks for something."
 )
 
 # Detached mode: the report comes without a wait, so the tool results that
@@ -582,9 +672,10 @@ class Subagents:
     """Spawnable children, keyed by ``Agent.name``. Empty = self-clone mode."""
 
     deliver: DeliverFn | None = None
-    """``None`` (bounded): reports push into ``ctx.mailbox`` and leftover
-    children are cancelled when the run ends. A callback (detached): every
-    report goes through it and children may outlive the run."""
+    """``None`` (bounded): reports and children's messages push into
+    ``ctx.mailbox`` and leftover children are cancelled when the run ends. A
+    callback (detached): every report and message goes through it and
+    children may outlive the run."""
 
     run_child: RunChildFn | None = None
     """Replaces *how* a child executes. ``None`` runs it in-process
@@ -753,13 +844,19 @@ class Subagents:
                 required=False,
             )
 
+        tools = [
+            self._spawn_tool(registry, self._yours(ctx)),
+            self._wait_tool(registry),
+            self._send_tool(registry),
+            self._cancel_tool(registry),
+        ]
+        if self.allow_fork:
+            # A fork's tool list is this run's (prompt cache), and a fork may
+            # message its parent: so this run lists the tool too. Here it
+            # sends only when this run is itself some agent's subagent.
+            tools.append(_send_to_parent)
         return PluginInstance(
-            tools=[
-                self._spawn_tool(registry, self._yours(ctx)),
-                self._wait_tool(registry),
-                self._send_tool(registry),
-                self._cancel_tool(registry),
-            ],
+            tools=tools,
             view_injectors=[self._injector(registry, bounded=bounded)],
             instructions=instructions,
             hooks=hooks,
@@ -793,9 +890,14 @@ class Subagents:
         *,
         continues: bool = False,
     ) -> None:
+        # This leg's send_to_parent, for as long as it runs: set here, not at
+        # spawn, so a task cancelled before it starts leaves none behind.
+        parent_key = id(rec.mailbox)
+        _PARENTS[parent_key] = self._sender(rec, ctx)
         try:
             await self._execute(rec, child, ctx, continues=continues)
         finally:
+            _PARENTS.pop(parent_key, None)
             # Done executing: from here on it neither takes a slot nor reads
             # a message, though delivering its report may take a while. What
             # the parent sent and it never read is taken in the same step, as
@@ -906,6 +1008,43 @@ class Subagents:
                 log.exception("subagent %s: deliver callback failed", rec.id)
         else:
             rec.mailbox_token = ctx.mailbox.push(rec.text, origin="subagent")
+
+    def _sender(
+        self, rec: _Record, ctx: RunContext[Any]
+    ) -> Callable[[str], Awaitable[str]]:
+        """Where ``rec``'s send_to_parent goes: the way its report will, but
+        it marks nothing (``ended``, ``collected``, ``mailbox_token``) — the
+        task is still running."""
+
+        async def send(body: str) -> str:
+            if rec.token.is_cancelled:
+                return "You are being stopped: nothing sent."
+            # The web chat recognises this head to draw the message as a card
+            # (web/static/js/chat/subagent-report.js); tests/web pins the two.
+            text = (
+                f"[subagent {rec.id}: message] agent={rec.agent_name} "
+                f"spawn={rec.spawn_id}\n{_truncate(body, self.max_result_chars)}"
+            )
+            if self.deliver is None:
+                ctx.mailbox.push(text, origin="subagent")
+            else:
+                message = SubagentMessage(
+                    id=rec.id,
+                    agent=rec.agent_name,
+                    session_id=ctx.session_id,
+                    text=text,
+                )
+                try:
+                    await self.deliver(message)
+                except Exception:
+                    log.exception("subagent %s: deliver callback failed", rec.id)
+                    return "Not sent: delivery failed. Say it in your report."
+            return (
+                "Delivered to your parent as a message. Keep working: your "
+                "final message is still your report."
+            )
+
+        return send
 
     def _yours(self, ctx: RunContext[Any]) -> str | None:
         """The model on offer this run is on, by :attr:`current_model`."""
@@ -1087,10 +1226,10 @@ class Subagents:
         """Run ``rec``'s child: a spawn, or a follow-up to a finished one."""
         assert rec.child is not None
         registry.add(rec)
+        # A fork has send_to_parent from this plugin; a fresh child gets it.
+        child = _with_parent_tool(rec.child)
         rec.task = asyncio.create_task(
-            self._drive(
-                rec, rec.child, ctx, registry.remover(rec.id), continues=continues
-            )
+            self._drive(rec, child, ctx, registry.remover(rec.id), continues=continues)
         )
         if self.deliver is not None:
             self._detached.add(rec.task)
@@ -1194,7 +1333,8 @@ class Subagents:
             description=(
                 "Wait for background subagents and collect their reports. "
                 "Returns as soon as one of the targeted subagents has a "
-                "result you have not seen, or when the timeout passes."
+                "result you have not seen, a subagent's message arrives, or "
+                "the timeout passes."
             ),
         )
         async def wait_subagents(
@@ -1232,6 +1372,13 @@ class Subagents:
                     return self._collect(fresh, targets, ctx)
                 if all(r.ended for r in targets):
                     return "All targeted subagents already finished and were reported."
+                if sent := _messages_from(ctx.mailbox):
+                    # Left queued: it is read as it would be without a wait.
+                    running = [r for r in targets if not r.ended]
+                    return (
+                        f"{', '.join(sent)} sent you a message (it follows). "
+                        f"Still running: {_running_summary(running)}."
+                    )
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     running = [r for r in targets if not r.ended]
@@ -1388,6 +1535,7 @@ __all__ = [
     "DeliverFn",
     "ForkSeed",
     "RunChildFn",
+    "SubagentMessage",
     "SubagentReport",
     "Subagents",
 ]

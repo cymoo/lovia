@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseReport, reportOf } from '../../../lovia/web/static/js/chat/subagent-report.js';
+import { messageOf, parseReport, reportOf } from'../../../lovia/web/static/js/chat/subagent-report.js';
 
 test('a done report parses into its parts', () => {
   const r = parseReport('[subagent t2: done] agent=lovia.sub elapsed=1171s\n## Findings\n\n- a');
@@ -40,4 +40,17 @@ test('who produced a message decides, where its record says', () => {
   assert.equal(reportOf(text, null)?.id, 't1');
   assert.equal(reportOf(text)?.id, 't1');
   assert.equal(reportOf('hello', 'subagent'), null);
+});
+
+test("a running task's message is not a report", () => {
+  const text = '[subagent t2: message] agent=my agent spawn=0a1b2c\nStuck: which **branch**?';
+  assert.deepEqual(messageOf(text, 'subagent'), {
+    id: 't2', agent: 'my agent', spawnId: '0a1b2c', body: 'Stuck: which **branch**?',
+  });
+  assert.equal(reportOf(text, 'subagent'), null);
+  // Only a subagent's: a person's text that reads like one is theirs.
+  assert.equal(messageOf(text, 'user'), null);
+  assert.equal(messageOf(text, null), null);
+  const report = '[subagent t1: done] agent=x elapsed=1s\nbody';
+  assert.equal(messageOf(report, 'subagent'), null);
 });

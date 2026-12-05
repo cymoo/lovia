@@ -19,6 +19,8 @@ import { fmtElapsed } from '../core/elapsed.js';
  * @property {boolean} [plain] The text is shown as written (what a program
  *   said to the model), not rendered as Markdown.
  * @property {boolean} [process] A background command's card.
+ * @property {{ label: string, spawnId: string }} [task] A link in the head to
+ *   the task a card is from, by its spawn id.
  */
 
 /** A status mark, in the done or the failure tone. @param {boolean} ok @param {string} text */
@@ -43,6 +45,25 @@ export function reportCard(r, t) {
       status(r.ok, t(r.ok ? 'task.completed' : 'task.failed')),
     ],
     text: r.body,
+  };
+}
+
+/**
+ * What a running task sent the chat's agent: from the task, not its report —
+ * no outcome mark. Named by its id (the message's own words say t1), and by
+ * its chat's title when the page knows the task.
+ * @param {import('./subagent-report.js').SubagentMessage} m
+ * @param {Translate} t
+ * @param {string | null} [title] The task chat's title.
+ * @returns {NoticeSpec}
+ */
+export function messageCard(m, t, title) {
+  return {
+    glyph: 'message-circle',
+    title: t('message.title', { id: m.id }),
+    marks: title ? [{ cls: 'lv-report-meta', text: title }] : [],
+    text: m.body,
+    task: { label: t('bg.viewTask'), spawnId: m.spawnId },
   };
 }
 

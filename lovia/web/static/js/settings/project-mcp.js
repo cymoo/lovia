@@ -12,7 +12,7 @@ import { t } from '../core/i18n.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
 import { draftWorkspaceRoot } from '../core/workspaces.js';
-import { undecidedCount } from './mcp-pane.js';
+import { pendingText, undecidedCount } from './mcp-pane.js';
 
 /** @typedef {import('./mcp-pane.js').Listing} Listing */
 
@@ -59,7 +59,7 @@ function renderNote() {
 function Note({ n, listing }) {
   return html`
     ${glyph('server', 15)}
-    <span class="lv-composer-note-text">${t('pmcp.pending', { n })}</span>
+    <span class="lv-composer-note-text">${pendingText(n, t)}</span>
     <button
       type="button"
       class="lv-btn lv-btn-ghost lv-btn-sm"
@@ -71,8 +71,10 @@ function Note({ n, listing }) {
 }
 
 export function initProjectMcp() {
-  // The chat's directory changed, a run that may have edited the file
-  // ended, or Settings switched a server.
+  // Another chat is open (the file may have changed since the last one, in
+  // the same directory), the chat's directory changed, a run that may have
+  // edited the file ended, or Settings switched a server.
+  store.on('session-id', refresh);
   store.on('workspace-scope-changed', refresh);
   store.on('run-end', refresh);
   store.on('project-mcp-changed', refresh);

@@ -2140,7 +2140,22 @@ function renderHistoryWindow({ stickBottom }) {
   }
 
   let currentBubble = null;
-  for (const it of entries.slice(start)) {
+  /** The assistant turn a reply draws into, opened by its first message. */
+  const openReply = (/** @type {number | undefined} */ timestamp) => {
+    if (timestamp) {
+      maybeDateSeparator(transcriptEl, timestamp, { anchorFirst: true });
+    }
+    const result = startAssistantTurn(timestamp);
+    currentBubble = result.bubble;
+    // Its question, by absolute ordinal: the window may start below it.
+    if (userIdx > 0) result.node.dataset.question = String(userIdx - 1);
+    // Its card, whole; what the reply says next lands above it.
+    for (const [name, text] of writesByReply.get(userIdx) ?? []) {
+      noteChanged(currentBubble, name, text);
+    }
+  };
+  const shown = entries.slice(start);
+  for (const [i, it] of shown.entries()) {
     if (it.role === 'user') {
       currentBubble = null;
       if (it.timestamp) {
@@ -2163,19 +2178,7 @@ function renderHistoryWindow({ stickBottom }) {
       transcriptEl.appendChild(turn); // first: its actions look for the user turn above
       if (!turn.classList.contains('lv-report')) addMessageActions(bubble);
     } else if (it.role === 'assistant') {
-      if (!currentBubble) {
-        if (it.timestamp) {
-          maybeDateSeparator(transcriptEl, it.timestamp, { anchorFirst: true });
-        }
-        const result = startAssistantTurn(it.timestamp);
-        currentBubble = result.bubble;
-        // Its question, by absolute ordinal: the window may start below it.
-        if (userIdx > 0) result.node.dataset.question = String(userIdx - 1);
-        // Its card, whole; what the reply says next lands above it.
-        for (const [name, text] of writesByReply.get(userIdx) ?? []) {
-          noteChanged(currentBubble, name, text);
-        }
-      }
+      if (!currentBubble) openReply(it.timestamp);
       const text = contentText(it.content);
       if (it.reasoning) {
         const details = document.createElement('details');
@@ -2231,8 +2234,10 @@ function renderHistoryWindow({ stickBottom }) {
       if (it.timestamp) setTurnTimestamp(currentBubble.closest('.lv-turn'), it.timestamp);
       if (it.duration != null) stampDuration(currentBubble, it.duration);
     } else if (it.role === 'context_compacted') {
-      // Persisted run-boundary notice — render into the run's bubble (matching
-      // the live placement), or the transcript if the run had no assistant turn.
+      // A run's notice, just above its last answer (replayOrder): in that
+      // answer's bubble, as live — the transcript if the run had no answer.
+      const next = shown[i + 1];
+      if (!currentBubble && next?.role === 'assistant') openReply(next.timestamp);
       appendContextCompacted(currentBubble || transcriptEl, it.compaction);
     }
   }

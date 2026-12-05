@@ -55,9 +55,8 @@ PENDING = {
 
 
 def says(n: int) -> str:
-    return (
-        f"This project’s .mcp.json names {n} MCP server(s) you haven’t turned on or off"
-    )
+    servers = "1 MCP server" if n == 1 else f"{n} MCP servers"
+    return f"This project’s .mcp.json names {servers} you haven’t turned on or off"
 
 
 @pytest.fixture(scope="module")

@@ -113,6 +113,15 @@ export function undecidedCount(listing) {
 }
 
 /**
+ * What that line says about `n` servers.
+ * @param {number} n
+ * @param {Translate} t
+ */
+export function pendingText(n, t) {
+  return n === 1 ? t('pmcp.pendingOne') : t('pmcp.pending', { n });
+}
+
+/**
  * A server the project's .mcp.json names: what it runs, the entry as
  * written — what turning it on agrees to — and its switch.
  * @param {OwnServer} s

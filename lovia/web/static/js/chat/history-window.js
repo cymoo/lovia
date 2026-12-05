@@ -54,6 +54,28 @@ export function alignStart(entries, idx) {
 }
 
 /**
+ * The history in the order the live view drew it. The server lists a run's
+ * compaction notice after the run, but the compaction came before a model
+ * call, and live its card is drawn above what that call said. Only the
+ * run's last notice is kept, and a finished run's last answer comes from a
+ * call made after it: the notice moves up to just before that answer —
+ * exactly where live drew it when it preceded the run's last call. A run
+ * that ends in anything but an answer keeps it where it is.
+ * @param {unknown} entries
+ * @returns {any[]}
+ */
+export function replayOrder(entries) {
+  if (!Array.isArray(entries)) return [];
+  const out = [...entries];
+  for (let i = 1; i < out.length; i++) {
+    if (out[i].role === 'context_compacted' && out[i - 1].role === 'assistant') {
+      [out[i - 1], out[i]] = [out[i], out[i - 1]];
+    }
+  }
+  return out;
+}
+
+/**
  * A fresh history: its last page is the window.
  * @param {HistoryWindow} h
  * @param {unknown} entries
@@ -62,7 +84,7 @@ export function alignStart(entries, idx) {
  *   the live tail keeps arriving after it, so that copy is stale from the start.
  */
 export function loadHistory(h, entries, tail, { streaming }) {
-  h.entries = Array.isArray(entries) ? entries : [];
+  h.entries = replayOrder(entries);
   h.tail = tail;
   h.stale = streaming;
   h.start = alignStart(h.entries, h.entries.length - HISTORY_PAGE);
@@ -79,7 +101,7 @@ export function loadHistory(h, entries, tail, { streaming }) {
  * @param {HistoryTail | null} tail
  */
 export function refetchedHistory(h, entries, tail) {
-  h.entries = Array.isArray(entries) ? entries : [];
+  h.entries = replayOrder(entries);
   h.tail = tail;
   h.start = Math.min(h.start, h.entries.length);
 }

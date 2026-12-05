@@ -68,6 +68,7 @@ from ..transcript import (
     ToolResultEntry,
     TranscriptEntry,
     as_new_input,
+    known_fields,
     leading_system_count,
     messages_to_entries,
     to_json_safe,
@@ -373,7 +374,7 @@ class RunLoop:
                         # Not in snapshots either: the next run skips one
                         # calibration sample.
                         calibration=None,
-                        notices=[],  # not persisted in snapshots
+                        notices=_snapshot_notices(completed),
                         # It finished when its completion was checkpointed.
                         timing=(completed.started_at, completed.updated_at),
                     )
@@ -841,6 +842,7 @@ class RunLoop:
             turn_start=turn_start if isinstance(turn_start, int) else None,
             last_finish_reason=finish if isinstance(finish, str) else None,
             in_doubt=_in_doubt(snapshot) if snapshot is not None else Counter(),
+            context_notices=_snapshot_notices(snapshot) if snapshot is not None else [],
         )
         run_ctx._fork_seed = lambda: self._fork_seed(state)
         return state
@@ -1839,8 +1841,8 @@ class RunLoop:
           input count with the id of the view it measured (only with the
           state: a segment without it gets no count);
         * the run's compaction notices, each with its ``position``, for the
-          web UI to replay on reload (the replay path passes none: not
-          persisted in snapshots);
+          web UI to replay on reload (the replay path passes the ones its
+          snapshot carried);
         * its ``timing`` — ``(started_at, finished_at)``, untimed when the
           start is unknown (a resume from a snapshot that predates it).
         """
@@ -1975,6 +1977,15 @@ def _in_doubt(snapshot: RunSnapshot) -> Counter[str]:
     # At most as many as are pending. Calls that reuse an id ran serially,
     # in order, so the ones in doubt are the first of them the drain meets.
     return Counter(snapshot.in_flight) & pending
+
+
+def _snapshot_notices(snapshot: RunSnapshot) -> list[events.CompactionNotice]:
+    """The compaction notices ``snapshot``'s run had so far."""
+    return [
+        events.CompactionNotice(**known_fields(events.CompactionNotice, n))
+        for n in snapshot.context_notices
+        if isinstance(n, dict)
+    ]
 
 
 @dataclass

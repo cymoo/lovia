@@ -425,6 +425,8 @@ def notice_places(segment: Segment) -> list[tuple[int, dict[str, Any]]]:
     dict, as older segments hold) goes at the run's end."""
     raw = (segment.meta or {}).get(NOTICE_META_KEY)
     notices = [raw] if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+    if not notices:
+        return []
     count = len(entries_to_messages(drop_system_entries(segment.entries)))
     places: list[tuple[int, dict[str, Any]]] = []
     for notice in notices:

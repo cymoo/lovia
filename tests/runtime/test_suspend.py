@@ -382,3 +382,45 @@ async def test_ask_human_suspends_and_a_resume_asks_again() -> None:
         await consumer
     assert result.output == "ok"
     assert _results(result.entries)["q1"] == "main"
+
+
+class _EveryCallPolicy:
+    """Reports a compaction before every model call."""
+
+    async def compact(self, req: Any) -> Any:
+        from lovia.context import ContextResult
+
+        return ContextResult(entries=req.entries, compacted=True, reason="r")
+
+
+async def test_a_resumed_run_keeps_the_compactions_from_before_it_suspended() -> None:
+    from lovia import InMemorySession
+    from lovia.session import NOTICE_META_KEY
+
+    answers: dict[str, Approval] = {}
+
+    def handler(request: events.ApprovalRequired, ctx: Any) -> Any:
+        if (answer := answers.pop(request.call.id, None)) is not None:
+            return answer
+        request.suspend()
+
+    agent = Agent(
+        name="t",
+        model=ScriptedProvider([call("push", {}, call_id="c1"), text("done")]),
+        tools=[_pushing([])],
+        approval_handler=handler,
+        context_policy=_EveryCallPolicy(),
+    )
+    cp, sess = InMemoryCheckpointer(), InMemorySession()
+    checkpoint = CheckpointOptions(cp, "r3")
+    with pytest.raises(RunSuspended):
+        await Runner.run(
+            agent, "go", checkpoint=checkpoint, session=sess, session_id="s"
+        )
+    answers["c1"] = Approval(True)
+    await Runner.run(agent, "go", checkpoint=checkpoint, session=sess, session_id="s")
+    [segment] = await sess.segments("s")
+    # Before the first call (after the input), before the second (after the
+    # call and its result): the first from the leg before the suspension.
+    positions = [n["position"] for n in segment.meta[NOTICE_META_KEY]]
+    assert positions == [1, 3]

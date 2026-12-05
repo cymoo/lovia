@@ -840,10 +840,13 @@ class RunController:
                 # in this chat seeds from the latest segment, and without it
                 # would estimate uncalibrated and re-derive every decision.
                 meta[STATE_META_KEY] = snapshot.context_state
-            if compactions:
-                # Its compaction cards, each where it happened, as a finished
-                # run's segment has them.
-                meta[NOTICE_META_KEY] = [asdict(n) for n in compactions]
+            # Its compaction cards, each where it happened, as a finished
+            # run's segment has them: what the checkpoint has (earlier legs'
+            # too), then the ones this leg made since it was written.
+            saved = list(snapshot.context_notices) if snapshot is not None else []
+            saved += [d for n in compactions if (d := asdict(n)) not in saved]
+            if saved:
+                meta[NOTICE_META_KEY] = saved
             await session.append(
                 self.session_id, entries, run_id=run_id, meta=meta or None
             )

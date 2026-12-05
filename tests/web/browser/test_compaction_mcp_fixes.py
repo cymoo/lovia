@@ -143,6 +143,29 @@ def test_after_several_compactions_each_card_sits_where_it_did_live(
     assert page.locator(CARD).evaluate_all("cs => cs.map(c => c.title)") == titles
 
 
+def test_two_cards_before_the_first_answer_both_sit_in_the_reply(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    # Over the mark from the start (a summary), then the call refused as over
+    # the window (a second compaction, at the same place) and its retry.
+    chat_id = long_chat(site, runs=4)
+    model.steps = [
+        Step(status=400, error=OVERFLOW, code="context_length_exceeded"),
+        Step(text="Recovered."),
+    ]
+    open_app(page, site.url, chat_id)
+    send(page, "One more")
+    idle(page)
+    assert layout(page) == ["card", "card", "text"]
+
+    open_app(page, site.url, chat_id)
+    expect(page.locator(CARD)).to_have_count(2)
+    assert layout(page) == ["card", "card", "text"]
+    expect(page.locator(REPLIES)).to_have_count(5)
+
+
 def test_a_stopped_run_keeps_its_card(
     page: Any,
     site: Site,

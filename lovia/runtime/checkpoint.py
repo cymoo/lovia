@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from ..types import JsonObject
 from ..checkpointer import Checkpointer, RunHead, RunStatus
@@ -192,6 +192,7 @@ class CheckpointWriter:
             ),
             output_step=state.output_step,
             in_flight=in_flight,
+            context_notices=[asdict(n) for n in state.context_notices],
         )
         checkpointer = self.checkpointer
 

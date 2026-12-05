@@ -2236,7 +2236,10 @@ function renderHistoryWindow({ stickBottom }) {
     } else if (it.role === 'context_compacted') {
       // A run's notice, where it happened: above what the call it shaped
       // said, in that answer's bubble as live — the transcript if none came.
-      const next = shown[i + 1];
+      // Past any notices beside it: a summary, then an overflow's retry.
+      let j = i + 1;
+      while (shown[j]?.role === 'context_compacted') j++;
+      const next = shown[j];
       if (!currentBubble && next?.role === 'assistant') openReply(next.timestamp);
       appendContextCompacted(currentBubble || transcriptEl, it.compaction);
     }

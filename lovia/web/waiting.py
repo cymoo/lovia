@@ -32,7 +32,7 @@ from ..approvals import Approval
 from ..checkpointer import RunSnapshot
 from ..runtime.loop import pending_tool_calls
 from ..runtime.resume import normalize_replayed_entries
-from ..session import STATE_META_KEY, TIMING_META_KEY
+from ..session import NOTICE_META_KEY, STATE_META_KEY, TIMING_META_KEY
 from ..steering import Injected, InjectedContent
 from ..transcript import InputEntry, ToolResultEntry, entry_from_dict
 from ..types import JsonObject
@@ -397,6 +397,8 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
         }
     if snapshot.context_state:
         meta[STATE_META_KEY] = snapshot.context_state
+    if snapshot.context_notices:
+        meta[NOTICE_META_KEY] = snapshot.context_notices
     try:
         if session is not None and entries:
             await session.append(

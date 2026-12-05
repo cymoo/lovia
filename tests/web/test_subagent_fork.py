@@ -549,6 +549,65 @@ async def test_a_restart_saves_a_result_a_kill_left_unsaved() -> None:
         assert [getattr(e, "content", None) for e in entries] == ["go", "found it"]
         assert await store.get_active_run_id("t1") is None
         assert await store.checkpointer.load("run-1") is None
+        (last,) = (await store.latest_runs(["t1"])).values()
+        assert last.status == "completed"
+    assert not provider.calls
+
+
+async def test_a_restart_saves_an_ordinary_chats_result_a_kill_left_unsaved() -> None:
+    # As above, in a chat of the user's own (#730): every later path that
+    # meets a completed checkpoint only drops it, so startup saves it first.
+    store = ChatStore.in_memory()
+    await store.upsert("c1", agent="bot", title="chat")
+    assert store.checkpointer is not None
+    await store.checkpointer.append(
+        "run-1",
+        [InputEntry(role="user", content="go"), AssistantTextEntry(content="done")],
+        RunHead(agent_name="bot", usage=Usage(), turns=1, status="completed"),
+    )
+    await store.set_active_run_id("c1", "run-1")
+    await store.start_run(
+        RunRow(
+            id="run-1",
+            session_id="c1",
+            agent="bot",
+            source="user",
+            status="running",
+            error=None,
+            started_at=time.time(),
+            finished_at=None,
+            usage=None,
+        )
+    )
+    provider = ScriptedProvider([])
+    app = create_app(_resumable(provider, []), store=store, titles=False)
+    async with app.router.lifespan_context(app), _client(app) as ac:
+        assert _said(await store.session.load("c1")) == ["go", "done"]
+        assert await store.get_active_run_id("c1") is None
+        assert await store.checkpointer.load("run-1") is None
+        (last,) = (await store.latest_runs(["c1"])).values()
+        assert last.status == "completed"
+        detail = (await ac.get("/api/sessions/c1")).json()
+        assert detail["active_run_id"] is None
+    assert not provider.calls
+
+
+async def test_a_restart_leaves_an_ordinary_chats_cut_off_run_to_its_person() -> None:
+    store = ChatStore.in_memory()
+    await store.upsert("c1", agent="bot", title="chat")
+    assert store.checkpointer is not None
+    await store.checkpointer.append(
+        "run-1",
+        [InputEntry(role="user", content="go")],
+        RunHead(agent_name="bot", usage=Usage(), turns=1, status="interrupted"),
+    )
+    await store.set_active_run_id("c1", "run-1")
+    provider = ScriptedProvider([])
+    app = create_app(_resumable(provider, []), store=store, titles=False)
+    async with app.router.lifespan_context(app):
+        assert await store.get_active_run_id("c1") == "run-1"
+        assert await store.checkpointer.load("run-1") is not None
+        assert await store.session.load("c1") == []
     assert not provider.calls
 
 

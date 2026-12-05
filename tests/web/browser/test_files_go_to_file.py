@@ -129,7 +129,7 @@ def test_typing_searches_every_file_not_only_the_open_folders(
     expect(folders(page)).to_have_text(["src/app/core"])
     expect(page.locator(GO)).to_have_attribute("role", "listbox")
     expect(page.locator(LIST)).not_to_have_attribute("role", "tree")
-    expect(page.locator(FOOT)).to_have_text("1 file in this workspace")
+    expect(page.locator(FOOT)).to_have_text("1 match")
     page.fill(FILTER, "")  # empty: the tree, as it was
     expect(names(page)).to_have_text(ROOT)
     expect(page.locator(LIST)).to_have_attribute("role", "tree")
@@ -146,7 +146,7 @@ def test_results_rank_names_first_and_mark_what_matched(page: Any, site: Site) -
     expect(option(page, 0).locator("mark")).to_have_text(["RE"])
     expect(option(page, 2).locator("mark")).to_have_text(["re"])  # in "core"
     expect(option(page, 3).locator("mark")).to_have_text(["e", "r"])  # onE, dRafts
-    expect(page.locator(FOOT)).to_have_text("4 files in this workspace")
+    expect(page.locator(FOOT)).to_have_text("4 matches")
     page.fill(FILTER, "md")  # names holding it: the shorter path first
     expect(found(page)).to_have_text(
         ["README.md", "report.md", "api.md", "guide.md", "summary.md"]
@@ -154,7 +154,7 @@ def test_results_rank_names_first_and_mark_what_matched(page: Any, site: Site) -
     page.fill(FILTER, "f1")  # past the cap: the footer counts them all
     expect(page.locator(OPTIONS)).to_have_count(50)
     expect(found(page).first).to_have_text("f100.txt")
-    expect(page.locator(FOOT)).to_have_text("50 of 120 files in this workspace")
+    expect(page.locator(FOOT)).to_have_text("50 of 120 matches")
     page.fill(FILTER, "nothing-like-it")
     expect(page.locator(LIST)).to_have_text("No files match the filter.")
 
@@ -186,25 +186,27 @@ def test_a_late_list_of_the_folder_just_left_is_dropped(page: Any, site: Site) -
     expect(found(page)).to_have_text(["report.md", "only-alt.md"])
     late.release()  # the first folder's list, at last
     expect(found(page)).to_have_text(["report.md", "only-alt.md"])
-    expect(page.locator(FOOT)).to_have_text("2 files in this workspace")
+    expect(page.locator(FOOT)).to_have_text("2 matches")
 
 
-def test_a_cut_list_says_only_its_first_files_were_searched(
+def test_a_cut_list_says_only_part_of_the_workspace_was_searched(
     page: Any, site: Site
 ) -> None:
-    paths = [f"big/f{i:05}.txt" for i in range(20000)]
+    # What a cut list holds is under the cap (directories count toward it):
+    # a number would mislead, so none is shown.
+    paths = [f"big/f{i:05}.txt" for i in range(19748)]
     body = json.dumps({"paths": paths, "truncated": True})
     page.route(
         PATHS, lambda route: route.fulfill(content_type="application/json", body=body)
     )
     open_panel(page, site, CHAT, BROWSE)
-    page.fill(FILTER, "f19999")
-    expect(found(page)).to_have_text(["f19999.txt"])
+    page.fill(FILTER, "f19747")
+    expect(found(page)).to_have_text(["f19747.txt"])
     expect(page.locator(FOOT)).to_have_text(
-        "1 file in this workspace · first 20,000 files searched"
+        "1 match · only part of the workspace searched"
     )
     page.fill(FILTER, "nothing-like-it")
-    expect(page.locator(FOOT)).to_have_text("first 20,000 files searched")
+    expect(page.locator(FOOT)).to_have_text("only part of the workspace searched")
 
 
 def test_a_run_that_made_a_file_brings_it_into_the_results(
@@ -328,6 +330,29 @@ def test_leaving_a_file_opened_from_the_results_gives_the_keys_back_to_them(
     expect(box).to_have_attribute("aria-activedescendant", "files-go-2")
 
 
+def test_the_pointer_moves_the_active_result_so_one_row_looks_picked(
+    page: Any, site: Site
+) -> None:
+    open_panel(page, site, CHAT, BROWSE)
+    box = page.locator(FILTER)
+    box.fill("re")
+    expect(found(page)).to_have_count(4)
+    option(page, 2).hover()
+    expect(box).to_have_attribute("aria-activedescendant", "files-go-2")
+    expect(option(page, 2)).to_have_attribute("aria-selected", "true")
+    expect(option(page, 0)).to_have_attribute("aria-selected", "false")
+    box.press("ArrowDown")  # the keys go on from there; the pointer stays put
+    expect(box).to_have_attribute("aria-activedescendant", "files-go-3")
+    shade = "e => getComputedStyle(e).backgroundColor"
+    plain = option(page, 1).evaluate(shade)  # never picked: no fade under way
+    expect(option(page, 2)).to_have_css(
+        "background-color", plain
+    )  # hovered, not picked
+    assert option(page, 3).evaluate(shade) != plain
+    box.press("Enter")
+    expect(page.locator(NAME)).to_have_text("one.txt")
+
+
 def test_a_click_on_a_result_opens_it(page: Any, site: Site) -> None:
     open_panel(page, site, CHAT, BROWSE)
     page.fill(FILTER, "guide")
@@ -394,7 +419,9 @@ def test_cmd_p_from_the_composer_opens_the_files_tab_on_its_filter(
     expect(page.locator("#prompt")).to_have_value("")  # nothing typed there
 
 
-def test_cmd_p_is_not_taken_from_an_open_dialog(page: Any, site: Site) -> None:
+def test_cmd_p_over_an_open_dialog_does_nothing_and_never_prints(
+    page: Any, site: Site
+) -> None:
     load(page, f"{site.url}?session={CHAT}")
     expect(page.locator("#files-btn")).to_have_attribute("aria-expanded", "false")
     page.locator("#prompt").blur()
@@ -402,8 +429,21 @@ def test_cmd_p_is_not_taken_from_an_open_dialog(page: Any, site: Site) -> None:
     expect(page.locator("dialog[open]")).to_contain_text("Keyboard shortcuts")
     watch_p(page)
     page.keyboard.press(f"{mod(page)}+p")
-    assert page.evaluate("window.__goTaken") is False
+    assert page.evaluate("window.__goTaken") is True  # no print dialog either
+    expect(page.locator("dialog[open]")).to_be_visible()
     expect(page.locator("#files-btn")).to_have_attribute("aria-expanded", "false")
+
+
+def test_collapse_all_steps_aside_while_results_show(page: Any, site: Site) -> None:
+    open_panel(page, site, CHAT, BROWSE)
+    row(page, "docs").click()
+    collapse = page.locator("#files-collapse")
+    expect(collapse).to_be_visible()
+    page.fill(FILTER, "guide")
+    expect(found(page)).to_have_text(["guide.md"])
+    expect(collapse).to_be_hidden()  # nothing folded to collapse
+    page.fill(FILTER, "")
+    expect(collapse).to_be_visible()
 
 
 # ---- Changes ------------------------------------------------------------------------

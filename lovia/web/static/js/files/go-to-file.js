@@ -20,10 +20,10 @@ export const GO_SHOWN = 50; // results drawn at most; the footer counts the rest
 
 /**
  * What the search shows: the wait for the list, its failure, or the results.
- * `of`: how many files the list holds when the server cut it short, else null.
+ * `cut`: the server cut the list short.
  * @typedef {{ kind: 'go', wait: true }
  *   | { kind: 'go', failed: string }
- *   | { kind: 'go', hits: Hit[], active: number, total: number, of: number | null }} GoView
+ *   | { kind: 'go', hits: Hit[], active: number, total: number, cut: boolean }} GoView
  */
 
 /**
@@ -75,24 +75,26 @@ export function goView(list, query, { active, open, failed }) {
     hits,
     active: Math.max(0, found.paths.indexOf(/** @type {string} */ (active))),
     total: found.total,
-    of: list.truncated ? list.paths.length : null,
+    cut: list.truncated,
   };
 }
 
 /**
  * The footer's lines, as message keys: how many files matched (and how many
- * of them show), and — the server cut the list short — that only its first
- * files were searched. Nothing matched: only the latter.
- * @param {{ total: number, shown: number, of: number | null }} o
+ * of them show), and — the server cut the list short — that only part of the
+ * workspace was searched. No count of what the list held: directories count
+ * toward the server's cap, so it would be neither the cap nor the folder's
+ * size. Nothing matched: only the latter.
+ * @param {{ total: number, shown: number, cut: boolean }} o
  * @returns {[string, Record<string, number>][]}
  */
-export function goFoot({ total, shown, of }) {
+export function goFoot({ total, shown, cut }) {
   /** @type {[string, Record<string, number>][]} */
   const out = [];
   if (total === 1) out.push(['files.goFoundOne', {}]);
   else if (total > shown) out.push(['files.goFoundSome', { n: total, shown }]);
   else if (total) out.push(['files.goFound', { n: total }]);
-  if (of !== null) out.push(['files.goCut', { n: of }]);
+  if (cut) out.push(['files.goCut', {}]);
   return out;
 }
 

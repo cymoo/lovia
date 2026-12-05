@@ -72,7 +72,7 @@ test('goView waits for the list, says why it failed, else lists the results', ()
   ]);
   assert.equal(v.active, 0);
   assert.equal(v.total, 1);
-  assert.equal(v.of, null);
+  assert.equal(v.cut, false);
 });
 
 test('goView keeps the keys on their result by path, and the first when it went', () => {
@@ -81,7 +81,7 @@ test('goView keeps the keys on their result by path, and the first when it went'
   assert.equal(at('src/app/core/main.py').active, 1);
   assert.equal(at('gone.md').active, 0);
   assert.equal(at(null).active, 0);
-  assert.equal(at(null).of, PATHS.length); // the list was cut: how many it holds
+  assert.equal(at(null).cut, true); // the server cut the list short
   // A root file has no folder to show.
   assert.deepEqual(goView(list, 'read', { active: null, open: null, failed: null }).hits[0].dir, []);
 });
@@ -94,15 +94,16 @@ test('goView shows at most GO_SHOWN and counts them all', () => {
 });
 
 test('the footer counts the matches and says when the list was cut', () => {
-  assert.deepEqual(goFoot({ total: 4, shown: 4, of: null }), [['files.goFound', { n: 4 }]]);
-  assert.deepEqual(goFoot({ total: 1, shown: 1, of: null }), [['files.goFoundOne', {}]]);
-  assert.deepEqual(goFoot({ total: 312, shown: 50, of: null }), [['files.goFoundSome', { n: 312, shown: 50 }]]);
-  assert.deepEqual(goFoot({ total: 0, shown: 0, of: null }), []);
-  assert.deepEqual(goFoot({ total: 2, shown: 2, of: 20000 }), [
+  assert.deepEqual(goFoot({ total: 4, shown: 4, cut: false }), [['files.goFound', { n: 4 }]]);
+  assert.deepEqual(goFoot({ total: 1, shown: 1, cut: false }), [['files.goFoundOne', {}]]);
+  assert.deepEqual(goFoot({ total: 312, shown: 50, cut: false }), [['files.goFoundSome', { n: 312, shown: 50 }]]);
+  assert.deepEqual(goFoot({ total: 0, shown: 0, cut: false }), []);
+  // Cut: no count of what the list held (directories count toward the cap).
+  assert.deepEqual(goFoot({ total: 2, shown: 2, cut: true }), [
     ['files.goFound', { n: 2 }],
-    ['files.goCut', { n: 20000 }],
+    ['files.goCut', {}],
   ]);
-  assert.deepEqual(goFoot({ total: 0, shown: 0, of: 20000 }), [['files.goCut', { n: 20000 }]]);
+  assert.deepEqual(goFoot({ total: 0, shown: 0, cut: true }), [['files.goCut', {}]]);
 });
 
 test('the filter’s keys: the arrows, Enter and Esc; never with a modifier or mid-composition', () => {

@@ -320,7 +320,8 @@ let _tabsFitted = '';
 function drawHead() {
   if (!els.btn) return; // not wired up (yet)
   const { added, removed } = state.stat;
-  const collapse = state.mode === 'browse' && tree.open.size > 0;
+  // Not over Go to file's results: there is no tree there to fold.
+  const collapse = state.mode === 'browse' && tree.open.size > 0 && !searching();
   // A replacement template may leave the head or the filter out.
   if (els.head) {
     drawPanelHead(
@@ -1059,6 +1060,12 @@ const listActions = {
   },
   retry: () => void (searching() ? fetchPaths() : refresh()),
   pick: (path) => pickGo(path),
+  // One picked row at a time, as in a quick-open list: the pointer moves it
+  // (on a move, not on a row scrolled under a still pointer).
+  goHover: (path) => {
+    go.active = path;
+    drawList();
+  },
   goMenu: (path, e) => rowMenu({ path, is_dir: false }, e, /** @type {HTMLElement} */ (e.currentTarget)),
 };
 
@@ -2117,12 +2124,13 @@ export function initFiles() {
     if (act === 'leave') leaveViewer();
     else if (act === 'close') setOpen(false);
   });
-  // Go to file, from anywhere but a dialog. Never the browser's print dialog
-  // instead; without a workspace there is nothing to go to, and it prints.
+  // Go to file, from anywhere but a dialog — and over a dialog nothing, not
+  // the browser's print dialog either. Without a workspace there is nothing
+  // to go to, and it prints.
   document.addEventListener('keydown', (e) => {
-    if (!isGoShortcut(e, MAC) || !state.available || document.querySelector(':modal')) return;
+    if (!isGoShortcut(e, MAC) || !state.available) return;
     e.preventDefault();
-    goToFile();
+    if (!document.querySelector(':modal')) goToFile();
   });
 
   store.on('agents-loaded', updateVisibility);

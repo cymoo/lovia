@@ -6138,6 +6138,11 @@ body.lv-files-resizing {
   min-height: 1lh;
   text-align: left; /* still cut on the left (rtl), but set from the left */
 }
+/* The pointer moves the selected row (files.js goHover): hover itself draws
+   nothing, or the keys moving on would leave two rows looking picked. */
+.lv-files-go-row:hover:not(.lv-active) {
+  background: none;
+}
 .lv-files-go-row[aria-selected="true"]:not(.lv-active) {
   background: var(--lv-sidebar-hover);
 }

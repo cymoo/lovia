@@ -32,6 +32,7 @@ import { goFoot } from './go-to-file.js';
  * @property {() => void} retry
  * @property {(path: string) => void} pick A result's click.
  * @property {(path: string, e: MouseEvent) => void} goMenu A result's right-click: a file row's menu.
+ * @property {(path: string) => void} goHover The pointer moved over a result: it becomes the active one.
  */
 
 /** One line: the full path, then size, time and the rest. @param {Row} row */
@@ -240,7 +241,7 @@ const failedNote = (message, on) => html`
 function GoList({ view, on }) {
   if ('wait' in view) return html`<div class="lv-files-empty">${t('files.searching')}</div>`;
   if ('failed' in view) return failedNote(view.failed, on);
-  const foot = goFoot({ total: view.total, shown: view.hits.length, of: view.of })
+  const foot = goFoot({ total: view.total, shown: view.hits.length, cut: view.cut })
     .map(([key, nums]) => {
       /** @type {Record<string, string>} */
       const params = {};
@@ -266,6 +267,7 @@ function GoList({ view, on }) {
             data-path=${hit.path}
             title=${hit.path}
             onClick=${() => on.pick(hit.path)}
+            onMouseMove=${() => i !== view.active && on.goHover(hit.path)}
             onContextMenu=${(/** @type {MouseEvent} */ e) => on.goMenu(hit.path, e)}
           >
             <span class="lv-file-row-icon">

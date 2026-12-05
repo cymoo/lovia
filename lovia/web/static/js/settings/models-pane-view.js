@@ -89,12 +89,28 @@ const own = (fn) => (/** @type {MouseEvent} */ e) => {
  *   onDuplicated: (id: string) => void, focusOn: (to: FocusTo) => void }} props
  */
 function ModelRow({ row, index, off, onOpen, onDuplicated, focusOn }) {
-  const duplicate = own(async () => {
-    // A server-side copy (the key never reaches the page): the way to keep
-    // a second parameter set — say, thinking off for aux — on one endpoint.
-    const out = await api.duplicateModel(row.id);
-    await loadConfig();
-    onDuplicated(out.id);
+  // Duplicate is disabled while its copy is made (as Save and Test are),
+  // which drops a keyboard user's focus: given back if the copy fails.
+  const [copying, setCopying] = useState(false);
+  const refocus = useRef(/** @type {HTMLElement | null} */ (null));
+  useLayoutEffect(() => {
+    if (refocus.current && focusLost()) refocus.current.focus();
+    refocus.current = null;
+  });
+  const duplicate = own(async (button) => {
+    setCopying(true);
+    try {
+      // A server-side copy (the key never reaches the page): the way to keep
+      // a second parameter set — say, thinking off for aux — on one endpoint.
+      const out = await api.duplicateModel(row.id);
+      await loadConfig();
+      onDuplicated(out.id);
+    } catch (err) {
+      refocus.current = button;
+      throw err;
+    } finally {
+      setCopying(false);
+    }
   });
   const remove = own(async (button) => {
     if (!(await confirmDialog(t('cfg.deleteConfirm', { name: row.name })))) {
@@ -136,7 +152,7 @@ function ModelRow({ row, index, off, onOpen, onDuplicated, focusOn }) {
         <div class="lv-model-row-meta">${row.meta}</div>
       </div>
       <div class="lv-model-row-actions">
-        <${GhostButton} label=${t('cfg.duplicate')} disabled=${off} onClick=${duplicate} />
+        <${GhostButton} label=${t('cfg.duplicate')} disabled=${off || copying} onClick=${duplicate} />
         ${!row.isDefault &&
         html`
           <${GhostButton} label=${t('cfg.makeDefault')} disabled=${off} onClick=${makeDefaultHere} />

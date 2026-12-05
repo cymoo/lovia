@@ -121,7 +121,15 @@ export function openMenu(at, items, { align = 'end', owner } = {}) {
   };
   menu.addEventListener('keydown', onKey);
   document.addEventListener('pointerdown', onPress, true);
-  window.addEventListener('scroll', close, true);
+  // A scroll event fires at the next frame, so one made before the menu
+  // opened can still arrive: Tab onto a half-hidden opener scrolls it into
+  // view, and Enter may follow within that frame. Chromium stamps the event
+  // when the scroll happens; such a scroll is not a move away from the menu.
+  const opened = performance.now();
+  const onScroll = (/** @type {Event} */ e) => {
+    if (e.timeStamp >= opened) close();
+  };
+  window.addEventListener('scroll', onScroll, true);
   window.addEventListener('resize', close);
 
   function close() {
@@ -129,7 +137,7 @@ export function openMenu(at, items, { align = 'end', owner } = {}) {
     _closeMenu = null;
     _menuOwner = undefined;
     document.removeEventListener('pointerdown', onPress, true);
-    window.removeEventListener('scroll', close, true);
+    window.removeEventListener('scroll', onScroll, true);
     window.removeEventListener('resize', close);
     opener?.setAttribute('aria-expanded', 'false');
     render(null, menu);

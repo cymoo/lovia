@@ -29,7 +29,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..agent import Agent
@@ -572,6 +572,23 @@ def _run_model(deps: "RouterDeps") -> Callable[[RunContext[Any]], str | None]:
         return ctrl.chat_model if ctrl is not None else None
 
     return current_model
+
+
+def _carry_over(
+    old: "Mapping[str, Agent[Any]]", new: "Mapping[str, Agent[Any]]"
+) -> None:
+    """Hand the children a served agent's Subagents still run on to its
+    rebuild of the same key: the very tables, so a child that ends later
+    leaves the new plugin's too, and its task stays strongly held."""
+    for key, agent in new.items():
+        before = old.get(key)
+        if before is None:
+            continue
+        was = [p for p in before.plugins if isinstance(p, Subagents)]
+        now = [p for p in agent.plugins if isinstance(p, Subagents)]
+        for prev, plugin in zip(was, now):
+            plugin._running = prev._running
+            plugin._detached = prev._detached
 
 
 def _reachable(roots: "Iterable[Agent[Any]]") -> list["Agent[Any]"]:

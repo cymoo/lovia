@@ -1201,6 +1201,152 @@ async def test_failed_child_delivers_failure_report() -> None:
     assert any("[subagent t1: failed]" in t for t in texts)
 
 
+async def test_a_settings_save_keeps_the_running_children_the_parents(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """A save rebuilds the agents: the new assistant's Subagents still lists,
+    steers and counts a child the old one started, and its end clears it."""
+    from lovia.web.config import (
+        AssistantConfig,
+        ConfigRuntime,
+        LoadedConfig,
+        ModelProfile,
+        WebConfig,
+        storage,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    gate = asyncio.Event()
+    scripts = iter(
+        [
+            [call("spawn_subagent", {"prompt": "dig"}), text("started")],
+            [
+                call("send_to_subagent", {"id": "t1", "message": "be brief"}),
+                text("ok"),
+                text("noted"),  # the report's run
+            ],
+        ]
+    )
+    built: list[Agent[Any]] = []
+
+    def build(config: WebConfig) -> tuple[dict[str, Agent[Any]], None]:
+        child = Agent(
+            name="researcher",
+            model=GatedProvider(ScriptedProvider([text("found")]), gate),
+        )
+        model = ScriptedProvider(next(scripts))
+        built.append(Agent(name="lovia", model=model, plugins=[Subagents(child)]))
+        return {"lovia": built[-1]}, None
+
+    config = WebConfig(
+        assistant=AssistantConfig(memory=False, subagents=False),
+        models=[ModelProfile(id="chat", model="openai:m", api_key="sk-test-1234")],
+    )
+    path = storage.config_path(tmp_path / "home")
+    loaded = LoadedConfig(config, path, storage.display_path(path), exists=False)
+    runtime = ConfigRuntime(loaded=loaded, store=ChatStore.in_memory())
+    monkeypatch.setattr(runtime, "build", build)
+    deps = create_app(
+        {}, store=runtime.store, config_runtime=runtime, titles=False
+    ).state.deps
+    await runtime.apply(config, persist=False)
+    await deps.store.upsert("s1", agent="lovia", title="chat")
+
+    async def run(message: str) -> None:
+        await deps.supervisor.start(
+            session_id="s1",
+            agent=deps.agents["lovia"],
+            input=message,
+            is_new=False,
+            title_message=None,
+            autostart=True,
+            source="user",
+        )
+        await _poll(lambda: _none(deps.supervisor.get("s1")))
+
+    await run("go")
+    await _task_of(deps, "s1", live=True)
+    await runtime.apply(config, persist=False)  # a Settings save
+    old, new = ([p for p in a.plugins if isinstance(p, Subagents)][0] for a in built)
+    assert new is not old and new._running is old._running
+    assert list(new._running["s1"]) == ["t1"]
+
+    await run("status?")
+    provider = built[1].model
+    assert isinstance(provider, ScriptedProvider)
+    assert any(
+        "Background subagents running: t1 researcher" in str(e.content)
+        for e in provider.calls[0]
+    )
+    (rec,) = new._running["s1"].values()
+    assert [item.content for item in rec.mailbox.pending()] == ["be brief"]
+
+    gate.set()
+
+    async def reported() -> bool:
+        run = await deps.store.latest_run_for("subagent-report:t1")
+        return run is not None and run.status == "completed"
+
+    await _poll(reported)
+    assert new._running == {} and not new._detached
+
+
+async def test_a_follow_up_after_a_rebuild_runs_on_the_new_child() -> None:
+    """A run that saw t1 running across a rebuild continues it once it ends:
+    on the child the current configuration has, not the one it was spawned
+    on (old tools, a provider retired with the old agents)."""
+    from lovia import InMemorySession, Runner
+    from lovia.messages import Usage
+    from lovia.plugins.subagents import ChildSpec
+    from lovia.runtime.result import RunResult
+    from lovia.web.subagents import _carry_over
+
+    gate = asyncio.Event()
+    specs: list[ChildSpec] = []
+
+    async def run_child(spec: ChildSpec) -> RunResult:
+        specs.append(spec)
+        if len(specs) == 1:
+            await gate.wait()
+        return RunResult(output="r", entries=[], usage=Usage(), turns=1)
+
+    async def deliver(report: SubagentReport) -> None:
+        pass
+
+    @tool
+    async def release(ctx: RunContext[Any]) -> str:
+        """Let the first leg finish."""
+        gate.set()
+        return "released"
+
+    def parent(child: Agent[Any], *steps: Any) -> Agent[Any]:
+        plugin = Subagents(child, run_child=run_child, deliver=deliver)
+        model = ScriptedProvider([*steps, text("ok")])
+        return Agent(name="bot", model=model, tools=[release], plugins=[plugin])
+
+    old_child = Agent(name="researcher", model=ScriptedProvider([]))
+    new_child = Agent(name="researcher", model=ScriptedProvider([]))
+    old = parent(old_child, call("spawn_subagent", {"prompt": "dig"}))
+    new = parent(
+        new_child,
+        call("release", {}),
+        call("wait_subagents", {"ids": ["t1"]}),
+        call("send_to_subagent", {"id": "t1", "message": "more"}),
+    )
+    session = InMemorySession()
+    await Runner.run(old, "go", session=session, session_id="s1")
+    _carry_over({"bot": old}, {"bot": new})
+    await Runner.run(new, "again", session=session, session_id="s1")
+
+    async def followed() -> bool:
+        return len(specs) == 2
+
+    await _poll(followed)
+    first, follow = specs
+    assert first.agent.model is old_child.model
+    assert follow.continues and follow.agent.model is new_child.model
+
+
 class _FailingCall:
     """Says when its call starts, holds it until ``release``, then fails."""
 

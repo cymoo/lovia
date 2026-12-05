@@ -113,6 +113,16 @@ import {
   viewHistory,
   viewVersion,
 } from './chat-view-state.js';
+import {
+  guardSwap,
+  holdAnchor,
+  initChatScroll,
+  resumeAutoScroll,
+  scrollBtn,
+  scrollDown,
+  swapLanded,
+  viewAnchor,
+} from './chat-scroll.js';
 import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './composer/chat-attachments.js';
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
@@ -717,9 +727,6 @@ function updateToolResult(id, result, isError, images) {
   setToolResult(node, result, isError, images, true);
   if (node.classList.contains('lv-tool--ui')) scrollDown(); // a component adds height
 }
-
-const STICKY_SCROLL_PX = 160;
-const USER_SCROLL_PAUSE_MS = 900;
 
 // ---- The plan (Todo plugin): drawn by plan.js ------------------------------
 // A call is a plan update by its own outcome, never by its tool's name (the
@@ -1984,54 +1991,6 @@ async function loadEarlierHistory() {
   if (anchor) holdAnchor(el, anchor);
 }
 
-// What the reader scrolls the transcript with (a script's scrollTop is not).
-const READER_SCROLLS = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
-
-/**
- * Keep the turn the reader was at where it was, over the next frames: not by
- * the height the redraw added, nor through the browser's own anchoring. An
- * assistant turn off screen counts a placeholder height (content-visibility)
- * until it is laid out, and the browser keeps the reply above the turn still
- * while it shrinks to its own. Let go once the reader scrolls.
- * @param {HTMLElement} el The transcript.
- * @param {{ turn: string, offset: number }} anchor
- */
-function holdAnchor(el, anchor) {
-  const turn = el.querySelector(`.lv-turn[data-user-turn="${anchor.turn}"]`);
-  if (!turn) return;
-  let frames = 30; // the turns near the view lay out within a few
-  const letGo = () => {
-    frames = 0;
-    for (const type of READER_SCROLLS) el.removeEventListener(type, letGo);
-  };
-  for (const type of READER_SCROLLS) el.addEventListener(type, letGo, { passive: true });
-  const hold = () => {
-    if (frames-- <= 0 || !turn.isConnected) return letGo();
-    el.scrollTop += turn.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
-    _lastScrollTop = el.scrollTop;
-    requestAnimationFrame(hold);
-  };
-  requestAnimationFrame(hold);
-}
-
-/**
- * The user turn the reader is at — the last one starting at or above the
- * view's top, else the first — and where it sits relative to that top.
- * @param {HTMLElement} el The transcript.
- * @returns {{ turn: string, offset: number } | null}
- */
-function viewAnchor(el) {
-  const top = el.getBoundingClientRect().top;
-  /** @type {{ turn: string, offset: number } | null} */
-  let found = null;
-  for (const turn of el.querySelectorAll('.lv-turn.lv-user[data-user-turn]')) {
-    const offset = turn.getBoundingClientRect().top - top;
-    if (found && offset > 0) break;
-    found = { turn: /** @type {HTMLElement} */ (turn).dataset.userTurn ?? '', offset };
-  }
-  return found;
-}
-
 function renderHistoryWindow({ stickBottom }) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl) return;
@@ -2044,9 +2003,9 @@ function renderHistoryWindow({ stickBottom }) {
   // releases the flag, so it's ignored. Without this, switching back to a
   // still-streaming chat rendered its snapshot and then never re-pinned to the
   // live tail.
-  _programmaticScroll = true;
+  guardSwap();
   transcriptEl.innerHTML = '';
-  if (stickBottom) _resumeAutoScroll();
+  if (stickBottom) resumeAutoScroll();
   resetChatView();
 
   // From the FULL history, whatever the window: each call's result, each
@@ -2207,14 +2166,7 @@ function renderHistoryWindow({ stickBottom }) {
   renderAllMessageActions(); // the replies were still marked streaming above
   store.bubble = null;
   closeBody();
-  if (stickBottom) {
-    // Land at the bottom now (content is static at this point) and record it as
-    // _lastScrollTop so the swap's async scroll event reads as "no movement";
-    // then release the guard next frame. Live deltas re-pin via scrollDown().
-    transcriptEl.scrollTop = transcriptEl.scrollHeight;
-    _lastScrollTop = transcriptEl.scrollTop;
-  }
-  requestAnimationFrame(() => { _programmaticScroll = false; });
+  swapLanded(transcriptEl, stickBottom);
   updateRegenButton();
   updateEditButton();
   drawHistoryTail();
@@ -2235,96 +2187,8 @@ function drawHistoryTail() {
   else maybeRestoreFollowups(viewHistory.entries);
 }
 
-// ---- Scroll ------------------------------------------------------------
-let _stickToBottom = true;
-let _programmaticScroll = false;
-let _scrollFrame = null;
-let _userScrollPauseUntil = 0;
-let _lastScrollTop = 0;
-const scrollBtn = document.getElementById('scroll-bottom');
-function _isAtBottom() {
-  const el = document.getElementById('transcript');
-  if (!el) return true;
-  return el.scrollHeight - el.scrollTop - el.clientHeight < STICKY_SCROLL_PX;
-}
-function updateScrollButton() {
-  scrollBtn?.classList.toggle('lv-visible', !_isAtBottom());
-}
-function _isUserScrollPaused() {
-  return Date.now() < _userScrollPauseUntil;
-}
-function _pauseAutoScroll() {
-  if (_scrollFrame) {
-    cancelAnimationFrame(_scrollFrame);
-    _scrollFrame = null;
-  }
-  _stickToBottom = false;
-  _userScrollPauseUntil = Date.now() + USER_SCROLL_PAUSE_MS;
-}
-function _resumeAutoScroll() {
-  _userScrollPauseUntil = 0;
-  _stickToBottom = true;
-  const el = document.getElementById('transcript');
-  if (el) _lastScrollTop = el.scrollTop;
-}
-function scrollDown() {
-  if (!_stickToBottom || _isUserScrollPaused() || _scrollFrame) return;
-  _scrollFrame = requestAnimationFrame(() => {
-    _scrollFrame = null;
-    if (!_stickToBottom || _isUserScrollPaused()) return;
-    const el = document.getElementById('transcript');
-    if (!el) return;
-    _programmaticScroll = true;
-    el.scrollTop = el.scrollHeight;
-    requestAnimationFrame(() => {
-      _programmaticScroll = false;
-      _lastScrollTop = el.scrollTop;
-      _stickToBottom = !_isUserScrollPaused() && _isAtBottom();
-      updateScrollButton();
-    });
-  });
-}
-const transcriptEl = document.getElementById('transcript');
-transcriptEl?.addEventListener('wheel', (e) => {
-  if (e.deltaY < 0) {
-    _pauseAutoScroll();
-  } else {
-    requestAnimationFrame(() => {
-      if (_isAtBottom()) _resumeAutoScroll();
-    });
-  }
-}, { passive: true });
-transcriptEl?.addEventListener('scroll', () => {
-  if (_programmaticScroll) return;
-  const current = transcriptEl.scrollTop;
-  // Up, yet still at the very end: the view grew (the composer shrank — a
-  // tray, the plan line or its list) and the browser refit scrollTop to it.
-  // A reader scrolling up always leaves the end.
-  const atEnd = transcriptEl.scrollHeight - current - transcriptEl.clientHeight < 1;
-  const movedUp = current < _lastScrollTop && !atEnd;
-  const movedDown = current > _lastScrollTop;
-  _lastScrollTop = current;
-
-  if (movedUp) {
-    _pauseAutoScroll();
-  } else if (_isAtBottom() && (movedDown || !_isUserScrollPaused())) {
-    _resumeAutoScroll();
-  } else {
-    _stickToBottom = false;
-  }
-  updateScrollButton();
-}, { passive: true });
-
-scrollBtn?.addEventListener('click', () => {
-  _resumeAutoScroll();
-  scrollDown();
-});
-// Swapping the transcript's content (a new chat, another chat's history)
-// fires no scroll event: without this the button outlives the scrolled-up
-// chat it was shown for.
-if (transcriptEl) {
-  new MutationObserver(updateScrollButton).observe(transcriptEl, { childList: true });
-}
+// ---- Scroll: following the end, the jump button (chat-scroll.js) ---------
+initChatScroll();
 
 // ---- SSE ---------------------------------------------------------------
 // The stream on screen (run-session.js): what it has seen of its run. Each
@@ -3206,7 +3070,7 @@ async function showStream(
   let cancelled = false;
   const flags = { readFailed: false };
 
-  _resumeAutoScroll();
+  resumeAutoScroll();
   _streamAbortController = new AbortController();
 
   try {
@@ -3371,7 +3235,7 @@ export function resetChatForNewSession() {
   resetChatView();
   renderEmptyState();
   hideContextMeter();
-  _resumeAutoScroll(); // after the swap, so the reset's scroll event is a no-op
+  resumeAutoScroll(); // after the swap, so the reset's scroll event is a no-op
 }
 
 /**
@@ -4021,7 +3885,7 @@ export async function sendText(message) {
     toast(t('task.viewOnly'), { key: 'view-only' });
     return;
   }
-  _resumeAutoScroll();
+  resumeAutoScroll();
   if (!store.streaming) {
     if (!(await ensureLinked())) return;
     document.getElementById('empty-state')?.remove();
@@ -4039,7 +3903,7 @@ export async function sendText(message) {
  */
 async function steerNow(message, attachments = []) {
   if (viewOnly()) return;
-  _resumeAutoScroll();
+  resumeAutoScroll();
   const sid = store.sessionId;
   const after = shownRunId();
   const { node, outcome } = await steer(message, attachments);
@@ -4140,7 +4004,7 @@ let _viewReady = true;
 async function steerQueued(sid, id) {
   const taken = sendQueue.withdraw(sid, id);
   if (!taken) return;
-  _resumeAutoScroll();
+  resumeAutoScroll();
   const { node, outcome } = await steer(taken.item.text, taken.item.attachments);
   if (outcome === 'accepted') return;
   if (outcome === 'unknown') {
@@ -4179,7 +4043,7 @@ function sendQueued(sid, { text, attachments }) {
       return;
     }
     document.getElementById('empty-state')?.remove();
-    _resumeAutoScroll();
+    resumeAutoScroll();
     const node = appendUserTurn(text, { queued: true, attachments });
     void runStream(text, attachmentPayload(attachments), {
       busy: 'reject',
@@ -4560,7 +4424,7 @@ export function initComposer() {
     renderAttachTray();
     updateSendEnabled();
     clearDraft();
-    _resumeAutoScroll();
+    resumeAutoScroll();
 
     document.getElementById('empty-state')?.remove();
     appendUserTurn(message, { attachments });

@@ -72,9 +72,6 @@ class _Watch:
     # Who stopped a command from outside its run: the user, its task's end,
     # or a rewind.
     stopped_by: dict[str, EndedBy] = field(default_factory=dict)
-    # The tool call that started each command: a rewind that cuts the call
-    # stops the command. Kept here only: no command outlives its session.
-    started_by: dict[str, str] = field(default_factory=dict)
     # What each command does, as the model said starting it (shell's
     # `description`): the engine keeps no such thing.
     titles: dict[str, str] = field(default_factory=dict)
@@ -160,16 +157,11 @@ class ProcessWatcher:
             task.cancel()
         await asyncio.gather(*notices, return_exceptions=True)
 
-    def mark(
-        self, session_id: str, *, started: str = "", title: str = "", call: str = ""
-    ) -> None:
+    def mark(self, session_id: str, *, started: str = "", title: str = "") -> None:
         """Something in the chat's workspace session may have changed:
-        perhaps command ``started`` started, by tool call ``call``, to do
-        ``title``."""
+        perhaps command ``started`` started, to do ``title``."""
         watch = self._watch(session_id)
         if watch is not None:
-            if started and call:
-                watch.started_by[started] = call
             if started and title:
                 watch.titles[started] = title
                 if started in watch.known:  # seen, and listed, before its title
@@ -528,11 +520,11 @@ class ProcessWatcher:
         self, session_id: str, *, cut: Collection[str] | None = None
     ) -> None:
         """Stop what still runs in a task's chat, its task being over; or,
-        given ``cut``, what those tool calls started in a chat a rewind cut
-        them out of. No exit notice follows, even for a command that exits on
-        its own while this is under way: there is no run left to read one (or
-        none that started it). The session stays open, and each command
-        leaves its record.
+        given ``cut``, the commands of those ids, a rewind having cut the
+        calls that started them out of their chat. No exit notice follows,
+        even for a command that exits on its own while this is under way:
+        there is no run left to read one (or none that started it). The
+        session stays open, and each command leaves its record.
 
         Bounded as a whole: a host that answers slowly (or not at all) holds
         the task's report (or the rewind) up no longer than that."""
@@ -553,28 +545,27 @@ class ProcessWatcher:
             s
             for s in await self._statuses(watch)
             if s.process_id not in watch.stopped_by
-            and (cut is None or watch.started_by.get(s.process_id) in cut)
+            and (cut is None or s.process_id in cut)
         ]
-        if cut is not None:
-            # One that exited on its own a moment ago tells nobody either:
-            # its notice would name a command the chat no longer started.
-            for s in ours:
-                if s.status == "exited":
-                    watch.stopped_by[s.process_id] = reason
         # Also a shell that exited while something it started still holds
-        # its output: that child is the command's too.
+        # its output: that child is the command's too. And, for a rewind, one
+        # that exited on its own with nobody told yet.
         left = [
             s.process_id
             for s in ours
-            if s.status == "running" or (s.status == "exited" and not s.output_closed)
+            if s.status == "running"
+            or (s.status == "exited" and not s.output_closed)
+            or (cut is not None and s.status == "exited" and not s.exit_seen)
         ]
         if not left:
             return
         for process_id in left:
             watch.stopped_by[process_id] = reason
-        stops = await asyncio.gather(
-            *(session.stop_process(p) for p in left), return_exceptions=True
-        )
+        # A rewind stops as the command's reader would (kill_process): its
+        # exit is read, so the status reminder tells the next run's model
+        # nothing of a command its chat no longer started.
+        end = session.stop_process if cut is None else session.kill_process
+        stops = await asyncio.gather(*(end(p) for p in left), return_exceptions=True)
         for stop in stops:
             if isinstance(stop, Exception):
                 log.debug("stopping a process of %s failed: %r", session_id, stop)

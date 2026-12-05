@@ -19,7 +19,9 @@ from lovia.web import create_app, processes  # noqa: E402
 from lovia.web.process_logs import read_record  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 from lovia.web.waiting import find_waiting  # noqa: E402
+from lovia.transcript import InputEntry  # noqa: E402
 from lovia.workspace import Workspace  # noqa: E402
+from lovia.workspace.tools import _process_reminder  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 from .test_processes import _until  # noqa: E402
@@ -158,6 +160,63 @@ async def test_a_cut_task_that_finishes_anyway_reports_nothing(
         assert await deps.session.load(sid) == []
 
 
+async def test_a_rewind_stops_the_follow_up_a_cut_send_started() -> None:
+    # The task was spawned in a kept turn and had finished; the cut turn's
+    # send_to_subagent set it going again.
+    gate = asyncio.Event()
+    child = Agent(
+        name="researcher",
+        model=GatedProvider(ScriptedProvider([text("a"), text("b")]), gate),
+    )
+    script = [
+        call("spawn_subagent", {"prompt": "dig"}),
+        text("bye"),
+        text("noted"),  # the report's run
+        call("send_to_subagent", {"id": "t1", "message": "dig deeper"}),
+        text("bye"),
+        text("noted"),  # a second report's run, should one come
+    ]
+    agent = Agent(
+        name="bot", model=ScriptedProvider(script), plugins=[Subagents(child)]
+    )
+    app = create_app(agent, store=ChatStore.in_memory(), titles=False)
+    deps = app.state.deps
+
+    async def report_runs() -> int:
+        runs = await deps.store.list_runs(source="subagent-report:t1")
+        return sum(r.status == "completed" for r in runs)
+
+    async def reported() -> bool:
+        return await report_runs() == 1
+
+    async with app.router.lifespan_context(app), _client(app) as ac:
+        sid = await _say(ac, "go")
+        gate.set()
+        await _poll(reported)
+        await _poll(lambda: _none(deps.supervisor.get(sid)))
+        gate.clear()
+        await _say(ac, "more", sid)
+        (task,) = await _tasks(deps, sid, 1)  # its second leg, under way
+        turns = [
+            e
+            for e in await deps.session.load(sid)
+            if isinstance(e, InputEntry) and e.role == "user"
+        ]
+        assert [t.content for t in turns][-1] == "more"
+
+        res = await ac.post(
+            f"/api/sessions/{sid}/rewind", json={"user_turn": len(turns) - 1}
+        )
+        assert res.status_code == 200, res.text
+        assert deps.supervisor.get(task.id) is None
+        gate.set()
+        await _poll(lambda: _is(deps, task.id, "cancelled"))
+        await _poll(lambda: _none(deps._task_legs or None))
+        await asyncio.sleep(0.1)
+        assert await report_runs() == 1
+        assert len(await _reports(deps, sid)) == 1  # the kept turn's
+
+
 async def test_a_spawn_cut_before_its_task_started_starts_none() -> None:
     # The spawn's run_deps outlasts its parent run and the rewind: no task
     # chat exists yet for the rewind to stop.
@@ -227,10 +286,13 @@ async def _commands(ac: Any, sid: str) -> list[tuple[str, str | None]]:
 
 
 @posix
+# Some providers reuse call ids across turns: a command is known by the id
+# its result names, not by its call's.
+@pytest.mark.parametrize("ids", [("c1", "c2"), ("c1", "c1")])
 async def test_a_rewind_stops_the_commands_its_cut_turns_started(
-    tmp_path, quick, sent
+    tmp_path, quick, sent, ids: tuple[str, str]
 ) -> None:
-    app = _serving(tmp_path, ("c1", "c2"))
+    app = _serving(tmp_path, ids)
     deps = app.state.deps
     async with app.router.lifespan_context(app), _client(app) as ac:
         sid = await _say(ac, "serve")
@@ -245,25 +307,28 @@ async def test_a_rewind_stops_the_commands_its_cut_turns_started(
         assert res.status_code == 200, res.text
         # Stopped by the time the rewind answers; the kept turn's goes on.
         assert await _commands(ac, sid) == [("running", None), ("killed", "rewind")]
-        cut = (await ac.get(f"/api/sessions/{sid}/processes")).json()[1]
+        kept, cut = (await ac.get(f"/api/sessions/{sid}/processes")).json()
         folder = deps.store.process_log_folder(sid)
         await _until(lambda: read_record(folder, cut["process_id"]))
         record, output = read_record(folder, cut["process_id"])
         assert (record.ended_by, output) == ("rewind", "1\n")
         await asyncio.sleep(0.3)  # several more looks
         assert sent == []
+        # Nor is the next run's model told to read what the cut one left.
+        (reminder,) = _process_reminder(deps.workspaces.get(sid).background_processes())
+        listed = [line.split()[1] for line in reminder.content.splitlines()[2:-1]]
+        assert listed == [kept["process_id"]]
 
 
 @posix
-async def test_a_call_id_the_kept_turns_share_stops_nothing(tmp_path, quick) -> None:
-    # Some providers reuse call ids across turns: the cut call is then not
-    # told from the kept one, and a kept command must not be stopped.
-    app = _serving(tmp_path, (None, None))
+async def test_a_command_the_user_stopped_still_tells_the_model(
+    tmp_path, quick
+) -> None:
+    app = _serving(tmp_path, ("c1", "c2"))
     deps = app.state.deps
     async with app.router.lifespan_context(app), _client(app) as ac:
         sid = await _say(ac, "serve")
-        await _say(ac, "and another", sid)
-        await _until(lambda: deps.processes.running(sid) == 2)
-        res = await ac.post(f"/api/sessions/{sid}/rewind", json={"user_turn": 1})
-        assert res.status_code == 200, res.text
-        assert await _commands(ac, sid) == [("running", None)] * 2
+        (row,) = (await ac.get(f"/api/sessions/{sid}/processes")).json()
+        await deps.processes.stop(sid, row["process_id"])
+        (reminder,) = _process_reminder(deps.workspaces.get(sid).background_processes())
+        assert f"- {row['process_id']} killed" in reminder.content

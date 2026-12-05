@@ -7,6 +7,7 @@ import base64
 import binascii
 import json
 import logging
+import re
 import time
 from typing import Any, cast
 from weakref import WeakValueDictionary
@@ -22,10 +23,8 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 from ...checkpointer import RunSnapshot
 from ...parts import ImagePart
 from ...plugins import todos_from_entries
-from ...plugins.subagents import _STARTED, _spawn_results
 from ...transcript import (
     InputEntry,
-    ToolCallEntry,
     ToolResultEntry,
     TranscriptEntry,
     entries_to_messages,
@@ -116,29 +115,35 @@ def _in_flight(snapshot: RunSnapshot) -> Run:
     return Run(None, list(snapshot.entries))
 
 
+# What a tool result says of the background work its call started: a task
+# leg (spawn_subagent, or send_to_subagent going on with a finished task; see
+# plugins/subagents.py) and a command (the shell tool, workspace/tools.py).
+# By what the result names, not by call id: some providers reuse those.
+# tests/web pins these to the texts.
+_LEG_STARTED = re.compile(
+    r"Subagent t\d+ (?:\(.*?\) started in the background|continues with your "
+    r"message) \[spawn ([0-9a-f]+)\]"
+)
+_COMMAND_STARTED = re.compile(r"started background process (\S+) ")
+
+
 async def _stop_cut_work(
-    deps: RouterDeps,
-    session_id: str,
-    kept: list[TranscriptEntry],
-    cut: list[TranscriptEntry],
+    deps: RouterDeps, session_id: str, cut: list[TranscriptEntry]
 ) -> None:
     """Stop the background work the tool calls in ``cut`` started, a rewind
     having taken them out of the chat: such work belongs to the call that
     started it, and nothing left in the chat would know its report or its
-    exit notice. What the calls in ``kept`` started goes on.
+    exit notice. What the calls of the kept part started goes on.
 
     Never raises: the rewind is done by now."""
-
-    def calls(entries: list[TranscriptEntry]) -> set[str]:
-        return {e.call_id for e in entries if isinstance(e, ToolCallEntry)}
-
+    results = [e.output for e in cut if isinstance(e, ToolResultEntry)]
     try:
-        spawns = {m[3] for _, out in _spawn_results(cut) if (m := _STARTED.match(out))}
+        spawns = {m[1] for out in results if (m := _LEG_STARTED.match(out))}
         if spawns:
             await stop_rewound(deps, session_id, spawns)
-        # Not a call id the kept part has too: some providers reuse them.
-        if started := calls(cut) - calls(kept):
-            await deps.processes.stop_running(session_id, cut=started)
+        commands = {m[1] for out in results if (m := _COMMAND_STARTED.match(out))}
+        if commands:
+            await deps.processes.stop_running(session_id, cut=commands)
     except Exception:  # noqa: BLE001 — best effort
         log.warning(
             "rewind of %s: could not stop what its cut turns started",
@@ -806,8 +811,8 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                 await store.checkpointer.delete(stale)
             await store.clear_active_run_id(session_id, expected=stale)
         removed = 0 if cut is None else await rewind(session_id, keep_entries=cut)
-        kept = entries if cut is None else entries[:cut]
-        await _stop_cut_work(deps, session_id, kept, entries[len(kept) :] + dropped)
+        gone = [] if cut is None else entries[cut:]
+        await _stop_cut_work(deps, session_id, gone + dropped)
         meta = await store.get(session_id)
         now = time.time()
         view, _, _ = await _session_view(

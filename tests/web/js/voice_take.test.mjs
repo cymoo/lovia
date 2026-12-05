@@ -11,7 +11,7 @@ import {
   meantClick,
   micError,
   takeFace,
-} from '../../../lovia/web/static/js/chat/voice-take.js';
+} from '../../../lovia/web/static/js/chat/voice/voice-take.js';
 
 const t = (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
 

@@ -1,4 +1,4 @@
-"""How full the model's context is (``chat/chat-context.js``): the ring by
+"""How full the model's context is (``chat/composer/chat-context.js``): the ring by
 the send button, its detail popover, how it moves through a run and comes
 back on a reload or another chat — and the card a compaction leaves in the
 transcript.

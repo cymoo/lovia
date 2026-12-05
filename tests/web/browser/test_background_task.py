@@ -1,4 +1,4 @@
-"""A subagent task's page in the Files panel's viewer (``files/task-view.js``):
+"""A subagent task's page in the Files panel's viewer (``background/task-view.js``):
 what it was asked, what it is doing, what it reported or how it failed; its
 Stop and its way to the task's own chat; and that a summary answered late is
 not drawn into another task's page.

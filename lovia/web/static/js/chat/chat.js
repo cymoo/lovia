@@ -1,7 +1,7 @@
 // Chat streaming, SSE handling, message rendering.
 import { currentLang, t } from '../core/i18n.js';
 import { store } from '../core/store.js';
-import { draftWorkspaceMode } from './workspace-mode.js';
+import { draftWorkspaceMode } from './composer/workspace-mode.js';
 import { cfg, chatModelSeesImages, sendModel } from '../settings/model-config.js';
 import { draftWorkspaceRoot, ensureLinked, scopeRoot, workspaceName } from '../core/workspaces.js';
 import { toast } from '../ui/toast.js';
@@ -10,7 +10,7 @@ import { copyToClipboard } from '../ui/copy.js';
 import { forkChat, loadSessions, offerToStopTasks } from '../sidebar/sessions.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
-import { changedFile, noteChanged } from '../files/changed-files.js';
+import { changedFile, noteChanged } from './changed-files.js';
 import { icon } from '../ui/icons.js';
 import { enterToSend, openSettings } from '../settings/settings.js';
 import { readFollowups, writeFollowups, dropFollowups } from './followup-cache.js';
@@ -38,12 +38,12 @@ import {
   outcomeText,
   ranAfter,
   scopeList,
-} from './approvals.js';
+} from './approvals/approvals.js';
 import { BlockStream } from './stream-blocks.js';
-import { createSendQueue } from './send-queue.js';
-import { initSkillMenu } from './skill-menu.js';
-import { findCommand, runCommand } from './commands.js';
-import { initFileMenu } from './file-menu.js';
+import { createSendQueue } from './composer/send-queue.js';
+import { initSkillMenu } from './composer/skill-menu.js';
+import { findCommand, runCommand } from './composer/commands.js';
+import { initFileMenu } from './composer/file-menu.js';
 import { removeStep } from './activity.js';
 import { initReadOnlyComposer, viewOnly } from './read-only.js';
 import {
@@ -77,7 +77,7 @@ import {
   setTurnTimestamp,
 } from './chat-dom.js';
 import { appendUserText } from './chat-notices.js';
-import { buildApprovalCard, pauseApprovalCard, setApprovalBadge } from './chat-approvals.js';
+import { buildApprovalCard, pauseApprovalCard, setApprovalBadge } from './approvals/chat-approvals.js';
 import {
   _staleMeterSessions,
   appendContextCompacted,
@@ -87,12 +87,12 @@ import {
   initContextRing,
   noteRunWindow,
   updateContextMeter,
-} from './chat-context.js';
+} from './composer/chat-context.js';
 import { renderEmptyState } from './chat-welcome.js';
 import { pollForTitle, stopTitlePolling } from './chat-title.js';
 import { noteEvent, openStream, requestStop, streamEnd } from './run-session.js';
 import { createHistory, loadEarlier, loadHistory, refetchedHistory } from './history-window.js';
-import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './chat-attachments.js';
+import { drawAttachTray, makeAttachmentsBlock, queuedAttachments } from './composer/chat-attachments.js';
 
 // Tell the Files panel a workspace tool wrote a file (decoupled via store).
 // The same test as the files-changed card, so the two never disagree: a call
@@ -752,7 +752,7 @@ function resetChatView() {
 
 /**
  * @param {{ id: string, name: string, arguments: string, reason?: string, scopes?: string[], granted?: boolean, expires_at?: number | null }} call
- * @param {{ restored?: boolean, draft?: import('./approval-card.js').CardDraft | null }} [opts]
+ * @param {{ restored?: boolean, draft?: import('./approvals/approval-card.js').CardDraft | null }} [opts]
  *   `restored`: drawn with the chat's history, not just asked — no
  *   announcement, no focus. `draft`: what the card starts from.
  */
@@ -903,7 +903,7 @@ function showWaitingCard(call) {
  * may correct a click that came too late); repeating the same outcome keeps
  * what is shown, such as a "remembered" a click added.
  * @param {string} id
- * @param {import('./approvals.js').ApprovalOutcome} outcome
+ * @param {import('./approvals/approvals.js').ApprovalOutcome} outcome
  * @param {string} [title] the badge's tooltip; a sentence for the outcome when omitted
  */
 function decideApproval(id, outcome, title) {
@@ -4204,8 +4204,8 @@ function editQueued(/** @type {string} */ sid, /** @type {number} */ id) {
  * Send a queued message as its own run (busy="reject"): a muted turn until
  * the server admits it, gone if it is refused.
  * @param {string} sid
- * @param {import('./send-queue.js').QueuedItem} item
- * @returns {Promise<import('./send-queue.js').SendResult>}
+ * @param {import('./composer/send-queue.js').QueuedItem} item
+ * @returns {Promise<import('./composer/send-queue.js').SendResult>}
  */
 function sendQueued(sid, { text, attachments }) {
   return new Promise((resolve) => {

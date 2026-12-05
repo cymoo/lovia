@@ -1,7 +1,7 @@
 """What the ``test_composer_complete_*.py`` tests share: ``lovia web`` on the
 model stub of ``_chat_widgets_site.py``, in a folder holding a few files and
 project skills (``.agents/skills``), and how a test reads the composer's
-``/`` and ``@`` menus (``chat/composer-complete.js``).
+``/`` and ``@`` menus (``chat/composer/composer-complete.js``).
 """
 
 from __future__ import annotations

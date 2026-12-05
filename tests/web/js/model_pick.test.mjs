@@ -15,7 +15,7 @@ import {
   pickError,
   pickValue,
   pickedModel,
-} from '../../../lovia/web/static/js/chat/model-pick.js';
+} from '../../../lovia/web/static/js/chat/composer/model-pick.js';
 
 const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
 

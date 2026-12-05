@@ -13,7 +13,7 @@ import {
   csvTable,
   nextSort,
   parseDelimited,
-} from '../../../lovia/web/static/js/files/csv.js';
+} from '../../../lovia/web/static/js/files/viewer/csv.js';
 
 test('parseDelimited reads quotes, doubled quotes and either line end', () => {
   assert.deepEqual(parseDelimited('a,"b,c"\r\n"say ""hi""",d\n', ','), [
@@ -75,7 +75,7 @@ test('nextSort goes ascending, descending, then back to the file', () => {
 });
 
 test('csvOrder sorts numbers by value, text by collation, empties last', () => {
-  const table = /** @type {import('../../../lovia/web/static/js/files/csv.js').CsvTable} */ (
+  const table = /** @type {import('../../../lovia/web/static/js/files/viewer/csv.js').CsvTable} */ (
     csvTable('name,n\nb,10\na,9\nc,100\nd,\n', ',')
   );
   assert.deepEqual(csvOrder(table, NO_SORT), [0, 1, 2, 3]);

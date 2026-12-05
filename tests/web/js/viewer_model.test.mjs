@@ -24,7 +24,7 @@ import {
   sourceAgain,
   viewKey,
   viewerBody,
-} from '../../../lovia/web/static/js/files/viewer-model.js';
+} from '../../../lovia/web/static/js/files/viewer/viewer-model.js';
 
 /** A file on screen, as files.js keeps it. */
 const file = (over = {}) => ({

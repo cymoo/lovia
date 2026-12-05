@@ -48,7 +48,7 @@ const ALLOWED = new Set([
   'core/lovia.js -> render/components.js',
   'core/lovia.js -> render/tool-views.js',
   'core/lovia.js -> chat/message-actions.js',
-  'core/lovia.js -> chat/commands.js',
+  'core/lovia.js -> chat/composer/commands.js',
 ]);
 
 /** @param {string} layer @param {string[]} below The folders `layer` may import. */

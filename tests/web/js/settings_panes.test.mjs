@@ -1,5 +1,5 @@
 // What Settings' small panes decide: About's rows (about-pane.js),
-// Appearance's looks (looks.js) and Assistant's switches (assistant-pane.js).
+// Appearance's looks (appearance-pane.js) and Assistant's switches (assistant-pane.js).
 //
 //   node --test tests/web/js/
 
@@ -17,7 +17,7 @@ import {
   keptLooks,
   nothingToReset,
   readLooks,
-} from '../../../lovia/web/static/js/settings/looks.js';
+} from '../../../lovia/web/static/js/settings/appearance-pane.js';
 
 const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
 

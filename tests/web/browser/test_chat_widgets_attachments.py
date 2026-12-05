@@ -1,4 +1,4 @@
-"""The composer's attachment tray (``chat/chat-attachments.js``, and the
+"""The composer's attachment tray (``chat/composer/chat-attachments.js``, and the
 tray's keeping in ``chat.js``): adding a file, an upload in flight and one
 that fails, removing one, what a send carries and how the sent message
 shows it, which chat's tray an upload answered late lands in, and a tray

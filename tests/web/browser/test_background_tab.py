@@ -1,5 +1,5 @@
 """The Files panel's Background tab and the line over the composer that opens
-it (``files/background.js``): what the chat's commands and tasks are said to be
+it (``background/background.js``): what the chat's commands and tasks are said to be
 doing as they start, run and end; the unseen-failure flag; Stop from a row;
 what a reload keeps; and that a list answered late — or a stop's answer — is
 not drawn over the next chat's.

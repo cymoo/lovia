@@ -1,5 +1,5 @@
 """A subagent task's approvals, offered above the composer of the chat that
-started it (``chat/chat-approvals.js``'s tray): whose each card is, deciding
+started it (``chat/approvals/chat-approvals.js``'s tray): whose each card is, deciding
 there, opening the task instead, a failed decision, and a reload.
 
 The model is a stub in this process (``_approvals_site.py``): the chat's

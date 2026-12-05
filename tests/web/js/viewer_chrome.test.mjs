@@ -18,7 +18,7 @@ const read = (name) =>
 
 const context = { t: (key) => key, store: {}, normalizeRel, isRemote: () => false, diffCounts };
 runInNewContext(
-  `${read('files/originals.js')}\n${read('files/viewer-chrome.js')}\nglobalThis.exported = { viewerChrome, collapseVersions };`,
+  `${read('files/viewer/originals.js')}\n${read('files/viewer/viewer-chrome.js')}\nglobalThis.exported = { viewerChrome, collapseVersions };`,
   context,
 );
 const { viewerChrome, collapseVersions } = context.exported;

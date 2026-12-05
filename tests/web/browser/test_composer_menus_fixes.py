@@ -1,5 +1,5 @@
-"""Fixes to the composer's ``/`` and ``@`` menus (``chat/composer-complete.js``,
-``chat/complete-menu.js``), each pinned by a test that failed before it: a new
+"""Fixes to the composer's ``/`` and ``@`` menus (``chat/composer/composer-complete.js``,
+``chat/composer/complete-menu.js``), each pinned by a test that failed before it: a new
 opening starts on the first option, a command picked with text after it
 keeps that text, the textarea stays a valid textbox, and a tall composer
 leaves the menu inside the window.

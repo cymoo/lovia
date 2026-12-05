@@ -1,5 +1,5 @@
 // Matching a typed query against a workspace's file paths: the composer's `@`
-// menu (chat/file-menu.js) and the Files panel's search (files/go-to-file.js)
+// menu (chat/composer/file-menu.js) and the Files panel's search (files/go-to-file.js)
 // rank the same way. No DOM.
 
 /**

@@ -11,7 +11,7 @@ import {
   latestAgent,
   modeChipFace,
   modeMenuItems,
-} from '../../../lovia/web/static/js/chat/composer-chips.js';
+} from '../../../lovia/web/static/js/chat/composer/composer-chips.js';
 
 const t = (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
 

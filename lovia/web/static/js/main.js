@@ -25,14 +25,14 @@ import {
 } from './sidebar/sessions.js';
 import { enableSchedules } from './schedules/schedules.js';
 import { initFiles } from './files/files.js';
-import { initBackground } from './files/background.js';
+import { initBackground } from './background/background.js';
 import { initModelConfig } from './settings/model-config.js';
-import { initWorkspaceMode } from './chat/workspace-mode.js';
+import { initWorkspaceMode } from './chat/composer/workspace-mode.js';
 import { initWorkspaces } from './core/workspaces.js';
 import { initWorkspaceChip } from './workspaces/chip.js';
-import { initAgentChip } from './chat/agent-chip.js';
+import { initAgentChip } from './chat/composer/agent-chip.js';
 import { initProjectMcp } from './settings/project-mcp.js';
-import { initBuiltinCommands } from './chat/builtin-commands.js';
+import { initBuiltinCommands } from './chat/composer/builtin-commands.js';
 import { initSettings } from './settings/settings.js';
 import { toast } from './ui/toast.js';
 import { createBuildCheck } from './core/build-check.js';
@@ -200,7 +200,7 @@ async function syncVoice(info) {
   const on = !!info?.features?.transcription;
   if (!on && !_voiceOn) return;
   _voiceOn = on;
-  const voice = await import('./chat/voice.js');
+  const voice = await import('./chat/voice/voice.js');
   // Asked again: two answers may have raced, and the last one stands.
   if (_voiceOn) voice.enable(info.take_seconds);
   else voice.disable();

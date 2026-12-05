@@ -1,5 +1,5 @@
-"""The composer's ``@`` menu (``chat/file-menu.js`` on
-``chat/composer-complete.js``) as a user meets it: where it opens, how it
+"""The composer's ``@`` menu (``chat/composer/file-menu.js`` on
+``chat/composer/composer-complete.js``) as a user meets it: where it opens, how it
 matches, what a pick leaves in the text, the note under a cut list, and when
 the workspace's paths are fetched — and what a late answer does.
 

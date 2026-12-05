@@ -9,7 +9,7 @@ import { basePath, request } from './api.js';
 import { getRenderer, registerRenderer } from '../render/components.js';
 import { t } from './i18n.js';
 import { refreshMessageActions, registerMessageAction } from '../chat/message-actions.js';
-import { registerCommand } from '../chat/commands.js';
+import { registerCommand } from '../chat/composer/commands.js';
 import { pageConfig } from './page-config.js';
 import { Registry } from './registry.js';
 import { registerToolView } from '../render/tool-views.js';

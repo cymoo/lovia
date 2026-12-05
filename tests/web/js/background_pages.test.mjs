@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { buildItems } from '../../../lovia/web/static/js/files/background-items.js';
+import { buildItems } from '../../../lovia/web/static/js/background/background-items.js';
 import {
   PAGE_CHARS,
   POLL_MAX_MS,
@@ -19,7 +19,7 @@ import {
   taskBody,
   taskInfo,
   taskStatusText,
-} from '../../../lovia/web/static/js/files/background-pages.js';
+} from '../../../lovia/web/static/js/background/background-pages.js';
 
 const task = (over = {}, run = undefined) => {
   const t = { id: 'a', title: 'Dig', created_at: 100, agent: 'helper', ...over };

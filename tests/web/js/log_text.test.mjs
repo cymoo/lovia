@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createLogText, plainText } from '../../../lovia/web/static/js/files/log-text.js';
+import { createLogText, plainText } from '../../../lovia/web/static/js/background/log-text.js';
 
 /** Everything `chunks` shows: the completed lines, then the unfinished one. */
 function show(chunks, opts) {

@@ -24,7 +24,7 @@ import {
   workspacesOn,
 } from '../core/workspaces.js';
 import { addWorkspaceDialog } from '../workspaces/dialogs.js';
-import { modeChoices, modeGlyph, modeLabel } from '../chat/workspace-mode.js';
+import { modeChoices, modeGlyph, modeLabel } from '../chat/composer/workspace-mode.js';
 import { cls } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { icon } from '../ui/icons.js';

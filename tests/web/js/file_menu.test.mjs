@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { evaluate, plain, settle } from './composer_harness.mjs';
 
 const { atQuery, matchFiles, insertFile, mentionable } = evaluate(
-  ['core/match-files.js', 'chat/file-menu.js'],
+  ['core/match-files.js', 'chat/composer/file-menu.js'],
   ['atQuery', 'matchFiles', 'insertFile', 'mentionable'],
   { store: { on() {} } },
 );
@@ -116,7 +116,7 @@ function paths({ agents = [{ name: 'a', workspace: true }] } = {}) {
       for (const fn of handlers[event] || []) fn(payload);
     },
   };
-  const { loadPaths } = evaluate(['core/match-files.js', 'chat/file-menu.js'], ['loadPaths'], {
+  const { loadPaths } = evaluate(['core/match-files.js', 'chat/composer/file-menu.js'], ['loadPaths'], {
     api: {
       workspacePaths: (where) =>
         new Promise((resolve, reject) => {

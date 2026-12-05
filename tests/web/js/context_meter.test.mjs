@@ -10,7 +10,7 @@ import {
   formatTokens,
   meterFace,
   popoverRows,
-} from '../../../lovia/web/static/js/chat/context-meter.js';
+} from '../../../lovia/web/static/js/chat/composer/context-meter.js';
 
 const t = (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
 

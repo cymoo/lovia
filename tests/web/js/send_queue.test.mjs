@@ -6,11 +6,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createSendQueue } from '../../../lovia/web/static/js/chat/send-queue.js';
+import { createSendQueue } from '../../../lovia/web/static/js/chat/composer/send-queue.js';
 
 /** A scripted server and page: tests set `live`, `records`, `ready`, and
  * queue up what each send answers; `host` overrides any of its hooks.
- * @param {Partial<import('../../../lovia/web/static/js/chat/send-queue.js').QueueHost>} [host] */
+ * @param {Partial<import('../../../lovia/web/static/js/chat/composer/send-queue.js').QueueHost>} [host] */
 function fixture(host = {}) {
   const s = {
     live: /** @type {Array<{ session_id: string, run_id: string }>} */ ([]),

@@ -30,8 +30,8 @@ import { icon } from '../ui/icons.js';
 import { draftWorkspaceRoot, isRemote, scopeRoot } from '../core/workspaces.js';
 import { desktopItems } from '../core/desktop.js';
 import { renderMermaid } from '../render/diagrams.js';
-import * as originals from './originals.js';
-import { NO_SORT, nextSort } from './csv.js';
+import * as originals from './viewer/originals.js';
+import { NO_SORT, nextSort } from './viewer/csv.js';
 import {
   anchorHeading,
   escapeAction,
@@ -46,11 +46,11 @@ import {
   sourceAgain,
   viewKey,
   viewerBody,
-} from './viewer-model.js';
-import { clearViewerBody, drawViewerBody } from './viewer-body-view.js';
-import { previewUpload } from './upload-preview.js';
-import { diffBase, hasChange, viewerChrome } from './viewer-chrome.js';
-import { drawViewerChrome } from './viewer-chrome-view.js';
+} from './viewer/viewer-model.js';
+import { clearViewerBody, drawViewerBody } from './viewer/viewer-body-view.js';
+import { previewUpload } from './viewer/upload-preview.js';
+import { diffBase, hasChange, viewerChrome } from './viewer/viewer-chrome.js';
+import { drawViewerChrome } from './viewer/viewer-chrome-view.js';
 import {
   TREE_PAGE,
   ancestorsOf,
@@ -119,7 +119,7 @@ const state = {
   filter: '',
   wrap: localStorage.getItem('lovia-files-wrap') !== '0', // wrap long lines
   listBeside: localStorage.getItem('lovia-files-list') !== '0', // beside an open file, given room
-  /** @type {import('./viewer-chrome.js').Viewing | null} What the viewer's body shows. */
+  /** @type {import('./viewer/viewer-chrome.js').Viewing | null} What the viewer's body shows. */
   viewing: null,
   // The newest file asked for: the header names it, ahead of `viewing` while
   // its versions are looked up, and an open that another one (or a close)
@@ -132,7 +132,7 @@ const state = {
 /** The viewer's file, when it shows one (not a guest). */
 const fileViewing = () =>
   state.viewing && !state.viewing.guest
-    ? /** @type {import('./viewer-chrome.js').FileView} */ (state.viewing)
+    ? /** @type {import('./viewer/viewer-chrome.js').FileView} */ (state.viewing)
     : null;
 
 // Sum of edit revisions for a path (same relative/absolute matching as
@@ -698,7 +698,7 @@ async function setMode(mode, { restore = true, carry = false } = {}) {
   await refresh();
 }
 
-/** @typedef {import('./viewer-model.js').ParkedFile} ParkedFile */
+/** @typedef {import('./viewer/viewer-model.js').ParkedFile} ParkedFile */
 /** What each tab had open while another one was on. */
 const parked = {
   changes: /** @type {ParkedFile | null} */ (null),
@@ -1502,7 +1502,7 @@ function backToNow(path, view) {
   void openFile(path, { silent: true, view });
 }
 
-/** @type {import('./originals.js').Hooks} */
+/** @type {import('./viewer/originals.js').Hooks} */
 const viewHooks = {
   changed: () => {
     const v = fileViewing();
@@ -1534,7 +1534,7 @@ const viewHooks = {
 /**
  * What the viewer shows now, as a token (viewKey), while `v` is the file on
  * screen. An answer asked for under it is drawn only while it still holds.
- * @param {import('./viewer-chrome.js').FileView} v
+ * @param {import('./viewer/viewer-chrome.js').FileView} v
  * @returns {string | null}
  */
 function shownKey(v) {
@@ -1597,7 +1597,7 @@ async function openFile(path, { silent = false, view = undefined, vid = undefine
     orig = entry ? originals.originalState(entry, same?.orig ?? (vid ? { vid } : null)) : null;
   }
   const row = state.changes.get(path);
-  /** @type {import('./viewer-chrome.js').FileView} */
+  /** @type {import('./viewer/viewer-chrome.js').FileView} */
   const v = { path, kind, name, raw: same?.raw ?? false, view: /** @type {'file' | 'diff'} */ ('file'), orig };
   const vd = versionDiff(v);
   v.view = openedOn({
@@ -1750,7 +1750,7 @@ function drawBody() {
     agent: store.agent,
     got: (vid, diff) => {
       const key = shownKey(v);
-      return originals.fetched(/** @type {import('./originals.js').Orig} */ (v.orig), diff, vid, () => {
+      return originals.fetched(/** @type {import('./viewer/originals.js').Orig} */ (v.orig), diff, vid, () => {
         if (!stillShown(v, key)) return;
         syncViewerViews(); // an empty diff takes Undo away
         renderViewerContent();
@@ -1771,7 +1771,7 @@ function drawBody() {
 /** The table on screen's sort, and what it sorts. */
 let _sort = { of: /** @type {object | null} */ (null), source: '', ...NO_SORT };
 
-/** @type {import('./viewer-body-view.js').BodyActions} */
+/** @type {import('./viewer/viewer-body-view.js').BodyActions} */
 const bodyActions = {
   sort: (col) => {
     _sort = { ..._sort, ...nextSort(_sort, col) };
@@ -1789,7 +1789,7 @@ const bodyActions = {
 let _drawnText = null;
 
 /**
- * @param {import('./viewer-model.js').Body} body
+ * @param {import('./viewer/viewer-model.js').Body} body
  * @param {string | null | undefined} [text] Its text, for Copy (shownText).
  */
 const showBody = (body, text = null) => {
@@ -1919,7 +1919,7 @@ function openMore(anchor) {
 /** What takes the keyboard when the reader closes, if the dialog cannot give it back. @type {HTMLElement | null} */
 let _readerOpener = null;
 
-/** @type {import('./viewer-chrome-view.js').ChromeActions} */
+/** @type {import('./viewer/viewer-chrome-view.js').ChromeActions} */
 const chromeActions = {
   back: () => leaveViewer(),
   close: () => leaveViewer(),

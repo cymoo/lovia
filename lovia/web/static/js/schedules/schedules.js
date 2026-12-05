@@ -17,7 +17,7 @@ import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { openView, registerBuiltinView } from '../core/views.js';
 import { workspaceName, workspacesOn } from '../core/workspaces.js';
-import { modeLabel } from '../chat/workspace-mode.js';
+import { modeLabel } from '../chat/composer/workspace-mode.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
 import { HISTORY_PAGE, VIEW, byChat, chipView, firingOf, nextLimit } from './schedules-model.js';

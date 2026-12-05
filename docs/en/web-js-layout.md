@@ -2,8 +2,9 @@
 
 The bundled page's JavaScript (`lovia/web/static/js/`) used to be about a
 hundred files in one folder. After 0.9.360 they are grouped into feature
-folders. No module was renamed and none changed what it does: only its folder
-moved. This page is for whoever reached past [`window.lovia`](web-server.md#extension-scripts)
+folders, and after 0.9.362 the larger folders into sub-folders
+([the second move](#the-second-move)). No module changed what it does: only
+its folder moved, and five Settings modules were renamed. This page is for whoever reached past [`window.lovia`](web-server.md#extension-scripts)
 into those files — imported one by URL, linked to one, or copied its path into
 a tool.
 
@@ -15,7 +16,8 @@ a tool.
 - **`js/main.js`**, the page's one module entry, and **`vendor/`**:
   `url_for('ui-assets', path='vendor/preact.js')` and the other vendored files
   are where they were.
-- Every module's file name and exports.
+- Every module's exports, and its file name but for the five Settings modules
+  in [the second move](#the-second-move).
 
 ## The layout
 
@@ -23,10 +25,12 @@ a tool.
 app runs on (the API client, the store, translations, the `window.lovia`
 surface, the views router, the chat's directories); `ui/` the shared building
 blocks (icons, menus and dialogs, toasts, Preact helpers). The rest is one
-folder per part of the page: `chat/` (the transcript and the composer),
-`render/` (what is drawn inside a reply: tool cards, components, charts,
-tables, diagrams), `files/` (the right panel: Files and Background),
-`settings/`, `sidebar/` (the chat list) and `schedules/`.
+folder per part of the page: `chat/` (the transcript, with `composer/`,
+`voice/` and `approvals/` inside it), `render/` (what is drawn inside a reply:
+tool cards, components, charts, tables, diagrams), `files/` (the right panel's
+Files tab, its file viewer in `viewer/`), `background/` (the panel's
+Background tab), `settings/`, `sidebar/` (the chat list), `schedules/` and
+`workspaces/`.
 
 ## What to change
 
@@ -49,31 +53,31 @@ does something you need, ask for it on `window.lovia` instead.
 | Before | After |
 | --- | --- |
 | `js/activity.js` | `js/chat/activity.js` |
-| `js/agent-chip.js` | `js/chat/agent-chip.js` |
+| `js/agent-chip.js` | `js/chat/composer/agent-chip.js` |
 | `js/api.js` | `js/core/api.js` |
-| `js/appearance.js` | `js/settings/appearance.js` |
-| `js/approvals.js` | `js/chat/approvals.js` |
-| `js/assistant-config.js` | `js/settings/assistant-config.js` |
+| `js/appearance.js` | `js/settings/appearance-pane-view.js` |
+| `js/approvals.js` | `js/chat/approvals/approvals.js` |
+| `js/assistant-config.js` | `js/settings/assistant-pane-view.js` |
 | `js/attachment-note.js` | `js/chat/attachment-note.js` |
 | `js/attention.js` | `js/sidebar/attention.js` |
-| `js/background-items.js` | `js/files/background-items.js` |
-| `js/background.js` | `js/files/background.js` |
+| `js/background-items.js` | `js/background/background-items.js` |
+| `js/background.js` | `js/background/background.js` |
 | `js/build-check.js` | `js/core/build-check.js` |
-| `js/builtin-commands.js` | `js/chat/builtin-commands.js` |
+| `js/builtin-commands.js` | `js/chat/composer/builtin-commands.js` |
 | `js/builtin-views.js` | `js/render/builtin-views.js` |
-| `js/changed-files.js` | `js/files/changed-files.js` |
+| `js/changed-files.js` | `js/chat/changed-files.js` |
 | `js/charts.js` | `js/render/charts.js` |
-| `js/chat-approvals.js` | `js/chat/chat-approvals.js` |
-| `js/chat-attachments.js` | `js/chat/chat-attachments.js` |
-| `js/chat-context.js` | `js/chat/chat-context.js` |
+| `js/chat-approvals.js` | `js/chat/approvals/chat-approvals.js` |
+| `js/chat-attachments.js` | `js/chat/composer/chat-attachments.js` |
+| `js/chat-context.js` | `js/chat/composer/chat-context.js` |
 | `js/chat-dom.js` | `js/chat/chat-dom.js` |
 | `js/chat-notices.js` | `js/chat/chat-notices.js` |
 | `js/chat-title.js` | `js/chat/chat-title.js` |
 | `js/chat-welcome.js` | `js/chat/chat-welcome.js` |
 | `js/chat.js` | `js/chat/chat.js` |
-| `js/commands.js` | `js/chat/commands.js` |
+| `js/commands.js` | `js/chat/composer/commands.js` |
 | `js/components.js` | `js/render/components.js` |
-| `js/composer-complete.js` | `js/chat/composer-complete.js` |
+| `js/composer-complete.js` | `js/chat/composer/composer-complete.js` |
 | `js/desktop.js` | `js/core/desktop.js` |
 | `js/diagrams.js` | `js/render/diagrams.js` |
 | `js/diff.js` | `js/render/diff.js` |
@@ -81,7 +85,7 @@ does something you need, ask for it on `window.lovia` instead.
 | `js/export.js` | `js/chat/export.js` |
 | `js/extensions.js` | `js/core/extensions.js` |
 | `js/figure.js` | `js/render/figure.js` |
-| `js/file-menu.js` | `js/chat/file-menu.js` |
+| `js/file-menu.js` | `js/chat/composer/file-menu.js` |
 | `js/files-head-view.js` | `js/files/files-head-view.js` |
 | `js/files-list-view.js` | `js/files/files-list-view.js` |
 | `js/files-list.js` | `js/files/files-list.js` |
@@ -92,8 +96,8 @@ does something you need, ask for it on `window.lovia` instead.
 | `js/html.js` | `js/render/html.js` |
 | `js/i18n.js` | `js/core/i18n.js` |
 | `js/icons.js` | `js/ui/icons.js` |
-| `js/log-text.js` | `js/files/log-text.js` |
-| `js/log-view.js` | `js/files/log-view.js` |
+| `js/log-text.js` | `js/background/log-text.js` |
+| `js/log-view.js` | `js/background/log-view.js` |
 | `js/lovia.js` | `js/core/lovia.js` |
 | `js/mcp-config.js` | `js/settings/mcp-config.js` |
 | `js/mcp-options.js` | `js/settings/mcp-options.js` |
@@ -101,44 +105,107 @@ does something you need, ask for it on `window.lovia` instead.
 | `js/mcp-pane.js` | `js/settings/mcp-pane.js` |
 | `js/memory.js` | `js/settings/memory.js` |
 | `js/message-actions.js` | `js/chat/message-actions.js` |
-| `js/model-chip-view.js` | `js/chat/model-chip-view.js` |
+| `js/model-chip-view.js` | `js/chat/composer/model-chip-view.js` |
 | `js/model-config.js` | `js/settings/model-config.js` |
-| `js/model-pick.js` | `js/chat/model-pick.js` |
+| `js/model-pick.js` | `js/chat/composer/model-pick.js` |
 | `js/models-pane-view.js` | `js/settings/models-pane-view.js` |
 | `js/models-pane.js` | `js/settings/models-pane.js` |
-| `js/originals.js` | `js/files/originals.js` |
+| `js/originals.js` | `js/files/viewer/originals.js` |
 | `js/page-config.js` | `js/core/page-config.js` |
 | `js/plan.js` | `js/chat/plan.js` |
 | `js/preact-html.js` | `js/ui/preact-html.js` |
 | `js/process-notice.js` | `js/chat/process-notice.js` |
-| `js/process-view.js` | `js/files/process-view.js` |
+| `js/process-view.js` | `js/background/process-view.js` |
 | `js/project-mcp.js` | `js/settings/project-mcp.js` |
 | `js/registry.js` | `js/core/registry.js` |
 | `js/run-notices.js` | `js/sidebar/run-notices.js` |
 | `js/sandbox.js` | `js/render/sandbox.js` |
 | `js/schedule-time.js` | `js/schedules/schedule-time.js` |
 | `js/schedules.js` | `js/schedules/schedules.js` |
-| `js/send-queue.js` | `js/chat/send-queue.js` |
+| `js/send-queue.js` | `js/chat/composer/send-queue.js` |
 | `js/session-list-view.js` | `js/sidebar/session-list-view.js` |
 | `js/session-list.js` | `js/sidebar/session-list.js` |
 | `js/sessions.js` | `js/sidebar/sessions.js` |
 | `js/settings.js` | `js/settings/settings.js` |
-| `js/skill-menu.js` | `js/chat/skill-menu.js` |
+| `js/skill-menu.js` | `js/chat/composer/skill-menu.js` |
 | `js/store.js` | `js/core/store.js` |
 | `js/stream-blocks.js` | `js/chat/stream-blocks.js` |
 | `js/subagent-report.js` | `js/chat/subagent-report.js` |
 | `js/tables.js` | `js/render/tables.js` |
-| `js/task-view.js` | `js/files/task-view.js` |
+| `js/task-view.js` | `js/background/task-view.js` |
 | `js/toast.js` | `js/ui/toast.js` |
 | `js/tool-views.js` | `js/render/tool-views.js` |
 | `js/tools.js` | `js/render/tools.js` |
 | `js/ui.js` | `js/ui/ui.js`; since 0.9.362 split into `js/ui/theme.js`, `layout.js` (the sidebar and column widths), `dialog.js`, `menu.js` and `copy.js` |
 | `js/util.js` | `js/core/util.js` |
-| `js/viewer-chrome-view.js` | `js/files/viewer-chrome-view.js` |
-| `js/viewer-chrome.js` | `js/files/viewer-chrome.js` |
+| `js/viewer-chrome-view.js` | `js/files/viewer/viewer-chrome-view.js` |
+| `js/viewer-chrome.js` | `js/files/viewer/viewer-chrome.js` |
 | `js/views.js` | `js/core/views.js` |
-| `js/voice-recorder.js` | `js/chat/voice-recorder.js` |
-| `js/voice-settings.js` | `js/settings/voice-settings.js` |
-| `js/voice.js` | `js/chat/voice.js` |
-| `js/workspace-mode.js` | `js/chat/workspace-mode.js` |
+| `js/voice-recorder.js` | `js/chat/voice/voice-recorder.js` |
+| `js/voice-settings.js` | `js/settings/voice-pane-view.js` |
+| `js/voice.js` | `js/chat/voice/voice.js` |
+| `js/workspace-mode.js` | `js/chat/composer/workspace-mode.js` |
 | `js/workspaces.js` | `js/core/workspaces.js` |
+
+## The second move
+
+After 0.9.362 the composer, voice input and approval cards have folders of
+their own inside `chat/`, the file viewer one inside `files/`, and the
+Background tab moved out of `files/` into `background/`. Five Settings modules
+were renamed so that every pane reads `<name>-pane.js` (what it decides) and
+`<name>-pane-view.js` (how it is drawn). The first table above already gives
+each module's path as it is now; this one is for a path taken from 0.9.360 to
+0.9.362.
+
+| 0.9.360 to 0.9.362 | Now |
+| --- | --- |
+| `js/chat/agent-chip.js` | `js/chat/composer/agent-chip.js` |
+| `js/chat/approval-card-view.js` | `js/chat/approvals/approval-card-view.js` |
+| `js/chat/approval-card.js` | `js/chat/approvals/approval-card.js` |
+| `js/chat/approvals.js` | `js/chat/approvals/approvals.js` |
+| `js/chat/attach-tray-view.js` | `js/chat/composer/attach-tray-view.js` |
+| `js/chat/attachment-face.js` | `js/chat/composer/attachment-face.js` |
+| `js/chat/builtin-commands.js` | `js/chat/composer/builtin-commands.js` |
+| `js/chat/chat-approvals.js` | `js/chat/approvals/chat-approvals.js` |
+| `js/chat/chat-attachments.js` | `js/chat/composer/chat-attachments.js` |
+| `js/chat/chat-context.js` | `js/chat/composer/chat-context.js` |
+| `js/chat/commands.js` | `js/chat/composer/commands.js` |
+| `js/chat/complete-menu.js` | `js/chat/composer/complete-menu.js` |
+| `js/chat/composer-chips.js` | `js/chat/composer/composer-chips.js` |
+| `js/chat/composer-complete.js` | `js/chat/composer/composer-complete.js` |
+| `js/chat/context-meter.js` | `js/chat/composer/context-meter.js` |
+| `js/chat/context-ring-view.js` | `js/chat/composer/context-ring-view.js` |
+| `js/chat/file-menu.js` | `js/chat/composer/file-menu.js` |
+| `js/chat/menu-chip-view.js` | `js/chat/composer/menu-chip-view.js` |
+| `js/chat/model-chip-view.js` | `js/chat/composer/model-chip-view.js` |
+| `js/chat/model-pick.js` | `js/chat/composer/model-pick.js` |
+| `js/chat/send-queue.js` | `js/chat/composer/send-queue.js` |
+| `js/chat/skill-menu.js` | `js/chat/composer/skill-menu.js` |
+| `js/chat/voice-recorder.js` | `js/chat/voice/voice-recorder.js` |
+| `js/chat/voice-take.js` | `js/chat/voice/voice-take.js` |
+| `js/chat/voice-view.js` | `js/chat/voice/voice-view.js` |
+| `js/chat/voice.js` | `js/chat/voice/voice.js` |
+| `js/chat/workspace-mode.js` | `js/chat/composer/workspace-mode.js` |
+| `js/files/background-items.js` | `js/background/background-items.js` |
+| `js/files/background-pages.js` | `js/background/background-pages.js` |
+| `js/files/background-view.js` | `js/background/background-view.js` |
+| `js/files/background.js` | `js/background/background.js` |
+| `js/files/changed-files.js` | `js/chat/changed-files.js` |
+| `js/files/csv.js` | `js/files/viewer/csv.js` |
+| `js/files/diff-lines.js` | `js/files/viewer/diff-lines.js` |
+| `js/files/log-blocks.js` | `js/background/log-blocks.js` |
+| `js/files/log-text.js` | `js/background/log-text.js` |
+| `js/files/log-view.js` | `js/background/log-view.js` |
+| `js/files/originals.js` | `js/files/viewer/originals.js` |
+| `js/files/process-view.js` | `js/background/process-view.js` |
+| `js/files/task-view.js` | `js/background/task-view.js` |
+| `js/files/upload-preview.js` | `js/files/viewer/upload-preview.js` |
+| `js/files/viewer-body-view.js` | `js/files/viewer/viewer-body-view.js` |
+| `js/files/viewer-chrome-view.js` | `js/files/viewer/viewer-chrome-view.js` |
+| `js/files/viewer-chrome.js` | `js/files/viewer/viewer-chrome.js` |
+| `js/files/viewer-model.js` | `js/files/viewer/viewer-model.js` |
+| `js/settings/appearance.js` | `js/settings/appearance-pane-view.js` |
+| `js/settings/assistant-config.js` | `js/settings/assistant-pane-view.js` |
+| `js/settings/looks.js` | `js/settings/appearance-pane.js` |
+| `js/settings/shell.js` | `js/settings/settings-model.js` |
+| `js/settings/voice-settings.js` | `js/settings/voice-pane-view.js` |

@@ -338,7 +338,7 @@ ui = ChatUI(
 | `send(text)` | 以用户身份发送 `text`；有运行在进行时，会排队到下一轮 |
 | `setDraft(text)` | 把 `text` 放进输入框，由用户修改后发送 |
 | `newChat()` / `openSession(id)` | 打开一个新对话 / 打开对话 `id`，并关闭视图 |
-| `toast(text, { type, timeout, action })` | 短暂提示；`type` 为 `"info"`（默认）或 `"error"`；`timeout` 以毫秒计（`0` 表示一直显示到被点掉）；`action: { label, run }` 加一个按钮，点击时运行 `run` 并关闭提示 |
+| `toast(text, { type, timeout, action })` | 短暂提示；`type` 为 `"info"`（默认）或 `"error"`；`timeout` 为 1–2147483647 毫秒，`0` 表示一直显示到被点掉；`action: { label, run }` 加一个按钮，点击时运行 `run` 并关闭提示 |
 | `fetch(path, init)` | 用来请求应用路由（你自己的，或 [HTTP API](http-api.md) 的）的 `fetch`：`path` 以 `/` 开头，会加上[路径前缀](#部署在路径前缀下)；遇到 401 时走页面的登录处理 |
 | `url(path)` | 应用内路径对应的 URL，已加上路径前缀，用于 `<img src>`、`EventSource`、链接 |
 | `t(key, params)` | 当前语言下的界面文案，包括你[自己的 key](#文案与语言) |

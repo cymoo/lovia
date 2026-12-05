@@ -176,7 +176,8 @@ interface LoviaApi {
   /** Show chat `id` (closing any view). */
   openSession(id: string): Promise<void>;
   /**
-   * A transient notification. `timeout` is in ms (0: it stays until clicked);
+   * A transient notification. `timeout` is 1–2147483647 ms, or 0 to stay
+   * until clicked (anything else throws a TypeError);
    * `action` adds a button that runs it and dismisses the notice.
    */
   toast(

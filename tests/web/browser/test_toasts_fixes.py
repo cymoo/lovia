@@ -412,8 +412,10 @@ def test_notices_centre_on_the_chat_column_not_the_window(
         )
         toast(page, "Chat exported", timeout=0)
         expect(toasts(page).first).to_have_css("opacity", "1")
+        # The open sidebar moves the chat's centre off the window's: the
+        # check below can tell the two apart.
         chat = page.locator(".lv-chat-main").bounding_box()
-        assert abs(chat["x"] + chat["width"] / 2 - 776) <= 2, chat
+        assert abs(chat["x"] + chat["width"] / 2 - 1280 / 2) > 50, chat
         centred_on_the_chat(page)
         page.click("#sidebar-collapse")
         expect(page.locator("body")).to_have_class(

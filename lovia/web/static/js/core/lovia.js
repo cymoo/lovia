@@ -35,6 +35,9 @@ const host = {
   toast: (_text, _opts) => {},
 };
 
+/** The longest `lovia.toast` timeout, in ms: setTimeout's limit. */
+const MAX_TIMEOUT = 2_147_483_647;
+
 /**
  * What `lovia.toast` hands the page: the public options, checked.
  * @typedef {{ type: 'info' | 'error', timeout?: number,
@@ -165,7 +168,12 @@ export const lovia = Object.freeze({
     /** @type {ToastOpts} */
     const shown = { type: opts?.type === 'error' ? 'error' : 'info' };
     const timeout = opts?.timeout;
-    if (typeof timeout === 'number' && timeout >= 0) shown.timeout = timeout;
+    if (timeout !== undefined) {
+      // setTimeout fires at once past its 32-bit limit (Infinity included).
+      const ok = timeout === 0 || (typeof timeout === 'number' && timeout >= 1 && timeout <= MAX_TIMEOUT);
+      if (!ok) throw new TypeError(`lovia.toast: expected timeout 0 or 1–${MAX_TIMEOUT} ms`);
+      shown.timeout = timeout;
+    }
     const action = opts?.action;
     if (action != null) {
       if (typeof action.label !== 'string' || !action.label || typeof action.run !== 'function') {

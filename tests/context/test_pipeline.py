@@ -296,8 +296,18 @@ async def test_the_fill_line_is_the_window_the_ring_shows():
     res = await pipeline.compact(req([user("x" * 400) for _ in range(70)]))
     assert res.compacted is True and res.window == 10_000
     assert res.tokens_before is not None and 5_000 < res.tokens_before < 10_000
-    pct = round(100 * res.tokens_before / 10_000)
+    pct = int(100 * res.tokens_before / 10_000 + 0.5)
     assert _fill_line(res) == f"context was {pct}% full"
+
+
+async def test_a_fill_on_the_half_rounds_up_as_the_ring_does():
+    # The ring's Math.round goes half up; Python's round() half to even
+    # read 62% where the ring read 63%.
+    pipeline = Compaction(context_window=10_368, summarizer=FakeSummarizer())
+    res = await pipeline.compact(req([user("x" * 400) for _ in range(60)]))
+    assert res.compacted is True
+    assert res.tokens_before == 6_480  # 62.5% of 10,368
+    assert _fill_line(res) == "context was 63% full"
 
 
 async def test_past_the_window_the_fill_line_says_so_instead_of_a_percent():

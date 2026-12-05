@@ -613,7 +613,8 @@ class Compaction:
             if req.overflow or window is None or tokens_before > window:
                 detail.append("context was over the limit")
             else:
-                pct = round(100 * tokens_before / window)
+                # Half up, as the ring's Math.round: round() goes half-even.
+                pct = int(100 * tokens_before / window + 0.5)
                 detail.append(f"context was {pct}% full")
         if state.offloaded:
             detail.append(

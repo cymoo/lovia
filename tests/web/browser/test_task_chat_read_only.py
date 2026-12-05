@@ -105,8 +105,8 @@ def test_a_task_chat_is_view_only_and_its_card_is_still_answered(
     expect(page.locator("#prompt")).to_be_hidden()
     expect(page.locator(".lv-btn-edit, .lv-btn-regen")).to_have_count(0)
 
-    # The line's way back, and the chat it leads to takes messages.
-    page.locator(NOTE).get_by_role("button", name="Back to main chat").click()
+    # The way back is the top bar's, and the chat it leads to takes messages.
+    page.locator("#parent-btn").click()
     expect(page).to_have_url(re.compile(chat_id))
     expect(page.locator(NOTE)).to_be_hidden()
     expect(page.locator("#prompt")).to_be_visible()

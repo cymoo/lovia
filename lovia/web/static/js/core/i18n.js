@@ -692,6 +692,7 @@ const MESSAGES = {
     'keys.filter': '筛选对话',
     'keys.newChat': '新对话',
     'keys.sidebar': '收起 / 展开侧栏',
+    'keys.goToFile': '跳转到文件',
     'keys.esc': '关闭面板和对话框',
     'keys.help': '本帮助',
     // ---- screen-reader announcements
@@ -1769,6 +1770,7 @@ const EN = {
   'keys.filter': 'Filter chats',
   'keys.newChat': 'New chat',
   'keys.sidebar': 'Collapse / show the sidebar',
+  'keys.goToFile': 'Go to file',
   'keys.esc': 'Close panels and dialogs',
   'keys.help': 'This help',
   // ---- screen-reader announcements

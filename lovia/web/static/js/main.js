@@ -158,6 +158,7 @@ function openShortcutHelp() {
     [`${mod} + K`, t('keys.filter')],
     [`${mod} + Shift + O`, t('keys.newChat')],
     [`${mod} + B`, t('keys.sidebar')],
+    [`${mod} + P`, t('keys.goToFile')],
     ['Esc', t('keys.esc')],
     ['?', t('keys.help')],
   ];

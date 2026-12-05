@@ -1407,6 +1407,10 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
 /* The composer's `/` and `@` menus (composer-complete.js): a popup menu that
    scrolls, its rows a name over a one-line description (a skill's, a file's
    folder), and under them a note when the list is incomplete. */
+/* The menu's root: no box of its own (the menu is a popover). */
+.lv-complete-root {
+  display: contents;
+}
 .lv-complete-menu {
   width: min(420px, calc(100vw - 16px));
   max-height: min(300px, 50vh);

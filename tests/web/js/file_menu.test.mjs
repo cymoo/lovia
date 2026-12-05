@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { evaluate, harness, settle } from './composer_harness.mjs';
+import { evaluate, plain, settle } from './composer_harness.mjs';
 
 const { atQuery, matchFiles, insertFile, mentionable } = evaluate(
   ['core/match-files.js', 'chat/file-menu.js'],
@@ -93,143 +93,131 @@ test('a path a mention cannot spell is left out', () => {
   assert.ok(!mentionable(`sep${String.fromCharCode(0x2028)}.txt`));
 });
 
-// ---- initFileMenu against a minimal fake DOM ------------------------------
+// ---- the list, and when it is fetched again -------------------------------
+// The opening, Esc and late-answer rules are complete-menu.js's
+// (composer_complete.test.mjs); the menu as drawn, #712's browser tests.
 
-const menu = (opts) => harness('chat/file-menu.js', 'initFileMenu', 'workspacePaths', opts);
 const LIST = { paths: ['src/app.py', 'src/my file.py', 'bad"name.txt'], truncated: false };
 
-test('lists the files, picks with the keyboard, and the composer does not send', async () => {
-  const { input, type, fetches, rows, note } = menu();
-  type('see @');
-  assert.deepEqual({ ...fetches[0].where }, { session: 's1' });
-  fetches[0].resolve(LIST);
+/** file-menu.js's `loadPaths` on a stub store; `fetches` collects the
+ * pending `workspacePaths` calls (`{ where, resolve, reject }`), each settled
+ * by the test. A fresh module each time: its kept list starts empty. */
+function paths({ agents = [{ name: 'a', workspace: true }] } = {}) {
+  const fetches = [];
+  const handlers = {};
+  const store = {
+    sessionId: 's1',
+    agent: 'a',
+    agents,
+    on(event, fn) {
+      (handlers[event] ||= []).push(fn);
+    },
+    emit(event, payload) {
+      for (const fn of handlers[event] || []) fn(payload);
+    },
+  };
+  const { loadPaths } = evaluate(['core/match-files.js', 'chat/file-menu.js'], ['loadPaths'], {
+    api: {
+      workspacePaths: (where) =>
+        new Promise((resolve, reject) => {
+          fetches.push({ where, resolve, reject });
+        }),
+    },
+    store,
+    t: (k, params) => (params ? `${k} ${JSON.stringify(params)}` : k),
+    draftWorkspaceRoot: () => null,
+  });
+  return { loadPaths, fetches, store };
+}
+
+/** `loadPaths()` with the fetch it sends (if any) answered `got`. */
+async function answered(p, got) {
+  const out = p.loadPaths();
   await settle();
-  assert.deepEqual(rows(), ['app.py', 'my file.py']); // the quote-bearing path is out
-  assert.equal(note(), null);
-  type('see @my');
-  assert.deepEqual(rows(), ['my file.py']);
-  let stopped = false;
-  input.fire('keydown', { key: 'Tab', stopImmediatePropagation: () => (stopped = true) });
-  assert.equal(input.value, 'see @"src/my file.py" ');
-  assert.ok(stopped);
+  p.fetches[p.fetches.length - 1]?.resolve(got);
+  return plain(await out);
+}
+
+test('lists the files a mention can spell, for the open chat', async () => {
+  const p = paths();
+  const list = await answered(p, LIST);
+  assert.deepEqual(plain(p.fetches[0].where), { session: 's1' });
+  // The quote-bearing path is out.
+  assert.deepEqual(list, { items: ['src/app.py', 'src/my file.py'], note: null });
 });
 
 test('a cut list says so under the rows', async () => {
-  const { type, fetches, note } = menu();
-  type('@');
-  fetches[0].resolve({ paths: ['a.txt', 'b.txt'], truncated: true });
-  await settle();
-  assert.equal(note(), 'composer.filesTruncated {"n":2}');
+  const list = await answered(paths(), { paths: ['a.txt', 'b.txt'], truncated: true });
+  assert.equal(list.note, 'composer.filesTruncated {"n":2}');
 });
 
-test('Esc keeps the menu shut for that token only: a send starts afresh', async () => {
-  const { input, type, fetches, isOpen } = menu();
-  type('@a');
-  fetches[0].resolve(LIST);
-  await settle();
-  assert.ok(isOpen());
-  input.fire('keydown', { key: 'Escape' });
-  type('@ap');
-  await settle();
-  assert.ok(!isOpen());
-  input.form.fire('submit'); // clears the box itself — no input event
-  type('@');
-  await settle();
-  assert.ok(isOpen()); // from the chat's kept list: no second fetch
-  assert.equal(fetches.length, 1);
-});
-
-test('an answer that arrives after the menu closed does not open it', async () => {
-  const { input, type, fetches, isOpen } = menu();
-  type('@');
-  input.fire('blur');
-  fetches[0].resolve(LIST);
-  await settle();
-  assert.ok(!isOpen());
-  // The answer was still the chat's list: the next `@` uses it.
-  input.fire('click');
-  await settle();
-  assert.ok(isOpen());
-  assert.equal(fetches.length, 1);
+test('the chat keeps its list: the next `@` fetches nothing', async () => {
+  const p = paths();
+  // The opening that asked may have closed before the answer: the list is
+  // still the chat's.
+  await answered(p, LIST);
+  assert.deepEqual((await p.loadPaths()).items, ['src/app.py', 'src/my file.py']);
+  assert.equal(p.fetches.length, 1);
 });
 
 test('a run ending drops the list: the next `@` sees the files it made', async () => {
-  const { input, type, fetches, store, rows } = menu();
-  type('@');
-  fetches[0].resolve(LIST);
-  await settle();
-  input.fire('blur');
-  store.emit('run-end', { sessionId: 's1' });
-  type('@');
-  assert.equal(fetches.length, 2);
-  fetches[1].resolve({ paths: ['new.py', ...LIST.paths], truncated: false });
-  await settle();
-  assert.deepEqual(rows(), ['new.py', 'app.py', 'my file.py']);
+  const p = paths();
+  await answered(p, LIST);
+  p.store.emit('run-end', { sessionId: 's1' });
+  const list = await answered(p, { paths: ['new.py', ...LIST.paths], truncated: false });
+  assert.equal(p.fetches.length, 2);
+  assert.deepEqual(list.items, ['new.py', 'src/app.py', 'src/my file.py']);
 });
 
 test('a list fetched across a run ending is used once, not kept', async () => {
-  const { input, type, fetches, store, isOpen } = menu();
-  type('@');
-  store.emit('run-end', { sessionId: 's1' });
-  fetches[0].resolve(LIST);
-  await settle();
-  assert.ok(isOpen());
-  input.fire('blur');
-  type('@');
-  assert.equal(fetches.length, 2);
+  const p = paths();
+  const out = p.loadPaths();
+  p.store.emit('run-end', { sessionId: 's1' });
+  p.fetches[0].resolve(LIST);
+  assert.deepEqual((await out).items, ['src/app.py', 'src/my file.py']); // shown
+  p.loadPaths();
+  assert.equal(p.fetches.length, 2);
 });
 
 test('a chat linked to a folder drops the list it had under the same id', async () => {
-  const { input, type, fetches, store, rows } = menu();
-  type('@');
-  fetches[0].resolve({ paths: ['default.txt'], truncated: false });
-  await settle();
-  input.fire('blur');
-  store.emit('workspace-scope-changed', '/linked');
-  type('@');
-  assert.equal(fetches.length, 2); // the old list is gone: fetched afresh
-  assert.deepEqual({ ...fetches[1].where }, { session: 's1' });
-  fetches[1].resolve({ paths: ['linked.txt'], truncated: false });
-  await settle();
-  assert.deepEqual(rows(), ['linked.txt']);
+  const p = paths();
+  await answered(p, { paths: ['default.txt'], truncated: false });
+  p.store.emit('workspace-scope-changed', '/linked');
+  const list = await answered(p, { paths: ['linked.txt'], truncated: false });
+  assert.equal(p.fetches.length, 2); // the old list is gone: fetched afresh
+  assert.deepEqual(plain(p.fetches[1].where), { session: 's1' });
+  assert.deepEqual(list.items, ['linked.txt']);
 });
 
 test('a fetch out when the folder changes is used once, not kept', async () => {
-  const { input, type, fetches, store } = menu();
-  type('@');
-  store.emit('workspace-scope-changed', '/linked');
-  fetches[0].resolve({ paths: ['default.txt'], truncated: false });
-  await settle();
-  input.fire('blur');
-  type('@');
-  assert.equal(fetches.length, 2);
+  const p = paths();
+  const out = p.loadPaths();
+  p.store.emit('workspace-scope-changed', '/linked');
+  p.fetches[0].resolve({ paths: ['default.txt'], truncated: false });
+  await out;
+  p.loadPaths();
+  assert.equal(p.fetches.length, 2);
 });
 
 test('each chat keeps its own list', async () => {
-  const { input, type, fetches, store } = menu();
-  type('@');
-  fetches[0].resolve(LIST);
-  await settle();
-  input.fire('blur');
-  store.sessionId = 's2';
-  type('@');
-  assert.deepEqual({ ...fetches[1].where }, { session: 's2' });
+  const p = paths();
+  await answered(p, LIST);
+  p.store.sessionId = 's2';
+  p.loadPaths();
+  assert.deepEqual(plain(p.fetches[1].where), { session: 's2' });
 });
 
-test('no workspace, no fetch and no menu', async () => {
-  const { type, fetches, isOpen } = menu({ store: { agents: [{ name: 'a' }] } });
-  type('@');
-  await settle();
-  assert.equal(fetches.length, 0);
-  assert.ok(!isOpen());
+test('no workspace, no fetch and no list', async () => {
+  const p = paths({ agents: [{ name: 'a' }] });
+  assert.equal(await p.loadPaths(), null);
+  assert.equal(p.fetches.length, 0);
 });
 
-test('a failed fetch shows nothing and is retried on the next keystroke', async () => {
-  const { type, fetches, isOpen } = menu();
-  type('@');
-  fetches[0].reject(new Error('502'));
-  await settle();
-  assert.ok(!isOpen());
-  type('@s');
-  assert.equal(fetches.length, 2);
+test('a failed fetch is not kept: the next `@` asks again', async () => {
+  const p = paths();
+  const out = p.loadPaths();
+  p.fetches[0].reject(new Error('502'));
+  await assert.rejects(out);
+  p.loadPaths();
+  assert.equal(p.fetches.length, 2);
 });

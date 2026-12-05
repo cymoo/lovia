@@ -7,6 +7,7 @@ import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { draftWorkspaceRoot } from '../core/workspaces.js';
 import { matchFiles } from '../core/match-files.js';
+import { html } from '../ui/preact-html.js';
 import { initCompleter } from './composer-complete.js';
 
 // The token being typed: `@` opening the message or after whitespace, then
@@ -78,7 +79,7 @@ function hasWorkspace() {
   return !!store.agents.find((a) => a.name === store.agent)?.workspace;
 }
 
-async function loadPaths() {
+export async function loadPaths() {
   if (!hasWorkspace()) return null;
   const where = store.sessionId
     ? { session: store.sessionId }
@@ -108,15 +109,13 @@ export function initFileMenu(input) {
     query: atQuery,
     load: loadPaths,
     match: (items, query) => matchFiles(items, query, SHOWN),
+    key: (path) => path,
     row(path) {
       const cut = path.lastIndexOf('/');
-      const name = document.createElement('span');
-      name.className = 'lv-popup-menu-label';
-      name.textContent = path.slice(cut + 1);
-      const dir = document.createElement('span');
-      dir.className = 'lv-complete-menu-desc';
-      dir.textContent = cut > 0 ? path.slice(0, cut) : '';
-      return [name, dir];
+      return html`
+        <span class="lv-popup-menu-label">${path.slice(cut + 1)}</span>
+        <span class="lv-complete-menu-desc">${cut > 0 ? path.slice(0, cut) : ''}</span>
+      `;
     },
     insert: insertFile,
   };

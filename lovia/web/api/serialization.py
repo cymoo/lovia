@@ -395,25 +395,50 @@ def segments_to_out(
     segments: list[Segment], *, created_at: float, updated_at: float
 ) -> list[MessageOut]:
     """Project run ``segments`` to the session-detail message shape (see
-    :func:`_runs_to_out`), splicing one synthetic ``context_compacted`` entry
-    after each run that recorded a compaction notice in its ``meta``; each
-    borrows the timestamp of the message it follows."""
+    :func:`_runs_to_out`), splicing a synthetic ``context_compacted`` entry
+    for each compaction notice a run recorded in its ``meta``, where it
+    happened (:func:`notice_places`); each borrows the timestamp of the
+    message it follows."""
     runs = segments_runs(segments)
     outs, ends = _runs_to_out(runs, created_at=created_at, updated_at=updated_at)
-    # Insert from last to first so earlier boundary indices stay valid.
-    for seg, end in reversed(list(zip(segments, ends))):
-        notice = (seg.meta or {}).get(NOTICE_META_KEY)
-        if isinstance(notice, dict):
+    # Insert from last to first so earlier indices stay valid.
+    for i in reversed(range(len(segments))):
+        start = ends[i - 1] if i else 0
+        for at, notice in reversed(notice_places(segments[i])):
+            pos = start + at
             outs.insert(
-                end,
+                pos,
                 MessageOut(
                     role="context_compacted",
                     content=None,
                     compaction=notice,
-                    timestamp=outs[end - 1].timestamp if end > 0 else created_at,
+                    timestamp=outs[pos - 1].timestamp if pos > 0 else created_at,
                 ),
             )
     return stamp_refs(outs, runs)
+
+
+def notice_places(segment: Segment) -> list[tuple[int, dict[str, Any]]]:
+    """A run's compaction notices, in order, each with how many of the run's
+    messages come before it: those its ``position`` entries make, so the card
+    sits above what the call it shaped said. A notice with no position (one
+    dict, as older segments hold) goes at the run's end."""
+    raw = (segment.meta or {}).get(NOTICE_META_KEY)
+    notices = [raw] if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+    if not notices:
+        return []
+    count = len(entries_to_messages(drop_system_entries(segment.entries)))
+    places: list[tuple[int, dict[str, Any]]] = []
+    for notice in notices:
+        if not isinstance(notice, dict):
+            continue
+        position = notice.get("position")
+        at = count
+        if isinstance(position, int) and not isinstance(position, bool):
+            head = drop_system_entries(segment.entries[: max(position, 0)])
+            at = min(count, len(entries_to_messages(head)))
+        places.append((at, notice))
+    return sorted(places, key=lambda p: p[0])
 
 
 def view_messages(

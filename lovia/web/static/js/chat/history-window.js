@@ -39,7 +39,8 @@ export function createHistory() {
  * turn to find, and snapping forward to the next one after the loop both
  * shrank the first window to the last exchange and left "load earlier" with
  * nowhere to go. Mid-turn starts render fine: results are paired from the
- * full history, and an orphan result at the start is skipped.
+ * full history, and an orphan result at the start is skipped — but not
+ * between a compaction card and what follows it: the card comes along.
  * @param {any[]} entries
  * @param {number} idx
  */
@@ -50,6 +51,7 @@ export function alignStart(entries, idx) {
   for (let i = idx; i >= floor; i--) {
     if (entries[i].role === 'user') return i;
   }
+  while (idx > 0 && entries[idx - 1].role === 'context_compacted') idx--;
   return idx;
 }
 

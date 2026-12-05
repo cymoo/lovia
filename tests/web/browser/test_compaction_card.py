@@ -273,7 +273,7 @@ def test_a_bare_notice_shows_only_its_title_and_trigger(page: Any, site: Site) -
         expect(card.locator(gone)).to_have_count(0)
 
 
-def test_a_run_with_no_reply_puts_its_card_in_the_transcript(
+def test_a_run_with_no_reply_puts_its_card_in_a_reply_of_its_own(
     page: Any, site: Site
 ) -> None:
     card = saved_notice(
@@ -282,5 +282,6 @@ def test_a_run_with_no_reply_puts_its_card_in_the_transcript(
         {**NOTICE, "detail": ["one", "two", "three"]},
         entries=[{"user": "Long talk"}],
     )
-    expect(card.locator("xpath=..")).to_have_id("transcript")
+    expect(page.locator(REPLIES)).to_have_count(1)
+    expect(page.locator(REPLIES).locator(".lv-context-notice")).to_have_count(1)
     expect(card.locator(".lv-context-detail")).to_have_text("one · two · three")

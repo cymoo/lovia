@@ -128,12 +128,12 @@ class RunState:
     # The budget seconds earlier legs ran (the snapshot's ``elapsed``): saved
     # again as is by a leg that runs without a budget of its own.
     elapsed_before: float = 0.0
-    # The run's most recent compaction, as a typed
-    # :class:`~lovia.events.CompactionNotice`. Stowed (as a dict) under
-    # ``context_notice`` in the finished segment's ``meta`` by ``_persist_session``
-    # so the web UI can replay it on reload. Not persisted across resume: a
-    # resumed run re-captures if it compacts again.
-    context_notice: "CompactionNotice | None" = None
+    # The run's compactions, in order, each a typed
+    # :class:`~lovia.events.CompactionNotice` with its ``position``. Stowed (as
+    # a list of dicts) under ``context_notice`` in the finished segment's
+    # ``meta`` by ``_persist_session`` so the web UI can replay them on reload,
+    # and carried by the checkpoint head, so a resumed run keeps earlier legs'.
+    context_notices: "list[CompactionNotice]" = field(default_factory=list)
     # The output-repair and continue rounds this run has used, and where in
     # ``run_entries`` a final answer not yet judged begins (``None`` when none
     # is pending). Persisted together as ``RunHead.output_step``.

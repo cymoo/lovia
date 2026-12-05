@@ -1326,7 +1326,7 @@ def test_the_composers_review_opens_the_projects_servers(page: Any, url: str) ->
     load(page, url)
     note = page.locator("#mcp-pending")
     expect(note).to_contain_text(
-        "This project’s .mcp.json names 1 MCP server(s) you haven’t turned on or off"
+        "This project’s .mcp.json names 1 MCP server you haven’t turned on or off"
     )
     note.get_by_role("button", name="Review").click()
     expect(page.get_by_role("tab", name="MCP")).to_have_attribute(

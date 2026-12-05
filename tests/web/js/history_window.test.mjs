@@ -87,3 +87,16 @@ test('a refetch keeps the window start and stays stale, clamped to a shorter cop
   refetchedHistory(h, chat(10), null);
   assert.equal(h.start, 20);
 });
+
+test('a mid-loop start keeps a compaction card with what follows it', () => {
+  const step = [
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c' }] },
+    { role: 'tool', content: 'r' },
+  ];
+  const card = { role: 'context_compacted', content: null, compaction: {} };
+  const loop = Array.from({ length: 200 }, () => step).flat();
+  const entries = [{ role: 'user', content: 'go' }, ...loop.slice(0, 300), card, ...loop.slice(300)];
+  assert.equal(alignStart(entries, 302), 301, 'the card, not the answer after it');
+  assert.equal(alignStart(entries, 301), 301);
+  assert.equal(alignStart(entries, 303), 303, 'a start past the answer stays');
+});

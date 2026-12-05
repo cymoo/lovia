@@ -68,6 +68,7 @@ transcript，工具视图、审批规则和评测也按名字匹配，所以给�
 | `Segment.meta["context_state"]` | 自带 `version`；版本不符的状态会被丢弃并重新计算 |
 | `Segment.meta["timing"]` | `{"started_at", "finished_at"}`，单位为 epoch 秒；较早的 segment 没有这一项 |
 | `Segment.meta["calibration"]` | `{"input_tokens", "view_id"}`：本次运行最后一次调用的真实 input token 数，以及它测量的视图；缺失或格式不对时只少一个校准样本 |
+| `Segment.meta["context_notice"]` | `CompactionNotice` 字典的列表，每个带 `position`；较早 segment 里的单个字典（没有 position）按位于该次运行末尾读取 |
 | 工具输出中的 `lovia_ui` 信封 | `{"lovia_ui": {"kind", "props" 或 "from_args", "data"?}}`（见 [UI 组件](web-server.md#ui-组件)） |
 | 消息 ref | `"<run_id>:<n>"` |
 | 内置工具名 | 见上文 |

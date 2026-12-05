@@ -68,6 +68,7 @@ from ..transcript import (
     ToolResultEntry,
     TranscriptEntry,
     as_new_input,
+    known_fields,
     leading_system_count,
     messages_to_entries,
     to_json_safe,
@@ -373,7 +374,7 @@ class RunLoop:
                         # Not in snapshots either: the next run skips one
                         # calibration sample.
                         calibration=None,
-                        notice=None,  # not persisted in snapshots
+                        notices=_snapshot_notices(completed),
                         # It finished when its completion was checkpointed.
                         timing=(completed.started_at, completed.updated_at),
                     )
@@ -841,6 +842,7 @@ class RunLoop:
             turn_start=turn_start if isinstance(turn_start, int) else None,
             last_finish_reason=finish if isinstance(finish, str) else None,
             in_doubt=_in_doubt(snapshot) if snapshot is not None else Counter(),
+            context_notices=_snapshot_notices(snapshot) if snapshot is not None else [],
         )
         run_ctx._fork_seed = lambda: self._fork_seed(state)
         return state
@@ -1812,7 +1814,7 @@ class RunLoop:
                 and state.calibration_view is not None
                 else None
             ),
-            notice=state.context_notice,
+            notices=state.context_notices,
             timing=(state.started_at, time.time()),
         )
 
@@ -1822,7 +1824,7 @@ class RunLoop:
         *,
         context_state: dict[str, Any],
         calibration: tuple[int, str] | None,
-        notice: events.CompactionNotice | None,
+        notices: list[events.CompactionNotice],
         timing: tuple[float | None, float],
     ) -> None:
         """Append one run's ``entries`` to the Session as a segment.
@@ -1838,8 +1840,9 @@ class RunLoop:
           without re-deriving them — and beside it the final call's real
           input count with the id of the view it measured (only with the
           state: a segment without it gets no count);
-        * the run's last compaction notice, for the web UI to replay on
-          reload (the replay path passes ``None``: not persisted in snapshots);
+        * the run's compaction notices, each with its ``position``, for the
+          web UI to replay on reload (the replay path passes the ones its
+          snapshot carried);
         * its ``timing`` — ``(started_at, finished_at)``, untimed when the
           start is unknown (a resume from a snapshot that predates it).
         """
@@ -1859,8 +1862,8 @@ class RunLoop:
                     "input_tokens": tokens,
                     "view_id": view_id,
                 }
-        if notice is not None:
-            meta[NOTICE_META_KEY] = asdict(notice)
+        if notices:
+            meta[NOTICE_META_KEY] = [asdict(n) for n in notices]
         started_at, finished_at = timing
         if started_at is not None:
             meta[TIMING_META_KEY] = {
@@ -1917,9 +1920,9 @@ class RunLoop:
         reactive: bool,
     ) -> events.ContextCompacted:
         # Build the notice once and reuse it: the live event carries it, and it is
-        # remembered on ``state.context_notice`` so the finished segment can stow
-        # it for the web UI to replay on reload. The last compaction of the run
-        # wins (its cumulative counts are the most complete).
+        # added to ``state.context_notices`` so the finished segment can stow
+        # them all for the web UI to replay on reload, each where it happened:
+        # after the run's entries so far, before what this view's call adds.
         notice = events.CompactionNotice(
             reason=result.reason or "context_policy",
             reactive=reactive,
@@ -1927,8 +1930,9 @@ class RunLoop:
             tokens_before=result.tokens_before,
             tokens_after=result.tokens_after,
             detail=result.detail,
+            position=len(state.transcript) - state.run_start,
         )
-        state.context_notice = notice
+        state.context_notices.append(notice)
         return events.ContextCompacted(
             session_id=self.session_id,
             entries_before=list(state.transcript),
@@ -1973,6 +1977,15 @@ def _in_doubt(snapshot: RunSnapshot) -> Counter[str]:
     # At most as many as are pending. Calls that reuse an id ran serially,
     # in order, so the ones in doubt are the first of them the drain meets.
     return Counter(snapshot.in_flight) & pending
+
+
+def _snapshot_notices(snapshot: RunSnapshot) -> list[events.CompactionNotice]:
+    """The compaction notices ``snapshot``'s run had so far."""
+    return [
+        events.CompactionNotice(**known_fields(events.CompactionNotice, n))
+        for n in snapshot.context_notices
+        if isinstance(n, dict)
+    ]
 
 
 @dataclass

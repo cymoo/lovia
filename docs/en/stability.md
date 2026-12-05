@@ -81,6 +81,7 @@ A newer lovia reads what an older one wrote:
 | `Segment.meta["context_state"]` | Carries its own `version`; state from another version is dropped and recomputed |
 | `Segment.meta["timing"]` | `{"started_at", "finished_at"}` in epoch seconds; absent on older segments |
 | `Segment.meta["calibration"]` | `{"input_tokens", "view_id"}`: the run's final real input count and the view it measured; absent or malformed means one skipped calibration sample |
+| `Segment.meta["context_notice"]` | A list of `CompactionNotice` dicts, each with its `position`; an older segment's single dict (no position) is read as placed at its run's end |
 | The `lovia_ui` envelope in tool output | `{"lovia_ui": {"kind", "props" or "from_args", "data"?}}` (see [UI components](web-server.md#ui-components)) |
 | Message refs | `"<run_id>:<n>"` |
 | Built-in tool names | As above |

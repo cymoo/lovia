@@ -97,6 +97,10 @@ class RunHead:
     # unless its tool is idempotent. Missing (an older snapshot) reads as
     # ``[]``: every pending call runs, as it used to.
     in_flight: list[str] | None = field(default_factory=list)
+    # The run's compaction notices so far (``CompactionNotice`` dicts, with
+    # their positions), so a resumed run's segment keeps the earlier ones.
+    # Missing (an older snapshot) reads as ``[]``.
+    context_notices: list[JsonObject] = field(default_factory=list)
 
     def to_dict(self) -> JsonObject:
         return {
@@ -114,6 +118,7 @@ class RunHead:
             "elapsed": self.elapsed,
             "output_step": to_json_safe(self.output_step) or {},
             "in_flight": self.in_flight,
+            "context_notices": to_json_safe(self.context_notices) or [],
         }
 
     @classmethod
@@ -133,6 +138,7 @@ class RunHead:
             elapsed=data.get("elapsed", 0.0),
             output_step=data.get("output_step") or {},
             in_flight=data.get("in_flight", []),
+            context_notices=data.get("context_notices") or [],
         )
 
     def to_json(self) -> str:
@@ -169,6 +175,7 @@ class RunSnapshot:
     elapsed: float = 0.0
     output_step: JsonObject = field(default_factory=dict)
     in_flight: list[str] | None = field(default_factory=list)
+    context_notices: list[JsonObject] = field(default_factory=list)
 
     # ----- head <-> snapshot, used by store implementations -----
 
@@ -190,6 +197,7 @@ class RunSnapshot:
             elapsed=self.elapsed,
             output_step=self.output_step,
             in_flight=self.in_flight,
+            context_notices=self.context_notices,
         )
 
     @classmethod
@@ -214,6 +222,7 @@ class RunSnapshot:
             elapsed=head.elapsed,
             output_step=head.output_step,
             in_flight=head.in_flight,
+            context_notices=head.context_notices,
         )
 
     # ----- whole-snapshot (de)serialization (tests / direct callers) -----

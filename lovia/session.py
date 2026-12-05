@@ -40,7 +40,7 @@ class Segment:
 
     A session is an append-only log of these: each finished run appends its own
     ``entries`` as one segment keyed by ``run_id``, with opaque per-run ``meta``
-    (e.g. the context policy's carried cross-run state, or a compaction notice —
+    (e.g. the context policy's carried cross-run state, or compaction notices —
     see ``STATE_META_KEY`` / ``NOTICE_META_KEY``). Stores persist ``meta``
     verbatim and never interpret it.
     """
@@ -66,8 +66,11 @@ class Segment:
 #   when the ids match — so a run of single calls (plain chat) calibrates, and
 #   a policy switch on the session can't mis-pair. Only read from the segment
 #   whose ``context_state`` is carried.
-# * ``context_notice`` — a JSON-safe snapshot of the run's last compaction that
-#   the web UI replays when a finished session is reloaded.
+# * ``context_notice`` — the run's compactions, a list of JSON-safe
+#   ``CompactionNotice`` dicts, each with its ``position`` among the segment's
+#   entries, that the web UI replays when a finished session is reloaded.
+#   Older segments hold one dict (the run's last compaction, no position),
+#   read as placed at the run's end.
 # * ``timing`` — ``{"started_at", "finished_at"}`` in epoch seconds: when the
 #   run first started (a resumed run keeps its original start) and when its
 #   segment was written. Absent on segments from before it was recorded.

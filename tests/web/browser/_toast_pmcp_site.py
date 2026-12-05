@@ -46,8 +46,8 @@ OVERFLOW = (
 @dataclass
 class Step:
     """One run call: ``text`` streamed with ``usage`` (prompt, completion),
-    or refused with ``status`` and ``error`` (and ``code``); held until
-    ``gate`` is set, when one is given."""
+    or a plan update (``todos``), or refused with ``status`` and ``error``
+    (and ``code``); held until ``gate`` is set, when one is given."""
 
     text: str = "Done."
     status: int = 200
@@ -55,6 +55,7 @@ class Step:
     code: Optional[str] = None
     gate: Optional[threading.Event] = None
     usage: tuple = (1200, 30)
+    todos: Optional[list] = None
 
 
 @dataclass
@@ -108,12 +109,19 @@ class Model:
                         data = json.dumps({"error": err}).encode()
                         self._write("application/json", data, step.status)
                         return
-                    self._answer(step.text, True, step.usage)
+                    self._answer(
+                        step.text, True, step.usage, step.todos, len(model.calls)
+                    )
                 except (BrokenPipeError, ConnectionResetError):
                     pass  # the run was stopped meanwhile
 
             def _answer(
-                self, text: str, stream: bool, usage: tuple = (1200, 30)
+                self,
+                text: str,
+                stream: bool,
+                usage: tuple = (1200, 30),
+                todos: Optional[list] = None,
+                n: int = 0,
             ) -> None:
                 if not stream:
                     msg = {"role": "assistant", "content": text}
@@ -121,9 +129,21 @@ class Model:
                     data = json.dumps({"choices": [choice]}).encode()
                     self._write("application/json", data)
                     return
+                deltas: Any = (({"content": text}, None), ({}, "stop"))
+                if todos is not None:
+                    call = {
+                        "index": 0,
+                        "id": f"call_{n}",
+                        "type": "function",
+                        "function": {
+                            "name": "todo_write",
+                            "arguments": json.dumps({"todos": todos}),
+                        },
+                    }
+                    deltas = (({"tool_calls": [call]}, None), ({}, "tool_calls"))
                 chunks = [
                     {"choices": [{"index": 0, "delta": d, "finish_reason": end}]}
-                    for d, end in (({"content": text}, None), ({}, "stop"))
+                    for d, end in deltas
                 ]
                 prompt, completion = usage
                 chunks.append(

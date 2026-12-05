@@ -107,8 +107,8 @@ UI 最容易写错的地方：
 “正在压缩”，而不是看起来卡住。很快完成的压缩两个都不发。
 
 `ContextCompacted.notice` 是 JSON-safe 的 `CompactionNotice`（原因、是否 reactive、
-压缩前后 token、策略生成的 `detail` 行、可选 summary）。Web UI 重新加载已完成
-session 时回放的也是同一个对象。
+压缩前后 token、策略生成的 `detail` 行、可选 summary，以及 `position`：本次运行在它之前已有的条目数）。
+Web UI 重新加载已完成 session 时，在同一位置回放的也是同一个对象。
 
 ## 常见模式
 

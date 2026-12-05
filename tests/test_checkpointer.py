@@ -914,7 +914,21 @@ def test_snapshot_from_dict_defaults_missing_optional_fields() -> None:
     assert snap.output is None and snap.error is None
     assert snap.last_input_tokens is None
     assert snap.context_state == {}
+    assert snap.context_notices == []
     assert snap.updated_at > 0
+
+
+def test_a_snapshot_keeps_its_compaction_notices() -> None:
+    notices = [{"reason": "r", "reactive": False, "position": 1}]
+    snap = RunSnapshot(
+        run_id="r",
+        agent_name="a",
+        entries=[],
+        usage=Usage(),
+        turns=1,
+        context_notices=notices,
+    )
+    assert RunSnapshot.from_json(snap.to_json()).context_notices == notices
 
 
 def test_snapshot_from_dict_ignores_fields_added_later() -> None:

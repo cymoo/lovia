@@ -810,6 +810,61 @@ def test_session_detail_replays_persisted_compaction_notice() -> None:
     assert out["compaction"]["tokens_before"] == 9000
 
 
+def test_session_detail_replays_each_compaction_where_it_happened() -> None:
+    """A run's notices, each with its ``position`` among the run's entries,
+    come out above what the call each shaped said; one without a position,
+    after the run, and an older segment's lone dict at its run's end."""
+    from lovia.session import NOTICE_META_KEY, Segment
+    from lovia.transcript import (
+        AssistantTextEntry,
+        InputEntry,
+        ToolCallEntry,
+        ToolResultEntry,
+    )
+    from lovia.web.api.serialization import segments_to_out
+
+    def notice(reason: str, position: int | None = None) -> dict:
+        return {"reason": reason, "reactive": False, "position": position}
+
+    loop = [
+        InputEntry(role="user", content="go"),
+        ToolCallEntry(call_id="c1", name="look", arguments="{}"),
+        ToolResultEntry(call_id="c1", output="seen"),
+        AssistantTextEntry(content="done"),
+    ]
+    segments = [
+        Segment("r1", loop, {NOTICE_META_KEY: [notice("a", 1), notice("b", 3)]}),
+        Segment(
+            "r2",
+            [InputEntry(role="user", content="more"), AssistantTextEntry(content="ok")],
+            {NOTICE_META_KEY: [notice("c", 1), notice("d"), notice("e", 99)]},
+        ),
+        Segment(
+            "r3",
+            [InputEntry(role="user", content="old"), AssistantTextEntry(content="x")],
+            {NOTICE_META_KEY: {"reason": "f", "reactive": False}},
+        ),
+    ]
+    outs = segments_to_out(segments, created_at=0.0, updated_at=1.0)
+    shown = [o.compaction["reason"] if o.compaction else o.role for o in outs]
+    assert shown == [
+        "user",
+        "a",
+        "assistant",  # the call (and its tool card)
+        "tool",
+        "b",
+        "assistant",  # the answer
+        "user",
+        "c",
+        "assistant",
+        "d",  # no position: the run's end
+        "e",  # past the run's entries: its end too
+        "user",
+        "assistant",
+        "f",  # an older segment's one dict
+    ]
+
+
 # ---------------------------------------------------------- approval flow -
 
 

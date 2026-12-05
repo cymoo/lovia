@@ -1364,12 +1364,59 @@ async def test_runner_persists_compaction_notice_to_segment_meta():
         agent, "go", context_policy=policy, session=sess, session_id="s1"
     ):
         pass
-    notice = (await sess.segments("s1"))[-1].meta[NOTICE_META_KEY]
+    [notice] = (await sess.segments("s1"))[-1].meta[NOTICE_META_KEY]
     assert notice["reason"].startswith("reactive_summary")
     assert notice["reactive"] is True
     assert notice["summary"].startswith("S.")
     # The token numbers ride along at the top level now (no nested metadata).
     assert notice["tokens_before"] >= notice["tokens_after"]
+    # Before the retried call: after the run's input, its one entry so far.
+    assert notice["position"] == 1
+
+
+class _EveryCallPolicy:
+    """Reports a compaction before every model call, its reason numbered."""
+
+    def __init__(self) -> None:
+        self.n = 0
+
+    async def compact(self, req):
+        self.n += 1
+        return ContextResult(entries=req.entries, compacted=True, reason=f"r{self.n}")
+
+
+async def test_every_compaction_of_a_run_is_kept_where_it_happened():
+    from lovia import tool
+    from lovia.session import NOTICE_META_KEY
+    from lovia.testing import call
+
+    @tool
+    async def look() -> str:
+        """Look."""
+        return "seen"
+
+    provider = ScriptedProvider([call("look", {}, call_id="c1"), text("done")])
+    agent = Agent(name="t", model=provider, tools=[look])
+    sess = InMemorySession()
+    seen: list = []
+    async for ev in Runner.stream(
+        agent,
+        "go",
+        context_policy=_EveryCallPolicy(),
+        session=sess,
+        session_id="s1",
+    ):
+        seen.append(ev)
+    # Before the first call: after the input. Before the second: after the
+    # input, the call and its result.
+    live = [e.notice for e in seen if isinstance(e, ContextCompacted)]
+    assert [(n.reason, n.position) for n in live] == [("r1", 1), ("r2", 3)]
+    segment = (await sess.segments("s1"))[-1]
+    stowed = segment.meta[NOTICE_META_KEY]
+    assert [(n["reason"], n["position"]) for n in stowed] == [("r1", 1), ("r2", 3)]
+    # Positions count the segment's own entries.
+    assert isinstance(segment.entries[0], InputEntry)
+    assert isinstance(segment.entries[2], ToolResultEntry)
 
 
 class _GatedPolicy:

@@ -808,6 +808,7 @@ const MESSAGES = {
     'voice.trying': '正在录音，说一句话后点停止…',
 
     'pmcp.pending': '本项目的 .mcp.json 里有 {n} 个 MCP 服务器尚未决定是否启用',
+    'pmcp.pendingOne': '本项目的 .mcp.json 里有 1 个 MCP 服务器尚未决定是否启用',
     'pmcp.review': '查看',
     'pmcp.scope': '范围',
     'pmcp.all': '所有项目',
@@ -1890,7 +1891,8 @@ const EN = {
   'voice.tryHint': 'Uses the saved settings',
   'voice.trying': 'Recording — say a sentence, then press stop…',
 
-  'pmcp.pending': 'This project’s .mcp.json names {n} MCP server(s) you haven’t turned on or off',
+  'pmcp.pending': 'This project’s .mcp.json names {n} MCP servers you haven’t turned on or off',
+  'pmcp.pendingOne': 'This project’s .mcp.json names 1 MCP server you haven’t turned on or off',
   'pmcp.review': 'Review',
   'pmcp.scope': 'Scope',
   'pmcp.all': 'All projects',

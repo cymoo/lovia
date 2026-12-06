@@ -53,8 +53,8 @@ serve(default_app(workspace=".", customize=customize))
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False, lock_workspace=False, db_path=None,
 originals=True, customize=None, ...)`：前五个就是命令行的开关（`--home`、`DIR`（`None` 即 `--no-workspace`）、`--readonly`、
-`--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。其余的——`title`、`token`、`auth`、`desktop`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
-`tracer`——就是 `create_app` 的同名选项。
+`--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。其余的——`title`、`budget`、`max_background_runs`、`token`、`auth`、`desktop`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
+`tracer`——就是 `create_app` 的同名选项；在设置页保存不会改动它们。
 
 `customize(agent)` 会拿到配置构建出的每个 Agent——助手 `lovia` 和它的后台子 Agent `lovia.sub`——并返回要托管的那个，
 名字不能变。启动时调用一次，之后每次在设置页保存都会再调用。用它加工具、插件、hook 或指令片段；基础的 `instructions`

@@ -59,9 +59,9 @@ lock_workspace=False, db_path=None, originals=True, customize=None, ...)`: the
 first five are the command line's own switches (`--home`, `DIR` or
 `--no-workspace` for `None`, `--readonly`, `--lock-workspace`, `--db`).
 `originals=False` keeps no earlier versions of the files a chat changes. The
-rest — `title`,
+rest — `title`, `budget`, `max_background_runs`,
 `token`, `auth`, `desktop`, `ui`, `cors_origins`, `lifespan`, `run_deps`, `tracer` — are
-`create_app`'s, with the same meaning.
+`create_app`'s, with the same meaning; a save in Settings leaves them as given.
 
 `customize(agent)` is handed each agent the configuration builds — the
 assistant, `lovia`, and its background child, `lovia.sub` — and returns the

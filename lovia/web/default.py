@@ -18,6 +18,7 @@ from fastapi import FastAPI
 
 from ..agent import Agent
 from ..exceptions import UserError
+from ..reliability import RunBudget
 from ..tools import HumanChannel
 from ..tracing import Tracer
 from ..workspace import WorkspaceMode
@@ -78,6 +79,8 @@ def default_app(
     originals: bool = True,
     customize: Customize | None = None,
     title: str = "lovia",
+    budget: RunBudget | None = None,
+    max_background_runs: int = 8,
     token: str | None = None,
     auth: Callable[..., Any] | None = None,
     desktop: bool | None = None,
@@ -115,9 +118,11 @@ def default_app(
     add tools, plugins, hooks or instruction fragments rather than replace
     that text.
 
-    The remaining arguments are :func:`~lovia.web.create_app`'s, unchanged.
-    What a chat may do beyond them — turn limits, follow-ups, permission
-    modes, models — comes from ``config.json``, edited in Settings. Until a
+    The remaining arguments are :func:`~lovia.web.create_app`'s, unchanged:
+    ``budget`` and ``max_background_runs`` cap spend and concurrency, and
+    no save in Settings changes them. What a chat may do beyond them — turn
+    limits, follow-ups, permission modes, models — comes from
+    ``config.json``, edited in Settings. Until a
     model is configured the app serves the setup screen.
     """
     # Absolute, so both name one place whatever the working directory
@@ -176,6 +181,8 @@ def default_app(
         title=title,
         store=store,
         max_turns=runtime.max_turns(),
+        budget=budget,
+        max_background_runs=max_background_runs,
         token=token,
         auth=auth,
         desktop=desktop,

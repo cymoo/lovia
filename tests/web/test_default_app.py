@@ -76,6 +76,35 @@ def test_the_switches_are_the_command_lines(
     assert elsewhere.is_file()
 
 
+def test_desktop_reaches_create_app(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert default_app(home=home, workspace=tmp_path).state.deps.desktop is True
+    off = default_app(home=home, workspace=tmp_path, desktop=False)
+    assert off.state.deps.desktop is False
+
+
+async def test_budget_and_background_runs_reach_create_app_and_outlive_a_save(
+    tmp_path: Path, write_config: Callable[..., Path]
+) -> None:
+    from lovia import RunBudget
+
+    home = tmp_path / "home"
+    write_config(home=home)
+    budget = RunBudget(max_total_tokens=1000)
+    app = default_app(
+        home=home, workspace=tmp_path, budget=budget, max_background_runs=3
+    )
+    deps = app.state.deps
+    assert deps.budget is budget and deps.max_background_runs == 3
+    runtime = deps.config_runtime
+    assistant = runtime.config.assistant.model_copy(update={"max_turns": 7})
+    await runtime.apply(
+        runtime.config.model_copy(update={"assistant": assistant}), persist=False
+    )
+    assert deps.max_turns_for("lovia") == 7
+    assert deps.budget is budget and deps.max_background_runs == 3
+
+
 def test_relative_paths_are_settled_when_the_app_is_built(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

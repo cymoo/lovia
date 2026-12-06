@@ -2,7 +2,7 @@
 
 Both act on the machine lovia web runs on, so they make sense only when the
 browser is on it too — the API mounts them on an unauthenticated (loopback)
-server alone (:attr:`RouterDeps.desktop`).
+server alone, unless ``create_app(desktop=False)`` (:attr:`RouterDeps.desktop`).
 
 Neither ever *runs* the file. Revealing selects it in a window (``open -R``,
 ``explorer /select``), never opens it — a ``Foo.app`` is a folder, and opening

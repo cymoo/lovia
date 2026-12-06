@@ -677,6 +677,82 @@ def test_main_refuses_a_built_app_without_auth_off_loopback(
     assert "without authentication" in capsys.readouterr().err
 
 
+def test_reload_needs_app(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("LOVIA_APP", raising=False)
+    assert cli.main(["--reload"]) == 2
+    assert "--reload works with --app" in capsys.readouterr().err
+    assert cli.main(["--app", "x:y", "--reload-dir", "src"]) == 2
+    assert "--reload-dir works with --reload" in capsys.readouterr().err
+
+
+def test_reload_hands_the_worker_what_it_rebuilds_the_app_from(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    import uvicorn
+    from fastapi.testclient import TestClient
+
+    monkeypatch.chdir(tmp_path)
+    _write_module(
+        tmp_path,
+        "agentmod_reload",
+        "from lovia import Agent\n"
+        "from lovia.testing import ScriptedProvider\n"
+        "agent = Agent(name='r', model=ScriptedProvider([]))\n",
+    )
+    run: dict[str, object] = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **k: run.update(app=app, **k))
+    monkeypatch.setenv(cli._RELOAD_ENV, "")  # restored after the test
+    argv = ["--app", "agentmod_reload:agent", "--host", "0.0.0.0", "--port", "9200"]
+    argv += ["--title", "Dev", "--db", "chats.db", "--reload", "--reload-dir", "src"]
+    assert cli.main(argv) == 0
+    assert run["app"] == "lovia.web.__main__:_reload_app"
+    assert run["factory"] is True and run["reload"] is True
+    assert run["reload_dirs"] == ["src"]
+    assert (run["host"], run["port"]) == ("0.0.0.0", 9200)
+    out = capsys.readouterr().out
+    # Generated, announced and linked once, in the parent.
+    assert out.count("web API token (generated)") == 1
+    assert out.count("web API auth enabled") == 1
+    assert out.count("agentmod_reload:agent") == 1  # the startup summary
+    handoff = json.loads(os.environ[cli._RELOAD_ENV])
+    assert handoff["argv"] == argv and handoff["token"] in out
+
+    # The worker: the same app, on the same token, and silent.
+    app = cli._reload_app()
+    assert cli._RELOAD_ENV not in os.environ
+    assert app.title == "Dev"
+    assert app.state.lovia_serving.token == handoff["token"]
+    assert (tmp_path / "chats.db").is_file()
+    assert TestClient(app).get("/health").status_code == 200
+    assert capsys.readouterr().out == ""
+
+
+def test_the_reload_worker_keeps_serves_rules(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    _write_module(tmp_path, "appmod_reload", _BUILT_APP_MODULE)
+
+    def handoff(*extra: str) -> None:
+        argv = ["--app", "appmod_reload:app", "--reload", *extra]
+        payload = {"argv": argv, "app": "appmod_reload:app", "token": None}
+        monkeypatch.setenv(cli._RELOAD_ENV, json.dumps(payload))
+
+    handoff("--allowed-host", "proxy.example")
+    app = cli._reload_app()
+    # An unguarded app on loopback answers local names, plus the proxy's.
+    assert app.state.lovia_serving.local_hosts == frozenset({"proxy.example"})
+    handoff("--host", "0.0.0.0")
+    with pytest.raises(UserError, match="without authentication"):
+        cli._reload_app()
+
+
 def test_load_app_bad_module() -> None:
     with pytest.raises(UserError, match="could not import module"):
         cli.load_app_target("definitely_not_a_module_xyz:agent")

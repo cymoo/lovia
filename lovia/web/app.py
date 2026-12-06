@@ -343,6 +343,7 @@ def create_app(
     cors_origins: Sequence[str] | None = None,
     token: str | None = None,
     auth: Callable[..., Any] | None = None,
+    desktop: bool | None = None,
     lifespan: Lifespan | None = None,
     config_runtime: ConfigRuntime | None = None,
     run_deps: RunDepsFn | None = None,
@@ -422,6 +423,14 @@ def create_app(
     imposes no auth, while :func:`serve` refuses to run such an app on a
     non-loopback host.
 
+    ``desktop`` serves Show in Finder / Open in editor, which act on the
+    machine the server runs on. ``None`` (default) offers them on an app with
+    neither ``token`` nor ``auth`` — a personal app on this machine, which
+    :func:`serve` keeps on loopback; ``False`` never does. ``True`` asks for
+    them, and is refused together with ``token`` or ``auth``: a guarded app
+    may be served off this machine, where a signed-in caller would open
+    windows on its screen.
+
     ``lifespan`` opens and closes your own resources (a database pool, a
     client) with the app — the same callable you would pass to
     ``FastAPI(lifespan=...)``. It wraps lovia's own lifespan, so the resources
@@ -469,6 +478,12 @@ def create_app(
             "pass either token= or auth=, not both",
             hint="token= is a shared secret lovia checks; auth= is your own "
             "FastAPI dependency",
+        )
+    if desktop and (token is not None or auth is not None):
+        raise UserError(
+            "desktop=True needs an app with neither token= nor auth=",
+            hint="the desktop actions act on the server's own screen, so they "
+            "are for a personal app on loopback; drop desktop=, or the guard",
         )
     if transcribe is not None and config_runtime is not None:
         # The runtime's Settings → Voice decides; this one would never run.
@@ -567,7 +582,7 @@ def create_app(
         # Without an auth guard the config write endpoints fall back to a
         # loopback-Host check (the DNS-rebinding guard in api/config.py).
         config_runtime.require_local_host = guard is None
-    deps.desktop = guard is None
+    deps.desktop = guard is None if desktop is None else desktop
     serving = _Serving(token=token, guarded=guard is not None)
 
     async def local_host(request: Request) -> None:
@@ -688,29 +703,52 @@ def serve(
         if isinstance(target, FastAPI)
         else create_app(target, token=_generated_token(host))
     )
+    notice = _admit(
+        app,
+        host=host,
+        port=port,
+        allowed_hosts=allowed_hosts,
+        root_path=str(uvicorn_kwargs.get("root_path") or ""),
+    )
+    if notice:
+        print(notice, flush=True)
+    uvicorn.run(app, host=host, port=port, **uvicorn_kwargs)
+
+
+def _admit(
+    app: FastAPI,
+    *,
+    host: str,
+    port: int,
+    allowed_hosts: Sequence[str],
+    root_path: str,
+) -> str | None:
+    """:func:`serve`'s rules for an app about to listen on ``host``: refuse
+    one without auth off loopback, pin an unguarded one to local Host names.
+    Returns the token's UI link to print, if any."""
     names = frozenset(filter(None, map(host_name, allowed_hosts)))
     # Only an app create_app built is judged; any other brings its own auth.
     serving = getattr(app.state, "lovia_serving", None)
-    if isinstance(serving, _Serving):
-        if not serving.guarded and not is_loopback(host):
-            raise UserError(
-                f"refusing to serve an app without authentication on {host!r}",
-                hint="build it with create_app(..., token=...) or auth=..., "
-                "or bind to 127.0.0.1",
-            )
-        if not serving.guarded:
-            serving.local_hosts = names
-            runtime = app.state.deps.config_runtime
-            if runtime is not None:
-                runtime.allowed_hosts = names
-        if serving.token:
-            # Under a root_path the page is reachable only through the proxy
-            # that strips it, and this process doesn't know that proxy's address.
-            root = str(uvicorn_kwargs.get("root_path") or "").rstrip("/")
-            origin = "<your proxy>" if root else f"http://{_display_host(host)}:{port}"
-            ui_url = f"{origin}{root}/?token={serving.token}"
-            print(f"web API auth enabled — UI: {ui_url}", flush=True)
-    uvicorn.run(app, host=host, port=port, **uvicorn_kwargs)
+    if not isinstance(serving, _Serving):
+        return None
+    if not serving.guarded and not is_loopback(host):
+        raise UserError(
+            f"refusing to serve an app without authentication on {host!r}",
+            hint="build it with create_app(..., token=...) or auth=..., "
+            "or bind to 127.0.0.1",
+        )
+    if not serving.guarded:
+        serving.local_hosts = names
+        runtime = app.state.deps.config_runtime
+        if runtime is not None:
+            runtime.allowed_hosts = names
+    if not serving.token:
+        return None
+    # Under a root_path the page is reachable only through the proxy
+    # that strips it, and this process doesn't know that proxy's address.
+    root = root_path.rstrip("/")
+    origin = "<your proxy>" if root else f"http://{_display_host(host)}:{port}"
+    return f"web API auth enabled — UI: {origin}{root}/?token={serving.token}"
 
 
 _CREATE_APP_OPTIONS = frozenset(inspect.signature(create_app).parameters) - {

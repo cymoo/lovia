@@ -31,12 +31,6 @@ from .prompts import (
     SUMMARY_SYSTEM_PROMPT,
     SUMMARY_WRAPPER,
 )
-from .render import (
-    clear_marker,
-    offload_marker,
-    render_view,
-    summary_entry,
-)
 from .state import CompactionState, OffloadRecord, SummaryState
 from .stages import (
     ClearToolResults,
@@ -74,9 +68,5 @@ __all__ = [
     "TokenBudget",
     "TokenCounter",
     "TruncateHistory",
-    "clear_marker",
-    "offload_marker",
-    "render_view",
-    "summary_entry",
     "transcript_to_text",
 ]

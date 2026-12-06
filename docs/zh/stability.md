@@ -45,7 +45,7 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
 
 - `lovia.runtime`。
 - `lovia.context` 的 Stage API：`Stage`、`StageContext`、各 stage 类（`OffloadToolResults`、
-  `ClearToolResults`、`SummarizeHistory`）和 `Compaction(stages=...)`、`render_view`，以及提示词常量
+  `ClearToolResults`、`SummarizeHistory`）和 `Compaction(stages=...)`，以及提示词常量
   （`SUMMARY_SYSTEM_PROMPT`、`SUMMARY_WRAPPER`、`REQUIRED_SECTIONS`）。
 - `lovia.web` 的子模块：`lovia.web.api`、`lovia.web.config`（CLI 的模型配置）、
   `lovia.web.builder` 等。只有 `lovia.web` 本身导出的名字在承诺范围内。

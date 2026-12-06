@@ -276,13 +276,17 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 | `--lv-ink`、`--lv-ink-2`、`--lv-muted`、`--lv-muted-2` | 文字，由深到浅 |
 | `--lv-accent`、`--lv-accent-hover`、`--lv-accent-soft`、`--lv-accent-text` | 品牌色及其衍生色（后三个默认由 `--lv-accent` 推导） |
 | `--lv-on-accent` | 品牌色底上的发送图标颜色。自定义品牌色时，可以按主题调整图标颜色以保证对比度。 |
-| `--lv-user-surface`、`--lv-user-border` | 用户消息气泡 |
+| `--lv-user-surface`、`--lv-user-border`、`--lv-user-shadow` | 用户消息气泡 |
+| `--lv-diagram-paper` | 图表（diagram）底下那张浅色纸，两个主题都用它 |
 | `--lv-chart-1`、`--lv-chart-2`、`--lv-chart-3`、`--lv-chart-4`、`--lv-chart-5`、`--lv-chart-6`、`--lv-chart-7`、`--lv-chart-8` | 图表系列颜色 |
-| `--lv-warn`、`--lv-danger`、`--lv-ok` | 状态色 |
+| `--lv-chart-text`、`--lv-chart-title`、`--lv-chart-axis`、`--lv-chart-grid` | 图表的标签、标题、坐标轴线和网格线（默认取文字和边框变量） |
+| `--lv-warn`、`--lv-warn-soft`、`--lv-warn-border`、`--lv-danger`、`--lv-danger-hover`、`--lv-danger-soft`、`--lv-danger-border`、`--lv-ok` | 状态色；`-soft` 和 `-border` 是警告、错误的浅色底和边框，`--lv-danger-hover` 是危险按钮的悬停色 |
 | `--lv-shadow-xs`、`--lv-shadow-sm`、`--lv-shadow-md`、`--lv-shadow-lg` | 阴影，从轻微浮起到浮层面板 |
-| `--lv-sans`、`--lv-mono` | 字体 |
+| `--lv-float-bg`、`--lv-float-border` | 菜单和弹出层的磨砂底色与边框 |
+| `--lv-sans`、`--lv-mono`、`--lv-serif` | 字体（设置 → 外观里选衬线时，消息正文用 `--lv-serif`） |
 | `--lv-radius-xs`、`--lv-radius-sm`、`--lv-radius`、`--lv-radius-lg`、`--lv-radius-xl` | 圆角 |
-| `--lv-sidebar-w`、`--lv-content-w` | 侧栏宽度、对话区的阅读宽度 |
+| `--lv-t-fast`、`--lv-t-med`、`--lv-t-slow`、`--lv-ease` | 过渡时长及其缓动曲线 |
+| `--lv-sidebar-w`、`--lv-rail-w`、`--lv-topbar-h`、`--lv-content-w` | 侧栏宽度、侧栏收起成图标栏时的宽度、顶栏高度、对话区的阅读宽度 |
 
 要定位某个区域，就选它的 `data-part`：
 
@@ -298,11 +302,11 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 | 区域 | `data-part` |
 | --- | --- |
 | 侧栏 | `sidebar`、`sidebar-header`、`sidebar-toggle`、`sidebar-nav`、`new-chat`、`schedules`、`settings`、`sessions-label`、`sessions-search`、`sessions` |
-| 顶栏 | `topbar`、`chat-title`、`topbar-actions`、`parent`（子任务的对话里返回主对话）、`chat-menu`（当前对话的置顶 / 重命名 / 分支 / 导出 / 删除）、`files-toggle` |
+| 顶栏 | `topbar`、`chat-title`、`topbar-actions`、`origin`（分支对话里回到它分出来的那个对话）、`chat-schedules`（接着这个对话运行的定时任务；有才显示）、`parent`（子任务的对话里返回主对话）、`chat-menu`（当前对话的置顶 / 重命名 / 分支 / 导出 / 删除）、`files-toggle` |
 | 视图 | `view`（打开的[视图](#视图)画在这个容器里） |
-| 对话区 | `transcript`、`welcome`、`turn`（带 `data-role="user"` 或 `"assistant"`）、`tool`（带 `data-tool="<工具名>"` 和 `data-status`：`running`、`awaiting`（等待用户，比如在提问），之后是 `done` 或 `error`）、`activity`（连续的思考 / 工具步骤折叠成的一行摘要，运行中显示最新一步；始终折叠，除非用户展开）、`message-actions`（一条消息的[操作](#消息操作)；每个按钮带 `data-action="<id>"`） |
-| 输入框 | `composer`、`todo-panel`（输入框上方的计划行：Agent 当前在做的一步，点开是完整的 [todo 列表](todo.md)）、`attach`、`agent-chip`（新对话用哪个 Agent；多于一个时才显示）、`context-ring`、`background-strip`（输入框上方的一行字：后台任务的状态，点击打开后台任务页签） |
-| 其他 | `files-panel`；设置面板里的 `language`（语言那一行） |
+| 对话区 | `transcript`、`welcome`、`turn`（带 `data-role="user"` 或 `"assistant"`）、`tool`（带 `data-tool="<工具名>"` 和 `data-status`：`running`、`awaiting`（等待用户，比如在提问），之后是 `done` 或 `error`）、`activity`（连续的思考 / 工具步骤折叠成的一行摘要，运行中显示最新一步；始终折叠，除非用户展开）、`message-actions`（一条消息的[操作](#消息操作)；每个按钮带 `data-action="<id>"`）、`files-changed`（回复末尾的卡片：这条回复的调用写过的文件） |
+| 输入框 | `composer`、`todo-panel`（输入框上方的计划行：Agent 当前在做的一步，点开是完整的 [todo 列表](todo.md)）、`task-approvals`（这个对话的子任务在等的审批，在这里回答）、`mcp-pending`（项目自带、还待开启或关闭的 MCP 服务器）、`background-strip`（输入框上方的一行字：后台任务的状态，点击打开后台任务页签）、`read-only-note`（子任务的对话里，代替输入框的那行说明）、`composer-tools`（输入栏左端：`attach` 和 `composer_actions` 块）、`attach`、`agent-chip`（新对话用哪个 Agent；多于一个时才显示）、`composer-end`（输入栏右端：上下文圆环、停止和发送）、`context-ring` |
+| 其他 | `files-panel`、`background-list`（面板的后台任务页签：这个对话的任务和命令）；设置面板里的 `language`（语言那一行） |
 
 隐藏某个工具的卡片不会连带隐藏它的审批请求：审批卡片是单独渲染的。
 
@@ -1093,6 +1097,15 @@ app.add_middleware(
 就会跳转到该地址，其中 `{next}` 会替换为当前页面经过 URL 编码的路径（含查询参数）。未设置
 `login_url` 时，页面只提示用户未登录。短时间内多个 401 只会触发一次处理；内置 token 校验
 返回的 401（错误码 `server_token`）仍然弹出 token 输入框。
+
+**退出登录。** 页面把界面状态存在浏览器里——未发送的草稿和附件、面板布局、偏好设置——
+所用的 `localStorage` 和 `sessionStorage` key 都以 `lovia-` 开头。浏览器可能多人共用时，
+让你自己的退出登录在离开页面前清掉它们：
+
+```js
+for (const store of [localStorage, sessionStorage])
+  for (const key of Object.keys(store)) if (key.startsWith('lovia-')) store.removeItem(key);
+```
 
 `create_app()` 本身默认不启用认证；交给其他 ASGI 服务器运行时，请自行传入 `token` 或
 `auth`。`serve()` 只检查由 `create_app()` 构建的应用；你自己的应用（例如挂载了

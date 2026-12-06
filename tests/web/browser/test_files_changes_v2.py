@@ -603,7 +603,7 @@ def test_a_narrow_background_viewer_folds_its_copy_into_more(
         page = context.new_page()
         open_changes(page, site, REPO)
         page.click("#files-tab-background")
-        page.click('#background-list [data-part="ended"]')  # the task, ended
+        page.click('#background-list [data-focus="ended"]')  # the task, ended
         page.locator(".lv-bg-row").first.click()
         expect(page.locator("#files-viewer-name")).to_have_text("A task")
         expect(page.locator("#files-copy")).to_be_hidden()  # folded at this width

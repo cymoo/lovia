@@ -72,7 +72,7 @@ def line(page: Any, title: str) -> Any:
 
 
 def stop(page: Any, title: str) -> Any:
-    return row(page, title).locator('[data-part="stop"]')
+    return row(page, title).locator('[data-focus="stop"]')
 
 
 def switch_chat(page: Any, chat: str) -> None:

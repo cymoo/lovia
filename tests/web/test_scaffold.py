@@ -173,11 +173,30 @@ def test_the_contract_holds_what_the_docs_document(
     members = _doc_names("### Extension scripts", "| `window.lovia` |", 0)
     assert members == set(data["api"]["members"])
     assert {"chat", "run-start", "run-end"} <= set(data["api"]["events"])
+    # Every part and token the page has is public, so each is documented.
     parts = _doc_names("### Styling", "| Region |", 1)
-    assert parts and parts <= set(data["parts"])
+    assert parts == set(data["parts"])
     tokens = _doc_names("### Styling", "| Tokens |", 0)
-    assert tokens and tokens <= set(data["tokens"])
+    assert tokens == set(data["tokens"])
     assert {"nav.newChat", "composer.placeholder"} <= set(data["messages"])
+
+
+def test_every_storage_key_starts_with_lovia() -> None:
+    """stability.md: a host's sign-out clears the page's keys by that prefix."""
+    web = _ROOT / "lovia" / "web"
+    keys: set[str] = set()
+    for path in [
+        web / "templates" / "index.html",
+        *(web / "static" / "js").rglob("*.js"),
+    ]:
+        src = path.read_text(encoding="utf-8")
+        if "Storage" not in src:
+            continue
+        # A key written in the call, or held in a `…KEY` / `…PREFIX` constant.
+        keys.update(re.findall(r"Storage\??\.\w+Item\(\s*['\"]([^'\"]+)", src))
+        keys.update(re.findall(r"\b\w*(?:KEY|PREFIX) = ['\"]([^'\"]+)", src))
+    assert {"lovia-theme", "lovia-plan-open", "lovia-draft:"} <= keys
+    assert sorted(k for k in keys if not k.startswith("lovia-")) == []
 
 
 def test_a_part_named_at_run_time_fails_the_contract() -> None:

@@ -122,7 +122,7 @@ export function drawList(root, chat, props, on) {
 /**
  * @typedef {object} FocusAt Where the keyboard is (or was) in the list.
  * @property {string | null} key Its row's, or null for a control of the list's own.
- * @property {string} part Which control (`data-part`).
+ * @property {string} focus Which control (`data-focus`).
  * @property {number} index Its row's place among the rows drawn; -1 for none.
  */
 
@@ -131,11 +131,11 @@ const rowsOf = (/** @type {HTMLElement} */ root) => [...root.querySelectorAll('[
 /** @returns {FocusAt | null} */
 function focusAt(/** @type {HTMLElement} */ root) {
   const el = document.activeElement;
-  if (!(el instanceof HTMLElement) || !root.contains(el) || !el.dataset.part) return null;
+  if (!(el instanceof HTMLElement) || !root.contains(el) || !el.dataset.focus) return null;
   const row = el.closest('[data-key]');
   return {
     key: row?.getAttribute('data-key') ?? null,
-    part: el.dataset.part,
+    focus: el.dataset.focus,
     index: row ? rowsOf(root).indexOf(row) : -1,
   };
 }
@@ -152,8 +152,8 @@ function focusBack(/** @type {HTMLElement} */ root, /** @type {FocusAt} */ at, s
   if (stay && row && rows.indexOf(row) !== at.index) row = null;
   if (!row && at.index >= 0) row = rows[Math.min(at.index, rows.length - 1)] ?? null;
   const to = row
-    ? (row.querySelector(`[data-part="${at.part}"]`) ?? row.querySelector('[data-part="open"]'))
-    : (root.querySelector(`[data-part="${at.part}"]`) ?? root.querySelector('[data-part]'));
+    ? (row.querySelector(`[data-focus="${at.focus}"]`) ?? row.querySelector('[data-focus="open"]'))
+    : (root.querySelector(`[data-focus="${at.focus}"]`) ?? root.querySelector('[data-focus]'));
   /** @type {HTMLElement | null} */ (to)?.focus({ preventScroll: true });
 }
 
@@ -191,7 +191,7 @@ function List({ root, items, endedOpen, active, on }) {
     if (item.kind !== 'task') {
       const index = rowsOf(root).findIndex((r) => r.getAttribute('data-key') === item.key);
       return on.stopCommand(item.id).then(() => {
-        owed.current = { key: item.key, part: 'open', index };
+        owed.current = { key: item.key, focus: 'open', index };
         payOwed();
       });
     }
@@ -229,7 +229,7 @@ function List({ root, items, endedOpen, active, on }) {
           <button
             type="button"
             class="lv-files-group-label lv-files-group-toggle"
-            data-part="ended"
+            data-focus="ended"
             aria-expanded=${String(endedOpen)}
             onClick=${on.toggleEnded}
           >
@@ -239,7 +239,7 @@ function List({ root, items, endedOpen, active, on }) {
           <button
             type="button"
             class="lv-btn-icon lv-bg-clear"
-            data-part="clear"
+            data-focus="clear"
             title=${t('bg.clearEnded')}
             aria-label=${t('bg.clearEnded')}
             onClick=${on.clearEnded}
@@ -275,7 +275,7 @@ function Row({ row, onOpen, onStop, onConfirmKey }) {
       <button
         type="button"
         class="lv-bg-main"
-        data-part="open"
+        data-focus="open"
         title=${row.tooltip}
         onClick=${onOpen}
       >
@@ -296,7 +296,7 @@ function Row({ row, onOpen, onStop, onConfirmKey }) {
         <button
           key=${row.stop}
           type="button"
-          data-part="stop"
+          data-focus="stop"
           class=${confirm ? 'lv-btn lv-btn-sm lv-btn-danger lv-bg-confirm' : 'lv-btn-icon lv-bg-stop'}
           title=${confirm ? undefined : t('bg.stop')}
           aria-label=${confirm ? undefined : t('bg.stop')}

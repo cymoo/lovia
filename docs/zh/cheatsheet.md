@@ -410,6 +410,7 @@ assert (await Runner.run(offline, "2 + 3 等于多少？")).output == "5"
 | `lovia web --host 0.0.0.0 --token …` | 在回环地址之外提供服务（必须有 token，不给就自动生成） |
 | `lovia web --check` | 探测已配置的模型端点后退出 |
 | `lovia web --app app:agent` | 托管你自己的 Agent、`{name: agent}` 映射或应用 |
+| `lovia web init myapp` | 生成起步项目：`app.py`、`test_app.py`、`ui/` |
 | `lovia web init-ui ui` | 生成页面定制目录的脚手架 |
 | `lovia web contract` | 以 JSON 输出页面的公开名字，升级时比对 |
 

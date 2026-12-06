@@ -149,6 +149,9 @@ app = create_app(
 serve(app)
 ```
 
+`lovia web init myapp` 生成这样一个起步项目：托管一个带工具的 Agent 的 `app.py`、
+可离线运行的 `test_app.py`，以及 `ui/` 目录。
+
 - **能渲染 UI 的工具结果。** 工具返回 `ui_result(kind, props)` 即可。内置表格、ECharts
   图表和沙箱 HTML 页面。
 - **可脚本化的页面。** 你的脚本通过 `window.lovia` 注册渲染器、工具卡片、斜杠命令，

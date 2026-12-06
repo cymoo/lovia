@@ -1,6 +1,7 @@
 """The page's public surface, read from the bundled files.
 
-``lovia web init-ui [DIR]`` — a starter UI directory for ``ChatUI(assets=...)``:
+``lovia web init [DIR]`` — a starter project: ``app.py``, ``test_app.py`` and
+the ``ui/`` directory below. ``lovia web init-ui [DIR]`` — a starter UI directory for ``ChatUI(assets=...)``:
 ``index.html`` (every template block, commented out), ``theme.css`` (every
 design token with its default, commented out), ``extension.js`` (a
 type-checked ``window.lovia`` skeleton) and a copy of ``lovia.d.ts`` it
@@ -140,20 +141,132 @@ FILES = {
 }
 
 
+def _refuse_existing(targets: list[Path]) -> None:
+    if existing := [p for p in targets if p.exists()]:
+        names = ", ".join(str(p) for p in existing)
+        raise FileExistsError(f"refusing to overwrite {names}")
+
+
 def init_ui(directory: Path, *, types_only: bool = False) -> list[Path]:
     """Write the starter files into ``directory``; refuse to overwrite any.
 
     ``types_only`` writes just ``lovia.d.ts``, replacing an older copy.
     """
     targets = [directory / name for name in (["lovia.d.ts"] if types_only else FILES)]
-    existing = [p for p in targets if p.exists()]
-    if existing and not types_only:
-        names = ", ".join(str(p) for p in existing)
-        raise FileExistsError(f"refusing to overwrite {names}")
+    if not types_only:
+        _refuse_existing(targets)
     directory.mkdir(parents=True, exist_ok=True)
     for path in targets:
         path.write_text(FILES[path.name](), encoding="utf-8")
     return targets
+
+
+APP = '''\
+"""Your agent, served with lovia's chat page.
+
+Run:   LOVIA_MODEL=<model> lovia web --app app:app --reload
+Test:  pytest
+"""
+
+from pathlib import Path
+
+from lovia import Agent, model_from_env, tool
+from lovia.web import ChatUI, create_app
+
+
+@tool
+def get_order(order_id: str) -> str:
+    """Look up an order's status by its id."""
+    return f"Order {order_id}: shipped, arriving Thursday."
+
+
+agent = Agent(
+    name="assistant",
+    instructions="Look the order up before answering, in one or two sentences.",
+    model=model_from_env(),
+    tools=[get_order],
+)
+
+ui = ChatUI(
+    assets=Path(__file__).parent / "ui",
+    scripts=["extension.js"],
+    styles=["theme.css"],
+)
+app = create_app(agent, ui=ui)
+'''
+
+TEST_APP = '''\
+"""The model is scripted, so these run offline: see lovia's testing guide."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from lovia.testing import ScriptedProvider, call, text
+from lovia.web import ChatStore, create_app
+
+
+@pytest.fixture
+def agent(monkeypatch):
+    monkeypatch.setenv("LOVIA_MODEL", "unused")  # app.py reads it on import
+    from app import agent
+
+    return agent
+
+
+def test_the_agent_looks_the_order_up(agent):
+    model = ScriptedProvider(
+        [call("get_order", {"order_id": "A-1"}), text("It arrives Thursday.")]
+    )
+    # A fresh app per test, its chats in memory; titles=False keeps the title
+    # request from taking a scripted turn.
+    app = create_app(
+        agent.clone(model=model), store=ChatStore.in_memory(), titles=False
+    )
+    with TestClient(app) as client:
+        r = client.post("/api/chat", json={"message": "Where is order A-1?"})
+    assert r.status_code == 200, r.text
+    assert r.json()["output"] == "It arrives Thursday."
+    assert "Order A-1: shipped" in model.calls[1][-1].content  # what the tool said
+'''
+
+PROJECT = {"app.py": APP, "test_app.py": TEST_APP}
+
+
+def init_project(directory: Path) -> list[Path]:
+    """Write a starter project into ``directory``: ``app.py``, ``test_app.py``
+    and ``ui/`` (:func:`init_ui`); refuse to overwrite any file."""
+    targets = [directory / name for name in PROJECT]
+    _refuse_existing(targets + [directory / "ui" / name for name in FILES])
+    directory.mkdir(parents=True, exist_ok=True)
+    for path in targets:
+        path.write_text(PROJECT[path.name], encoding="utf-8")
+    return targets + init_ui(directory / "ui")
+
+
+def project_main(argv: list[str], *, prog: str) -> int:
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Write a starter project: app.py (an agent with one tool, "
+        "served by create_app), test_app.py, and the ui/ directory of init-ui.",
+    )
+    parser.add_argument(
+        "directory", nargs="?", default=".", help="where to write (default: .)"
+    )
+    directory = Path(parser.parse_args(argv).directory)
+    try:
+        written = init_project(directory)
+    except FileExistsError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for path in written:
+        print(f"wrote {path}")
+    cd = "" if directory == Path(".") else f"    cd {directory.as_posix()}\n"
+    print(
+        f"\nNext:\n\n{cd}"
+        "    pytest\n"
+        "    LOVIA_MODEL=<model> lovia web --app app:app --reload\n"
+    )
+    return 0
 
 
 def main(argv: list[str], *, prog: str) -> int:

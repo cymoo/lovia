@@ -173,6 +173,9 @@ app = create_app(
 serve(app)
 ```
 
+`lovia web init myapp` starts such a project: an `app.py` serving an agent
+with one tool, a `test_app.py` that runs offline, and the `ui/` directory.
+
 - **Tool results that draw UI.** A tool returns `ui_result(kind, props)`.
   Tables, ECharts charts and sandboxed HTML pages are built in.
 - **A scriptable page.** Through `window.lovia`, your scripts add renderers,

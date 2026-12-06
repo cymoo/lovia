@@ -70,6 +70,7 @@ examples:
   lovia web --app myagents:assistant       # serve your own agent
   lovia web --app myserver:app             # ... or your own create_app() app
   lovia web init-ui ui                     # scaffold a UI directory for ChatUI(assets=)
+  lovia web contract                       # the page's public surface, as JSON
 
 configuration:
   Models, web search, global skill directories, MCP servers and the
@@ -511,6 +512,10 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         from .scaffold import main as init_ui
 
         return init_ui(argv[1:], prog=f"{prog or 'python -m lovia.web'} init-ui")
+    if argv[:1] == ["contract"]:
+        from .scaffold import contract_main
+
+        return contract_main(argv[1:], prog=f"{prog or 'python -m lovia.web'} contract")
     try:
         # Before parsing: argparse would reject a moved option without
         # saying where it went.

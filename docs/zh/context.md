@@ -188,7 +188,7 @@ required_sections=...)`，不要 fork 这段实现。
 
 - **Compaction 不是内存上限。** **transcript** 保留完整输出；只有 view 缩小。失控载荷要在源头由
   [工具输出截断](tools.md#输出截断)限制；那是有损的，且 `recall_tool_result` 也只能看到截断版本。
-- **summary 会花一次模型调用**，用的是本次运行自己的 provider（temperature 0）。连续 summary 失败会
+- **summary 会花一次模型调用**，用的是本次运行自己的 provider 和它默认的采样参数。连续 summary 失败会
   触发每次运行的 circuit breaker（aggressive 路径作为 half-open 探测保留，那里由截断兜底），
   节省不到 ≥10% 时也会跳过。
   这笔开销记在账上——计入 `RunResult.usage`，也计入 `RunBudget`，并在本轮主调用发出前检查——

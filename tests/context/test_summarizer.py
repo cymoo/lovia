@@ -109,6 +109,23 @@ async def test_summarize_accepts_complete_summary_without_retry() -> None:
     assert len(provider.calls) == 1  # no corrective retry
 
 
+async def test_summarize_sends_the_providers_own_sampling_by_default() -> None:
+    # A fixed temperature is refused by models that reason before answering;
+    # every summary would fail there, and history be cut instead of folded.
+    seen: list[object] = []
+
+    class Recording(ScriptedProvider):
+        def stream(self, entries, *, settings=None, **kw):  # type: ignore[no-untyped-def]
+            seen.append(settings)
+            return super().stream(entries, settings=settings, **kw)
+
+    provider = Recording([text(_full_summary())])
+    await LLMSummarizer(provider).summarize(
+        [InputEntry(role="user", content="hi")], req=_req(provider)
+    )
+    assert seen == [None]
+
+
 async def test_summarize_retries_once_when_a_section_is_missing() -> None:
     incomplete = _full_summary().replace("## Next steps\nbody for ## Next steps", "")
     provider = ScriptedProvider([text(incomplete), text(_full_summary())])

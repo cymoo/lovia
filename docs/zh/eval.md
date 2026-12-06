@@ -96,8 +96,7 @@ def concise(result) -> bool:
 llm_judge("礼貌、可执行，并提出一个具体下一步。")
 ```
 
-从实现上看，它仍是一项验收检查：内部会运行另一个 Agent（`output_type=Verdict{score, reasoning}`，
-temperature 0）。裁判模型来自 `model=` 或 `$LOVIA_EVAL_JUDGE_MODEL`，**不会**自动使用被测 agent。
+从实现上看，它仍是一项验收检查：内部会运行另一个 Agent（`output_type=Verdict{score, reasoning}`）。裁判模型来自 `model=` 或 `$LOVIA_EVAL_JUDGE_MODEL`，**不会**自动使用被测 agent。
 `passed = score >= threshold`。把 `ScriptedProvider` 作为 `model` 传入，裁判也可以离线运行；
 这样整套评测就能在 CI 中免费跑。
 

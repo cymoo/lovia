@@ -556,6 +556,9 @@ class MessageOut(BaseModel):
     is_error: bool = False
     # Image stubs for a ``tool`` message whose result carried image parts.
     images: list[ToolImageOut] = Field(default_factory=list)
+    # For a ``tool`` message whose call started a leg of a subagent task: the
+    # task's spawn id, as the live ``tool_result`` frame carried it.
+    task: str | None = None
     # Populated only for a synthetic ``role="context_compacted"`` entry: the
     # persisted compaction notice ({reason, reactive, summary, tokens_before,
     # tokens_after, detail}) that ``renderHistory`` replays. ``None`` for every

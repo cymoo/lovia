@@ -199,7 +199,7 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 - 同一个任务 id 再跑一段：新的取消令牌和 mailbox，计入 `max_concurrent`，跑完照常报告。
 - 进程内：每个子 agent 自带一个 `InMemorySession`，runner 在一段成功后把它无损地追加进去，下一段从那里接着跑。它只活在持有记录的 run 里；之前的 run 派出、已结束的任务，从 transcript 的 spawn 结果认出来，如实回答"上下文已不在这里，请重新派一个"。
 - `run_child`：`ChildSpec` 末尾加 `continues: bool = False`，`spawn_id` 指明哪个任务，`prompt` 是新消息。web 按 `spawn_id` 找到父对话下的任务对话，在里面起一个新 run（`follow` 跨挂起、取消令牌转成 `supervisor.cancel`，和派生一样）。权限用任务对话自己存的模式，不写父 run 的：父对话切换模式本来就级联到任务（#457），人在任务对话里改过的就是人的选择；先写再回滚会让同时进来的人的 run 拿到临时模式（评审第三轮）。任务对话有未完成的工作（有 run、挂在卡片上）时不抢，作为失败报告回给父 agent。（原先被打断的 run 也算；2026-12-05 起任务对话里被打断的 run 不留检查点，后续消息直接从存下的 transcript 接着跑，见文末。）之前的 run 派出的任务也能续：靠 transcript 里的 spawn 结果拿到 id、agent 名和 `spawn_id`。
-- 续跑的工具结果里带 `[spawn <id>]`，web 卡片和 spawn 卡片一样能点进任务。
+- 续跑的工具结果在结构化值（`ToolResultEntry.raw`）里带 `spawn_id`，web 卡片和 spawn 卡片一样能点进任务。
 
 ## 5. 不做
 
@@ -284,7 +284,7 @@ _running: dict[str, dict[str, _Record]] = field(default_factory=dict, init=False
 规则：**后台工作属于起它的那次工具调用。回退（编辑重发、重新生成）把这次调用切出对话时，它起的工作一并停止。** 留下的轮次起的不动；回退被拒绝（404、409）时什么都不停。
 
 - **切掉的部分** 是 Session 里 `cut` 之后的条目，加上被丢弃的可恢复检查点里的全部条目。`rewind_locked` 在破坏性步骤成功之后调用 `_stop_cut_work`；停不掉只记日志，不让回退失败。
-- **子任务。** 从切掉的 `spawn_subagent` 结果里读出 spawn id（`[spawn <id>]`），对上任务行的 `origin_ref`，像人点停止那样停（`supervisor.cancel`，挂在卡片上的走 `stop_waiting`）。任务对话保留。只停直接派生的任务，不向下级联。切掉的 `send_to_subagent` 让一个已结束的任务接着做（结果文本 `continues with your message [spawn <id>]`）时，这一段也算它起的工作，同样停掉，哪怕任务本身是留下的轮次派生的。
+- **子任务。** 从切掉的 `spawn_subagent` 结果里读出 spawn id（结果的 `raw`，`leg_started`），对上任务行的 `origin_ref`，像人点停止那样停（`supervisor.cancel`，挂在卡片上的走 `stop_waiting`）。任务对话保留。只停直接派生的任务，不向下级联。切掉的 `send_to_subagent` 让一个已结束的任务接着做（结果的 `raw` 里 `kind: "continued"`）时，这一段也算它起的工作，同样停掉，哪怕任务本身是留下的轮次派生的。
 - **不送报告。** 被停的任务本来就不报告（`RunCancelled`）。停止是协作式的，任务可能照常跑完：`run_child` 从一开始就按 spawn id 在 `RouterDeps._task_legs` 里登记，回退给它打上标记，结束时一律按取消处理。任务还没建起来（`run_deps` 钩子还在跑，父 run 已经结束）时回退，也靠这个标记：钩子返回后不建任务对话；建好到起 run 之间被回退的，起来就停。回退那一刻已经留在 Session 里的报告在切点之后，随回退一起删掉。没覆盖的窗口：`run_child` 已经返回、报告正在 `notify_chat` 里投递（并发上限的退避最长约 50 秒）时回退，这份报告仍会落到对话里。
 - **后台命令。** 命令按进程 id 认，不按 call id（有的 provider 会跨轮复用 call id）：切掉的部分里有工具结果写着 `started background process <id> `，这条命令就是被切掉的调用起的。活着的进程都是当前工作区会话起的，旧会话的文本对不上它们。回退时 `stop_running(cut=<进程 id>)` 停掉它们，沿用 `stopped_by`，不发退出通知，刚好自己退出的也不发；`ended_by` 为 `rewind`，界面显示「随回退结束」。停的时候走 `kill_process`（读者的停法），退出算已读，下一个 run 的状态提醒里不再出现它；记录和日志照留。人点的停止和任务结束的停止不变，仍走 `stop_process`。
 - **页面** 不再在回退后提示"还有任务在运行"：该停的服务端已经停了。

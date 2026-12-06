@@ -23,6 +23,7 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 from ...checkpointer import RunSnapshot
 from ...parts import ImagePart
 from ...plugins import todos_from_entries
+from ...plugins.subagents import leg_started
 from ...transcript import (
     InputEntry,
     ToolResultEntry,
@@ -119,15 +120,11 @@ def _in_flight(snapshot: RunSnapshot) -> Run:
     return Run(None, list(snapshot.entries))
 
 
-# What a tool result says of the background work its call started: a task
-# leg (spawn_subagent, or send_to_subagent going on with a finished task; see
-# plugins/subagents.py) and a command (the shell tool, workspace/tools.py).
+# What a tool result says of the background work its call started. A task
+# leg (spawn_subagent, or send_to_subagent going on with a finished task) is
+# in the result's ``raw`` (plugins/subagents.py leg_started); a command (the
+# shell tool, workspace/tools.py) in its text, which tests/web pins.
 # By what the result names, not by call id: some providers reuse those.
-# tests/web pins these to the texts.
-_LEG_STARTED = re.compile(
-    r"Subagent (t\d+) (?:\(.*?\) started in the background|continues with your "
-    r"message) \[spawn ([0-9a-f]+)\]"
-)
 _COMMAND_STARTED = re.compile(r"started background process (\S+) ")
 # The head of what such work sends the chat: a task's report or message, a
 # command's exit notice (plugins/subagents.py, web/processes.py).
@@ -137,9 +134,9 @@ _WORK_SAYS = re.compile(r"\[(?:subagent (t\d+)|process (\S+)): ")
 def _cut_work(cut: list[TranscriptEntry]) -> tuple[dict[str, str], set[str]]:
     """What the tool calls in ``cut`` started: task id → spawn id, and
     command ids."""
-    results = [e.output for e in cut if isinstance(e, ToolResultEntry)]
-    legs = {m[1]: m[2] for out in results if (m := _LEG_STARTED.match(out))}
-    commands = {m[1] for out in results if (m := _COMMAND_STARTED.match(out))}
+    results = [e for e in cut if isinstance(e, ToolResultEntry)]
+    legs = {leg["id"]: leg["spawn"] for e in results if (leg := leg_started(e.raw))}
+    commands = {m[1] for e in results if (m := _COMMAND_STARTED.match(e.output))}
     return legs, commands
 
 

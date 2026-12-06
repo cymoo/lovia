@@ -140,6 +140,10 @@ def test_context_compacted_payload_tracks_the_notice() -> None:
     assert set(ContextCompactedData.__required_keys__) == {"session_id"} | notice_fields
 
 
+# What spawn_subagent's result records of the task it started (leg_started).
+_LEG = {"subagent": {"id": "t1", "agent": "x", "spawn": "9af1", "kind": "started"}}
+
+
 def _every_chat_event() -> list[events.Event | LegFrame]:
     agent = Agent(name="a", model=ScriptedProvider([]))
     call = ToolCall(id="c1", name="t", arguments="{}")
@@ -160,6 +164,7 @@ def _every_chat_event() -> list[events.Event | LegFrame]:
         events.ToolCallCompleted(
             call=call, result=[TodoItem(content="x", status="pending")], output=""
         ),
+        events.ToolCallCompleted(call=call, result=_LEG, output="Subagent t1 …"),
         ApprovalAsked(request=events.ApprovalRequired(call=call), expires_at=1.0),
         ApprovalResolved(call_id="c1", approved=False, cause="cancel"),
         Suspended(call_id="c1"),
@@ -210,6 +215,21 @@ def _data(ev: events.Event) -> dict[str, Any]:
     payload = event_to_sse(ev)
     assert payload is not None
     return json.loads(payload["data"])
+
+
+def test_a_tool_result_names_the_task_its_call_started() -> None:
+    call = ToolCall(id="c1", name="spawn_subagent", arguments="{}")
+    started = _data(events.ToolCallCompleted(call=call, result=_LEG, output="said"))
+    assert started["task"] == "9af1" and started["result"] == "said"
+    # Not by its text, and not when the call failed.
+    text = "Subagent t1 (x) started in the background [spawn 9af1]; …"
+    assert "task" not in _data(
+        events.ToolCallCompleted(call=call, result=text, output=text)
+    )
+    failed = events.ToolCallCompleted(
+        call=call, result=_LEG, output="no", is_error=True
+    )
+    assert "task" not in _data(failed)
 
 
 def test_message_completed_carries_its_calls_usage() -> None:

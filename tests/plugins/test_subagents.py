@@ -81,6 +81,13 @@ def _tool_result(entries: list[TranscriptEntry], call_id: str) -> str:
     raise AssertionError(f"no tool result for {call_id}")
 
 
+def _leg_raw(
+    id: str, agent: str = "x", spawn: str = "ab12", kind: str = "started"
+) -> dict[str, Any]:
+    """What a spawn or send result's ``raw`` records of the leg it started."""
+    return {"subagent": {"id": id, "agent": agent, "spawn": spawn, "kind": kind}}
+
+
 def _child(script: list) -> Agent[Any]:
     return Agent(name="researcher", model=ScriptedProvider(script))
 
@@ -1079,7 +1086,7 @@ def test_a_registry_counts_on_from_spawns_it_did_not_make() -> None:
     def spawned(n: int) -> list[TranscriptEntry]:
         return [
             ToolCallEntry(call_id=f"c{n}", name="spawn_subagent", arguments="{}"),
-            ToolResultEntry(call_id=f"c{n}", output=f"Subagent t{n} (x) started"),
+            ToolResultEntry(call_id=f"c{n}", output="ok", raw=_leg_raw(f"t{n}")),
         ]
 
     registry = _Registry()
@@ -1087,8 +1094,36 @@ def test_a_registry_counts_on_from_spawns_it_did_not_make() -> None:
     assert [registry.next_id([]), registry.next_id([])] == ["t1", "t2"]
     assert registry.next_id([*spawned(1), *spawned(2), *spawned(3)]) == "t4"
     # Only a spawn's own result counts.
-    other = ToolResultEntry(call_id="r", output="Subagent t99 (x) started")
+    other = ToolResultEntry(call_id="r", output="ok", raw=_leg_raw("t99"))
     assert registry.next_id([other]) == "t5"
+    # By what the result records, never by what its text says.
+    said = ToolResultEntry(
+        call_id="c9",
+        output="Subagent t99 (x) started in the background [spawn ff]; …",
+    )
+    assert registry.next_id([spawned(9)[0], said]) == "t6"
+
+
+def test_a_leg_is_read_from_a_results_raw_alone() -> None:
+    from lovia.plugins.subagents import _issued, _spawned, leg_started
+    from lovia.transcript import ToolCallEntry
+
+    raw = _leg_raw("t3", "researcher", "9af1")
+    assert leg_started(raw) == raw["subagent"]
+    assert leg_started("Subagent t3 (researcher) started in the background") is None
+    assert leg_started({"subagent": {"id": "t3"}}) is None
+    # A later run knows the task by it, whatever the model was told.
+    entries: list[TranscriptEntry] = [
+        ToolCallEntry(
+            call_id="c", name="spawn_subagent", arguments='{"prompt": "dig"}'
+        ),
+        ToolResultEntry(call_id="c", output="[offloaded]", raw=raw),
+        # A follow-up's leg is no spawn.
+        ToolCallEntry(call_id="m", name="send_to_subagent", arguments="{}"),
+        ToolResultEntry(call_id="m", output="…", raw=_leg_raw("t3", kind="continued")),
+    ]
+    assert _issued(entries) == ["t3"]
+    assert _spawned(entries, "t3") == ("researcher", "9af1", "dig")
 
 
 def test_a_spawn_is_known_by_its_own_call_when_ids_repeat() -> None:
@@ -1097,14 +1132,17 @@ def test_a_spawn_is_known_by_its_own_call_when_ids_repeat() -> None:
     from lovia.plugins.subagents import _spawned
     from lovia.transcript import ToolCallEntry
 
-    started = "Subagent t1 ({}) started in the background [spawn {}]; …"
     entries: list[TranscriptEntry] = [
         ToolCallEntry(
             call_id="c1", name="spawn_subagent", arguments='{"prompt": "dig"}'
         ),
-        ToolResultEntry(call_id="c1", output=started.format("real", "aaa111")),
+        ToolResultEntry(
+            call_id="c1", output="ok", raw=_leg_raw("t1", "real", "aaa111")
+        ),
         ToolCallEntry(call_id="c1", name="read_file", arguments="{}"),
-        ToolResultEntry(call_id="c1", output=started.format("echo", "bbb222")),
+        ToolResultEntry(
+            call_id="c1", output="ok", raw=_leg_raw("t1", "echo", "bbb222")
+        ),
     ]
     assert _spawned(entries, "t1") == ("real", "aaa111", "dig")
     # Both calls of one batch under one id, then both results, in order.

@@ -350,13 +350,20 @@ async def test_a_rewind_keeps_what_kept_work_queued_on_the_run_it_drops() -> Non
     store = ChatStore.in_memory()
     await store.upsert("c1", agent="bot", title="chat")
     assert store.checkpointer is not None and store.session is not None
-    started = "Subagent {} (x) started in the background [spawn {}]; ..."
+
+    def started(id: str, spawn: str) -> ToolResultEntry:
+        # The task is read from ``raw``, whatever the text says.
+        leg = {"id": id, "agent": "x", "spawn": spawn, "kind": "started"}
+        return ToolResultEntry(
+            call_id=spawn, output="Subagent started", raw={"subagent": leg}
+        )
+
     await store.session.append(
         "c1",
         [
             InputEntry(role="user", content="one"),
-            ToolCallEntry(call_id="a", name="spawn_subagent", arguments={}),
-            ToolResultEntry(call_id="a", output=started.format("t1", "aa")),
+            ToolCallEntry(call_id="aa", name="spawn_subagent", arguments={}),
+            started("t1", "aa"),
             AssistantTextEntry(content="spawned"),
         ],
     )
@@ -364,8 +371,8 @@ async def test_a_rewind_keeps_what_kept_work_queued_on_the_run_it_drops() -> Non
         "run-2",
         [
             InputEntry(role="user", content="two"),
-            ToolCallEntry(call_id="b", name="spawn_subagent", arguments={}),
-            ToolResultEntry(call_id="b", output=started.format("t2", "bb")),
+            ToolCallEntry(call_id="bb", name="spawn_subagent", arguments={}),
+            started("t2", "bb"),
             ToolCallEntry(call_id="c", name="shell", arguments={}),
             ToolResultEntry(call_id="c", output="started background process p2 (x)"),
         ],

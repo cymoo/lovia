@@ -170,7 +170,6 @@ def _every_chat_event() -> list[events.Event | LegFrame]:
         events.ContextCompacting(active=True),
         events.ContextCompacted(
             session_id="s",
-            entries_before=[],
             entries_after=[],
             notice=events.CompactionNotice(reason="r", reactive=False),
         ),

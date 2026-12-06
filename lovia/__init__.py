@@ -57,7 +57,6 @@ from .context import (
     Compaction,
     ContextPolicy,
     FileResultStore,
-    InMemoryResultStore,
     ResultStore,
 )
 from .hooks import AgentHooks
@@ -83,6 +82,7 @@ from .runner import Runner
 from .session import Segment, Session
 from .transcript import TranscriptEntry
 from .plugins import (
+    MCP,
     Memory,
     OpenAIEmbedder,
     Plugin,
@@ -112,7 +112,6 @@ __all__ = [
     "ContextPolicy",
     "Continue",
     "FileResultStore",
-    "InMemoryResultStore",
     "ResultStore",
     "GuardrailTripped",
     "ImagePart",
@@ -123,6 +122,7 @@ __all__ = [
     "LoviaError",
     "Mailbox",
     "MaxTurnsExceeded",
+    "MCP",
     "MCPError",
     "Memory",
     "ModelSettings",

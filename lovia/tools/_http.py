@@ -30,7 +30,6 @@ __all__ = [
     "default_user_agent",
     "display_media_type",
     "fetch_raw",
-    "looks_textual",
     "render_payload",
     "validate_url",
 ]

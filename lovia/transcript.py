@@ -28,7 +28,7 @@ from typing import Any, Callable, Literal, Union, cast
 
 from .types import JsonObject
 from .parts import ContentPart, FilePart, ImagePart, TextPart, project_parts, text_of
-from .messages import AssistantTurn, Message, ToolCall, Usage
+from .messages import Message, ToolCall, Usage
 
 # ---------------------------------------------------------------------------
 # Transcript entries
@@ -444,21 +444,6 @@ def _content_from_dict(content: Any) -> str | list[ContentPart]:
 # ---------------------------------------------------------------------------
 
 
-def assistant_to_entries(am: AssistantTurn) -> list[TranscriptEntry]:
-    """Split an :class:`AssistantTurn` into transcript entries.
-
-    Order matches the conceptual emission order: message body, then tool calls.
-    Empty / absent fields are skipped — a tool-only turn produces just the
-    ``ToolCallEntry``\\ s with no preceding assistant text entry.
-    """
-    out: list[TranscriptEntry] = []
-    if am.content:
-        out.append(AssistantTextEntry(content=am.content))
-    for tc in am.tool_calls:
-        out.append(ToolCallEntry(call_id=tc.id, name=tc.name, arguments=tc.arguments))
-    return out
-
-
 def input_to_entries(messages: list[Message]) -> list[TranscriptEntry]:
     """Translate a system/user message prefix to :class:`InputEntry`\\ s.
 
@@ -813,7 +798,6 @@ __all__ = [
     "ToolResultEntry",
     "TranscriptEntry",
     "UsageDelta",
-    "assistant_to_entries",
     "messages_to_entries",
     "entries_to_messages",
     "entry_from_dict",

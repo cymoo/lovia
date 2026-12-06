@@ -532,16 +532,12 @@ async def test_invoke_after_close_raises_mcp_error() -> None:
         await conn._call("x", {})
 
 
-async def test_refresh_tools_relists() -> None:
+async def test_tools_are_listed_once() -> None:
     session = FakeSession(pages=[_page([_tool("a")], None)])
     conn = await _loaded(session)
     assert [t.name for t in conn.tools()] == ["a"]
     conn.tools()  # cached read: no extra list call
     assert session.list_calls == 1
-    session._pages = [_page([_tool("a"), _tool("b")], None)]
-    refreshed = await conn.refresh_tools()
-    assert [t.name for t in refreshed] == ["a", "b"]
-    assert session.list_calls == 2
 
 
 # --------------------------------------------------------------------------- #

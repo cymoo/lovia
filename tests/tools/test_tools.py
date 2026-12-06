@@ -17,10 +17,10 @@ import pytest
 from pydantic import BaseModel
 
 from lovia import Agent, RunContext, Runner, UserError, tool
-from lovia.tools import result_to_text
+from lovia.tools import output_limit, result_to_text
 from lovia.tools.base import render_tool_result, run_tool, truncate_tool_output
 
-from ..scripted_provider import ScriptedProvider, call, text
+from ..scripted_provider import ScriptedProvider, batch, call, text
 
 
 @pytest.mark.asyncio
@@ -600,3 +600,154 @@ async def test_small_output_not_touched_by_cap() -> None:
     entry = next(e for e in result.entries if isinstance(e, ToolResultEntry))
     assert entry.output == "tiny result"
     assert entry.raw == "tiny result"
+
+
+async def test_output_limit_is_the_running_calls_cap() -> None:
+    seen: dict[str, int | None] = {}
+
+    @tool(max_output_chars=500)
+    async def own() -> str:
+        """Own cap."""
+        seen["own"] = output_limit()
+        return "ok"
+
+    @tool
+    def inherits() -> str:
+        """Agent's cap; a sync tool runs in a worker thread."""
+        seen["inherits"] = output_limit()
+        return "ok"
+
+    @tool
+    async def uncapped() -> str:
+        """No cap."""
+        seen["uncapped"] = output_limit()
+        return "ok"
+
+    def render(result: object, ctx: object) -> str:
+        seen["renderer"] = output_limit()  # part of the call too
+        return str(result)
+
+    @tool(max_output_chars=700, result_renderer=render)
+    async def rendered() -> int:
+        """Rendered by its own renderer."""
+        return 1
+
+    assert output_limit() is None
+    capped = Agent(
+        name="a",
+        model=ScriptedProvider(
+            [call("own", {}), call("inherits", {}), call("rendered", {}), text("done")]
+        ),
+        tools=[own, inherits, rendered],
+        max_tool_output_chars=2_000,
+    )
+    await Runner.run(capped, "go")
+    free = Agent(
+        name="b",
+        model=ScriptedProvider([call("uncapped", {}), text("done")]),
+        tools=[uncapped],
+        max_tool_output_chars=None,
+    )
+    await Runner.run(free, "go")
+    assert seen == {
+        "own": 500,
+        "inherits": 2_000,
+        "renderer": 700,
+        "uncapped": None,
+    }
+    assert output_limit() is None
+
+
+async def test_output_limit_parallel_calls_each_see_their_own() -> None:
+    started: set[str] = set()
+    both_started = asyncio.Event()
+    seen: dict[str, int | None] = {}
+
+    async def overlap(name: str) -> None:
+        started.add(name)
+        if len(started) == 2:
+            both_started.set()
+        await both_started.wait()
+        seen[name] = output_limit()
+
+    @tool(max_output_chars=111)
+    async def small() -> str:
+        """Small cap."""
+        await overlap("small")
+        return "ok"
+
+    @tool(max_output_chars=222)
+    async def large() -> str:
+        """Large cap."""
+        await overlap("large")
+        return "ok"
+
+    provider = ScriptedProvider([batch(("small", {}), ("large", {})), text("done")])
+    agent = Agent(name="a", model=provider, tools=[small, large])
+    await asyncio.wait_for(Runner.run(agent, "go"), timeout=5)
+    assert seen == {"small": 111, "large": 222}
+
+
+async def test_output_limit_restored_after_a_nested_run() -> None:
+    seen: dict[str, int | None] = {}
+
+    # Serial, so the sub-run's call runs in outer's own context, not a task.
+    @tool(max_output_chars=300, parallel=False)
+    async def inner() -> str:
+        """Inner tool."""
+        seen["inner"] = output_limit()
+        return "ok"
+
+    sub = Agent(
+        name="sub",
+        model=ScriptedProvider([call("inner", {}), text("sub done")]),
+        tools=[inner],
+    )
+
+    @tool(max_output_chars=900)
+    async def outer() -> str:
+        """Runs a sub-agent in the foreground."""
+        seen["before"] = output_limit()
+        await Runner.run(sub, "go")
+        seen["after"] = output_limit()
+        return "ok"
+
+    provider = ScriptedProvider([call("outer", {}), text("done")])
+    await Runner.run(Agent(name="a", model=provider, tools=[outer]), "go")
+    assert seen == {"before": 900, "inner": 300, "after": 900}
+
+
+async def test_output_limit_reset_after_error_timeout_and_retry() -> None:
+    # Serial calls run in the stream consumer's context, so a missed reset
+    # would show up here between events. Retries share the one call's value.
+    attempts: list[int | None] = []
+
+    @tool(parallel=False, retries=1, max_output_chars=50)
+    async def flaky() -> str:
+        """Fails once, then succeeds."""
+        attempts.append(output_limit())
+        if len(attempts) == 1:
+            raise RuntimeError("transient")
+        return "ok"
+
+    @tool(parallel=False)
+    async def broken() -> str:
+        """Always fails."""
+        raise RuntimeError("boom")
+
+    @tool(parallel=False, timeout=0.05)
+    async def slow() -> str:
+        """Times out."""
+        await asyncio.sleep(1)
+        return "never"
+
+    provider = ScriptedProvider(
+        [call("flaky", {}), call("broken", {}), call("slow", {}), text("done")]
+    )
+    agent = Agent(name="a", model=provider, tools=[flaky, broken, slow])
+    failed = 0
+    async for ev in Runner.stream(agent, "go"):
+        assert output_limit() is None
+        failed += type(ev).__name__ == "ToolCallFailed"
+    assert attempts == [50, 50]
+    assert failed == 2

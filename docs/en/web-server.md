@@ -834,9 +834,12 @@ The envelope is the tool's output, so the model sees the props as well. When
 the call's own arguments already are the data (a presentational tool), pass
 `from_args=True` — or a field name — instead of `props`, so the data isn't
 echoed back a second time. Bulk data stays out of the model's context with
-[`put_ui_data`](#bulk-data). Keep an envelope under the Agent's `max_tool_output_chars`
-(200K characters by default): a longer output is truncated, which breaks its
-JSON, and the card shows it as text instead.
+[`put_ui_data`](#bulk-data). An envelope longer than the call's output cap
+(the tool's `max_output_chars`, else the Agent's `max_tool_output_chars`, 200K
+characters by default) is not truncated: `ui_result` raises a `ToolError` the
+model reads, saying to narrow the result or move the bulk to `put_ui_data`. An
+envelope that still arrives cut (an older chat, an MCP server's result) shows
+as a notice on the card, its text behind the Source toggle.
 
 For a kind of your own — say `return ui_result("kpis", {"items": [...]})` —
 write a renderer: a JS module loaded with `ChatUI(scripts=[...])`:

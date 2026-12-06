@@ -243,6 +243,22 @@ whose full output must survive should write it to the
 [workspace](workspace.md) and return the path. (Distinct from
 [context compaction](context.md), which is lossless and view-only.)
 
+A tool that returns structured text (JSON, say) would be cut mid-structure.
+`lovia.tools.output_limit()` gives the cap on the call now running (`None`
+outside a tool call, or with no cap), so such a tool can check its room and
+fail with an error the model can act on:
+
+```python
+from lovia import ToolError
+from lovia.tools import output_limit
+
+out = json.dumps(rows)
+if (limit := output_limit()) is not None and len(out) > limit:
+    raise ToolError(f"{len(out):,} chars; the cap is {limit:,}", hint="filter the rows")
+```
+
+The web UI's `ui_result` does this for its envelopes.
+
 ## Result renderers
 
 The model receives a string. By default: strings pass through, everything

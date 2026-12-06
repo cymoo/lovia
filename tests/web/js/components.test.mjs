@@ -8,8 +8,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  BROKEN_KIND,
   configureComponents,
   getRenderer,
+  isBrokenEnvelope,
   mountComponent,
   parseEnvelope,
   registerRenderer,
@@ -99,6 +101,23 @@ test('from_args with missing, unparsable, or non-object arguments', () => {
   assert.equal(parseEnvelope(env, 'not json'), null);
   assert.equal(parseEnvelope(env, '[1]'), null);
   assert.equal(parseEnvelope(env, '{"other": 1}'), null);
+});
+
+test('a cut envelope is broken; whole JSON or other text is not', () => {
+  const whole = '{"lovia_ui": {"kind": "table", "props": {"rows": [[1]]}}}';
+  const cut = `${whole.slice(0, 30)}\n\n[... tool output truncated ...]\n\n}}`;
+  assert.equal(isBrokenEnvelope(cut), true);
+  assert.equal(isBrokenEnvelope(`  ${cut}`), true);
+  for (const text of [whole, '{"lovia_ui": {"kind": "Bad Kind"}}', 'plain {"lovia_ui"', undefined]) {
+    assert.equal(isBrokenEnvelope(text), false, String(text));
+  }
+});
+
+test('the broken kind draws its notice, whatever is registered', () => {
+  const e = el();
+  mountComponent(/** @type {any} */ (e), { kind: BROKEN_KIND, props: null });
+  assert.equal(noticeOf(e), `broken:${BROKEN_KIND}`);
+  unmountComponent(/** @type {any} */ (e));
 });
 
 // ---- registry --------------------------------------------------------------

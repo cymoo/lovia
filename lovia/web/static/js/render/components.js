@@ -86,6 +86,25 @@ export function parseEnvelope(text, args) {
   return props === undefined ? null : { kind: env.kind, props };
 }
 
+// Drawn as a notice in place of an envelope cut by the tool output cap.
+export const BROKEN_KIND = 'lovia.broken-envelope';
+
+/**
+ * Whether `text` opens like an envelope but is not JSON: one cut by the
+ * tool output cap (an old chat, an MCP server's result, a hand-built one).
+ * @param {string | undefined} text
+ */
+export function isBrokenEnvelope(text) {
+  const s = String(text ?? '').trimStart();
+  if (!s.startsWith(PREFIX)) return false;
+  try {
+    JSON.parse(s);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** @type {Registry<LoviaRenderer>} */
 const renderers = new Registry();
 /** @type {Set<Mount>} */
@@ -96,13 +115,15 @@ const host = {
   context: () => ({ theme: 'light', lang: 'en', basePath: '', sessionId: null }),
   /** @type {(text: string) => boolean} */
   send: () => false,
-  /** @type {(key: 'missing' | 'failed' | 'partial', kind: string) => string} */
+  /** @type {(key: 'missing' | 'failed' | 'partial' | 'broken', kind: string) => string} */
   label: (key, kind) =>
     key === 'missing'
       ? `No renderer for “${kind}”`
       : key === 'partial'
         ? 'The full data is no longer available; showing a preview.'
-        : 'Render failed',
+        : key === 'broken'
+          ? 'This result is incomplete and can’t be shown.'
+          : 'Render failed',
 };
 
 /**
@@ -258,6 +279,10 @@ function notice(m, text) {
 /** @param {Mount} m */
 function run(m) {
   teardown(m);
+  if (m.kind === BROKEN_KIND) {
+    notice(m, host.label('broken', m.kind));
+    return;
+  }
   const renderer = renderers.get(m.kind);
   if (!renderer) {
     notice(m, host.label('missing', m.kind));

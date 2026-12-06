@@ -47,7 +47,13 @@ from ..reliability import CancelToken, RunBudget
 from .run_state import RunState
 from .utils import truncate_repr
 from ..parts import ContentPart, coerce_parts, project_parts
-from ..tools.base import Tool, render_tool_result, run_tool, truncate_tool_output
+from ..tools.base import (
+    Tool,
+    _output_limit,
+    render_tool_result,
+    run_tool,
+    truncate_tool_output,
+)
 from ..tracing import Tracer, tool_call_span
 from ..transcript import ToolCallEntry, ToolResultEntry
 
@@ -426,15 +432,25 @@ class ToolCallProcessor:
         # carries its mark from the last stop.
         if not held:
             state.in_doubt[call.id] += 1
+        limit = tool.max_output_chars
+        if limit is None:
+            limit = state.agent.max_tool_output_chars
         try:
-            with tool_call_span(tracer, name=tool.name, call_id=call.id):
-                result = await run_tool(
-                    tool,
-                    args,
-                    state.run_ctx,
-                    default_retries=state.agent.default_tool_retries,
-                    default_timeout=state.agent.default_tool_timeout,
-                )
+            # Set and reset with no yield between: this generator may be
+            # resumed from another context after a yield, and reset() needs
+            # the one set() ran in. A parallel call runs in its own task.
+            limit_token = _output_limit.set(limit)
+            try:
+                with tool_call_span(tracer, name=tool.name, call_id=call.id):
+                    result = await run_tool(
+                        tool,
+                        args,
+                        state.run_ctx,
+                        default_retries=state.agent.default_tool_retries,
+                        default_timeout=state.agent.default_tool_timeout,
+                    )
+            finally:
+                _output_limit.reset(limit_token)
             is_error = False
         except RunCancelled:
             # A run-control signal, not a tool failure — let it propagate so the
@@ -493,12 +509,18 @@ class ToolCallProcessor:
             result_text = project_parts(parts)
         else:
             try:
-                result_text = await render_tool_result(
-                    tool,
-                    result,
-                    state.run_ctx,
-                    default=state.agent.tool_result_renderer,
-                )
+                # A renderer is part of the call too (it may build the UI
+                # result). Reset before the handlers below, which yield.
+                limit_token = _output_limit.set(limit)
+                try:
+                    result_text = await render_tool_result(
+                        tool,
+                        result,
+                        state.run_ctx,
+                        default=state.agent.tool_result_renderer,
+                    )
+                finally:
+                    _output_limit.reset(limit_token)
             except RunCancelled:
                 raise
             except Exception as exc:
@@ -528,9 +550,6 @@ class ToolCallProcessor:
         # result for observability. A parts result keeps no ``raw`` — the
         # parts themselves are the structured value.
         raw_value: object = result if parts is None else None
-        limit = tool.max_output_chars
-        if limit is None:
-            limit = state.agent.max_tool_output_chars
         if limit is not None and len(result_text) > limit:
             logger.info(
                 "tool.truncate: %s call_id=%s output %d chars > limit %d",

@@ -731,8 +731,10 @@ def top_products(n: int = 10) -> str:
 
 这个信封就是工具的输出，所以模型同样能看到 props。如果调用参数本身就是要展示的数据（纯展示型
 工具），就用 `from_args=True`（或某个字段名）代替 `props`，数据就不会再回传一遍。大块数据可以用
-[`put_ui_data`](#大块数据) 挡在模型上下文之外。信封要控制在 Agent 的 `max_tool_output_chars`
-之内（默认 20 万字符）：超长的输出会被截断，JSON 随之损坏，卡片就只能按文本显示。
+[`put_ui_data`](#大块数据) 挡在模型上下文之外。信封超过这次调用的输出上限（工具的
+`max_output_chars`，否则是 Agent 的 `max_tool_output_chars`，默认 20 万字符）时不会被截断：
+`ui_result` 抛出一个模型能看到的 `ToolError`，提示缩小结果或把大块数据交给 `put_ui_data`。
+仍然被截断送达的信封（旧对话、MCP 服务器的结果）在卡片上显示为一条提示，原文在“查看原始数据”后面。
 
 自定义的 kind（比如 `return ui_result("kpis", {"items": [...]})`）需要你写一个渲染器：一个通过
 `ChatUI(scripts=[...])` 加载的 JS 模块：

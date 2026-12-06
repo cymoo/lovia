@@ -10,6 +10,8 @@ import { liftStep, relabelStep } from '../chat/activity.js';
 import { commandLine } from './builtin-views.js';
 import { api } from '../core/api.js';
 import {
+  BROKEN_KIND,
+  isBrokenEnvelope,
   mountComponent,
   parseEnvelope,
   registerBuiltinRenderer,
@@ -499,8 +501,8 @@ function renderToolImages(node, images) {
 }
 
 // The card's UI, drawn just above the result box (the raw output and params
-// stay one "Source" toggle away): a result's UI envelope first, else a tool
-// view's `render`. Idempotent across repeated updates; with neither, any UI
+// stay one "Source" toggle away): a result's UI envelope first (a cut one as
+// a notice), else a tool view's `render`. Idempotent across repeated updates; with neither, any UI
 // is torn down.
 function syncToolUi(node, live) {
   const box = node.querySelector('.lv-tool-result-box');
@@ -509,6 +511,9 @@ function syncToolUi(node, live) {
   let comp = state.isError || state.result === undefined
     ? null
     : parseEnvelope(state.result, state.arguments);
+  if (!comp && !state.isError && isBrokenEnvelope(state.result)) {
+    comp = { kind: BROKEN_KIND, props: null };
+  }
   if (!comp && toolCardField(state.name, 'render')) {
     comp = { kind: TOOL_CARD_KIND, props: toolInfo(state) };
   }

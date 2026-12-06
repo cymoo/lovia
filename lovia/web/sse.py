@@ -17,7 +17,11 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from typing import Any, AsyncIterator, Callable, Literal, TypedDict, cast
+from typing import Any, AsyncIterator, Callable, Literal, cast
+
+# Not typing's: pydantic builds a schema (the OpenAPI document) only from this
+# one before Python 3.12. It comes with pydantic, so it is no new dependency.
+from typing_extensions import TypedDict
 
 from ..types import JsonObject, JsonValue
 from .. import events

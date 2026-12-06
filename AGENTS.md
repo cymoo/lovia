@@ -60,8 +60,9 @@ Python 3.10+. Run every Python command through the repo virtualenv: `.venv/bin/p
   `errors`, `types`, `remote/serve`, `remote/wire`) import nothing third-party, not even the rest of
   lovia — a remote workspace ships them to a host where lovia isn't installed.
   `tests/workspace/test_engine_stdlib.py` enforces it; its result types are dataclasses for that reason.
-- Dropping middle transcript entries? Route through `safe_window()` (`transcript.py`) or you'll orphan
-  tool-call/result pairs.
+- Dropping middle transcript entries? Cut only where `pair_safe_cuts()` (`context/render.py`) says it is
+  safe, or you'll orphan tool-call/result pairs. Which call a result answers is decided in one place:
+  `unanswered_tool_calls()` (`transcript.py`).
 - Public-behavior change → sync **both** READMEs (`README.md` + `README-zh.md`).
 
 ## Conventions (non-standard only)

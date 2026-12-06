@@ -674,7 +674,7 @@ async def test_recall_tool_returns_raw_hits(tmp_path) -> None:
 async def test_recall_tool_summarizes_when_enabled(tmp_path, monkeypatch) -> None:
     seen = {}
 
-    async def fake_summarize(hits, query, model):
+    async def fake_summarize(hits, query, model, ctx):
         seen["query"] = query
         seen["n_hits"] = len(hits)
         return "SUMMARY: your dog is Rex"
@@ -690,6 +690,19 @@ async def test_recall_tool_summarizes_when_enabled(tmp_path, monkeypatch) -> Non
     tool_results = [e for e in result.entries if e.type == "tool_result"]
     assert any("SUMMARY: your dog is Rex" in r.output for r in tool_results)
     assert seen == {"query": "dog", "n_hits": 1}
+
+
+async def test_recall_summary_run_counts_toward_the_run_usage(tmp_path) -> None:
+    index = SpyIndex([Hit(doc=Doc(id="d1", text="my dog Rex"), score=1.0)])
+    # One provider serves the run and, between its two turns, the summary.
+    provider = ScriptedProvider(
+        [call("recall", {"query": "dog"}, call_id="c1"), text("Rex"), text("done")]
+    )
+    mem = Memory(tmp_path / "mem", index=index, expand_query=False)
+    agent = Agent(name="a", model=provider, plugins=[mem])
+    result = await Runner.run(agent, "dog?")
+    assert result.output == "done"
+    assert result.usage.input_tokens == 3  # each scripted call reports 1
 
 
 async def test_recall_summary_failure_falls_back_to_raw_hits(
@@ -726,7 +739,7 @@ async def test_recall_tool_handles_no_hits(tmp_path) -> None:
 
 
 async def test_recall_expands_query_when_enabled(tmp_path, monkeypatch) -> None:
-    async def fake_expand(query, model):
+    async def fake_expand(query, model, ctx):
         assert query == "car"
         return ["automobile", "汽车"]
 
@@ -776,7 +789,7 @@ async def test_recall_default_does_not_expand_on_custom_index(
 ) -> None:
     calls = {"n": 0}
 
-    async def fake_expand(query, model):
+    async def fake_expand(query, model, ctx):
         calls["n"] += 1
         return ["nope"]
 
@@ -848,7 +861,7 @@ async def test_a_supersession_is_one_save(tmp_path) -> None:
 async def test_recall_uses_the_model_override(tmp_path, monkeypatch) -> None:
     seen = {}
 
-    async def fake_summarize(hits, query, model):
+    async def fake_summarize(hits, query, model, ctx):
         seen["model"] = model
         return "summary"
 

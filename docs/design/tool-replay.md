@@ -225,7 +225,7 @@ idempotent = bool(ann and (ann.readOnlyHint or ann.idempotentHint))
 - 每个工具实际被调用了几次（用副作用计数器）；
 - 恢复后每个调用恰好有一个结果，并且是哪一个。
 
-只看 `safe_window()` 不报错不够，它会静默丢掉孤儿调用。
+只看发给 provider 的请求不报错不够，孤儿调用可能已被静默丢掉。
 
 用例：
 

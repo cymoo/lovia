@@ -98,7 +98,7 @@ class Runner:
         from the conversation history.
         """
         loop = RunLoop(
-            initial_agent=agent,
+            agent=agent,
             user_input=input,
             deps=deps,
             output_type_override=output_type,

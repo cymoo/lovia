@@ -64,14 +64,13 @@ from ..steering import Mailbox
 from ..transcript import (
     AssistantTextEntry,
     InputEntry,
-    ToolCallEntry,
-    ToolResultEntry,
     TranscriptEntry,
     as_new_input,
     known_fields,
     leading_system_count,
     messages_to_entries,
     to_json_safe,
+    unanswered_tool_calls,
 )
 from ..messages import AssistantTurn, Message, ToolCall, Usage
 from ..output import (
@@ -163,7 +162,7 @@ class RunLoop:
     def __init__(
         self,
         *,
-        initial_agent: Agent[Any],
+        agent: Agent[Any],
         user_input: "str | list[Message]",
         deps: object,
         output_type_override: object | None = None,
@@ -182,7 +181,7 @@ class RunLoop:
     ) -> None:
         if session is not None and session_id is None:
             raise UserError("session_id is required when session is provided")
-        self.initial_agent = initial_agent
+        self.agent = agent
         self.user_input = user_input
         self.deps = deps
         self.session = session
@@ -248,7 +247,7 @@ class RunLoop:
         # A fresh run starts when it is called: slow setup (plugins, history,
         # the system prompt) is part of the time it took.
         self._invoked_at = time.time()
-        agent = self.initial_agent
+        agent = self.agent
         tracer: Tracer = self.tracer or NoopTracer()
 
         # Log-attribution tag for the run.
@@ -380,7 +379,7 @@ class RunLoop:
                     )
                 try:
                     result = result_from_completed_snapshot(
-                        self.initial_agent,
+                        self.agent,
                         completed,
                         output_type=self.output_type_override,
                     )
@@ -393,7 +392,7 @@ class RunLoop:
                     await self.checkpoints.discard_completed()
                     raise
                 await self.checkpoints.discard_completed()
-                yield events.RunStarted(agent=self.initial_agent)
+                yield events.RunStarted(agent=self.agent)
                 yield events.RunCompleted(result=result)
                 return
 
@@ -705,12 +704,12 @@ class RunLoop:
 
         if snapshot.status == "completed":
             return snapshot  # replay only: the stored output, whoever asks
-        if snapshot.agent_name != self.initial_agent.name:
+        if snapshot.agent_name != self.agent.name:
             # Going on as another agent would run its tools and prompt over
             # a transcript made with this one's.
             raise UserError(
                 f"Snapshot {snapshot.run_id!r} was made by agent "
-                f"{snapshot.agent_name!r}, not {self.initial_agent.name!r}.",
+                f"{snapshot.agent_name!r}, not {self.agent.name!r}.",
                 hint="Resume this run_id with the agent it was started with.",
             )
         self.resume_from = snapshot
@@ -719,7 +718,7 @@ class RunLoop:
     async def _bootstrap(self, resources: AsyncExitStack) -> RunState:
         """Resolve the agent, build the initial transcript, assemble RunState."""
         snapshot = self.resume_from
-        agent = self.initial_agent
+        agent = self.agent
         extra_instructions = self.extra_instructions
 
         # Build the context first (with an empty transcript) so plugin
@@ -1943,23 +1942,12 @@ class RunLoop:
 def pending_tool_calls(entries: list[TranscriptEntry]) -> list[ToolCall]:
     """Tool calls in ``entries`` that have no matching result yet.
 
-    Duplicate call ids are paired by occurrence order: each result consumes
-    one earlier call with the same id.
+    Paired by :func:`~lovia.transcript.unanswered_tool_calls`.
     """
-    unconsumed_results = Counter(
-        entry.call_id for entry in entries if isinstance(entry, ToolResultEntry)
-    )
-    pending: list[ToolCall] = []
-    for entry in entries:
-        if not isinstance(entry, ToolCallEntry):
-            continue
-        if unconsumed_results[entry.call_id] > 0:
-            unconsumed_results[entry.call_id] -= 1
-        else:
-            pending.append(
-                ToolCall(id=entry.call_id, name=entry.name, arguments=entry.arguments)
-            )
-    return pending
+    return [
+        ToolCall(id=entry.call_id, name=entry.name, arguments=entry.arguments)
+        for entry in unanswered_tool_calls(entries)
+    ]
 
 
 def _in_doubt(snapshot: RunSnapshot) -> Counter[str]:

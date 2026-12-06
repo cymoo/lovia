@@ -3,13 +3,13 @@
 Three layers, by lifetime:
 
 * :class:`ActiveAgent` — everything *derived from the run's agent*: its
-  resolved provider chain, tool set, structured-output contract, workspace
-  session, and plugin contributions, resolved once at bootstrap.
-* :class:`RunState` — everything that changes while a run executes but is
-  *not* tied to one agent (the transcript, turn counter, token bookkeeping,
-  the per-run instruction addendum, ...). It *embeds* the run's
+  resolved provider, tool set, structured-output contract, workspace
+  session, and plugin contributions. A run has one agent, so this is
+  resolved once at bootstrap and never replaced.
+* :class:`RunState` — everything that changes while a run executes (the
+  transcript, turn counter, token bookkeeping, ...). It *embeds* the run's
   :class:`~lovia.run_context.RunContext` (the public surface handed to
-  tools/guardrails/hooks) and holds the current :class:`ActiveAgent`.
+  tools/guardrails/hooks) and holds the run's :class:`ActiveAgent`.
 * :class:`ModelTurnResult` — scratch for a single model call, populated by
   :func:`~lovia.runtime.model_turn.stream_model_turn` (an async generator
   cannot ``return`` a value, so it fills in an accumulator instead).
@@ -87,7 +87,7 @@ class ActiveAgent:
 
 @dataclass
 class RunState:
-    """Everything that changes while one run executes, minus per-agent state.
+    """Everything that changes while one run executes.
 
     The loop creates this in its bootstrap phase and mutates it in place. The
     split from :class:`~lovia.run_context.RunContext` is by audience: ``run_ctx``

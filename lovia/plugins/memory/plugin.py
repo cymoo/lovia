@@ -87,6 +87,7 @@ from .index import Doc, Hit, Index, KeywordIndex
 from .vector import Embedder, VectorIndex
 
 if TYPE_CHECKING:
+    from ...agent import Agent
     from ...providers import Provider
 
 logger = logging.getLogger(__name__)
@@ -394,7 +395,7 @@ def _hit_line(hit: Hit) -> str:
 
 # ---------------------------------------------------------------------------
 # Recall side-queries — tool-less, plugin-less sub-agent runs via
-# ``Runner.run``. They dogfood structured output + the provider chain and
+# ``Runner.run``. They dogfood structured output and
 # cannot recurse (the sub-agent has no Memory plugin). Runner/Agent are
 # imported lazily to avoid an import cycle (plugins -> runner -> loop ->
 # plugins.base).
@@ -429,12 +430,27 @@ _SUMMARIZE_INSTRUCTIONS = (
 )
 
 
+async def _side_run(agent: "Agent[Any]", prompt: str, ctx: RunContext[Any]) -> Any:
+    """Run a recall helper agent as part of ``ctx``'s run: its tokens count
+    toward the run's usage, its spans join the trace, and a stop reaches it."""
+    from ...runner import Runner
+
+    result = await Runner.run(
+        agent,
+        prompt,
+        cancel_token=ctx.cancel_token,
+        tracer=ctx._tracer,
+        _parent_usage=ctx.usage,
+    )
+    return result.output
+
+
 async def _expand(
     query: str,
     model: "str | Provider",
+    ctx: RunContext[Any],
 ) -> list[str]:
     from ...agent import Agent
-    from ...runner import Runner
 
     agent: Agent[Any] = Agent(
         name="memory-query-expander",
@@ -442,8 +458,8 @@ async def _expand(
         instructions=_EXPAND_INSTRUCTIONS,
         output_type=_ExpandedQuery,
     )
-    result = await Runner.run(agent, f"Query: {query}")
-    terms = getattr(result.output, "terms", []) or []
+    output = await _side_run(agent, f"Query: {query}", ctx)
+    terms = getattr(output, "terms", []) or []
     return [n for t in terms if (n := _normalize_fact(t))]
 
 
@@ -451,9 +467,9 @@ async def _summarize(
     hits: list[Hit],
     query: str,
     model: "str | Provider",
+    ctx: RunContext[Any],
 ) -> str:
     from ...agent import Agent
-    from ...runner import Runner
 
     joined = "\n\n".join(_hit_line(h) for h in hits)
     agent: Agent[Any] = Agent(
@@ -462,8 +478,7 @@ async def _summarize(
         instructions=_SUMMARIZE_INSTRUCTIONS,
     )
     prompt = f"## Question\n{query}\n\n## Retrieved memories\n{joined}"
-    result = await Runner.run(agent, prompt)
-    return str(result.output)
+    return str(await _side_run(agent, prompt, ctx))
 
 
 # ---------------------------------------------------------------------------
@@ -1127,7 +1142,7 @@ class Memory:
             search_query = query
             if plugin._should_expand():
                 try:
-                    terms = await _expand(query, plugin._resolve_model(ctx))
+                    terms = await _expand(query, plugin._resolve_model(ctx), ctx)
                     if terms:
                         # The expansion terms ride along with the original
                         # query; any Index benefits without knowing about it.
@@ -1144,7 +1159,9 @@ class Memory:
                 return "(nothing relevant found in long-term memory)"
             if plugin.summarize_recall:
                 try:
-                    return await _summarize(hits, query, plugin._resolve_model(ctx))
+                    return await _summarize(
+                        hits, query, plugin._resolve_model(ctx), ctx
+                    )
                 except Exception:
                     # Fail-open: fall back to raw hits — degraded output, not
                     # a failed tool.

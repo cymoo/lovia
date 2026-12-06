@@ -159,7 +159,7 @@ core's own mechanisms, driven from HTTP.
 | A compaction stage never undoes a decision | Prompt caches depend on a stable prefix |
 | The Session is append-only: no `replace` | A resume reloads history and must find it unchanged |
 | Checkpoint completed before Session append | A run is never both finished and resumable |
-| Dropping middle entries goes through `safe_window()` | A tool call without its result breaks the provider |
+| A view is cut only where `pair_safe_cuts()` allows | A tool call without its result breaks the provider |
 | The workspace engine imports only the stdlib | It runs on hosts where lovia is not installed |
 | Nothing of a run is saved before its input is admitted | A snapshot is resumed without re-checking |
 | Guardrails decide, never rewrite | What was approved is what runs |

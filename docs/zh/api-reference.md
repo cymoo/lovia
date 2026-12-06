@@ -45,8 +45,7 @@
 | `settings` | `ModelSettings()` | 采样和模型请求设置 |
 | `retry` | `RetryPolicy()` | Provider 重试姿态；`None` 表示关闭 |
 | `context_policy` | `Compaction()` | 每次调用的 Transcript View 生成方式 |
-| `workspace` | `None` | 可选的文件与 Shell 能力提供方 |
-| `plugins` | `[]` | 每次 Run 激活一次的 Plugin |
+| `plugins` | `[]` | 每次 Run 按顺序激活一次的 Plugin；Workspace（文件与 Shell 能力）也是其中之一，放在第一位 |
 | `hooks` | `None` | `AgentHooks` 事件订阅器 |
 | `approval_handler` | `None` | 带门禁 Tool 的程序化 allow/deny/ask 策略 |
 | `input_guardrails` | `[]` | 每条新的用户消息进入 Run 之前执行的检查 |

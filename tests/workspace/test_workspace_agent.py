@@ -1,4 +1,4 @@
-"""Runner-level integration: Agent(workspace=...) wiring and the shell policy."""
+"""Runner-level integration: the workspace as a plugin, and the shell policy."""
 
 from __future__ import annotations
 
@@ -7,11 +7,14 @@ from dataclasses import replace
 import pytest
 
 from lovia import Agent, Runner, events, tool
+from lovia.exceptions import UserError
+from lovia.plugins import PluginInstance
 from lovia.workspace import (
     CommandRule,
     Workspace,
     WorkspacePolicy,
     WorkspaceSessionBinding,
+    setup_workspace,
 )
 from tests.scripted_provider import ScriptedProvider, call, text
 
@@ -31,7 +34,7 @@ async def test_workspace_injects_tools_and_instructions(tmp_path) -> None:
         name="coder",
         model=provider,
         instructions="You are a focused coding agent.",
-        workspace=Workspace.local(str(tmp_path), mode="trusted"),
+        plugins=[Workspace.local(str(tmp_path), mode="trusted")],
     )
 
     result = await Runner.run(agent, "read hello.txt")
@@ -47,7 +50,7 @@ async def test_workspace_injects_tools_and_instructions(tmp_path) -> None:
 @pytest.mark.asyncio
 async def test_background_status_reminder_reaches_the_view(tmp_path) -> None:
     # Turn 1 starts a background process; the turn-2 model view must carry the
-    # transient status reminder (wired via WorkspaceLike.view_injectors), and
+    # transient status reminder (the workspace plugin's view injector), and
     # the persisted transcript must not.
     provider = ScriptedProvider(
         [
@@ -58,7 +61,7 @@ async def test_background_status_reminder_reaches_the_view(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="trusted"),
+        plugins=[Workspace.local(str(tmp_path), mode="trusted")],
     )
 
     result = await Runner.run(agent, "start the server")
@@ -92,7 +95,7 @@ async def test_full_file_tool_round_trip(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="trusted"),
+        plugins=[Workspace.local(str(tmp_path), mode="trusted")],
     )
 
     result = await Runner.run(agent, "refactor")
@@ -115,7 +118,7 @@ async def test_shell_ask_goes_through_approval(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="coding"),
+        plugins=[Workspace.local(str(tmp_path), mode="coding")],
     )
 
     handle = Runner.stream(agent, "run shell")
@@ -139,9 +142,13 @@ async def test_shell_allow_rule_skips_approval(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(
-            str(tmp_path), mode="coding", command_rules=(CommandRule("echo", "allow"),)
-        ),
+        plugins=[
+            Workspace.local(
+                str(tmp_path),
+                mode="coding",
+                command_rules=(CommandRule("echo", "allow"),),
+            )
+        ],
     )
 
     saw_approval = False
@@ -165,9 +172,13 @@ async def test_shell_deny_rule_reports_error_to_model(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(
-            str(tmp_path), mode="trusted", command_rules=(CommandRule("rm", "deny"),)
-        ),
+        plugins=[
+            Workspace.local(
+                str(tmp_path),
+                mode="trusted",
+                command_rules=(CommandRule("rm", "deny"),),
+            )
+        ],
     )
 
     result = await Runner.run(agent, "clean up")
@@ -185,7 +196,7 @@ async def test_readonly_workspace_exposes_no_shell_or_write(tmp_path) -> None:
     agent = Agent(
         name="reviewer",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
     )
 
     result = await Runner.run(agent, "run shell")
@@ -207,7 +218,7 @@ async def test_view_image_filtered_for_text_only_models(tmp_path) -> None:
     agent = Agent(
         name="t",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
     )
 
     result = await Runner.run(agent, "look at s.png")
@@ -231,7 +242,7 @@ async def test_view_image_gating_logged_once_per_model(tmp_path, caplog) -> None
     agent = Agent(
         name="t",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
     )
     loop_mod._logged_once.clear()
     with caplog.at_level(logging.INFO, logger="lovia.runtime.loop"):
@@ -264,7 +275,7 @@ async def test_view_image_offered_to_vision_models(tmp_path) -> None:
     agent = Agent(
         name="t",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
     )
 
     result = await Runner.run(agent, "look at s.png")
@@ -326,11 +337,41 @@ async def test_workspace_tool_conflicts_raise(tmp_path) -> None:
         name="coder",
         model=provider,
         tools=[custom_read_file],
-        workspace=Workspace.local(str(tmp_path)),
+        plugins=[Workspace.local(str(tmp_path))],
     )
 
     with pytest.raises(Exception, match="Tool name conflict"):
         await Runner.run(agent, "go")
+
+
+@pytest.mark.asyncio
+async def test_two_workspaces_on_one_agent_are_refused(tmp_path) -> None:
+    ws = Workspace.local(str(tmp_path))
+    agent = Agent(
+        name="coder", model=ScriptedProvider([text("unused")]), plugins=[ws, ws]
+    )
+
+    with pytest.raises(UserError, match="'workspace'"):
+        await Runner.run(agent, "go")
+
+
+@pytest.mark.asyncio
+async def test_a_later_plugin_sees_the_workspace_session(tmp_path) -> None:
+    seen: list[object] = []
+
+    class Peek:
+        name = "peek"
+
+        async def setup(self, ctx) -> PluginInstance:
+            seen.append(ctx.workspace)
+            return PluginInstance()
+
+    ws = Workspace.local(str(tmp_path))
+    for plugins in ([ws, Peek()], [Peek(), ws]):
+        agent = Agent(name="a", model=ScriptedProvider([text("ok")]), plugins=plugins)
+        await Runner.run(agent, "go")
+
+    assert seen[0] is not None and seen[1] is None
 
 
 @pytest.mark.asyncio
@@ -346,7 +387,7 @@ async def test_outside_read_asks_then_succeeds_when_approved(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(str(root), policy=_asks_outside()),
+        plugins=[Workspace.local(str(root), policy=_asks_outside())],
     )
 
     handle = Runner.stream(agent, "read the shared file")
@@ -376,7 +417,7 @@ async def test_outside_read_rejected_reports_denial(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(str(root), policy=_asks_outside()),
+        plugins=[Workspace.local(str(root), policy=_asks_outside())],
     )
 
     handle = Runner.stream(agent, "read the shared file")
@@ -398,7 +439,7 @@ async def test_inside_reads_do_not_ask_under_coding(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="coding"),
+        plugins=[Workspace.local(str(tmp_path), mode="coding")],
     )
 
     handle = Runner.stream(agent, "read")
@@ -434,10 +475,12 @@ async def test_shell_touching_outside_path_asks_under_coding(tmp_path) -> None:
     agent = Agent(
         name="coder",
         model=provider,
-        workspace=Workspace.local(
-            str(root),
-            policy=_asks_outside(command_rules=(CommandRule("head", "allow"),)),
-        ),
+        plugins=[
+            Workspace.local(
+                str(root),
+                policy=_asks_outside(command_rules=(CommandRule("head", "allow"),)),
+            )
+        ],
     )
 
     handle = Runner.stream(agent, "peek outside")
@@ -461,7 +504,7 @@ async def test_user_owned_session_survives_runs(tmp_path) -> None:
         provider = ScriptedProvider(
             [call("read_file", {"path": "one.txt"}, call_id="r1"), text("first")]
         )
-        agent = Agent(name="coder", model=provider, workspace=binding)
+        agent = Agent(name="coder", model=provider, plugins=[binding])
         await Runner.run(agent, "read")
 
         # The session is still usable after the run finished.
@@ -478,8 +521,12 @@ async def test_a_custom_backend_binds_a_session_across_runs(tmp_path) -> None:
     class Backend:
         """A ``WorkspaceLike`` that is not a ``LocalWorkspace``."""
 
+        name = "workspace"
         close_after_run = True
         opened = 0
+
+        async def setup(self, ctx) -> PluginInstance:
+            return await setup_workspace(self, ctx)
 
         async def open(self):
             Backend.opened += 1
@@ -497,7 +544,7 @@ async def test_a_custom_backend_binds_a_session_across_runs(tmp_path) -> None:
             provider = ScriptedProvider(
                 [call("read_file", {"path": "one.txt"}, call_id="r"), text(reply)]
             )
-            agent = Agent(name="coder", model=provider, workspace=binding)
+            agent = Agent(name="coder", model=provider, plugins=[binding])
             result = await Runner.run(agent, "read")
             assert result.output == reply
         # Both runs used the bound session: the runner neither opened another

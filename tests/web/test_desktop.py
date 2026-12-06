@@ -132,7 +132,7 @@ def test_windows_lookup_answers_for_text() -> None:
 
 def _agent(root: Path) -> Agent:
     ws = Workspace.local(str(root), mode="coding", denied_paths=("secrets.env",))
-    return Agent(name="bot", model=ScriptedProvider([text("hi")]), workspace=ws)
+    return Agent(name="bot", model=ScriptedProvider([text("hi")]), plugins=[ws])
 
 
 @pytest.fixture()
@@ -254,7 +254,7 @@ def test_a_remote_agent_says_so_and_is_refused(
     from lovia.workspace import RemoteHost
 
     far = RemoteHost("far", command=(), python=f"{sys.executable} -I -S")
-    bot = Agent(name="bot", model=None, workspace=Workspace.remote(far, str(tmp_path)))
+    bot = Agent(name="bot", model=None, plugins=[Workspace.remote(far, str(tmp_path))])
     c = _local(create_app(bot, store=ChatStore.in_memory(), titles=False))
     assert c.get("/api/agents").json()[0]["remote"] is True
     res = c.post("/api/workspace/reveal", json={})

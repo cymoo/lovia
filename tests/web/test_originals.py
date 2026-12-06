@@ -44,7 +44,7 @@ from lovia.web.originals import (  # noqa: E402
     run_facts,
 )
 from lovia.web.store import ChatStore  # noqa: E402
-from lovia.workspace import Workspace  # noqa: E402
+from lovia.workspace import Workspace, workspace_of  # noqa: E402
 from lovia.workspace.types import DirEntry, FileBytes  # noqa: E402
 
 from ..scripted_provider import call, text  # noqa: E402
@@ -81,8 +81,7 @@ def _served_bot(
     agent = Agent(
         name="bot",
         model=_Flaky(script),
-        workspace=Workspace.local(str(ws), mode=mode),
-        plugins=[plugin],
+        plugins=[Workspace.local(str(ws), mode=mode), plugin],
     )
     app = _app(agent, **kw)
     deps.append(app.state.deps)
@@ -91,7 +90,7 @@ def _served_bot(
 
 def _key(app: Any, path: str) -> str:
     (agent,) = app.state.deps.agents.values()
-    return file_key(Path(agent.workspace.root).resolve().as_posix(), path)
+    return file_key(Path(workspace_of(agent).root).resolve().as_posix(), path)
 
 
 # --------------------------------------------------------------------------- #

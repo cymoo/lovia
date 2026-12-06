@@ -135,7 +135,7 @@ async def main() -> None:
         name="data-analyst",
         instructions=INSTRUCTIONS,
         model=MODEL,
-        workspace=Workspace.local("tmp", mode="trusted"),
+        plugins=[Workspace.local("tmp", mode="trusted")],
     )
 
     text_buf = ""

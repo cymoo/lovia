@@ -43,7 +43,8 @@ Python 3.10+. Run every Python command through the repo virtualenv: `.venv/bin/p
   is the *only* module that owns mutable state. Trace a run from `RunLoop.stream()`, not `Runner.run()`.
 - **Two transcript forms**: `TranscriptEntry` (`transcript.py`) is canonical; `Message` (`messages.py`)
   is a lossy chat-shaped view derived from it. Providers receive `list[TranscriptEntry]`, never `Message`.
-- **`Plugin` (`plugins/base.py`) is the one extension axis** — MCP, Skills, Todo, and Memory are all plugins.
+- **`Plugin` (`plugins/base.py`) is the one extension axis** — MCP, Skills, Todo, Memory, and the
+  Workspace are all plugins. A workspace sets `ctx.workspace` in its `setup`, so list it first.
 - **Compaction is view-only**: it shapes the per-call view sent to the provider, never the transcript or Session.
 
 ## Things that will bite you

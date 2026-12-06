@@ -31,8 +31,7 @@ async def _run(store: ChatStore, root: Path, calls: list, tmp_path: Path) -> lis
     agent = Agent(
         name="bot",
         model=ScriptedProvider([*script, text("done")]),
-        workspace=Workspace.local(str(root)),
-        plugins=[Introspection()],
+        plugins=[Workspace.local(str(root)), Introspection()],
     )
     switch = WorkspaceSwitch(roots="any", general=tmp_path / "general")
     app = create_app(agent, store=store, titles=False, workspaces=switch)

@@ -27,7 +27,7 @@ from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import WorkspaceSwitch, create_app  # noqa: E402
 from lovia.web.store import ChatStore, ScheduleRow  # noqa: E402
 from lovia.web.workspaces import ChatBinding  # noqa: E402
-from lovia.workspace import Workspace  # noqa: E402
+from lovia.workspace import Workspace, with_workspace, workspace_of  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 
@@ -47,7 +47,7 @@ def _agent(root: Path, script: list, **kw: Any) -> Agent:
     return Agent(
         name="bot",
         model=ScriptedProvider(script),
-        workspace=Workspace.local(str(root)),
+        plugins=[Workspace.local(str(root))],
         **kw,
     )
 
@@ -94,7 +94,7 @@ def test_a_none_mode_keeps_the_agent_policy_moved_to_the_chat_dir(
 ) -> None:
     launch, other = dirs
     base = Workspace.local(str(launch), mode="readonly", denied_paths=("secret/**",))
-    moved = WorkspaceSwitch().workspace(Agent(name="a", workspace=base), other, None)
+    moved = WorkspaceSwitch().workspace(Agent(name="a", plugins=[base]), other, None)
     assert moved.root == str(other)
     assert moved.policy == base.policy
 
@@ -221,7 +221,7 @@ def test_attachments_resolve_in_the_draft_directory(dirs: tuple[Path, Path]) -> 
     launch, other = dirs
     (other / "notes.txt").write_text("hello")
     provider = ScriptedProvider([text("seen")])
-    agent = Agent(name="bot", model=provider, workspace=Workspace.local(str(launch)))
+    agent = Agent(name="bot", model=provider, plugins=[Workspace.local(str(launch))])
     sid = uuid.uuid4().hex
     with _client(agent, WorkspaceSwitch()) as c:
         up = c.post(
@@ -279,12 +279,12 @@ def test_agent_for_gets_each_run_with_its_directory(dirs: tuple[Path, Path]) -> 
     def agent_for(agent: Agent, root: Path) -> Agent:
         seen.append(root)
         # A workspace set here is replaced by the chat's.
-        return agent.clone(
-            instructions=f"project {root.name}",
-            workspace=Workspace.local(str(launch), mode="trusted"),
+        return with_workspace(
+            agent.clone(instructions=f"project {root.name}"),
+            Workspace.local(str(launch), mode="trusted"),
         )
 
-    agent = Agent(name="bot", model=provider, workspace=Workspace.local(str(launch)))
+    agent = Agent(name="bot", model=provider, plugins=[Workspace.local(str(launch))])
     store = ChatStore.in_memory()
     with _client(agent, WorkspaceSwitch(agent_for=agent_for), store) as c:
         res = c.post(
@@ -311,8 +311,7 @@ async def test_a_subagent_task_works_in_its_parent_directory(
     parent = Agent(
         name="bot",
         model=ScriptedProvider([call("spawn_subagent", {"prompt": "dig"}), text("ok")]),
-        plugins=[Subagents(child)],
-        workspace=Workspace.local(str(launch)),
+        plugins=[Workspace.local(str(launch)), Subagents(child)],
     )
     app = create_app(
         parent, store=ChatStore.in_memory(), titles=False, workspaces=WorkspaceSwitch()
@@ -646,14 +645,13 @@ async def test_hooks_see_the_directory_the_run_works_in(
     seen: dict[str, str] = {}
 
     def hook(trigger: Any) -> None:
-        seen[trigger.source.split(":")[0]] = trigger.agent.workspace.root
+        seen[trigger.source.split(":")[0]] = workspace_of(trigger.agent).root
 
     child = _agent(launch, [text("dug")]).clone(name="digger")
     parent = Agent(
         name="bot",
         model=ScriptedProvider([call("spawn_subagent", {"prompt": "dig"}), text("ok")]),
-        plugins=[Subagents(child)],
-        workspace=Workspace.local(str(launch)),
+        plugins=[Workspace.local(str(launch)), Subagents(child)],
     )
     store = ChatStore.in_memory()
     app = create_app(

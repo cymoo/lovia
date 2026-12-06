@@ -8,17 +8,18 @@ itself, it builds a backend-specific configuration that implements
 
     agent = Agent(
         name="coder",
-        workspace=Workspace.local(".", mode="coding"),
+        plugins=[Workspace.local(".", mode="coding")],
     )
 
 ``Workspace.local(...)`` returns a :class:`LocalWorkspace` (the local-FS
 backend); ``Workspace.remote(host, ...)`` a ``RemoteWorkspace`` for a
 directory in a running container or on an SSH machine. Each is its own
-``WorkspaceLike`` config, and the runner only ever depends on the protocol,
-so a backend touches neither the runner nor the tools.
+``WorkspaceLike`` config and a :class:`~lovia.plugins.Plugin`: the runner
+knows no workspace, only plugins.
 
-The runner opens a session per run, injects it into ``RunContext.workspace``
-(where the built-in tools find it), and closes sessions it owns. Use
+Its ``setup`` opens a session per run, puts it in ``RunContext.workspace``
+(where the built-in tools and later plugins find it — list the workspace
+first), and closes a session it owns when the run ends. Use
 :meth:`LocalWorkspace.session` to keep one session alive across runs.
 """
 
@@ -27,24 +28,91 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, AsyncIterator, Mapping
+from typing import TYPE_CHECKING, Any, AsyncIterator, ClassVar, Mapping, cast
 
 from ..exceptions import UserError
+from ..plugins.base import PluginInstance
 from .local import LocalWorkspaceSession, root_facts
 from .policy import CommandRule, Decision, PathRule, WorkspacePolicy
 from .protocol import ShellExecutor, WorkspaceLike, WorkspaceSession
 from .types import RootFacts, WorkspaceLimits, WorkspaceMode
 
 if TYPE_CHECKING:
+    from ..agent import Agent
     from ..plugins.base import ViewInjector
+    from ..run_context import RunContext
     from ..tools import Tool
     from .remote import RemoteHost, RemoteWorkspace
 
-__all__ = ["LocalWorkspace", "Workspace", "SCRATCH_DIR"]
+__all__ = [
+    "LocalWorkspace",
+    "Workspace",
+    "SCRATCH_DIR",
+    "setup_workspace",
+    "with_workspace",
+    "workspace_of",
+]
 
 # The one fixed name in the workspace layout the prompt fragment teaches:
 # scratch and intermediates go under it, so it is disposable by convention.
 SCRATCH_DIR = "tmp"
+
+# Every backend's plugin name: an agent has one workspace at most.
+_NAME = "workspace"
+
+
+async def setup_workspace(
+    workspace: WorkspaceLike, ctx: "RunContext[Any]"
+) -> PluginInstance:
+    """What every backend's ``setup`` does: open the run's session, put it
+    in ``ctx.workspace``, and contribute the backend's tools, instructions
+    and view injectors. The session is closed with the run when
+    ``close_after_run``."""
+    if ctx.workspace is not None:
+        raise UserError(
+            f"Agent {ctx.agent.name!r} has two workspaces.",
+            hint="A run has one workspace session (RunContext.workspace); "
+            "keep one workspace in Agent.plugins.",
+        )
+    session = await workspace.open()
+
+    async def aclose() -> None:
+        if workspace.close_after_run:
+            await session.close()
+
+    try:
+        # After the open: a remote backend learns about its root from it.
+        instance = PluginInstance(
+            tools=workspace.tools(),
+            instructions=workspace.instructions(),
+            view_injectors=workspace.view_injectors(),
+            aclose=aclose,
+        )
+    except BaseException:
+        await aclose()
+        raise
+    ctx.workspace = session
+    return instance
+
+
+def workspace_of(agent: "Agent[Any]") -> WorkspaceLike | None:
+    """The workspace among ``agent``'s plugins, or ``None``."""
+    found = next((p for p in agent.plugins if p.name == _NAME), None)
+    return cast("WorkspaceLike | None", found)
+
+
+def with_workspace(
+    agent: "Agent[Any]", workspace: WorkspaceLike | None
+) -> "Agent[Any]":
+    """A clone of ``agent`` with ``workspace`` in place of its own: where
+    that one was, else first. ``None`` removes it."""
+    plugins: list[Any] = list(agent.plugins)
+    at = next((i for i, p in enumerate(plugins) if p.name == _NAME), None)
+    if at is not None:
+        plugins[at : at + 1] = [] if workspace is None else [workspace]
+    elif workspace is not None:
+        plugins.insert(0, workspace)
+    return agent.clone(plugins=plugins)
 
 
 def policy_tools(policy: WorkspacePolicy) -> list["Tool"]:
@@ -91,11 +159,13 @@ def policy_view_injectors(policy: WorkspacePolicy) -> list["ViewInjector"]:
 class LocalWorkspace:
     """A local directory the agent's file/shell tools operate in.
 
-    A lightweight backend config implementing ``WorkspaceLike``: the runner
-    opens a session for each run and closes the sessions it owns. The policy
+    A lightweight backend config implementing ``WorkspaceLike``, and so a
+    plugin: each run opens a session and closes the one it owns. The policy
     gates what the tools may do; it is honest scoping, not OS-level isolation
     — see :mod:`lovia.workspace.policy`. Build one via :meth:`Workspace.local`.
     """
+
+    name: ClassVar[str] = _NAME
 
     root: str
     policy: WorkspacePolicy = field(default_factory=WorkspacePolicy.coding)
@@ -105,6 +175,9 @@ class LocalWorkspace:
     inherit_env: bool = False
     executor: ShellExecutor | None = None
     close_after_run: bool = True
+
+    async def setup(self, ctx: "RunContext[Any]") -> PluginInstance:
+        return await setup_workspace(self, ctx)
 
     async def open(self) -> LocalWorkspaceSession:
         """Open a live workspace session."""
@@ -122,8 +195,8 @@ class LocalWorkspace:
     async def session(self) -> AsyncIterator["WorkspaceSessionBinding"]:
         """Open a user-owned session that survives across multiple runs.
 
-        The yielded binding is accepted by ``Agent.workspace``; the runner
-        reuses the live session instead of opening a fresh one per run.
+        The yielded binding goes in ``Agent.plugins`` like any workspace; a
+        run uses the live session instead of opening a fresh one.
         """
         session = await self.open()
         try:
@@ -134,8 +207,8 @@ class LocalWorkspace:
     def bind(self, session: WorkspaceSession) -> "WorkspaceSessionBinding":
         """Bind a caller-owned live session for reuse across runs.
 
-        The returned binding is accepted by ``Agent.workspace``: the runner
-        uses ``session`` instead of opening a fresh one, and never closes it
+        The returned binding goes in ``Agent.plugins`` like any workspace: a
+        run uses ``session`` instead of opening a fresh one, and never closes it
         (``close_after_run=False``) — its lifetime is the caller's to manage.
         This is the seam for serving layers that scope one session to a
         conversation (background processes then survive individual runs);
@@ -395,7 +468,8 @@ class Workspace:
 
     Not instantiated directly — use a backend factory such as
     :meth:`local`. Each factory returns a config object implementing
-    :class:`~lovia.workspace.protocol.WorkspaceLike`.
+    :class:`~lovia.workspace.protocol.WorkspaceLike`, a plugin: list it
+    first in ``Agent.plugins``.
     """
 
     def __init__(self) -> None:  # pragma: no cover - guard against misuse
@@ -512,7 +586,7 @@ class Workspace:
         :class:`~lovia.workspace.remote.RemoteHost`)::
 
             box = RemoteHost.ssh("box")
-            agent = Agent(..., workspace=Workspace.remote(box, "/srv/project"))
+            agent = Agent(..., plugins=[Workspace.remote(box, "/srv/project")])
 
         The policy arguments are :meth:`local`'s and mean the same; the
         policy is enforced on the host, where the files are, so its patterns
@@ -626,7 +700,7 @@ def _combine_rules(
 
 @dataclass(frozen=True)
 class WorkspaceSessionBinding:
-    """A caller-owned live session accepted by ``Agent.workspace``.
+    """A caller-owned live session, as a workspace for ``Agent.plugins``.
 
     Built by :meth:`LocalWorkspace.bind` / :meth:`LocalWorkspace.session`,
     or directly — ``WorkspaceSessionBinding(config, session)`` — around any
@@ -635,9 +709,14 @@ class WorkspaceSessionBinding:
     session to every run without ever closing it.
     """
 
+    name: ClassVar[str] = _NAME
+
     workspace: WorkspaceLike
     _session: WorkspaceSession
     close_after_run: bool = False
+
+    async def setup(self, ctx: "RunContext[Any]") -> PluginInstance:
+        return await setup_workspace(self, ctx)
 
     async def open(self) -> WorkspaceSession:
         return self._session
@@ -649,7 +728,4 @@ class WorkspaceSessionBinding:
         return self.workspace.instructions()
 
     def view_injectors(self) -> list["ViewInjector"]:
-        # Looked up, like the runner does: a backend that predates the seam
-        # contributes none, bound or not.
-        contribute = getattr(self.workspace, "view_injectors", None)
-        return contribute() if contribute is not None else []
+        return self.workspace.view_injectors()

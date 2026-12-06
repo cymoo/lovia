@@ -930,7 +930,7 @@ app = create_app(
   `AGENTS.md`, or its skills. It runs on every run, before the workspace is
   set (a workspace it sets is replaced), and nothing is cached. A subagent
   task's run gets it too, under the child's own name: a self-clone
-  (`Subagents()` with no catalog) is the served agent without its plugins,
+  (`Subagents()` with no catalog) is the served agent without its `Subagents` plugin,
   named `<name>-sub`, so a hook that branches on `agent.name` decides for it
   separately.
 - `general` is a catch-all directory for chats that belong to no project:

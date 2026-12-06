@@ -26,10 +26,7 @@ import uuid
 from collections import Counter
 from contextlib import AsyncExitStack, suppress
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable
-
-if TYPE_CHECKING:
-    from ..workspace.protocol import WorkspaceSession
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 from .. import events
 from .checkpoint import CheckpointWriter
@@ -723,8 +720,8 @@ class RunLoop:
 
         # Build the context first (with an empty transcript) so plugin
         # ``setup`` and the initial system prompt both see the live ``run_ctx``
-        # — the same handle tools/hooks receive. ``_resolve_active`` fills in
-        # the workspace once it is connected.
+        # — the same handle tools/hooks receive. A workspace plugin's
+        # ``setup`` fills in ``run_ctx.workspace``.
         run_ctx: RunContext[Any] = RunContext(
             deps=self.deps,
             entries=[],
@@ -851,8 +848,8 @@ class RunLoop:
     ) -> ActiveAgent:
         """Resolve everything derived from ``agent`` into one bundle, at bootstrap.
 
-        Provider, workspace, and plugin connections are run-scoped: opened
-        here, torn down when the run ends.
+        Provider and plugin connections (a workspace session is a plugin's)
+        are run-scoped: opened here, torn down when the run ends.
         """
         provider = self._resolve_provider(agent, resources)
         await self._ensure_context_window(provider)
@@ -860,27 +857,13 @@ class RunLoop:
             self._resolve_output_type(agent),
             supports_json_schema(provider),
         )
-        workspace, workspace_tools = await self._connect_workspace(agent, resources)
-        # Plugin ``setup`` sees the run's workspace session.
-        run_ctx.workspace = workspace
         plugins = await self._activate_plugins(agent, resources, run_ctx)
-        if workspace is not None:
-            # The workspace's per-turn reminders (background-process status)
-            # ride the plugins' view-injector channel — one transient-view
-            # mechanism, one merge point. getattr: a third-party
-            # WorkspaceLike predating the seam simply contributes none.
-            contribute = getattr(agent.workspace, "view_injectors", None)
-            if contribute is not None:
-                plugins.view_injectors.extend(contribute())
-        tools_by_name = self._collect_tools(
-            agent, workspace_tools, plugins.tools, provider
-        )
+        tools_by_name = self._collect_tools(agent, plugins.tools, provider)
         return ActiveAgent(
             agent=agent,
             provider=provider,
             structured_output=structured_output,
             tools_by_name=tools_by_name,
-            workspace=workspace,
             plugins=plugins,
         )
 
@@ -889,7 +872,9 @@ class RunLoop:
     ) -> PluginActivation:
         """Activate ``agent.plugins`` for one run, collecting their contributions.
 
-        ``setup`` is awaited once per plugin **per run**, so any run-scoped
+        ``setup`` is awaited once per plugin **per run**, in list order (a
+        workspace listed first has filled ``run_ctx.workspace`` by the time
+        the next one's runs), so any run-scoped
         state (and async resources like MCP connections) is opened once and
         all of a plugin's contributions (tool, injector, ...) share it. Each
         instance's ``aclose`` is registered for best-effort teardown when the
@@ -1156,8 +1141,7 @@ class RunLoop:
     ) -> list[TranscriptEntry]:
         """Append transient per-turn entries from view injectors.
 
-        Injectors come from plugins and from the workspace (merged into one
-        list at activation).
+        Injectors come from plugins (merged into one list at activation).
 
         Injected entries are used for this one model call only — never added to
         ``state.transcript`` or the Session, so they don't accumulate as turns
@@ -1651,15 +1635,13 @@ class RunLoop:
         """Render the full system prompt for ``agent``.
 
         Concatenates the agent's instructions (plus the optional per-run
-        ``extra`` addendum), workspace, and plugin instructions, and —
+        ``extra`` addendum) and plugin instructions, and —
         for providers without native ``response_format`` support — the
         structured-output contract. ``ctx`` is the run's :class:`RunContext`,
         forwarded to dynamic instruction fragments so they see the same handle
         tools and hooks receive.
         """
         parts = [await agent.render_system_prompt(ctx, extra=extra)]
-        if agent.workspace is not None:
-            parts.append(agent.workspace.instructions())
         for instructions in plugin_instructions or []:
             parts.append(instructions)
         if structured_output is not None and not structured_output.use_native:
@@ -1669,7 +1651,6 @@ class RunLoop:
     def _collect_tools(
         self,
         agent: Agent[Any],
-        workspace_tools: list[Tool],
         plugin_tools: list[Tool] | None = None,
         provider: Provider | None = None,
     ) -> dict[str, Tool]:
@@ -1686,7 +1667,7 @@ class RunLoop:
             tools[t.name] = t
 
         def ambient_ok(source: str, t: Tool) -> bool:
-            # Ambient sources (workspace/plugin bundles) skip tools whose
+            # Ambient sources (plugin bundles, a workspace's included) skip tools whose
             # results this model cannot see; ``agent.tools`` is the user's own
             # explicit wiring and is never filtered — the adapters' wire
             # degrade covers it, so the flag stays a UX hint, never a
@@ -1706,9 +1687,6 @@ class RunLoop:
         for t in plugin_tools or []:
             if ambient_ok("plugin", t):
                 add_tool("plugin", t)
-        for t in workspace_tools:
-            if ambient_ok("agent.workspace", t):
-                add_tool("agent.workspace", t)
         # Tools the context policy provides (e.g. recall_tool_result). Added
         # last and skipped on conflict, so an explicit tool of the same name
         # from any source above always wins.
@@ -1764,21 +1742,6 @@ class RunLoop:
             if callable(aclose):
                 _push_cleanup(resources, aclose)
         return provider
-
-    async def _connect_workspace(
-        self, agent: Agent[Any], resources: AsyncExitStack
-    ) -> "tuple[WorkspaceSession | None, list[Tool]]":
-        """Open the agent's workspace and return its session and tool bundle.
-
-        The session is also injected into ``RunContext.workspace`` by the
-        caller, which is where the built-in file/shell tools find it.
-        """
-        if agent.workspace is None:
-            return None, []
-        session = await agent.workspace.open()
-        if agent.workspace.close_after_run:
-            _push_cleanup(resources, session.close)
-        return session, agent.workspace.tools()
 
     def _fork_seed(self, state: RunState) -> ForkSeed | None:
         """What a fork spawned by the running turn's tool calls starts from.

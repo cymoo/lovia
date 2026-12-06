@@ -18,7 +18,7 @@ from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import ChatStore  # noqa: E402
 from lovia.web import __main__ as cli  # noqa: E402
 from lovia.web import builder, default  # noqa: E402
-from lovia.workspace import Workspace  # noqa: E402
+from lovia.workspace import Workspace, workspace_of  # noqa: E402
 from lovia.web.config import (  # noqa: E402
     AssistantConfig,
     ModelProfile,
@@ -475,7 +475,7 @@ def test_main_launched_from_home_works_in_the_general_workspace(
     # DIR given — even the home directory itself — is taken as it is.
     assert cli.main([] if where == "home" else [str(fake_home)]) == 0
     agent = seen["agent"]["lovia"]  # type: ignore[index]
-    root = Path(agent.workspace.root).resolve()
+    root = Path(workspace_of(agent).root).resolve()
     general = fake_home / ".lovia" / "workspace"
     if where == "home":
         assert root == general.resolve() and general.is_dir()
@@ -512,7 +512,8 @@ def test_project_agent_reads_the_chat_directory(
         (proj.resolve() / "AGENTS.md", "proj rules")
     )
     (skills,) = [p for p in moved.plugins if isinstance(p, Skills)]
-    assert moved.plugins[0] is skills
+    # Ahead of the others, after the workspace (which stays first).
+    assert moved.plugins[0] is workspace_of(moved) and moved.plugins[1] is skills
     # Back in a directory with no skills: none.
     back = builder.project_agent(moved, launch, config)
     assert not any(isinstance(p, Skills) for p in back.plugins)
@@ -856,9 +857,10 @@ def test_build_agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert agent.name == "lovia"
     assert agent.model is provider
     assert agent.instructions == builder.GENERIC_INSTRUCTIONS
-    # ./.agents/skills -> Skills, plus the on-by-default Todo + Scheduling +
-    # Introspection + Goal + Memory + Subagents plugins.
+    # The workspace, ./.agents/skills -> Skills, plus the on-by-default Todo +
+    # Scheduling + Introspection + Goal + Memory + Subagents plugins.
     assert {type(p).__name__ for p in agent.plugins} == {
+        "LocalWorkspace",
         "Skills",
         "Todo",
         "Scheduling",
@@ -869,7 +871,8 @@ def test_build_agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     }
     # Always-on built-in tools (web_search only when its backend is installed).
     assert {"now", "web_fetch"} <= {t.name for t in agent.tools}
-    assert agent.workspace is not None
+    # The workspace first: a later plugin's setup may read its session.
+    assert agent.plugins[0] is workspace_of(agent) is not None
 
 
 def test_build_agent_no_memory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -893,8 +896,12 @@ def test_build_agent_subagents_child_composition(
     # The child keeps the basic capabilities (Skills, Todo) and sheds the
     # ones that must not ride along (Subagents, Scheduling, Introspection,
     # Memory).
-    assert {type(p).__name__ for p in child.plugins} == {"Skills", "Todo"}
-    assert child.workspace is agent.workspace
+    assert [type(p).__name__ for p in child.plugins] == [
+        "LocalWorkspace",
+        "Skills",
+        "Todo",
+    ]
+    assert workspace_of(child) is workspace_of(agent)
     parent_only = {"show_chart", "show_table", "show_html"}  # no one watches a child
     assert child.tools == [t for t in agent.tools if t.name not in parent_only]
 
@@ -1438,7 +1445,7 @@ def test_main_app_warns_when_workspace_exposed(
         "from lovia import Agent\n"
         "from lovia.workspace import Workspace\n"
         "agent = Agent(name='x', model='m',"
-        " workspace=Workspace.local('.', mode='trusted'))\n",
+        " plugins=[Workspace.local('.', mode='trusted')])\n",
     )
     warned: list[object] = []
     monkeypatch.setattr(cli.log, "warning", lambda *a, **k: warned.append(a))

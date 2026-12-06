@@ -43,8 +43,7 @@ def main() -> None:
         ),
         model=MODEL,
         tools=[send_email],
-        plugins=[Todo()],
-        workspace=Workspace.local(".", mode="trusted"),
+        plugins=[Workspace.local(".", mode="trusted"), Todo()],
         # Compaction posture rides on the agent; the server inherits it.
         # Cheap moves first (archive/clear old tool results), an incremental
         # LLM summary as the last resort, all decisions sticky so the prompt

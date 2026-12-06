@@ -14,7 +14,7 @@ style lovia uses everywhere.
 For filesystem and shell tools (`read_file`, `write_file`, `edit_file`,
 `list_files`, `grep_files`, `shell`), see `examples/19_workspace.py` and
 `examples/20_workspace_agent.py`. They are wired automatically when an agent
-has `workspace=Workspace.local(...)` configured, so path and command policy
+has `plugins=[Workspace.local(...)]` configured, so path and command policy
 live in one place.
 
 ```bash

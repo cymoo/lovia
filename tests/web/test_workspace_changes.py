@@ -43,7 +43,7 @@ def _git(repo: Path, *args: str) -> None:
 
 def _client(root: Path, **kw) -> TestClient:
     ws = Workspace.local(str(root), denied_paths=("secrets.env",), **kw)
-    bot = Agent(name="bot", model=ScriptedProvider([text("hi")]), workspace=ws)
+    bot = Agent(name="bot", model=ScriptedProvider([text("hi")]), plugins=[ws])
     return TestClient(create_app(bot, store=ChatStore.in_memory(), titles=False))
 
 

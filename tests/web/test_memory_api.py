@@ -152,8 +152,7 @@ def _projects_client(
     bot = Agent(
         name="bot",
         model=ScriptedProvider(script),
-        workspace=Workspace.local(str(proj["launch"])),
-        plugins=[mem],
+        plugins=[Workspace.local(str(proj["launch"])), mem],
     )
     switch = WorkspaceSwitch(general=proj["general"], **kw)
     app = create_app(bot, store=ChatStore.in_memory(), titles=False, workspaces=switch)
@@ -263,8 +262,7 @@ def test_a_chat_whose_directory_is_refused_keeps_about_me(
         bot = Agent(
             name="bot",
             model=ScriptedProvider([text("hi")]),
-            workspace=Workspace.local(str(proj["launch"])),
-            plugins=[mem],
+            plugins=[Workspace.local(str(proj["launch"])), mem],
         )
         switch = WorkspaceSwitch(roots=roots, general=proj["general"])
         return TestClient(
@@ -291,8 +289,7 @@ def test_without_a_switch_the_project_is_the_agent_directory(
         model=ScriptedProvider(
             [_remember("ships on Fridays", about="project"), text("ok")]
         ),
-        workspace=Workspace.local(str(proj["launch"])),
-        plugins=[mem],
+        plugins=[Workspace.local(str(proj["launch"])), mem],
     )
     with TestClient(create_app(bot, store=ChatStore.in_memory(), titles=False)) as c:
         sid = c.post("/api/chat", json={"message": "hi"}).json()["session_id"]
@@ -339,8 +336,7 @@ async def test_a_schedule_run_remembers_into_its_directory(
         model=ScriptedProvider(
             [_remember("nightly build", about="project"), text("ok")]
         ),
-        workspace=Workspace.local(str(proj["launch"])),
-        plugins=[mem],
+        plugins=[Workspace.local(str(proj["launch"])), mem],
     )
     app = create_app(bot, store=store, titles=False, workspaces=WorkspaceSwitch())
     deps = app.state.deps

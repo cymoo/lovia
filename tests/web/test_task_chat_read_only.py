@@ -47,11 +47,11 @@ def _agent(provider: ScriptedProvider, root: Path | None = None) -> Agent[Any]:
         await _RELEASE.wait()
         return "held"
 
-    workspace = None
+    plugins = []
     if root is not None:
         root.mkdir(exist_ok=True)
-        workspace = Workspace.local(str(root), mode="trusted")
-    return Agent(name="bot", model=provider, tools=[push, hold], workspace=workspace)
+        plugins = [Workspace.local(str(root), mode="trusted")]
+    return Agent(name="bot", model=provider, tools=[push, hold], plugins=plugins)
 
 
 _RELEASE = asyncio.Event()

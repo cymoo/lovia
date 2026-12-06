@@ -29,16 +29,18 @@ async def main() -> None:
         name="coder",
         instructions="You are a careful coding agent. Inspect files before editing.",
         model=MODEL,
-        workspace=Workspace.local(
-            ".",
-            mode="coding",
-            command_rules=(
-                CommandRule("git status", "allow"),
-                CommandRule("git diff", "allow"),
-                CommandRule("ls", "allow"),
-                CommandRule("rm -rf", "deny"),
-            ),
-        ),
+        plugins=[
+            Workspace.local(
+                ".",
+                mode="coding",
+                command_rules=(
+                    CommandRule("git status", "allow"),
+                    CommandRule("git diff", "allow"),
+                    CommandRule("ls", "allow"),
+                    CommandRule("rm -rf", "deny"),
+                ),
+            )
+        ],
     )
     handle = Runner.stream(
         agent, "List the top-level Python files and explain their purpose.", max_turns=6

@@ -51,7 +51,7 @@ from ..transcript import (
     entry_to_dict,
     input_to_entries,
 )
-from ..workspace import ProcessOutput, ProcessStart
+from ..workspace import ProcessOutput, ProcessStart, workspace_of
 from .attachments import attachments_for_run
 from .api.serialization import (
     Run,
@@ -152,7 +152,7 @@ def agent_grant_context(name: str, agent: "Agent[Any]") -> str:
     """The :func:`~lovia.web.store.grant_context` of an agent as served: its
     name and where its workspace is — a local root, or a remote host and the
     root on it (neither without one of those two)."""
-    ws = agent.workspace
+    ws = workspace_of(agent)
     if isinstance(ws, WorkspaceSessionBinding):
         ws = ws.workspace
     if isinstance(ws, RemoteWorkspace):
@@ -2060,9 +2060,9 @@ class RunSupervisor:
                 # From the agent as the run was handed it, not the bound one:
                 # a remote chat's bound workspace is no local config to
                 # rebuild, and the same build gives the session's own type.
-                workspace = self.deps.effective_agent(
-                    ctrl.source_agent, binding, hooks=False
-                ).workspace
+                workspace = workspace_of(
+                    self.deps.effective_agent(ctrl.source_agent, binding, hooks=False)
+                )
             except Exception as exc:  # noqa: BLE001 — the switch is stored; it lands next run
                 log.warning(
                     "mode switch for %s waits for its next run: %s", session_id, exc

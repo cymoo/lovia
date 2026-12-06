@@ -50,11 +50,11 @@ from ..plugins.subagents import (
 from ..run_context import RunContext
 from ..session import STATE_META_KEY
 from .errors import WebError
+from ..workspace import workspace_of
 from ..workspace.remote import RemoteWorkspace
-from ..workspace.workspace import WorkspaceSessionBinding
+from ..workspace.workspace import WorkspaceSessionBinding, with_workspace
 from .workspaces import workspace_config
 from .notify import notify_chat
-from .originals import FileOriginals
 from .run_deps import RunTrigger, build_run_deps
 from .sse import SessionCreatedData
 from .waiting import find_waiting, stop_waiting
@@ -161,9 +161,8 @@ def _own_clone(
         or not any(isinstance(p, Subagents) and not p._catalog for p in served.plugins)
     ):
         return None
-    # The core's self-clone drops every plugin; a task's writes keep their
-    # originals all the same.
-    kept = [p for p in served.plugins if isinstance(p, FileOriginals)]
+    # As the core's self-clone: every plugin but Subagents.
+    kept = [p for p in served.plugins if not isinstance(p, Subagents)]
     child = served.clone(name=spec.agent.name, plugins=kept)
     if spec.model is not None and deps.config_runtime is None:
         child = child.clone(model=spec.model)
@@ -309,10 +308,10 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             # binding. With per-chat modes that session's policy changes
             # when the parent switches, so the task gets a session of its
             # own, judged by the spawning run's permissions throughout.
-            ws = child.workspace
+            ws = workspace_of(child)
             if isinstance(ws, WorkspaceSessionBinding):
                 ws = ws.workspace
-                child = child.clone(workspace=ws)
+                child = with_workspace(child, ws)
             if isinstance(ws, RemoteWorkspace):
                 # … and when that chat is on a remote host, the remote
                 # workspace the run was given. A chat's place and mode are
@@ -320,7 +319,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                 # run gets the remote one built again), so put that back.
                 own = workspace_config(deps.agents.get(agent_key or "") or child)
                 if own is not None:
-                    child = child.clone(workspace=own)
+                    child = with_workspace(child, own)
         # The agent picked above may be a served one, without the tool a
         # fresh child messages its parent with (a fork has it from its
         # plugin). The supervisor keeps this agent across a suspension, and

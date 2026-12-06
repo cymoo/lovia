@@ -635,7 +635,7 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
     agent = Agent(
         name="bot",
         model=ScriptedProvider([]),
-        workspace=Workspace.local(str(tmp_path)),
+        plugins=[Workspace.local(str(tmp_path))],
     )
     app = create_app(
         agent, store=ChatStore.in_memory(), titles=False, workspaces=WorkspaceSwitch()
@@ -1723,8 +1723,7 @@ async def test_a_self_clone_goes_through_the_project_hook_once(tmp_path) -> None
     agent = Agent(
         name="bot",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
-        plugins=[Subagents()],
+        plugins=[Workspace.local(str(tmp_path), mode="readonly"), Subagents()],
     )
     app = create_app(
         agent,

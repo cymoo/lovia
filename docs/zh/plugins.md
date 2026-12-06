@@ -29,8 +29,12 @@ class Plugin(Protocol):
 Runner 会在**每次运行**调用并等待一次 `setup()`，返回内容会合并到运行循环的固定扩展点。
 
 `ctx` 是本次运行的实时 `RunContext`，与工具、钩子拿到的是同一个句柄，插件可以据此按会话或用户
-定制自己的贡献。`setup` 时 `session_id`、`run_id`、`deps` 已经确定，`agent` / `workspace`
+定制自己的贡献。`setup` 时 `session_id`、`run_id`、`deps` 已经确定，`agent`
 是本次运行的；`entries` 在运行开始时为空，不要从它推导任何东西。
+
+插件按 `plugins` 列表的顺序初始化。[工作区](workspace.md)也是一个插件：它的 `setup` 打开本次运行的
+Session 并设置 `ctx.workspace`。请把它放在第一位——在自己的 `setup` 里读取 `ctx.workspace` 的插件，
+排在工作区之前时读到的是 `None`。（工具、钩子和 view injector 在之后才运行，总能读到。）
 
 | `PluginInstance` 字段 | 效果 |
 | --- | --- |

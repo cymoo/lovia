@@ -76,7 +76,7 @@ def _agent(root: Path) -> Agent:
     return Agent(
         name="bot",
         model=ScriptedProvider([text("ok")] * 4),
-        workspace=Workspace.local(str(root), denied_paths=("secrets.env",)),
+        plugins=[Workspace.local(str(root), denied_paths=("secrets.env",))],
     )
 
 

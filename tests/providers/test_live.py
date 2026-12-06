@@ -630,7 +630,7 @@ async def test_live_view_image_workspace_tool_end_to_end(tmp_path) -> None:
             "Use view_image on 'shot.png', look at it, and answer with only "
             "the dominant color name in English."
         ),
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
         settings=ModelSettings(parallel_tool_calls=False),
     )
     try:

@@ -133,8 +133,10 @@ models=(), current_model=None)`：
 - 默认模式下，子 Agent 无人值守运行。没有人处理的工具审批会被**自动拒绝**，
   因此应只给它配置无需人工审批的工具。在 Web UI 中，后台任务是可查看的独立会话，
   可以直接处理其中的审批。
-- `Subagents()` 未指定 `agents` 时，会以当前 Agent 为模板，但移除 `plugins`。
-  这样既不会递归派生，也不会共享插件状态；模型、指令、工具和 Workspace 保持不变。
+- `Subagents()` 未指定 `agents` 时，会以当前 Agent 为模板，只去掉 `Subagents` 插件本身，
+  所以不会递归派生；模型、指令、工具和其余插件（Workspace、MCP、Skills、Todo 等）保持不变。
+  每个子 Agent 的运行会各自初始化这些插件：MCP server 每个子 Agent 连接一次；Workspace 为子 Agent
+  打开它自己的 Session——除非 Agent 持有的是绑定好的 Session（`.session()`），那样父子共用同一个。
 - `allow_fork=True` 让模型在每次 spawn 时可以选第二种子 Agent：`context="fork"` 让当前 Agent
   自己从父对话出发，记录截止到发出这次 spawn 的那一轮之前，再接上任务说明。适合依赖父对话
   已有结论的工作，或从同一起点并行分出的几路；`"fresh"`（默认）仍是白纸子 Agent。fork 保留父

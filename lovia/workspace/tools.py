@@ -3,8 +3,8 @@
 These tool definitions live in the workspace package because they are
 intrinsically workspace-scoped: each resolves the active
 :class:`~lovia.workspace.protocol.WorkspaceSession` from
-``RunContext.workspace`` — the runner injects it when the agent has a
-``workspace=`` configured — and delegates to it. The session enforces the
+``RunContext.workspace`` — the agent's workspace plugin sets it for the
+run — and delegates to it. The session enforces the
 workspace policy's path ACL and command rules on every operation (deny
 raises there; the ``permission`` predicates here surface the same verdict
 *before* the call, so ``ask`` reaches the human and ``deny`` reaches the
@@ -67,7 +67,7 @@ def require_workspace(ctx: RunContext[Any]) -> WorkspaceSession:
     if workspace is None:
         raise ToolError(
             "No workspace is configured for this run.",
-            hint="Set Agent(workspace=Workspace.local('path/to/root')) to enable file tools.",
+            hint="Set Agent(plugins=[Workspace.local('path/to/root')]) to enable file tools.",
         )
     return workspace
 
@@ -701,7 +701,7 @@ def background_process_reminder(
     beats notify-exactly-once here because injected entries are never
     persisted — a one-shot notice would be lost to a retry or resume.
 
-    Wired by the runner through ``WorkspaceLike.view_injectors()``; the same
+    Contributed by the workspace plugin (``WorkspaceLike.view_injectors()``); the same
     transient-view mechanism as the todo reminder, so the lines neither
     accumulate in the transcript nor bust the cached prompt prefix.
     """

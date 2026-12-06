@@ -283,7 +283,7 @@ def _serving(tmp_path: Path, ids: tuple[str | None, str | None]) -> Any:
     agent = Agent(
         name="bot",
         model=ScriptedProvider(script),
-        workspace=Workspace.local(str(tmp_path / "ws"), mode="trusted"),
+        plugins=[Workspace.local(str(tmp_path / "ws"), mode="trusted")],
     )
     store = ChatStore.sqlite(tmp_path / "data" / "chat.db")
     return create_app(agent, store=store, titles=False)

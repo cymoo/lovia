@@ -55,7 +55,7 @@ def setup(tmp_path: Path):
     config = WebConfig.model_validate({"skills": {"dirs": [str(shared)]}})
     provider = ScriptedProvider([text("ok")] * 4)
     agent = project_agent(
-        Agent(name="bot", model=provider, workspace=Workspace.local(str(launch))),
+        Agent(name="bot", model=provider, plugins=[Workspace.local(str(launch))]),
         launch,
         config,
     )

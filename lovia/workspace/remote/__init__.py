@@ -8,7 +8,7 @@ its disk.
 
 * :mod:`.host` — :class:`RemoteHost`: the connection, and what losing it means.
 * :mod:`.session` — the proxy the tools talk to.
-* :mod:`.config` — :class:`RemoteWorkspace`, what ``Agent.workspace`` takes.
+* :mod:`.config` — :class:`RemoteWorkspace`, the plugin an agent lists.
 * :mod:`.bundle`, :mod:`.serve`, :mod:`.wire` — what is sent, what runs
   there, and the lines in between.
 """

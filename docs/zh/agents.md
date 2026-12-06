@@ -31,8 +31,7 @@ agent = Agent(
 | `settings` | `ModelSettings()` | 传给 provider 的采样参数 |
 | `retry` | `RetryPolicy()` | provider 重试策略（4 次重试、带 jitter 的退避）；`None` 表示关闭 |
 | `context_policy` | `Compaction()` | 每次调用的 view 如何生成；见[上下文管理](context.md) |
-| `workspace` | `None` | 受策略限制的文件/shell 工具；见[工作区](workspace.md) |
-| `plugins` | `[]` | 能力包；见[插件](plugins.md) |
+| `plugins` | `[]` | 能力包，按顺序初始化；见[插件](plugins.md)。[工作区](workspace.md)（受策略限制的文件/shell 工具）也是其中之一，放在第一位 |
 | `hooks` | `None` | 观察每个运行事件的 `AgentHooks`；见[可观测性](observability.md) |
 | `approval_handler` | `None` | 程序化审批策略；见[工具审批](tools.md#工具审批) |
 | `input_guardrails` / `output_guardrails` | `[]` | 有权停止运行的检查；见[护栏](guardrails.md) |
@@ -76,8 +75,8 @@ async def user_tier(ctx) -> str:
 **`with_instructions`**：纯函数式变体。它返回一个多了一个片段的 clone，不改变原对象。
 
 最终渲染出的内容，也就是基础 prompt + 片段 + 每次运行追加的 `extra_instructions`，就是
-模型看到的 system prompt，之后可以通过 `ctx.system_prompt` 观察。工作区 instructions、
-插件 instructions，以及 provider 没有原生 JSON schema 支持时的结构化输出契约，会由
+模型看到的 system prompt，之后可以通过 `ctx.system_prompt` 观察。插件 instructions
+（包括工作区的），以及 provider 没有原生 JSON schema 支持时的结构化输出契约，会由
 runner 追加在它后面。
 
 > **动态 prompt 与 provider 缓存。** provider 会缓存 prompt 前缀；每次调用都变化的

@@ -64,13 +64,13 @@ result. The steps below show the actual order.
 
 ### Setup, once per run
 
-1. Resolve the agent: providers, structured output, workspace session,
-   plugin `setup()` (once per plugin), and the merged tool set — agent
-   tools, plugin tools, and workspace tools.
+1. Resolve the agent: providers, structured output, plugin `setup()` (once
+   per plugin, in order — a workspace is one, and opens its session here),
+   and the merged tool set — agent tools and plugin tools.
 2. Build the transcript: `[system prompt] + prior session history + your
    input`. The system prompt concatenates the agent's instructions (plus
-   dynamic fragments and any per-run `extra_instructions`), workspace
-   instructions, plugin instructions, and — for providers without native
+   dynamic fragments and any per-run `extra_instructions`), plugin
+   instructions (a workspace's among them), and — for providers without native
    JSON-schema support — the structured-output contract.
 3. Ask the **input guardrails** about each user message of the input; a
    refusal ends the run here, with nothing saved. (They are asked again about
@@ -180,7 +180,7 @@ agent = Agent(name="support", model="<model>", tools=[lookup_order])
 When the model requests one or more tools, those calls and their results remain
 part of the current turn. The following model call starts the next turn, where
 the model can use the results to continue or answer. Tools may also come from
-plugins and workspaces; names must be unique across the merged set.
+plugins (a workspace is one); names must be unique across the merged set.
 See [Tools](tools.md) for schemas, concurrency, retries, approvals, and result
 handling.
 

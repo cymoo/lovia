@@ -29,7 +29,12 @@ from lovia.web.builder import Deployment  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 from lovia.web.supervisor import agent_grant_context  # noqa: E402
 from lovia.web.workspaces import ChatBinding, WorkspaceRef  # noqa: E402
-from lovia.workspace import RemoteHost, RemoteWorkspace, Workspace  # noqa: E402
+from lovia.workspace import (  # noqa: E402
+    RemoteHost,
+    RemoteWorkspace,
+    Workspace,
+    workspace_of,
+)
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 
@@ -46,7 +51,7 @@ def _agent(root: Path, script: list) -> Agent:
     return Agent(
         name="bot",
         model=ScriptedProvider(script),
-        workspace=Workspace.local(str(root)),
+        plugins=[Workspace.local(str(root))],
     )
 
 
@@ -344,9 +349,9 @@ def test_raw_refuses_a_remote_file_over_the_read_limit(places) -> None:
     agent = Agent(
         name="bot",
         model=ScriptedProvider([text("ok")]),
-        workspace=Workspace.local(
-            str(here), limits=WorkspaceLimits(max_file_read_bytes=32)
-        ),
+        plugins=[
+            Workspace.local(str(here), limits=WorkspaceLimits(max_file_read_bytes=32))
+        ],
     )
     with _client(agent, WorkspaceSwitch(remotes={"far": far})) as c:
         try:
@@ -471,7 +476,7 @@ async def test_an_original_unreadable_here_is_not_the_hosts_fault(
         workspace = Workspace.remote(far, str(there))
         there_folder, uncopied = await stage_on_host(workspace, folder)
         # A message names only what has a good copy there.
-        agent = Agent(name="bot", model=None, workspace=workspace)
+        agent = Agent(name="bot", model=None, plugins=[workspace])
         atts = [
             Attachment(name=n, mime="text/plain", kind="file")
             for n in ("gone.txt", "ok.txt")
@@ -614,7 +619,7 @@ async def test_every_way_in_reads_attachments_where_the_chat_works(places) -> No
     attachment = Attachment(path="a.txt", mime="text/plain", kind="file")
     try:
         for workspace in (remote, WorkspaceSessionBinding(remote, None)):  # type: ignore[arg-type]
-            agent = Agent(name="bot", model=None, workspace=workspace)
+            agent = Agent(name="bot", model=None, plugins=[workspace])
             content = await user_content("see", [attachment], agent, None)
             assert [p.text for p in content] == [  # type: ignore[union-attr]
                 "see",
@@ -644,7 +649,7 @@ async def test_a_remote_chats_image_past_the_read_limit_is_not_inlined(
         workspace = Workspace.remote(
             far, str(there), limits=WorkspaceLimits(max_file_read_bytes=8)
         )
-        agent = Agent(name="bot", model=prov, workspace=workspace)
+        agent = Agent(name="bot", model=prov, plugins=[workspace])
         attachment = Attachment(name="cat.png", mime="image/png", kind="image")
         parts = await user_content("see", [attachment], agent, folder)
         assert not any(isinstance(p, ImagePart) for p in parts)  # type: ignore[union-attr]
@@ -670,7 +675,7 @@ async def test_a_remote_chats_upload_needs_no_root_on_the_host(
     far = _far()
     try:
         agent = Agent(
-            name="bot", model=None, workspace=Workspace.remote(far, str(there))
+            name="bot", model=None, plugins=[Workspace.remote(far, str(there))]
         )
         attachment = Attachment(name="a.txt", mime="text/plain", kind="file")
         parts = await user_content("see", [attachment], agent, folder)
@@ -746,7 +751,7 @@ def test_an_agent_whose_own_workspace_is_remote_has_a_files_panel(places) -> Non
     agent = Agent(
         name="bot",
         model=ScriptedProvider([text("ok")]),
-        workspace=Workspace.remote(far, str(there), mode="readonly"),
+        plugins=[Workspace.remote(far, str(there), mode="readonly")],
     )
     with _client(agent, None) as c:
         try:
@@ -878,7 +883,7 @@ def test_an_approval_is_remembered_for_the_host_and_directory(places) -> None:
     with _client(agent, WorkspaceSwitch(remotes={"far": far})) as c:
         deps = c.app.state.deps
         at = deps.at_root(agent, ChatBinding(f"remote://far{there}", None))
-        assert isinstance(at.workspace, RemoteWorkspace)
+        assert isinstance(workspace_of(at), RemoteWorkspace)
         assert agent_grant_context("bot", at) == (
             f'["bot", "{there.as_posix()}", "far"]'
         )
@@ -906,8 +911,7 @@ async def test_a_task_spawned_in_a_remote_chat_stays_there(places) -> None:
         model=ScriptedProvider(
             [call("spawn_subagent", {"prompt": "dig"}), text("ok"), text("dug")]
         ),
-        plugins=[Subagents()],
-        workspace=Workspace.local(str(here)),
+        plugins=[Workspace.local(str(here)), Subagents()],
     )
     app = create_app(
         parent,
@@ -970,7 +974,7 @@ def test_a_remote_chat_gets_the_remote_hook_not_the_local_one(places) -> None:
         name="bot",
         model=provider,
         instructions="BASE",
-        workspace=Workspace.local(str(here)),
+        plugins=[Workspace.local(str(here))],
     )
     switch = WorkspaceSwitch(
         remotes={"far": far}, agent_for=local_hook, agent_for_remote=remote_hook
@@ -1050,7 +1054,7 @@ def test_a_remote_chat_reads_its_own_projects_instructions(places) -> None:
     provider = ScriptedProvider(
         [call("read_file", {"path": "AGENTS.md"}), text("x"), text("y")]
     )
-    agent = Agent(name="bot", model=provider, workspace=Workspace.local(str(here)))
+    agent = Agent(name="bot", model=provider, plugins=[Workspace.local(str(here))])
     switch = WorkspaceSwitch(
         remotes={"far": far},
         agent_for_remote=lambda agent, ref: remote_agent(agent, config),
@@ -1143,7 +1147,7 @@ def test_a_sandboxed_agent_is_not_quietly_unsandboxed_on_a_remote(places) -> Non
     agent = Agent(
         name="bot",
         model=ScriptedProvider([_WRITE, text("x")]),
-        workspace=Workspace.local(str(here), executor=Sandbox()),
+        plugins=[Workspace.local(str(here), executor=Sandbox())],
     )
     key = f"remote://far{there}"
     switch = WorkspaceSwitch(remotes={"far": _far()})
@@ -1226,7 +1230,7 @@ async def test_a_switch_reaches_a_remote_chats_run_in_flight(places) -> None:
         name="bot",
         model=ScriptedProvider([call("pause", {}, call_id="c1"), _WRITE, text("done")]),
         tools=[pause],
-        workspace=Workspace.local(str(here)),
+        plugins=[Workspace.local(str(here))],
     )
     app = create_app(
         agent,

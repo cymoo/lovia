@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..policy import WorkspacePolicy
 from ..types import RootFacts, WorkspaceLimits
@@ -13,7 +13,8 @@ from .host import RemoteHost
 from .session import RemoteWorkspaceSession
 
 if TYPE_CHECKING:
-    from ...plugins.base import ViewInjector
+    from ...plugins.base import PluginInstance, ViewInjector
+    from ...run_context import RunContext
     from ...tools import Tool
 
 __all__ = ["RemoteWorkspace"]
@@ -33,6 +34,8 @@ class RemoteWorkspace:
     environment, not this process's.
     """
 
+    name: ClassVar[str] = "workspace"
+
     host: RemoteHost
     root: str
     policy: WorkspacePolicy = field(default_factory=WorkspacePolicy.coding)
@@ -41,6 +44,11 @@ class RemoteWorkspace:
     limits: WorkspaceLimits = field(default_factory=WorkspaceLimits)
     inherit_env: bool = False
     close_after_run: bool = True
+
+    async def setup(self, ctx: "RunContext[Any]") -> "PluginInstance":
+        from ..workspace import setup_workspace
+
+        return await setup_workspace(self, ctx)
 
     async def open(self) -> RemoteWorkspaceSession:
         """Open a session on the host, connecting to it first if need be."""
@@ -67,8 +75,8 @@ class RemoteWorkspace:
         """The workspace fragment of the system prompt.
 
         What it says about the root itself (a git repository? uv-managed?)
-        comes from the far side, reported when a session opens — which the
-        runner does before it builds the prompt. Asked earlier than that, it
+        comes from the far side, reported when a session opens — which
+        ``setup`` does before it asks. Asked earlier than that, it
         describes a plain directory.
         """
         from ..workspace import render_instructions

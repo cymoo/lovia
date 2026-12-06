@@ -205,7 +205,7 @@ async def goal_met(output, ctx):
         return Continue(f"目标还没有达成：{judged.missing}", required=False)
 
 
-agent = Agent(name="coder", model="<model>", workspace=Workspace.local("."),
+agent = Agent(name="coder", model="<model>", plugins=[Workspace.local(".")],
               output_guardrails=[goal_met], output_continue_limit=10)
 ```
 

@@ -11,21 +11,25 @@ agent = Agent(
     name="coder",
     instructions="做小而明确的代码修改。",
     model="<model>",
-    workspace=Workspace.local(
-        ".",
-        mode="coding",
-        readable=("~/reference-docs",),      # 根目录外的额外读取范围
-        denied_paths=(".env*",),
-        command_rules=(
-            CommandRule("pytest", "allow"),
-            CommandRule("rm -rf", "deny"),
+    plugins=[
+        Workspace.local(
+            ".",
+            mode="coding",
+            readable=("~/reference-docs",),  # 根目录外的额外读取范围
+            denied_paths=(".env*",),
+            command_rules=(
+                CommandRule("pytest", "allow"),
+                CommandRule("rm -rf", "deny"),
+            ),
         ),
-    ),
+    ],
 )
 ```
 
-工作区会在运行时提供一组工具，并向系统提示词注入自动生成的 `## Workspace` 章节。该章节根据策略生成，
+工作区是一个[插件](plugins.md)。它会在运行时提供一组工具，并向系统提示词注入自动生成的 `## Workspace` 章节。该章节根据策略生成，
 因此不会向模型承诺当前 Session 无法完成的操作。自定义工具还可以通过 `ctx.workspace` 访问当前的工作区会话。
+请把它放在 `plugins` 的第一位：插件按列表顺序初始化，在自己的 `setup` 里读取 `ctx.workspace` 的插件，
+只有排在工作区之后才读得到。一个 Agent 只能有一个工作区，放两个会抛 `UserError`。
 `mode` 接受 `WorkspaceMode`（`"readonly"` / `"coding"` / `"trusted"`）；拒绝操作会抛
 `PermissionDeniedError`，关闭 session 后使用会抛 `WorkspaceClosedError`（两者都是
 `WorkspaceError`，而它本身是 `ToolError`，所以模型会看到并调整）。
@@ -231,13 +235,18 @@ process id —— 这是运行 dev server、watcher、长构建/长测试的方�
   偏移量 `next`、缓冲里最早的偏移量 `base`，以及 `eof`；
 - `stop_process(process_id)` 杀掉整个 process group，但把没读过的输出和退出状态留给模型读。
 
-**session 的生命周期由服务层决定。**默认情况下 runner 每次 run 打开新 session、run 结束即关闭——
+**session 的生命周期由服务层决定。**默认情况下工作区每次 run 打开新 session、run 结束即关闭——
 对一次性的 `Runner.run` 脚本正合适（run 就是整个对话）。持有长对话的服务层应该用
 `LocalWorkspace.bind(session)`（或 `.session()` 上下文管理器）绑定一个自管的 session 来拉长作用域：
 `lovia web` 给每个**聊天**绑定一个 session（自定义后端也一样），所以某一轮启动的 dev server 在下一条消息到来时仍然活着，
 直到聊天被删除或服务停止（Ctrl+C 会收割全部进程；`kill -9` 跳过清理，进程会成为孤儿）。
 自定义后端的 session 用同样的方式绑定：`WorkspaceSessionBinding(config, session)`。
 两次运行之间可以用 `session.set_policy(policy)` 改变一个已持有 session 的权限，而不必关闭它。
+
+自定义后端（`WorkspaceLike`）和内置后端一样是插件：给它 `name = "workspace"`，再写一个返回
+`await setup_workspace(self, ctx)`（`lovia.workspace.setup_workspace`）的 `setup`，它会打开 session、
+设置 `ctx.workspace`，并提供该后端的工具、指令和提醒。`workspace_of(agent)` 返回 Agent 的工作区，
+没有则返回 `None`。
 
 工作区根目录下的 virtualenv（优先 `.venv`，也识别 `venv`）会对每条命令**自动激活**：其 bin 目录被前置到
 `PATH`、并设置 `VIRTUAL_ENV`，于是 `python`/`pip` 解析到工作区自己的环境，而不是 lovia 运行所在的那个。
@@ -295,7 +304,8 @@ async with Workspace.local("./project", mode="trusted").session() as ws:
 `"read"`/`"write"`。）
 
 默认每次运行都会打开一个新 session，并在运行结束时关闭；上面的 `.session()` context manager 可以把一个
-session 跨运行保持打开（`close_after_run=False`），适合启动成本重要的场景。
+session 跨运行保持打开（`close_after_run=False`），适合启动成本重要的场景；把它产出的对象
+代替工作区放进 `plugins` 即可：`Agent(plugins=[ws])`。
 
 ## 远程工作区
 
@@ -310,7 +320,7 @@ api = RemoteHost.docker("my-api", user="dev")  # 运行中的容器
 agent = Agent(
     name="coder",
     model="<model>",
-    workspace=Workspace.remote(box, "/srv/project", mode="coding"),
+    plugins=[Workspace.remote(box, "/srv/project", mode="coding")],
 )
 ...
 await box.aclose()

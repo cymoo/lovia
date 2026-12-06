@@ -3,8 +3,8 @@
 Three layers, by lifetime:
 
 * :class:`ActiveAgent` — everything *derived from the run's agent*: its
-  resolved provider, tool set, structured-output contract, workspace
-  session, and plugin contributions. A run has one agent, so this is
+  resolved provider, tool set, structured-output contract, and plugin
+  contributions. A run has one agent, so this is
   resolved once at bootstrap and never replaced.
 * :class:`RunState` — everything that changes while a run executes (the
   transcript, turn counter, token bookkeeping, ...). It *embeds* the run's
@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from ..guardrails import InputGuardrail, OutputGuardrail, ToolGuardrail
     from ..hooks import AgentHooks
     from ..plugins import ViewInjector
-    from ..workspace.protocol import WorkspaceSession
 
 
 @dataclass
@@ -66,8 +65,8 @@ class ActiveAgent:
     """All state resolved from the run's agent.
 
     Built once at bootstrap (see :meth:`RunLoop._resolve_active`).
-    ``RunContext.agent``/``RunContext.workspace`` mirror ``agent`` and
-    ``workspace`` here so user code sees the same agent and workspace.
+    ``RunContext.agent`` mirrors ``agent`` here so user code sees the same
+    agent.
 
     ``provider`` is the agent's resolved provider (resolved once per run so
     its HTTP client is reused across turns; a provider built from a string
@@ -81,7 +80,6 @@ class ActiveAgent:
     provider: Provider
     structured_output: StructuredOutput | None
     tools_by_name: dict[str, Tool]
-    workspace: "WorkspaceSession | None" = None
     plugins: PluginActivation = field(default_factory=PluginActivation)
 
 

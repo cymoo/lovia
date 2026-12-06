@@ -61,12 +61,17 @@ from .types import (
 
 # ``WorkspaceSessionBinding`` is the return type of ``LocalWorkspace.bind`` /
 # ``.session()`` — importable for typing, and for binding a custom backend's
-# session directly, but out of ``__all__`` like the protocols above.
+# session directly, but out of ``__all__`` like the protocols above; so are
+# ``setup_workspace``, a custom backend's ``setup``, and ``with_workspace``,
+# a serving layer's swap.
 from .workspace import (  # noqa: F401
     SCRATCH_DIR,
     LocalWorkspace,
     Workspace,
     WorkspaceSessionBinding,
+    setup_workspace,
+    with_workspace,
+    workspace_of,
 )
 
 # After ``.workspace``: the remote config renders its prompt with it.
@@ -111,4 +116,5 @@ __all__ = [
     "WorkspaceMode",
     "WorkspacePolicy",
     "merge_verdicts",
+    "workspace_of",
 ]

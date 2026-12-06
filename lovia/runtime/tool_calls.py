@@ -509,12 +509,18 @@ class ToolCallProcessor:
             result_text = project_parts(parts)
         else:
             try:
-                result_text = await render_tool_result(
-                    tool,
-                    result,
-                    state.run_ctx,
-                    default=state.agent.tool_result_renderer,
-                )
+                # A renderer is part of the call too (it may build the UI
+                # result). Reset before the handlers below, which yield.
+                limit_token = _output_limit.set(limit)
+                try:
+                    result_text = await render_tool_result(
+                        tool,
+                        result,
+                        state.run_ctx,
+                        default=state.agent.tool_result_renderer,
+                    )
+                finally:
+                    _output_limit.reset(limit_token)
             except RunCancelled:
                 raise
             except Exception as exc:

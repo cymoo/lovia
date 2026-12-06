@@ -122,7 +122,7 @@ const host = {
       : key === 'partial'
         ? 'The full data is no longer available; showing a preview.'
         : key === 'broken'
-          ? 'This result was too large to show.'
+          ? 'This result is incomplete and can’t be shown.'
           : 'Render failed',
 };
 

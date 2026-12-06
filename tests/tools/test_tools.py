@@ -623,11 +623,22 @@ async def test_output_limit_is_the_running_calls_cap() -> None:
         seen["uncapped"] = output_limit()
         return "ok"
 
+    def render(result: object, ctx: object) -> str:
+        seen["renderer"] = output_limit()  # part of the call too
+        return str(result)
+
+    @tool(max_output_chars=700, result_renderer=render)
+    async def rendered() -> int:
+        """Rendered by its own renderer."""
+        return 1
+
     assert output_limit() is None
     capped = Agent(
         name="a",
-        model=ScriptedProvider([call("own", {}), call("inherits", {}), text("done")]),
-        tools=[own, inherits],
+        model=ScriptedProvider(
+            [call("own", {}), call("inherits", {}), call("rendered", {}), text("done")]
+        ),
+        tools=[own, inherits, rendered],
         max_tool_output_chars=2_000,
     )
     await Runner.run(capped, "go")
@@ -638,7 +649,12 @@ async def test_output_limit_is_the_running_calls_cap() -> None:
         max_tool_output_chars=None,
     )
     await Runner.run(free, "go")
-    assert seen == {"own": 500, "inherits": 2_000, "uncapped": None}
+    assert seen == {
+        "own": 500,
+        "inherits": 2_000,
+        "renderer": 700,
+        "uncapped": None,
+    }
     assert output_limit() is None
 
 

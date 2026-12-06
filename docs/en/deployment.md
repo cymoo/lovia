@@ -64,7 +64,7 @@ before traffic arrives.
     token is a single shared secret: whoever holds it gets the whole API —
     with a writable Workspace, code execution as the server user. For
     per-user identity use `auth=` (see
-    [Web server](web-server.md#authentication)) or an authenticating reverse
+    [Authentication and security](web-security.md#authentication)) or an authenticating reverse
     proxy, and add rate limits.
 
 The bundled server is designed for one process. SQLite data is durable, but
@@ -92,4 +92,5 @@ nginx's 1 MB default, so raise `client_max_body_size` to match.
 - [Sessions & checkpoints](sessions-and-checkpoints.md) — durability and idempotency
 - [Workspace](workspace.md) — ACLs and the Shell security boundary
 - [Web server](web-server.md) — server lifecycle and configuration
+- [Authentication and security](web-security.md) — tokens, `auth=`, the security checklist, and a CSP
 - [Observability](observability.md) — Hooks, tracing, logging, and usage

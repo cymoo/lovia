@@ -264,7 +264,7 @@ def test_index_at_the_root_has_no_base_path() -> None:
 
 
 # The public styling contract: deployer CSS may target these (docs list them
-# in web-server.md); renaming one is a breaking change.
+# in web-customizing.md); renaming one is a breaking change.
 _PUBLIC_PARTS = (
     "sidebar", "sidebar-header", "sidebar-toggle",
     "sidebar-nav", "new-chat", "schedules", "settings",
@@ -356,7 +356,7 @@ def test_chat_ui_default_lang_may_be_a_bundled_or_added_language() -> None:
 
 
 def test_documented_design_tokens_exist() -> None:
-    """The token table in web-server.md is a contract; keep it honest.
+    """The token table in web-customizing.md is a contract; keep it honest.
 
     Every token it names is one styles.css marks `/* public */`, and back.
     """
@@ -375,7 +375,7 @@ def test_documented_design_tokens_exist() -> None:
     assert re.search(r'@layer lovia \{\s*:root,\s*\[data-theme="light"\] \{', bare)
     docs = Path(__file__).parents[2] / "docs"
     for lang in ("en", "zh"):
-        page = (docs / lang / "web-server.md").read_text(encoding="utf-8")
+        page = (docs / lang / "web-customizing.md").read_text(encoding="utf-8")
         table = "| `--lv-bg`" + page.split("| `--lv-bg`", 1)[1].split("\n\n", 1)[0]
         # Only a row's first cell names tokens; descriptions may mention one.
         tokens = {

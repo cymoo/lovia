@@ -218,7 +218,7 @@ permission mode) has no command.
 A command shows only where it applies (`/review` when the assistant has a
 workspace, `/branch` in a chat that can be branched). Picking one runs it.
 A command wins over a skill of the same name. Your own page can
-[add commands](web-server.md#commands).
+[add commands](web-extensions.md#commands).
 
 #### Goals
 
@@ -781,7 +781,7 @@ the chat is reopened. The default agent of `lovia web` has the tool; for your
 own agent, add it: `tools=[show_chart]` (from `lovia.web`).
 Any tool can produce a chart too: `return ui_result("chart", option)`, which
 draws from real data without the model copying numbers (see
-[UI components](web-server.md#ui-components)). A tool that takes the option
+[UI components](web-extensions.md#ui-components)). A tool that takes the option
 from the model — say one that runs a query and puts the rows into the option's
 `dataset` — checks it with `validate_chart_option(option)` first: it raises the
 same tool errors as `show_chart`, so the model can fix the option and retry.
@@ -805,7 +805,7 @@ Good to know:
 - The palette and inks are CSS variables (`--lv-chart-1` … `--lv-chart-8`,
   `--lv-chart-text`, `--lv-chart-title`, `--lv-chart-axis`, `--lv-chart-grid`). Override
   them in the `head` block of
-  [your own template](web-server.md#customizing-the-page) to match a brand.
+  [your own template](web-customizing.md) to match a brand.
 
 ## Tables
 
@@ -828,7 +828,7 @@ doesn't know are ignored, so the same props can carry extras meant for the
 model, such as a total row count or the SQL that produced them. For a large
 result, keep the rows out of the model's context with `put_ui_data`: the
 model reads a preview, and the table shows every row (see
-[Bulk data](web-server.md#bulk-data)).
+[Bulk data](web-extensions.md#bulk-data)).
 
 ## Pages
 
@@ -980,9 +980,9 @@ Each resolves as flag, environment variable, then default.
 | `--no-workspace` | — | Off. On, no file or shell tools |
 | `--lock-workspace` | — | Off. On, every chat works in `DIR`: the browser can't open another, on this machine or a remote one |
 | `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `8000` |
-| `--root-path` | `LOVIA_ROOT_PATH` | None; the prefix a proxy serves the app under ([details](web-server.md#serving-under-a-path-prefix)) |
+| `--root-path` | `LOVIA_ROOT_PATH` | None; the prefix a proxy serves the app under ([details](web-security.md#serving-under-a-path-prefix)) |
 | `--token` | `LOVIA_WEB_TOKEN` | Not needed on loopback; generated otherwise |
-| `--allowed-host` | — | None; a name or address a reverse proxy forwards under, repeatable ([details](web-server.md#authentication)) |
+| `--allowed-host` | — | None; a name or address a reverse proxy forwards under, repeatable ([details](web-security.md#authentication)) |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | Build the default Agent (or: an Agent, mapping, or app of your own) |
 | `--reload` / `--reload-dir DIR` | — | Off / the current directory. With `--app` only: restart the server when code in the watched directories (`--reload-dir` is repeatable) changes, rebuilding the app with the same options and token. For development: a restart cuts off an answer that is streaming |

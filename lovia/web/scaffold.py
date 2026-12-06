@@ -363,7 +363,7 @@ def _members(interface: str) -> list[str]:
 
 
 def contract() -> dict[str, Any]:
-    """The page's public surface (web-server.md, "Customizing the page")."""
+    """The page's public surface (web-customizing.md, web-extensions.md)."""
     light, dark = _tokens()
     pages = [_PAGE.read_text(encoding="utf-8")]
     scripts = [p.read_text(encoding="utf-8") for p in sorted(_JS.rglob("*.js"))]

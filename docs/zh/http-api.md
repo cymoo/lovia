@@ -169,7 +169,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /api/sessions/{id}/grants` | 这个对话记住的授权：`[{scope, context, created_at, active}]`——在另一个 agent 或工作区根目录下给出的授权 `active` 为 false（列出但不生效）。后台子任务与它所在任务树最上层的对话共用授权：在任一处点的“总是允许”都记在那个对话上，子任务列出（和撤销）的也是那个对话的 |
 | `DELETE /api/sessions/{id}/grants?scope=&context=` | 撤销一条授权 → `{removed}`；之后同范围的调用会再问，已经批准的调用不受影响 |
 | `GET /api/sessions/{id}/export?format=md\|json\|txt` | 导出聊天 |
-| `GET /api/sessions/{id}/ui-data/{ref}` | UI 组件的完整 props，由本聊天运行中的 `put_ui_data` 保存（[详情](web-server.md#大块数据)） |
+| `GET /api/sessions/{id}/ui-data/{ref}` | UI 组件的完整 props，由本聊天运行中的 `put_ui_data` 保存（[详情](web-extensions.md#大块数据)） |
 | `GET` / `POST /api/schedules`, `GET` / `PATCH` / `DELETE /api/schedules/{id}`, `POST .../run` | [定时运行](web-server.md#定时任务)：列出、创建、改时间/暂停、删除、立即触发。定时任务用 `last_status`（`"ok"`、`"error"`，还没有一次触发结束时为 `null`）和 `last_error`（一个[运行错误](#运行错误)，没有错误时为 `null`）报告最近一次触发的结果 |
 | `GET /api/schedules/{id}/runs` | 按时间倒序列出定时任务的运行记录；因上一次运行仍在进行而跳过的触发，`status` 为 `"skipped"` |
 | `POST /api/schedules/preview` | `{trigger_kind, trigger_expr}` → `{next_fires, utc_offset}`：假如现在保存，接下来三次的触发时间，以及服务器的 UTC 偏移（秒）；触发器无效时返回 422 |
@@ -435,7 +435,7 @@ key：处理认识的，忽略其余的，正如[聊天 SSE 流](#聊天-sse-流
   `EventSource` 使用。
 - **`tool_result` 里的 `result` 是字符串**：模型收到的渲染结果
   （[`ToolCallCompleted.output`](streaming.md#工具与审批)），不是工具的原始返回值。结构化结果
-  通过专门的帧（`todo`）或 [UI 组件](web-server.md#ui-组件)到达客户端。
+  通过专门的帧（`todo`）或 [UI 组件](web-extensions.md#ui-组件)到达客户端。
 - **`snapshot` 按 Turn 记录，不按 token 记录。** 如果在回复中途重连，服务端会重新发送
   当前 Turn 已产生的 delta。客户端应按 Turn 做幂等渲染，或在收到 `snapshot` 后清空当前
   Turn 的临时内容。

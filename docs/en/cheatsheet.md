@@ -523,10 +523,11 @@ lovia.registerView('dashboard', { title: 'Dashboard', render: (el) => drawDashbo
 [lovia-react](https://github.com/cymoo/lovia-react) is a worked example: the
 bundled chat, extended with React pages drawn as lovia views.
 
-→ [Customizing the page](web-server.md#customizing-the-page) ·
-[UI components](web-server.md#ui-components) ·
+→ [Build your own harness](web-tutorial.md) ·
+[Customizing the page](web-customizing.md) ·
+[UI components](web-extensions.md#ui-components) ·
 [Run deps](web-server.md#run-deps) ·
-[Authentication](web-server.md#authentication)
+[Authentication](web-security.md#authentication)
 
 ### Only the API
 

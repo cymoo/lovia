@@ -164,6 +164,7 @@ serve(app)
 `app.mount(...)` 挂进你自己的 FastAPI 应用。
 
 **→ [Web 服务端指南](https://cymoo.github.io/lovia/zh/web-server/)** ·
+[搭建你自己的 harness](https://cymoo.github.io/lovia/zh/web-tutorial/) ·
 [HTTP API](https://cymoo.github.io/lovia/zh/http-api/) ·
 [生产部署](https://cymoo.github.io/lovia/zh/deployment/)
 

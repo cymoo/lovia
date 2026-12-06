@@ -1,5 +1,5 @@
 """A deployer's page may keep the context ring and leave out its details
-popover (a template override, docs/en/web-server.md): the ring still shows
+popover (a template override, docs/en/web-customizing.md): the ring still shows
 how full the context is. Skipped without ``playwright``.
 """
 

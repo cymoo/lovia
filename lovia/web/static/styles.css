@@ -25,7 +25,7 @@
 
 /* ---- Design tokens ---------------------------------------------------- */
 /* A token marked `public` is part of the styling contract (the token table
-   in docs/en/web-server.md and its zh twin); the others are internal and
+   in docs/en/web-customizing.md and its zh twin); the others are internal and
    may change. */
 :root,
 [data-theme="light"] {

@@ -179,7 +179,7 @@ normalizes all three.
 | `GET /api/sessions/{id}/export?format=md\|json\|txt` | export a chat |
 | `GET /api/sessions/{id}/grants` | the chat's remembered approvals: `[{scope, context, created_at, active}]` — `active` is false for a grant given under another agent or workspace root (listed, inert). A subagent task shares the grants of the chat at the top of its task tree: an "always allow" given in either is saved there, and a task lists (and revokes) that chat's |
 | `DELETE /api/sessions/{id}/grants?scope=&context=` | revoke one grant → `{removed}`; later calls in that scope ask again, a call it already approved is unaffected |
-| `GET /api/sessions/{id}/ui-data/{ref}` | a UI component's full props, stored by `put_ui_data` during a run of this chat ([details](web-server.md#bulk-data)) |
+| `GET /api/sessions/{id}/ui-data/{ref}` | a UI component's full props, stored by `put_ui_data` during a run of this chat ([details](web-extensions.md#bulk-data)) |
 | `GET` / `POST /api/schedules`, `GET` / `PATCH` / `DELETE /api/schedules/{id}`, `POST .../run` | [scheduled runs](web-server.md#scheduling): list, create, retime/pause, delete, fire now. A schedule reports its latest fire as `last_status` (`"ok"`, `"error"`, or `null` before one has ended) and `last_error` (a [run error](#run-errors), `null` when there was none) |
 | `GET /api/schedules/{id}/runs` | a schedule's fire history (its run records, newest first); a fire skipped because the previous one was still going reads `status: "skipped"` |
 | `POST /api/schedules/preview` | `{trigger_kind, trigger_expr}` → `{next_fires, utc_offset}`: the next three fire times were it saved now, and the server's UTC offset in seconds; 422 for an invalid trigger |
@@ -491,7 +491,7 @@ metadata features.
 - **`result` in `tool_result` is a string**: the rendered result the model
   received ([`ToolCallCompleted.output`](streaming.md#tools-and-approval)),
   not the tool's raw return value. Structured results reach a client as their
-  own frames (`todo`) or as [UI components](web-server.md#ui-components).
+  own frames (`todo`) or as [UI components](web-extensions.md#ui-components).
 - **Snapshots are per-turn, not per-token.** A re-attach mid-sentence
   replays that sentence's deltas from the turn buffer; your renderer must
   tolerate re-seeing deltas it already drew (idempotent rendering by turn,

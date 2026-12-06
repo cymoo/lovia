@@ -76,6 +76,13 @@ def test_the_switches_are_the_command_lines(
     assert elsewhere.is_file()
 
 
+def test_desktop_reaches_create_app(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert default_app(home=home, workspace=tmp_path).state.deps.desktop is True
+    off = default_app(home=home, workspace=tmp_path, desktop=False)
+    assert off.state.deps.desktop is False
+
+
 def test_relative_paths_are_settled_when_the_app_is_built(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

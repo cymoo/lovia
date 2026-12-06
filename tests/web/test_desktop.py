@@ -231,6 +231,28 @@ def test_a_guarded_server_has_no_desktop_routes(
     assert opened == []
 
 
+def test_desktop_false_turns_the_actions_off(
+    root: Path, opened: list[tuple[str, Path]]
+) -> None:
+    app = create_app(
+        _agent(root), store=ChatStore.in_memory(), titles=False, desktop=False
+    )
+    c = _local(app)
+    assert c.get("/api/info").json()["desktop"] is None
+    assert c.post("/api/workspace/reveal", json={"path": "src"}).status_code == 404
+    assert opened == []
+
+
+def test_desktop_true_is_refused_with_a_guard(root: Path) -> None:
+    from lovia import UserError
+
+    for guard in ({"token": "s3cret"}, {"auth": lambda: None}):
+        with pytest.raises(UserError, match="desktop=True"):
+            create_app(_agent(root), store=ChatStore.in_memory(), desktop=True, **guard)
+    app = create_app(_agent(root), store=ChatStore.in_memory(), desktop=True)
+    assert _local(app).get("/api/info").json()["desktop"] is not None
+
+
 def test_a_sidebar_project_is_named_by_its_root(
     root: Path, tmp_path: Path, opened: list[tuple[str, Path]]
 ) -> None:

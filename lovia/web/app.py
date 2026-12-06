@@ -343,6 +343,7 @@ def create_app(
     cors_origins: Sequence[str] | None = None,
     token: str | None = None,
     auth: Callable[..., Any] | None = None,
+    desktop: bool | None = None,
     lifespan: Lifespan | None = None,
     config_runtime: ConfigRuntime | None = None,
     run_deps: RunDepsFn | None = None,
@@ -422,6 +423,14 @@ def create_app(
     imposes no auth, while :func:`serve` refuses to run such an app on a
     non-loopback host.
 
+    ``desktop`` serves Show in Finder / Open in editor, which act on the
+    machine the server runs on. ``None`` (default) offers them on an app with
+    neither ``token`` nor ``auth`` — a personal app on this machine, which
+    :func:`serve` keeps on loopback; ``False`` never does. ``True`` asks for
+    them, and is refused together with ``token`` or ``auth``: a guarded app
+    may be served off this machine, where a signed-in caller would open
+    windows on its screen.
+
     ``lifespan`` opens and closes your own resources (a database pool, a
     client) with the app — the same callable you would pass to
     ``FastAPI(lifespan=...)``. It wraps lovia's own lifespan, so the resources
@@ -469,6 +478,12 @@ def create_app(
             "pass either token= or auth=, not both",
             hint="token= is a shared secret lovia checks; auth= is your own "
             "FastAPI dependency",
+        )
+    if desktop and (token is not None or auth is not None):
+        raise UserError(
+            "desktop=True needs an app with neither token= nor auth=",
+            hint="the desktop actions act on the server's own screen, so they "
+            "are for a personal app on loopback; drop desktop=, or the guard",
         )
     if transcribe is not None and config_runtime is not None:
         # The runtime's Settings → Voice decides; this one would never run.
@@ -567,7 +582,7 @@ def create_app(
         # Without an auth guard the config write endpoints fall back to a
         # loopback-Host check (the DNS-rebinding guard in api/config.py).
         config_runtime.require_local_host = guard is None
-    deps.desktop = guard is None
+    deps.desktop = guard is None if desktop is None else desktop
     serving = _Serving(token=token, guarded=guard is not None)
 
     async def local_host(request: Request) -> None:

@@ -661,7 +661,7 @@ and a file's **open it in an editor**: the app its type opens with when that is
 a code or text editor (VS Code, Cursor, Zed, JetBrains IDEs, Sublime Text, …),
 else the system's plain-text editor — a `.sh` or `.py` that would run goes to
 the text editor instead. Editing is macOS and Windows only, and neither shows
-for a chat on a remote host.
+for a chat on a remote host. `create_app(desktop=False)` turns both off.
 
 The panel is read-only: it has no upload. To put a file in the project, copy it
 into the folder yourself, or attach it and ask the Agent to save it. The

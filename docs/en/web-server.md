@@ -60,7 +60,7 @@ first five are the command line's own switches (`--home`, `DIR` or
 `--no-workspace` for `None`, `--readonly`, `--lock-workspace`, `--db`).
 `originals=False` keeps no earlier versions of the files a chat changes. The
 rest — `title`,
-`token`, `auth`, `ui`, `cors_origins`, `lifespan`, `run_deps`, `tracer` — are
+`token`, `auth`, `desktop`, `ui`, `cors_origins`, `lifespan`, `run_deps`, `tracer` — are
 `create_app`'s, with the same meaning.
 
 `customize(agent)` is handed each agent the configuration builds — the
@@ -109,6 +109,7 @@ run the app under another ASGI server, skip `serve()`.
 | `ui` | `True` | `False` serves the API only; a `ChatUI` customizes the bundled page (below) |
 | `cors_origins` | `None` | Allowed browser origins; unset sends no CORS headers |
 | `token` / `auth` | `None` | Bearer-token guard for business API routes, or your own FastAPI dependency (see below) |
+| `desktop` | `None` | [Show in Finder / Open in editor](web-ui.md#images-and-files), which act on the server's own machine: `None` offers them when the app has neither `token` nor `auth` (a personal app on loopback), `False` never. `True` with `token` or `auth` is refused |
 | `lifespan` | `None` | Your own resources' lifespan, as for `FastAPI(lifespan=...)` (see below) |
 | `run_deps` | `None` | Builds each run's `RunContext.deps` from the page's context and the request's identity (see [Run deps](#run-deps)) |
 | `title` | `"lovia"` | Page title and the API's reported title |

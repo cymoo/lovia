@@ -53,7 +53,7 @@ serve(default_app(workspace=".", customize=customize))
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False, lock_workspace=False, db_path=None,
 originals=True, customize=None, ...)`：前五个就是命令行的开关（`--home`、`DIR`（`None` 即 `--no-workspace`）、`--readonly`、
-`--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。其余的——`title`、`token`、`auth`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
+`--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。其余的——`title`、`token`、`auth`、`desktop`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
 `tracer`——就是 `create_app` 的同名选项。
 
 `customize(agent)` 会拿到配置构建出的每个 Agent——助手 `lovia` 和它的后台子 Agent `lovia.sub`——并返回要托管的那个，
@@ -94,6 +94,7 @@ hook 里换进来的模型它们都不知道。想在代码里固定模型，就
 | `ui` | `True` | 设为 `False` 时只提供 API；传入 `ChatUI` 可定制内置页面（见下文） |
 | `cors_origins` | `None` | 允许跨域访问的浏览器 Origin；不设置时不发送 CORS 响应头 |
 | `token` / `auth` | `None` | 使用 Bearer token 保护业务 API，或传入自定义 FastAPI 依赖（见下文） |
+| `desktop` | `None` | [在 Finder 中显示 / 用编辑器打开](web-ui.md#图片与文件)，作用于服务端所在的机器：`None` 时应用既没有 `token` 也没有 `auth`（本机 loopback 上的个人应用）才提供，`False` 一律不提供。`True` 与 `token` 或 `auth` 同时传入会被拒绝 |
 | `lifespan` | `None` | 你自己资源的生命周期，写法同 `FastAPI(lifespan=...)`（见下文） |
 | `run_deps` | `None` | 用页面上下文和请求中的身份，为每次运行构造 `RunContext.deps`（见[运行依赖](#运行依赖)） |
 | `title` | `"lovia"` | 页面标题，也是 API 报告的标题 |

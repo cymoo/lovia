@@ -9,9 +9,11 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import BaseModel
 
-from lovia import Agent, FilePart, ImagePart, Runner, TextPart, events
+from lovia import Agent, FilePart, ImagePart, Runner, TextPart, events, tool
 from lovia.exceptions import ContextOverflowError, ProviderError, UserError
+from lovia.output import resolve_structured_output, response_format_for
 from lovia.transcript import (
     IMAGE_NOT_SHOWN,
     TranscriptEntry,
@@ -1091,6 +1093,37 @@ def test_supports_json_schema_defaults_to_official_openai_only() -> None:
         base_url="https://example.test/v1",
         supports_json_schema=True,
     ).supports_json_schema
+
+
+def test_strict_tool_and_response_format_reach_the_wire_as_built() -> None:
+    @tool(strict=True)
+    def lookup(order_id: str, verbose: bool = False) -> str:
+        """Look up an order."""
+        return order_id
+
+    class Answer(BaseModel):
+        text: str
+        score: float = 0.0
+
+    spec = resolve_structured_output(Answer, True)
+    assert spec is not None and spec.use_native
+    payload = OpenAIChatProvider(model="gpt-5", api_key="sk-test")._build_payload(
+        [InputEntry(role="user", content="hi")],
+        tools=[lookup.openai_schema()],
+        response_format=response_format_for(spec),
+        settings=None,
+        stream=True,
+    )
+
+    function = payload["tools"][0]["function"]
+    assert function["strict"] is True
+    assert function["parameters"]["required"] == ["order_id", "verbose"]
+    assert function["parameters"]["additionalProperties"] is False
+    json_schema = payload["response_format"]["json_schema"]
+    assert json_schema["strict"] is True
+    assert json_schema["schema"]["required"] == ["text", "score"]
+    assert json_schema["schema"]["additionalProperties"] is False
+    assert "default" not in json_schema["schema"]["properties"]["score"]
 
 
 def test_regional_official_host_follows_official_dialect() -> None:

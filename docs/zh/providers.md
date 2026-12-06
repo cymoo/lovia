@@ -80,12 +80,23 @@ supports_vision=None, extra_body=None, max_tokens=None)`
 `AnthropicProvider(model, *, api_key=None, base_url=None, client=None,
 timeout=None, anthropic_version="2023-06-01", max_tokens=16_384,
 default_headers=None, trust_env=None, official_dialect=None,
-supports_vision=None, extra_body=None)`
+supports_json_schema=None, supports_vision=None, extra_body=None)`
 
 未显式传入时，凭证和端点来自环境变量：`ANTHROPIC_API_KEY`、`ANTHROPIC_BASE_URL`
 （默认 `https://api.anthropic.com/v1`）。Messages API 每次请求都需要 `max_tokens`，
 所以当 `settings.max_tokens` 未设置时，适配器会发送 provider 的 `max_tokens`
 （不另外传就是 16,384，对齐默认上下文策略的输出预留）。`supports_vision=` 的用法同[上文](#openai-provider)。
+
+**Anthropic 兼容网关**（`ANTHROPIC_BASE_URL` 指向 `api.anthropic.com` 以外的地址）：
+适配器只发送这类端点都接受的内容。有两样默认不发，因为网关可能拒绝：
+
+| | 官方 API | 网关 | 怎么改 |
+| --- | --- | --- | --- |
+| 结构化输出 | 原生 `output_config.format` | [Prompt fallback](structured-output.md#如何向模型提供-schema) | `supports_json_schema=` |
+| [提示词缓存](#提示词缓存) | 开 | 关 | `extra_body` 或 provider options 里的 `cache_system` |
+
+`official_dialect=True` 表示网关把请求转发给官方 API，这两项都会跟着切换，下面的
+thinking 回放规则也一样。
 
 **Extended thinking**：按 Anthropic API 的方式通过 provider options 开启：
 
@@ -179,14 +190,28 @@ Provider 缓存能让长 agent 循环的成本变得可控。system prompt 和�
 
 - **OpenAI**：服务端自动缓存；适配器把 `prompt_tokens_details.cached_tokens` 暴露为
   `usage.cache_read_tokens`。
-- **Anthropic**：需要显式开启。按 agent 手动开启后，适配器会在三个稳定边界上放置
+- **Anthropic**：API 要求显式标记缓存，适配器替你做。它在三个稳定边界上放置
   `cache_control: {"type": "ephemeral"}` 断点：**最后一个工具定义**、**最后一个 system
   block**，以及**对话里最后一个稳定的块**。这样每一轮都能从缓存读取之前的全部历史，
-  而不必重新付费：
+  而不必重新付费。
+
+  是否缓存由 `cache_system` 选项决定：
+
+  | `cache_system` | 缓存 |
+  | --- | --- |
+  | 未设置 | 官方 API（或 `official_dialect=True`）开；兼容网关关，因为它可能拒绝 `cache_control` |
+  | `True` | 开 |
+  | `False` | 关 |
+
+  可以通过 provider options 为单个 agent 设置，也可以通过 `extra_body` 为一个 provider
+  的所有请求设置：
 
   ```python
   settings = ModelSettings(provider_options={"anthropic": {"cache_system": True}})
   ```
+
+  缓存写入的价格是基础输入价的 1.25×，读取只是它的一小部分，所以从第二次共享前缀的调用起就划算；
+  没有可复用内容的一次性调用可以关掉。
 
   历史断点放在最后一个工具结果或助手块上，不会放在末尾的用户文本上：新的用户消息，以及
   插件只为本次调用注入的提醒（待办列表、运行中的子 agent）都排在它之后，因此它标记的
@@ -195,7 +220,7 @@ Provider 缓存能让长 agent 循环的成本变得可控。system prompt 和�
 
   断点默认使用 API 的 5 分钟 TTL，每次读取都会刷新它；只要各轮紧挨着发生就够用。
   如果是聊天场景，用户两条消息之间停顿较久，每次回来都要为整段历史重新付费；
-  `cache_ttl: "1h"` 让缓存保持一小时（同时隐含开启 `cache_system`）：
+  `cache_ttl: "1h"` 让缓存保持一小时（`cache_system` 未设置时，它同时开启缓存）：
 
   ```python
   settings = ModelSettings(provider_options={"anthropic": {"cache_ttl": "1h"}})
@@ -345,7 +370,7 @@ httpx.AsyncClient(timeout=30, **client_options())
   `num_ctx`（默认 4096），而且会**从最旧的 token 开始丢弃**——系统提示词和工具定义最先受到影响。
   它的 OpenAI 兼容 `/models` 接口也不公布窗口，因此解析链的每一层都无法探测，且永远
   不会有报错来提醒你。请设置 `Compaction(context_window=…)` 与你的 `num_ctx` 对齐。
-- **Anthropic prompt caching 需要显式开启**（`cache_system: True`）。官方 API 上的长循环
+- **Anthropic prompt caching 在网关上默认关闭**，要设 `cache_system: True` 才开。长循环
   如果不开，每轮都会重新支付完整 prompt，包括全部历史。这个开关的名字早于历史断点，
   现在它同时覆盖工具、system 和对话历史。
 - **残留的系统代理会让所有请求失败。** 代理软件退出了、系统代理却没关，lovia 的请求和浏览器
@@ -353,8 +378,8 @@ httpx.AsyncClient(timeout=30, **client_options())
   传 `trust_env=False`）。注意：只设 `NO_PROXY` 会让系统代理整个失效，因为 Python 这时只读环境变量。
 - **由字符串构造的 provider 归运行管理；你传入的实例归你管理。** 你手动构造并传入的
   `Provider` 不会被 runner 关闭；可以跨运行复用，也请自己关闭。
-- **`supports_json_schema` 推断跟着端点走。** 兼容端点如果确实支持原生 JSON schema，
-  需要显式传构造器参数，才会走原生接口。
+- **`supports_json_schema` 推断跟着端点走**，两个 provider 都一样。兼容端点如果确实支持
+  原生 JSON schema，需要显式传构造器参数，才会走原生接口。
 - **Anthropic 的 server tools 可能把 turn 暂停。** 通过 `provider_options` 启用 server
   tool（web search、code execution）后，长 turn 可能以 `stop_reason: "pause_turn"` 结束——
   这是 API 要求"重发对话以继续"的信号。lovia 目前不会自动续传：该 turn 以已有的部分内容

@@ -122,6 +122,65 @@ async def test_structured_output_via_prompt_instructions() -> None:
     assert "JSON Schema" in (system_msg.content or "")
 
 
+class _NativeProvider(ScriptedProvider):
+    """Claims native JSON Schema and records what it was sent."""
+
+    supports_json_schema = True
+
+    def __init__(self, script: list) -> None:
+        super().__init__(script)
+        self.formats: list = []
+
+    async def stream(self, entries, *, tools=None, response_format=None, settings=None):
+        self.formats.append(response_format)
+        async for delta in super().stream(entries, tools=tools, settings=settings):
+            yield delta
+
+
+async def test_native_structured_output_sends_the_strict_schema() -> None:
+    class Sum(BaseModel):
+        result: int
+        note: str = ""
+
+    provider = _NativeProvider([text('{"result": 5}')])
+    result = await Runner.run(Agent(name="t", model=provider, output_type=Sum), "2+3?")
+
+    # The wire schema is strict (``note`` required, no extra keys); the reply
+    # is validated against the type itself, where ``note`` keeps its default.
+    assert provider.formats == [
+        {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "output",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "result": {"type": "integer"},
+                        "note": {"type": "string", "description": 'default: ""'},
+                    },
+                    "required": ["result", "note"],
+                    "additionalProperties": False,
+                },
+            },
+        }
+    ]
+    assert result.output == Sum(result=5)
+    assert all(m.role != "system" for m in provider.calls[0])
+
+
+async def test_structured_output_without_a_strict_form_uses_the_prompt() -> None:
+    # dict[str, int] has free-form keys: strict mode cannot say it, so even a
+    # provider with native support gets the prompt contract instead.
+    provider = _NativeProvider([text('{"a": 1}')])
+    agent = Agent(name="t", model=provider, output_type=dict[str, int])
+    result = await Runner.run(agent, "count")
+
+    assert provider.formats == [None]
+    assert result.output == {"a": 1}
+    assert "JSON Schema" in (provider.calls[0][0].content or "")
+
+
 async def test_max_turns_enforced() -> None:
     # Endless loop: model always calls a tool.
     provider = ScriptedProvider([call("add", {"a": 1, "b": 1}) for _ in range(5)])

@@ -31,7 +31,8 @@ Follow [Quickstart: configure a model](quickstart.md#2-configure-a-model).
 | HTTP 404 | Base URL includes the endpoint's required prefix, commonly `/v1` |
 | Anthropic payload rejected by a compatible endpoint | Model uses `anthropic:` and the service is configured through `ANTHROPIC_BASE_URL` |
 | OpenAI payload rejected by a compatible endpoint | Model is bare or `openai:` and the service is configured through `OPENAI_BASE_URL` |
-| Native JSON Schema rejected | Pass `supports_json_schema=False` for a compatible OpenAI endpoint that needs the Prompt fallback |
+| Native JSON Schema rejected | Pass `supports_json_schema=False` to the provider of an endpoint that needs the Prompt fallback |
+| A `strict` tool rejected | The endpoint does not take the `strict` field: drop `strict=True` from the Tool |
 
 Inspect `ProviderError.status_code`, `.vendor`, `.model`, and `.retryable` when
 available. Endpoint dialect rules are in [Providers & models](providers.md).

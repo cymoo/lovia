@@ -51,16 +51,46 @@ The override applies to this run only; without one, the agent's declared
 
 ## How the schema reaches the model
 
-Two strategies, chosen automatically per provider:
+Two strategies, chosen once per run:
 
-- **Native** — providers with structured-output support (`OpenAI
-  response_format`, Anthropic's output format) receive the JSON Schema in
-  the request and enforce it server-side.
+- **Native** — the provider receives the JSON Schema in the request and
+  enforces it server-side (OpenAI `response_format` with `strict: true`,
+  Anthropic `output_config.format`). Used when both hold:
+    - the provider supports it: the official OpenAI and Anthropic APIs do.
+      A compatible endpoint or gateway is assumed not to, unless you pass
+      `supports_json_schema=True` to the provider.
+    - the type has a strict form (below).
 - **Prompt fallback** — for everything else, lovia appends an "Output
   format" block to the system prompt instructing the model to reply with a
   single schema-shaped JSON document. It lives in the system prompt (not a
   synthetic tool) so the requirement stays visible regardless of context
   length or tool count.
+
+### What the native path sends
+
+Strict mode takes a narrower schema than Pydantic writes, so lovia sends a
+strict copy of it:
+
+- every object closed (`additionalProperties: false`) with every field
+  required. A field with a default is still filled in by the model.
+- `default` and the limits strict mode lacks (`ge=`, `le=`, `min_length=`,
+  `max_length=`, …) moved into the field's description.
+
+Your type is unchanged, and the reply is validated against it, limits
+included.
+
+A type with no strict form takes the prompt fallback, on every provider:
+
+| No strict form | Example |
+| --- | --- |
+| The root is not an object | `list[Item]`, `int`, `A \| B` |
+| Keys not known in advance | a `dict[str, X]` field |
+| No type given | `Any`, a bare `list` or `dict` |
+| A recursive model | `class Node: children: list["Node"]` |
+| A tuple or a discriminated union | `tuple[int, str]`, `Field(discriminator=...)` |
+
+To keep such a type on the native path, wrap or reshape it: a model with an
+`items: list[Item]` field, a list of key/value models in place of a dict.
 
 Either way, parsing is **lenient** before it is strict: the raw text is
 tried as-is, then with markdown code fences stripped, then as the first

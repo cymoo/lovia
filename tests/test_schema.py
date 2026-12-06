@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Optional
+from typing import Annotated, Any, Literal, Optional, Union
 
 import pytest
 from pydantic import BaseModel, Field
@@ -13,6 +13,7 @@ from lovia.schema import (
     coerce_output,
     function_args_schema,
     model_json_schema,
+    strictify,
 )
 
 
@@ -155,3 +156,160 @@ def test_validate_args_keeps_nested_model_instances() -> None:
     assert isinstance(out["point"], Point)
     assert (out["point"].x, out["point"].y) == (1, 2)
     assert out["scale"] == 3
+
+
+# ------------------------------------------------------------------ strictify
+
+
+class Line(BaseModel):
+    start: Point
+    end: Annotated[Point, Field(description="where it stops")]
+    label: Optional[str] = None
+    width: Annotated[int, Field(ge=1, le=9, description="pixels")] = 1
+    tags: list[str] = []
+
+
+def test_strictify_closes_every_object_and_requires_every_property() -> None:
+    source = model_json_schema(Line)
+    before = repr(source)
+    strict = strictify(source)
+
+    assert repr(source) == before  # a copy: the type's own schema is untouched
+    point = {
+        "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+        "required": ["x", "y"],
+        "type": "object",
+        "additionalProperties": False,
+    }
+    assert strict == {
+        "properties": {
+            # $ref inlined, $defs gone; a field's own description wins.
+            "start": point,
+            "end": {**point, "description": "where it stops"},
+            "label": {
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "description": "default: null",
+            },
+            # Limits and defaults move into the description.
+            "width": {
+                "description": "pixels (default: 1, maximum: 9, minimum: 1)",
+                "type": "integer",
+            },
+            "tags": {
+                "items": {"type": "string"},
+                "type": "array",
+                "description": "default: []",
+            },
+        },
+        "required": ["start", "end", "label", "width", "tags"],
+        "type": "object",
+        "additionalProperties": False,
+    }
+    assert strictify(strict) == strict
+
+
+def test_strictify_keeps_a_property_named_like_a_keyword() -> None:
+    class Odd(BaseModel):
+        default: int
+        title: str
+        oneOf: str
+
+    strict = strictify(model_json_schema(Odd))
+    assert strict is not None
+    assert strict["required"] == ["default", "title", "oneOf"]
+
+
+def test_strictify_drops_only_the_formats_strict_mode_lacks() -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "when": {"type": "string", "format": "date-time"},
+            "url": {"type": "string", "format": "uri", "minLength": 1},
+        },
+    }
+    strict = strictify(schema)
+    assert strict is not None
+    assert strict["properties"] == {
+        "when": {"type": "string", "format": "date-time"},
+        "url": {"type": "string", "description": 'format: "uri", minLength: 1'},
+    }
+
+
+class Tree(BaseModel):
+    value: int
+    children: list["Tree"] = []
+
+
+class Cat(BaseModel):
+    kind: Literal["cat"]
+
+
+class Dog(BaseModel):
+    kind: Literal["dog"]
+
+
+class Pet(BaseModel):
+    pet: Annotated[Union[Cat, Dog], Field(discriminator="kind")]
+
+
+class Bag(BaseModel):
+    items: dict[str, int]
+
+
+class Loose(BaseModel):
+    anything: Any
+
+
+class Pair(BaseModel):
+    pair: tuple[int, str]
+
+
+@pytest.mark.parametrize(
+    "tp",
+    [
+        Bag,  # free-form keys
+        dict[str, int],
+        Loose,  # no type at all
+        Tree,  # recursive
+        Pet,  # oneOf
+        Pair,  # prefixItems
+        list[Point],  # the root must be an object
+        Union[Point, Range],
+        int,
+    ],
+)
+def test_strictify_returns_none_for_what_strict_mode_cannot_say(tp: Any) -> None:
+    assert strictify(model_json_schema(tp)) is None
+
+
+def test_strictify_rejects_bare_and_externally_referenced_objects() -> None:
+    assert strictify({"type": "object"}) is None
+    assert strictify({"type": "object", "properties": {}}) == {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": False,
+        "required": [],
+    }
+    for ref in ("#", "https://example.com/schema.json", "#/$defs/Missing"):
+        outer = {"type": "object", "properties": {"x": {"$ref": ref}}}
+        assert strictify(outer) is None
+    open_schema = {"type": "object", "properties": {}, "additionalProperties": {}}
+    assert strictify(open_schema) is None
+
+
+def test_strictify_accepts_a_plain_union_of_models_in_a_field() -> None:
+    class Shape(BaseModel):
+        shape: Union[Point, Range]
+
+    strict = strictify(model_json_schema(Shape))
+    assert strict is not None
+    assert [
+        sorted(o["properties"]) for o in strict["properties"]["shape"]["anyOf"]
+    ] == [
+        ["x", "y"],
+        ["hi", "lo"],
+    ]
+    assert all(
+        o["additionalProperties"] is False
+        for o in strict["properties"]["shape"]["anyOf"]
+    )

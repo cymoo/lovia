@@ -97,7 +97,7 @@ retried, and nothing is guessed from the provider's wording.
 `AnthropicProvider(model, *, api_key=None, base_url=None, client=None,
 timeout=None, anthropic_version="2023-06-01", max_tokens=16_384,
 default_headers=None, trust_env=None, official_dialect=None,
-supports_vision=None, extra_body=None)`
+supports_json_schema=None, supports_vision=None, extra_body=None)`
 
 Credentials and endpoint resolve from the environment when not passed:
 `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` (default
@@ -105,6 +105,18 @@ Credentials and endpoint resolve from the environment when not passed:
 every request, so when `settings.max_tokens` is unset the adapter sends the
 provider's `max_tokens` (16,384 unless you pass another — matching the default
 context policy's output reservation). `supports_vision=` works as [above](#the-openai-provider).
+
+**Anthropic-compatible gateways** (`ANTHROPIC_BASE_URL` pointing anywhere but
+`api.anthropic.com`): the adapter sends only what every such endpoint takes.
+Two things are held back, because a gateway may reject them:
+
+| | Official API | Gateway | To change it |
+| --- | --- | --- | --- |
+| Structured output | native `output_config.format` | [prompt path](structured-output.md#how-the-schema-reaches-the-model) | `supports_json_schema=` |
+| [Prompt caching](#prompt-caching) | on | off | `cache_system` in `extra_body` or provider options |
+
+`official_dialect=True` says a gateway forwards to the official API and flips
+both, along with the thinking replay rule below.
 
 **Extended thinking**: enable it per Anthropic's API via provider options —
 
@@ -215,15 +227,30 @@ they stay cached.
 
 - **OpenAI**: caching is automatic server-side; the adapter surfaces
   `prompt_tokens_details.cached_tokens` as `usage.cache_read_tokens`.
-- **Anthropic**: caching is explicit. Opt in per agent and the adapter
-  places `cache_control: {"type": "ephemeral"}` breakpoints at three
-  stability boundaries — the **last tool definition**, the **last system
-  block**, and the **conversation's last stable block**, so each turn reads
-  the whole prior history from cache instead of re-paying it:
+- **Anthropic**: caching is explicit in the API, and the adapter does it
+  for you. It places `cache_control: {"type": "ephemeral"}` breakpoints at
+  three stability boundaries — the **last tool definition**, the **last
+  system block**, and the **conversation's last stable block**, so each turn
+  reads the whole prior history from cache instead of re-paying it.
+
+  The `cache_system` option decides whether it does:
+
+  | `cache_system` | Caching |
+  | --- | --- |
+  | unset | on for the official API (or `official_dialect=True`), off for a compatible gateway, which may reject `cache_control` |
+  | `True` | on |
+  | `False` | off |
+
+  Set it for one agent through provider options, or for every request of a
+  provider through `extra_body`:
 
   ```python
   settings = ModelSettings(provider_options={"anthropic": {"cache_system": True}})
   ```
+
+  A cache write costs 1.25× base input and a read a fraction of it, so
+  caching pays from the second call that shares a prefix; turn it off for
+  one-shot calls with nothing to reuse.
 
   The history breakpoint sits on the last tool result or assistant block,
   never on the trailing user text: a new user message, and the reminders
@@ -235,7 +262,8 @@ they stay cached.
   Breakpoints default to the API's 5-minute TTL, and every read refreshes
   it — fine while turns follow each other quickly. A chat where the user
   pauses longer between messages re-pays the whole history on each return;
-  `cache_ttl: "1h"` keeps it warm for an hour (implies `cache_system`):
+  `cache_ttl: "1h"` keeps it warm for an hour (and turns caching on where
+  `cache_system` is unset):
 
   ```python
   settings = ModelSettings(provider_options={"anthropic": {"cache_ttl": "1h"}})
@@ -415,10 +443,10 @@ triggers reactive compaction instead of retries. That error also carries
   definitions. Its OpenAI-compatible `/models` publishes no window either,
   so nothing in the resolution chain can reach it, and no error will ever
   tell you. Set `Compaction(context_window=…)` to match your `num_ctx`.
-- **Anthropic prompt caching is opt-in** (`cache_system: True`). Long
-  agent loops on the official API without it re-pay the full prompt —
-  history included — every turn. The flag's name predates the history
-  breakpoint; it now covers tools, system, and conversation alike.
+- **Anthropic prompt caching is off on a gateway** until you set
+  `cache_system: True`. A long agent loop without it re-pays the full
+  prompt — history included — every turn. The flag's name predates the
+  history breakpoint; it now covers tools, system, and conversation alike.
 - **A stale system proxy breaks every request.** A proxy app that quit
   but left the OS proxy set makes lovia's requests fail as it makes the
   browser's; the error names the proxy. Turn it off, or set
@@ -428,9 +456,9 @@ triggers reactive compaction instead of retries. That error also carries
 - **Providers built from strings are run-owned; instances are yours.**
   A `Provider` you construct and pass in is never closed by the runner —
   reuse it across runs, close it yourself.
-- **`supports_json_schema` inference follows the host.** A compatible
-  endpoint that *does* support native JSON schema needs the explicit
-  constructor flag to get the native path.
+- **`supports_json_schema` inference follows the host**, for both
+  providers. A compatible endpoint that *does* support native JSON schema
+  needs the explicit constructor flag to get the native path.
 - **Anthropic server tools can pause a turn.** Enabling a server tool (web
   search, code execution) through `provider_options` may end a long turn
   with `stop_reason: "pause_turn"` — the API's request to re-send the

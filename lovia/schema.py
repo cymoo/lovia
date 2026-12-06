@@ -24,12 +24,15 @@ extra metadata. Two forms are recognised:
 
 from __future__ import annotations
 
+import copy
 import inspect
+import json
 import types
 from typing import (
     Annotated,
     Any,
     Callable,
+    Mapping,
     Optional,
     Union,
     cast,
@@ -164,10 +167,143 @@ def model_json_schema(tp: object) -> JsonSchema:
     return _strip_titles(TypeAdapter(tp).json_schema())
 
 
+# Keywords both official strict modes take as written.
+_STRICT_KEPT = frozenset(
+    {
+        "type",
+        "properties",
+        "required",
+        "additionalProperties",
+        "items",
+        "anyOf",
+        "enum",
+        "const",
+        "description",
+        "pattern",
+        "format",
+    }
+)
+# Value keywords one strict mode or the other rejects. They move into the
+# description, so the model still reads them.
+_STRICT_NOTED = frozenset(
+    {
+        "default",
+        "examples",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "uniqueItems",
+    }
+)
+_STRICT_FORMATS = frozenset(
+    {
+        "date-time",
+        "time",
+        "date",
+        "duration",
+        "email",
+        "hostname",
+        "ipv4",
+        "ipv6",
+        "uuid",
+    }
+)
+
+
+class _NotStrict(Exception):
+    """The schema has no strict form."""
+
+
+def strictify(schema: JsonSchema) -> JsonSchema | None:
+    """A copy of ``schema`` that strict mode accepts, or ``None`` when it has
+    no strict form.
+
+    Strict mode is the provider enforcing a schema while it samples: OpenAI's
+    ``strict: true`` (``response_format`` and function tools) and Anthropic's
+    ``output_config.format`` and ``strict`` tools. The result meets the rules
+    the two share, so one schema serves both:
+
+    * every object lists its keys: ``additionalProperties: false`` and every
+      property in ``required`` (a field with a default is supplied by the
+      model);
+    * ``$ref`` is inlined and ``$defs`` dropped;
+    * ``default``, ``examples``, the numeric, length and item-count limits
+      and a ``format`` outside the common set are removed and appended to the
+      ``description``. The reply is still validated against the original
+      type, so nothing is lost but the provider-side guarantee.
+
+    ``None`` when:
+
+    * the root is not an object (a list, a scalar, a union);
+    * an object has free-form keys — no ``properties``, or
+      ``additionalProperties`` that is ``true`` or a schema (``dict[str, X]``);
+    * a model is recursive (Anthropic rejects it), or a ``$ref`` points
+      outside ``$defs``;
+    * a schema says nothing of its type (``Any``);
+    * any other keyword appears: ``oneOf`` (a discriminated union),
+      ``allOf``, ``not``, ``prefixItems`` (a tuple), ``patternProperties``, …
+    """
+    defs = schema.get("$defs")
+    root = {key: value for key, value in schema.items() if key != "$defs"}
+    try:
+        strict = _strict(root, defs if isinstance(defs, dict) else {}, frozenset())
+    except _NotStrict:
+        return None
+    return strict if strict.get("type") == "object" else None
+
+
+def _strict(node: object, defs: Mapping[str, Any], seen: frozenset[str]) -> JsonSchema:
+    if not isinstance(node, dict):
+        raise _NotStrict
+    while "$ref" in node:
+        ref = node["$ref"]
+        name = ref.removeprefix("#/$defs/") if isinstance(ref, str) else ""
+        target = defs.get(name)
+        if not isinstance(target, dict) or name in seen:
+            raise _NotStrict  # external, dangling or recursive
+        seen = seen | {name}
+        # The keys beside a ``$ref`` (a field's own description) win.
+        node = {**target, **{k: v for k, v in node.items() if k != "$ref"}}
+    if not node.keys() & {"type", "anyOf", "enum", "const"}:
+        raise _NotStrict
+    out: JsonSchema = {}
+    notes: list[str] = []
+    for key, value in node.items():
+        if key in _STRICT_NOTED or (key == "format" and value not in _STRICT_FORMATS):
+            notes.append(f"{key}: {json.dumps(value, ensure_ascii=False)}")
+        elif key not in _STRICT_KEPT:
+            raise _NotStrict
+        elif key == "properties" and isinstance(value, dict):
+            out[key] = {name: _strict(sub, defs, seen) for name, sub in value.items()}
+        elif key == "anyOf" and isinstance(value, list):
+            out[key] = [_strict(sub, defs, seen) for sub in value]
+        elif key == "items":
+            out[key] = _strict(value, defs, seen)
+        else:
+            out[key] = copy.deepcopy(value)
+    kind = node.get("type")
+    if kind == "object" or (isinstance(kind, list) and "object" in kind):
+        properties = out.get("properties")
+        free_form = node.get("additionalProperties") not in (None, False)
+        if not isinstance(properties, dict) or free_form:
+            raise _NotStrict
+        out["additionalProperties"] = False
+        out["required"] = list(properties)
+    if notes:
+        described = out.get("description")
+        joined = ", ".join(notes)
+        out["description"] = f"{described} ({joined})" if described else joined
+    return out
+
+
 def function_args_schema(
     fn: Callable[..., object],
-    *,
-    strict: bool = False,
 ) -> tuple[JsonSchema, list[str]]:
     """Build a JSON Schema for a function's keyword arguments.
 
@@ -176,9 +312,7 @@ def function_args_schema(
 
     Parameters whose name starts with an underscore, or that are annotated as
     :class:`RunContext` (which the runner injects), are excluded from the
-    schema. When ``strict=True`` the resulting object enforces
-    ``additionalProperties: False`` and marks every field as required
-    (matching OpenAI's strict-mode requirements).
+    schema.
     """
     fields: dict[str, object] = {}
     param_names: list[str] = []
@@ -196,9 +330,6 @@ def function_args_schema(
     Model = _args_model(fn, fields)
     schema = _strip_titles(Model.model_json_schema())
     schema.setdefault("additionalProperties", False)
-    if strict:
-        schema["additionalProperties"] = False
-        schema["required"] = list(param_names)
     return schema, param_names
 
 

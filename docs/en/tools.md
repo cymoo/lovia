@@ -54,8 +54,9 @@ The model sees `name`, `description`, and a JSON Schema for the parameters:
   `Annotated[T, Field(...)]` carries full Pydantic constraints (bounds,
   patterns, descriptions). Pydantic models, dataclasses, `TypedDict`s,
   literals, and unions all work as argument types.
-- **`strict=True`** — marks the schema `additionalProperties: false` and
-  every argument required, matching OpenAI's strict mode.
+- **`strict=True`** — asks the provider to enforce the schema while the
+  model writes the call (OpenAI `function.strict`, Anthropic `strict`). See
+  [Strict tools](#strict-tools).
 
 Arguments are validated (and coerced) against the signature before your
 function runs. Invalid arguments never reach your code: they become an
@@ -63,6 +64,43 @@ function runs. Invalid arguments never reach your code: they become an
 (naming any argument the signature lacks, next to the real parameter names),
 which the model uses to correct the call — deterministic failures are not
 retried.
+
+### Strict tools
+
+Without `strict`, the schema is advice: the model usually follows it, and
+validation catches the call that does not. `@tool(strict=True)` has the
+provider enforce it instead, so arguments always parse and always fit.
+
+A strict tool goes out with `"strict": true` (`function.strict` for OpenAI,
+`strict` on the tool for Anthropic) and its schema in the form strict mode
+accepts:
+
+- every argument is required, at every depth. One with a default is still
+  sent by the model; the default moves into its description.
+- no extra keys anywhere (`additionalProperties: false`).
+- limits strict mode lacks (`ge=`, `le=`, `min_length=`, `max_length=`, …)
+  move into the description too. Validation against the signature still
+  applies them.
+
+Some signatures have no strict form, and `@tool(strict=True)` raises
+`UserError` for them when the module loads:
+
+| Not expressible | Use instead |
+| --- | --- |
+| `dict[str, X]` — keys not known in advance | a list of key/value models |
+| `Any`, a bare `list` or `dict` | a spelled-out type |
+| a recursive model | a flat one |
+| a tuple, a discriminated union | a model, a plain `A \| B` union |
+
+`tool.parameters` holds the strict form, so that is where to look at what the
+model is sent. `lovia.schema.strictify(schema)` is the function behind it: it
+returns the strict copy, or `None`.
+
+The flag is sent to every endpoint. One that does not know it either ignores
+it or rejects the request; for the latter, leave `strict` off. Anthropic
+limits a request to 20 strict tools and 16 union-typed (`X | None`)
+parameters across them, so mark the tools where a malformed call costs
+something, not all of them.
 
 ## Receiving the run context
 

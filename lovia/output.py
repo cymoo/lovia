@@ -3,8 +3,9 @@
 Two strategies are used:
 
 * If the provider supports JSON Schema natively (``supports_json_schema`` —
-  OpenAI's ``response_format``, Anthropic's ``output_config``), we forward the
-  schema and parse the assistant's final message.
+  OpenAI's ``response_format``, Anthropic's ``output_config``) and the schema
+  has a strict form (:func:`lovia.schema.strictify`), we forward that form
+  and parse the assistant's final message.
 * Otherwise the runner appends :func:`format_output_instructions` to the
   system prompt; the model replies with a JSON document as its final message,
   which is parsed leniently and validated against the schema. Parse failures
@@ -22,7 +23,7 @@ from typing import Any, Protocol
 
 from .types import JsonObject, JsonSchema, JsonValue
 from .exceptions import OutputValidationError
-from .schema import coerce_output, model_json_schema
+from .schema import coerce_output, model_json_schema, strictify
 
 
 class OutputRepairStrategy(Protocol):
@@ -65,21 +66,29 @@ class StructuredOutput:
     # True when the provider enforces the schema via ``response_format``;
     # False when the schema is conveyed through the system prompt instead.
     use_native: bool
-    # Pre-computed JSON schema for the output type (used by either path).
+    # The JSON schema the model is given: the strict form of the output
+    # type's on the native path, the type's own in the system prompt. The
+    # reply is validated against ``output_type`` either way.
     schema: JsonSchema
 
 
 def resolve_structured_output(
     output_type: Any, supports_response_format: bool
 ) -> StructuredOutput | None:
-    """Return the structured-output policy, or ``None`` for plain text."""
+    """Return the structured-output policy, or ``None`` for plain text.
+
+    The native path needs both a provider that supports it and a schema
+    with a strict form; a type without one (a ``dict[str, X]`` field, a
+    list at the root) goes through the system prompt instead.
+    """
     if output_type is str:
         return None
     schema = model_json_schema(output_type)
+    strict = strictify(schema) if supports_response_format else None
     return StructuredOutput(
         output_type=output_type,
-        use_native=supports_response_format,
-        schema=schema,
+        use_native=strict is not None,
+        schema=schema if strict is None else strict,
     )
 
 

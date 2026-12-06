@@ -24,6 +24,8 @@ from lovia import (
 from lovia import events
 from lovia.tools import tool
 
+from ..live_model import live_model
+
 pytestmark = pytest.mark.live_provider
 
 LiveInput = str | list[Message]
@@ -72,14 +74,14 @@ def _openai_chat_model() -> str:
     _require_live()
     if not os.getenv("OPENAI_API_KEY"):
         pytest.skip("OPENAI_API_KEY is not configured")
-    return os.getenv("LOVIA_LIVE_OPENAI_MODEL", "gpt-5.5")
+    return live_model("openai", "gpt-5.5")
 
 
 def _anthropic_model() -> str:
     _require_live()
     if not os.getenv("ANTHROPIC_API_KEY"):
         pytest.skip("ANTHROPIC_API_KEY is not configured")
-    return os.getenv("LOVIA_LIVE_ANTHROPIC_MODEL", "claude-haiku-4-5")
+    return live_model("anthropic", "claude-haiku-4-5")
 
 
 def _env_host(name: str, default: str) -> str | None:

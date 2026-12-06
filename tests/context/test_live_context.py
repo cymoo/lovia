@@ -28,6 +28,8 @@ from lovia import (
     events,
 )
 from lovia.providers import provider_from_string
+
+from ..live_model import live_model
 from lovia.transcript import AssistantTextEntry, InputEntry
 from lovia.context import (
     REQUIRED_SECTIONS,
@@ -66,7 +68,7 @@ def _live_model() -> str:
     _load_env_file()
     if not os.getenv("OPENAI_API_KEY"):
         pytest.skip("OPENAI_API_KEY is not configured")
-    return os.getenv("LOVIA_LIVE_OPENAI_MODEL", "gpt-5.5")
+    return live_model("openai", "gpt-5.5")
 
 
 def _agent(model_name: str, instructions: str, **kw) -> Agent:

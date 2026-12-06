@@ -43,6 +43,7 @@ from lovia.transcript import (
     ToolResultEntry,
 )
 
+from ..live_model import live_model
 from ..scripted_provider import ScriptedProvider, call, text
 
 
@@ -952,7 +953,7 @@ def _live_model() -> str:
     _load_env_file()
     if not os.getenv("OPENAI_API_KEY"):
         pytest.skip("OPENAI_API_KEY is not configured")
-    return os.getenv("LOVIA_LIVE_OPENAI_MODEL", "gpt-5.5")
+    return live_model("openai", "gpt-5.5")
 
 
 @pytest.mark.live_provider

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from lovia import Agent, InMemorySession, Runner
-from lovia.context import Compaction, InMemoryResultStore, OffloadToolResults
+from lovia.context import Compaction, FileResultStore, OffloadToolResults
 from lovia.context.state import result_digest
 from lovia.events import ContextCompacted
 from lovia.run_context import RunContext
@@ -18,14 +18,14 @@ BIG = "alpha beta " * 800  # ~8.8K chars ≈ 2.2K estimated tokens
 BIG_REF = result_digest(BIG)  # the recall reference offload markers carry
 
 
-async def test_offload_archives_old_result_and_view_carries_marker():
+async def test_offload_archives_old_result_and_view_carries_marker(tmp_path):
     provider = ScriptedProvider([text("done")])
     agent = Agent(name="t", instructions="x", model=provider)
     # Two earlier big tool results in the session history; the older one
     # should be archived, the newer one kept verbatim (keep_last=1).
     sess = InMemorySession()
     await sess.append("s1", [call("c1"), out("c1", BIG), call("c2"), out("c2", BIG)])
-    store = InMemoryResultStore()
+    store = FileResultStore(tmp_path)
     pipeline = Compaction(
         context_window=2_500,
         reserve_output_tokens=0,
@@ -77,12 +77,12 @@ async def test_offload_archives_old_result_and_view_carries_marker():
     assert await run_tool(recall_tool_result(None), {"ref": "c1"}, ctx) == BIG
 
 
-async def test_runner_dispatches_policy_provided_recall_tool():
+async def test_runner_dispatches_policy_provided_recall_tool(tmp_path):
     """The compacting policy injects recall_tool_result with no manual wiring;
     the model can call it and the runner actually dispatches it end-to-end."""
     sess = InMemorySession()
     await sess.append("s1", [call("c1"), out("c1", BIG)])
-    store = InMemoryResultStore()
+    store = FileResultStore(tmp_path)
     policy = Compaction(
         context_window=2_500,
         reserve_output_tokens=0,

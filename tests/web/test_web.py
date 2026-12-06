@@ -735,7 +735,6 @@ def test_context_compacted_sse_forwards_notice() -> None:
 
     ev = events.ContextCompacted(
         session_id="s1",
-        entries_before=[],
         entries_after=[],
         notice=events.CompactionNotice(
             reason="reactive_offload+clear",

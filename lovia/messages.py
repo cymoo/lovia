@@ -134,10 +134,6 @@ def assistant(text: str) -> Message:
     return Message(role="assistant", content=text)
 
 
-def tool_message(call_id: str, content: str) -> Message:
-    return Message(role="tool", content=content, tool_call_id=call_id)
-
-
 __all__ = [
     "AssistantTurn",
     "Message",
@@ -146,6 +142,5 @@ __all__ = [
     "Usage",
     "assistant",
     "system",
-    "tool_message",
     "user",
 ]

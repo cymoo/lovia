@@ -33,7 +33,7 @@ from lovia.context import (
     REQUIRED_SECTIONS,
     ClearToolResults,
     CompactionRequest,
-    InMemoryResultStore,
+    FileResultStore,
     LLMSummarizer,
     NoopContextPolicy,
     OffloadToolResults,
@@ -466,7 +466,7 @@ async def test_live_recall_after_clearing():
 # ---------------------------------------------------------------------------
 
 
-async def test_live_offload_archives_to_store():
+async def test_live_offload_archives_to_store(tmp_path):
     model = _live_model()
     big = ("measurement row 42,17,93; " * 300) + "final checksum: CHK-7741"
     sess = InMemorySession()
@@ -480,7 +480,7 @@ async def test_live_offload_archives_to_store():
         ],
     )
     agent = _agent(model, "You are a concise assistant.")
-    store = InMemoryResultStore()
+    store = FileResultStore(tmp_path)
     policy = Compaction(
         context_window=3_000,
         reserve_output_tokens=500,

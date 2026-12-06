@@ -380,11 +380,6 @@ class MCPConnection:
             )
         return list(self._tools)
 
-    async def refresh_tools(self) -> list[Tool]:
-        """Re-list the server's tools and rebuild the cached lovia tools."""
-        await self._load_tools(force=True)
-        return list(self._tools or [])
-
     async def call(self, name: str, args: dict[str, Any]) -> MCPToolResult:
         """Call the server's tool ``name`` (its own name, unprefixed) directly,
         outside any run — for code that wraps one tool in its own."""
@@ -450,8 +445,8 @@ class MCPConnection:
             return False
         return True
 
-    async def _load_tools(self, *, force: bool = False) -> None:
-        if self._tools is not None and not force:
+    async def _load_tools(self) -> None:
+        if self._tools is not None:
             return
         renderer = self.result_renderer or _default_mcp_renderer
         tools: list[Tool] = []

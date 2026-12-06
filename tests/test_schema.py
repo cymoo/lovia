@@ -9,10 +9,10 @@ from typing_extensions import TypedDict
 
 from lovia import RunContext, UserError
 from lovia.schema import (
+    build_args_validator,
     coerce_output,
     function_args_schema,
     model_json_schema,
-    validate_args,
 )
 
 
@@ -101,7 +101,7 @@ def test_validate_args_coerces() -> None:
     def fn(a: int, b: float = 1.5) -> float:
         return a + b
 
-    out = validate_args(fn, {"a": "3"})
+    out = build_args_validator(fn)({"a": "3"})
     assert out == {"a": 3, "b": 1.5}
 
 
@@ -135,7 +135,7 @@ def test_unannotated_parameter_takes_the_type_of_its_default() -> None:
     assert props["ratio"] == {"default": 0.5, "type": "number"}
     assert props["flag"] == {"default": False, "type": "boolean"}
     assert "type" not in props["items"]  # None says nothing about the type
-    out = validate_args(fn, {"x": "a", "n": 5, "items": [1, 2]})
+    out = build_args_validator(fn)({"x": "a", "n": 5, "items": [1, 2]})
     assert out["n"] == 5 and out["items"] == [1, 2]
 
 
@@ -151,7 +151,7 @@ def test_validate_args_keeps_nested_model_instances() -> None:
     def fn(point: Point, scale: int = 1) -> str:
         return ""
 
-    out = validate_args(fn, {"point": {"x": 1, "y": 2}, "scale": "3"})
+    out = build_args_validator(fn)({"point": {"x": 1, "y": 2}, "scale": "3"})
     assert isinstance(out["point"], Point)
     assert (out["point"].x, out["point"].y) == (1, 2)
     assert out["scale"] == 3

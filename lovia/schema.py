@@ -231,15 +231,6 @@ def build_args_validator(
     return validate
 
 
-def validate_args(fn: Callable[..., object], data: JsonObject) -> dict[str, object]:
-    """Validate ``data`` against ``fn``'s signature and coerce types.
-
-    One-shot convenience around :func:`build_args_validator`; prefer the
-    builder when validating repeatedly for the same function.
-    """
-    return build_args_validator(fn)(data)
-
-
 def coerce_output(tp: object, data: object) -> object:
     """Coerce ``data`` (usually parsed JSON) into ``tp`` via pydantic."""
     if tp is str:

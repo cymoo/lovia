@@ -454,7 +454,7 @@ def tool(
     longer results are truncated (head + tail, with a marker) before they
     enter the transcript and their raw return value is dropped, bounding
     memory and storage for tools that can return huge payloads. ``None``
-    falls back to the agent's ``max_tool_output_chars`` (default: unlimited).
+    falls back to the agent's ``max_tool_output_chars`` (default: 200,000).
 
     ``parallel=False`` opts the tool out of concurrent execution: calls of
     one assistant turn normally run in parallel, but this tool becomes an

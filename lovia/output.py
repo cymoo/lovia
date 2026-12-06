@@ -2,9 +2,9 @@
 
 Two strategies are used:
 
-* If the provider supports JSON Schema natively (currently only OpenAI's
-  ``response_format: {type: "json_schema"}``), we forward the schema and parse
-  the assistant's final message.
+* If the provider supports JSON Schema natively (``supports_json_schema`` —
+  OpenAI's ``response_format``, Anthropic's ``output_config``), we forward the
+  schema and parse the assistant's final message.
 * Otherwise the runner appends :func:`format_output_instructions` to the
   system prompt; the model replies with a JSON document as its final message,
   which is parsed leniently and validated against the schema. Parse failures

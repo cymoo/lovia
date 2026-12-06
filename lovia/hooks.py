@@ -4,11 +4,6 @@
 type with :meth:`on` (or :meth:`on_any`) and the runner dispatches every
 emitted event through :meth:`dispatch`.
 
-The previous design exposed one named ``on_*`` method per event type,
-which forced users to memorise a wide API and made it awkward to listen
-for several event types at once. The subscriber model keeps the surface
-small:
-
 * :meth:`on` (``event_type``) — register one handler for one event type
   (or a tuple of types). Usable as a decorator.
 * :meth:`on_any` — register a catch-all handler.

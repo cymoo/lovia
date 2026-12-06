@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from lovia import Agent, InMemoryResultStore
+from lovia import Agent, FileResultStore
 from lovia.plugins import Memory, Plugin, Skills, Subagents, Todo
 from lovia.run_context import RunContext
 from lovia.testing import ScriptedProvider, text
@@ -51,14 +51,14 @@ class _NoSearch:
         return []
 
 
-def test_tools_module() -> None:
+def test_tools_module(tmp_path: Path) -> None:
     assert _names(
         [
             web_fetch(),
             now,
             web_search(_NoSearch()),
             ask_human(HumanChannel()),
-            recall_tool_result(InMemoryResultStore()),
+            recall_tool_result(FileResultStore(tmp_path)),
         ]
     ) == [
         "ask_human",

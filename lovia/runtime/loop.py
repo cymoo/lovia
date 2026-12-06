@@ -1935,7 +1935,6 @@ class RunLoop:
         state.context_notices.append(notice)
         return events.ContextCompacted(
             session_id=self.session_id,
-            entries_before=list(state.transcript),
             entries_after=list(view),
             notice=notice,
         )

@@ -328,14 +328,13 @@ def test_message_translation_keeps_thinking_with_tool_use() -> None:
     assert out[0]["content"][1]["type"] == "tool_use"
 
 
-def test_tool_schema_translation_preserves_strict() -> None:
+def test_tool_schema_translation() -> None:
     schema = {
         "type": "function",
         "function": {
             "name": "add",
             "description": "sum",
             "parameters": {"type": "object", "properties": {"a": {"type": "integer"}}},
-            "strict": True,
         },
     }
 
@@ -344,7 +343,6 @@ def test_tool_schema_translation_preserves_strict() -> None:
     assert out["name"] == "add"
     assert out["description"] == "sum"
     assert out["input_schema"]["properties"]["a"]["type"] == "integer"
-    assert out["strict"] is True
 
 
 def test_translates_image_blocks_with_url_and_base64() -> None:

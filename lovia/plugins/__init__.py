@@ -11,6 +11,7 @@ Built-in plugins live in this package.
 from __future__ import annotations
 
 from .base import Plugin, PluginInstance, ViewInjector
+from .mcp import MCP, MCPServerStdio, MCPServerStreamableHTTP
 from .memory import (
     Doc,
     Embedder,
@@ -58,6 +59,9 @@ __all__ = [
     "Plugin",
     "PluginInstance",
     "ViewInjector",
+    "MCP",
+    "MCPServerStdio",
+    "MCPServerStreamableHTTP",
     "Doc",
     "Embedder",
     "FileNotesStore",

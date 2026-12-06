@@ -201,10 +201,6 @@ class RetryPolicy:
     capped at 30s per wait. Interactive callers that prefer failing fast can
     tighten per agent (``Agent(retry=RetryPolicy(max_attempts=2))``) or per
     run.
-
-    If you supply :class:`Agent.model` as a list, the policy is applied
-    *per-provider*; the runner moves to the next provider once retries on the
-    current one are exhausted.
     """
 
     max_attempts: int = 5

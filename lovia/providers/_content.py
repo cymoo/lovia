@@ -194,11 +194,8 @@ def _join_text(left: str, right: str) -> str:
 def openai_tool_to_anthropic(tool: JsonObject) -> JsonObject:
     """Convert an OpenAI Chat function tool schema to Anthropic's shape."""
     fn = cast(JsonObject, tool.get("function") or {})
-    out: JsonObject = {
+    return {
         "name": fn.get("name", ""),
         "description": fn.get("description", ""),
         "input_schema": fn.get("parameters") or {"type": "object", "properties": {}},
     }
-    if "strict" in fn:
-        out["strict"] = fn["strict"]
-    return out

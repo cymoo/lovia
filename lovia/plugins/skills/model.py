@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ...exceptions import LoviaError
 from ...types import JsonValue
 
 # ---------------------------------------------------------------------------
@@ -16,12 +17,12 @@ from ...types import JsonValue
 # ---------------------------------------------------------------------------
 
 
-class SkillsError(Exception):
+class SkillsError(LoviaError):
     """Raised when a skill fails to load or validate.
 
-    Carries structured context for programmatic handling and clear error
-    messages for humans and models alike.  The *hint* is folded into the
-    string representation so the model can act on it.
+    Carries ``skill_name`` and ``path`` for programmatic handling; the hint
+    renders in ``str(exc)`` like every :class:`LoviaError`, so the model can
+    act on it.
     """
 
     def __init__(
@@ -32,16 +33,9 @@ class SkillsError(Exception):
         path: str | None = None,
         hint: str | None = None,
     ) -> None:
-        super().__init__(message)
+        super().__init__(message, hint=hint)
         self.skill_name = skill_name
         self.path = path
-        self.hint = hint
-
-    def __str__(self) -> str:
-        msg = self.args[0] if self.args else ""
-        if self.hint:
-            msg = f"{msg}  {self.hint}"
-        return msg
 
 
 class SkillNotFoundError(SkillsError):

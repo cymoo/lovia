@@ -311,7 +311,7 @@ export function fillPlanRow(node, items) {
 // ---- The plan line -----------------------------------------------------------
 
 // The chats whose list is open, most recent last; only the latest are kept.
-const OPEN_KEY = 'lovia.plan.open';
+const OPEN_KEY = 'lovia-plan-open';
 const OPEN_KEPT = 50;
 const plan = {
   items: /** @type {PlanItem[]} */ ([]),

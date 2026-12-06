@@ -49,7 +49,7 @@
   --lv-surface-3: #ebebe8; /* public */
   /* Diagrams always render on a light "paper" (mermaid's light theme), even in
      dark mode — defined once here and intentionally NOT overridden for dark. */
-  --lv-diagram-paper: #fcfcfb;
+  --lv-diagram-paper: #fcfcfb; /* public */
   --lv-border: #e8e8e5; /* public */
   --lv-border-strong: #d8d8d4; /* public */
 
@@ -72,7 +72,7 @@
      tokens so a deployer can bring them back. */
   --lv-user-surface: var(--lv-surface-2); /* public */
   --lv-user-border: transparent; /* public */
-  --lv-user-shadow: none;
+  --lv-user-shadow: none; /* public */
 
   /* charts (charts.js reads these at render time) — the one place hues are
      plural: series need identity. Validated as an 8-slot categorical palette
@@ -86,19 +86,19 @@
   --lv-chart-6: #008300; /* public */
   --lv-chart-7: #4a3aa7; /* public */
   --lv-chart-8: #e34948; /* public */
-  --lv-chart-text: var(--lv-muted);
-  --lv-chart-title: var(--lv-ink);
-  --lv-chart-axis: var(--lv-border-strong);
-  --lv-chart-grid: var(--lv-border);
+  --lv-chart-text: var(--lv-muted); /* public */
+  --lv-chart-title: var(--lv-ink); /* public */
+  --lv-chart-axis: var(--lv-border-strong); /* public */
+  --lv-chart-grid: var(--lv-border); /* public */
 
   /* status */
   --lv-warn: #b06413; /* public */
-  --lv-warn-soft: #fbf3e6;
-  --lv-warn-border: #ecd3a6;
+  --lv-warn-soft: #fbf3e6; /* public */
+  --lv-warn-border: #ecd3a6; /* public */
   --lv-danger: #c2483a; /* public */
-  --lv-danger-hover: #ad3d30;
-  --lv-danger-soft: #fbeeec;
-  --lv-danger-border: #f0cfc9;
+  --lv-danger-hover: #ad3d30; /* public */
+  --lv-danger-soft: #fbeeec; /* public */
+  --lv-danger-border: #f0cfc9; /* public */
   --lv-ok: #2d8a6e; /* public */
 
   /* elevation — two-layer, neutral */
@@ -107,8 +107,8 @@
   --lv-shadow-md: 0 1px 3px rgba(0, 0, 0, 0.04), 0 8px 24px -8px rgba(0, 0, 0, 0.10); /* public */
   --lv-shadow-lg: 0 4px 12px -2px rgba(0, 0, 0, 0.06), 0 20px 56px -12px rgba(0, 0, 0, 0.16); /* public */
   /* menus and popovers: frosted, so what they float over still reads through */
-  --lv-float-bg: color-mix(in srgb, var(--lv-surface) 84%, transparent);
-  --lv-float-border: color-mix(in srgb, var(--lv-border-strong) 70%, transparent);
+  --lv-float-bg: color-mix(in srgb, var(--lv-surface) 84%, transparent); /* public */
+  --lv-float-border: color-mix(in srgb, var(--lv-border-strong) 70%, transparent); /* public */
 
   /* type — system stacks only: no webfont request, native CJK rendering */
   --lv-sans: /* public */
@@ -117,7 +117,7 @@
   --lv-mono: /* public */
     ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* Settings → Appearance → Message font: serif */
-  --lv-serif:
+  --lv-serif: /* public */
     "Iowan Old Style", "Palatino Linotype", Charter, Georgia,
     "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", serif;
 
@@ -129,15 +129,15 @@
   --lv-radius-xl: 22px; /* public */
 
   /* motion */
-  --lv-t-fast: 120ms;
-  --lv-t-med: 200ms;
-  --lv-t-slow: 320ms;
-  --lv-ease: cubic-bezier(0.25, 0.6, 0.3, 1);
+  --lv-t-fast: 120ms; /* public */
+  --lv-t-med: 200ms; /* public */
+  --lv-t-slow: 320ms; /* public */
+  --lv-ease: cubic-bezier(0.25, 0.6, 0.3, 1); /* public */
 
-  /* layout */
+  /* layout; --lv-rail-w is the sidebar, collapsed to its icons */
   --lv-sidebar-w: 272px; /* public */
-  --lv-rail-w: 52px; /* the sidebar, collapsed to its icons */
-  --lv-topbar-h: 58px;
+  --lv-rail-w: 52px; /* public */
+  --lv-topbar-h: 58px; /* public */
   --lv-content-w: 800px; /* public */
 }
 

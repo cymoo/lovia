@@ -47,7 +47,7 @@ pytestmark = pytest.mark.browser
 
 SLOT = "#bg-strip"
 GROUP = "#background-list .lv-files-group-label"
-CLEAR = '#background-list [data-part="clear"]'
+CLEAR = '#background-list [data-focus="clear"]'
 TOAST = ".lv-toast"
 UNDO = ".lv-toast .lv-toast-action"
 NAMES = f"{ROWS} .lv-bg-name"

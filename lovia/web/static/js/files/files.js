@@ -1295,8 +1295,8 @@ function leaveViewer() {
   if (guest) {
     // A Background row (background-view.js), drawn again as the viewer went;
     // folded away, the list's first control.
-    const row = els.background.querySelector(`[data-key="${CSS.escape(guest)}"] [data-part="open"]`);
-    /** @type {HTMLElement | null} */ (row ?? els.background.querySelector('[data-part]'))?.focus({
+    const row = els.background.querySelector(`[data-key="${CSS.escape(guest)}"] [data-focus="open"]`);
+    /** @type {HTMLElement | null} */ (row ?? els.background.querySelector('[data-focus]'))?.focus({
       preventScroll: true,
     });
     return;

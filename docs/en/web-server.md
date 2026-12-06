@@ -310,13 +310,17 @@ only when it needs to differ:
 | `--lv-ink`, `--lv-ink-2`, `--lv-muted`, `--lv-muted-2` | Text, from primary to faint |
 | `--lv-accent`, `--lv-accent-hover`, `--lv-accent-soft`, `--lv-accent-text` | The brand color and its tints (the last three derive from `--lv-accent`) |
 | `--lv-on-accent` | Send icon on the filled accent button. Set this per theme if a custom accent needs a different foreground for contrast. |
-| `--lv-user-surface`, `--lv-user-border` | The user's message bubble |
+| `--lv-user-surface`, `--lv-user-border`, `--lv-user-shadow` | The user's message bubble |
+| `--lv-diagram-paper` | The light paper diagrams draw on, in both themes |
 | `--lv-chart-1`, `--lv-chart-2`, `--lv-chart-3`, `--lv-chart-4`, `--lv-chart-5`, `--lv-chart-6`, `--lv-chart-7`, `--lv-chart-8` | Chart series colors |
-| `--lv-warn`, `--lv-danger`, `--lv-ok` | Status colors |
+| `--lv-chart-text`, `--lv-chart-title`, `--lv-chart-axis`, `--lv-chart-grid` | A chart's labels, title, axis lines and grid lines (they default to the ink and border tokens) |
+| `--lv-warn`, `--lv-warn-soft`, `--lv-warn-border`, `--lv-danger`, `--lv-danger-hover`, `--lv-danger-soft`, `--lv-danger-border`, `--lv-ok` | Status colors; `-soft` and `-border` are a warning's or an error's tinted fill and edge, `--lv-danger-hover` a danger button on hover |
 | `--lv-shadow-xs`, `--lv-shadow-sm`, `--lv-shadow-md`, `--lv-shadow-lg` | Shadows, from a hairline lift to a floating panel's |
-| `--lv-sans`, `--lv-mono` | Font stacks |
+| `--lv-float-bg`, `--lv-float-border` | Menus and popovers: their frosted fill and edge |
+| `--lv-sans`, `--lv-mono`, `--lv-serif` | Font stacks (`--lv-serif` is the message font when Settings → Appearance picks serif) |
 | `--lv-radius-xs`, `--lv-radius-sm`, `--lv-radius`, `--lv-radius-lg`, `--lv-radius-xl` | Corner radii |
-| `--lv-sidebar-w`, `--lv-content-w` | Sidebar width, the transcript's reading width |
+| `--lv-t-fast`, `--lv-t-med`, `--lv-t-slow`, `--lv-ease` | Transition durations and their easing curve |
+| `--lv-sidebar-w`, `--lv-rail-w`, `--lv-topbar-h`, `--lv-content-w` | Sidebar width, its width collapsed to icons, the top bar's height, the transcript's reading width |
 
 To target a region, select its `data-part`:
 
@@ -334,11 +338,11 @@ internal; select regions by `data-part`.
 | Region | `data-part` |
 | --- | --- |
 | Sidebar | `sidebar`, `sidebar-header`, `sidebar-toggle`, `sidebar-nav`, `new-chat`, `schedules`, `settings`, `sessions-label`, `sessions-search`, `sessions` |
-| Top bar | `topbar`, `chat-title`, `topbar-actions`, `parent` (in a subagent task's chat: back to the main chat), `chat-menu` (the open chat's pin / rename / branch / export / delete), `files-toggle` |
+| Top bar | `topbar`, `chat-title`, `topbar-actions`, `origin` (on a branch: back to the chat it was branched from), `chat-schedules` (the schedules that continue this chat; shown when it has any), `parent` (in a subagent task's chat: back to the main chat), `chat-menu` (the open chat's pin / rename / branch / export / delete), `files-toggle` |
 | Views | `view` (the container an open [view](#views) draws in) |
-| Conversation | `transcript`, `welcome`, `turn` (with `data-role="user"` or `"assistant"`), `tool` (with `data-tool="<tool name>"` and `data-status`: `running`, `awaiting` the user — a question — then `done` or `error`), `activity` (a run of consecutive reasoning / tool steps folded under one summary line, which names the latest step while the run works; it stays folded unless the user opens it), `message-actions` (a message's [actions](#message-actions); each button has `data-action="<id>"`) |
-| Composer | `composer`, `todo-panel` (the plan line above the input: the agent's current step, opening to its [todo list](todo.md)), `attach`, `agent-chip` (which agent a new chat uses; shown with more than one), `context-ring`, `background-strip` (the line of text over the composer: how the chat's background work stands; it opens the Background tab) |
-| Elsewhere | `files-panel`; in Settings, `language` (the language row) |
+| Conversation | `transcript`, `welcome`, `turn` (with `data-role="user"` or `"assistant"`), `tool` (with `data-tool="<tool name>"` and `data-status`: `running`, `awaiting` the user — a question — then `done` or `error`), `activity` (a run of consecutive reasoning / tool steps folded under one summary line, which names the latest step while the run works; it stays folded unless the user opens it), `message-actions` (a message's [actions](#message-actions); each button has `data-action="<id>"`), `files-changed` (the card at the end of a reply: the files its calls wrote) |
+| Composer | `composer`, `todo-panel` (the plan line above the input: the agent's current step, opening to its [todo list](todo.md)), `task-approvals` (the approvals this chat's subagent tasks wait on, answered here), `mcp-pending` (the project's own MCP servers still to be turned on or off), `background-strip` (the line of text over the composer: how the chat's background work stands; it opens the Background tab), `read-only-note` (in a subagent task's chat: the line that stands where the message box does), `composer-tools` (the bar's left end: `attach` and the `composer_actions` block), `attach`, `agent-chip` (which agent a new chat uses; shown with more than one), `composer-end` (the bar's right end: the context ring, Stop and Send), `context-ring` |
+| Elsewhere | `files-panel`, `background-list` (the panel's Background tab: the chat's tasks and commands); in Settings, `language` (the language row) |
 
 Hiding a tool's cards never hides an approval request: those render apart from
 the card.
@@ -1282,6 +1286,16 @@ your dependency answers with 401 sends the browser there, `{next}` replaced by
 the URL-encoded path (and query) of the current page. Without `login_url` the
 page only says the user is signed out. A burst of 401s acts once, and the
 token check's own 401 (code `server_token`) keeps its token prompt.
+
+**Signing out.** The page keeps its UI state in the browser — unsent drafts
+and attachments, panel layout, preferences — under `localStorage` and
+`sessionStorage` keys that all start with `lovia-`. On a shared browser, have
+your own sign-out clear them before it leaves the page:
+
+```js
+for (const store of [localStorage, sessionStorage])
+  for (const key of Object.keys(store)) if (key.startsWith('lovia-')) store.removeItem(key);
+```
 
 `create_app()` alone enables no authentication; under another ASGI server,
 pass `token` or `auth` yourself. `serve()` only judges apps built by

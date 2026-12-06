@@ -73,6 +73,7 @@ examples:
   lovia web --app myagents:assistant       # serve your own agent
   lovia web --app myserver:app             # ... or your own create_app() app
   lovia web --app myserver:app --reload    # ... restarted on code changes
+  lovia web init myapp                     # start a project: app.py, test_app.py, ui/
   lovia web init-ui ui                     # scaffold a UI directory for ChatUI(assets=)
   lovia web contract                       # the page's public surface, as JSON
 
@@ -685,6 +686,10 @@ def _reload_app() -> FastAPI:
 
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["init"]:
+        from .scaffold import project_main
+
+        return project_main(argv[1:], prog=f"{prog or 'python -m lovia.web'} init")
     if argv[:1] == ["init-ui"]:
         from .scaffold import main as init_ui
 

@@ -15,6 +15,10 @@ agent = Agent(name="assistant", model="<model>")
 serve(create_app(agent, db_path="lovia.db"), host="127.0.0.1", port=8000)
 ```
 
+`lovia web init myapp` 生成一个围绕 `create_app` 的起步项目：`app.py` 托管一个带工具的
+Agent，`test_app.py` 离线测试它（见[测试](testing.md)），`ui/` 是
+[页面定制目录](#定制页面)。用 `LOVIA_MODEL=<model> lovia web --app app:app --reload` 运行。
+
 ## 两个入口
 
 构建应用的函数有两个，各管一件事：

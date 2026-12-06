@@ -1,9 +1,13 @@
-"""``lovia web init-ui``: the starter UI directory for ``ChatUI(assets=...)``."""
+"""``lovia web init`` / ``init-ui``: a starter project, a starter UI directory."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,7 +19,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from lovia import Agent, __version__  # noqa: E402
 from lovia.web import ChatUI, create_app  # noqa: E402
 from lovia.web.__main__ import main as web_main  # noqa: E402
-from lovia.web.scaffold import _TYPES, _parts, contract, init_ui  # noqa: E402
+from lovia.web.scaffold import FILES, _TYPES, _parts, contract, init_ui  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider  # noqa: E402
@@ -92,6 +96,53 @@ def test_the_scaffold_serves_as_is(
     assert client.get("/ui/theme.css").status_code == 200
     assert client.get("/ui/extension.js").status_code == 200
     assert client.get("/ui/lovia.d.ts").status_code == 200
+
+
+def test_init_writes_a_project_that_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "myapp"
+    assert web_main(["init", str(project)]) == 0
+    assert sorted(p.relative_to(project).as_posix() for p in project.rglob("*")) == [
+        "app.py",
+        "test_app.py",
+        "ui",
+        *(f"ui/{name}" for name in sorted(FILES)),
+    ]
+
+    # app.py imports from anywhere and serves its ui/.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOVIA_MODEL", "openai:unused")
+    spec = importlib.util.spec_from_file_location("app", project / "app.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    client = TestClient(module.app)
+    assert "/ui/theme.css" in client.get("/").text
+    assert client.get("/ui/extension.js").status_code == 200
+
+    # Its tests pass with plain pytest, from the project directory.
+    env = {**os.environ, "PYTHONPATH": str(_ROOT)}
+    env.pop("LOVIA_MODEL", None)
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "1 passed" in run.stdout
+
+
+def test_init_refuses_to_overwrite(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "ui" / "theme.css").write_text("mine")
+    assert web_main(["init", str(tmp_path)]) == 1
+    assert "refusing to overwrite" in capsys.readouterr().err
+    assert [p.name for p in tmp_path.rglob("*")] == ["ui", "theme.css"]
 
 
 def _doc_names(heading: str, table_head: str, column: int) -> set[str]:

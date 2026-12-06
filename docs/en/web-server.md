@@ -17,7 +17,7 @@ serve(create_app(agent, db_path="lovia.db"), host="127.0.0.1", port=8000)
 
 `lovia web init myapp` starts a project around `create_app`: `app.py` serves
 an agent with one tool, `test_app.py` tests it offline
-([Testing](testing.md)), and `ui/` is the
+([Testing a web app](testing.md#testing-a-web-app)), and `ui/` is the
 [page's customization directory](#customizing-the-page). Run it with
 `LOVIA_MODEL=<model> lovia web --app app:app --reload`.
 

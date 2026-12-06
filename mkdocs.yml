@@ -104,6 +104,7 @@ plugins:
             Reference: 参考
             API reference: API 参考
             Stability: 稳定性
+            Upgrading: 升级指南
             Troubleshooting: 故障排查
             Internals: 内部机制
             Architecture: Architecture（英文）
@@ -176,6 +177,7 @@ nav:
   - Reference:
       - API reference: api-reference.md
       - Stability: stability.md
+      - Upgrading: upgrading.md
       - Troubleshooting: troubleshooting.md
   - Internals:
       - Architecture: architecture.md

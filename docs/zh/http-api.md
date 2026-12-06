@@ -50,6 +50,9 @@ app.mount("/lovia", lovia_app)            # API 位于 /lovia/api/...
 后台进程。它还会进入构建应用时传的 `lifespan=`，以及 `default_app()` 在 run 进行时保持机器
 不休眠的那一层。不接入它，定时任务永远不会触发。
 
+外层应用也要用到存储时（管理视图、搜索），自己创建并传进去：
+`store = ChatStore.sqlite(path); create_app(agent, store=store)`，不要再从应用上把它取回来。
+
 既没有 `token` 也没有 `auth` 的应用会被当作本机自用：对 `Host` 和 `Origin` 都是本机的请求，
 它提供在文件管理器中显示、用编辑器打开这两个操作（`/api/info` 的 `desktop`），作用在服务器
 自己的桌面上。登录由外层应用负责时，也要给被挂载的应用传 `auth=`（同一个依赖，或一个直接

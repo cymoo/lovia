@@ -7,6 +7,8 @@
 - **1.0 之前**，破坏性改动随补丁版本发布。
 - **从 1.0 起**，重命名或移除下文“承诺范围”内的任何内容，都会保留弃用兼容层至少一个次版本。
 
+[升级指南](upgrading.md)按版本列出了各次破坏性改动。
+
 ## 承诺范围
 
 **Python API**：以下模块 `__all__` 中的名字。
@@ -40,7 +42,7 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
 **命令与环境变量**：`lovia` 和 `lovia web` 命令及其子命令和参数（见 `lovia web --help`），以及文档中
 列出的环境变量：CLI 的见[CLI 选项](web-ui.md#cli-选项)，Provider 的见
 [模型字符串](providers.md#模型字符串)和[网络](providers.md#网络超时代理tls)，另有
-`LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY` 和 `LOVIA_EVAL_JUDGE_MODEL`。
+`LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY`。
 
 ## 不作承诺
 

@@ -154,7 +154,8 @@ WAL 并记录一条警告，同时保留原有的 journal 模式；也可以直�
 
 把自己的文件放进一个目录，用 `ChatUI(assets=...)` 指向它。`lovia web init-ui ui` 可以生成一个起步
 目录：列出全部 block 的 `index.html`、列出全部设计变量及默认值的 `theme.css`，以及带类型检查的
-`extension.js`——内容都是注释掉的，生成后页面不会有任何变化。
+`extension.js`——内容都是注释掉的，生成后页面不会有任何变化——另有它的[类型声明](#扩展脚本)
+`lovia.d.ts`。
 
 ```text
 ui/
@@ -202,6 +203,7 @@ lovia 把这个目录挂在 `<app>/ui/` 下。除模板（`*.html`）和以点�
 | [`window.lovia`](#扩展脚本) | 你的脚本；调用 API |
 
 其余一切——CSS 类名、元素 id、JavaScript 模块——都属于内部实现，可能随版本变化。
+`lovia web contract` 以 JSON 输出这些接口的名字（见[稳定性](stability.md#承诺范围)）。
 
 两个可运行的示例把这些串了起来：`examples/32_web_branding.py` 给页面换上品牌（logo、设计变量、
 block、文案、新增语言），`examples/33_web_extensions.py` 通过 `window.lovia` 扩展页面行为
@@ -378,11 +380,14 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 它会继续加载，加载完再注册。脚本是你自己的代码，拥有页面的全部权限，所以第三方代码请放进
 `assets` 自托管，不要直接引用别人的 CDN。
 
-想要编辑器补全和类型检查，可以引用 lovia 自带的类型声明（路径在你的环境的 `site-packages` 下）：
+想要编辑器补全和类型检查，可以引用 lovia 自带的类型声明。`lovia web init-ui` 会把它复制到你的
+目录里，名为 `lovia.d.ts`，所以引用用的是相对路径，提交到仓库后在哪台机器上都有效；升级 lovia 后，
+用 `lovia web init-ui ui --types` 更新这份副本。它和 `assets` 里的其他文件一样会被公开访问，这没有
+影响：lovia 自己的静态文件里本来就公开了同一个文件。
 
 ```js
 // @ts-check
-/// <reference path="…/site-packages/lovia/web/static/lovia.d.ts" />
+/// <reference path="./lovia.d.ts" />
 ```
 
 这个文件把每个公开类型都声明为以 `Lovia` 为前缀的全局类型——`LoviaApi`、`LoviaRenderer`、

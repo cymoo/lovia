@@ -426,6 +426,7 @@ schedules and subagents (`pip install "lovia[web]"`).
 | `lovia web --check` | Probe the configured model endpoint and exit |
 | `lovia web --app app:agent` | Serve your own Agent, `{name: agent}` mapping, or app |
 | `lovia web init-ui ui` | Scaffold a page customization directory |
+| `lovia web contract` | Print the page's public names as JSON, to diff on upgrade |
 
 - **Settings, not flags.** Models, MCP servers, skills, web search and the
   assistant's instructions, permission mode and switches live in Settings and

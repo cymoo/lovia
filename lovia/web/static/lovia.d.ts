@@ -2,10 +2,10 @@
 // (web-server.md, "Extension scripts"). In an extension script:
 //
 //   // @ts-check
-//   /// <reference path="<site-packages>/lovia/web/static/lovia.d.ts" />
+//   /// <reference path="./lovia.d.ts" />
 //
-// `python -c "import lovia.web, pathlib; print(pathlib.Path(lovia.web.__file__).parent / 'static/lovia.d.ts')"`
-// prints the path. Every public type is declared here, prefixed `Lovia`, so the
+// `lovia web init-ui DIR` copies this file into DIR beside its extension.js;
+// `lovia web init-ui DIR --types` refreshes the copy. Every public type is declared here, prefixed `Lovia`, so the
 // file stands on its own in a strict TypeScript project (tests/web/ts pins
 // that). The implementation's JSDoc names these types, and tsc checks the
 // implementation (js/core/lovia.js and the registries it re-exports) against

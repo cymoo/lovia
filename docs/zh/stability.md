@@ -30,6 +30,9 @@
 
 **Web 页面**：[定制页面](web-server.md#定制页面)中列出的公开接口，即模板 block、设计变量、
 `data-part` 属性、`data-i18n` key 和 `window.lovia`。
+`lovia web contract` 从已安装的页面读出它们的名字，以 JSON 输出：版本、`blocks`、`tokens`、
+`parts`、`messages`（i18n key）和 `api`（`window.lovia` 的成员和事件）。这些名字一旦改了，
+旧名字会悄无声息地失效——把输出存成快照放进你的测试，升级时比对差异。
 
 **内置工具名**：`read_file`、`shell`、`todo_write`、`recall_tool_result` 等。工具名会写进每条调用过它的
 transcript，工具卡片、审批规则和评测也按名字匹配，所以给内置工具改名属于破坏性改动。

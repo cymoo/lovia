@@ -174,7 +174,8 @@ For endpoint contracts and the `ChatStore` interface, see
 Keep your files in one directory and point `ChatUI(assets=...)` at it.
 `lovia web init-ui ui` starts one: an `index.html` listing every block, a
 `theme.css` listing every token with its default, and a type-checked
-`extension.js` — all commented out, so the scaffold alone changes nothing.
+`extension.js` — all commented out, so the scaffold alone changes nothing —
+plus `lovia.d.ts`, [its types](#extension-scripts).
 
 ```text
 ui/
@@ -224,7 +225,8 @@ with its own job:
 | [`window.lovia`](#extension-scripts) | Your scripts; talking to the API |
 
 Everything else — class names, element ids, the JavaScript modules — is
-internal and may change between releases.
+internal and may change between releases. `lovia web contract` prints these
+surfaces' names as JSON (see [Stability](stability.md#covered)).
 
 Two runnable examples put these together: `examples/32_web_branding.py` brands
 the page (logo, tokens, blocks, wording, an added language), and
@@ -426,11 +428,15 @@ with the page's full privileges, so self-host third-party code in `assets`
 rather than loading it from someone else's CDN.
 
 For editor completion and type checks, reference the declarations shipped with
-lovia (the path is under your environment's `site-packages`):
+lovia. `lovia web init-ui` copies them into your directory as `lovia.d.ts`,
+so the reference is relative and works on every machine you commit it to; after
+upgrading lovia, `lovia web init-ui ui --types` refreshes the copy. It is
+served with the rest of `assets`, which is harmless: the same file is public
+in lovia's own static files.
 
 ```js
 // @ts-check
-/// <reference path="…/site-packages/lovia/web/static/lovia.d.ts" />
+/// <reference path="./lovia.d.ts" />
 ```
 
 The file declares every public type as a global prefixed `Lovia` —

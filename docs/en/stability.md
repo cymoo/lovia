@@ -34,6 +34,10 @@ frames in [HTTP API](http-api.md), except `/api/config`, `/api/config/*` and
 **The web page** — the public surfaces listed under
 [Customizing the page](web-server.md#customizing-the-page): template blocks,
 design tokens, `data-part` attributes, `data-i18n` keys and `window.lovia`.
+`lovia web contract` prints their names as JSON, read from the installed page:
+the version, `blocks`, `tokens`, `parts`, `messages` (the i18n keys) and `api`
+(`window.lovia`'s members and events). A rename there would otherwise resolve
+to nothing, silently — snapshot it in your tests and diff on upgrade.
 
 **Built-in tool names** — `read_file`, `shell`, `todo_write`, `recall_tool_result`
 and the rest. A name is stored in every transcript that called it, and tool

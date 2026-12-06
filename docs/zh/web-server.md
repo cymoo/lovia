@@ -559,18 +559,13 @@ lovia.registerCommand('ticket', {
 
 ### 视图
 
-视图是你自己的页面，显示在主区域、替代聊天：仪表盘、配置表单、记录列表……注册之后放一个链接，
-普通链接就能打开它：
-
-```html+jinja
-{% block sidebar_nav %}
-<a href="?view=dashboard">仪表盘</a>
-{% endblock %}
-```
+视图是你自己的页面，显示在主区域、替代聊天：仪表盘、配置表单、记录列表……注册它；带上 `nav`，
+侧栏里就有一个指向它的链接：
 
 ```js
 lovia.registerView('dashboard', {
   title: '仪表盘',
+  nav: { icon: 'braces' },
   async render(el, ctx) {
     const res = await lovia.fetch('/acme/stats');
     el.replaceChildren(drawStats(await res.json(), { tab: ctx.path }));
@@ -583,7 +578,16 @@ lovia.registerView('dashboard', {
 | `view` 字段 | 说明 |
 | --- | --- |
 | `title` | 视图打开时顶栏显示的标题 |
+| `nav` | `{ icon, label }`，两项都可省略：在侧栏放一个指向该视图的链接，样式和内置导航项一样，排在内置项和模板 `sidebar_nav` 里的链接之后，按视图注册的先后排列。`label` 默认取 `title`。`icon` 是内置图标名或 SVG 标记，规则同[消息操作](#消息操作)；没有图标的项在侧栏收起时不显示。撤销注册时链接一并移除 |
 | `render(el, ctx)` | 把视图画进 `el`，每次打开、子路径每次变化时调用。可以是 async，可以返回清理函数。`ctx.path` 是 `?view=<id>/<path>` 里 id 之后的部分（没有时为 `''`） |
+
+不用 `nav` 时自己放链接：任何普通链接都能打开视图，比如放在 `sidebar_nav` block 里：
+
+```html+jinja
+{% block sidebar_nav %}
+<a href="?view=dashboard">仪表盘</a>
+{% endblock %}
+```
 
 - **视图盖在对话上面，而不是离开对话。** 对话仍是当前对话（`state.sessionId`），运行照常流式
   输出；视图的状态和对话一起放在 URL 里：`?session=…&view=dashboard`。

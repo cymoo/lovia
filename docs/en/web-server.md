@@ -633,18 +633,13 @@ lovia.registerCommand('ticket', {
 ### Views
 
 A view is a page of your own in the main area, in place of the chat: a
-dashboard, a settings form, a list of records. Register it, then link to it —
-a plain link opens it:
-
-```html+jinja
-{% block sidebar_nav %}
-<a href="?view=dashboard">Dashboard</a>
-{% endblock %}
-```
+dashboard, a settings form, a list of records. Register it; `nav` puts a link
+to it in the sidebar:
 
 ```js
 lovia.registerView('dashboard', {
   title: 'Dashboard',
+  nav: { icon: 'braces' },
   async render(el, ctx) {
     const res = await lovia.fetch('/acme/stats');
     el.replaceChildren(drawStats(await res.json(), { tab: ctx.path }));
@@ -657,7 +652,17 @@ lovia.registerView('dashboard', {
 | `view` field | Description |
 | --- | --- |
 | `title` | The top bar's title while the view is open |
+| `nav` | `{ icon, label }`, both optional: a link to the view in the sidebar, drawn like the bundled items — after them and the template's `sidebar_nav` links, in the order the views were registered. `label` defaults to `title`. `icon` is the name of a built-in icon or SVG markup, as for a [message action](#message-actions); an item with no icon is left out of the collapsed sidebar. Undoing the registration removes the link |
 | `render(el, ctx)` | Draw the view into `el`, on each opening and each change of its path. May be async; return a cleanup function. `ctx.path` is what follows the id in `?view=<id>/<path>` (`''` when nothing does) |
+
+Without `nav`, link to the view yourself — any plain link opens it, such as
+one in the `sidebar_nav` block:
+
+```html+jinja
+{% block sidebar_nav %}
+<a href="?view=dashboard">Dashboard</a>
+{% endblock %}
+```
 
 - **A view covers the chat, it doesn't leave it.** The chat stays current
   underneath (`state.sessionId`), a run keeps streaming, and the view's

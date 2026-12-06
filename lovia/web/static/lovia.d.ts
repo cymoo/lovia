@@ -165,6 +165,12 @@ interface LoviaView {
   /** The title in the top bar while the view is open. */
   title?: string;
   /**
+   * A link to the view in the sidebar, after the page's own items and the
+   * template's. `label` defaults to `title`; `icon` is a built-in icon name
+   * or SVG markup — an item without one is left out of the collapsed sidebar.
+   */
+  nav?: { icon?: string; label?: string };
+  /**
    * Draw the view into `el`, on each opening and each change of its path.
    * May be async. A returned function is called before the view closes,
    * is replaced, or draws again. The view isn't redrawn on a theme switch:

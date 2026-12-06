@@ -122,6 +122,7 @@ lovia.registerCommand('x', { description: 'X', run: (ctx) => void ctx.text });
 
 const dashboard: LoviaView = {
   title: 'Dashboard',
+  nav: { icon: 'braces', label: 'Stats' },
   async render(el: HTMLElement, ctx: LoviaViewContext) {
     el.textContent = ctx.path;
     return () => el.replaceChildren();

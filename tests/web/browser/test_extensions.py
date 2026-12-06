@@ -163,6 +163,46 @@ def test_strings_a_script_adds_relabel_the_marked_elements(page: Any) -> None:
     assert page.evaluate("() => lovia.t('acme.docs')") == "All the docs"
 
 
+def test_a_view_with_nav_gets_a_sidebar_link_that_opens_it(page: Any) -> None:
+    page.evaluate(
+        """() => {
+          const render = (el) => { el.textContent = 'Stats here'; };
+          window.offStats = lovia.registerView('stats', {
+            title: 'Statistics', nav: { icon: 'braces', label: 'Stats' }, render,
+          });
+          lovia.registerView('plain', { title: 'No icon', nav: {}, render });
+        }"""
+    )
+    nav = page.locator('[data-part="sidebar-nav"]')
+    stats = nav.locator('a[href="?view=stats"]')
+    plain = nav.locator('a[href="?view=plain"]')
+    expect(stats).to_have_text("Stats")
+    expect(plain).to_have_text("No icon")
+    # After the page's own items and the template's link, in registration order.
+    hrefs = nav.locator("a[href]").evaluate_all(
+        "(links) => links.map((a) => a.getAttribute('href'))"
+    )
+    assert hrefs[-3:] == ["?view=docs", "?view=stats", "?view=plain"]
+    # Drawn as the bundled items are.
+    look = "(a) => { const s = getComputedStyle(a); return [s.display, s.padding, s.fontSize, s.color]; }"
+    assert stats.evaluate(look) == nav.locator("#schedules-btn").evaluate(
+        "(a) => { a.classList.remove('lv-hidden'); const s = getComputedStyle(a);"
+        " return [s.display, s.padding, s.fontSize, s.color]; }"
+    )
+    stats.click()
+    expect(page.locator('[data-part="view"]')).to_have_text("Stats here")
+    expect(page.locator("#view-title")).to_have_text("Statistics")
+    expect(stats).to_have_attribute("aria-current", "page")
+    # The collapsed sidebar keeps the item with an icon only.
+    page.click('[data-part="sidebar-toggle"]')
+    expect(stats).to_be_visible()
+    expect(plain).to_be_hidden()
+    # Undoing the registration takes the link (and the open view) away.
+    page.evaluate("() => window.offStats()")
+    expect(stats).to_have_count(0)
+    expect(page.locator('[data-part="view"]')).to_be_hidden()
+
+
 def test_a_draft_set_by_a_script_waits_in_the_composer(page: Any) -> None:
     page.evaluate("() => lovia.setDraft('a draft to edit')")
     expect(page.locator('[data-part="composer"] textarea')).to_have_value(

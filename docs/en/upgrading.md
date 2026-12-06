@@ -1,0 +1,109 @@
+# Upgrading
+
+Before 1.0, breaking changes ship in patch releases with no deprecation shim
+(see [Stability](stability.md)). This page lists them for the surface
+[Stability](stability.md#covered) covers, newest first, one section per
+release. Each table maps what you wrote before to what you write now.
+
+It starts at v0.9.352. Releases before it are not covered here.
+
+## v0.9.369
+
+The workspace is a plugin.
+
+| Before | Now |
+| --- | --- |
+| `Agent(workspace=ws)` | `Agent(plugins=[ws, ...])`, the workspace listed first |
+| `agent.workspace` | `workspace_of(agent)` (`lovia.workspace`) |
+| `agent.clone(workspace=ws)` | `agent.clone(plugins=[ws, ...])` |
+| A custom `WorkspaceLike` passed as `workspace=` | Give it `name = "workspace"` and a `setup` that returns `await setup_workspace(self, ctx)`, then list it in `plugins` |
+| `Subagents()` with no catalog: the child had none of the parent's plugins | The child keeps the parent's plugins except `Subagents` (workspace, MCP, Skills, Todo, ...). In lovia web it also drops `Memory` and `Scheduling` |
+
+## v0.9.368
+
+No renames; two behaviour changes.
+
+| Before | Now |
+| --- | --- |
+| Anthropic prompt caching off unless `cache_system` was set | On by default for the official API; a compatible gateway stays off. Set `cache_system: False` to turn it off |
+| `@tool(strict=True)` marked the schema strict whatever its shape | Sends the schema's strict form; a signature with none (a `dict[str, X]` parameter, say) raises `UserError`. Drop `strict=True` there |
+
+## v0.9.367
+
+| Before | Now |
+| --- | --- |
+| `lovia.eval` | Removed. Score a `RunResult` with plain assertions, or with another `Agent` as the judge ([Testing](testing.md)) |
+| `LOVIA_EVAL_JUDGE_MODEL` | Removed with `lovia.eval` |
+| `render_view`, `clear_marker`, `offload_marker`, `summary_entry` from `lovia.context` | No longer exported (they stay in `lovia.context.render`, which is not covered) |
+| A custom compaction stage in `Compaction(stages=[...])` | `stages=` picks, orders and configures the built-in stages. A new kind of decision takes a custom `ContextPolicy` ([Context](context.md)) |
+
+## v0.9.366
+
+| Before | Now |
+| --- | --- |
+| The `spawn_subagent` / `send_to_subagent` result text names the task (`[spawn <id>]`) | The text no longer carries the id. Read it from the result's `raw`: `{"subagent": {"id", "agent", "spawn", "kind"}}`, or from `task` on the `tool_result` SSE frame and on a session's `tool` messages |
+
+Chats from before this release keep their old text: their earlier tasks can't
+be followed up, and their cards lose *View task*.
+
+## v0.9.365
+
+| Before | Now |
+| --- | --- |
+| `lovia.transcript.safe_window` | Removed. To drop middle entries, cut where `lovia.context.render.pair_safe_cuts()` says it is safe (not covered) |
+
+## v0.9.364
+
+| Before | Now |
+| --- | --- |
+| `InMemoryResultStore` (`lovia`, `lovia.context`) | Removed. Without a result store, recall falls back to the transcript |
+| `ContextCompacted.entries_before` | Removed. A handler reads the full transcript from `ctx.entries` |
+| `lovia.transcript.assistant_to_entries` | Removed |
+| `MCPConnection.refresh_tools()` | Removed |
+| `SkillsError` subclassed `Exception`; its hint was glued on after two spaces | Subclasses `LoviaError`: `except LoviaError` catches it, and its hint renders as `\n  hint: ...` |
+
+## v0.9.363
+
+This release carries #743, #748 and #749 (web) and #755 (MCP).
+
+**MCP**
+
+| Before | Now |
+| --- | --- |
+| `MCPServer(auto_reconnect=...)`, `MCPConnection.auto_reconnect` | Removed. A server that dies mid-run is reported as a tool error and not reconnected |
+
+**`lovia.web` (Python)**
+
+| Before | Now |
+| --- | --- |
+| `RouterDeps`, `build_api_router`, `wire_subagents`, `subagent_deliver`, `QuestionRegistry`, `token_dependency` from `lovia.web` | No longer exported. To serve the API without the page, mount `create_app(agent, ui=False)` ([HTTP API](http-api.md#mounting-a-create_app-app)). `create_app(wire_subagents=...)` is unchanged |
+| `ChatUI(empty_title=, empty_description=, empty_examples=)` | `ChatUI(welcome_title=, welcome_description=, welcome_examples=)` |
+
+**HTTP API**
+
+| Before | Now |
+| --- | --- |
+| `?session=` on `/api/workspace*`, `/api/memory`, `/api/skills` | `?session_id=` (also on `/api/originals*` and `/api/config/project/mcp`, which are not covered) |
+| `workspace` on a chat request | `workspace_root` |
+| `/api/info` `features` as a free-form dict, with `scheduling` and `events` | A fixed set of keys, always present ([Feature flags](http-api.md#feature-flags)). `scheduling` and `events` are gone: every server has both |
+| A run's error as a string: run records' `error` + `error_code`, a schedule's `last_error`, a chat summary's `error`, `run_finished.error` | One shape everywhere: `{message, code}` or `null` ([Run errors](http-api.md#run-errors)). `error_code` is folded into `error` |
+
+None of these keep an alias for the old name. The page's own URL
+(`/?session=<id>`) is unchanged.
+
+**The web page (`window.lovia`)**
+
+| Before | Now |
+| --- | --- |
+| `lovia.openSession(id)` | `lovia.openChat(id)` |
+| `lovia.on('session', fn)` | `lovia.on('chat', fn)`; the payload is still `{ sessionId }` |
+| `lovia.registerToolView(name, view)` | `lovia.registerToolCard(name, card)` |
+| Globals in `lovia.d.ts`: `View`, `ViewContext`, `MessageRef`, `MessageAction`, `SlashCommand` | `LoviaView`, `LoviaViewContext`, `LoviaMessageRef`, `LoviaMessageAction`, `LoviaCommand`; new: `LoviaRenderer`, `LoviaRenderContext`, `LoviaSnapshotContext`, `LoviaToolInfo`, `LoviaToolCard` |
+| A `register*` call ignored fields it didn't know | It throws a `TypeError` naming the field, refuses a class instance, and keeps a frozen shallow copy of the object |
+| Any component kind | Kinds starting `lovia.` are reserved: `registerRenderer` and `ui_result` refuse them |
+
+## v0.9.352 – v0.9.362
+
+No breaking changes to the covered surface. The page's JavaScript modules
+moved into feature folders in this range; they are internal, but
+[Web UI modules](web-js-layout.md) maps each old path to its new one.

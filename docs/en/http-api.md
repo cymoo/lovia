@@ -54,6 +54,10 @@ their background processes. It also enters the `lifespan=` you built the app
 with, and for a `default_app()` what keeps the machine awake during a run.
 Without it, schedules never fire.
 
+If your outer app needs the store too (an admin view, a search), build it and
+pass it in — `store = ChatStore.sqlite(path); create_app(agent, store=store)`
+— rather than reading it back off the app.
+
 An app built with neither `token` nor `auth` is taken for this machine's own:
 to a request whose `Host` and `Origin` are local it offers the file manager
 and editor actions (`/api/info`'s `desktop`), which act on the server's

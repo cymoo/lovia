@@ -1,0 +1,105 @@
+# 升级指南
+
+1.0 之前，破坏性改动随补丁版本发布，不保留弃用兼容层（见[稳定性](stability.md)）。本页列出
+[承诺范围](stability.md#承诺范围)内的破坏性改动，新版本在前，每个版本一节。每张表把旧写法对应到
+新写法。
+
+本页从 v0.9.352 开始，更早的版本不在此列。
+
+## v0.9.369
+
+工作区成为插件。
+
+| 以前 | 现在 |
+| --- | --- |
+| `Agent(workspace=ws)` | `Agent(plugins=[ws, ...])`，工作区放在最前 |
+| `agent.workspace` | `workspace_of(agent)`（`lovia.workspace`） |
+| `agent.clone(workspace=ws)` | `agent.clone(plugins=[ws, ...])` |
+| 自定义 `WorkspaceLike` 以 `workspace=` 传入 | 给它 `name = "workspace"` 和一个返回 `await setup_workspace(self, ctx)` 的 `setup`，再放进 `plugins` |
+| 不带目录的 `Subagents()`：子 agent 没有父 agent 的任何插件 | 子 agent 保留父 agent 除 `Subagents` 外的插件（工作区、MCP、Skills、Todo 等）。在 lovia web 里还会去掉 `Memory` 和 `Scheduling` |
+
+## v0.9.368
+
+没有改名，有两处行为变化。
+
+| 以前 | 现在 |
+| --- | --- |
+| Anthropic 提示词缓存默认关闭，除非设置了 `cache_system` | 官方 API 默认开启，兼容网关仍默认关闭。设 `cache_system: False` 可关闭 |
+| `@tool(strict=True)` 不管 schema 什么形状都标记为 strict | 发送 schema 的 strict 形式；没有 strict 形式的签名（比如带 `dict[str, X]` 参数）抛出 `UserError`，这时去掉 `strict=True` |
+
+## v0.9.367
+
+| 以前 | 现在 |
+| --- | --- |
+| `lovia.eval` | 已移除。用普通断言给 `RunResult` 打分，或用另一个 `Agent` 当评委（见[测试](testing.md)） |
+| `LOVIA_EVAL_JUDGE_MODEL` | 随 `lovia.eval` 一起移除 |
+| 从 `lovia.context` 导入 `render_view`、`clear_marker`、`offload_marker`、`summary_entry` | 不再导出（仍在 `lovia.context.render` 中，不在承诺范围内） |
+| 在 `Compaction(stages=[...])` 里放自定义压缩 stage | `stages=` 用来挑选、排序和配置内置 stage。新的决策类型需要自定义 `ContextPolicy`（见[上下文管理](context.md)） |
+
+## v0.9.366
+
+| 以前 | 现在 |
+| --- | --- |
+| `spawn_subagent` / `send_to_subagent` 的结果文本里写着任务 id（`[spawn <id>]`） | 文本不再带 id。从结果的 `raw` 读取：`{"subagent": {"id", "agent", "spawn", "kind"}}`，或读 `tool_result` SSE 帧和 session 中 `tool` 消息上的 `task` |
+
+这个版本之前的对话保留旧文本：其中较早的任务无法继续追问，卡片也没有“查看任务”按钮。
+
+## v0.9.365
+
+| 以前 | 现在 |
+| --- | --- |
+| `lovia.transcript.safe_window` | 已移除。要去掉中间的条目，只在 `lovia.context.render.pair_safe_cuts()` 认为安全的位置截断（不在承诺范围内） |
+
+## v0.9.364
+
+| 以前 | 现在 |
+| --- | --- |
+| `InMemoryResultStore`（`lovia`、`lovia.context`） | 已移除。没有结果存储时，召回会退回到 transcript |
+| `ContextCompacted.entries_before` | 已移除。处理函数从 `ctx.entries` 读取完整 transcript |
+| `lovia.transcript.assistant_to_entries` | 已移除 |
+| `MCPConnection.refresh_tools()` | 已移除 |
+| `SkillsError` 继承 `Exception`，提示用两个空格直接拼在后面 | 继承 `LoviaError`：`except LoviaError` 能捕获它，提示渲染为 `\n  hint: ...` |
+
+## v0.9.363
+
+这个版本包含 #743、#748、#749（web）和 #755（MCP）。
+
+**MCP**
+
+| 以前 | 现在 |
+| --- | --- |
+| `MCPServer(auto_reconnect=...)`、`MCPConnection.auto_reconnect` | 已移除。运行中途断开的服务器会报告为工具错误，不再重连 |
+
+**`lovia.web`（Python）**
+
+| 以前 | 现在 |
+| --- | --- |
+| 从 `lovia.web` 导入 `RouterDeps`、`build_api_router`、`wire_subagents`、`subagent_deliver`、`QuestionRegistry`、`token_dependency` | 不再导出。不带页面提供 API 时，挂载 `create_app(agent, ui=False)`（见 [HTTP API](http-api.md#挂载-create_app-应用)）。`create_app(wire_subagents=...)` 不变 |
+| `ChatUI(empty_title=, empty_description=, empty_examples=)` | `ChatUI(welcome_title=, welcome_description=, welcome_examples=)` |
+
+**HTTP API**
+
+| 以前 | 现在 |
+| --- | --- |
+| `/api/workspace*`、`/api/memory`、`/api/skills` 上的 `?session=` | `?session_id=`（`/api/originals*` 和 `/api/config/project/mcp` 也一样，它们不在承诺范围内） |
+| 聊天请求里的 `workspace` | `workspace_root` |
+| `/api/info` 的 `features` 是自由的字典，含 `scheduling` 和 `events` | 固定的一组 key，始终都在（见[功能开关](http-api.md#功能开关)）。`scheduling` 和 `events` 已去掉：每个服务都有这两项 |
+| run 的错误是字符串：运行记录的 `error` 加 `error_code`、定时任务的 `last_error`、对话摘要的 `error`、`run_finished.error` | 各处统一为 `{message, code}` 或 `null`（见[运行错误](http-api.md#运行错误)）。`error_code` 并入 `error` |
+
+这些改动都没有保留旧名的别名。页面自己的 URL（`/?session=<id>`）不变。
+
+**Web 页面（`window.lovia`）**
+
+| 以前 | 现在 |
+| --- | --- |
+| `lovia.openSession(id)` | `lovia.openChat(id)` |
+| `lovia.on('session', fn)` | `lovia.on('chat', fn)`，载荷仍是 `{ sessionId }` |
+| `lovia.registerToolView(name, view)` | `lovia.registerToolCard(name, card)` |
+| `lovia.d.ts` 中的全局类型 `View`、`ViewContext`、`MessageRef`、`MessageAction`、`SlashCommand` | `LoviaView`、`LoviaViewContext`、`LoviaMessageRef`、`LoviaMessageAction`、`LoviaCommand`；新增 `LoviaRenderer`、`LoviaRenderContext`、`LoviaSnapshotContext`、`LoviaToolInfo`、`LoviaToolCard` |
+| `register*` 调用忽略不认识的字段 | 抛出指明该字段的 `TypeError`，拒绝类实例，并保存对象冻结后的浅拷贝 |
+| 组件 kind 不受限制 | 以 `lovia.` 开头的 kind 保留给 lovia：`registerRenderer` 和 `ui_result` 会拒绝 |
+
+## v0.9.352 – v0.9.362
+
+承诺范围内没有破坏性改动。这期间页面的 JavaScript 模块移进了按功能划分的目录；它们属于内部实现，
+不过 [Web UI 模块](web-js-layout.md)列出了每个旧路径对应的新路径。

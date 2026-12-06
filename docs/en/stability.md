@@ -9,6 +9,8 @@ which stored data a newer lovia still reads.
 - **From 1.0 on**, renaming or removing anything covered below keeps a
   deprecation shim for at least one minor release.
 
+[Upgrading](upgrading.md) lists the breaking changes release by release.
+
 ## Covered
 
 **Python API** — the names in `__all__` of these modules:
@@ -46,8 +48,7 @@ environment variables the docs name: the CLI's in
 [CLI options](web-ui.md#cli-options), the providers' in
 [Model strings](providers.md#model-strings) and
 [Networking](providers.md#networking-timeouts-proxies-tls), plus
-`LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY` and
-`LOVIA_EVAL_JUDGE_MODEL`.
+`LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY`.
 
 ## Not covered
 

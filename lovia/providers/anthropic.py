@@ -85,7 +85,6 @@ class AnthropicProvider:
     """Anthropic Messages API adapter."""
 
     name = "anthropic"
-    supports_json_schema = True
 
     def __init__(
         self,
@@ -104,19 +103,24 @@ class AnthropicProvider:
         max_tokens: int = 16_384,
         default_headers: dict[str, str] | None = None,
         trust_env: bool | None = None,
-        # Whether the endpoint enforces the official Messages API dialect's
-        # strictness (thinking-block replay rules). None infers from the
-        # host; set True for gateways forwarding to the official API. A
-        # dialect is request shape only — the API-key requirement and the
-        # /models probe follow the real host.
+        # Whether the endpoint speaks the official Messages API dialect:
+        # its strictness (thinking-block replay rules) and what only it is
+        # sure to take (``output_config.format``, ``cache_control``). None
+        # infers from the host; set True for gateways forwarding to the
+        # official API. A dialect is request shape only — the API-key
+        # requirement and the /models probe follow the real host.
         official_dialect: bool | None = None,
+        # Whether the endpoint takes a JSON Schema in ``output_config.format``.
+        # None follows the dialect; a gateway that implements it passes True.
+        supports_json_schema: bool | None = None,
         # Whether this deployment's model accepts image inputs. Models see
         # unless told otherwise: pass False for a gateway fronting a
         # text-only model.
         supports_vision: bool | None = None,
         # Fields merged verbatim into every request body — what this endpoint
         # always needs (``output_config.effort``, ``thinking``,
-        # ``cache_system``, ``cache_ttl``). The connection-scoped twin of
+        # ``cache_system``, ``cache_ttl``). ``cache_system`` unset caches on
+        # the official dialect only. The connection-scoped twin of
         # ``ModelSettings.provider_options``: same raw semantics (``None``
         # removes a field), rendered after the typed settings and before the
         # agent's provider options, so the more specific scope wins.
@@ -129,6 +133,7 @@ class AnthropicProvider:
         self._host = urlparse(self.base_url).hostname or ""
         self._api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
         self._official_dialect = official_dialect
+        self._supports_json_schema = supports_json_schema
         self._supports_vision = supports_vision
         # The official Models API publishes ``max_input_tokens`` (since
         # 2026-03), so every host is worth asking.
@@ -189,6 +194,18 @@ class AnthropicProvider:
         )
 
     @property
+    def supports_json_schema(self) -> bool:
+        """True when the endpoint takes a JSON Schema in ``output_config.format``.
+
+        Defaults to True only for the official API dialect (see
+        ``official_dialect``); compatible gateways vary. Override via the
+        constructor parameter.
+        """
+        if self._supports_json_schema is not None:
+            return self._supports_json_schema
+        return self._speaks_official_dialect()
+
+    @property
     def supports_vision(self) -> bool:
         """True when the endpoint's model accepts image inputs.
 
@@ -241,9 +258,13 @@ class AnthropicProvider:
     ) -> JsonObject:
         extra = request_extras(self._extra_body, settings, "claude", self.name)
         cache_ttl = extra.pop("cache_ttl", None)
-        # Setting a TTL is itself the opt-in: a lone ``cache_ttl`` that
-        # silently cached nothing would be the worse surprise.
-        cache_system = bool(extra.pop("cache_system", False)) or cache_ttl is not None
+        # An explicit ``cache_system`` wins. Unset, a TTL is itself the
+        # opt-in (a lone ``cache_ttl`` that silently cached nothing would be
+        # the worse surprise), and otherwise the official dialect caches: a
+        # gateway may reject ``cache_control``.
+        cache_system = extra.pop("cache_system", None)
+        if cache_system is None:
+            cache_system = cache_ttl is not None or self._speaks_official_dialect()
         cache_control = _cache_control(cache_ttl)
         thinking = extra.get("thinking")
         thinking_off = thinking is None or (

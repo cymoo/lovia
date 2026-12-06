@@ -8,9 +8,11 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import BaseModel
 
-from lovia import FilePart, ImagePart, TextPart
+from lovia import FilePart, ImagePart, TextPart, tool
 from lovia.exceptions import ContextOverflowError, ProviderError, UserError
+from lovia.output import resolve_structured_output, response_format_for
 from lovia.transcript import (
     IMAGE_NOT_SHOWN,
     TranscriptEntry,
@@ -343,6 +345,10 @@ def test_tool_schema_translation() -> None:
     assert out["name"] == "add"
     assert out["description"] == "sum"
     assert out["input_schema"]["properties"]["a"]["type"] == "integer"
+    assert "strict" not in out
+
+    schema["function"]["strict"] = True
+    assert _openai_tool_to_anthropic(schema)["strict"] is True
 
 
 def test_translates_image_blocks_with_url_and_base64() -> None:
@@ -555,7 +561,130 @@ def test_cache_has_no_history_breakpoint_on_the_first_turn() -> None:
 
 def test_cache_off_marks_nothing_in_history() -> None:
     entries = [InputEntry(role="user", content="go"), *_loop_turn(1)]
-    assert _marked(_cached_payload(entries, ModelSettings())) == []
+    off = ModelSettings(provider_options={"anthropic": {"cache_system": False}})
+    assert _marked(_cached_payload(entries, off)) == []
+
+
+def _default_cache_payload(options: dict[str, Any], **provider: Any) -> Any:
+    return AnthropicProvider(
+        model="claude-haiku-4-5", api_key="x", **provider
+    )._build_payload(
+        entries=[
+            InputEntry(role="system", content="sys"),
+            InputEntry(role="user", content="go"),
+            *_loop_turn(1),
+        ],
+        tools=[{"type": "function", "function": {"name": "f", "parameters": {}}}],
+        response_format=None,
+        settings=ModelSettings(provider_options={"anthropic": options}),
+        stream=False,
+    )
+
+
+def _breakpoints(payload: Any) -> int:
+    return json.dumps(payload).count('"cache_control"')
+
+
+def test_cache_defaults_on_for_the_official_dialect_only() -> None:
+    gateway = {"base_url": "https://gateway.example/anthropic"}
+    # Unset: the official API caches at all three boundaries, a gateway
+    # (which may reject cache_control) gets none.
+    official = _default_cache_payload({})
+    assert official["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert official["system"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert _marked(official) == [(2, 0, "tool_result")]
+    assert _breakpoints(_default_cache_payload({}, **gateway)) == 0
+    # official_dialect decides, not the host.
+    assert _breakpoints(_default_cache_payload({}, **gateway, official_dialect=True))
+    assert _breakpoints(_default_cache_payload({}, official_dialect=False)) == 0
+
+
+def test_explicit_cache_system_wins_over_dialect_and_ttl() -> None:
+    gateway = {"base_url": "https://gateway.example/anthropic"}
+    assert _breakpoints(_default_cache_payload({"cache_system": True}, **gateway)) == 3
+    assert _breakpoints(_default_cache_payload({"cache_system": False})) == 0
+    # A TTL alone still opts a gateway in; an explicit False beats it.
+    assert _breakpoints(_default_cache_payload({"cache_ttl": "1h"}, **gateway)) == 3
+    off = _default_cache_payload({"cache_system": False, "cache_ttl": "1h"})
+    assert _breakpoints(off) == 0
+    assert "cache_system" not in off and "cache_ttl" not in off
+
+
+def test_strict_schemas_reach_output_config_and_the_tool() -> None:
+    class Answer(BaseModel):
+        text: str
+        score: float = 0.0
+
+    @tool(strict=True)
+    def lookup(order_id: str, verbose: bool = False) -> str:
+        """Look up an order."""
+        return order_id
+
+    spec = resolve_structured_output(Answer, True)
+    assert spec is not None
+    payload = AnthropicProvider(model="claude-haiku-4-5", api_key="x")._build_payload(
+        entries=[InputEntry(role="user", content="hi")],
+        tools=[lookup.openai_schema()],
+        response_format=response_format_for(spec),
+        settings=ModelSettings(provider_options={"anthropic": {"cache_system": False}}),
+        stream=False,
+    )
+
+    assert payload["output_config"] == {
+        "format": {
+            "type": "json_schema",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "score": {"type": "number", "description": "default: 0.0"},
+                },
+                "required": ["text", "score"],
+                "additionalProperties": False,
+            },
+        }
+    }
+    assert payload["tools"] == [
+        {
+            "name": "lookup",
+            "description": "Look up an order.",
+            "strict": True,
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "order_id": {"type": "string"},
+                    "verbose": {"type": "boolean", "description": "default: false"},
+                },
+                "required": ["order_id", "verbose"],
+                "additionalProperties": False,
+            },
+        }
+    ]
+
+
+def test_supports_json_schema_follows_the_official_dialect() -> None:
+    gateway = "https://gateway.example/anthropic"
+    assert AnthropicProvider(model="m", api_key="x").supports_json_schema is True
+    assert AnthropicProvider(model="m", base_url=gateway).supports_json_schema is False
+    assert (
+        AnthropicProvider(
+            model="m", base_url=gateway, official_dialect=True
+        ).supports_json_schema
+        is True
+    )
+    # The narrower flag wins in both directions.
+    assert (
+        AnthropicProvider(
+            model="m", base_url=gateway, supports_json_schema=True
+        ).supports_json_schema
+        is True
+    )
+    assert (
+        AnthropicProvider(
+            model="m", api_key="x", supports_json_schema=False
+        ).supports_json_schema
+        is False
+    )
 
 
 def test_cached_prefix_reappears_verbatim_in_the_next_request() -> None:

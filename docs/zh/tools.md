@@ -51,13 +51,42 @@ def search_docs(
   添加纯字符串描述；`Annotated[T, Field(...)]` 携带完整 Pydantic 约束
   （边界、pattern、描述）。Pydantic model、dataclass、`TypedDict`、literal、
   union 都可以作为参数类型。
-- **`strict=True`**：把 schema 标记为 `additionalProperties: false`，并让每个参数
-  都必填，对齐 OpenAI strict mode。
+- **`strict=True`**：让 provider 在模型写调用时就按 schema 约束（OpenAI 的
+  `function.strict`、Anthropic 的 `strict`）。见[严格工具](#严格工具)。
 
 参数会在函数运行前按签名校验（并转换类型）。无效参数不会进入你的代码，而是变成
 `InvalidToolArguments` 错误结果，带一个紧凑的校验消息（签名里没有的参数名会被点出，
 并列出真正的参数名），让模型修正调用。确定性的
 参数错误不会重试。
+
+### 严格工具
+
+不开 `strict` 时，schema 只是建议：模型通常会照做，不照做的调用由校验拦下。
+`@tool(strict=True)` 改由 provider 来约束，参数一定能解析，也一定符合 schema。
+
+严格工具发出时带 `"strict": true`（OpenAI 是 `function.strict`，Anthropic 是工具上的
+`strict`），schema 也换成 strict mode 接受的形式：
+
+- 每一层的每个参数都必填。有默认值的参数也由模型给出，默认值写进它的描述。
+- 任何位置都不允许多余的键（`additionalProperties: false`）。
+- strict mode 没有的限制（`ge=`、`le=`、`min_length=`、`max_length=` 等）同样写进描述。
+  按签名做的校验仍然会检查它们。
+
+有些签名没有严格形式，`@tool(strict=True)` 会在模块加载时抛 `UserError`：
+
+| 无法表达 | 换成 |
+| --- | --- |
+| `dict[str, X]`：键事先不知道 | 键值对 model 的列表 |
+| `Any`、不带类型参数的 `list` 或 `dict` | 写明的类型 |
+| 递归 model | 扁平的 model |
+| tuple、discriminated union | model、普通的 `A \| B` union |
+
+`tool.parameters` 里存的就是严格形式，想看模型收到什么就看它。背后的函数是
+`lovia.schema.strictify(schema)`：返回严格的副本，或者 `None`。
+
+这个标记会发给所有端点。不认识它的端点要么忽略，要么拒绝请求；遇到后者就不要开
+`strict`。Anthropic 限制一次请求最多 20 个严格工具，这些工具里 union 类型（`X | None`）
+的参数合计最多 16 个，所以只给调用出错代价高的工具开，不要全开。
 
 ## 接收运行上下文
 

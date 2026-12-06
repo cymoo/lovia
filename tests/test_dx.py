@@ -75,6 +75,76 @@ def test_tool_strict_makes_all_args_required() -> None:
 
     assert f.parameters["additionalProperties"] is False
     assert set(f.parameters["required"]) == {"a", "b"}
+    assert f.strict is True
+    assert f.openai_schema()["function"]["strict"] is True
+
+
+class _Filter(BaseModel):
+    field: str
+    value: str = ""
+
+
+def test_tool_strict_schema_is_strict_at_every_depth() -> None:
+    @tool(strict=True)
+    def search(query: str, filters: list[_Filter] = [], limit: int = 5) -> str:
+        return query
+
+    function = search.openai_schema()["function"]
+    assert function["parameters"] == search.parameters
+    assert function["parameters"] == {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string"},
+            "filters": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "field": {"type": "string"},
+                        "value": {"type": "string", "description": 'default: ""'},
+                    },
+                    "required": ["field", "value"],
+                    "additionalProperties": False,
+                },
+                "description": "default: []",
+            },
+            "limit": {"type": "integer", "description": "default: 5"},
+        },
+        "required": ["query", "filters", "limit"],
+        "additionalProperties": False,
+    }
+
+
+async def test_tool_strict_still_validates_against_the_signature() -> None:
+    @tool(strict=True)
+    def f(a: int, b: str = "x") -> str:
+        return f"{a}:{b}"
+
+    # The wire schema requires ``b``; the signature's default still applies
+    # to a provider that does not enforce it.
+    ctx: RunContext[None] = RunContext(deps=None, entries=[], agent=None)  # type: ignore[arg-type]
+    assert await f.invoke({"a": "1"}, ctx) == "1:x"
+
+
+def test_tool_not_strict_emits_no_strict_key() -> None:
+    @tool
+    def f(a: int, b: str = "x") -> str:
+        return f"{a}:{b}"
+
+    assert f.strict is False
+    assert "strict" not in f.openai_schema()["function"]
+    assert f.parameters["required"] == ["a"]
+
+
+def test_tool_strict_rejects_a_signature_with_no_strict_form() -> None:
+    with pytest.raises(UserError) as exc_info:
+
+        @tool(strict=True)
+        def f(headers: dict[str, str]) -> str:
+            return ""
+
+    assert "'f' cannot be strict" in str(exc_info.value)
+    assert "dict[str, X]" in str(exc_info.value)
 
 
 def test_tool_annotated_string_becomes_description() -> None:

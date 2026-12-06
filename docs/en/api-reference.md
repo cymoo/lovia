@@ -116,7 +116,7 @@ directly for factories and generated schemas.
 | `description` | docstring | Guidance exposed in the Tool schema |
 | `parameters` | derived | JSON Schema for model-supplied arguments |
 | `invoke` | wrapped function | Async callable receiving raw arguments and `RunContext` |
-| `strict` | `False` (`@tool` only) | Require complete function annotations and strict schema generation when enabled |
+| `strict` | `False` | Have the provider enforce `parameters`, sent in their [strict form](tools.md#strict-tools) |
 | `permission` | `"allow"` | `"allow"` / `"ask"` / `"deny"`, a `Verdict` with a reason, or a predicate returning one |
 | `retries` | `None` | Retries after the first attempt; `None` inherits Agent default |
 | `timeout` | `None` | Per-attempt seconds; `None` inherits Agent default |

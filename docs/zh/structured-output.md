@@ -47,13 +47,41 @@ result = await Runner.run(agent, "返回一份发布 checklist。", output_type=
 
 ## 如何向模型提供 Schema
 
-lovia 会按 provider 自动选择两种策略：
+两种策略，每次运行开始时选定一种：
 
-- **原生接口**：支持结构化输出的 provider（OpenAI `response_format`、Anthropic
-  output format）会在请求里收到 JSON Schema，并由服务端约束。
-- **Prompt fallback**：其他 provider 会让 lovia 在 system prompt 后追加一个
+- **原生接口**：provider 在请求里收到 JSON Schema，并由服务端约束（OpenAI 是带
+  `strict: true` 的 `response_format`，Anthropic 是 `output_config.format`）。两个条件
+  都满足才走这条路：
+    - provider 支持：OpenAI 和 Anthropic 的官方 API 支持。兼容端点和网关默认当作不支持，
+      除非你给 provider 传 `supports_json_schema=True`。
+    - 类型有严格形式（见下）。
+- **Prompt fallback**：其余情况下，lovia 在 system prompt 后追加一个
   “Output format” 块，要求模型只回复一个符合 schema 的 JSON 文档。它放在 system
   prompt 中，而不是合成工具里，所以不管上下文长度和工具数量如何，这个要求都能保持可见。
+
+### 原生接口发出的 schema
+
+strict mode 接受的 schema 比 Pydantic 写出来的窄，所以 lovia 发出的是它的严格副本：
+
+- 每个对象都封闭（`additionalProperties: false`），每个字段都必填。有默认值的字段也由
+  模型填写。
+- `default` 和 strict mode 没有的限制（`ge=`、`le=`、`min_length=`、`max_length=` 等）
+  写进字段的描述。
+
+你的类型不变，回复仍按它校验，限制也照常检查。
+
+没有严格形式的类型在任何 provider 上都走 Prompt fallback：
+
+| 没有严格形式 | 例子 |
+| --- | --- |
+| 根不是对象 | `list[Item]`、`int`、`A \| B` |
+| 键事先不知道 | `dict[str, X]` 字段 |
+| 没有写类型 | `Any`、不带类型参数的 `list` 或 `dict` |
+| 递归 model | `class Node: children: list["Node"]` |
+| tuple 或 discriminated union | `tuple[int, str]`、`Field(discriminator=...)` |
+
+想让这类类型走原生接口，就包一层或换个形状：用带 `items: list[Item]` 字段的 model，
+用键值对 model 的列表代替 dict。
 
 无论哪种方式，解析都会先宽松、再严格：先尝试原始文本，再剥掉 markdown code fence，
 再从周围说明文字中提取第一个平衡的 JSON object/array。之后才按你的类型校验。

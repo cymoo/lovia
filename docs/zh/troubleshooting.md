@@ -27,7 +27,8 @@ enable_logging("DEBUG")
 | HTTP 404 | Base URL 是否包含端点要求的前缀，通常是 `/v1` |
 | Anthropic-compatible 端点拒绝请求体 | 模型名是否带 `anthropic:`，服务是否通过 `ANTHROPIC_BASE_URL` 配置 |
 | OpenAI-compatible 端点拒绝请求体 | 模型名是否不带前缀或带 `openai:`，服务是否通过 `OPENAI_BASE_URL` 配置 |
-| 端点拒绝原生 JSON Schema | 对需要 Prompt Fallback 的 OpenAI-compatible 端点传入 `supports_json_schema=False` |
+| 端点拒绝原生 JSON Schema | 端点需要 Prompt Fallback 时，给它的 provider 传入 `supports_json_schema=False` |
+| 端点拒绝 `strict` 工具 | 端点不接受 `strict` 字段：去掉 Tool 上的 `strict=True` |
 
 如果异常提供了 `ProviderError.status_code`、`.vendor`、`.model` 和 `.retryable`，请一并检查。
 端点方言规则详见 [Provider 与模型](providers.md)。

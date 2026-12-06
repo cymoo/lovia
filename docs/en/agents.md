@@ -34,8 +34,7 @@ off, inherit, or auto-created.
 | `settings` | `ModelSettings()` | sampling parameters forwarded to the provider |
 | `retry` | `RetryPolicy()` | provider retry posture (4 retries, jittered backoff); `None` disables |
 | `context_policy` | `Compaction()` | how the per-call view is shaped; see [Context management](context.md) |
-| `workspace` | `None` | file/shell tools scoped by a policy; see [Workspace](workspace.md) |
-| `plugins` | `[]` | capability bundles; see [Plugins](plugins.md) |
+| `plugins` | `[]` | capability bundles, set up in order; see [Plugins](plugins.md). A [Workspace](workspace.md) (file/shell tools scoped by a policy) is one: list it first |
 | `hooks` | `None` | an `AgentHooks` observing every run event; see [Observability](observability.md) |
 | `approval_handler` | `None` | programmatic approval policy; see [Tool approval](tools.md#tool-approval) |
 | `input_guardrails` / `output_guardrails` | `[]` | checks that can stop a run; see [Guardrails](guardrails.md) |
@@ -84,8 +83,8 @@ with one more fragment, leaving the original untouched.
 
 The rendered result — base + fragments + any per-run `extra_instructions`
 addendum — is what the model sees as its system prompt, observable
-afterwards as `ctx.system_prompt`. Workspace instructions, plugin
-instructions, and (for providers without native JSON-schema support) the
+afterwards as `ctx.system_prompt`. Plugin instructions (a workspace's
+among them), and (for providers without native JSON-schema support) the
 structured-output contract are appended after it by the runner.
 
 > **Dynamic prompts and provider caches.** Providers cache the prompt

@@ -49,9 +49,8 @@ from .transcribe import TranscribeFn
 
 if TYPE_CHECKING:
     from .config import ConfigRuntime
-from ..workspace import LocalWorkspace
 from .run_deps import RunDepsFn
-from .workspaces import WorkspaceSwitch
+from .workspaces import WorkspaceSwitch, workspace_config
 from .ui import ASSETS_PATH, ChatUI, build_ui_router
 
 _STATIC = Path(__file__).parent / "static"
@@ -440,15 +439,12 @@ def create_app(
     if (
         workspaces is not None
         and agents
-        and not any(
-            isinstance(getattr(a.workspace, "workspace", a.workspace), LocalWorkspace)
-            for a in agents.values()
-        )
+        and not any(workspace_config(a) is not None for a in agents.values())
     ):
         raise UserError(
             "workspaces= switches a local workspace's mode, but no served "
             "agent has one",
-            hint="give an agent workspace=Workspace.local(...), or drop workspaces=",
+            hint="give an agent plugins=[Workspace.local(...)], or drop workspaces=",
         )
 
     deps = RouterDeps(

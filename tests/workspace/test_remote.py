@@ -713,7 +713,7 @@ async def test_remote_workspace_runs_an_agent(host, tmp_path) -> None:
             text("done"),
         ]
     )
-    agent = Agent(name="far", model=provider, workspace=workspace)
+    agent = Agent(name="far", model=provider, plugins=[workspace])
     result = await Runner.run(agent, "go")
     outputs = [m.content for m in result.messages if m.role == "tool"]
     assert "remember the milk" in outputs[0]
@@ -737,7 +737,7 @@ async def test_remote_denials_and_asks_reach_the_run(host, tmp_path) -> None:
         ]
     )
     result = await Runner.run(
-        Agent(name="far", model=provider, workspace=workspace), "go"
+        Agent(name="far", model=provider, plugins=[workspace]), "go"
     )
     outputs = [m.content for m in result.messages if m.role == "tool"]
     assert "denied by policy" in outputs[0] and "outside the workspace" in outputs[0]

@@ -95,7 +95,8 @@ def test_grant_context_tells_remote_workspaces_apart(tmp_path) -> None:
     box, api = RemoteHost.ssh("box"), RemoteHost.docker("api")
 
     def context(workspace) -> str:
-        return agent_grant_context("bot", Agent(name="bot", workspace=workspace))
+        plugins = [] if workspace is None else [workspace]
+        return agent_grant_context("bot", Agent(name="bot", plugins=plugins))
 
     on_box = context(Workspace.remote(box, "/srv/app"))
     assert json.loads(on_box) == ["bot", "/srv/app", "box"]
@@ -195,7 +196,7 @@ def _agent(tmp_path: Path, *steps) -> Agent:
         name="bot",
         model=ScriptedProvider(list(steps)),
         tools=[push],
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
     )
 
 
@@ -351,7 +352,7 @@ async def test_a_grant_covers_an_mcp_tool_called_directly_or_deferred(
             ]
         ),
         tools=[mcp_tool("srv__push"), *pair],
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
     )
     async with _client(_app(agent)) as ac:
         task, _ = await _run_until_approval(ac, "s1")
@@ -395,7 +396,7 @@ def _chained_agent(tmp_path: Path, *steps) -> Agent:
         name="bot",
         model=ScriptedProvider(list(steps)),
         tools=[chain],
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
     )
 
 

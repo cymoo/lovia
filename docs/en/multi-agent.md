@@ -69,7 +69,7 @@ agent = Agent(
     name="assistant",
     model="<model>",
     plugins=[Subagents([researcher])],   # or Subagents(): clone the current
-                                         # agent (minus plugins)
+                                         # agent (minus Subagents)
 )
 result = await Runner.run(agent, "Research X and Y, then compare them.")
 ```
@@ -173,9 +173,13 @@ models=(), current_model=None)`:
   default**, so give children approval-free toolsets for unattended work.
   (Under the web UI, children become observable task sessions where a human
   *can* answer approvals — see [web delivery](web-ui.md#background-subagents).)
-- `Subagents()` with no catalog spawns a clone of the current agent with
-  `plugins` stripped — no recursive spawning, no shared plugin state;
-  model, instructions, tools, and workspace carry over.
+- `Subagents()` with no catalog spawns a clone of the current agent without
+  the `Subagents` plugin — no recursive spawning; model, instructions,
+  tools, and its other plugins (workspace, MCP, skills, todos, ...) carry
+  over. Each child run sets those plugins up for itself: an MCP server is
+  connected once per child, and a workspace opens the child a session of
+  its own — unless the agent holds a bound one (`.session()`), which parent
+  and children share.
 - `allow_fork=True` lets the model pick a second kind per spawn:
   `context="fork"` starts the current agent itself on the conversation as it
   stood before the spawning turn, then the prompt — for work that builds on

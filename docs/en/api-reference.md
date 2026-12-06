@@ -46,8 +46,7 @@ See [Running agents](running.md) for input forms and lifecycle semantics.
 | `settings` | `ModelSettings()` | Sampling and model request settings |
 | `retry` | `RetryPolicy()` | Provider retry posture; `None` disables it |
 | `context_policy` | `Compaction()` | Per-call Transcript View shaping |
-| `workspace` | `None` | Optional file and Shell capability provider |
-| `plugins` | `[]` | Plugins activated once per Run |
+| `plugins` | `[]` | Plugins activated once per Run, in order; a Workspace (file and Shell capability) is one and goes first |
 | `hooks` | `None` | `AgentHooks` event subscribers |
 | `approval_handler` | `None` | Programmatic allow/deny/ask policy for gated Tools |
 | `input_guardrails` | `[]` | Checks asked about each new user message before it enters the Run |

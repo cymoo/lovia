@@ -29,7 +29,12 @@ from lovia.web import create_app  # noqa: E402
 from lovia.web.attachments import safe_upload_name  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 from lovia.web.workspaces import WorkspaceSessions, attachment_policy  # noqa: E402
-from lovia.workspace import PathRule, Workspace, WorkspacePolicy  # noqa: E402
+from lovia.workspace import (  # noqa: E402
+    PathRule,
+    Workspace,
+    WorkspacePolicy,
+    workspace_of,
+)
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 
@@ -252,7 +257,7 @@ async def test_a_send_freshens_its_folder_for_the_sweep(tmp_path: Path) -> None:
     os.utime(folder, (an_hour_ago, an_hour_ago))
     (tmp_path / "ws").mkdir()
     agent = Agent(
-        name="bot", model=None, workspace=Workspace.local(str(tmp_path / "ws"))
+        name="bot", model=None, plugins=[Workspace.local(str(tmp_path / "ws"))]
     )
     att = Attachment(name="a.txt", mime="text/plain", kind="file")
     await user_content("see", [att], agent, folder)
@@ -267,7 +272,7 @@ def _client(tmp_path: Path, agent: Agent | None = None) -> TestClient:
     agent = agent or Agent(
         name="bot",
         model=ScriptedProvider([text("ok")] * 4),
-        workspace=Workspace.local(str(tmp_path / "ws")),
+        plugins=[Workspace.local(str(tmp_path / "ws"))],
     )
     (tmp_path / "ws").mkdir(exist_ok=True)
     store = ChatStore.sqlite(tmp_path / "data" / "chat.db")
@@ -455,7 +460,7 @@ def test_a_caller_owned_session_takes_no_upload(tmp_path: Path) -> None:
     cfg = Workspace.local(str(tmp_path / "ws"))
     (tmp_path / "ws").mkdir()
     bound = WorkspaceSessionBinding(cfg, None)  # type: ignore[arg-type]
-    agent = Agent(name="bot", model=ScriptedProvider([text("ok")]), workspace=bound)
+    agent = Agent(name="bot", model=ScriptedProvider([text("ok")]), plugins=[bound])
     with _client(tmp_path, agent) as c:
         r = _upload(c, _sid(), "a.txt")
     detail = r.json()["detail"]
@@ -577,7 +582,7 @@ def _guarded(tmp_path: Path, **kw: object) -> FastAPI:
     agent = Agent(
         name="bot",
         model=ScriptedProvider([text("ok")]),
-        workspace=Workspace.local(str(tmp_path / "ws")),
+        plugins=[Workspace.local(str(tmp_path / "ws"))],
     )
     store = ChatStore.sqlite(tmp_path / "data" / "chat.db")
     return create_app(agent, store=store, titles=False, **kw)  # type: ignore[arg-type]
@@ -760,12 +765,12 @@ def test_the_agent_reads_the_folder_and_never_writes_it(tmp_path: Path) -> None:
 
     folder = tmp_path / "attachments" / _sid()
     ws = Workspace.local(str(tmp_path / "ws"), mode="trusted")
-    writer = Agent(name="writer", model=None, workspace=ws)
+    writer = Agent(name="writer", model=None, plugins=[ws])
     guarded = with_attachments(writer, folder)
     target = (folder / "a.txt").resolve().as_posix()
-    policy = guarded.workspace.policy  # type: ignore[union-attr]
+    policy = workspace_of(guarded).policy  # type: ignore[union-attr]
     assert policy.decide_path(rel=None, abs_posix=target, op="write").action == "deny"
-    assert writer.workspace is ws  # the original is untouched
+    assert workspace_of(writer) is ws  # the original is untouched
 
 
 def test_denied_paths_still_win_over_the_read(tmp_path: Path) -> None:
@@ -781,7 +786,7 @@ async def test_a_mode_switch_keeps_the_folder_read_only(tmp_path: Path) -> None:
     ws = tmp_path / "ws"
     ws.mkdir()
     sessions = WorkspaceSessions()
-    agent = Agent(name="bot", model=None, workspace=Workspace.local(str(ws)))
+    agent = Agent(name="bot", model=None, plugins=[Workspace.local(str(ws))])
     await sessions.bind("chat", agent, folder)
     session = sessions.get("chat")
     assert session is not None
@@ -809,7 +814,7 @@ def test_a_trusted_run_cannot_overwrite_an_attachment(tmp_path: Path) -> None:
     agent = Agent(
         name="bot",
         model=prov,
-        workspace=Workspace.local(str(tmp_path / "ws"), mode="trusted"),
+        plugins=[Workspace.local(str(tmp_path / "ws"), mode="trusted")],
     )
     with _client(tmp_path, agent) as c:
         assert _upload(c, sid, "notes.txt", b"original").status_code == 200

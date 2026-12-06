@@ -169,7 +169,7 @@ Agent(..., input_guardrails=[no_card_numbers])
 - **等待中的 run。** 排队的消息连同来源和 token 一起保存和恢复。`stop_waiting` 今天把整个队列写进 Session（`waiting.py:313`）：这些消息没有经过检查，改为不写。
 - **排队的消息否决不了已经在等的工作。** resume 先完成悬空的调用，再取 mailbox（`loop.py:383`）。回答卡片时附带的消息、继续中断 run 的消息被拒时，run 照样被唤醒并继续。
 - **handoff。** 用取出那一刻的当前 agent 和它的插件的检查。想让一条规则管整个 run，就放进每个 agent 或它们共用的插件。
-- **子任务。** `agent_as_tool` 的子 agent 用它自己配置的检查。Subagents 克隆自身时保留 agent 上的检查、去掉插件（`subagents.py:440`），所以写在 agent 上的规则管得到子任务，由插件贡献的管不到。
+- **子任务。** `agent_as_tool` 的子 agent 用它自己配置的检查。Subagents 克隆自身时保留 agent 上的检查，插件里只去掉 Subagents 自己，所以写在 agent 上的规则和其他插件贡献的规则都管得到子任务。
 - **子代理的报告有三条不经过输入检查的路**，要管报告的人需要知道：`wait_subagents` 把还在队列里的报告取回、作为工具结果返回（`subagents.py:656`）；父对话已停止时 web 把报告直接写进 Session（`web/subagents.py:218`）；报告在检查中被拒后，`wait_subagents` 如实说"报告被策略拒绝"（插件监听 `InputRejected`）。前两条本次不改。
 
 **测试。** 被拒的开场输入不留快照，同一个 `run_id` 重来会再检查；被拒的 steer 不出现在 transcript、checkpoint、Session 里，run 正常结束；同批的另一条照常进入；检查中取消，队列原样保留，回合不计数；检查期间撤回的不进入，新到的留到下一回合；调用方给定的 token 出现在事件里，跨等待和自动接续不变；从空输入开始、消息全被拒的 run 不调用模型；web 新开的 run 在失败和停止时不把未通过的种子写进 Session，resume 的 run 在第一回合前停止不丢已有的内容。

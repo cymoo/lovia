@@ -30,6 +30,7 @@ from lovia.web.config import (  # noqa: E402
 )
 from lovia.web.mcp import MCPStatus  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
+from lovia.workspace import workspace_of  # noqa: E402
 
 
 def _lean() -> WebConfig:
@@ -1005,13 +1006,13 @@ def test_mode_change_rebuilds_the_agent_and_spares_a_held_copy(served) -> None:
     _add_model(client)
     deps = app.state.deps
     held = deps.agents["lovia"]  # what an in-flight run would be holding
-    assert held.workspace.policy.write == "allow"  # coding by default
+    assert workspace_of(held).policy.write == "allow"  # coding by default
     res = client.put(ASSISTANT, json={"mode": "readonly"})
     assert res.status_code == 200, res.text
     assistant = res.json()["config"]["assistant"]
     assert assistant["mode"] == assistant["effective_mode"] == "readonly"
-    assert deps.agents["lovia"].workspace.policy.write == "deny"
-    assert held.workspace.policy.write == "allow"  # untouched
+    assert workspace_of(deps.agents["lovia"]).policy.write == "deny"
+    assert workspace_of(held).policy.write == "allow"  # untouched
     saved = json.loads(runtime.loaded.path.read_text())
     assert saved["assistant"]["mode"] == "readonly"
     # What a new chat starts in.
@@ -1022,10 +1023,12 @@ def test_auto_allow_change_reaches_the_command_policy(served) -> None:
     client, _runtime, app = served
     _add_model(client)
     deps = app.state.deps
-    assert deps.agents["lovia"].workspace.policy.decide_command("ls").action == "allow"
+    policy = workspace_of(deps.agents["lovia"]).policy
+    assert policy.decide_command("ls").action == "allow"
     res = client.put(ASSISTANT, json={"auto_allow": []})
     assert res.status_code == 200, res.text
-    assert deps.agents["lovia"].workspace.policy.decide_command("ls").action == "ask"
+    policy = workspace_of(deps.agents["lovia"]).policy
+    assert policy.decide_command("ls").action == "ask"
 
 
 def test_assistant_settings_apply(served, tmp_path: Path) -> None:
@@ -1283,4 +1286,4 @@ def test_settings_save_before_any_model_and_apply_when_one_arrives(served) -> No
     assert saved["version"] == 4
     assert saved["assistant"]["mode"] == "readonly"
     _add_model(client)
-    assert app.state.deps.agents["lovia"].workspace.policy.write == "deny"
+    assert workspace_of(app.state.deps.agents["lovia"]).policy.write == "deny"

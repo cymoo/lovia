@@ -3,7 +3,7 @@
 Infrastructure (defining and running tools) lives in :mod:`lovia.tools.base`;
 the built-in tools live in their own modules and are re-exported here. The
 workspace file/shell tools read the active session from
-``RunContext.workspace`` — configure ``Agent(workspace=Workspace.local(...))``
+``RunContext.workspace`` — configure ``Agent(plugins=[Workspace.local(...)])``
 and they are added to the agent automatically.
 """
 

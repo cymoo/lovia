@@ -28,7 +28,7 @@ from lovia.web.originals import (
     file_key,
     run_facts,
 )
-from lovia.workspace import PathRule, Workspace
+from lovia.workspace import PathRule, Workspace, workspace_of
 from lovia.workspace.tools import edit_file
 
 from ..scripted_provider import call, text
@@ -66,8 +66,7 @@ def _bot(
     agent = Agent(
         name="bot",
         model=_Model(script),
-        workspace=Workspace.local(str(ws), mode=mode),
-        plugins=[plugin],
+        plugins=[Workspace.local(str(ws), mode=mode), plugin],
     )
     app = _app(agent)
     deps.append(app.state.deps)
@@ -330,12 +329,11 @@ async def test_the_approval_is_the_one_an_edit_would_get(tmp_path: Path) -> None
     agent = Agent(
         name="a",
         model=ScriptedProvider([call("restore_file", {"path": "held.txt"}), text("x")]),
-        workspace=replace(workspace, policy=policy),
-        plugins=[plugin],
+        plugins=[replace(workspace, policy=policy), plugin],
         approval_handler=deny,
     )
     await Runner.run(agent, "put it back")
-    session = await agent.workspace.open()  # type: ignore[union-attr]
+    session = await workspace_of(agent).open()  # type: ignore[union-attr]
     try:
         ctx = RunContext(deps=None, entries=[], agent=agent, workspace=session)
         (tool,) = (await plugin.setup(ctx)).tools

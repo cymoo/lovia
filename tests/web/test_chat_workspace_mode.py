@@ -32,7 +32,7 @@ def _agent(root: Path, script: list, **ws: object) -> Agent:
     return Agent(
         name="bot",
         model=ScriptedProvider(script),
-        workspace=Workspace.local(str(root), **ws),  # type: ignore[arg-type]
+        plugins=[Workspace.local(str(root), **ws)],  # type: ignore[arg-type]
     )
 
 
@@ -80,7 +80,7 @@ def test_default_build_keeps_the_agent_workspace_settings(tmp_path: Path) -> Non
         str(tmp_path), env={"A": "1"}, shell_timeout=9.0, limits=limits
     )
     built = WorkspaceSwitch().workspace(
-        Agent(name="a", workspace=base), tmp_path, "readonly"
+        Agent(name="a", plugins=[base]), tmp_path, "readonly"
     )
     assert built.policy.write == "deny"
     assert (built.root, built.env, built.shell_timeout, built.limits) == (
@@ -270,8 +270,7 @@ async def test_a_subagent_task_runs_in_its_spawning_run_mode(tmp_path: Path) -> 
     parent = Agent(
         name="bot",
         model=ScriptedProvider([call("spawn_subagent", {"prompt": "dig"}), text("ok")]),
-        plugins=[Subagents(child)],
-        workspace=Workspace.local(str(tmp_path)),
+        plugins=[Workspace.local(str(tmp_path)), Subagents(child)],
     )
     app = create_app(
         parent,
@@ -359,8 +358,8 @@ async def test_a_self_cloned_task_gets_its_own_session(tmp_path: Path) -> None:
         model=ScriptedProvider(
             [call("spawn_subagent", {"prompt": "dig"}), text("ok"), text("dug")]
         ),
-        plugins=[Subagents()],  # self-clone: the child is this agent, bound
-        workspace=Workspace.local(str(tmp_path)),
+        # self-clone: the child is this agent, bound
+        plugins=[Workspace.local(str(tmp_path)), Subagents()],
     )
     app = create_app(
         parent,
@@ -466,7 +465,7 @@ def _pausing(root: Path, mode: str, *after: object) -> Agent:
         name="bot",
         model=ScriptedProvider([call("pause", {}, call_id="c1"), *after, text("done")]),
         tools=[pause],
-        workspace=Workspace.local(str(root), mode=mode),  # type: ignore[arg-type]
+        plugins=[Workspace.local(str(root), mode=mode)],  # type: ignore[arg-type]
     )
 
 
@@ -607,13 +606,12 @@ async def test_a_switch_during_a_tasks_setup_still_reaches_it(tmp_path: Path) ->
         model=ScriptedProvider(
             [call("shell", {"command": "touch b.txt"}), text("dug")]
         ),
-        workspace=Workspace.local(str(tmp_path)),
+        plugins=[Workspace.local(str(tmp_path))],
     )
     parent = Agent(
         name="bot",
         model=ScriptedProvider([call("spawn_subagent", {"prompt": "dig"}), text("ok")]),
-        plugins=[Subagents(child)],
-        workspace=Workspace.local(str(tmp_path)),
+        plugins=[Workspace.local(str(tmp_path)), Subagents(child)],
     )
     switched: list[str] = []
 
@@ -660,7 +658,7 @@ def _asking(root: Path, mode: str, first: object) -> tuple[Agent, object, list]:
     agent = Agent(
         name="bot",
         model=ScriptedProvider([first, text("done")]),
-        workspace=Workspace.local(str(root), mode=mode),  # type: ignore[arg-type]
+        plugins=[Workspace.local(str(root), mode=mode)],  # type: ignore[arg-type]
     )
     app = create_app(
         agent, store=ChatStore.in_memory(), titles=False, workspaces=WorkspaceSwitch()
@@ -753,7 +751,7 @@ async def test_retune_changes_only_a_policy_and_never_closes(tmp_path: Path) -> 
     sessions = WorkspaceSessions()
     coding = Workspace.local(str(tmp_path), mode="coding")
     assert sessions.retune("s", coding) is False  # nothing bound yet
-    await sessions.bind("s", Agent(name="a", workspace=coding))
+    await sessions.bind("s", Agent(name="a", plugins=[coding]))
     held = sessions.get("s")
     assert held is not None
     assert sessions.retune("s", Workspace.local(str(tmp_path), mode="readonly"))

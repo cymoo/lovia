@@ -619,29 +619,39 @@ async def test_duplicate_child_names_rejected() -> None:
         Subagents([Agent(name="a", model=None), Agent(name="a", model=None)])
 
 
-async def test_self_clone_mode_strips_plugins() -> None:
+async def test_self_clone_keeps_every_plugin_but_subagents(tmp_path) -> None:
+    from lovia.plugins import Todo
+    from lovia.workspace import Workspace
+
+    (tmp_path / "a.txt").write_text("from the workspace", encoding="utf-8")
     provider = ScriptedProvider(
         [
             batch(
                 ("spawn_subagent", {"prompt": "sub work"}, "c_spawn"),
                 ("wait_subagents", {}, "c_wait"),
             ),
-            text("child answer"),  # popped by the cloned child
+            # popped by the cloned child, which has the workspace's tools
+            call("read_file", {"path": "a.txt"}, call_id="c_read"),
+            text("child answer"),
             text("parent final"),
         ]
     )
-    parent = Agent(name="bot", model=provider, plugins=[Subagents()])
+    parent = Agent(
+        name="bot",
+        model=provider,
+        plugins=[Workspace.local(str(tmp_path)), Todo(), Subagents()],
+    )
     result = await Runner.run(parent, "go")
     assert result.output == "parent final"
     wait_out = _tool_result(result.entries, "c_wait")
     assert "agent=bot-sub" in wait_out
     assert "child answer" in wait_out
-    # The clone lost the plugin: the child's model call (calls[1]) carries no
-    # subagent instructions anywhere — with no plugins and no base
-    # instructions there is not even a system message, just the prompt.
-    child_call = provider.calls[1]
-    assert child_call[0].content == "sub work"
-    assert not any("Background subagents" in (m.content or "") for m in child_call)
+    # The clone lost only this plugin: the child's model calls (calls[1:3])
+    # carry the workspace's contributions and no subagent instructions.
+    system = provider.calls[1][0].content
+    assert "## Workspace" in system and "Background subagents" not in system
+    assert "Background subagents" in provider.calls[0][0].content
+    assert any("from the workspace" in (m.content or "") for m in provider.calls[2])
 
 
 # --------------------------------------------------------------------------- #

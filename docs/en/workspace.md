@@ -12,23 +12,29 @@ agent = Agent(
     name="coder",
     instructions="Make small, targeted code changes.",
     model="<model>",
-    workspace=Workspace.local(
-        ".",
-        mode="coding",
-        readable=("~/reference-docs",),      # extra read scope outside the root
-        denied_paths=(".env*",),
-        command_rules=(
-            CommandRule("pytest", "allow"),
-            CommandRule("rm -rf", "deny"),
+    plugins=[
+        Workspace.local(
+            ".",
+            mode="coding",
+            readable=("~/reference-docs",),  # extra read scope outside the root
+            denied_paths=(".env*",),
+            command_rules=(
+                CommandRule("pytest", "allow"),
+                CommandRule("rm -rf", "deny"),
+            ),
         ),
-    ),
+    ],
 )
 ```
 
-The workspace contributes its tool bundle at run time, injects a generated
+A workspace is a [plugin](plugins.md). It contributes its tool bundle at run
+time, injects a generated
 `## Workspace` section into the system prompt (derived from the policy, so
 the prompt never promises more than the session enforces), and exposes its
-live session to custom tools as `ctx.workspace`. `mode` takes a
+live session to custom tools as `ctx.workspace`. List it first in
+`plugins`: plugins are set up in order, and one that reads `ctx.workspace`
+in its own `setup` finds it only when the workspace comes before it. An
+agent has one workspace; a second is a `UserError`. `mode` takes a
 `WorkspaceMode` (`"readonly"` / `"coding"` / `"trusted"`); denials raise
 `PermissionDeniedError` and closed-session use raises
 `WorkspaceClosedError` (both `WorkspaceError`, itself a `ToolError` — the
@@ -330,7 +336,7 @@ consume nothing, for a UI next to the model:
 - `stop_process(process_id)` — kills the group but leaves the unread output
   and the exit for the model to read.
 
-**Session lifetime is the serving layer's dial.** By default the runner
+**Session lifetime is the serving layer's dial.** By default the workspace
 opens a session per run and closes it at the run's end — fine for one-shot
 `Runner.run` scripts, where the run *is* the conversation. A serving layer
 that holds conversations open should scope the session wider by binding a
@@ -344,6 +350,13 @@ backend's session binds the same way:
 `WorkspaceSessionBinding(config, session)`. Between runs,
 `session.set_policy(policy)` changes what a held session allows without
 closing it.
+
+A custom backend (a `WorkspaceLike`) is a plugin like the built-in ones:
+give it `name = "workspace"` and a `setup` that returns
+`await setup_workspace(self, ctx)` (`lovia.workspace.setup_workspace`), which
+opens the session, sets `ctx.workspace` and contributes the backend's tools,
+instructions and reminders. `workspace_of(agent)` returns an agent's
+workspace, or `None`.
 
 A virtualenv at the workspace root (`.venv` preferred, `venv` accepted) is
 **auto-activated** for every command: its bin dir is prepended to `PATH`
@@ -419,7 +432,8 @@ results, plain frozen dataclasses — `FileContent`, `FileChange`, `EditResult`,
 
 By default each run opens a fresh session and closes it at run end; the
 `.session()` context manager above holds one open across runs
-(`close_after_run=False`) when startup cost matters.
+(`close_after_run=False`) when startup cost matters — put what it yields
+in `plugins` in place of the workspace: `Agent(plugins=[ws])`.
 
 ## Remote workspaces
 
@@ -435,7 +449,7 @@ api = RemoteHost.docker("my-api", user="dev")  # a running container
 agent = Agent(
     name="coder",
     model="<model>",
-    workspace=Workspace.remote(box, "/srv/project", mode="coding"),
+    plugins=[Workspace.remote(box, "/srv/project", mode="coding")],
 )
 ...
 await box.aclose()

@@ -809,7 +809,7 @@ app = create_app(
   `agent` 用来区分各个 Agent 自己的规则。
 - `agent_for(agent, root)` 返回在 `root` 里工作时的 Agent，负责项目相关的其余部分，比如读该目录的 `AGENTS.md`
   作为指令、加载它的技能。每次运行都调用，在设置工作区之前（它设置的工作区会被替换），不做缓存。子代理任务的
-  运行也会经过它，用的是子代理自己的名字：自克隆（不带目录的 `Subagents()`）是去掉插件的注册 Agent，名字是
+  运行也会经过它，用的是子代理自己的名字：自克隆（不带目录的 `Subagents()`）是去掉 `Subagents`、`Memory`、`Scheduling` 插件的注册 Agent（子任务不安排定时运行，它的对话也不是用户记忆），名字是
   `<name>-sub`，所以按 `agent.name` 分支的钩子要单独为它做决定。
 - `general` 是不属于任何项目的对话用的通用目录：始终在列表里、始终允许，第一次用到时才创建。`lovia web` 用的是
   `~/.lovia/workspace`。

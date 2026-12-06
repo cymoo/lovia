@@ -32,7 +32,13 @@ from lovia.web.config import runtime as runtime_module  # noqa: E402
 from lovia.web.default import default_app  # noqa: E402
 from lovia.web.originals import Originals, Version, restore_policy  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
-from lovia.workspace import PathRule, PermissionDeniedError, Workspace  # noqa: E402
+from lovia.workspace import (  # noqa: E402
+    PathRule,
+    PermissionDeniedError,
+    Workspace,
+    with_workspace,
+    workspace_of,
+)
 
 from .test_auth import TOKEN, _statuses_unread  # noqa: E402
 from .test_subagent_fork import _Model  # noqa: E402
@@ -488,10 +494,10 @@ def test_a_path_the_agent_may_not_read_is_not_restored(served: Any) -> None:
     s = served()
     v = s.keep("a.txt", b"before")
     (agent,) = s.deps.agents.values()
-    ws = agent.workspace
+    ws = workspace_of(agent)
     hidden = PathRule("a.txt", "deny", ops=frozenset({"read"}))
     policy = replace(ws.policy, path_rules=(hidden, *ws.policy.path_rules))
-    s.deps.agents["lovia"] = agent.clone(workspace=replace(ws, policy=policy))
+    s.deps.agents["lovia"] = with_workspace(agent, replace(ws, policy=policy))
     res = s.restore("a.txt", v.id)
     assert res.status_code == 403 and _code(res) == "path_denied"
     assert (s.ws / "a.txt").read_text() == "old"

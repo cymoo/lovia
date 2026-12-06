@@ -288,11 +288,13 @@ from lovia.workspace.rules import DEV_TOOLS, READ_ONLY
 agent = Agent(
     name="coder",
     model="<model>",
-    workspace=Workspace.local(
-        ".",
-        mode="coding",  # 或 "readonly"、"trusted"
-        command_rules=READ_ONLY + DEV_TOOLS + (CommandRule("gh", "ask"),),
-    ),
+    plugins=[  # 工作区放第一位
+        Workspace.local(
+            ".",
+            mode="coding",  # 或 "readonly"、"trusted"
+            command_rules=READ_ONLY + DEV_TOOLS + (CommandRule("gh", "ask"),),
+        ),
+    ],
 )
 remote = Workspace.remote(RemoteHost.ssh("box"), "/srv/project")  # 工具相同，在远端执行
 ```

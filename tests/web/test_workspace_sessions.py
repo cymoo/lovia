@@ -13,6 +13,7 @@ import sys
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -23,7 +24,12 @@ from lovia import Agent  # noqa: E402
 from lovia.web import create_app  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 from lovia.web.workspaces import WorkspaceSessions  # noqa: E402
-from lovia.workspace import LocalWorkspace, Workspace, WorkspacePolicy  # noqa: E402
+from lovia.workspace import (  # noqa: E402
+    LocalWorkspace,
+    Workspace,
+    WorkspacePolicy,
+    workspace_of,
+)
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 
@@ -68,7 +74,7 @@ def _ws_agent(root: Path, script) -> Agent:
     return Agent(
         name="bot",
         model=ScriptedProvider(script),
-        workspace=Workspace.local(str(root), mode="trusted"),
+        plugins=[Workspace.local(str(root), mode="trusted")],
     )
 
 
@@ -201,17 +207,17 @@ def test_delete_all_sessions_reaps(tmp_path) -> None:
 
 async def test_registry_binds_one_session_per_chat(tmp_path) -> None:
     ws = Workspace.local(str(tmp_path))
-    agent = Agent(name="t", model=None, workspace=ws)
+    agent = Agent(name="t", model=None, plugins=[ws])
     reg = WorkspaceSessions()
 
-    b1 = await reg.bind("chat1", agent)
-    b2 = await reg.bind("chat1", agent)
-    assert (await b1.workspace.open()) is (await b2.workspace.open())
-    assert b1.workspace.close_after_run is False
-    assert agent.workspace is ws  # original config object untouched
+    b1 = workspace_of(await reg.bind("chat1", agent))
+    b2 = workspace_of(await reg.bind("chat1", agent))
+    assert (await b1.open()) is (await b2.open())
+    assert b1.close_after_run is False
+    assert workspace_of(agent) is ws  # original config object untouched
 
-    b3 = await reg.bind("chat2", agent)
-    assert (await b3.workspace.open()) is not (await b1.workspace.open())
+    b3 = workspace_of(await reg.bind("chat2", agent))
+    assert (await b3.open()) is not (await b1.open())
 
     await reg.aclose()
     assert reg.get("chat1") is None and reg.get("chat2") is None
@@ -239,7 +245,7 @@ def test_a_remote_workspace_gets_the_same_chat_scoped_session(tmp_path) -> None:
     agent = Agent(
         name="bot",
         model=provider,
-        workspace=Workspace.remote(host, str(tmp_path), mode="trusted"),
+        plugins=[Workspace.remote(host, str(tmp_path), mode="trusted")],
     )
     try:
         with TestClient(_app(agent)) as c:
@@ -282,7 +288,7 @@ def test_a_chat_recovers_after_its_remote_connection_drops(tmp_path) -> None:
     agent = Agent(
         name="bot",
         model=provider,
-        workspace=Workspace.remote(host, str(tmp_path), mode="trusted"),
+        plugins=[Workspace.remote(host, str(tmp_path), mode="trusted")],
     )
     try:
         with TestClient(_app(agent)) as c:
@@ -305,6 +311,8 @@ def test_a_chat_recovers_after_its_remote_connection_drops(tmp_path) -> None:
 class _Backend:
     """A ``WorkspaceLike`` that is not a ``LocalWorkspace``: it stands in
     front of one, the way a backend of the caller's own would."""
+
+    name: ClassVar[str] = "workspace"
 
     local: LocalWorkspace
     policy: WorkspacePolicy
@@ -330,19 +338,19 @@ def _backend(tmp_path, mode: str = "coding") -> _Backend:
 
 async def test_registry_binds_a_custom_backend_like_a_local_one(tmp_path) -> None:
     reg = WorkspaceSessions()
-    agent = Agent(name="t", model=None, workspace=_backend(tmp_path))
+    agent = Agent(name="t", model=None, plugins=[_backend(tmp_path)])
 
-    s1 = await (await reg.bind("chat", agent)).workspace.open()
+    s1 = await workspace_of(await reg.bind("chat", agent)).open()
     start = await s1.spawn("sleep 30")
     # The next run of the chat gets the same session, process and all …
-    bound = await reg.bind("chat", agent)
-    assert (await bound.workspace.open()) is s1
-    assert bound.workspace.close_after_run is False
+    bound = workspace_of(await reg.bind("chat", agent))
+    assert (await bound.open()) is s1
+    assert bound.close_after_run is False
     assert reg.get("chat") is s1
 
     # … a mode switch keeps it and re-judges …
-    readonly = Agent(name="t", model=None, workspace=_backend(tmp_path, "readonly"))
-    assert (await (await reg.bind("chat", readonly)).workspace.open()) is s1
+    readonly = Agent(name="t", model=None, plugins=[_backend(tmp_path, "readonly")])
+    assert (await workspace_of(await reg.bind("chat", readonly)).open()) is s1
     assert s1.policy.write == "deny"
     assert not _wait_dead(start.pid, timeout=0.3)
 
@@ -351,28 +359,13 @@ async def test_registry_binds_a_custom_backend_like_a_local_one(tmp_path) -> Non
     assert _wait_dead(start.pid)
 
 
-async def test_registry_binds_a_backend_without_view_injectors(tmp_path) -> None:
-    # The runner tolerates a backend that predates ``view_injectors`` (it
-    # looks the method up); wrapping it in a binding must not take that away.
-    local = Workspace.local(str(tmp_path))
-
-    class Old:
-        close_after_run = True
-        open = staticmethod(local.open)
-        tools = staticmethod(local.tools)
-        instructions = staticmethod(local.instructions)
-
-    reg = WorkspaceSessions()
-    bound = await reg.bind("chat", Agent(name="t", model=None, workspace=Old()))
-    assert bound.workspace.view_injectors() == []
-    await reg.aclose()
-
-
 async def test_registry_reopens_when_the_policy_cannot_be_swapped(tmp_path) -> None:
     # A dataclass config whose ``policy`` is derived, not a field: there is
     # no "same config, other policy" to recognise, so a change reopens.
     @dataclass(frozen=True)
     class Derived:
+        name: ClassVar[str] = "workspace"
+
         local: LocalWorkspace
         close_after_run: bool = True
 
@@ -395,12 +388,12 @@ async def test_registry_reopens_when_the_policy_cannot_be_swapped(tmp_path) -> N
     reg = WorkspaceSessions()
     coding = Derived(Workspace.local(str(tmp_path)))
     readonly = Derived(Workspace.local(str(tmp_path), mode="readonly"))
-    s1 = await (
-        await reg.bind("c", Agent(name="t", model=None, workspace=coding))
-    ).workspace.open()
-    s2 = await (
-        await reg.bind("c", Agent(name="t", model=None, workspace=readonly))
-    ).workspace.open()
+    s1 = await workspace_of(
+        await reg.bind("c", Agent(name="t", model=None, plugins=[coding]))
+    ).open()
+    s2 = await workspace_of(
+        await reg.bind("c", Agent(name="t", model=None, plugins=[readonly]))
+    ).open()
     assert s2 is not s1 and s2.policy.write == "deny"
     await reg.aclose()
 
@@ -408,23 +401,23 @@ async def test_registry_reopens_when_the_policy_cannot_be_swapped(tmp_path) -> N
 async def test_registry_leaves_a_caller_bound_session_alone(tmp_path) -> None:
     reg = WorkspaceSessions()
     async with Workspace.local(str(tmp_path)).session() as binding:
-        agent = Agent(name="t", model=None, workspace=binding)
+        agent = Agent(name="t", model=None, plugins=[binding])
         assert (await reg.bind("chat", agent)) is agent
         assert reg.get("chat") is None
 
 
 async def test_registry_reopens_on_workspace_config_change(tmp_path) -> None:
     reg = WorkspaceSessions()
-    first = Agent(name="a", model=None, workspace=Workspace.local(str(tmp_path)))
+    first = Agent(name="a", model=None, plugins=[Workspace.local(str(tmp_path))])
     bound1 = await reg.bind("chat", first)
-    s1 = await bound1.workspace.open()
+    s1 = await workspace_of(bound1).open()
     start = await s1.spawn("sleep 30")
 
     other_root = tmp_path / "other"
     other_root.mkdir()
-    second = Agent(name="b", model=None, workspace=Workspace.local(str(other_root)))
+    second = Agent(name="b", model=None, plugins=[Workspace.local(str(other_root))])
     bound2 = await reg.bind("chat", second)
-    s2 = await bound2.workspace.open()
+    s2 = await workspace_of(bound2).open()
     assert s2 is not s1
     # The old session was closed — its background process died with it.
     assert _wait_dead(start.pid)
@@ -433,16 +426,16 @@ async def test_registry_reopens_on_workspace_config_change(tmp_path) -> None:
 
 async def test_registry_keeps_the_session_when_only_the_mode_changes(tmp_path) -> None:
     reg = WorkspaceSessions()
-    coding = Agent(name="a", model=None, workspace=Workspace.local(str(tmp_path)))
-    s1 = await (await reg.bind("chat", coding)).workspace.open()
+    coding = Agent(name="a", model=None, plugins=[Workspace.local(str(tmp_path))])
+    s1 = await workspace_of(await reg.bind("chat", coding)).open()
     start = await s1.spawn("sleep 30")
 
     readonly = Agent(
         name="a",
         model=None,
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
+        plugins=[Workspace.local(str(tmp_path), mode="readonly")],
     )
-    s2 = await (await reg.bind("chat", readonly)).workspace.open()
+    s2 = await workspace_of(await reg.bind("chat", readonly)).open()
     # Same session — the dev server it started survives the switch …
     assert s2 is s1
     assert not _wait_dead(start.pid, timeout=0.3)

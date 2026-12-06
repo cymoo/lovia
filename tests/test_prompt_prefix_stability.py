@@ -147,10 +147,10 @@ async def _drive(root: Path) -> _Recording:
         instructions="You build things.",
         model=provider,
         settings=ModelSettings(provider_options={"anthropic": {"cache_system": True}}),
-        workspace=Workspace.local(
-            str(root / "ws"), command_rules=(CommandRule("sleep", "allow"),)
-        ),
         plugins=[
+            Workspace.local(
+                str(root / "ws"), command_rules=(CommandRule("sleep", "allow"),)
+            ),
             Memory(root / "memory"),
             Todo(remind_every=1),  # fires on most calls: the tail must vary
             Skills(root / "skills"),

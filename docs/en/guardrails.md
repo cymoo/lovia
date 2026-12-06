@@ -241,7 +241,7 @@ async def goal_met(output, ctx):
                         required=False)
 
 
-agent = Agent(name="coder", model="<model>", workspace=Workspace.local("."),
+agent = Agent(name="coder", model="<model>", plugins=[Workspace.local(".")],
               output_guardrails=[goal_met], output_continue_limit=10)
 ```
 

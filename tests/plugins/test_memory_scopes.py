@@ -201,8 +201,7 @@ async def test_scope_is_resolved_at_setup_with_the_workspace_open(tmp_path) -> N
     agent = Agent(
         name="a",
         model=ScriptedProvider([text("hi")]),
-        plugins=[mem],
-        workspace=Workspace.local(str(tmp_path)),
+        plugins=[Workspace.local(str(tmp_path)), mem],
     )
     await Runner.run(agent, "hello")
     assert len(seen) == 1 and seen[0] is not None

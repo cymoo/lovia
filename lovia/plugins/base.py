@@ -5,7 +5,7 @@ The runner activates it **once per run** (via the async :meth:`Plugin.setup`,
 which receives the run's :class:`~lovia.run_context.RunContext`), so a plugin
 that needs run-scoped state simply builds a fresh store in ``setup`` and closes
 its tools/injectors over it — concurrency-safe by construction, the same way
-``workspace`` produces a fresh session per run. Keep run state inside
+a ``Workspace`` (itself a plugin) opens a fresh session per run. Keep run state inside
 ``setup``, not on the plugin object, or concurrent runs of one agent would
 share it.
 
@@ -20,8 +20,8 @@ A plugin contributes capabilities across the agent's existing extension axes via
   they neither accumulate as turns grow nor bust the cached system-prompt
   prefix. This is the mechanism behind "always re-show the current todos".
 * ``instructions`` — a static string appended to the system prompt (rendered
-  once at run start, like the agent's own instructions and ``workspace`` /
-  ``skills`` instructions).
+  once at run start, like the agent's own instructions; plugins' texts
+  follow in list order).
 * ``hooks`` — an :class:`~lovia.hooks.AgentHooks` whose handlers receive every
   run event, dispatched alongside the agent's own hooks. Lets a plugin observe
   the run (metrics, audit, notifications) without a second mechanism.
@@ -120,8 +120,13 @@ class Plugin(Protocol):
     ``ctx`` is the run's live :class:`~lovia.run_context.RunContext` — the
     same handle tools, hooks, and view injectors receive. At setup time its
     identity fields (``session_id``, ``run_id``, ``deps``) are final and
-    ``agent``/``workspace`` are the run's; ``entries`` is still empty at run
-    start, so derive nothing from it here.
+    ``agent`` is the run's; ``entries`` is still empty at run start, so
+    derive nothing from it here.
+
+    Plugins are set up in the order ``Agent.plugins`` lists them. A workspace
+    is a plugin whose ``setup`` opens the run's session and sets
+    ``ctx.workspace``, so list it first: a plugin that reads ``ctx.workspace``
+    in its own ``setup`` finds ``None`` when it comes before the workspace.
 
     ``name`` is the plugin's identity: it must be **unique** among an agent's
     plugins (the runner rejects an agent carrying two plugins of the same name)
@@ -130,7 +135,9 @@ class Plugin(Protocol):
     agent's plugins.
     """
 
-    name: str
+    # Read-only, so a frozen dataclass or a class-level name satisfies it.
+    @property
+    def name(self) -> str: ...
 
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance: ...
 

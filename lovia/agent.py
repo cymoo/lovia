@@ -43,7 +43,6 @@ if TYPE_CHECKING:
     from .plugins import Plugin
     from .runtime.result import RunHandle, RunResult
     from .tools import ToolResultRenderer
-    from .workspace.protocol import WorkspaceLike
 
 
 TDeps = TypeVar("TDeps")
@@ -143,16 +142,15 @@ class Agent(Generic[TDeps]):
     when the window is unknown. Per-call override via :meth:`Runner.run`
     wins; pass ``NoopContextPolicy()`` to disable compaction."""
 
-    workspace: "WorkspaceLike | None" = None
-    """Optional :class:`~lovia.workspace.Workspace` (or any ``WorkspaceLike``)
-    scoping file/shell tools to a directory and permission policy. Its tool
-    bundle is merged at run time and its live session is injected into
-    ``RunContext.workspace``. ``None`` = no filesystem/shell tools."""
-
     plugins: list["Plugin"] = field(default_factory=list)
     """Declarative features bundling tools, per-turn view injectors, static
     system-prompt text, hooks, and guardrails. Each is activated once per
-    run. See :mod:`lovia.plugins`."""
+    run, in list order. See :mod:`lovia.plugins`.
+
+    A :class:`~lovia.workspace.Workspace` is one of them — list it first:
+    its file/shell tools are scoped to a directory and permission policy,
+    and it fills ``RunContext.workspace``, which a later plugin's ``setup``
+    may read."""
 
     hooks: "AgentHooks | None" = None
     """Optional :class:`AgentHooks` whose handlers receive every run event.

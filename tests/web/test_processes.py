@@ -47,7 +47,7 @@ def _agent(root: Path, **kw) -> Agent:
     return Agent(
         name="bot",
         model=None,
-        workspace=Workspace.local(str(root), mode="trusted", **kw),
+        plugins=[Workspace.local(str(root), mode="trusted", **kw)],
     )
 
 
@@ -359,7 +359,7 @@ async def test_a_dropped_connection_leaves_the_record_without_output(tmp_path) -
     host = RemoteHost("far", command=(), python=f"{sys.executable} -I -S")
     agent = replace(
         _agent(tmp_path / "ws"),
-        workspace=Workspace.remote(host, str(tmp_path / "ws"), mode="trusted"),
+        plugins=[Workspace.remote(host, str(tmp_path / "ws"), mode="trusted")],
     )
     try:
         async with _world(tmp_path, agent) as w:
@@ -392,7 +392,7 @@ async def test_a_remote_hosts_times_are_shown_by_this_clock(tmp_path) -> None:
     host = RemoteHost("far", command=(), python=f"{sys.executable} -I -S")
     agent = replace(
         _agent(tmp_path / "ws"),
-        workspace=Workspace.remote(host, str(tmp_path / "ws"), mode="trusted"),
+        plugins=[Workspace.remote(host, str(tmp_path / "ws"), mode="trusted")],
     )
     try:
         async with _world(tmp_path, agent) as w:

@@ -18,7 +18,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia import Agent  # noqa: E402
-from lovia.workspace import Workspace, WorkspaceLimits  # noqa: E402
+from lovia.workspace import Workspace, WorkspaceLimits, workspace_of  # noqa: E402
 from lovia.web import create_app  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
@@ -77,7 +77,7 @@ def _seed(root: Path) -> None:
 def ws_app(tmp_path: Path):
     _seed(tmp_path)
     ws = Workspace.local(str(tmp_path), mode="coding", denied_paths=("secrets.env",))
-    bot = Agent(name="bot", model=ScriptedProvider([text("hi")]), workspace=ws)
+    bot = Agent(name="bot", model=ScriptedProvider([text("hi")]), plugins=[ws])
     plain = Agent(name="plain", model=ScriptedProvider([text("hi")]))
     return create_app(
         {"bot": bot, "plain": plain},
@@ -154,7 +154,7 @@ def test_files_says_when_the_listing_cap_cut_it(tmp_path: Path) -> None:
         (tmp_path / f"f{i}.txt").write_text("x")
     ws = Workspace.local(str(tmp_path), limits=WorkspaceLimits(max_list_results=3))
     app = create_app(
-        {"bot": Agent(name="bot", model=ScriptedProvider([text("hi")]), workspace=ws)},
+        {"bot": Agent(name="bot", model=ScriptedProvider([text("hi")]), plugins=[ws])},
         store=ChatStore.in_memory(),
         titles=False,
     )
@@ -321,7 +321,7 @@ def test_denied_paths_apply_to_the_panel(client: TestClient) -> None:
 
 
 def test_symlink_escaping_root_is_denied(client: TestClient, ws_app) -> None:
-    root = Path(ws_app.state.deps.agents["bot"].workspace.root)
+    root = Path(workspace_of(ws_app.state.deps.agents["bot"]).root)
     outside = root.parent / "outside.txt"
     outside.write_text("nope")
     (root / "sneaky.txt").symlink_to(outside)
@@ -343,7 +343,7 @@ def test_raw_image_inline(client: TestClient) -> None:
 
 
 def _put(ws_app, name: str, data: bytes) -> str:
-    root = Path(ws_app.state.deps.agents["bot"].workspace.root)
+    root = Path(workspace_of(ws_app.state.deps.agents["bot"]).root)
     (root / name).write_bytes(data)
     return name
 
@@ -439,7 +439,7 @@ def test_raw_revalidation_etag_304(client: TestClient, ws_app) -> None:
     assert r3b.status_code == 304
 
     # Changed file → validator no longer matches, full bytes again.
-    root = Path(ws_app.state.deps.agents["bot"].workspace.root)
+    root = Path(workspace_of(ws_app.state.deps.agents["bot"]).root)
     (root / "pic.png").write_bytes(PNG_BYTES + b"\x00")
     import os
 
@@ -454,8 +454,8 @@ def test_raw_revalidation_etag_304(client: TestClient, ws_app) -> None:
 
 
 def test_raw_size_cap(client: TestClient, ws_app) -> None:
-    root = Path(ws_app.state.deps.agents["bot"].workspace.root)
-    limit = ws_app.state.deps.agents["bot"].workspace.limits.max_file_read_bytes
+    root = Path(workspace_of(ws_app.state.deps.agents["bot"]).root)
+    limit = workspace_of(ws_app.state.deps.agents["bot"]).limits.max_file_read_bytes
     (root / "huge.bin").write_bytes(b"x" * (limit + 1))
     r = client.get(
         "/api/workspace/raw",
@@ -487,7 +487,7 @@ def test_chat_rejects_request_whose_attachments_are_all_invalid(
 
 
 def test_chat_accepts_a_valid_attachment(client: TestClient, ws_app) -> None:
-    root = Path(ws_app.state.deps.agents["bot"].workspace.root)
+    root = Path(workspace_of(ws_app.state.deps.agents["bot"]).root)
     (root / "uploads").mkdir(exist_ok=True)
     (root / "uploads" / "a.png").write_bytes(PNG_BYTES)
     r = client.post(

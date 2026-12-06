@@ -34,7 +34,7 @@ from ..attachments import (
 from ..errors import WebError, task_chat_read_only
 from ..media import is_preview_image, model_image_mime, preview_image_mime
 from ...parts import sniff_image_mime
-from ...workspace import WorkspaceLimits
+from ...workspace import WorkspaceLimits, workspace_of
 from ...workspace.tools import VIEW_IMAGE_MAX_BYTES
 from ...workspace.workspace import WorkspaceSessionBinding
 from ..schemas import UploadedFile
@@ -124,7 +124,7 @@ def build_attachments_router(deps: RouterDeps) -> APIRouter:
                     hint="png, jpeg, gif or webp; other files need an agent "
                     "with a workspace to read them",
                 )
-        elif isinstance(picked.workspace, WorkspaceSessionBinding):
+        elif isinstance(workspace_of(picked), WorkspaceSessionBinding):
             # One session the caller opened serves every chat of the agent:
             # a chat's folder can't be made readable (and never writable)
             # there without opening it to every other chat as well.

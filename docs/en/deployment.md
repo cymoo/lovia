@@ -31,7 +31,7 @@ from lovia.workspace import Workspace
 agent = Agent(
     name="service-agent",
     model="<model>",
-    workspace=Workspace.local("./data", mode="readonly"),
+    plugins=[Workspace.local("./data", mode="readonly")],
     default_tool_timeout=30,
     max_tool_output_chars=50_000,
 )

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Awaitable, Mapping, Protocol
+from typing import TYPE_CHECKING, Any, Awaitable, Mapping, Protocol
 
 from .policy import Verdict, WorkspacePolicy
 from .types import (
@@ -21,7 +21,8 @@ from .types import (
 )
 
 if TYPE_CHECKING:
-    from ..plugins.base import ViewInjector
+    from ..plugins.base import PluginInstance, ViewInjector
+    from ..run_context import RunContext
     from ..tools import Tool
 
 __all__ = ["ShellExecutor", "WorkspaceLike", "WorkspaceSession"]
@@ -274,14 +275,32 @@ class ShellExecutor(Protocol):
 
 
 class WorkspaceLike(Protocol):
-    """Configuration object accepted by ``Agent.workspace``."""
+    """A workspace backend's configuration: a :class:`~lovia.plugins.Plugin`
+    (``Agent(plugins=[workspace, ...])``, listed first) that also says how
+    its session opens and what it contributes.
+
+    ``name`` is ``"workspace"`` for every backend: an agent has at most one,
+    and it is how the workspace is found among an agent's plugins
+    (:func:`~lovia.workspace.workspace_of`).
+    """
+
+    @property
+    def name(self) -> str: ...
 
     # Read-only so frozen-dataclass configs (e.g. ``Workspace``) satisfy the
     # protocol. A plain ``close_after_run: bool`` would demand a *settable*
     # attribute, which a ``@dataclass(frozen=True)`` field is not.
     @property
     def close_after_run(self) -> bool:
-        """Whether the runner should close sessions it opened for a run."""
+        """Whether the run closes the session ``setup`` opened for it."""
+        ...
+
+    async def setup(self, ctx: "RunContext[Any]") -> "PluginInstance":
+        """Open the run's session, set ``ctx.workspace`` to it, and return
+        the tools, instructions and view injectors below, with an ``aclose``
+        that closes the session when ``close_after_run``. A custom backend
+        returns ``await setup_workspace(self, ctx)``
+        (:func:`~lovia.workspace.setup_workspace`)."""
         ...
 
     async def open(self) -> WorkspaceSession:
@@ -299,8 +318,7 @@ class WorkspaceLike(Protocol):
     def view_injectors(self) -> list["ViewInjector"]:
         """Per-turn view injectors contributed by this workspace.
 
-        Merged by the runner with the plugins' injectors (same transient
-        per-call-view mechanism). The local backend contributes the
+        The local backend contributes the
         background-process status reminder; return ``[]`` for none.
         """
         ...

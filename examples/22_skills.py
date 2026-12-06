@@ -46,8 +46,7 @@ async def main() -> None:
         name="SupportBot",
         instructions="You are a customer support agent.",
         model=MODEL,
-        workspace=Workspace.local(".", mode="trusted"),
-        plugins=[Skills(SKILLS_DIR)],
+        plugins=[Workspace.local(".", mode="trusted"), Skills(SKILLS_DIR)],
     )
 
     print("=" * 60)

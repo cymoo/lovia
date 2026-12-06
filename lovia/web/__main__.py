@@ -32,6 +32,7 @@ from ..agent import Agent
 from ..exceptions import UserError
 from ..http_config import DEFAULT_TIMEOUT
 from ..log_config import enable_logging
+from ..workspace import workspace_of
 from . import config as webconfig
 from .app import (
     _display_host,
@@ -602,7 +603,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                 )
                 _add_health_alias(built_app)
             for custom_agent in custom_agents:
-                _warn_if_exposed(host, custom_agent.workspace)
+                _warn_if_exposed(host, workspace_of(custom_agent))
             # stdout, not the logger: the summary must be visible at every
             # log level, while log lines keep flowing to stderr.
             print(

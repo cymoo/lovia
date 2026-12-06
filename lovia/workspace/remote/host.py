@@ -335,7 +335,7 @@ class RemoteHost:
     :meth:`aclose` it when done::
 
         box = RemoteHost.ssh("box")
-        agent = Agent(..., workspace=Workspace.remote(box, "/srv/project"))
+        agent = Agent(..., plugins=[Workspace.remote(box, "/srv/project")])
     """
 
     name: str

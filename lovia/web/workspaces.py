@@ -39,9 +39,10 @@ from ..workspace import (
     Workspace,
     WorkspaceMode,
     WorkspacePolicy,
+    workspace_of,
 )
 from ..workspace.protocol import WorkspaceLike, WorkspaceSession
-from ..workspace.workspace import WorkspaceSessionBinding
+from ..workspace.workspace import WorkspaceSessionBinding, with_workspace
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ def resolve_root(path: str | Path) -> Path:
 def workspace_config(agent: Agent[Any]) -> LocalWorkspace | None:
     """``agent``'s local-workspace config — through a session binding, whose
     ``.workspace`` is the config — or None for no or a custom workspace."""
-    ws = agent.workspace
+    ws = workspace_of(agent)
     cfg = getattr(ws, "workspace", ws)
     return cfg if isinstance(cfg, LocalWorkspace) else None
 
@@ -71,7 +72,7 @@ def files_config(agent: Agent[Any]) -> LocalWorkspace | RemoteWorkspace | None:
     """The workspace config whose files the page itself may show — the Files
     panel, an upload, an attachment — or None: a custom backend has no root
     and policy to derive a view from."""
-    ws = agent.workspace
+    ws = workspace_of(agent)
     cfg = getattr(ws, "workspace", ws)
     return cfg if isinstance(cfg, (LocalWorkspace, RemoteWorkspace)) else None
 
@@ -135,11 +136,11 @@ def with_attachments(agent: Agent[Any], folder: AttachmentFolder) -> Agent[Any]:
     """``agent`` with its workspace's policy reading ``folder`` and never
     writing it (:func:`guard_workspace`). The original is never touched; an
     agent with nothing to change comes back as is."""
-    ws = agent.workspace
+    ws = workspace_of(agent)
     guarded = guard_workspace(ws, folder)
     if guarded is ws:
         return agent
-    return agent.clone(workspace=guarded)
+    return with_workspace(agent, guarded)
 
 
 # The git reads behind the Files panel's change list and diff. The page
@@ -577,7 +578,7 @@ class WorkspaceSessions:
         folder = self._folders.get(session_id)
         if folder is not None:
             agent = with_attachments(agent, folder)
-        cfg = agent.workspace
+        cfg = workspace_of(agent)
         if cfg is None or not cfg.close_after_run:
             return agent
         cfg = self._guarded(session_id, cfg)
@@ -597,7 +598,7 @@ class WorkspaceSessions:
             if held is None:
                 held = (cfg, await cfg.open())
                 self._live[session_id] = held
-        return replace(agent, workspace=WorkspaceSessionBinding(cfg, held[1]))
+        return with_workspace(agent, WorkspaceSessionBinding(cfg, held[1]))
 
     def retune(self, session_id: str, cfg: WorkspaceLike) -> bool:
         """Judge the chat's live session by ``cfg``'s policy from now on —

@@ -179,7 +179,7 @@ async def test_an_exit_wakes_an_idle_chat(tmp_path) -> None:
     agent = Agent(
         name="bot",
         model=provider,
-        workspace=Workspace.local(str(root), mode="trusted"),
+        plugins=[Workspace.local(str(root), mode="trusted")],
     )
     deps = create_app(agent, store=ChatStore.in_memory(), titles=False).state.deps
     await deps.store.upsert(CHAT, agent="bot", title="chat")

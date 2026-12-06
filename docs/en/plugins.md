@@ -34,9 +34,14 @@ contributions into the loop's fixed slots.
 
 `ctx` is the run's live `RunContext`, the same handle tools and hooks
 receive, so a plugin can shape its contributions per session or user. At
-setup time `session_id`, `run_id`, and `deps` are final, and `agent` /
-`workspace` are the run's; `entries` is empty at run start,
-so derive nothing from it here.
+setup time `session_id`, `run_id`, and `deps` are final, and `agent` is the
+run's; `entries` is empty at run start, so derive nothing from it here.
+
+Plugins are set up in the order `plugins` lists them. A
+[Workspace](workspace.md) is a plugin too: its `setup` opens the run's
+session and sets `ctx.workspace`. List it first — a plugin that reads
+`ctx.workspace` in its own `setup` finds `None` when it comes before the
+workspace. (Tools, hooks and view injectors run later and always see it.)
 
 | `PluginInstance` field | Effect |
 | --- | --- |

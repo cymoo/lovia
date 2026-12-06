@@ -36,6 +36,7 @@ from ..workspace import (
     Workspace,
     WorkspaceError,
     WorkspaceMode,
+    workspace_of,
 )
 from ..workspace.local import LocalWorkspaceSession, instruction_files
 from ..workspace.policy import CommandRule, WorkspacePolicy
@@ -379,14 +380,22 @@ def project_agent(
     rules, :func:`resolve_instructions`) and the directory's ``.agents/skills``
     (ahead of the global skill directories) in place of the launch
     directory's. Read on every run; nothing is cached."""
-    plugins: list[Plugin] = [p for p in agent.plugins if not isinstance(p, Skills)]
-    dirs = resolve_skills_dirs(config.skills, root, quiet=True)
-    if dirs:
-        plugins.insert(0, Skills(*dirs))
     return agent.clone(
         instructions=resolve_instructions(config.assistant.instructions, root, policy),
-        plugins=plugins,
+        plugins=_with_skills(
+            agent, resolve_skills_dirs(config.skills, root, quiet=True)
+        ),
     )
+
+
+def _with_skills(agent: Agent[Any], dirs: list[Path]) -> list[Plugin]:
+    """``agent``'s plugins with its skills read from ``dirs`` instead: ahead
+    of the others, after the workspace (which stays first)."""
+    plugins: list[Plugin] = [p for p in agent.plugins if not isinstance(p, Skills)]
+    if dirs:
+        first = bool(plugins) and plugins[0] is workspace_of(agent)
+        plugins.insert(1 if first else 0, Skills(*dirs))
+    return plugins
 
 
 def remote_agent(agent: Agent[Any], config: WebConfig) -> Agent[Any]:
@@ -397,13 +406,9 @@ def remote_agent(agent: Agent[Any], config: WebConfig) -> Agent[Any]:
     files (:func:`remote_instructions`), and the global skill directories —
     the skills plugin reads this machine's disk, so the project's own stay
     unloaded (#405)."""
-    plugins: list[Plugin] = [p for p in agent.plugins if not isinstance(p, Skills)]
-    dirs = resolve_skills_dirs(config.skills, quiet=True)
-    if dirs:
-        plugins.insert(0, Skills(*dirs))
     return agent.clone(
         instructions=remote_instructions(config.assistant.instructions),
-        plugins=plugins,
+        plugins=_with_skills(agent, resolve_skills_dirs(config.skills, quiet=True)),
     )
 
 
@@ -496,7 +501,9 @@ def build_agent(
         spec.instructions, root, instructions_policy(deployment)
     )
     skills_dirs = resolve_skills_dirs(config.skills, root)
-    plugins: list[Plugin] = []
+    workspace = resolve_workspace(deployment, spec)
+    # The workspace first: a plugin's setup may read the session it opens.
+    plugins: list[Plugin] = [] if workspace is None else [workspace]
     if skills_dirs:
         plugins.append(Skills(*skills_dirs))
         log.info("loaded skills from %s", ", ".join(str(d) for d in skills_dirs))
@@ -518,7 +525,6 @@ def build_agent(
     if config.mcp or project_mcp is not None:
         book = mcp if mcp is not None else MCPBook()
         plugins.append(SettingsMCP(config.mcp, book, project=project_mcp))
-    workspace = resolve_workspace(deployment, spec)
     tools = resolve_tools(config.search, web_search=spec.search)
     vision_tool = resolve_vision_tool(provider, workspace, config.vision_profile())
     if vision_tool is not None:
@@ -541,10 +547,11 @@ def build_agent(
             retry=retry,
             context_policy=policy,
             plugins=[
-                p for p in plugins if isinstance(p, (Skills, Todo)) or p is originals
+                p
+                for p in plugins
+                if isinstance(p, (Skills, Todo)) or p is originals or p is workspace
             ],
             tools=tools,
-            workspace=workspace,
         )
         child.instruction(current_date())
         # Cap below max_background_runs (8): parent + children + scheduler
@@ -572,7 +579,6 @@ def build_agent(
         context_policy=policy,
         plugins=plugins,
         tools=tools,
-        workspace=workspace,
         output_continue_limit=GOAL_ROUNDS,
     )
     # This agent only ever runs in the bundled UI, so declare what it renders —

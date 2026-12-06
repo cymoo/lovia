@@ -635,7 +635,7 @@ async def test_a_refused_follow_up_leaves_the_task_chat_as_it_was(
     agent = Agent(
         name="bot",
         model=ScriptedProvider([]),
-        workspace=Workspace.local(str(tmp_path)),
+        plugins=[Workspace.local(str(tmp_path))],
     )
     app = create_app(
         agent, store=ChatStore.in_memory(), titles=False, workspaces=WorkspaceSwitch()
@@ -1702,6 +1702,74 @@ async def test_store_parent_id_roundtrip_and_legacy_migration(tmp_path) -> None:
     assert [r.id for r in await store.list_children("old")] == ["kid"]
 
 
+@pytest.mark.parametrize("switch", [False, True])
+async def test_a_self_clone_task_has_no_memory_or_scheduling(
+    tmp_path, switch: bool
+) -> None:
+    """The core's self-clone keeps every plugin but Subagents. As a task here
+    it also schedules nothing and writes no user memory; the rest stay."""
+    from lovia import Memory, Todo
+    from lovia.web import WorkspaceSwitch
+    from lovia.web.scheduling import Scheduling
+    from lovia.workspace import Workspace
+
+    offered: list[set[str]] = []
+
+    class Recording(ScriptedProvider):
+        async def stream(self, entries: Any, *, tools: Any = None, **kw: Any) -> Any:
+            offered.append({t["function"]["name"] for t in tools or []})
+            async for delta in super().stream(entries, tools=tools, **kw):
+                yield delta
+
+    store = ChatStore.in_memory()
+    provider = Recording([call("spawn_subagent", {"prompt": "dig"}), *[text("ok")] * 3])
+    agent = Agent(
+        name="bot",
+        model=provider,
+        plugins=[
+            Workspace.local(str(tmp_path), mode="readonly"),
+            Todo(),
+            Memory(tmp_path / "mem", index=None),
+            Scheduling(store),
+            Subagents(),
+        ],
+    )
+    app = create_app(
+        agent,
+        store=store,
+        titles=False,
+        workspaces=WorkspaceSwitch() if switch else None,
+    )
+    deps = app.state.deps
+    await deps.store.upsert(
+        "p", agent="bot", title="chat", workspace_root=str(tmp_path.resolve())
+    )
+    await deps.supervisor.start(
+        session_id="p",
+        agent=agent,
+        input="go",
+        is_new=False,
+        title_message=None,
+        autostart=True,
+        source="user",
+    )
+    task = await _task_of(deps, "p")
+
+    async def over() -> bool:
+        run = await deps.store.latest_run_for(f"subagent:{task.id}")
+        return run is not None and run.status != "running"
+
+    await _poll(over)
+    await _poll(lambda: _none(deps.supervisor.get("p")))
+    parent = offered[0]
+    assert {"remember", "schedule_run", "spawn_subagent", "todo_write"} <= parent
+    (child,) = [names for names in offered if "spawn_subagent" not in names]
+    assert not child & {"remember", "recall", "schedule_run", "start_session"}
+    assert {"todo_write", "read_file"} <= child
+    if switch:
+        await deps.workspaces.aclose()
+
+
 async def test_a_self_clone_goes_through_the_project_hook_once(tmp_path) -> None:
     """A self-clone is made from the spawning run's agent, which ``agent_for``
     has been through; the task's own run applies the hook too. A hook that
@@ -1723,8 +1791,7 @@ async def test_a_self_clone_goes_through_the_project_hook_once(tmp_path) -> None
     agent = Agent(
         name="bot",
         model=provider,
-        workspace=Workspace.local(str(tmp_path), mode="readonly"),
-        plugins=[Subagents()],
+        plugins=[Workspace.local(str(tmp_path), mode="readonly"), Subagents()],
     )
     app = create_app(
         agent,

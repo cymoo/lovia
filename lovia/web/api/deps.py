@@ -27,6 +27,7 @@ from ...session import Session
 from ...tracing import Tracer
 from ...exceptions import UserError
 from ...workspace import WorkspaceError, WorkspaceMode
+from ...workspace.workspace import with_workspace
 from ..approvals import ApprovalRegistry
 from ..errors import WebError
 from ..followups import (
@@ -548,8 +549,8 @@ class RouterDeps:
         base = workspace_config(agent)
         workspace: Any
         if base is None:
-            workspace = agent.workspace
-        elif ref is not None and ref.remote:
+            return agent
+        if ref is not None and ref.remote:
             if hooks and switch.agent_for_remote is not None:
                 agent = switch.agent_for_remote(agent, ref)
             workspace = switch.remote_workspace(source, ref, mode)
@@ -558,7 +559,7 @@ class RouterDeps:
             if hooks and switch.agent_for is not None:
                 agent = switch.agent_for(agent, where)
             workspace = switch.workspace(source, where, mode)
-        return agent.clone(workspace=workspace)
+        return with_workspace(agent, workspace)
 
     def at_root(self, agent: Agent[Any], binding: ChatBinding) -> Agent[Any]:
         """``agent`` with its workspace moved to the chat's directory, and
@@ -570,11 +571,11 @@ class RouterDeps:
             return agent
         ref = WorkspaceRef.parse(binding.root)
         if not ref.remote:
-            return agent.clone(workspace=replace(base, root=binding.root))
+            return with_workspace(agent, replace(base, root=binding.root))
         switch = self.workspace_switch
         if switch is None or switch.remote_refusal(ref) is not None:
             return agent  # not a place this server opens; the run says so
-        return agent.clone(workspace=switch.remote_workspace(agent, ref, None))
+        return with_workspace(agent, switch.remote_workspace(agent, ref, None))
 
     def run_snapshot(self, session_id: str | None) -> ChatBinding | None:
         """The binding of the run live in ``session_id``, read now; None when

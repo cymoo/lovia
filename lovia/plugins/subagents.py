@@ -726,9 +726,12 @@ class Subagents:
 
     ``Subagents([researcher, coder])`` offers a catalog the model picks from
     by ``Agent.name``; bare ``Subagents()`` spawns a clone of the *current*
-    agent with ``plugins`` stripped (no recursive spawning, no shared plugin
-    state) — everything else (model, instructions, tools,
-    workspace, hooks, guardrails) carries over.
+    agent without this plugin (no recursive spawning) — everything else
+    (model, instructions, tools, hooks, guardrails, and its other plugins:
+    workspace, MCP, skills, ...) carries over. Each child run sets those
+    plugins up for itself, so a workspace opens the child a session of its
+    own unless the agent holds a bound one (``LocalWorkspace.session()``),
+    which parent and children then share.
 
     See the module docstring for the bounded/detached lifecycle split.
     """
@@ -942,9 +945,11 @@ class Subagents:
                     f"unknown subagent {name!r} (available: {known})",
                 )
             return child
-        # Self-clone mode: the current agent minus plugins (no recursive
-        # spawning, no shared plugin state).
-        return ctx.agent.clone(name=f"{ctx.agent.name}-sub", plugins=[])
+        # Self-clone mode: the current agent without this plugin (no
+        # recursive spawning). The others stay — its workspace among them —
+        # and are set up again for the child's run.
+        kept = [p for p in ctx.agent.plugins if not isinstance(p, Subagents)]
+        return ctx.agent.clone(name=f"{ctx.agent.name}-sub", plugins=kept)
 
     async def _drive(
         self,

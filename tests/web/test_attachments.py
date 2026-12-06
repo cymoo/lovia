@@ -34,7 +34,7 @@ def _agent(root: Path, *, vision: bool) -> Agent:
     prov = ScriptedProvider([text("ok")])
     if vision:
         prov.supports_vision = True  # type: ignore[attr-defined]
-    return Agent(name="bot", model=prov, workspace=Workspace.local(str(root)))
+    return Agent(name="bot", model=prov, plugins=[Workspace.local(str(root))])
 
 
 def _seed_image(root: Path, rel: str = "pics/cat.png") -> str:
@@ -192,7 +192,7 @@ async def test_what_the_agent_is_denied_cannot_be_attached(tmp_path: Path) -> No
     agent = Agent(
         name="bot",
         model=prov,
-        workspace=Workspace.local(str(root), denied_paths=("secret.png",)),
+        plugins=[Workspace.local(str(root), denied_paths=("secret.png",))],
     )
     req = ChatRequest(
         message="see",
@@ -215,7 +215,7 @@ async def test_an_image_too_large_to_inline_is_still_attached_by_path(
     workspace = Workspace.local(
         str(tmp_path / "ws"), limits=WorkspaceLimits(max_file_read_bytes=8)
     )
-    agent = Agent(name="bot", model=prov, workspace=workspace)
+    agent = Agent(name="bot", model=prov, plugins=[workspace])
     req = ChatRequest(message="see", attachments=[_upload("cat.png")])
     parts = (await build_user_input(req, agent, folder))[0].content
     assert not any(isinstance(p, ImagePart) for p in parts)
@@ -293,7 +293,7 @@ async def test_steer_with_attachments_reaches_the_run_as_parts(
     prov = ScriptedProvider([call("block", {}, call_id="c1"), text("after")])
     prov.supports_vision = True  # type: ignore[attr-defined]
     agent = Agent(
-        name="bot", model=prov, tools=[block], workspace=Workspace.local(str(tmp_path))
+        name="bot", model=prov, tools=[block], plugins=[Workspace.local(str(tmp_path))]
     )
     store = ChatStore.sqlite(tmp_path / "data" / "chat.db")
     app = create_app(agent, titles=False, store=store)

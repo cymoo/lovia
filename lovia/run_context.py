@@ -111,9 +111,9 @@ class RunContext(Generic[TDeps]):
     independently between turns."""
 
     workspace: "WorkspaceSession | None" = None
-    """The agent's live workspace session, when the agent has
-    ``workspace=`` configured. The built-in file/shell tools read it here;
-    custom tools may too."""
+    """The run's live workspace session, set by the agent's workspace plugin
+    in its ``setup`` (``None`` without one). The built-in file/shell tools
+    read it here; custom tools and later plugins may too."""
 
     cancel_token: CancelToken = field(default_factory=CancelToken)
     """The run's cooperative cancellation signal. Always present (the runner

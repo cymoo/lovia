@@ -58,7 +58,7 @@ Every step emits events; hooks and the stream consumer see the same ones.
 | Extensions | `plugins/` | `Plugin` and the built-ins: MCP, Skills, Todo, Memory, Subagents |
 | Multi-agent | `agent_tool.py`, `plugins/subagents.py` | Agent-as-tool, background children |
 | Steering | `steering.py`, `reliability.py` | Mailbox (messages into a run), cancel token, budget, retries |
-| Workspace | `workspace/` | Policy, the session that enforces it, file and shell tools, remote hosts |
+| Workspace | `workspace/` | Policy, the session that enforces it, file and shell tools, remote hosts — attached to an agent as a plugin |
 | Web | `web/` | `supervisor.py` runs chats; `api/` is the HTTP surface; `static/` is the page, its modules in `static/js/` grouped by feature (`core/`, `ui/`, `chat/`, `render/`, `files/`, `settings/`, `sidebar/`, `schedules/`, `workspaces/`) |
 
 ## The ideas to hold on to
@@ -101,9 +101,14 @@ byte-identical from call to call and provider caches stay warm.
 
 A plugin's `setup(ctx)` runs once per run and returns what it contributes:
 tools, instructions, view injectors (transient entries added to one call's
-view), hooks, guardrails, and a cleanup. MCP, Skills, Todo, Memory and
-Subagents are all built this way. A plugin holds no control flow of its own;
-the loop does.
+view), hooks, guardrails, and a cleanup. MCP, Skills, Todo, Memory,
+Subagents and the Workspace are all built this way. A plugin holds no control
+flow of its own; the loop does.
+
+Plugins are set up in list order, with no dependency resolution. The
+workspace's `setup` opens the run's session and puts it in `ctx.workspace`,
+so it is listed first: a plugin that reads `ctx.workspace` in its own `setup`
+must come after it.
 
 ### Guardrails decide, hooks observe
 
@@ -130,7 +135,9 @@ message is application code, on the same Session.
 
 ### Workspace: one policy, two places it bites
 
-One allow / ask / deny policy covers file paths and shell commands.
+A workspace is a plugin (`Agent(plugins=[Workspace.local(...)])`); the loop
+knows nothing of it. One allow / ask / deny policy covers file paths and
+shell commands.
 
 - **`deny` is enforced in the session**, so a custom tool calling the session
   directly gets the same refusal.

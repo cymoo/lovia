@@ -434,7 +434,6 @@ async def _expand(
     model: "str | Provider",
 ) -> list[str]:
     from ...agent import Agent
-    from ...providers import ModelSettings
     from ...runner import Runner
 
     agent: Agent[Any] = Agent(
@@ -442,7 +441,6 @@ async def _expand(
         model=model,
         instructions=_EXPAND_INSTRUCTIONS,
         output_type=_ExpandedQuery,
-        settings=ModelSettings(temperature=0),
     )
     result = await Runner.run(agent, f"Query: {query}")
     terms = getattr(result.output, "terms", []) or []
@@ -455,7 +453,6 @@ async def _summarize(
     model: "str | Provider",
 ) -> str:
     from ...agent import Agent
-    from ...providers import ModelSettings
     from ...runner import Runner
 
     joined = "\n\n".join(_hit_line(h) for h in hits)
@@ -463,7 +460,6 @@ async def _summarize(
         name="memory-recall",
         model=model,
         instructions=_SUMMARIZE_INSTRUCTIONS,
-        settings=ModelSettings(temperature=0),
     )
     prompt = f"## Question\n{query}\n\n## Retrieved memories\n{joined}"
     result = await Runner.run(agent, prompt)

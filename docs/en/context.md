@@ -247,8 +247,8 @@ content. `lovia/context/policy.py` is a one-screen read.
   only the view shrinks. Runaway payloads are bounded at the source by
   [tool output truncation](tools.md#output-truncation) — that one is lossy,
   by design, and `recall_tool_result` sees the truncated version.
-- **Summaries cost a model call** on the run's own provider (temperature
-  0). Repeated summary failures trip a per-run circuit breaker (the
+- **Summaries cost a model call** on the run's own provider, with its
+  default sampling. Repeated summary failures trip a per-run circuit breaker (the
   aggressive path stays as the half-open probe; truncation covers for it
   there), and a summary that wouldn't save ≥10% is skipped. The spend is on the books — it counts in
   `RunResult.usage` and against the `RunBudget`, checked before the turn's

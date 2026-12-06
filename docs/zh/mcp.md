@@ -47,7 +47,6 @@ HTTP 服务器的客户端使用 lovia 的[代理和 TLS 设置](providers.md#�
 | `include_tools` / `exclude_tools` | `None` | 原始工具名 allowlist / denylist |
 | `permission` | `"allow"` | `"ask"` / `"deny"` / `Verdict` 或谓词；让这个服务器的每个工具都走标准[审批流程](tools.md#工具审批) |
 | `retries` / `timeout` / `max_output_chars` / `result_renderer` | `None` | 应用于每个转换工具的工具级策略（见[工具](tools.md)） |
-| `auto_reconnect` | `True` | 连接失效后自动重开，并重试调用一次 |
 | `close_after_run` | `True` | 运行结束时关闭连接 |
 
 `MCP(a, b, ...)` 接受任意数量的服务器；前缀能避免工具名冲突（冲突会像其他重复工具名一样
@@ -193,9 +192,9 @@ plugins=[MCP(
 
 ## 使用建议
 
-- **`auto_reconnect` 意味着至少执行一次。** 调用中途断开后，会在新连接上重试一次；
-  非幂等副作用（如 `create_ticket`）可能发生两次。对会修改状态的服务器，设置
-  `auto_reconnect=False`，让模型看到错误——错误会说明这次调用可能已经生效，也可能没有。
+- **连接断开后不会重开。** 被打断的调用也不会重发：服务器可能在响应返回前已经完成了工作
+  （如 `create_ticket`），工具错误会说明这一点。这次运行剩下的时间里该服务器不可用，
+  下一次运行会打开新连接；`server.session()` 的长连接由你自己重开。
 - **MCP 工具默认并发运行**，和所有工具一样。如果服务器工具会修改共享状态，它们没有天然屏障；
   可以用 `include_tools` 拆成两个服务器条目，或用 `permission="ask"` 给危险工具加门禁。
 - **`permission` 是按服务器，不是按工具。** “读工具自由，写工具门禁”的惯用做法，是把同一

@@ -3,10 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Optional
 
+import pytest
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
-from lovia import RunContext
+from lovia import RunContext, UserError
 from lovia.schema import (
     coerce_output,
     function_args_schema,
@@ -121,6 +122,29 @@ def test_schema_preserves_user_field_named_title() -> None:
     assert s["properties"]["title"] == {"type": "string"}
     assert set(s["required"]) == {"title", "body"}
     assert "title" not in s  # the schema-level annotation is still stripped
+
+
+def test_unannotated_parameter_takes_the_type_of_its_default() -> None:
+    def fn(x, n=3, ratio=0.5, flag=False, items=None):  # type: ignore[no-untyped-def]
+        return ""
+
+    schema, _ = function_args_schema(fn)
+    props = schema["properties"]
+    assert props["x"] == {"type": "string"}
+    assert props["n"] == {"default": 3, "type": "integer"}
+    assert props["ratio"] == {"default": 0.5, "type": "number"}
+    assert props["flag"] == {"default": False, "type": "boolean"}
+    assert "type" not in props["items"]  # None says nothing about the type
+    out = validate_args(fn, {"x": "a", "n": 5, "items": [1, 2]})
+    assert out["n"] == 5 and out["items"] == [1, 2]
+
+
+def test_parameter_name_pydantic_reserves_is_a_user_error() -> None:
+    def fn(model_config: str) -> str:
+        return ""
+
+    with pytest.raises(UserError, match="model_config"):
+        function_args_schema(fn)
 
 
 def test_validate_args_keeps_nested_model_instances() -> None:

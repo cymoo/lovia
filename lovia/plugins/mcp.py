@@ -30,17 +30,12 @@ Supported transports:
 
 Caveats:
 
-* Reconnect + retry is **at-least-once**: if the transport dies after the
-  server executed the call but before the response arrived, the retry runs the
-  side effect twice. Set ``auto_reconnect=False`` for non-idempotent tools.
-* A persistent connection may be reused across *sequential* runs; sharing one
-  across **concurrent** runs is unsupported — reconnection is not synchronized,
-  so overlapping reconnects can leak a transport and fail the other run's
-  in-flight calls.
-* On Python < 3.12, combining a per-tool ``timeout`` with ``auto_reconnect``
-  can leak the old transport on reconnect: ``asyncio.wait_for`` runs attempts
-  in a separate task there, and anyio transports must be closed from the task
-  that opened them. Python 3.12+ is unaffected.
+* A connection that drops is not reopened, and the call it cut is not sent
+  again: the server may have done the work before the answer could come back.
+  The tool error says so. A per-run connection is opened afresh by the next
+  run; a persistent one (``server.session()``) is the caller's to reopen.
+* Close a connection from the task that opened it: the SDK's transports
+  cancel the task that entered them when another one leaves them.
 
 Deliberate non-goals (keep the surface small): MCP prompts, resource browsing,
 sampling, OAuth, heartbeats/subscriptions, and hosted MCP.
@@ -306,14 +301,17 @@ def normalize_schema(schema: object) -> JsonObject:
 
 
 # --------------------------------------------------------------------------- #
-# Connection error classification (for auto-reconnect)
+# Connection error classification
 # --------------------------------------------------------------------------- #
+_CONNECTION_CLOSED = -32000  # mcp.types.CONNECTION_CLOSED
+
+
 def _is_connection_error(exc: BaseException) -> bool:
-    """True only for genuine transport/connection failures.
+    """True only for genuine transport/connection failures: the ones after
+    which nobody knows whether the server ran the call.
 
     Deliberately excludes cancellation, timeouts, and protocol/application
-    errors (bad params, unknown tool) — reconnecting on those would mask real
-    bugs and risk duplicate side effects.
+    errors (bad params, unknown tool), where the server answered.
     """
     if isinstance(exc, (asyncio.CancelledError, asyncio.TimeoutError, TimeoutError)):
         return False
@@ -328,7 +326,11 @@ def _is_connection_error(exc: BaseException) -> bool:
         )
     except Exception:  # noqa: BLE001 - anyio absent → fall back to stdlib types
         pass
-    return isinstance(exc, conn_types)
+    if isinstance(exc, conn_types):
+        return True
+    # What the SDK raises for a request still waiting when the stream ends:
+    # an McpError whose code is its CONNECTION_CLOSED.
+    return getattr(getattr(exc, "error", None), "code", None) == _CONNECTION_CLOSED
 
 
 # --------------------------------------------------------------------------- #
@@ -353,7 +355,6 @@ class MCPConnection:
     timeout: float | None = None
     max_output_chars: int | None = None
     result_renderer: ToolResultRenderer | None = None
-    auto_reconnect: bool = True
     close_after_run: bool = False
     defer: bool = False
     _session: Any = field(default=None, repr=False)
@@ -416,20 +417,6 @@ class MCPConnection:
             raise
         self._exit_stack = stack
         self._session = session
-
-    async def _reconnect(self) -> None:
-        # Must run in the task that opened the session: anyio transports bind
-        # their cancel scopes to the entering task (see module Caveats for the
-        # Python < 3.12 wait_for interaction).
-        old = self._exit_stack
-        self._session = None
-        self._exit_stack = None
-        if old is not None:
-            try:
-                await old.aclose()
-            except Exception:  # noqa: BLE001 - the old transport is already dead
-                pass
-        await self._open_session()
 
     def _require_session(self) -> Any:
         if self._session is None:
@@ -521,31 +508,12 @@ class MCPConnection:
         except (MCPError, asyncio.CancelledError):
             raise
         except Exception as exc:  # noqa: BLE001 - normalised into MCPError below
-            if self.auto_reconnect and _is_connection_error(exc):
-                try:
-                    await self._reconnect()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as rexc:  # noqa: BLE001 - normalised below
-                    raise MCPError(
-                        f"MCP tool {tool_name!r} failed: {exc}; "
-                        f"reconnect also failed: {rexc}",
-                        hint="The MCP server connection could not be recovered.",
-                        tool_name=tool_name,
-                    ) from rexc
-                try:
-                    return await self._invoke_once(tool_name, args)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc2:  # noqa: BLE001 - normalised below
-                    raise MCPError(
-                        f"MCP tool {tool_name!r} failed after reconnect: {exc2}",
-                        hint="The MCP server connection could not be recovered.",
-                        tool_name=tool_name,
-                    ) from exc2
             if _is_connection_error(exc):
                 # Lost mid-call: the server may have finished the work before
-                # the answer could come back.
+                # the answer could come back. Not reopened here: that would
+                # close the transport from a tool's task, which cancels the
+                # task that opened it (the run), and sending the call again
+                # could do its work twice.
                 raise MCPError(
                     f"MCP tool {tool_name!r} lost its connection to the server; "
                     "the call may or may not have taken effect",
@@ -606,7 +574,6 @@ class MCPServer:
     # ``None`` defers to the agent's ``max_tool_output_chars``.
     max_output_chars: int | None = None
     result_renderer: ToolResultRenderer | None = None
-    auto_reconnect: bool = True
     close_after_run: bool = True
     # Withhold this server's tools from the agent's tool list: the model
     # discovers them with ``search_mcp_tools`` and invokes them with
@@ -641,7 +608,6 @@ class MCPServer:
             timeout=self.timeout,
             max_output_chars=self.max_output_chars,
             result_renderer=self.result_renderer,
-            auto_reconnect=self.auto_reconnect,
             close_after_run=close_after_run,
             defer=self.defer,
         )

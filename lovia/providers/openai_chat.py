@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 import httpx
 
 from ..types import JsonObject
-from ..exceptions import ProviderError, UserError
+from ..exceptions import ContextOverflowError, LoviaError, ProviderError, UserError
 from ..transcript import (
     FinishDelta,
     TranscriptEntry,
@@ -40,6 +40,7 @@ from ._content import (
 )
 from ._http import (
     host_matches,
+    is_retryable_status,
     proxy_route,
     raise_for_provider_status,
     raise_for_transport_error,
@@ -501,6 +502,11 @@ class OpenAIChatProvider:
                         pdetails = u.get("prompt_tokens_details") or {}
                         usage.cache_read_tokens = pdetails.get("cached_tokens", 0)
 
+                    if error := event.get("error"):
+                        # An error sent inside a 200 stream (a gateway whose
+                        # upstream failed after the headers went out).
+                        raise _stream_error(error, self.model)
+
                     choices = event.get("choices") or []
                     if not choices:
                         continue
@@ -647,6 +653,29 @@ _OVERFLOW_NEEDLES = (
     "too many total text bytes",  # Bedrock-hosted models behind proxies
     "request too large",
 )
+
+
+def _stream_error(error: object, model: str | None) -> LoviaError:
+    """The exception for an ``error`` object that arrived as a stream event."""
+    detail = error if isinstance(error, dict) else {"message": str(error)}
+    message = str(detail.get("message") or detail)
+    if _is_context_overflow(400, message):
+        return ContextOverflowError(
+            f"OpenAI Chat: prompt exceeds the model's context window: {message}",
+            reported_window=window_from_error(message),
+        )
+    # Gateways put an HTTP status in ``code``; OpenAI puts a word there. With
+    # no status to go by, a failure mid-stream is most often the upstream
+    # dropping out, so it is retried like a truncated stream.
+    code = detail.get("code")
+    status = code if isinstance(code, int) and not isinstance(code, bool) else None
+    return ProviderError(
+        f"OpenAI Chat stream error: {message}",
+        vendor="openai",
+        model=model,
+        status_code=status,
+        retryable=is_retryable_status(status) if status is not None else True,
+    )
 
 
 def _is_context_overflow(status: int, body: str) -> bool:

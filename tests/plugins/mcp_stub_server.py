@@ -1,11 +1,13 @@
 """A minimal stdio MCP server speaking raw JSON-RPC — no SDK, so it serves
 whichever mcp SDK major the client side runs. Tools span two pages so the
 client's pagination is exercised, and one result per kind lovia reads fields
-from (text, tool error, image)."""
+from (text, tool error, image). A call whose arguments say ``die`` kills
+the server."""
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from typing import Any
 
@@ -35,6 +37,8 @@ PAGES: dict[str | None, tuple[list[dict[str, Any]], str | None]] = {
 
 
 def call(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    if args.get("die"):
+        os._exit(1)  # the server is gone mid-call, with no answer
     if name == "add":
         return {"content": [{"type": "text", "text": str(args["a"] + args["b"])}]}
     if name == "fail":

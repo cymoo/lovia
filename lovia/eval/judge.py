@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from ..agent import Agent
 from ..exceptions import UserError
 from ..parts import text_of
-from ..providers import ModelSettings, Provider
+from ..providers import Provider
 from ..runner import Runner
 from ..runtime.result import RunResult
 from ..transcript import InputEntry
@@ -70,7 +70,6 @@ def llm_judge(
         instructions=_INSTRUCTIONS,
         model=resolved,
         output_type=Verdict,
-        settings=ModelSettings(temperature=0.0),
     )
 
     async def check(result: RunResult) -> CheckResult:

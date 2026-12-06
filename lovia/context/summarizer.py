@@ -82,8 +82,9 @@ class LLMSummarizer:
                 fold chunks to this provider's context window when the
                 provider can report one.
             prompt: System prompt that defines what the summary must preserve.
-            settings: Provider settings for the summary call. Defaults to
-                deterministic generation with ``temperature=0``.
+            settings: Provider settings for the summary call. ``None``
+                sends the provider's own defaults: a fixed ``temperature``
+                is refused by models that reason before they answer.
             required_sections: Headings the summary must contain. A missing
                 heading triggers one corrective retry, then is accepted with
                 a warning. Pass ``None`` to disable validation (e.g. with a
@@ -91,7 +92,7 @@ class LLMSummarizer:
         """
         self.provider = provider
         self.prompt = prompt
-        self.settings = settings or ModelSettings(temperature=0)
+        self.settings = settings
         self.required_sections = required_sections
 
     async def summarize(

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+
 import httpx
 import pytest
 
@@ -11,6 +14,7 @@ from lovia.providers._http import (
     proxy_route,
     raise_for_provider_status,
     raise_for_transport_error,
+    retry_after_seconds,
 )
 from lovia.providers._sse import iter_sse_json
 
@@ -38,6 +42,49 @@ async def test_provider_http_error_populates_metadata() -> None:
     assert exc.status_code == 429
     assert exc.retryable is True
     assert exc.body == "rate limited"
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({}, None),
+        ({"retry-after": "30"}, 30.0),
+        ({"retry-after": "1.5"}, 1.5),
+        ({"retry-after-ms": "2500", "retry-after": "30"}, 2.5),
+        ({"retry-after-ms": "soon", "retry-after": "7"}, 7.0),
+        ({"retry-after": "soon"}, None),
+        ({"retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"}, 0.0),
+    ],
+)
+def test_retry_after_seconds(headers: dict[str, str], expected: float | None) -> None:
+    assert retry_after_seconds(httpx.Headers(headers)) == expected
+
+
+def test_retry_after_seconds_reads_a_date_ahead() -> None:
+    when = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=40))
+    wait = retry_after_seconds(httpx.Headers({"retry-after": when}))
+    assert wait is not None and 30 < wait <= 40
+
+
+@pytest.mark.asyncio
+async def test_provider_http_error_carries_retry_after() -> None:
+    response = httpx.Response(
+        429,
+        headers={"retry-after": "12"},
+        content=b"rate limited",
+        request=httpx.Request("POST", "https://provider.test/v1"),
+    )
+
+    with pytest.raises(ProviderError) as exc_info:
+        await raise_for_provider_status(
+            response,
+            vendor="fake",
+            model="m1",
+            label="Fake",
+            is_context_overflow=lambda status, body: False,
+        )
+
+    assert exc_info.value.retry_after == 12.0
 
 
 @pytest.mark.asyncio

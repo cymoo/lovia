@@ -103,7 +103,7 @@ llm_judge("A polite, actionable reply that proposes a concrete next step.")
 ```
 
 Under the hood it is just another check running just another agent
-(`output_type=Verdict{score, reasoning}`, temperature 0). The judge model
+(`output_type=Verdict{score, reasoning}`). The judge model
 resolves from `model=` or `$LOVIA_EVAL_JUDGE_MODEL` — never silently from
 the agent under test — and `passed = score >= threshold`. Pass a
 `ScriptedProvider` as `model` and the judge is offline too, which is how

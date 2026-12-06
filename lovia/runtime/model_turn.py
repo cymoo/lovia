@@ -253,6 +253,21 @@ def _hint_images(exc: BaseException, sent: list[TranscriptEntry]) -> None:
         exc.hint = _IMAGES_HINT
 
 
+# The longest wait a provider may ask for and get. Past it the request is
+# retried on the policy's own schedule: a run must not sleep for as long as
+# a server cares to name. The vendors' own SDKs draw the line here too.
+_RETRY_AFTER_MAX = 60.0
+
+
+def _retry_delay(retry: RetryPolicy, attempt: int, exc: BaseException) -> float:
+    """The policy's backoff, or the wait the provider asked for if longer."""
+    delay = retry.backoff_delay(attempt)
+    asked = getattr(exc, "retry_after", None)
+    if isinstance(asked, (int, float)) and 0 < asked <= _RETRY_AFTER_MAX:
+        delay = max(delay, float(asked))
+    return delay
+
+
 async def stream_with_retries(
     provider: Provider,
     input_entries: list[TranscriptEntry],
@@ -330,7 +345,7 @@ async def stream_with_retries(
             if retry is None or attempt >= max_attempts or not retry.retry_on(exc):
                 _hint_images(exc, input_entries)
                 raise
-            delay = retry.backoff_delay(attempt)
+            delay = _retry_delay(retry, attempt, exc)
             logger.warning(
                 "run.retry: provider=%s attempt=%d/%d delay=%.2fs error=%s(%s)",
                 getattr(provider, "name", repr(provider)),

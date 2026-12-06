@@ -966,6 +966,49 @@ async def test_chat_stream_without_usage_or_finish_reports_defaults() -> None:
     assert next(_deltas(deltas, FinishDelta)).reason is None
 
 
+@pytest.mark.parametrize(
+    ("error", "retryable", "status"),
+    [
+        ({"message": "upstream went away", "code": 502}, True, 502),
+        ({"message": "no such model", "code": 404}, False, 404),
+        ({"message": "The server had an error", "type": "server_error"}, True, None),
+        ("upstream went away", True, None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_chat_stream_raises_an_error_sent_inside_the_stream(
+    error: Any, retryable: bool, status: int | None
+) -> None:
+    """An ``error`` event on a 200 stream is the failure, with its own words:
+    not a truncated stream, and not an empty answer when ``[DONE]`` follows."""
+    body = _sse([{"choices": [{"delta": {"content": "par"}}]}, {"error": error}])
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=body))
+    )
+    provider = OpenAIChatProvider(model="gpt-5", api_key="sk-test", client=client)
+
+    with pytest.raises(ProviderError) as exc_info:
+        await _collect(provider.stream([InputEntry(role="user", content="hi")]))
+    said = error["message"] if isinstance(error, dict) else error
+    assert said in str(exc_info.value)
+    assert exc_info.value.retryable is retryable
+    assert exc_info.value.status_code == status
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_error_naming_the_context_window_is_an_overflow() -> None:
+    body = _sse(
+        [{"error": {"message": "maximum context length is 8192 tokens", "code": 400}}]
+    )
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=body))
+    )
+    provider = OpenAIChatProvider(model="gpt-5", api_key="sk-test", client=client)
+
+    with pytest.raises(ContextOverflowError):
+        await _collect(provider.stream([InputEntry(role="user", content="hi")]))
+
+
 @pytest.mark.asyncio
 async def test_chat_stream_truncated_without_finish_or_done_is_retryable() -> None:
     """A stream cut mid-tool-call (no finish_reason, no [DONE]) raises retryably.

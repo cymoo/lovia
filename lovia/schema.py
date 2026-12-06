@@ -28,6 +28,7 @@ import inspect
 import types
 from typing import (
     Annotated,
+    Any,
     Callable,
     Optional,
     Union,
@@ -39,6 +40,7 @@ from typing import (
 
 from pydantic import BaseModel, Field, TypeAdapter, create_model
 
+from .exceptions import UserError
 from .types import JsonObject, JsonSchema
 
 
@@ -120,11 +122,35 @@ def _iter_arg_params(
             inspect.Parameter.VAR_KEYWORD,
         ):
             continue
-        annotation = hints.get(name, str)
+        annotation = hints.get(name, _unannotated(param))
         if _is_context_annotation(annotation):
             continue
         out.append((name, param, _normalize_annotation(annotation)))
     return out
+
+
+def _unannotated(param: inspect.Parameter) -> object:
+    """The type of a parameter that has no annotation: its default's when
+    that is a plain scalar (``n=3`` takes an integer), a string when it has
+    no default, and anything otherwise (``items=None``)."""
+    if param.default is inspect.Parameter.empty:
+        return str
+    if type(param.default) in (bool, int, float, str):
+        return type(param.default)
+    return Any
+
+
+def _args_model(fn: Callable[..., object], fields: dict[str, object]) -> Any:
+    """The one-off pydantic model of ``fn``'s arguments."""
+    try:
+        return create_model(f"{fn.__name__.title()}Args", **fields)  # type: ignore[call-overload]
+    except Exception as exc:
+        raise UserError(
+            f"Cannot build an argument schema for {fn.__name__!r}: {exc}",
+            hint="A parameter name pydantic reserves (model_config, a "
+            "model_* name) or an annotation it cannot read is the usual "
+            "cause: rename the parameter, or annotate it with a supported type.",
+        ) from exc
 
 
 def model_json_schema(tp: object) -> JsonSchema:
@@ -167,7 +193,7 @@ def function_args_schema(
 
     # ``create_model`` gives us a one-off pydantic model whose JSON Schema is
     # exactly what we want for the tool's ``parameters`` field.
-    Model = create_model(f"{fn.__name__.title()}Args", **fields)  # type: ignore[call-overload]
+    Model = _args_model(fn, fields)
     schema = _strip_titles(Model.model_json_schema())
     schema.setdefault("additionalProperties", False)
     if strict:
@@ -195,7 +221,7 @@ def build_args_validator(
         fields[name] = (annotation, default)
     if not fields:
         return lambda data: {}
-    Model = create_model(f"{fn.__name__.title()}Args", **fields)  # type: ignore[call-overload]
+    Model = _args_model(fn, fields)
     names = list(fields)
 
     def validate(data: JsonObject) -> dict[str, object]:

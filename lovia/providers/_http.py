@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import NoReturn
 
 import httpx
@@ -73,9 +75,38 @@ async def raise_for_provider_status(
         model=model,
         status_code=response.status_code,
         retryable=is_retryable_status(response.status_code),
+        retry_after=retry_after_seconds(response.headers),
         body=text,
         hint=note,
     )
+
+
+def retry_after_seconds(headers: httpx.Headers) -> float | None:
+    """The wait a response asks for before the next attempt, in seconds.
+
+    Reads ``retry-after-ms`` (OpenAI, Anthropic) and then ``Retry-After``,
+    which is a number of seconds or an HTTP date. ``None`` when neither is
+    there or readable.
+    """
+    try:
+        if (ms := headers.get("retry-after-ms")) is not None:
+            return max(0.0, float(ms) / 1000)
+    except ValueError:
+        pass
+    value = headers.get("retry-after")
+    if value is None:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
 
 
 @dataclass(frozen=True)

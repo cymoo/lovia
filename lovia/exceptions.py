@@ -57,12 +57,15 @@ class ProviderError(LoviaError):
     * ``model`` — the model name that produced the error.
     * ``status_code`` — HTTP status if applicable.
     * ``retryable`` — best-effort guess at whether retrying may succeed.
+    * ``retry_after`` — seconds the provider asked to wait before the next
+      attempt (its ``Retry-After`` header), when it named any.
     """
 
     vendor: str | None = None
     model: str | None = None
     status_code: int | None = None
     retryable: bool | None = None
+    retry_after: float | None = None
 
 
 class ToolError(LoviaError):

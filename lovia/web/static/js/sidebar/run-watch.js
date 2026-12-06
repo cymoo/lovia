@@ -165,6 +165,23 @@ export function streamReopened() {
 }
 
 // ---- /api/events lifecycle stream ----------------------------------------
+// The server's lifecycle events (lovia/web/sse.py's LIFECYCLE_EVENTS, which
+// tests/web/test_protocol.py holds this to). Every one is named, and an
+// EventSource hears a named event only by its name.
+const LIFECYCLE_EVENTS = [
+  'run_started',
+  'run_finished',
+  'run_status',
+  'session_created',
+  'session_retitled',
+  'session_updated',
+  'session_deleted',
+  'session_appended',
+  'session_workspace_changed',
+  'processes_changed',
+  'config_changed',
+];
+
 /**
  * Subscribe to the server's /api/events lifecycle stream — one EventSource that
  * replaces the poll loop. No replay semantics: every open (first connect AND
@@ -187,6 +204,7 @@ export function initEventStream() {
     store.emit('events-open');
     // A run may have ended while disconnected, its run_finished missed.
     store.emit('runs-changed');
+    store.emit('lifecycle', Object.freeze({ event: 'open', data: null }));
   };
   es.onerror = () => {
     // CONNECTING → a transient drop: EventSource retries by itself and the
@@ -309,6 +327,19 @@ export function initEventStream() {
       store.emit('config-changed', JSON.parse(e.data));
     } catch { /* malformed payload — the next explicit load resyncs */ }
   });
+  // window.lovia's `lifecycle` event: each one, after the page's own handling
+  // above (listeners run in the order added).
+  for (const event of LIFECYCLE_EVENTS) {
+    es.addEventListener(event, (e) => {
+      let data;
+      try {
+        data = JSON.parse(e.data);
+      } catch {
+        return; // malformed: nothing to hand on
+      }
+      store.emit('lifecycle', Object.freeze({ event, data }));
+    });
+  }
 }
 
 // Fetches of the live runs, numbered as sent, and the newest one shown.

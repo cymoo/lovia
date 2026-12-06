@@ -160,6 +160,18 @@ export function draftRoot() {
 }
 
 /**
+ * The directory of the composer's chat: the open chat's, or the new chat's
+ * pick; null on a server without directories, for a chat with none, or one
+ * not known yet (window.lovia's state.workspaceRoot).
+ * @returns {string | null}
+ */
+export function composerRoot() {
+  if (!_list) return null;
+  const id = store.sessionId;
+  return (id ? chatRoot(id) : draftRoot()) ?? null;
+}
+
+/**
  * The directory a new chat's first message asks for; undefined for an
  * existing chat (its own applies) or a server without directories.
  */

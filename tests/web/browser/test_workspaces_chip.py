@@ -105,11 +105,17 @@ def test_picking_a_folder_moves_the_new_chat_there_and_is_kept_by_the_tab(
 ) -> None:
     site.chats()
     open_app(page, site)
+    assert page.evaluate("() => lovia.state.workspaceRoot") == site.folders["ws"]
+    page.evaluate(
+        "() => { window.roots = []; lovia.on('state', (s) => roots.push(s.workspaceRoot)); }"
+    )
     chip(page).click()
     menu(page).get_by_role("menuitemradio", name="other").click()
     expect(menu(page)).to_have_count(0)
     expect(chip(page)).to_have_text("other")
     expect(chip(page)).to_have_attribute("title", f"Workspace: {site.folders['other']}")
+    page.wait_for_function("() => roots.length > 0")
+    assert page.evaluate("() => roots") == [site.folders["other"]]
     chip(page).click()
     expect(menu(page).get_by_role("menuitemradio", name="other")).to_have_attribute(
         "aria-checked", "true"

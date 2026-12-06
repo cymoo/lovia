@@ -10,7 +10,9 @@
 // Static HTML is labelled through data-i18n / data-i18n-title / -aria /
 // -placeholder attributes, applied by applyStaticI18n(); strings built in JS
 // call t() directly. ChatUI(messages=...) overrides and extends the
-// dictionaries in i18n/. Server-provided copy (empty-state config, agent
+// dictionaries in i18n/, and scripts' lovia.addMessages goes over both
+// (adding no language: the one shown is picked before scripts load).
+// Server-provided copy (empty-state config, agent
 // instructions) is shown verbatim — the server owner localizes those.
 
 import { EN } from './i18n/en.js';
@@ -125,13 +127,72 @@ export function languages() {
 }
 
 /**
+ * Strings scripts added (`lovia.addMessages`), oldest first: over the
+ * dictionaries, a later one over an earlier one.
+ * @type {Array<{ lang: string, strings: Readonly<Record<string, string>> }>}
+ */
+const _added = [];
+
+/**
+ * A string scripts added for `key` in `lang`, the latest one.
+ * @param {string} lang
+ * @param {string} key
+ * @returns {string | undefined}
+ */
+function added(lang, key) {
+  for (let i = _added.length - 1; i >= 0; i--) {
+    const a = _added[i];
+    if (a.lang === lang && Object.hasOwn(a.strings, key)) return a.strings[key];
+  }
+  return undefined;
+}
+
+/**
+ * `lovia.addMessages`: add or override UI strings for `lang`, as
+ * `ChatUI.messages` does — but no language: strings for one the page didn't
+ * have at boot are kept, never shown. Marked static labels (data-i18n) of the
+ * keys given take the change at once; text the page drew otherwise keeps its
+ * words.
+ * @param {string} lang
+ * @param {Readonly<Record<string, string>>} strings
+ * @returns {() => void} Undo: takes these strings away again.
+ */
+export function addMessages(lang, strings) {
+  if (typeof lang !== 'string' || !lang) {
+    throw new TypeError('lovia.addMessages: expected a language code');
+  }
+  if (!strings || typeof strings !== 'object' || Array.isArray(strings)) {
+    throw new TypeError('lovia.addMessages: expected an object of strings');
+  }
+  for (const [key, value] of Object.entries(strings)) {
+    if (typeof value !== 'string') {
+      throw new TypeError(`lovia.addMessages: ${JSON.stringify(key)} is not a string`);
+    }
+  }
+  const { unknown } = mergeMessages({ en: EN }, { [lang]: strings });
+  if (unknown.length) {
+    console.warn(`lovia: lovia.addMessages has keys the UI doesn't use: ${unknown.join(', ')}`);
+  }
+  const entry = { lang, strings: Object.freeze(Object.fromEntries(Object.entries(strings))) };
+  _added.push(entry);
+  const keys = new Set(Object.keys(entry.strings));
+  if (typeof document !== 'undefined') applyStaticI18n(document, keys);
+  return () => {
+    const i = _added.indexOf(entry);
+    if (i < 0) return;
+    _added.splice(i, 1);
+    if (typeof document !== 'undefined') applyStaticI18n(document, keys);
+  };
+}
+
+/**
  * A translation for `key` in the active language, falling back to English;
  * undefined when neither has one.
  * @param {string} key
  * @returns {string | undefined}
  */
 function lookup(key) {
-  return DICTS[_lang]?.[key] ?? DICTS.en[key];
+  return added(_lang, key) ?? DICTS[_lang]?.[key] ?? added('en', key) ?? DICTS.en[key];
 }
 
 /**
@@ -167,7 +228,8 @@ const DEPLOYER_EN = pageConfig.i18n?.messages?.en ?? {};
  * @returns {string | undefined}
  */
 function markupText(key) {
-  return (_lang === 'en' ? undefined : DICTS[_lang]?.[key]) ?? DEPLOYER_EN[key];
+  return (_lang === 'en' ? undefined : added(_lang, key) ?? DICTS[_lang]?.[key])
+    ?? added('en', key) ?? DEPLOYER_EN[key];
 }
 
 /**
@@ -182,17 +244,21 @@ export function markupLabel(key, english) {
 
 /**
  * Label the marked elements under `root` for the active language — the page
- * once at boot, and markup cloned from a <template> later.
+ * once at boot, markup cloned from a <template> later, and the labels of
+ * `only` those keys when a script adds strings.
  * @param {ParentNode} [root]
+ * @param {Set<string>} [only]
  */
-export function applyStaticI18n(root = document) {
+export function applyStaticI18n(root = document, only) {
+  /** @param {string | undefined} key */
+  const text = (key) => (key && (!only || only.has(key)) ? markupText(key) : undefined);
   for (const el of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll(I18N_SELECTOR))) {
     const { i18n, i18nTitle, i18nAria, i18nPlaceholder } = el.dataset;
     let s;
-    if (i18n && (s = markupText(i18n)) !== undefined) el.textContent = s;
-    if (i18nTitle && (s = markupText(i18nTitle)) !== undefined) el.title = s;
-    if (i18nAria && (s = markupText(i18nAria)) !== undefined) el.setAttribute('aria-label', s);
-    if (i18nPlaceholder && (s = markupText(i18nPlaceholder)) !== undefined) {
+    if ((s = text(i18n)) !== undefined) el.textContent = s;
+    if ((s = text(i18nTitle)) !== undefined) el.title = s;
+    if ((s = text(i18nAria)) !== undefined) el.setAttribute('aria-label', s);
+    if ((s = text(i18nPlaceholder)) !== undefined) {
       /** @type {HTMLInputElement} */ (el).placeholder = s;
     }
   }

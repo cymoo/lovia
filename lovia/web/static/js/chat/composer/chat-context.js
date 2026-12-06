@@ -66,6 +66,11 @@ function contextModel() {
     : picked;
 }
 
+/** The model id the composer's chat runs on, or null (window.lovia's state.model). */
+export function composerModel() {
+  return contextModel().model ?? null;
+}
+
 export function updateContextMeter(usage) {
   if (!_els) return;
   const window_ = contextModel().window;

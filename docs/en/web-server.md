@@ -363,6 +363,8 @@ ui = ChatUI(
 - `default_lang` applies until the user picks a language in Settings, where
   "Automatic" returns to it. To keep users on one language, set it and hide
   the picker: `[data-part="language"] { display: none; }`.
+- A script ships its own strings with
+  [`lovia.addMessages`](#extension-scripts) instead.
 
 ### Extension scripts
 
@@ -377,7 +379,7 @@ internal. They moved into feature folders after 0.9.360:
 | --- | --- |
 | `version` | The lovia version serving the page, for feature checks |
 | `ready` | A promise that settles once the app's start is over: the page is wired up, the first chat-list request and the chat in the URL have loaded or failed, and the [view](#views) in the URL is open. It stays pending if the page finds the user signed out |
-| `state` | A frozen snapshot: `sessionId` (null for a new chat), `agent`, `theme`, `lang`, `busy` (a run is streaming in), `view` (the open [view](#views), or null). Read it again for the current one |
+| `state` | A frozen snapshot: `sessionId` (null for a new chat), `agent`, `theme`, `lang`, `busy` (a run is streaming in), `view` (the open [view](#views), or null), `workspaceRoot` (the chat's [directory](#per-chat-directories-and-permission-modes) — a new chat's pick — or null where chats have none), `mode` (the [permission mode](#per-chat-directories-and-permission-modes) it runs in: `"readonly"`, `"coding"`, `"trusted"`, or null when not known), `model` (the model id it runs on, or null). Read it again for the current one; it is the same object until a field changes, and the `state` [event](#events) says when |
 | `on(event, fn)` | Listen for an [event](#events); returns a function that stops listening |
 | `send(text)` | Send `text` as the user; while a run streams it is queued for the next turn |
 | `setDraft(text)` | Put `text` in the composer for the user to edit and send |
@@ -386,6 +388,7 @@ internal. They moved into feature folders after 0.9.360:
 | `fetch(path, init)` | `fetch` for an app route — yours, or one of the [HTTP API](http-api.md)'s: `path` starts with `/` and gets the [path prefix](#serving-under-a-path-prefix); a 401 gets the page's sign-in handling |
 | `url(path)` | The URL of an app path, path prefix included — for `<img src>`, `EventSource`, links |
 | `t(key, params)` | A UI string in the page's language, including your [own keys](#wording-and-languages) |
+| `addMessages(lang, strings)` | Add or override UI strings for `lang` from a script, as [`ChatUI(messages=)`](#wording-and-languages) does — but it adds no language: strings for one the page doesn't have are kept, never shown. Marked elements (`data-i18n`, …) of those keys take them at once; other text already drawn keeps its words, so call it at your script's top level |
 | `registerRenderer(kind, renderer)` / `getRenderer(kind)` | [UI components](#ui-components) |
 | `registerToolCard(name, card)` | [Tool cards](#tool-cards) |
 | `registerMessageAction(id, action)` / `refreshMessageActions()` | [Message actions](#message-actions) |
@@ -393,8 +396,8 @@ internal. They moved into feature folders after 0.9.360:
 | `registerView(id, view)` / `openView(target)` / `closeView()` | [Views](#views) |
 | `provideContext(key, fn)` | Add `key` to the context runs start with, read from `fn()` at send time — see [Run deps](#run-deps) |
 
-Every `register*` call, and `provideContext`, returns a function that undoes
-it, like `on`. Undoing brings back what it replaced under the same key (a
+Every `register*` call, `provideContext` and `addMessages` return a function
+that undoes it, like `on`. Undoing brings back what it replaced under the same key (a
 built-in renderer you wrapped, an earlier view), whatever order the undos
 come in.
 
@@ -446,8 +449,8 @@ include it too.
 
 ### Events
 
-Events describe what the page on screen does. A listener that throws is logged
-and doesn't stop the others.
+Events describe what the page on screen does, and `lifecycle` what the server
+reports. A listener that throws is logged and doesn't stop the others.
 
 | Event | Payload | When |
 | --- | --- | --- |
@@ -457,10 +460,15 @@ and doesn't stop the others.
 | `run-end` | `{ sessionId, status, usage }` | The chat stopped streaming it. `status`: `done` (answered), `error`, `cancelled` (stopped by the user), `detached` (the user switched chats or the connection dropped; the run may go on server-side), or `waiting` (the run suspended on an approval card; answering the card resumes it). `usage` is the answered run's token usage, else `null` |
 | `theme` | `{ theme }` | Light or dark took effect |
 | `view` | `{ view }` | A [view](#views) opened (`'exec/perf'`), or the chat came back (`null`) |
+| `state` | the new `lovia.state` | A field of `lovia.state` changed. Changes made together give one event, sent once the page's task is over — after the events above that the change raised |
+| `lifecycle` | `{ event, data }` | An event of the server's [lifecycle stream](http-api.md#lifecycle-events), after the page's own handling: `event` is its name (`run_finished`, `session_created`, …; ignore one you don't know), `data` its payload. `event: 'open'` (`data: null`): the stream (re)connected, and what happened while it was down was not sent — refetch what you show. None come while the stream is down, nor where the page polls instead (no `EventSource`, or the browser gave up on the stream) |
 
 ```js
 lovia.on('run-end', ({ status, usage }) => {
   if (status === 'done') analytics.track('reply', { tokens: usage?.total_tokens });
+});
+lovia.on('lifecycle', ({ event }) => {
+  if (event === 'open' || event === 'run_finished') refreshDashboard();
 });
 ```
 

@@ -107,6 +107,62 @@ def test_a_message_action_shows_runs_and_goes_when_undone(page: Any) -> None:
     expect(star).to_have_count(0)
 
 
+def test_state_events_follow_the_page_and_keep_one_snapshot(page: Any) -> None:
+    page.evaluate(
+        """() => {
+            window.seen = [];
+            lovia.on('state', (s) => seen.push(s));
+            window.before = lovia.state;
+        }"""
+    )
+    assert page.evaluate("() => lovia.state === window.before")  # nothing changed
+    page.evaluate("() => lovia.newChat()")
+    page.wait_for_function("() => window.seen.some((s) => s.sessionId === null)")
+    last = page.evaluate(
+        """() => ({ same: seen.at(-1) === lovia.state, frozen: Object.isFrozen(seen.at(-1)),
+                    agent: seen.at(-1).agent, model: seen.at(-1).model,
+                    mode: seen.at(-1).mode, workspaceRoot: seen.at(-1).workspaceRoot })"""
+    )
+    assert last == {
+        "same": True,
+        "frozen": True,
+        "agent": "docs",
+        "model": None,  # ScriptedProvider names no model
+        "mode": None,  # chats here pick no mode
+        "workspaceRoot": None,  # nor a directory
+    }
+
+
+def test_lifecycle_events_reach_a_script(page: Any) -> None:
+    page.evaluate(
+        "() => { window.heard = []; lovia.on('lifecycle', (e) => heard.push(e)); }"
+    )
+    page.evaluate(
+        f"""() => lovia.fetch('/api/sessions/{CHAT}', {{
+            method: 'PATCH',
+            headers: {{ 'content-type': 'application/json' }},
+            body: JSON.stringify({{ title: 'Keys, rotated' }}),
+        }})"""
+    )
+    page.wait_for_function(
+        "() => heard.some((e) => e.event === 'session_retitled')", timeout=10_000
+    )
+    retitled = page.evaluate(
+        "() => heard.find((e) => e.event === 'session_retitled').data"
+    )
+    assert retitled == {"session_id": CHAT, "title": "Keys, rotated"}
+
+
+def test_strings_a_script_adds_relabel_the_marked_elements(page: Any) -> None:
+    docs = page.locator('[data-part="sidebar-nav"] a[href="?view=docs"]')
+    expect(docs).to_contain_text("Docs index")
+    page.evaluate(
+        "() => lovia.addMessages(lovia.state.lang, { 'acme.docs': 'All the docs' })"
+    )
+    expect(docs).to_contain_text("All the docs")
+    assert page.evaluate("() => lovia.t('acme.docs')") == "All the docs"
+
+
 def test_a_draft_set_by_a_script_waits_in_the_composer(page: Any) -> None:
     page.evaluate("() => lovia.setDraft('a draft to edit')")
     expect(page.locator('[data-part="composer"] textarea')).to_have_value(

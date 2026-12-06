@@ -13,8 +13,7 @@ offline, free, and reproducibly::
     )
 
 A scripted provider **pops a shared script** — it is neither repeat- nor
-concurrency-safe. Build a fresh instance (and agent) per run; with
-:func:`lovia.eval.evaluate` pass an agent *factory* for exactly this reason.
+concurrency-safe. Build a fresh instance (and agent) per run.
 """
 
 from __future__ import annotations

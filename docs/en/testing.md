@@ -1,8 +1,7 @@
 # Testing
 
 `ScriptedProvider` replays prepared model turns so real Tools and the real
-RunLoop can be tested offline. Use [Evals](eval.md) for answer quality, Tool
-choice, or behavioral consistency.
+RunLoop can be tested offline.
 
 ```python
 from lovia import Agent, tool
@@ -81,9 +80,9 @@ the view?").
 - **Event consumers / UIs** — script a run and iterate
   `Runner.stream(...)`; deltas stream character-by-character so consumers
   see realistic fragmentation.
-- **Behavioral quality** ("does it *answer well*?") — that's
-  [evals](eval.md), which use the same `ScriptedProvider` for their offline
-  mode and real models for the live one.
+- **Behavioral quality** ("does it *answer well*?") — canned replies cannot
+  show it. Sample the real model several times and score each `RunResult`
+  with plain assertions, or with another Agent as the judge.
 - **Live smoke tests** — mark them, skip by default, run on demand (this
   repo uses `pytest -m live_provider` gated behind `LOVIA_LIVE_TESTS=1`).
 
@@ -102,7 +101,6 @@ the view?").
 
 ## See also
 
-- [Evals](eval.md) — the same double, measuring quality instead of wiring
 - [Providers](providers.md#custom-providers) — `ScriptedProvider` doubles
   as the reference `Provider` implementation
 - Example: [`10_custom_provider.py`](../../examples/10_custom_provider.py)

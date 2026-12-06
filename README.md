@@ -77,8 +77,7 @@ What the loop gives you, each a few lines away:
 - [**Guardrails**](https://cymoo.github.io/lovia/guardrails/),
   [**retries and budgets**](https://cymoo.github.io/lovia/budgets/),
   [**cancellation and steering**](https://cymoo.github.io/lovia/cancellation/),
-  and [**offline testing**](https://cymoo.github.io/lovia/testing/) with
-  [**evals**](https://cymoo.github.io/lovia/eval/).
+  and [**offline testing**](https://cymoo.github.io/lovia/testing/).
 
 **→ [Cheatsheet](https://cymoo.github.io/lovia/cheatsheet/)**, every feature in
 one snippet · [Quickstart](https://cymoo.github.io/lovia/quickstart/) ·

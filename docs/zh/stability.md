@@ -22,7 +22,6 @@
 | `lovia.stores` | |
 | `lovia.tracing` | |
 | `lovia.testing` | |
-| `lovia.eval` | |
 | `lovia.context` | Stage API 除外（见下文） |
 | `lovia.web` | 仅 Python API |
 

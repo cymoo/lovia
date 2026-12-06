@@ -417,7 +417,6 @@ def test_one_default_turn_limit_everywhere() -> None:
     import inspect
 
     from lovia import Subagents
-    from lovia.eval import Case
     from lovia.agent_tool import agent_as_tool
     from lovia.reliability import DEFAULT_MAX_TURNS
 
@@ -427,6 +426,5 @@ def test_one_default_turn_limit_everywhere() -> None:
     assert DEFAULT_MAX_TURNS == 200
     for fn in (Runner.run, Runner.stream, Agent.as_tool, agent_as_tool):
         assert default(fn) == DEFAULT_MAX_TURNS, fn
-    assert Case(input="x").max_turns == DEFAULT_MAX_TURNS
     # A child with no limit of its own inherits (Runner's, in-process).
     assert Subagents().max_turns is None

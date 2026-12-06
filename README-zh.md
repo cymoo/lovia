@@ -70,7 +70,7 @@ print(agent.run_sync("我的订单 A-1042 到哪了？").output)
 - [**护栏**](https://cymoo.github.io/lovia/zh/guardrails/)、
   [**重试与预算**](https://cymoo.github.io/lovia/zh/budgets/)、
   [**取消与运行中引导**](https://cymoo.github.io/lovia/zh/cancellation/)，
-  以及[**离线测试**](https://cymoo.github.io/lovia/zh/testing/)和[**评测**](https://cymoo.github.io/lovia/zh/eval/)。
+  以及[**离线测试**](https://cymoo.github.io/lovia/zh/testing/)。
 
 **→ [速查表](https://cymoo.github.io/lovia/zh/cheatsheet/)**：每个功能一段代码 ·
 [快速开始](https://cymoo.github.io/lovia/zh/quickstart/) ·

@@ -12,7 +12,7 @@ run inside async code; `agent` is any Agent from above.
 | `lovia.workspace` | `Workspace`, `RemoteHost`, `CommandRule`; rule bundles in `lovia.workspace.rules` |
 | `lovia.plugins.mcp` | `MCP`, `MCPServerStdio`, `MCPServerStreamableHTTP` (`lovia[mcp]`) |
 | `lovia.web` | `create_app`, `default_app`, `serve`, `ChatUI`, `ui_result` (`lovia[web]`) |
-| `lovia.testing` · `lovia.eval` | `ScriptedProvider` · `evaluate`, `Case`, checks |
+| `lovia.testing` | `ScriptedProvider` |
 
 ## The library
 
@@ -384,15 +384,13 @@ Memory("./memory", scope=lambda ctx: ctx.deps.project)  # + per-project notes an
 
 → [Memory](memory.md)
 
-### Testing and evals
+### Testing
 
 `ScriptedProvider` runs the real loop and real tools against canned model
-replies — offline and deterministic. `evaluate()` scores behavior; any
-function is a check, and the LLM judge is just another one.
+replies — offline and deterministic.
 
 ```python
 from lovia import Agent, Runner, tool
-from lovia.eval import Case, contains, evaluate, llm_judge, tool_called
 from lovia.testing import ScriptedProvider, call, text
 
 
@@ -407,18 +405,9 @@ agent = Agent(name="calc", model="<model>", tools=[add])
 # Offline: canned replies drive the real loop and the real `add`.
 offline = agent.clone(model=ScriptedProvider([call("add", {"a": 2, "b": 3}), text("5")]))
 assert (await Runner.run(offline, "What is 2 + 3?")).output == "5"
-
-# Against the real model: behavior, sampled and scored.
-report = await evaluate(agent, [
-    Case("What is the capital of France?", checks=[contains("Paris")]),
-    Case("What's 1234 + 5678?", checks=[tool_called("add")]),
-    Case("Write a haiku about spring", checks=[llm_judge("A 5-7-5 haiku about spring")],
-         samples=4, pass_threshold=0.75),
-])
-assert report.passed
 ```
 
-→ [Testing](testing.md) · [Evals](eval.md)
+→ [Testing](testing.md)
 
 ## `lovia web`
 

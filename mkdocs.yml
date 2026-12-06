@@ -100,7 +100,6 @@ plugins:
             Web server: Web 服务端
             Web UI modules: Web UI 模块
             Quality: 质量保障
-            Evals: 评测
             Testing: 测试
             Reference: 参考
             API reference: API 参考
@@ -174,7 +173,6 @@ nav:
       - HTTP API: http-api.md
   - Quality:
       - Testing: testing.md
-      - Evals: eval.md
   - Reference:
       - API reference: api-reference.md
       - Stability: stability.md

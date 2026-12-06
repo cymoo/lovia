@@ -24,7 +24,6 @@ which stored data a newer lovia still reads.
 | `lovia.stores` | |
 | `lovia.tracing` | |
 | `lovia.testing` | |
-| `lovia.eval` | |
 | `lovia.context` | Except the Stage API (see below) |
 | `lovia.web` | The Python API only |
 

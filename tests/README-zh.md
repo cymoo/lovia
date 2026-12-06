@@ -21,7 +21,6 @@ tests/
 ├── providers/             openai_chat、anthropic 适配器（含 test_live.py）
 ├── runtime/               运行循环、检查点、引导、预算
 ├── plugins/               mcp、skills、todo、memory（memory 含 live 测试）
-├── eval/                  lovia.eval 框架（含 test_live.py）
 ├── stores/ · tools/ · web/ · workspace/
 ```
 
@@ -60,7 +59,7 @@ marker 有两种使用方式。如果逐个搜索测试函数，却找不到
 设置一次 marker，该标记会应用于文件中的所有测试：
 
 ```python
-# tests/context/test_live_context.py、providers/test_live.py、eval/test_live.py、
+# tests/context/test_live_context.py、providers/test_live.py、
 # context/test_ratio_convergence.py
 pytestmark = pytest.mark.live_provider          # 标记整个模块
 ```
@@ -80,7 +79,7 @@ pytest -m "not live_provider" --collect-only -q | grep -c ::   # 其余测试
 LOVIA_LIVE_TESTS=1 pytest -m live_provider
 ```
 
-该命令会运行六个文件中的标准 live 测试，涵盖 context、providers、eval、memory
+该命令会运行五个文件中的标准 live 测试，涵盖 context、providers、memory
 和 ratio-convergence。
 
 ### 启用可选测试

@@ -1,7 +1,6 @@
 # 测试
 
 `ScriptedProvider` 按顺序回放预先写好的模型轮次，让真实 Tool 和 RunLoop 可以离线测试。
-回答质量、Tool 选择或风格稳定性应使用[评测](eval.md)。
 
 ```python
 from lovia import Agent, tool
@@ -73,8 +72,8 @@ assert "回答要简短。" in first_prompt[0].content
   [agent-as-tool](multi-agent.md) 子运行从自己的 agent provider 消费脚本；
   请给每个 agent 自己的 script。
 - **事件消费者 / UI**：脚本化一次运行并迭代 `Runner.stream(...)`；delta 按字符流出，消费者会看到实际的碎片化输出。
-- **行为质量**（“答得好吗？”）：用 [eval](eval.md)。eval 的离线模式也使用同一个
-  `ScriptedProvider`，在线模式用真实模型。
+- **行为质量**（“答得好吗？”）：脚本化回复测不出来。对真实模型多次采样，再用普通的
+  断言或另一个 Agent 当评审给 `RunResult` 打分。
 - **在线冒烟测试**：加标记，默认跳过，按需运行。本仓库使用 `pytest -m live_provider`，
   并由 `LOVIA_LIVE_TESTS=1` 控制。
 
@@ -90,6 +89,5 @@ assert "回答要简短。" in first_prompt[0].content
 
 ## 延伸阅读
 
-- [评测](eval.md)：同一个测试替身，用来度量质量，而不是验证接入是否正确
 - [Provider](providers.md#自定义-provider)：`ScriptedProvider` 也是一个可参考的 `Provider` 实现
 - 示例：[`10_custom_provider.py`](../../examples/10_custom_provider.py)（离线），以及本仓库的 `tests/` 目录

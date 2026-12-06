@@ -314,6 +314,7 @@ export const EN = {
   'ui.missing': 'No renderer for “{kind}”',
   'ui.failed': "Couldn't render this component",
   'ui.partial': 'The full data is no longer available; showing a preview.',
+  'ui.broken': 'This result was too large to show.',
   'tool.openInFiles': 'Open in Files panel',
   'tool.lines': 'Lines {start}–{end} of {total}',
   'tool.linesAll': '{total} lines',

@@ -323,6 +323,7 @@ export const ZH = {
   'ui.missing': '没有可用于“{kind}”的渲染器',
   'ui.failed': '无法渲染该组件',
   'ui.partial': '完整数据已不可用，以下仅为预览。',
+  'ui.broken': '该结果过大，无法显示。',
   'tool.openInFiles': '在文件面板中打开',
   'tool.lines': '第 {start}–{end} 行 · 共 {total} 行',
   'tool.linesAll': '共 {total} 行',

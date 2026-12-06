@@ -117,10 +117,10 @@ const {{ lovia }} = window;
 //   if (status === 'error') lovia.toast('Something went wrong', {{ type: 'error' }});
 // }});
 
-// A page of your own beside the chat, opened by a link such as
-// <a href="?view=dashboard">Dashboard</a> in the sidebar_nav block:
+// A page of your own in place of the chat, with a link in the sidebar:
 // lovia.registerView('dashboard', {{
 //   title: 'Dashboard',
+//   nav: {{ icon: 'braces' }},
 //   render(el, ctx) {{
 //     el.textContent = `Dashboard ${{ctx.path}}`; // ctx.path: ?view=dashboard/<path>
 //   }},

@@ -26,7 +26,23 @@ lovia.on('run-end', (e) => {
 });
 lovia.on('theme', (e) => void e.theme);
 lovia.on('view', (e) => void e.view);
+lovia.on('state', (s: LoviaState) => {
+  const mode: 'readonly' | 'coding' | 'trusted' | null = s.mode;
+  const root: string | null = s.workspaceRoot;
+  const model: string | null = s.model;
+  void [mode, root, model];
+});
+lovia.on('lifecycle', ({ event, data }) => {
+  const name: string = event;
+  void [name, data];
+  // @ts-expect-error — the payload's shape is the HTTP API docs', not declared
+  void data.session_id;
+});
 offChat();
+const offStrings: () => void = lovia.addMessages('en', { 'acme.hi': 'Hi {name}' });
+offStrings();
+// @ts-expect-error — strings only
+lovia.addMessages('en', { 'acme.n': 1 });
 // @ts-expect-error — not an event (renamed to 'chat')
 lovia.on('session', () => {});
 // @ts-expect-error — the chat event carries sessionId, not id
@@ -106,6 +122,7 @@ lovia.registerCommand('x', { description: 'X', run: (ctx) => void ctx.text });
 
 const dashboard: LoviaView = {
   title: 'Dashboard',
+  nav: { icon: 'braces', label: 'Stats' },
   async render(el: HTMLElement, ctx: LoviaViewContext) {
     el.textContent = ctx.path;
     return () => el.replaceChildren();

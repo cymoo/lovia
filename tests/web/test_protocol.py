@@ -173,6 +173,17 @@ def test_openapi_document_carries_every_sse_payload() -> None:
     assert set(refs) <= set(schemas)
 
 
+def test_the_page_hears_every_lifecycle_event() -> None:
+    # An EventSource hears a named event only by name: one missing from the
+    # page's list never reaches window.lovia's `lifecycle` listeners.
+    js = (
+        Path(__file__).parents[2] / "lovia/web/static/js/sidebar/run-watch.js"
+    ).read_text(encoding="utf-8")
+    listed = re.search(r"const LIFECYCLE_EVENTS = \[(.*?)\];", js, re.S)
+    assert listed
+    assert re.findall(r"'(\w+)'", listed.group(1)) == list(LIFECYCLE_EVENTS)
+
+
 def test_context_compacted_payload_tracks_the_notice() -> None:
     # The event forwards the notice whole; its type must name every field.
     notice_fields = {f.name for f in dataclasses.fields(events.CompactionNotice)}

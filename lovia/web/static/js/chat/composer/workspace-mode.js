@@ -138,7 +138,21 @@ export function modeChoices() {
 export const modeLabel = label;
 export const modeGlyph = glyphName;
 
+/**
+ * The mode the composer's chat runs in — what the chip shows — or null when
+ * not known (window.lovia's state.mode).
+ * @returns {'readonly' | 'coding' | 'trusted' | null}
+ */
+export function composerMode() {
+  const stored = offer() ? shown() : null;
+  const mode = stored === undefined ? null : effective(stored) || own();
+  return /** @type {'readonly' | 'coding' | 'trusted' | null} */ (MODES.includes(mode ?? '') ? mode : null);
+}
+
 function render() {
+  // Every change of what the chip stands for passes here; this page's own
+  // pick sends no other event (window.lovia's state check listens).
+  store.emit('mode-shown');
   if (!_root) return;
   const stored = shown();
   const runs = effective(stored);

@@ -7,7 +7,7 @@
 
 import { basePath, request } from './api.js';
 import { getRenderer, registerRenderer } from '../render/components.js';
-import { t } from './i18n.js';
+import { addMessages, t } from './i18n.js';
 import { refreshMessageActions, registerMessageAction } from '../chat/message-actions.js';
 import { registerCommand } from '../chat/composer/commands.js';
 import { pageConfig } from './page-config.js';
@@ -16,14 +16,19 @@ import { registerToolCard } from '../render/tool-cards.js';
 import { closeView, openView, registerView } from './views.js';
 
 /** The events `lovia.on` accepts. */
-export const EVENTS = Object.freeze(['chat', 'agent', 'run-start', 'run-end', 'theme', 'view']);
+export const EVENTS = Object.freeze([
+  'chat', 'agent', 'run-start', 'run-end', 'theme', 'view', 'state', 'lifecycle',
+]);
 
 /** @type {Map<string, Set<(payload: any) => void>>} */
 const listeners = new Map(EVENTS.map((name) => [name, new Set()]));
 
 const host = {
   /** @returns {LoviaState} */
-  state: () => ({ sessionId: null, agent: null, theme: 'light', lang: 'en', busy: false, view: null }),
+  state: () => ({
+    sessionId: null, agent: null, theme: 'light', lang: 'en', busy: false, view: null,
+    workspaceRoot: null, mode: null, model: null,
+  }),
   /** @param {string} _text */
   send: (_text) => {},
   /** @param {string} _text */
@@ -50,6 +55,10 @@ const MAX_TIMEOUT = 2_147_483_647;
  */
 export function configureLovia(impl) {
   Object.assign(host, impl);
+  if (impl.state) {
+    _snapshot = null;
+    _announced = currentState();
+  }
 }
 
 /**
@@ -66,6 +75,50 @@ export function emitLovia(name, payload) {
       console.error(`lovia: a "${name}" listener failed:`, err);
     }
   }
+  if (name !== 'state') checkState();
+}
+
+// ---- lovia.state and its `state` event ------------------------------------
+// The one place the event is derived: whatever may have changed a field calls
+// checkState (every lovia event, and main.js wires every internal store event
+// to it), and one check per task compares the fields. The snapshot object is
+// kept while no field changes, so `lovia.state` reads the same object then
+// (what React's useSyncExternalStore needs).
+
+/** The snapshot last handed out. @type {LoviaState | null} */
+let _snapshot = null;
+/** The snapshot the last `state` event carried. @type {LoviaState | null} */
+let _announced = null;
+let _checkQueued = false;
+
+/** @returns {LoviaState} */
+function currentState() {
+  const next = host.state();
+  const prev = _snapshot;
+  const keys = /** @type {(keyof LoviaState)[]} */ (Object.keys(next));
+  if (!prev || keys.some((k) => !Object.is(next[k], prev[k]))) {
+    _snapshot = Object.freeze({ ...next });
+  }
+  return /** @type {LoviaState} */ (_snapshot);
+}
+
+/**
+ * Something may have changed `lovia.state`: compare it once the current task
+ * is over — after the events that change raised — and send `state` if a field
+ * differs. Several calls in one task make one check.
+ */
+export function checkState() {
+  if (_checkQueued) return;
+  _checkQueued = true;
+  // A task, not a microtask: `run-end` goes out in a microtask after `busy`
+  // turns false (chat.js), and `state` must come after it.
+  setTimeout(() => {
+    _checkQueued = false;
+    const state = currentState();
+    if (state === _announced) return;
+    _announced = state;
+    emitLovia('state', state);
+  }, 0);
 }
 
 /** @type {Registry<() => unknown>} */
@@ -118,7 +171,7 @@ export const lovia = Object.freeze({
   // level stalls until the load timeout (extensions.js).
   ready,
   get state() {
-    return Object.freeze({ ...host.state() });
+    return currentState();
   },
   on(event, fn) {
     const set = listeners.get(event);
@@ -190,6 +243,7 @@ export const lovia = Object.freeze({
     return basePath() + appPath('url', path);
   },
   t,
+  addMessages,
 });
 
 export { markReady };

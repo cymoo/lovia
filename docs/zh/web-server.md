@@ -325,6 +325,7 @@ ui = ChatUI(
   文案时，元素保留自己原本的文字。
 - `default_lang` 在用户于设置里选择语言之前生效，选"自动"即回到它。想让用户固定使用一种
   语言，就设置它并隐藏语言选项：`[data-part="language"] { display: none; }`。
+- 脚本自带的文案改用 [`lovia.addMessages`](#扩展脚本) 添加。
 
 ### 扩展脚本
 
@@ -337,7 +338,7 @@ ui = ChatUI(
 | --- | --- |
 | `version` | 提供页面的 lovia 版本，用于特性检测 |
 | `ready` | 应用启动结束时兑现的 promise：页面已就绪，首次的对话列表请求和 URL 指定的对话都已加载完（或失败），URL 指定的[视图](#视图)已打开。页面发现用户未登录时一直挂起 |
-| `state` | 冻结的快照：`sessionId`（新对话为 null）、`agent`、`theme`、`lang`、`busy`（是否有运行正在流式输出）、`view`（打开的[视图](#视图)，没有时为 null）。需要最新值时重新读取 |
+| `state` | 冻结的快照：`sessionId`（新对话为 null）、`agent`、`theme`、`lang`、`busy`（是否有运行正在流式输出）、`view`（打开的[视图](#视图)，没有时为 null）、`workspaceRoot`（对话的[目录](#每个对话的目录和权限模式)，新对话为它选定的目录；对话没有目录时为 null）、`mode`（对话运行所用的[权限模式](#每个对话的目录和权限模式)：`"readonly"`、`"coding"`、`"trusted"`，未知时为 null）、`model`（对话运行所用的模型 id，未知时为 null）。需要最新值时重新读取；字段不变时读到的是同一个对象，变了会有 `state` [事件](#事件) |
 | `on(event, fn)` | 监听[事件](#事件)；返回一个取消监听的函数 |
 | `send(text)` | 以用户身份发送 `text`；有运行在进行时，会排队到下一轮 |
 | `setDraft(text)` | 把 `text` 放进输入框，由用户修改后发送 |
@@ -346,6 +347,7 @@ ui = ChatUI(
 | `fetch(path, init)` | 用来请求应用路由（你自己的，或 [HTTP API](http-api.md) 的）的 `fetch`：`path` 以 `/` 开头，会加上[路径前缀](#部署在路径前缀下)；遇到 401 时走页面的登录处理 |
 | `url(path)` | 应用内路径对应的 URL，已加上路径前缀，用于 `<img src>`、`EventSource`、链接 |
 | `t(key, params)` | 当前语言下的界面文案，包括你[自己的 key](#文案与语言) |
+| `addMessages(lang, strings)` | 由脚本为 `lang` 添加或覆盖界面文案，效果同 [`ChatUI(messages=)`](#文案与语言)，但不会新增语言：页面没有的语言，文案会被保留但不会显示。带标记（`data-i18n` 等）且 key 在其中的元素会立即换上新文案；其他已经画出的文字不变，所以请在脚本顶层调用 |
 | `registerRenderer(kind, renderer)` / `getRenderer(kind)` | [UI 组件](#ui-组件) |
 | `registerToolCard(name, card)` | [工具卡片](#工具卡片) |
 | `registerMessageAction(id, action)` / `refreshMessageActions()` | [消息操作](#消息操作) |
@@ -353,7 +355,7 @@ ui = ChatUI(
 | `registerView(id, view)` / `openView(target)` / `closeView()` | [视图](#视图) |
 | `provideContext(key, fn)` | 把 `key` 加进运行开始时的上下文，发送时读取 `fn()` 的值，见[运行依赖](#运行依赖) |
 
-所有 `register*` 调用和 `provideContext` 都会返回一个撤销函数，用法和 `on` 一样。撤销后，会恢复同一个
+所有 `register*` 调用、`provideContext` 和 `addMessages` 都会返回一个撤销函数，用法和 `on` 一样。撤销后，会恢复同一个
 key 下被它替换掉的那一项（比如你包装过的内置渲染器、更早注册的视图）；不管按什么顺序撤销，结果都对。
 
 所有 `register*` 调用都按同一规则检查传入的对象：不认识的字段会抛出 `TypeError` 并指出字段名（像
@@ -396,7 +398,7 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 
 ### 事件
 
-事件描述的是屏幕上这个页面的动静。抛出异常的监听器会被记录下来，不影响其他监听器。
+事件描述的是屏幕上这个页面的动静，`lifecycle` 则转述服务端的通知。抛出异常的监听器会被记录下来，不影响其他监听器。
 
 | 事件 | payload | 触发时机 |
 | --- | --- | --- |
@@ -406,10 +408,15 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 | `run-end` | `{ sessionId, status, usage }` | 对话不再流式输出这次运行。`status`：`done`（已回答）、`error`、`cancelled`（用户停止）、`detached`（用户切换了对话或连接断开，服务端可能还在运行）或 `waiting`（运行因审批卡片而暂停，回答卡片即可续跑）。`usage` 是已回答运行的 token 用量，否则为 `null` |
 | `theme` | `{ theme }` | 浅色或深色主题生效 |
 | `view` | `{ view }` | 打开了一个[视图](#视图)（如 `'exec/perf'`），或回到了对话（`null`） |
+| `state` | 新的 `lovia.state` | `lovia.state` 的某个字段变了。一起发生的变化只触发一次，在页面当前任务结束后发出——排在这次变化引起的上述事件之后 |
+| `lifecycle` | `{ event, data }` | 服务端[生命周期事件流](http-api.md#生命周期事件)的一个事件，在页面自己处理完之后转发：`event` 是事件名（`run_finished`、`session_created` 等；不认识的请忽略），`data` 是它的 payload。`event: 'open'`（`data: null`）表示事件流（重新）连上了，断开期间发生的事没有补发——请重新拉取你展示的数据。事件流断开时不会有事件；页面改用轮询时（没有 `EventSource`，或浏览器放弃了事件流）也不会有 |
 
 ```js
 lovia.on('run-end', ({ status, usage }) => {
   if (status === 'done') analytics.track('reply', { tokens: usage?.total_tokens });
+});
+lovia.on('lifecycle', ({ event }) => {
+  if (event === 'open' || event === 'run_finished') refreshDashboard();
 });
 ```
 
@@ -552,18 +559,13 @@ lovia.registerCommand('ticket', {
 
 ### 视图
 
-视图是你自己的页面，显示在主区域、替代聊天：仪表盘、配置表单、记录列表……注册之后放一个链接，
-普通链接就能打开它：
-
-```html+jinja
-{% block sidebar_nav %}
-<a href="?view=dashboard">仪表盘</a>
-{% endblock %}
-```
+视图是你自己的页面，显示在主区域、替代聊天：仪表盘、配置表单、记录列表……注册它；带上 `nav`，
+侧栏里就有一个指向它的链接：
 
 ```js
 lovia.registerView('dashboard', {
   title: '仪表盘',
+  nav: { icon: 'braces' },
   async render(el, ctx) {
     const res = await lovia.fetch('/acme/stats');
     el.replaceChildren(drawStats(await res.json(), { tab: ctx.path }));
@@ -576,7 +578,16 @@ lovia.registerView('dashboard', {
 | `view` 字段 | 说明 |
 | --- | --- |
 | `title` | 视图打开时顶栏显示的标题 |
+| `nav` | `{ icon, label }`，两项都可省略：在侧栏放一个指向该视图的链接，样式和内置导航项一样，排在内置项和模板 `sidebar_nav` 里的链接之后，按视图注册的先后排列。`label` 默认取 `title`。`icon` 是内置图标名或 SVG 标记，规则同[消息操作](#消息操作)；没有图标的项在侧栏收起时不显示。撤销注册时链接一并移除 |
 | `render(el, ctx)` | 把视图画进 `el`，每次打开、子路径每次变化时调用。可以是 async，可以返回清理函数。`ctx.path` 是 `?view=<id>/<path>` 里 id 之后的部分（没有时为 `''`） |
+
+不用 `nav` 时自己放链接：任何普通链接都能打开视图，比如放在 `sidebar_nav` block 里：
+
+```html+jinja
+{% block sidebar_nav %}
+<a href="?view=dashboard">仪表盘</a>
+{% endblock %}
+```
 
 - **视图盖在对话上面，而不是离开对话。** 对话仍是当前对话（`state.sessionId`），运行照常流式
   输出；视图的状态和对话一起放在 URL 里：`?session=…&view=dashboard`。

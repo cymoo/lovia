@@ -21,12 +21,13 @@ function fixture() {
   const handlers = {};
   class FakeEventSource {
     static CLOSED = 2;
-    addEventListener(name, fn) { handlers[name] = fn; }
+    addEventListener(name, fn) { (handlers[name] ??= []).push(fn); }
   }
+  const emitted = [];
   const store = {
     sessionId: 'chat', streaming: false,
     sessions: [], activeRuns: new Set(), runsBySession: new Map(), shownRuns: new Set(),
-    emit: () => {},
+    emit: (...args) => emitted.push(args),
     on: (name, fn) => listeners.set(name, fn),
   };
   const context = {
@@ -53,10 +54,31 @@ function fixture() {
     },
   };
   runInNewContext(`${source}\ninitEventStream();`, context);
-  const appended = (id) => handlers.session_appended({ data: JSON.stringify({ session_id: id }) });
+  const appended = (id) => {
+    for (const fn of handlers.session_appended) fn({ data: JSON.stringify({ session_id: id }) });
+  };
   const runEnd = (sessionId) => listeners.get('run-end')({ sessionId });
-  return { store, fetched, appended, runEnd };
+  return { store, fetched, appended, runEnd, handlers, emitted };
 }
+
+test('every lifecycle event is handed on to window.lovia, after the page handled it', () => {
+  const f = fixture();
+  const names = Object.keys(f.handlers);
+  assert.ok(names.includes('run_finished') && names.includes('config_changed'));
+  for (const name of names) {
+    const own = f.handlers[name].length - 1; // the page's own listeners come first
+    f.emitted.length = 0;
+    f.handlers[name].at(-1)({ data: '{"session_id": "x"}' });
+    const [[kind, payload]] = f.emitted;
+    assert.equal(kind, 'lifecycle');
+    assert.ok(Object.isFrozen(payload));
+    assert.equal(JSON.stringify(payload), JSON.stringify({ event: name, data: { session_id: 'x' } }));
+    assert.ok(own >= 1, name);
+  }
+  f.emitted.length = 0;
+  f.handlers.run_status.at(-1)({ data: 'not json' });
+  assert.deepEqual(f.emitted, []); // malformed: nothing handed on
+});
 
 test('a report for the idle open chat is drawn at once', async () => {
   const f = fixture();

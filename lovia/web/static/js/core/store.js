@@ -109,7 +109,12 @@ export const store = {
   emit(event, ...data) {
     const arr = _listeners.get(event);
     if (arr) arr.forEach(fn => fn(...data));
+    store.emitted();
   },
+
+  // Called after every emit, whatever the event: main.js has window.lovia
+  // check its state then.
+  emitted() {},
 
   /**
    * Reflect the active session in the URL query string (?session=…) without

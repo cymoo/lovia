@@ -143,6 +143,18 @@ def test_new_chat_on_a_new_chat_forgets_its_pick(page: Any, site: Site) -> None:
     expect(page.locator(LABEL)).to_have_text(EDIT)
 
 
+def test_a_scripts_state_follows_the_mode_picked(page: Any, site: Site) -> None:
+    open_app(page, site.url)
+    assert page.evaluate("() => lovia.state.mode") == "coding"
+    assert isinstance(page.evaluate("() => lovia.state.model"), str)
+    page.evaluate(
+        "() => { window.modes = []; lovia.on('state', (s) => modes.push(s.mode)); }"
+    )
+    pick(page, FULL)  # a new chat's pick: the page tells no one else
+    page.wait_for_function("() => modes.includes('trusted')")
+    assert page.evaluate("() => lovia.state.mode") == "trusted"
+
+
 def test_switching_an_open_chats_mode_saves_it(page: Any, site: Site) -> None:
     ids = site.chats(chat("Switch me"))
     open_app(page, site.url, ids["Switch me"])

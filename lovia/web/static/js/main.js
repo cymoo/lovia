@@ -24,8 +24,9 @@ import { initFiles } from './files/files.js';
 import { initBackground } from './background/background.js';
 import { initConfig } from './settings/config.js';
 import { initModelChip } from './chat/composer/model-chip.js';
-import { initWorkspaceMode } from './chat/composer/workspace-mode.js';
-import { initWorkspaces } from './core/workspaces.js';
+import { composerModel } from './chat/composer/chat-context.js';
+import { composerMode, initWorkspaceMode } from './chat/composer/workspace-mode.js';
+import { composerRoot, initWorkspaces } from './core/workspaces.js';
 import { initWorkspaceChip } from './workspaces/chip.js';
 import { initAgentChip } from './chat/composer/agent-chip.js';
 import { initProjectMcp } from './settings/project-mcp.js';
@@ -34,7 +35,7 @@ import { initSettings } from './settings/settings.js';
 import { toast } from './ui/toast.js';
 import { createBuildCheck } from './core/build-check.js';
 import { loadExtensions } from './core/extensions.js';
-import { configureLovia, emitLovia, lovia, markReady } from './core/lovia.js';
+import { checkState, configureLovia, emitLovia, lovia, markReady } from './core/lovia.js';
 import {
   configureViews,
   currentView,
@@ -245,6 +246,9 @@ configureLovia({
     lang: currentLang(),
     busy: !!store.streaming,
     view: currentView(),
+    workspaceRoot: composerRoot(),
+    mode: composerMode(),
+    model: composerModel(),
   }),
   send: (text) => void sendText(text),
   setDraft,
@@ -265,6 +269,9 @@ store.on('agent-changed', (agent) => emitLovia('agent', { agent }));
 store.on('theme-changed', (theme) => emitLovia('theme', { theme }));
 store.on('run-start', (payload) => emitLovia('run-start', payload));
 store.on('run-end', (payload) => emitLovia('run-end', payload));
+store.on('lifecycle', (payload) => emitLovia('lifecycle', payload));
+// What lovia.state reads changes with an internal event: each one may have.
+store.emitted = checkState;
 
 // ---- Bootstrap ----------------------------------------------------------
 window.lovia = lovia;

@@ -24,6 +24,15 @@ interface LoviaState {
   readonly busy: boolean;
   /** The view on screen, as in the URL (`'exec'`, `'exec/perf'`); null on the chat. */
   readonly view: string | null;
+  /**
+   * The chat's directory: the open chat's, or the one a new chat starts in;
+   * null where chats have none (or it isn't known yet).
+   */
+  readonly workspaceRoot: string | null;
+  /** The permission mode the chat runs in; null when not known. */
+  readonly mode: 'readonly' | 'coding' | 'trusted' | null;
+  /** The model id the chat runs on; null when not known. */
+  readonly model: string | null;
 }
 
 /** `lovia.on` event names and what each listener receives. */
@@ -48,6 +57,20 @@ interface LoviaEvents {
   theme: { theme: 'light' | 'dark' };
   /** A view opened (`'exec/perf'`), or the chat came back (null). */
   view: { view: string | null };
+  /**
+   * A field of `lovia.state` changed: the new snapshot. Changes made together
+   * give one event, sent once the page's task is over — after the events
+   * above that the change raised.
+   */
+  state: LoviaState;
+  /**
+   * An event of the server's lifecycle stream (`GET /api/events`; HTTP API
+   * docs, "Lifecycle events"): its name and parsed payload, after the page's
+   * own handling. A name you don't know may come: ignore it. `'open'` (data
+   * null): the stream (re)connected, and what happened while it was down was
+   * not sent. None come while the page polls instead.
+   */
+  lifecycle: { readonly event: string; readonly data: unknown };
 }
 
 /** What a renderer's `snapshot` (and a tool card's) gets beside the props. */
@@ -142,6 +165,12 @@ interface LoviaView {
   /** The title in the top bar while the view is open. */
   title?: string;
   /**
+   * A link to the view in the sidebar, after the page's own items and the
+   * template's. `label` defaults to `title`; `icon` is a built-in icon name
+   * or SVG markup — an item without one is left out of the collapsed sidebar.
+   */
+  nav?: { icon?: string; label?: string };
+  /**
    * Draw the view into `el`, on each opening and each change of its path.
    * May be async. A returned function is called before the view closes,
    * is replaced, or draws again. The view isn't redrawn on a theme switch:
@@ -216,7 +245,10 @@ interface LoviaApi {
    * level: the page waits for your script before it starts.
    */
   readonly ready: Promise<void>;
-  /** A snapshot of the page's state; read it again for the current one. */
+  /**
+   * A frozen snapshot of the page's state; read it again for the current
+   * one. The same object while no field changed.
+   */
   readonly state: LoviaState;
   /** Listen for an event; returns a function that stops listening. */
   on<E extends keyof LoviaEvents>(event: E, fn: (payload: LoviaEvents[E]) => void): () => void;
@@ -298,6 +330,14 @@ interface LoviaApi {
   url(path: string): string;
   /** A UI string in the page's language (`{name}` placeholders from `params`). */
   t(key: string, params?: Record<string, string | number>): string;
+  /**
+   * Add UI strings for `lang`, or override the page's, as `ChatUI.messages`
+   * does — but it adds no language: strings for one the page doesn't have
+   * are kept, never shown. Marked labels (`data-i18n`) of these keys follow
+   * at once; other text drawn already keeps its words, so call it at your
+   * script's top level. Returns a function that takes the strings away.
+   */
+  addMessages(lang: string, strings: Readonly<Record<string, string>>): () => void;
 }
 
 interface Window {

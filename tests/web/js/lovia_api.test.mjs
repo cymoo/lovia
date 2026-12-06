@@ -8,15 +8,21 @@ import { test } from 'node:test';
 
 import {
   EVENTS,
+  checkState,
   collectContext,
   configureLovia,
   emitLovia,
   lovia,
 } from '../../../lovia/web/static/js/core/lovia.js';
 import { configureApi } from '../../../lovia/web/static/js/core/api.js';
+import { currentLang } from '../../../lovia/web/static/js/core/i18n.js';
+
+/** Past the state check a change queued (a timer). */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 test('the API surface is exactly the documented one', () => {
   assert.deepEqual(Object.keys(lovia).sort(), [
+    'addMessages',
     'closeView',
     'fetch',
     'getRenderer',
@@ -40,7 +46,9 @@ test('the API surface is exactly the documented one', () => {
     'url',
     'version',
   ]);
-  assert.deepEqual([...EVENTS], ['chat', 'agent', 'run-start', 'run-end', 'theme', 'view']);
+  assert.deepEqual([...EVENTS], [
+    'chat', 'agent', 'run-start', 'run-end', 'theme', 'view', 'state', 'lifecycle',
+  ]);
   assert.ok(Object.isFrozen(lovia));
 });
 
@@ -213,4 +221,85 @@ test('fetch() takes an app path and adds the mount prefix', async () => {
     configureApi({ base: '' });
     globalThis.fetch = realFetch;
   }
+});
+
+test('state: the same snapshot until a field changes, then one event for a batch', async () => {
+  let page = { sessionId: null, agent: 'a', theme: 'light', lang: 'en', busy: false, view: null,
+    workspaceRoot: null, mode: null, model: null };
+  configureLovia({ state: () => ({ ...page }) });
+  const first = lovia.state;
+  assert.equal(lovia.state, first); // a fresh read, the same object
+  const seen = [];
+  const off = lovia.on('state', (s) => seen.push(s));
+  const order = [];
+  const offs = ['chat', 'agent', 'state'].map((e) => lovia.on(e, () => order.push(e)));
+
+  checkState(); // nothing changed: no event
+  await settled();
+  assert.deepEqual(seen, []);
+
+  // One task changes two fields, and its events go out: one `state`, after them.
+  page = { ...page, sessionId: 's1', agent: 'b' };
+  emitLovia('chat', { sessionId: 's1' });
+  emitLovia('agent', { agent: 'b' });
+  await settled();
+  assert.deepEqual(order, ['chat', 'agent', 'state']);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0], lovia.state); // the event's snapshot is what state reads
+  assert.notEqual(seen[0], first);
+  assert.equal(seen[0].sessionId, 's1');
+  assert.ok(Object.isFrozen(seen[0]));
+
+  // A field that changes with no event of its own still sends one, once a
+  // check is asked for (main.js asks after every internal event).
+  page = { ...page, mode: 'coding' };
+  checkState();
+  checkState();
+  await settled();
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1].mode, 'coding');
+  off();
+  offs.forEach((o) => o());
+});
+
+test('addMessages: strings over the page\'s, undone in any order, arguments checked', () => {
+  const lang = currentLang();
+  const builtin = lovia.t('nav.newChat');
+  const offA = lovia.addMessages(lang, { 'nav.newChat': 'Start', 'acme.hi': 'Hi {name}' });
+  const offB = lovia.addMessages(lang, { 'nav.newChat': 'Begin' });
+  assert.equal(lovia.t('acme.hi', { name: 'Ann' }), 'Hi Ann');
+  assert.equal(lovia.t('nav.newChat'), 'Begin'); // the later one wins
+  offA();
+  assert.equal(lovia.t('nav.newChat'), 'Begin');
+  assert.equal(lovia.t('acme.hi'), 'acme.hi');
+  offB();
+  offB(); // twice is harmless
+  assert.equal(lovia.t('nav.newChat'), builtin);
+
+  // A language the page doesn't show is kept, never used.
+  const offFr = lovia.addMessages('xx', { 'acme.hi': 'Salut' });
+  assert.equal(lovia.t('acme.hi'), 'acme.hi');
+  offFr();
+
+  // The object is copied: changing it afterwards changes nothing.
+  const strings = { 'acme.bye': 'Bye' };
+  const offC = lovia.addMessages(lang, strings);
+  strings['acme.bye'] = 'Later';
+  assert.equal(lovia.t('acme.bye'), 'Bye');
+  offC();
+
+  const warn = console.warn;
+  const warned = [];
+  console.warn = (msg) => warned.push(msg);
+  try {
+    lovia.addMessages(lang, { 'nav.newChatt': 'x' })(); // a typo under the UI's prefix
+  } finally {
+    console.warn = warn;
+  }
+  assert.match(warned.join(), /nav\.newChatt/);
+
+  assert.throws(() => lovia.addMessages('', {}), /expected a language code/);
+  assert.throws(() => lovia.addMessages('en', null), /expected an object of strings/);
+  assert.throws(() => lovia.addMessages('en', ['x']), /expected an object of strings/);
+  assert.throws(() => lovia.addMessages('en', { 'acme.n': 1 }), /"acme\.n" is not a string/);
 });

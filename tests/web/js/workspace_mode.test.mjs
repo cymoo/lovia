@@ -20,7 +20,9 @@ function load(info, agents = [], agent = null) {
       sessionId: null,
       agents,
       agent,
+      sessions: [],
       on: () => {},
+      emit: () => {},
     },
     t: (key) => key,
     MODES,
@@ -31,7 +33,8 @@ function load(info, agents = [], agent = null) {
   };
   runInNewContext(
     `${source}\nglobalThis.label = label;\nglobalThis.onAgents = onAgents;` +
-      `\nglobalThis.draft = () => draftWorkspaceMode();`,
+      `\nglobalThis.draft = () => draftWorkspaceMode();\nglobalThis.mode = composerMode;` +
+      `\nglobalThis.onSessionId = onSessionId;\nglobalThis.apply = apply;`,
     context,
   );
   return context;
@@ -65,6 +68,20 @@ test('without a mode from the agent or the server (an embedder), it stays "Defau
   assert.equal(c.label(null), 'mode.default');
 });
 
+test('lovia.state.mode: what the chat runs in, null until its mode is known', () => {
+  const agents = [{ name: 'review', mode: 'readonly' }];
+  const c = load({ modes: ['readonly', 'coding'], default: 'coding', own: null }, agents, 'review');
+  c.onAgents();
+  assert.equal(c.mode(), 'readonly'); // a new chat: its draft
+  c.store.sessionId = 's';
+  c.onSessionId('s');
+  assert.equal(c.mode(), null); // not loaded yet
+  c.apply({ workspace_mode: 'trusted', workspace_mode_rev: 1 });
+  assert.equal(c.mode(), 'coding'); // capped to what the server offers
+  c.apply({ workspace_mode: null, workspace_mode_rev: 2 });
+  assert.equal(c.mode(), 'readonly'); // none stored: its agent's
+});
+
 test('a switch says when it reaches the reply in flight', async () => {
   let rev = 0;
   const toasts = [];
@@ -74,6 +91,7 @@ test('a switch says when it reaches the reply in flight', async () => {
     agents: [],
     agent: null,
     on: () => {},
+    emit: () => {},
     activeRuns: new Set(),
     runsBySession: new Map(),
     streaming: false,

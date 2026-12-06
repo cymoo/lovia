@@ -21,6 +21,7 @@ or metadata that would otherwise be lost.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from typing import Any, Callable, Literal, Union, cast
@@ -782,13 +783,20 @@ def drop_dangling_tool_calls(
     without ``tool_result``). Removing the unmatched calls yields a transcript
     safe to persist and replay; matched pairs and every other entry are kept, so
     no orphan :class:`ToolResultEntry` is ever created.
+
+    Calls that reuse an id (some providers do) pair by occurrence: each
+    result settles one earlier call with its id, so a later, unanswered
+    call is still dropped.
     """
-    resolved = {e.call_id for e in entries if isinstance(e, ToolResultEntry)}
-    return [
-        e
-        for e in entries
-        if not (isinstance(e, ToolCallEntry) and e.call_id not in resolved)
-    ]
+    results = Counter(e.call_id for e in entries if isinstance(e, ToolResultEntry))
+    kept: list[TranscriptEntry] = []
+    for e in entries:
+        if isinstance(e, ToolCallEntry):
+            if not results[e.call_id]:
+                continue
+            results[e.call_id] -= 1
+        kept.append(e)
+    return kept
 
 
 __all__ = [

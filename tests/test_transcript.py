@@ -253,6 +253,21 @@ def test_drop_dangling_tool_calls_partial_turn_keeps_resolved_only() -> None:
     assert call_ids <= result_ids
 
 
+def test_drop_dangling_tool_calls_pairs_a_reused_id_by_occurrence() -> None:
+    """A provider that reuses ``call_0`` each turn: the earlier call's result
+    must not make the later, unanswered call look settled."""
+    first = ToolCallEntry(call_id="call_0", name="t", arguments='{"n": 1}')
+    second = ToolCallEntry(call_id="call_0", name="t", arguments='{"n": 2}')
+    entries = [
+        InputEntry(role="user", content="q"),
+        first,
+        ToolResultEntry(call_id="call_0", output="ok"),
+        second,
+    ]
+    trimmed = drop_dangling_tool_calls(entries)
+    assert trimmed == entries[:3]
+
+
 def test_drop_dangling_tool_calls_noop_without_tool_entries() -> None:
     entries = [
         InputEntry(role="user", content="q"),

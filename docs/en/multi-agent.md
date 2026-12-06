@@ -69,7 +69,7 @@ agent = Agent(
     name="assistant",
     model="<model>",
     plugins=[Subagents([researcher])],   # or Subagents(): clone the current
-                                         # agent (minus plugins)
+                                         # agent (minus Subagents)
 )
 result = await Runner.run(agent, "Research X and Y, then compare them.")
 ```

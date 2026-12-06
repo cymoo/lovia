@@ -14,6 +14,8 @@ from __future__ import annotations
 import contextvars
 import json
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from ..exceptions import ToolError, UserError
@@ -56,7 +58,8 @@ async def put_ui_data(value: Any) -> str | None:
 
     Outside a ``lovia web`` run (a script, an eval), or once the chat has
     been deleted, there is no chat to keep it in: returns None, and
-    ``ui_result(..., data=None)`` is a plain envelope — the preview.
+    ``ui_result(..., data=None)`` is a plain envelope — the preview. To
+    test the stored path, run under :func:`keep_ui_data`.
     """
     sink = UI_DATA_SINK.get()
     if sink is None:
@@ -69,6 +72,29 @@ async def put_ui_data(value: Any) -> str | None:
     )
     store, session_id = sink
     return await store.put_ui_data(session_id, payload)
+
+
+@contextmanager
+def keep_ui_data(store: ChatStore, session_id: str) -> Iterator[None]:
+    """Keep what :func:`put_ui_data` stores with chat ``session_id`` in ``store``.
+
+    What a ``lovia web`` run does for its chat, for a run outside one — a
+    test calling a tool through ``Runner.run``, say::
+
+        store = ChatStore.in_memory()
+        await store.upsert("chat-1")
+        with keep_ui_data(store, "chat-1"):
+            result = await Runner.run(agent, "top products?")
+        # read a ref back with: await store.get_ui_data("chat-1", ref)
+
+    The chat must exist in ``store``; ``put_ui_data`` returns None for one
+    that doesn't.
+    """
+    token = UI_DATA_SINK.set((store, session_id))
+    try:
+        yield
+    finally:
+        UI_DATA_SINK.reset(token)
 
 
 def ui_result(

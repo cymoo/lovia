@@ -11,11 +11,11 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from lovia import Agent, tool  # noqa: E402
+from lovia import Agent, Runner, tool  # noqa: E402
 from lovia.exceptions import ToolError, UserError  # noqa: E402
-from lovia.web import create_app, put_ui_data, ui_result  # noqa: E402
+from lovia.transcript import ToolResultEntry  # noqa: E402
+from lovia.web import create_app, keep_ui_data, put_ui_data, ui_result  # noqa: E402
 from lovia.web import components  # noqa: E402
-from lovia.web.components import UI_DATA_SINK  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
@@ -74,8 +74,7 @@ def test_ui_result_rejects_a_bad_ref(kwargs, match) -> None:
 async def test_put_ui_data_checks_what_the_page_can_parse(monkeypatch) -> None:
     store = ChatStore.in_memory()
     await store.upsert("s1")
-    token = UI_DATA_SINK.set((store, "s1"))
-    try:
+    with keep_ui_data(store, "s1"):
         with pytest.raises(ToolError, match="NaN"):
             await put_ui_data({"v": float("nan")})
         monkeypatch.setattr(components, "MAX_UI_DATA_BYTES", 1024)
@@ -83,8 +82,6 @@ async def test_put_ui_data_checks_what_the_page_can_parse(monkeypatch) -> None:
             await put_ui_data({"rows": ["x" * 2000]})
         assert "fewer rows" in (exc.value.hint or "")
         ref = await put_ui_data(FULL)
-    finally:
-        UI_DATA_SINK.reset(token)
     assert ref is not None
     assert json.loads(await store.get_ui_data("s1", ref) or b"") == FULL
 
@@ -116,11 +113,23 @@ async def test_a_deleted_chat_takes_no_more_data() -> None:
     await store.delete("s1")
     assert await store.put_ui_data("s1", b'{"x": 1}') is None
     assert await store.put_ui_data("never-created", b'{"x": 1}') is None
-    token = UI_DATA_SINK.set((store, "s1"))
-    try:
+    with keep_ui_data(store, "s1"):
         assert await put_ui_data(FULL) is None  # the tool degrades to its preview
-    finally:
-        UI_DATA_SINK.reset(token)
+
+
+async def test_a_run_outside_lovia_web_keeps_its_data_with_the_given_chat() -> None:
+    """How a tool's stored path is tested without HTTP: Runner.run under
+    keep_ui_data, its tool tasks included; outside it, nothing is kept."""
+    store = ChatStore.in_memory()
+    await store.upsert("chat-1")
+    provider = ScriptedProvider([call("query", {}, call_id="c1"), text("done")])
+    agent = Agent(name="bot", model=provider, tools=[query])
+    with keep_ui_data(store, "chat-1"):
+        result = await Runner.run(agent, "go")
+    [entry] = [e for e in result.entries if isinstance(e, ToolResultEntry)]
+    ref = _ref(entry.output)
+    assert json.loads(await store.get_ui_data("chat-1", ref) or b"") == FULL
+    assert await put_ui_data(FULL) is None
 
 
 # ---- through the app ---------------------------------------------------------

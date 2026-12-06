@@ -77,6 +77,117 @@ assert "回答要简短。" in first_prompt[0].content
 - **在线冒烟测试**：加标记，默认跳过，按需运行。本仓库使用 `pytest -m live_provider`，
   并由 `LOVIA_LIVE_TESTS=1` 控制。
 
+## 测试 Web 应用
+
+[`lovia web`](web-server.md) 应用也这样测：`ScriptedProvider` 扮演模型，FastAPI 的
+`TestClient` 调用 HTTP API。下面的工具把结果画成表格，并把全部行存进聊天
+（[`put_ui_data`](web-server.md#大块数据)）：
+
+```python
+import json
+
+from fastapi.testclient import TestClient
+
+from lovia import Agent, Runner, tool
+from lovia.testing import ScriptedProvider, call, text
+from lovia.transcript import ToolResultEntry
+from lovia.web import create_app, keep_ui_data, put_ui_data, ui_result
+from lovia.web.store import ChatStore
+
+ROWS = [["A-1", 40], ["B-2", 25], ["C-3", 10]]
+
+
+@tool
+async def top_products(n: int = 3) -> str:
+    """Best sellers, shown to the user as a table."""
+    ref = await put_ui_data({"columns": ["sku", "units"], "rows": ROWS})
+    preview = {"columns": ["sku", "units"], "rows": ROWS[:n], "row_count": len(ROWS)}
+    return ui_result("table", preview, data=ref)
+
+
+def client_for(*turns) -> TestClient:
+    """A client of an app whose model plays ``turns``: one app, one client."""
+    agent = Agent(
+        name="shop", model=ScriptedProvider(list(turns)), tools=[top_products]
+    )
+    return TestClient(create_app(agent, store=ChatStore.in_memory(), titles=False))
+```
+
+`POST /api/chat` 运行一轮，结束后返回：
+
+```python
+def test_a_turn_answers():
+    with client_for(call("top_products", {"n": 1}), text("A-1 sells best.")) as client:
+        r = client.post("/api/chat", json={"message": "Best sellers?"})
+        assert r.status_code == 200, r.text
+        assert r.json()["output"] == "A-1 sells best."
+```
+
+页面用的是 `POST /api/chat/stream`。`TestClient` 在运行结束后一次性返回整个流，
+按[帧](http-api.md#聊天-sse-流)读成列表即可：
+
+```python
+def sse(body: str) -> list[tuple[str, dict]]:
+    """``[(event, data)]`` of a whole ``text/event-stream`` body."""
+    frames = []
+    for block in body.replace("\r\n", "\n").split("\n\n"):
+        fields = dict(
+            line.split(": ", 1) for line in block.splitlines() if ": " in line
+        )
+        if "event" in fields:
+            frames.append((fields["event"], json.loads(fields.get("data", "null"))))
+    return frames
+
+
+def test_the_stream_carries_the_table():
+    with client_for(call("top_products", {"n": 1}), text("Here.")) as client:
+        r = client.post("/api/chat/stream", json={"message": "Best sellers?"})
+        frames = sse(r.text)
+        assert frames[-1][0] == "done"
+        sid = frames[0][1]["session_id"]
+        [result] = [data for event, data in frames if event == "tool_result"]
+        envelope = json.loads(result["result"])["lovia_ui"]
+        assert envelope["props"]["row_count"] == 3  # what the model read
+        stored = client.get(f"/api/sessions/{sid}/ui-data/{envelope['data']}")
+        assert stored.json()["rows"] == ROWS  # what the page draws
+```
+
+不经 HTTP 测工具时，把 agent 放在 `keep_ui_data(store, session_id)` 里运行。在
+`lovia web` 之外，`put_ui_data` 什么也不存，返回 `None`；在这个 `with` 块里，它会像服务器
+那样把数据存进这个聊天：
+
+```python
+async def test_the_tool_keeps_every_row():
+    store = ChatStore.in_memory()
+    await store.upsert("chat-1")
+    agent = Agent(
+        name="shop",
+        model=ScriptedProvider([call("top_products", {"n": 1}), text("Done.")]),
+        tools=[top_products],
+    )
+    with keep_ui_data(store, "chat-1"):
+        result = await Runner.run(agent, "Best sellers?")
+    [entry] = [e for e in result.entries if isinstance(e, ToolResultEntry)]
+    ref = json.loads(entry.output)["lovia_ui"]["data"]
+    assert json.loads(await store.get_ui_data("chat-1", ref))["rows"] == ROWS
+```
+
+这些示例就是本仓库的 `tests/web/test_testing_doc.py`，会随测试一起运行。
+
+- **传 `titles=False`。** 新聊天的标题要多调用一次模型，会占用 script 里的一轮。后续问题
+  建议也要调用一次，但只在有人请求 `POST /api/sessions/{id}/followups` 时才会发生：它默认
+  关闭，测试不请求就不会消耗。
+- **用 `with` 打开客户端。** 这样才会运行应用的 lifespan：启动调度器，结束时停掉进行中的
+  运行，并让所有请求共用一个事件循环。不用 `with` 时，每个请求各有自己的事件循环，比请求
+  活得久的工作（比如后台子 agent 任务）会随请求一起结束。
+- **一个应用，一个客户端。** 应用的状态属于第一个打开它的客户端的事件循环。同时再开一个
+  客户端，它跑在另一个循环上，应用的后台任务会报 "bound to a different event loop"。客户端
+  关闭后，应用就已停止，之后的请求得到 503 `shutting_down`。每个测试新建一个应用。
+- **测试定时任务？** 传 `scheduler_poll=0.05`。调度器默认每秒检查一次到期任务。
+- **默认 Host 可以用。** `TestClient` 发送 `Host: testserver`，`create_app` 建的应用会正常
+  响应：回环 Host 检查要等 `serve()` 运行应用时才开始。没有 token 时，`default_app` 的设置
+  写入会自己检查 Host，这时用 `TestClient(app, base_url="http://localhost")`。
+
 ## 使用建议
 
 - **`ScriptedProvider` 是一次性的。** 它会从共享队列 pop，不可重复，也不并发安全。每次运行都应创建新的

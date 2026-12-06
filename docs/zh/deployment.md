@@ -60,7 +60,7 @@ result = await agent.run(
     `create_app()` 本身信任所有请求；`serve()` 拒绝在非回环地址上运行这样的应用，并为直接传入的
     Agent 自动生成 token。这个 token 是一份共享密钥：持有它就能访问全部 API，若 Workspace 可写，
     还等于能以服务端用户身份执行代码。需要按用户区分身份时，请使用 `auth=`（见
-    [Web 服务端](web-server.md#认证)）或带认证的反向代理，并加上限流。
+    [认证与安全](web-security.md#认证)）或带认证的反向代理，并加上限流。
 
 内置服务按单进程设计。SQLite 数据可以持久化，但正在运行的 Run、审批、SSE 订阅者和定时任务
 协调状态都保存在进程内。请使用 `workers=1`；需要扩展时，应运行相互隔离的应用实例，并明确
@@ -83,4 +83,5 @@ result = await agent.run(
 - [Session 与 Checkpoint](sessions-and-checkpoints.md)：持久化和幂等
 - [工作区](workspace.md)：ACL 与 Shell 安全边界
 - [Web 服务端](web-server.md)：服务生命周期和配置
+- [认证与安全](web-security.md)：token、`auth=`、安全检查和 CSP
 - [可观测性](observability.md)：Hook、Tracing、日志和用量

@@ -91,7 +91,7 @@ the view?").
 A [`lovia web`](web-server.md) app is tested the same way: a
 `ScriptedProvider` plays the model, and FastAPI's `TestClient` drives the
 HTTP API. Here, a tool that shows a table and keeps the full rows with the
-chat ([`put_ui_data`](web-server.md#bulk-data)):
+chat ([`put_ui_data`](web-extensions.md#bulk-data)):
 
 ```python
 import json

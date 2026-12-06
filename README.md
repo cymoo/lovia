@@ -191,6 +191,7 @@ with one tool, a `test_app.py` that runs offline, and the `ui/` directory.
 on its own, or mounted into your own FastAPI app with `app.mount(...)`.
 
 **→ [Web server guide](https://cymoo.github.io/lovia/web-server/)** ·
+[Build your own harness](https://cymoo.github.io/lovia/web-tutorial/) ·
 [HTTP API](https://cymoo.github.io/lovia/http-api/) ·
 [Deployment](https://cymoo.github.io/lovia/deployment/)
 

@@ -1,0 +1,535 @@
+# 扩展页面
+
+你自己的脚本通过 `window.lovia` 在聊天页面上扩展：工具卡片、消息操作、斜杠命令、视图，以及工具结果的
+渲染器。脚本周围的文件、设计变量和模板 block 见[定制页面](web-customizing.md)。
+
+## 扩展脚本
+
+`ChatUI(scripts=[...])` 列出的 ES 模块会在页面**启动之前**导入，所以它们注册的内容（比如
+[组件渲染器](#ui-组件)、[工具卡片](#工具卡片)）在首次渲染时就已就位。脚本通过 `window.lovia`
+和页面打交道，这是页面唯一公开的脚本接口；其余模块都属于内部实现。0.9.360 之后它们按功能分进了
+子目录，[Web UI 模块](web-js-layout.md)列出了每个旧路径对应的新路径。
+
+| `window.lovia` | 说明 |
+| --- | --- |
+| `version` | 提供页面的 lovia 版本，用于特性检测 |
+| `ready` | 应用启动结束时兑现的 promise：页面已就绪，首次的对话列表请求和 URL 指定的对话都已加载完（或失败），URL 指定的[视图](#视图)已打开。页面发现用户未登录时一直挂起 |
+| `state` | 冻结的快照：`sessionId`（新对话为 null）、`agent`、`theme`、`lang`、`busy`（是否有运行正在流式输出）、`view`（打开的[视图](#视图)，没有时为 null）、`workspaceRoot`（对话的[目录](web-server.md#每个对话的目录和权限模式)，新对话为它选定的目录；对话没有目录时为 null）、`mode`（对话运行所用的[权限模式](web-server.md#每个对话的目录和权限模式)：`"readonly"`、`"coding"`、`"trusted"`，未知时为 null）、`model`（对话运行所用的模型 id，未知时为 null）。需要最新值时重新读取；字段不变时读到的是同一个对象，变了会有 `state` [事件](#事件) |
+| `on(event, fn)` | 监听[事件](#事件)；返回一个取消监听的函数 |
+| `send(text)` | 以用户身份发送 `text`；有运行在进行时，会排队到下一轮 |
+| `setDraft(text)` | 把 `text` 放进输入框，由用户修改后发送 |
+| `newChat()` / `openChat(id)` | 打开一个新对话 / 打开对话 `id`，并关闭视图 |
+| `toast(text, { type, timeout, action })` | 短暂提示；`type` 为 `"info"`（默认）或 `"error"`；`timeout` 为 1–2147483647 毫秒，`0` 表示一直显示到被点掉；`action: { label, run }` 加一个按钮，点击时运行 `run` 并关闭提示 |
+| `fetch(path, init)` | 用来请求应用路由（你自己的，或 [HTTP API](http-api.md) 的）的 `fetch`：`path` 以 `/` 开头，会加上[路径前缀](web-security.md#部署在路径前缀下)；遇到 401 时走页面的登录处理 |
+| `url(path)` | 应用内路径对应的 URL，已加上路径前缀，用于 `<img src>`、`EventSource`、链接 |
+| `t(key, params)` | 当前语言下的界面文案，包括你[自己的 key](web-customizing.md#文案与语言) |
+| `addMessages(lang, strings)` | 由脚本为 `lang` 添加或覆盖界面文案，效果同 [`ChatUI(messages=)`](web-customizing.md#文案与语言)，但不会新增语言：页面没有的语言，文案会被保留但不会显示。带标记（`data-i18n` 等）且 key 在其中的元素会立即换上新文案；其他已经画出的文字不变，所以请在脚本顶层调用 |
+| `registerRenderer(kind, renderer)` / `getRenderer(kind)` | [UI 组件](#ui-组件) |
+| `registerToolCard(name, card)` | [工具卡片](#工具卡片) |
+| `registerMessageAction(id, action)` / `refreshMessageActions()` | [消息操作](#消息操作) |
+| `registerCommand(name, command)` | [命令](#命令) |
+| `registerView(id, view)` / `openView(target)` / `closeView()` | [视图](#视图) |
+| `provideContext(key, fn)` | 把 `key` 加进运行开始时的上下文，发送时读取 `fn()` 的值，见[运行依赖](web-server.md#运行依赖) |
+
+所有 `register*` 调用、`provideContext` 和 `addMessages` 都会返回一个撤销函数，用法和 `on` 一样。撤销后，会恢复同一个
+key 下被它替换掉的那一项（比如你包装过的内置渲染器、更早注册的视图）；不管按什么顺序撤销，结果都对。
+
+所有 `register*` 调用都按同一规则检查传入的对象：不认识的字段会抛出 `TypeError` 并指出字段名（像
+`snapshop` 这样的拼写错误会立刻报错，而不是被悄悄忽略）；保存的是一份冻结的浅拷贝，之后再改你的对象
+不会有任何影响，`getRenderer` 返回的也是这份冻结的拷贝。请传普通对象（类的实例会被拒绝），状态放在闭包里，
+不要放在对象上。
+
+```js
+// ui/acme.js
+const { lovia } = window;
+
+lovia.ready.then(() => {
+  console.info(`Acme extensions on lovia ${lovia.version}`);
+});
+
+// 模板在 composer_actions block 里放的按钮。
+document.getElementById('acme-summarize')?.addEventListener('click', () => {
+  lovia.send(lovia.t('acme.summarizePrompt'));
+});
+```
+
+不要在脚本顶层 `await lovia.ready`：页面要等你的脚本加载完才启动，两边会互相等待，直到下面说的
+5 秒上限。加载失败的脚本会弹出错误提示，页面不带它照常启动。5 秒后仍在加载的脚本不再阻塞启动，
+它会继续加载，加载完再注册。脚本是你自己的代码，拥有页面的全部权限，所以第三方代码请放进
+`assets` 自托管，不要直接引用别人的 CDN。
+
+想要编辑器补全和类型检查，可以引用 lovia 自带的类型声明。`lovia web init-ui` 会把它复制到你的
+目录里，名为 `lovia.d.ts`，所以引用用的是相对路径，提交到仓库后在哪台机器上都有效；升级 lovia 后，
+用 `lovia web init-ui ui --types` 更新这份副本。它和 `assets` 里的其他文件一样会被公开访问，这没有
+影响：lovia 自己的静态文件里本来就公开了同一个文件。
+
+```js
+// @ts-check
+/// <reference path="./lovia.d.ts" />
+```
+
+这个文件把每个公开类型都声明为以 `Lovia` 为前缀的全局类型——`LoviaApi`、`LoviaRenderer`、
+`LoviaToolCard`、`LoviaView`、`LoviaCommand` 等——而且不依赖别的文件，所以 TypeScript 项目
+（strict、不开 `allowJs`）也可以直接把它加进来。
+
+## 事件
+
+事件描述的是屏幕上这个页面的动静，`lifecycle` 则转述服务端的通知。抛出异常的监听器会被记录下来，不影响其他监听器。
+
+| 事件 | payload | 触发时机 |
+| --- | --- | --- |
+| `chat` | `{ sessionId }` | 屏幕上换了一个对话（`null` 表示新对话）；新对话首次保存时也会触发 |
+| `agent` | `{ agent }` | 用户切换了 agent |
+| `run-start` | `{ sessionId }` | 一次运行开始在对话里流式输出：用户发送，或刷新后重新接上 |
+| `run-end` | `{ sessionId, status, usage }` | 对话不再流式输出这次运行。`status`：`done`（已回答）、`error`、`cancelled`（用户停止）、`detached`（用户切换了对话或连接断开，服务端可能还在运行）或 `waiting`（运行因审批卡片而暂停，回答卡片即可续跑）。`usage` 是已回答运行的 token 用量，否则为 `null` |
+| `theme` | `{ theme }` | 浅色或深色主题生效 |
+| `view` | `{ view }` | 打开了一个[视图](#视图)（如 `'exec/perf'`），或回到了对话（`null`） |
+| `state` | 新的 `lovia.state` | `lovia.state` 的某个字段变了。一起发生的变化只触发一次，在页面当前任务结束后发出——排在这次变化引起的上述事件之后 |
+| `lifecycle` | `{ event, data }` | 服务端[生命周期事件流](http-api.md#生命周期事件)的一个事件，在页面自己处理完之后转发：`event` 是事件名（`run_finished`、`session_created` 等；不认识的请忽略），`data` 是它的 payload。`event: 'open'`（`data: null`）表示事件流（重新）连上了，断开期间发生的事没有补发——请重新拉取你展示的数据。事件流断开时不会有事件；页面改用轮询时（没有 `EventSource`，或浏览器放弃了事件流）也不会有 |
+
+```js
+lovia.on('run-end', ({ status, usage }) => {
+  if (status === 'done') analytics.track('reply', { tokens: usage?.total_tokens });
+});
+lovia.on('lifecycle', ({ event }) => {
+  if (event === 'open' || event === 'run_finished') refreshDashboard();
+});
+```
+
+## 工具卡片
+
+每次工具调用都显示为一张卡片：一行写着名字和参数，展开后是参数和结果。`registerToolCard`
+可以改变某个工具卡片的呈现方式——适合你无法控制的工具（比如 MCP 服务器），也适合面向终端用户的
+部署：`order_status(id: …)` 对他们没有意义。lovia 自带的工具已经这样显示——「读取文件 a.md」
+「$ ls -la」「搜索网页 “…”」——你注册的卡片（包括 `'*'` 兜底）优先于它们：
+
+```js
+// 代替 name(args) 的一行摘要，作用于所有没有专属卡片的工具；返回 null 交给下一层
+// （lovia 自带工具有自己的一行），最后才是 name(args)。
+const labels = { order_status: '正在查询订单' };
+lovia.registerToolCard('*', { summary: (tool) => labels[tool.name] ?? null });
+
+lovia.registerToolCard('web_search', {
+  summary: (tool) =>
+    tool.status === 'done' ? `已搜索「${tool.args?.query}」` : `正在搜索「${tool.args?.query}」…`,
+  // 绘制卡片主体；`tool` 每次变化都会重新调用。
+  render(el, tool) {
+    if (tool.status !== 'done') return;
+    const list = document.createElement('ol');
+    for (const hit of JSON.parse(tool.result).results ?? []) {
+      const link = document.createElement('a');
+      link.href = hit.url;
+      link.target = '_blank';
+      link.textContent = hit.title; // 不要用 innerHTML：工具输出不可信
+      const item = document.createElement('li');
+      item.append(link);
+      list.append(item);
+    }
+    el.replaceChildren(list);
+  },
+});
+```
+
+| `card` 字段 | 说明 |
+| --- | --- |
+| `summary(tool)` | 代替 `name(args)` 的一行摘要；返回 `null` 或 `undefined` 时依次交给 `'*'` 卡片、lovia 自带的一行、`name(args)`。鼠标悬停时显示它代表的调用 |
+| `render(el, tool, ctx)` | 把卡片主体画进 `el`。约定和[组件渲染器](#ui-组件)相同（`ctx`、可选的清理函数），原始结果仍可通过 "Source" 开关查看 |
+| `snapshot(tool, ctx)` | 用于对话 HTML 导出的静态 HTML |
+
+- `tool` 是这次调用的冻结快照：`id`、`key`（这张卡片自己的编号，在页面内唯一——有的服务商会复用 `id`）、`name`、`args`（已解析；超过 256 KB 或无法解析时没有）、
+  `status`（`running`、`awaiting` 等待用户、`done`、`error`）、`result`（结束后的输出文本）、
+  `isError`、`images`。它每次变化，卡片的函数都会重新调用。
+- 工具名的专属卡片优先于 `'*'` 卡片，而且逐个字段回退：只有 `summary` 的卡片仍会用 `'*'` 卡片的
+  `render`。
+- 结果本身是 [UI 组件](#ui-组件)的，仍按那个组件绘制；卡片的 `summary` 照样生效。
+- 隐藏某个工具的卡片是 CSS 的事（`[data-part="tool"][data-tool="…"]`，见[样式](web-customizing.md#样式)），
+  不归注册的卡片管。
+- 以 `lovia.` 开头的 kind 归 lovia 自己使用：`registerRenderer` 和 `ui_result` 都会拒绝。
+
+## 消息操作
+
+`registerMessageAction(id, action)` 在消息底部的复制按钮旁加一个按钮：给回答评分、举报、存到笔记……
+lovia 不保存这些数据，由操作去调用你自己的路由：
+
+```js
+const ratings = new Map(); // ref → 'up' | 'down'，屏幕上这个对话的评分
+
+lovia.registerMessageAction('rate-up', {
+  label: '回答得好',
+  icon: '👍',
+  when: (msg) => msg.role === 'assistant' && msg.ref !== null,
+  pressed: (msg) => ratings.get(msg.ref) === 'up',
+  async run(msg) {
+    const res = await lovia.fetch('/feedback', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session_id: msg.sessionId, ref: msg.ref, rating: 'up' }),
+    });
+    if (!res.ok) throw new Error('评分保存失败'); // 以提示框显示
+    ratings.set(msg.ref, 'up');
+    lovia.refreshMessageActions(); // 画成按下状态
+  },
+});
+```
+
+| `action` 字段 | 说明 |
+| --- | --- |
+| `label` | 悬停提示和无障碍名称 |
+| `icon` | 内置图标名、SVG 标记，或 emoji 之类的文字；不提供时显示 `label` |
+| `when(msg)` | 这条消息是否显示该操作；不提供时所有消息都显示 |
+| `pressed(msg)` | 按钮是否画成按下状态（`aria-pressed`），比如已经给过的评分 |
+| `run(msg)` | 点击时调用；可以是 async，结束前按钮处于禁用状态。抛出的错误以提示框显示 |
+
+- `msg` 是冻结的快照：`sessionId`、`role`（`user` 或 `assistant`）、`text`（Markdown，即复制得到的
+  内容）和 `ref`。
+- `ref` 标识一条用户消息，形如 `"<run_id>:<n>"`；回复沿用它所回答的那条消息的 `ref`，所以
+  `(sessionId, ref)` 就是你为某条消息保存数据时的键。它在刷新后不变，也绝不会指向别的消息：回退会
+  让一条消息的 `ref` 永久作废，修改后的问题、重新生成的回答都会拿到新的 `ref`，旧评分不会落到新内容上。
+- 服务端给消息命名之前，`ref` 为 `null`：运行结束时命名；运行失败或被停止的，在下次加载这个对话时
+  命名（对话存储不保存 checkpoint 时，所有运行都是如此）。用 `when: (msg) => msg.ref !== null`
+  可以让操作等到那时再出现；不需要 `ref` 的操作（引用、翻译）立即显示。
+- 操作只显示在已经定稿的消息上：还在流式输出的回复、还在排队的消息都没有。
+- `when` 和 `pressed` 在绘制消息底部时调用。它们依赖的状态变化后（保存了评分、为刚打开的对话取回了
+  评分），调用 `lovia.refreshMessageActions()`。用同一个 `id` 再次注册会替换原来的操作；调用
+  `registerMessageAction` 返回的函数会移除它，并恢复被它替换的那个操作。
+
+完整示例见 `examples/35_web_feedback.py`：回答上的 👍 / 👎 由示例自己的路由存进 SQLite，另有报表
+页面和一个"引用"操作。
+
+## 命令
+
+`registerCommand(name, command)` 给输入框加一个斜杠命令。以 `/name` 开头的消息由页面执行，不会发给模型；
+`/` 菜单里命令排在技能前面。
+
+```js
+lovia.registerCommand('ticket', {
+  description: '为这个对话创建工单',
+  argument: '主题',
+  when: () => lovia.state.sessionId !== null,
+  async run({ args, sessionId }) {
+    const res = await lovia.fetch('/tickets', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId, subject: args }),
+    });
+    if (!res.ok) throw new Error('工单创建失败'); // 以 toast 显示
+    lovia.toast('工单已创建');
+  },
+});
+```
+
+| `command` 字段 | 说明 |
+| --- | --- |
+| `description` | 一行说明，在菜单里显示在名字旁边 |
+| `argument` | 名字后面要填的内容，是占位提示（如“主题”）。有它时，从菜单选中只会留下 `/name `，补完再发送；没有时，选中即执行，名字后面的文字留在输入框里；而名字后面还带着文字的消息不算命令，会照常发出 |
+| `when()` | 现在是否提供这个命令；不写则始终提供 |
+| `run({ args, sessionId })` | `args` 是名字后面的文字（已去掉首尾空白）；新对话里 `sessionId` 为 `null`。可以是 async；抛出的错误以 toast 显示 |
+
+- `name` 只能是小写字母、数字和 `-`，并以字母开头。再次注册同名命令会替换原来的——内置命令也可以替换（`/review`、`/branch`，
+  各自只在适用时出现）——`registerCommand`
+  返回的函数会把之前的那个恢复回来。
+- 需要对模型*说*点什么的命令调用 `lovia.send(text)`——`/review` 就只做了这件事，发的是它自带的提示词。
+  需要预填输入框的命令调用 `lovia.setDraft(text)`。
+- 命令和技能重名时命令优先：消息不会到达模型。不是命令的 `/name` 会原样发出，模型可能把它当作
+  [技能名](skills.md#按名字调用-skill)。
+
+## 视图
+
+视图是你自己的页面，显示在主区域、替代聊天：仪表盘、配置表单、记录列表……注册它；带上 `nav`，
+侧栏里就有一个指向它的链接：
+
+```js
+lovia.registerView('dashboard', {
+  title: '仪表盘',
+  nav: { icon: 'braces' },
+  async render(el, ctx) {
+    const res = await lovia.fetch('/acme/stats');
+    el.replaceChildren(drawStats(await res.json(), { tab: ctx.path }));
+    const off = lovia.on('theme', redrawCharts);
+    return off; // 视图关闭或重新绘制前调用
+  },
+});
+```
+
+| `view` 字段 | 说明 |
+| --- | --- |
+| `title` | 视图打开时顶栏显示的标题 |
+| `nav` | `{ icon, label }`，两项都可省略：在侧栏放一个指向该视图的链接，样式和内置导航项一样，排在内置项和模板 `sidebar_nav` 里的链接之后，按视图注册的先后排列。`label` 默认取 `title`。`icon` 是内置图标名或 SVG 标记，规则同[消息操作](#消息操作)；没有图标的项在侧栏收起时不显示。撤销注册时链接一并移除 |
+| `render(el, ctx)` | 把视图画进 `el`，每次打开、子路径每次变化时调用。可以是 async，可以返回清理函数。`ctx.path` 是 `?view=<id>/<path>` 里 id 之后的部分（没有时为 `''`） |
+
+不用 `nav` 时自己放链接：任何普通链接都能打开视图，比如放在 `sidebar_nav` block 里：
+
+```html+jinja
+{% block sidebar_nav %}
+<a href="?view=dashboard">仪表盘</a>
+{% endblock %}
+```
+
+- **视图盖在对话上面，而不是离开对话。** 对话仍是当前对话（`state.sessionId`），运行照常流式
+  输出；视图的状态和对话一起放在 URL 里：`?session=…&view=dashboard`。
+- **链接。** 普通点击指向 `?view=<id>[/<path>]` 的链接，就在原地打开视图；中键或 ⌘/Ctrl 点击
+  会在新标签页打开，新页面启动后直接显示该视图。`?view=`（空值）回到对话。请写成上面的相对形式，
+  这样部署在[路径前缀下](web-security.md#部署在路径前缀下)也成立。消息里的链接不会被拦截：模型输出不能驱动导航。
+- **回到对话。** 点击任意对话（包括当前对话）、开始新对话、`lovia.openChat`、`lovia.newChat`
+  和 `lovia.closeView()` 都会关闭视图。`lovia.send` 不会：消息照常发到下面的对话。视图打开期间
+  如果对话开始等用户（审批、提问），页面会提示。在手机上，打开视图或对话都会收起侧栏抽屉。
+- **显示什么。** 顶栏保留，显示视图的标题和你在 `topbar_actions` 里放的内容；属于对话的部分会隐藏。
+  视图画在 `[data-part="view"]` 里，可以给它加样式。`sidebar_nav` 里指向当前视图的链接带有
+  `aria-current="page"`（按 id 比较，所以打开 `exec/perf` 时 `?view=exec` 仍显示选中）。
+- **生命周期。** 每次绘制前先执行上一次的清理函数。`render` 抛错时视图里显示一条提示；异步
+  `render` 完成时视图已被切走，就立即调用它返回的清理函数。用同一个 `id` 再次注册，正打开的视图
+  会重新绘制；调用 `registerView` 返回的函数会移除它，正打开的视图随之换成被它替换的那个，没有则关闭。
+  切换主题不会重新绘制视图（会丢掉表单输入和滚动位置），需要跟随
+  主题时监听 `theme` 事件。
+- `openView(target)` 遇到没有注册的 id 会抛错；链接指向这样的 id、或启动时 URL 里是这样的 id，
+  则只显示一条提示。id 只能用 `a-z`、`0-9` 和 `-`，以 `lovia` 开头的留给 lovia 自己。
+
+### 用组件框架绘制
+
+`render(el, ctx)` 交给你一个元素、收回一个清理函数，所以任何能挂载到元素上的库都可以用来画视图，
+而且依然不需要构建。把库的 ES module 文件放进 `assets` 目录，在 `head` block 里用 import map
+映射它们的模块名，然后在脚本里 import。以 Preact 和 [htm](https://github.com/developit/htm)
+（在普通 JS 里写类似 JSX 的模板）为例：
+
+```html+jinja
+{% block head %}
+<script type="importmap">
+{ "imports": {
+  "preact": "{{ url_for('ui-assets', path='vendor/preact.js').path }}",
+  "preact/hooks": "{{ url_for('ui-assets', path='vendor/preact-hooks.js').path }}",
+  "htm": "{{ url_for('ui-assets', path='vendor/htm.js').path }}",
+  "htm/preact": "{{ url_for('ui-assets', path='vendor/htm-preact.js').path }}"
+} }
+</script>
+{% endblock %}
+```
+
+```js
+import { html, render as mount } from 'htm/preact';
+import { useState } from 'preact/hooks';
+
+function Stats({ stats }) {
+  const [tab, setTab] = useState('day');
+  return html`…`;
+}
+
+lovia.registerView('dashboard', {
+  title: '仪表盘',
+  async render(el) {
+    const res = await lovia.fetch('/acme/stats');
+    mount(html`<${Stats} stats=${await res.json()} />`, el);
+    return () => mount(null, el); // 卸载：组件里的 effect 随之清理
+  },
+});
+```
+
+- `url_for('ui-assets', …)` 让这些 URL 在[路径前缀下](web-security.md#部署在路径前缀下)也正确。
+- 在 `render` 里加载数据再传下去：加载失败时视图照常显示提示，和不用框架时一样。
+- 框架只管 `el`：页面其他部分通过 `window.lovia` 操作，不要渲染进 lovia 的元素里。
+- Lit、Vue 的 `vue.esm-browser.prod.js` 用法相同。需要编译器的框架（Svelte、JSX）也可以用，
+  只要你自己构建，再把产物列进 `scripts`。
+- 视图可以用 Tailwind（或基于它的 shadcn/ui）写样式：lovia 的 `lv-` 类名和变量不会与它的工具类、
+  主题变量撞名。不要引入它的全局重置 Preflight（会改掉整个页面的样式），需要时把重置限定在视图元素内。
+
+[`examples/33_web_extensions.py`](../../examples/33_web_extensions.py) 的文档视图就是这样画的。
+
+### 配合打包工具
+
+`ChatUI(scripts=[...])` 的条目可以是 URL，所以开发时可以指向 Vite 开发服务器，生产时指向构建产物：
+
+```python
+def ui(dev_server: str | None) -> ChatUI:
+    if dev_server:  # Vite serves the source with HMR and injects the CSS
+        return ChatUI(assets="ui", scripts=[f"{dev_server}/src/dev.ts"])
+    return ChatUI(assets="ui", scripts=["dist/app.js"], styles=["dist/app.css"])
+```
+
+宿主页面是 lovia 的页面，而不是 Vite 的 `index.html`，因此 Vite 配置里要改三处，并多加一个文件：
+
+```ts
+// vite.config.ts
+export default defineConfig(({ command }) => ({
+  plugins: [react()],
+  // Library mode leaves process.env.NODE_ENV for a consumer to replace;
+  // here the browser is the consumer.
+  define:
+    command === 'build' ? { 'process.env.NODE_ENV': JSON.stringify('production') } : {},
+  // No index.html to crawl: name the entry, or the first request fails
+  // (504 Outdated Optimize Dep) while Vite re-bundles the dependencies.
+  optimizeDeps: { entries: ['src/dev.ts'] },
+  // Asset URLs must point back at Vite, not at the lovia page's origin.
+  server: { port: 5173, strictPort: true, origin: 'http://localhost:5173' },
+  build: {
+    outDir: '../ui/dist',
+    lib: { entry: 'src/main.tsx', formats: ['es'], fileName: () => 'app.js', cssFileName: 'app' },
+  },
+}));
+```
+
+```ts
+// src/dev.ts: the dev entry. Vite's index.html would install React
+// Refresh's preamble; here it must come before any component module.
+import '@vitejs/plugin-react/preamble';
+import './main';
+```
+
+- `vite build` 产出一个 ES 模块（外加它的 CSS），页面像导入其他脚本一样导入它；视图在
+  `src/main.tsx` 里注册。
+- 页面从另一个源（`localhost:5173`）导入开发入口。Vite 默认的 `server.cors` 允许 `localhost` 和
+  `127.0.0.1` 上的页面；lovia 页面放在其他主机上时，要把它加进去。
+- 加载超过 5 秒的脚本不再阻塞页面启动（见[扩展脚本](#扩展脚本)），所以开发时首次加载较慢，
+  视图会晚一些注册。
+
+[lovia-react](https://github.com/cymoo/lovia-react) 是完整的示例：用 Tailwind 和 shadcn/ui 写样式的
+React 视图，以及一个从 Vite 加载它们的 `--dev` 参数。
+
+## UI 组件
+
+工具结果可以渲染成 UI（可排序的表格、指标卡片等），而不只是文本。工具返回
+`ui_result(kind, props)`，前端由注册给该 `kind` 的渲染器把它画在工具卡片里；实时对话和重新
+打开会话时都一样。
+
+```python
+from lovia import tool
+from lovia.web import ui_result
+
+@tool
+def top_products(n: int = 10) -> str:
+    """畅销商品，以表格形式展示给用户。"""
+    rows = query_top_products(n)
+    return ui_result("table", {"columns": ["sku", "units"], "rows": rows})
+```
+
+内置了三种 kind：`table`（上例，见[表格](web-ui.md#表格)）、`chart`（见[图表](web-ui.md#图表)），
+以及在沙箱中运行的页面 `html`（见[页面](web-ui.md#页面)）。
+上面表格里的数字直接来自查询，模型不需要把它们写出来。
+
+这个信封就是工具的输出，所以模型同样能看到 props。如果调用参数本身就是要展示的数据（纯展示型
+工具），就用 `from_args=True`（或某个字段名）代替 `props`，数据就不会再回传一遍。大块数据可以用
+[`put_ui_data`](#大块数据) 挡在模型上下文之外。信封超过这次调用的输出上限（工具的
+`max_output_chars`，否则是 Agent 的 `max_tool_output_chars`，默认 20 万字符）时不会被截断：
+`ui_result` 抛出一个模型能看到的 `ToolError`，提示缩小结果或把大块数据交给 `put_ui_data`。
+仍然被截断送达的信封（旧对话、MCP 服务器的结果）在卡片上显示为一条提示，原文在“查看原始数据”后面。
+
+自定义的 kind（比如 `return ui_result("kpis", {"items": [...]})`）需要你写一个渲染器：一个通过
+`ChatUI(scripts=[...])` 加载的 JS 模块：
+
+```js
+// ui/kpis.js
+window.lovia.registerRenderer('kpis', {
+  render(el, props, ctx) {
+    for (const item of props.items) {
+      const card = document.createElement('div');
+      card.className = 'kpi';
+      card.textContent = `${item.label}: ${item.value}`; // 不要用 innerHTML
+      el.append(card);
+    }
+    // 可以返回一个清理函数（释放 observer、定时器、图表实例等）。
+  },
+});
+```
+
+```python
+app = create_app(agent, ui=ChatUI(assets="ui", scripts=["kpis.js"]))
+```
+
+渲染器收到三个参数：要绘制的元素、props 和一个上下文：
+
+| `ctx` 字段 | 说明 |
+| --- | --- |
+| `kind` | 正在绘制的 kind |
+| `theme` / `lang` | `'light'` 或 `'dark'`；页面的语言代码（`'en'`、`'zh'`，或通过 [`messages`](web-customizing.md#文案与语言) 添加的语言）。切换主题时，组件会先清理再重新渲染 |
+| `basePath` | 挂载前缀，用于请求你自己的接口 |
+| `sessionId` / `callId` | 组件所属的会话和工具调用 |
+| `live` | 结果刚刚到达时为 `true`，重新打开聊天回放时为 `false`，可用于把开销大的操作推迟到用户点击之后 |
+| `send(text)` | 以用户身份发送一条消息，例如"下钻 3 月"按钮。只在真实的点击或按键中生效，其他情况返回 `false` |
+
+`render` 可以是 async 函数。渲染出错时卡片会提示，原始输出仍可通过卡片上的"查看原始数据"按钮
+查看。某个 kind 还没有渲染器时先显示提示，等渲染器注册后自动补上，所以加载顺序无所谓。重复
+注册同一个 kind 会替换原来的渲染器。
+
+导出的 HTML 是不含脚本的独立文件，`render` 在那里用不上。可以再提供一个
+`snapshot(props, ctx)`，把组件返回成静态 HTML（同步或 async 均可；`ctx` 相同，只是没有
+`send`），导出时会对它做净化。没有 snapshot 的组件，导出时显示原始输出。内置表格会导出成
+包含全部行的普通表格，图表导出成 SVG 图片。
+
+```js
+window.lovia.registerRenderer('kpis', {
+  render(el, props, ctx) { /* … */ },
+  snapshot(props) {
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    return props.items.map((i) => `<p><b>${esc(i.label)}</b>: ${esc(i.value)}</p>`).join('');
+  },
+});
+```
+
+!!! warning "props 不可信"
+    props 可能来自模型、工具、MCP 服务器或远程内容。请用 `textContent` 输出（或用页面上的
+    `DOMPurify` 过滤），不要当作 HTML 插入。
+
+注册内置的 kind 会替换它：比如注册你自己的 `chart` 渲染器，就能换一个图表库来画图。
+`examples/31_web_components.py` 把内置的 `table` 换成了自己的版本，给每一行加了一个"追问"
+按钮，通过 `ctx.send` 发出后续问题。
+
+### 大块数据
+
+信封是模型上下文的一部分，每一轮都会带上。结果太大时（比如一万行的查询结果），可以把完整
+props 随聊天存起来，信封里只放一份预览：
+
+```python
+from lovia import tool
+from lovia.web import put_ui_data, ui_result
+
+@tool
+async def run_query(sql: str) -> str:
+    """执行只读查询，并以表格展示结果。"""
+    columns, rows = await db.fetch(sql)
+    ref = await put_ui_data({"columns": columns, "rows": rows})
+    preview = {"columns": columns, "rows": rows[:20], "row_count": len(rows)}
+    return ui_result("table", preview, data=ref)
+```
+
+模型只看得到预览，所以要在预览里放上它谈论那些没看到的行时需要的信息，比如总行数或合计。
+页面会通过 `GET /api/sessions/{id}/ui-data/{ref}` 取回完整 props（与其他 API 使用同样的
+鉴权），再交给渲染器。内置的和你自己的 kind 都能这样用，渲染器无需任何改动；导出的 HTML
+也会画出完整数据。
+
+- 数据与所属聊天同生命周期：删除聊天时一并删除。数据不在了，卡片会先显示提示，再显示预览
+  （预览为 `None` 时只显示提示）。
+- 在 `lovia web` 之外运行时（比如脚本或评测），`put_ui_data` 返回 `None`，信封就只是预览。
+  放在 `with keep_ui_data(store, session_id):` 里运行，它会像服务器那样把数据存进这个聊天：
+  测试存储路径就靠它（见[测试 Web 应用](testing.md#测试-web-应用)）。
+- 单份数据上限为 8 MiB 的 JSON。超出时抛出工具错误，模型可以据此缩小查询范围。
+
+### 包装已有的渲染器
+
+`window.lovia.getRenderer(kind)` 返回当前注册给 `kind` 的渲染器，即它的
+`{ render, snapshot }`（没有则为 `undefined`），于是一个渲染器可以建立在另一个之上。内置渲染器
+在你的脚本运行之前就已注册。例如，你自己定义的一个精简 kind 可以交给内置的 chart 来画，实时
+对话和导出中都能显示：
+
+```js
+const chart = window.lovia.getRenderer('chart');
+// {label, points: [[x, y], ...]} → 一个 ECharts option。
+const option = (p) => ({
+  title: { text: p.label },
+  dataset: { source: p.points },
+  xAxis: { type: 'category' },
+  yAxis: {},
+  series: [{ type: 'line' }],
+});
+
+window.lovia.registerRenderer('trend', {
+  render: (el, props, ctx) => chart.render(el, option(props), ctx),
+  snapshot: (props, ctx) => chart.snapshot(option(props), ctx),
+});
+```
+
+拿到的是调用那一刻注册的渲染器，所以包装渲染器也可以替换它所包装的 kind（比如围绕内置的
+`chart` 重新注册 `chart`），而不会调用到自己。
+
+## 延伸阅读
+
+- [定制页面](web-customizing.md)：模板 block、设计变量、`data-part`、文案
+- [Web UI 模块](web-js-layout.md)：页面内部模块的新位置
+- `lovia/web/static/lovia.d.ts`：`window.lovia` 的类型

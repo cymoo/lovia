@@ -151,7 +151,7 @@ API Key 只写不读：服务端只返回是否已设置及脱敏提示，不会
 
 命令只在适用的地方出现（有工作区才有 `/review`，对话可分支时才有 `/branch`）。选中就执行。
 命令和技能重名时，命令优先。自己的页面可以
-[添加命令](web-server.md#命令)。
+[添加命令](web-extensions.md#命令)。
 
 #### 目标
 
@@ -525,7 +525,7 @@ Agent 已经读到结束的也不会。你停止回复之后，通知会留在�
 写成调用参数，卡片负责渲染；实时对话和重新打开会话时都会显示。`lovia web` 的默认 Agent
 已带有这个工具；使用自己的 Agent 时，把工具加进去：`tools=[show_chart]`（从 `lovia.web` 导入）。任何工具也都
 可以产出图表：`return ui_result("chart", option)`，直接用真实数据作图，不需要模型抄写数字
-（见[UI 组件](web-server.md#ui-组件)）。如果工具的 option 来自模型（比如执行查询后把结果行放进
+（见[UI 组件](web-extensions.md#ui-组件)）。如果工具的 option 来自模型（比如执行查询后把结果行放进
 option 的 `dataset`），先用 `validate_chart_option(option)` 检查：它抛出与 `show_chart` 相同的
 工具错误，模型可以据此修正 option 后重试。
 
@@ -542,7 +542,7 @@ option 的 `dataset`），先用 `validate_chart_option(option)` 检查：它抛
 - 团队的作图约定（偏好的图表类型、单位、标题写法等）写进 instructions 或一个 Skill 即可，
   不需要写代码。
 - 配色和文字颜色都是 CSS 变量（`--lv-chart-1` … `--lv-chart-8`、`--lv-chart-text`、
-  `--lv-chart-title`、`--lv-chart-axis`、`--lv-chart-grid`），在[自定义模板](web-server.md#定制页面)
+  `--lv-chart-title`、`--lv-chart-axis`、`--lv-chart-grid`），在[自定义模板](web-customizing.md)
   的 `head` 块中覆盖即可匹配品牌风格。
 
 ## 表格
@@ -559,7 +559,7 @@ option 的 `dataset`），先用 `validate_chart_option(option)` 检查：它抛
 行数据直接来自你的数据源（查询、API），模型不必逐个写出数字，更快、更省，也不会出错。单元格可以是
 字符串、数字、布尔值或 null，按原样显示。表格不认识的键会被忽略，所以同一份 props 里还可以附带
 给模型看的信息，比如总行数或生成这些数据的 SQL。结果很大时，可以用 `put_ui_data` 把行数据挡在
-模型上下文之外：模型只看预览，表格仍显示全部行（见[大块数据](web-server.md#大块数据)）。
+模型上下文之外：模型只看预览，表格仍显示全部行（见[大块数据](web-extensions.md#大块数据)）。
 
 ## 页面
 
@@ -659,9 +659,9 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 | `--no-workspace` | — | 关闭。开启后没有文件和 shell 工具 |
 | `--lock-workspace` | — | 关闭。开启后所有对话都在 `DIR` 里工作，浏览器不能打开其他目录，本机和远程都不行 |
 | `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `8000` |
-| `--root-path` | `LOVIA_ROOT_PATH` | 无；代理发布应用时使用的路径前缀（[详见](web-server.md#部署在路径前缀下)） |
+| `--root-path` | `LOVIA_ROOT_PATH` | 无；代理发布应用时使用的路径前缀（[详见](web-security.md#部署在路径前缀下)） |
 | `--token` | `LOVIA_WEB_TOKEN` | 回环地址无需设置；其他地址自动生成 |
-| `--allowed-host` | — | 无；反向代理转发时用的域名或 IP，可重复（[详见](web-server.md#认证)） |
+| `--allowed-host` | — | 无；反向代理转发时用的域名或 IP，可重复（[详见](web-security.md#认证)） |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | 创建默认 Agent（或使用自己的 Agent、映射或应用） |
 | `--reload` / `--reload-dir DIR` | — | 关闭 / 当前目录。只能和 `--app` 一起用：监视目录（`--reload-dir` 可重复）里的代码一改就重启服务，用同样的选项和令牌重建应用。用于开发：重启会打断正在流式输出的回答 |

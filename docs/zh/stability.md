@@ -30,7 +30,7 @@
 **HTTP API**：[HTTP API](http-api.md) 中列出的路由、请求与响应结构、错误码和 SSE 帧，
 `/api/config`、`/api/config/*` 与 `/api/originals*` 除外。
 
-**Web 页面**：[定制页面](web-server.md#定制页面)中列出的公开接口，即模板 block、设计变量、
+**Web 页面**：[定制页面](web-customizing.md)中列出的公开接口，即模板 block、设计变量、
 `data-part` 属性、`data-i18n` key 和 `window.lovia`。
 `lovia web contract` 从已安装的页面读出它们的名字，以 JSON 输出：版本、`blocks`、`tokens`、
 `parts`、`messages`（i18n key）和 `api`（`window.lovia` 的成员和事件）。这些名字一旦改了，
@@ -74,7 +74,7 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
 | `Segment.meta["timing"]` | `{"started_at", "finished_at"}`，单位为 epoch 秒；较早的 segment 没有这一项 |
 | `Segment.meta["calibration"]` | `{"input_tokens", "view_id"}`：本次运行最后一次调用的真实 input token 数，以及它测量的视图；缺失或格式不对时只少一个校准样本 |
 | `Segment.meta["context_notice"]` | `CompactionNotice` 字典的列表，每个带 `position`；较早 segment 里的单个字典（没有 position）按位于该次运行末尾读取 |
-| 工具输出中的 `lovia_ui` 信封 | `{"lovia_ui": {"kind", "props" 或 "from_args", "data"?}}`（见 [UI 组件](web-server.md#ui-组件)） |
+| 工具输出中的 `lovia_ui` 信封 | `{"lovia_ui": {"kind", "props" 或 "from_args", "data"?}}`（见 [UI 组件](web-extensions.md#ui-组件)） |
 | 消息 ref | `"<run_id>:<n>"` |
 | 内置工具名 | 见上文 |
 | `MEMORY.md` | 每行一条 `- fact`，其他行会被忽略，因此可以直接手动编辑 |

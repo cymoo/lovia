@@ -3,7 +3,7 @@
 内置页面的 JavaScript（`lovia/web/static/js/`）原先是一个目录里的约一百个文件。0.9.360
 之后的版本按功能分进了子目录，0.9.362 之后较大的目录又分了一层（见[第二次调整](#第二次调整)）。
 没有模块改变行为，变的只是所在目录，另有五个设置模块改了名，`render/tool-views.js` 改成了 `render/tool-cards.js`。这一页写给
-绕过 [`window.lovia`](web-server.md#扩展脚本) 直接用到这些文件的人：按 URL 导入过某个模块、
+绕过 [`window.lovia`](web-extensions.md#扩展脚本) 直接用到这些文件的人：按 URL 导入过某个模块、
 链接到某个文件，或者在工具里写了它的路径。
 
 ## 没有变的

@@ -1,6 +1,6 @@
 // window.lovia — the page's public extension API, and the only surface a
 // deployer's scripts (ChatUI.scripts) should touch; every other module is
-// internal. Its shape is a documented contract (web-server.md, lovia.d.ts,
+// internal. Its shape is a documented contract (web-extensions.md, lovia.d.ts,
 // pinned by tests/web/js/lovia_api.test.mjs). It stays DOM-free: main.js
 // supplies what the page implements through configureLovia and relays the
 // page's events through emitLovia.

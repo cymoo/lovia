@@ -5,7 +5,7 @@ hundred files in one folder. After 0.9.360 they are grouped into feature
 folders, and after 0.9.362 the larger folders into sub-folders
 ([the second move](#the-second-move)). No module changed what it does: only
 its folder moved, five Settings modules were renamed, and
-`render/tool-views.js` became `render/tool-cards.js`. This page is for whoever reached past [`window.lovia`](web-server.md#extension-scripts)
+`render/tool-views.js` became `render/tool-cards.js`. This page is for whoever reached past [`window.lovia`](web-extensions.md#extension-scripts)
 into those files — imported one by URL, linked to one, or copied its path into
 a tool.
 

@@ -145,9 +145,9 @@ def test_init_refuses_to_overwrite(
     assert [p.name for p in tmp_path.rglob("*")] == ["ui", "theme.css"]
 
 
-def _doc_names(heading: str, table_head: str, column: int) -> set[str]:
-    """The backticked names in one column of a web-server.md table."""
-    doc = (_ROOT / "docs" / "en" / "web-server.md").read_text()
+def _doc_names(page: str, heading: str, table_head: str, column: int) -> set[str]:
+    """The backticked names in one column of a table in docs/en/``page``."""
+    doc = (_ROOT / "docs" / "en" / page).read_text()
     section = doc[doc.index(heading) :]
     table = section[section.index(table_head) :].split("\n\n")[0]
     names: set[str] = set()
@@ -168,15 +168,16 @@ def test_the_contract_holds_what_the_docs_document(
     assert out == json.dumps(data, indent=2, sort_keys=True) + "\n"
     assert data == contract() and data["version"] == __version__
 
-    blocks = _doc_names("### Template blocks", "| Block |", 0)
+    page, ext = "web-customizing.md", "web-extensions.md"
+    blocks = _doc_names(page, "## Template blocks", "| Block |", 0)
     assert blocks == set(data["blocks"])
-    members = _doc_names("### Extension scripts", "| `window.lovia` |", 0)
+    members = _doc_names(ext, "## Extension scripts", "| `window.lovia` |", 0)
     assert members == set(data["api"]["members"])
     assert {"chat", "run-start", "run-end"} <= set(data["api"]["events"])
     # Every part and token the page has is public, so each is documented.
-    parts = _doc_names("### Styling", "| Region |", 1)
+    parts = _doc_names(page, "## Styling", "| Region |", 1)
     assert parts == set(data["parts"])
-    tokens = _doc_names("### Styling", "| Tokens |", 0)
+    tokens = _doc_names(page, "## Styling", "| Tokens |", 0)
     assert tokens == set(data["tokens"])
     assert {"nav.newChat", "composer.placeholder"} <= set(data["messages"])
 

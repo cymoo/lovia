@@ -504,10 +504,11 @@ lovia.registerView('dashboard', { title: '仪表盘', render: (el) => drawDashbo
 [lovia-react](https://github.com/cymoo/lovia-react) 是一个完整示例：在内置聊天页面上，
 用 React 页面作为 lovia 视图扩展。
 
-→ [定制页面](web-server.md#定制页面) ·
-[UI 组件](web-server.md#ui-组件) ·
+→ [搭建你自己的 harness](web-tutorial.md) ·
+[定制页面](web-customizing.md) ·
+[UI 组件](web-extensions.md#ui-组件) ·
 [运行依赖](web-server.md#运行依赖) ·
-[认证](web-server.md#认证)
+[认证](web-security.md#认证)
 
 ### 只要 API
 

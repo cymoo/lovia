@@ -1,5 +1,5 @@
 // lovia.d.ts — types for `window.lovia`, the chat page's public extension API
-// (web-server.md, "Extension scripts"). In an extension script:
+// (web-extensions.md, "Extension scripts"). In an extension script:
 //
 //   // @ts-check
 //   /// <reference path="./lovia.d.ts" />

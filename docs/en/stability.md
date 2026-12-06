@@ -34,7 +34,7 @@ frames in [HTTP API](http-api.md), except `/api/config`, `/api/config/*` and
 `/api/originals*`.
 
 **The web page** — the public surfaces listed under
-[Customizing the page](web-server.md#customizing-the-page): template blocks,
+[Customizing the page](web-customizing.md): template blocks,
 design tokens, `data-part` attributes, `data-i18n` keys and `window.lovia`.
 `lovia web contract` prints their names as JSON, read from the installed page:
 the version, `blocks`, `tokens`, `parts`, `messages` (the i18n keys) and `api`
@@ -90,7 +90,7 @@ A newer lovia reads what an older one wrote:
 | `Segment.meta["timing"]` | `{"started_at", "finished_at"}` in epoch seconds; absent on older segments |
 | `Segment.meta["calibration"]` | `{"input_tokens", "view_id"}`: the run's final real input count and the view it measured; absent or malformed means one skipped calibration sample |
 | `Segment.meta["context_notice"]` | A list of `CompactionNotice` dicts, each with its `position`; an older segment's single dict (no position) is read as placed at its run's end |
-| The `lovia_ui` envelope in tool output | `{"lovia_ui": {"kind", "props" or "from_args", "data"?}}` (see [UI components](web-server.md#ui-components)) |
+| The `lovia_ui` envelope in tool output | `{"lovia_ui": {"kind", "props" or "from_args", "data"?}}` (see [UI components](web-extensions.md#ui-components)) |
 | Message refs | `"<run_id>:<n>"` |
 | Built-in tool names | As above |
 | `MEMORY.md` | One `- fact` per line; other lines are ignored, so people can edit it |

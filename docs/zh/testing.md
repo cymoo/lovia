@@ -81,7 +81,7 @@ assert "回答要简短。" in first_prompt[0].content
 
 [`lovia web`](web-server.md) 应用也这样测：`ScriptedProvider` 扮演模型，FastAPI 的
 `TestClient` 调用 HTTP API。下面的工具把结果画成表格，并把全部行存进聊天
-（[`put_ui_data`](web-server.md#大块数据)）：
+（[`put_ui_data`](web-extensions.md#大块数据)）：
 
 ```python
 import json

@@ -98,6 +98,10 @@ plugins:
             Serving: 服务
             Web UI: Web UI
             Web server: Web 服务端
+            Build your own harness: 搭建你自己的 harness
+            Customizing the page: 定制页面
+            Extending the page: 扩展页面
+            Authentication and security: 认证与安全
             Web UI modules: Web UI 模块
             Quality: 质量保障
             Testing: 测试
@@ -170,6 +174,10 @@ nav:
   - Serving:
       - Web UI: web-ui.md
       - Web server: web-server.md
+      - Build your own harness: web-tutorial.md
+      - Customizing the page: web-customizing.md
+      - Extending the page: web-extensions.md
+      - Authentication and security: web-security.md
       - Web UI modules: web-js-layout.md
       - HTTP API: http-api.md
   - Quality:

@@ -280,50 +280,96 @@ class _Record:
 # Below an agent's default ``output_continue_limit``, which it shares.
 _SEND_BACKS = 2
 _SPAWN = "spawn_subagent"
-# How every spawn result opens (the spawn tool below writes it): where a
-# later run reads back the last id this conversation issued, and what a task
-# it can no longer see was.
-_SPAWNED = re.compile(r"Subagent t(\d+) \(")
-_STARTED = re.compile(
-    r"Subagent (t\d+) \((.*?)\) started in the background \[spawn ([0-9a-f]+)\]"
-)
+
+
+def leg_started(raw: object) -> dict[str, str] | None:
+    """What a tool result's ``raw`` says of the task leg its call started:
+    ``{"id", "agent", "spawn", "kind"}``, ``kind`` being ``"started"``
+    (spawn_subagent) or ``"continued"`` (send_to_subagent to a finished
+    task). ``None`` for any other result.
+
+    A task's identity lives here, in :attr:`ToolResultEntry.raw`, never in
+    the sentence the model reads: a later run finds the ids this conversation
+    issued by it, and ``lovia.web`` the task behind a card. A session trim
+    that cuts the result itself (``keep_chars`` below its ~130 characters)
+    drops ``raw`` and the task's identity with it.
+    """
+    leg = raw.get("subagent") if isinstance(raw, dict) else None
+    if not isinstance(leg, dict):
+        return None
+    if not all(isinstance(leg.get(k), str) for k in ("id", "agent", "spawn", "kind")):
+        return None
+    return leg
+
+
+def _leg(rec: "_Record", kind: Literal["started", "continued"]) -> JsonObject:
+    """The structured result of a call that started a leg of ``rec``."""
+    return {
+        "subagent": {
+            "id": rec.id,
+            "agent": rec.agent_name,
+            "spawn": rec.spawn_id,
+            "kind": kind,
+        }
+    }
+
+
+def _render_leg(value: object, ctx: RunContext[Any]) -> str:
+    """What the model reads for a spawn or send result: the sentence for a
+    leg that started, the text itself for everything else."""
+    leg = leg_started(value)
+    if leg is None:
+        return str(value)
+    if leg["kind"] == "continued":
+        return (
+            f"Subagent {leg['id']} continues with your message, in the "
+            "context of its earlier work; its new report will arrive as a "
+            "message when it finishes."
+        )
+    return (
+        f"Subagent {leg['id']} ({leg['agent']}) started in the background; "
+        "its report will arrive as a message when it finishes."
+    )
 
 
 def _spawn_results(
     entries: Sequence[TranscriptEntry],
-) -> list[tuple[ToolCallEntry, str]]:
-    """Each spawn_subagent call with what it answered. Results pair with calls
-    of their id in order: some providers reuse call ids, across turns and
-    even within one."""
+) -> list[tuple[ToolCallEntry, dict[str, str]]]:
+    """Each spawn_subagent call that started a task, with what its result
+    records of it. Results pair with calls of their id in order: some
+    providers reuse call ids, across turns and even within one."""
     called: dict[str, list[ToolCallEntry]] = {}
-    results: list[tuple[ToolCallEntry, str]] = []
+    results: list[tuple[ToolCallEntry, dict[str, str]]] = []
     for e in entries:
         if isinstance(e, ToolCallEntry):
             called.setdefault(e.call_id, []).append(e)
         elif isinstance(e, ToolResultEntry) and called.get(e.call_id):
             call = called[e.call_id].pop(0)
-            if call.name == _SPAWN:
-                results.append((call, e.output))
+            leg = leg_started(e.raw)
+            if call.name == _SPAWN and leg is not None and leg["kind"] == "started":
+                results.append((call, leg))
     return results
+
+
+def _number(id: str) -> int:
+    return int(id[1:]) if id[1:].isdigit() else 0
 
 
 def _last_issued(entries: Sequence[TranscriptEntry]) -> int:
     """The highest task number a spawn in ``entries`` was given; 0 for none."""
-    found = (_SPAWNED.match(out) for _, out in _spawn_results(entries))
-    return max((int(m[1]) for m in found if m), default=0)
+    return max((_number(leg["id"]) for _, leg in _spawn_results(entries)), default=0)
 
 
 def _issued(entries: Sequence[TranscriptEntry]) -> list[str]:
     """The ids of the tasks spawns in ``entries`` started, in order."""
-    found = (_STARTED.match(out) for _, out in _spawn_results(entries))
-    return [m[1] for m in found if m]
+    return [leg["id"] for _, leg in _spawn_results(entries)]
 
 
 def _known(seen: Sequence[_Record], entries: Sequence[TranscriptEntry]) -> str:
     """Every task id a run can name: those it holds and those the
     conversation spawned."""
     ids = {r.id for r in seen} | set(_issued(entries))
-    return ", ".join(sorted(ids, key=lambda i: int(i[1:]))) or "none"
+    return ", ".join(sorted(ids, key=_number)) or "none"
 
 
 def _spawned(
@@ -331,21 +377,21 @@ def _spawned(
 ) -> tuple[str, str, str] | None:
     """The agent name, spawn id and prompt task ``id`` was started with,
     going by its spawn call and result in ``entries``."""
-    for call, out in _spawn_results(entries):
-        if (m := _STARTED.match(out)) and m[1] == id:
+    for call, leg in _spawn_results(entries):
+        if leg["id"] == id:
             try:
                 prompt = str(json.loads(call.arguments or "{}").get("prompt") or "")
             except (ValueError, AttributeError):
                 prompt = ""
-            return m[2], m[3], prompt
+            return leg["agent"], leg["spawn"], prompt
     return None
 
 
 def _spawn_args(entries: Sequence[TranscriptEntry], spawn_id: str) -> dict[str, Any]:
     """What spawn ``spawn_id`` in ``entries`` was called with: the only
     record of what a task an earlier run spawned was (a fork, its model)."""
-    for call, out in _spawn_results(entries):
-        if (m := _STARTED.match(out)) and m[3] == spawn_id:
+    for call, leg in _spawn_results(entries):
+        if leg["spawn"] == spawn_id:
             try:
                 args = json.loads(call.arguments or "{}")
             except ValueError:
@@ -1154,7 +1200,9 @@ class Subagents:
                 "description": model_help,
             }
 
-        async def invoke(args: dict[str, Any], ctx: RunContext[Any]) -> str:
+        async def invoke(
+            args: dict[str, Any], ctx: RunContext[Any]
+        ) -> str | JsonObject:
             prompt = str(args.get("prompt") or "").strip()
             if not prompt:
                 return "Nothing spawned: the prompt was empty."
@@ -1208,13 +1256,7 @@ class Subagents:
                 model=model,
             )
             self._start(rec, ctx, registry)
-            # The web chat finds the task of a card by the spawn id in this
-            # text (web/static/js/render/tools.js); tests/web pins the two together.
-            return (
-                f"Subagent {rec.id} ({rec.agent_name}) started in the "
-                f"background [spawn {rec.spawn_id}]; its report will arrive "
-                "as a message when it finishes."
-            )
+            return _leg(rec, "started")
 
         return Tool(
             name=_SPAWN,
@@ -1236,6 +1278,7 @@ class Subagents:
                 "additionalProperties": False,
             },
             invoke=invoke,
+            result_renderer=_render_leg,
         )
 
     def _start(
@@ -1260,7 +1303,7 @@ class Subagents:
 
     def _follow_up(
         self, rec: _Record, message: str, ctx: RunContext[Any], registry: _Registry
-    ) -> str:
+    ) -> str | JsonObject:
         """Continue finished ``rec`` with ``message``, in the context it has."""
         if self.run_child is None and rec.session is None:
             # In-process, a conversation is kept by the run that holds the
@@ -1314,13 +1357,7 @@ class Subagents:
         rec.unread = []
         rec.ended = rec.collected = rec.refused = False
         self._start(rec, ctx, registry, continues=True)
-        # The web chat leads from this card to the task by the spawn id
-        # (web/static/js/render/tools.js); tests/web pins the two together.
-        return (
-            f"Subagent {rec.id} continues with your message [spawn "
-            f"{rec.spawn_id}], in the context of its earlier work; its new "
-            "report will arrive as a message when it finishes."
-        )
+        return _leg(rec, "continued")
 
     def _recall(self, id: str, ctx: RunContext[Any]) -> _Record | None:
         """A finished task an earlier run spawned, as its spawn result in the
@@ -1504,12 +1541,15 @@ class Subagents:
                 "Write it standalone: the subagent sees nothing of this "
                 "conversation but its own task."
             ),
+            result_renderer=_render_leg,
         )
         async def send_to_subagent(
             ctx: RunContext[Any],
             id: Annotated[str, "The subagent id, as returned by spawn_subagent."],
             message: Annotated[str, "The message to deliver."],
-        ) -> str:
+            # Not JsonObject: @tool resolves these hints in this module, which
+            # does not have the JsonValue that alias refers to by name.
+        ) -> str | dict[str, Any]:
             body = message.strip()
             if not body:
                 return "Nothing sent: the message was empty."

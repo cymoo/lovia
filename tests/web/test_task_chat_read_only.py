@@ -226,7 +226,7 @@ async def test_a_follow_up_goes_on_from_a_cut_off_task() -> None:
         for e in await deps.session.load(PARENT)
         if isinstance(e, ToolResultEntry) and e.call_id == "s1"
     ]
-    assert sent and sent[0].startswith("Subagent t1 continues with your message")
+    assert sent and sent[0].startswith("Subagent t1 continues with your message,")
     (task,) = await deps.store.list_children(PARENT)
     assert await deps.store.get_active_run_id(task.id) is None
 

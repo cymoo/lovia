@@ -114,14 +114,24 @@ test('a result goes to the earliest unanswered call with its id', () => {
   const entries = [
     { role: 'user', content: 'go' },
     { role: 'assistant', content: '', tool_calls: [first] },
-    { role: 'tool', tool_call_id: 'call_0', content: 'one', images: ['i'] },
+    { role: 'tool', tool_call_id: 'call_0', content: 'one', images: ['i'], task: '9af1' },
     { role: 'assistant', content: '', tool_calls: [second, open] },
     { role: 'tool', tool_call_id: 'call_0', content: 'two', is_error: true },
     { role: 'tool', tool_call_id: 'nobody', content: 'stray' },
   ];
   const { results } = indexHistory(entries, 0, text);
-  assert.deepEqual(results.get(first), { text: 'one', isError: false, images: ['i'] });
-  assert.deepEqual(results.get(second), { text: 'two', isError: true, images: undefined });
+  assert.deepEqual(results.get(first), {
+    text: 'one',
+    isError: false,
+    images: ['i'],
+    task: '9af1',
+  });
+  assert.deepEqual(results.get(second), {
+    text: 'two',
+    isError: true,
+    images: undefined,
+    task: undefined,
+  });
   assert.equal(results.has(open), false, 'still running');
   assert.equal(results.size, 2);
 });

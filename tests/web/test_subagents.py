@@ -126,6 +126,16 @@ async def _none(value: Any) -> bool:
     return value is None
 
 
+async def _card_tasks(app: Any, session_id: str) -> list[str]:
+    """The ``task`` of each tool card a reopened chat draws, in order."""
+    import httpx
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        detail = (await ac.get(f"/api/sessions/{session_id}")).json()
+    return [m["task"] for m in detail["entries"] if m["role"] == "tool" and m["task"]]
+
+
 async def _task_of(deps: Any, parent: str, *, live: bool = False) -> Any:
     """``parent``'s one task session once registered (and with ``live``, its
     run started): a detached spawn registers it in the background, possibly
@@ -530,9 +540,6 @@ async def test_wired_plugin_delivers_end_to_end(caplog) -> None:
 async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
     """Report → the parent asks more → the child goes on in its task chat,
     with all it had there → a second report."""
-    import re
-    from pathlib import Path
-
     from lovia.transcript import ToolResultEntry
 
     child_provider = ScriptedProvider([text("Paris."), text("About 2.1 million.")])
@@ -548,7 +555,8 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
         ]
     )
     agent = Agent(name="bot", model=provider, plugins=[Subagents(child)])
-    deps = _app(agent).state.deps
+    app = _app(agent)
+    deps = app.state.deps
     await deps.store.upsert("s9", agent="bot", title="chat")
 
     async def say(message: str) -> None:
@@ -589,15 +597,13 @@ async def test_a_follow_up_continues_the_task_in_its_own_chat() -> None:
     ][-1]
     assert "[subagent t1: done]" in str(last) and "2.1 million" in str(last)
     # The chat leads from the follow-up's card to the task, as from a spawn's.
-    js = (Path(__file__).parents[2] / "lovia/web/static/js/render/tools.js").read_text()
-    literal = re.search(r"const CONTINUED_TASK = /(.+)/;", js).group(1)  # type: ignore[union-attr]
+    assert await _card_tasks(app, "s9") == [task.origin_ref, task.origin_ref]
     (sent,) = [
         e.output
         for e in await deps.session.load("s9")
         if isinstance(e, ToolResultEntry) and "continues with your message" in e.output
     ]
-    found = re.match(literal, sent)
-    assert found is not None and found.group(1) == task.origin_ref
+    assert task.origin_ref not in sent  # the model reads no spawn id
 
 
 @pytest.mark.parametrize(
@@ -1111,12 +1117,8 @@ def test_the_chat_recognises_what_the_core_renders() -> None:
 async def test_each_spawns_card_leads_to_its_own_task() -> None:
     """Two turns of one run spawn under the same provider call id, both as
     ``t1``/``t2`` of that run — and a later run starts at ``t1`` again: the
-    text a card holds (as static/js/render/tools.js reads it) still names one task."""
-    import re
-    from pathlib import Path
-
-    from lovia.transcript import ToolResultEntry
-
+    ``task`` a reopened chat's card gets (static/js/render/tools.js) still
+    names one task."""
     never = asyncio.Event()  # no report comes to start runs of its own
     child = Agent(
         name="re (search)er", model=GatedProvider(ScriptedProvider([]), never)
@@ -1147,15 +1149,8 @@ async def test_each_spawns_card_leads_to_its_own_task() -> None:
         )
         await _poll(lambda: _none(deps.supervisor.get("s7")))
 
-    js = (Path(__file__).parents[2] / "lovia/web/static/js/render/tools.js").read_text()
-    literal = re.search(r"const STARTED_TASK = /(.+)/;", js).group(1)  # type: ignore[union-attr]
-
     async def cards() -> list[str]:
-        return [
-            m.group(1)
-            for e in await deps.session.load("s7")
-            if isinstance(e, ToolResultEntry) and (m := re.match(literal, e.output))
-        ]
+        return await _card_tasks(app, "s7")
 
     async def spawned(n: int) -> bool:
         return len(await cards()) == n and (

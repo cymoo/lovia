@@ -579,10 +579,10 @@ function drawRejected(data) {
   appendTool(data);
 }
 
-function updateToolResult(id, result, isError, images) {
+function updateToolResult(id, result, isError, images, task) {
   const node = store.toolNodes.get(id);
   if (!node) return;
-  setToolResult(node, result, isError, images, true);
+  setToolResult(node, result, isError, images, true, task);
   if (node.classList.contains('lv-tool--ui')) scrollDown(); // a component adds height
 }
 
@@ -1446,7 +1446,10 @@ function renderHistoryWindow({ stickBottom }) {
           // Same renderer as the live path: highlighting, error styling, and
           // the copy/expand actions all match. A call with no result yet stays
           // running (its empty <pre> is hidden by CSS).
-          if (result) setToolResult(node, result.text, result.isError, result.images);
+          if (result) {
+            const { text, isError, images, task } = result;
+            setToolResult(node, text, isError, images, false, task);
+          }
           else refreshTool(node);
           if (planCalls.has(call)) fillPlanRow(node, parsePlan(call.arguments) ?? []);
           // A result-less ask_human call is still parked server-side: rebuild
@@ -1762,7 +1765,7 @@ async function applyEvent({ event, data }, stream) {
         usePlanView(data.name);
         if (card) markPlanRow(toolKey(card));
       }
-      updateToolResult(data.id, data.result, data.is_error, data.images);
+      updateToolResult(data.id, data.result, data.is_error, data.images, data.task);
       // Its approval is this call's alone: a later one under the same id is
       // another call, and its row takes neither the badge nor this result.
       const approval = store.approvals.get(data.id);

@@ -557,24 +557,21 @@ function isPlainEdit(node, text) {
   );
 }
 
-// What shell(background=true) answers (workspace/tools.py _render_command_result),
-// and spawn_subagent / send_to_subagent to a finished task
-// (plugins/subagents.py): tests/web pins them.
+// What shell(background=true) answers (workspace/tools.py
+// _render_command_result): tests/web pins it.
 const STARTED_PROCESS = /^started background process (\S+) \(pid /;
-const STARTED_TASK = /^Subagent \S+ \(.*\) started in the background \[spawn ([0-9a-f]+)\]/;
-const CONTINUED_TASK = /^Subagent \S+ continues with your message \[spawn ([0-9a-f]+)\]/;
 
-/** A card that started something in the background opens it in the panel. */
-function offerBackground(node, result) {
+/**
+ * A card that started something in the background opens it in the panel: a
+ * command by its result's text, a subagent task by the spawn id the server
+ * sent with the result (`task`).
+ * @param {HTMLElement} node
+ * @param {string} result
+ * @param {string | null | undefined} spawnId
+ */
+function offerBackground(node, result, spawnId) {
   if (node.querySelector('.lv-tool-open-background')) return;
-  const { tool } = node.dataset;
-  const id = tool === 'shell' ? STARTED_PROCESS.exec(result)?.[1] : null;
-  const spawnId =
-    tool === 'spawn_subagent'
-      ? STARTED_TASK.exec(result)?.[1]
-      : tool === 'send_to_subagent'
-        ? CONTINUED_TASK.exec(result)?.[1]
-        : null;
+  const id = node.dataset.tool === 'shell' ? STARTED_PROCESS.exec(result)?.[1] : null;
   if (!id && !spawnId) return;
   const open = toolActionBtn(id ? 'terminal' : 'bot', t(id ? 'bg.viewOutput' : 'bg.viewTask'));
   open.classList.add('lv-tool-open-file', 'lv-tool-open-background');
@@ -599,8 +596,10 @@ function offerBackground(node, result) {
  * @param {any[] | undefined} images
  * @param {boolean} [live] The result just arrived on the stream (components
  *   see it as ctx.live), rather than a reopened chat replaying it.
+ * @param {string | null} [task] The spawn id of the subagent task the call
+ *   started a leg of, as the server names it with the result.
  */
-export function setToolResult(node, result, isError, images, live = false) {
+export function setToolResult(node, result, isError, images, live = false, task) {
   const state = states.get(node);
   if (state) {
     state.result = String(result ?? '');
@@ -611,7 +610,7 @@ export function setToolResult(node, result, isError, images, live = false) {
   node.dataset.status = isError ? 'error' : 'done';
   renderToolImages(node, images);
   refreshTool(node, live);
-  if (!isError) offerBackground(node, String(result ?? ''));
+  if (!isError) offerBackground(node, String(result ?? ''), task);
   const pre = /** @type {HTMLElement | null} */ (node.querySelector('.lv-tool-result'));
   if (!pre) return;
   const { text, meta } = splitReadFileHeader(node, String(result ?? ''), isError);

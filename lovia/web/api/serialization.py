@@ -19,7 +19,7 @@ from typing import Any, Literal, NamedTuple, cast
 
 from ...messages import Message
 from ...parts import ImagePart
-from ...plugins.subagents import _FORK_HEAD
+from ...plugins.subagents import _FORK_HEAD, leg_started
 from ...session import NOTICE_META_KEY, TIMING_META_KEY, Segment
 from ...transcript import (
     InputEntry,
@@ -247,12 +247,16 @@ def tool_result_flags(entries: list[TranscriptEntry]) -> list[ToolFlags]:
 def _apply_tool_flags(
     outs: list[MessageOut], entries: list[TranscriptEntry]
 ) -> list[MessageOut]:
-    """Stamp ``is_error`` and image stubs onto tool-result messages."""
+    """Stamp ``is_error``, image stubs and the task a call started onto
+    tool-result messages."""
     tools = (o for o in outs if o.role == "tool")
-    for o, (failed, stubs) in zip(tools, tool_result_flags(entries)):
+    results = (e for e in entries if isinstance(e, ToolResultEntry))
+    for o, e, (failed, stubs) in zip(tools, results, tool_result_flags(entries)):
         o.is_error = o.is_error or failed
         if stubs:
             o.images = stubs
+        if not e.is_error and (leg := leg_started(e.raw)):
+            o.task = leg["spawn"]
     return outs
 
 

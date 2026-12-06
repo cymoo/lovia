@@ -22,6 +22,7 @@ from ..exceptions import LoviaError, ProviderError
 from ..messages import Usage
 from ..parts import ContentPart, ImagePart, TextPart, coerce_parts
 from ..plugins import TodoItem
+from ..plugins.subagents import leg_started
 from ..transcript import (
     AssistantTextEntry,
     ReasoningEntry,
@@ -132,6 +133,8 @@ class ToolResultData(_ToolResultRequired, total=False):
     # With an error only: a call rejected before it started had no
     # ``tool_call`` frame, so this one carries all a client needs to show it.
     arguments: str
+    # The spawn id of the subagent task whose leg the call started.
+    task: str
 
 
 class TodoData(TypedDict):
@@ -624,6 +627,8 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         )
         if ev.is_error:
             payload["arguments"] = ev.call.arguments
+        elif leg := leg_started(result):
+            payload["task"] = leg["spawn"]
         # Image parts ride as byte-free stubs; the client fetches the pixels
         # from the tool-images route (0-based over the result's image parts).
         parts = None if ev.is_error else coerce_parts(result)

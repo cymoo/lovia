@@ -7,6 +7,24 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.376
+
+| Before | Now |
+| --- | --- |
+| `[data-part="background"]` (never documented) | `[data-part="background-list"]` |
+| `data-part` values `open`, `stop`, `ended`, `clear` in the Background and Files panels (never documented) | Gone: they were internal hooks, not parts |
+| `localStorage` key `lovia.plan.open` | `lovia-plan-open`. Every key the page writes now starts with `lovia-` |
+
+## v0.9.375
+
+| Before | Now |
+| --- | --- |
+| A `ui_result` envelope longer than the tool's output cap was cut, and the card showed it as text | `ui_result` raises `ToolError` inside the tool call: return less, or keep the data with `put_ui_data` ([Bulk data](web-extensions.md#bulk-data)) |
+
+## v0.9.370 – v0.9.374
+
+No breaking changes to the covered surface.
+
 ## v0.9.369
 
 The workspace is a plugin.

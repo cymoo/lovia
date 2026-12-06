@@ -6,6 +6,24 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.376
+
+| 以前 | 现在 |
+| --- | --- |
+| `[data-part="background"]`（从未写进文档） | `[data-part="background-list"]` |
+| 后台面板和文件面板里的 `data-part` 值 `open`、`stop`、`ended`、`clear`（从未写进文档） | 已移除：它们是内部钩子，不是页面部件 |
+| `localStorage` 键 `lovia.plan.open` | `lovia-plan-open`。页面写入的每个键现在都以 `lovia-` 开头 |
+
+## v0.9.375
+
+| 以前 | 现在 |
+| --- | --- |
+| `ui_result` 的信封超过工具输出上限时被截断，卡片把它当文本显示 | `ui_result` 在工具调用里抛出 `ToolError`：少返回一些，或用 `put_ui_data` 保存完整数据（见[大块数据](web-extensions.md#大块数据)） |
+
+## v0.9.370 – v0.9.374
+
+承诺范围内没有破坏性改动。
+
 ## v0.9.369
 
 工作区成为插件。

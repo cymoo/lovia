@@ -917,7 +917,10 @@ full data too.
   gone, the card shows a notice and then the preview (only the notice when
   the preview is `None`).
 - Outside a `lovia web` run, such as a script or an eval, `put_ui_data`
-  returns `None`, and the envelope is just the preview.
+  returns `None`, and the envelope is just the preview. Under
+  `with keep_ui_data(store, session_id):` it keeps the data with that chat
+  instead, as the server does: how a test checks the stored path (see
+  [Testing a web app](testing.md#testing-a-web-app)).
 - A stored value is limited to 8 MiB of JSON. Larger values raise a tool error,
   so the model can narrow the query.
 

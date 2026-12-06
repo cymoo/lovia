@@ -41,7 +41,7 @@ try:
     from .app import create_app, serve
     from .auth import generate_token, is_loopback
     from .charts import show_chart, validate_chart_option
-    from .components import put_ui_data, ui_result
+    from .components import keep_ui_data, put_ui_data, ui_result
     from .default import default_app
     from .followups import FollowupFn, FollowupRequest, generate_followups
     from .goal import Goal
@@ -77,6 +77,7 @@ __all__ = [
     "generate_followups",
     "generate_token",
     "is_loopback",
+    "keep_ui_data",
     "put_ui_data",
     "serve",
     "show_chart",

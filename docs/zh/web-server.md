@@ -808,6 +808,8 @@ async def run_query(sql: str) -> str:
 - 数据与所属聊天同生命周期：删除聊天时一并删除。数据不在了，卡片会先显示提示，再显示预览
   （预览为 `None` 时只显示提示）。
 - 在 `lovia web` 之外运行时（比如脚本或评测），`put_ui_data` 返回 `None`，信封就只是预览。
+  放在 `with keep_ui_data(store, session_id):` 里运行，它会像服务器那样把数据存进这个聊天：
+  测试存储路径就靠它（见[测试 Web 应用](testing.md#测试-web-应用)）。
 - 单份数据上限为 8 MiB 的 JSON。超出时抛出工具错误，模型可以据此缩小查询范围。
 
 ### 包装已有的渲染器

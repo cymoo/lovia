@@ -3,9 +3,9 @@
 Each server is opened the same way (docs/design/coding-features.md §6):
 
 - its ``name`` prefixes its tools (``github__create_issue``);
-- no reconnect and no retries — after a lost connection the server may
-  already have done what was asked, and replaying the call inside one
-  approved tool call could do it twice, past any approval;
+- no retries — after a lost connection the server may already have done
+  what was asked, and replaying the call inside one approved tool call
+  could do it twice, past any approval;
 - every tool asks first, with "always allow" for that tool in the chat —
   unless the workspace runs any shell command unasked ("full access"): a
   shell free to ``curl`` or ``gh`` reaches the same outside systems, so a
@@ -114,7 +114,6 @@ def server_for(cfg: MCPServerConfig) -> MCPServer:
             args=list(cfg.args),
             env=dict(cfg.env) or None,
             cwd=cfg.cwd,
-            auto_reconnect=False,
             retries=0,
             permission="ask",
         )
@@ -124,7 +123,6 @@ def server_for(cfg: MCPServerConfig) -> MCPServer:
         url=cfg.url,
         headers=dict(cfg.headers) or None,
         trust_env=cfg.trust_env,
-        auto_reconnect=False,
         retries=0,
         permission="ask",
     )

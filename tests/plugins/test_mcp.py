@@ -481,39 +481,9 @@ def test_mcp_tool_result_str_fallback() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Reconnect + error handling
+# Error handling
 # --------------------------------------------------------------------------- #
-async def test_reconnect_on_connection_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    dead = FakeSession(error=ConnectionError("broken pipe"))
-    healthy = FakeSession(results={"echo": lambda a: _result([_text("recovered")])})
-
-    async def fake_open(self: MCPConnection) -> None:
-        self._session = healthy
-
-    monkeypatch.setattr(MCPConnection, "_open_session", fake_open)
-    conn = MCPConnection(transport=lambda: None, auto_reconnect=True)
-    conn._session = dead
-
-    result = await conn._call("echo", {})
-    assert str(result) == "recovered"
-    assert healthy.calls == [("echo", {})]
-
-
-async def test_reconnect_failure_is_normalized_to_mcp_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def failing_open(self: MCPConnection) -> None:
-        raise ConnectionRefusedError("server gone")
-
-    monkeypatch.setattr(MCPConnection, "_open_session", failing_open)
-    conn = MCPConnection(transport=lambda: None, auto_reconnect=True)
-    conn._session = FakeSession(error=ConnectionError("broken pipe"))
-
-    with pytest.raises(MCPError, match="reconnect also failed"):
-        await conn._call("echo", {})
-
-
-async def test_no_reconnect_on_application_error(
+async def test_a_lost_connection_is_not_reopened_and_the_call_not_sent_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     opens = {"n": 0}
@@ -522,29 +492,35 @@ async def test_no_reconnect_on_application_error(
         opens["n"] += 1
 
     monkeypatch.setattr(MCPConnection, "_open_session", fake_open)
-    conn = MCPConnection(transport=lambda: None, auto_reconnect=True)
-    conn._session = FakeSession(error=ValueError("invalid params"))
+    conn = MCPConnection(transport=lambda: None)
+    conn._session = session = FakeSession(error=ConnectionError("dead"))
 
-    with pytest.raises(MCPError):
-        await conn._call("x", {})
-    assert opens["n"] == 0
-
-
-async def test_no_reconnect_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    opens = {"n": 0}
-
-    async def fake_open(self: MCPConnection) -> None:
-        opens["n"] += 1
-
-    monkeypatch.setattr(MCPConnection, "_open_session", fake_open)
-    conn = MCPConnection(transport=lambda: None, auto_reconnect=False)
-    conn._session = FakeSession(error=ConnectionError("dead"))
-
-    # Not replayed — and the error says the call may have run regardless.
+    # The error says the call may have run regardless.
     with pytest.raises(MCPError, match="may or may not have taken effect") as caught:
         await conn._call("x", {})
     assert caught.value.hint and "before repeating" in caught.value.hint
     assert opens["n"] == 0
+    assert session.calls == [("x", {})]
+
+
+async def test_a_request_cut_by_the_stream_ending_is_a_lost_connection() -> None:
+    # The SDK's own error for it: an McpError carrying CONNECTION_CLOSED.
+    closed = Exception("Connection closed")
+    closed.error = SimpleNamespace(code=-32000)  # type: ignore[attr-defined]
+    conn = MCPConnection(transport=lambda: None)
+    conn._session = FakeSession(error=closed)
+
+    with pytest.raises(MCPError, match="may or may not have taken effect"):
+        await conn._call("x", {})
+
+
+async def test_an_application_error_is_not_reported_as_a_lost_connection() -> None:
+    conn = MCPConnection(transport=lambda: None)
+    conn._session = FakeSession(error=ValueError("invalid params"))
+
+    with pytest.raises(MCPError, match="invalid params") as caught:
+        await conn._call("x", {})
+    assert "may or may not" not in str(caught.value)
 
 
 async def test_invoke_after_close_raises_mcp_error() -> None:
@@ -982,6 +958,39 @@ async def test_stdio_round_trip_through_the_installed_sdk() -> None:
         assert await run_tool(tools["stub__pic"], {}, ctx) == [
             ImagePart(data=PNG, mime_type="image/png")
         ]
+
+
+async def test_a_run_outlives_a_stdio_server_that_dies_mid_call() -> None:
+    """The dead call and the ones after it are tool errors the model reads.
+    The run is not cancelled: nothing closes the transport from a tool's task."""
+    from lovia import Agent, Runner
+    from lovia.testing import ScriptedProvider, call, text
+    from lovia.transcript import ToolResultEntry
+
+    script = Path(__file__).with_name("mcp_stub_server.py")
+    server = MCPServerStdio(command=sys.executable, args=[str(script)])
+    provider = ScriptedProvider(
+        [
+            call("add", {"a": 2, "b": 3}, call_id="c1"),
+            call("fail", {"die": True}, call_id="c2"),
+            call("add", {"a": 1, "b": 1}, call_id="c3"),
+            text("done"),
+        ]
+    )
+    agent = Agent(name="a", model=provider, plugins=[MCP(server)])
+
+    result = await asyncio.wait_for(Runner.run(agent, "go"), timeout=30)
+
+    assert result.output == "done"
+    outputs = {
+        e.call_id: (e.output, e.is_error)
+        for e in result.entries
+        if isinstance(e, ToolResultEntry)
+    }
+    assert outputs["c1"] == ("5", False)
+    assert outputs["c2"][1]
+    # The server stays gone for the rest of the run.
+    assert outputs["c3"][1] and "may or may not have taken effect" in outputs["c3"][0]
 
 
 async def test_a_stdio_server_starts_in_its_cwd() -> None:

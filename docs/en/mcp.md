@@ -51,7 +51,6 @@ Shared options (on either config):
 | `include_tools` / `exclude_tools` | `None` | allowlist / denylist of raw tool names |
 | `permission` | `"allow"` | `"ask"` / `"deny"` / `Verdict` or a predicate — judges every tool from this server through the normal [approval flow](tools.md#tool-approval) |
 | `retries` / `timeout` / `max_output_chars` / `result_renderer` | `None` | per-tool policies, applied to each converted tool ([Tools](tools.md)) |
-| `auto_reconnect` | `True` | reopen a dead connection and retry the call once |
 | `close_after_run` | `True` | close the connection when the run ends |
 
 `MCP(a, b, ...)` takes any number of servers; prefixes keep their tool
@@ -223,11 +222,11 @@ plugin raises `UserError` at setup (give servers a `name=` prefix).
 
 ## Sharp edges
 
-- **`auto_reconnect` means at-least-once.** A call that died mid-flight is
-  retried once on a fresh connection — a non-idempotent side effect
-  (`create_ticket`) can happen twice. Set `auto_reconnect=False` on servers
-  with mutating tools, and let the model see the error instead — it says
-  the call may or may not have taken effect.
+- **A dropped connection is not reopened.** The call it cut is not sent
+  again either: the server may have finished the work (`create_ticket`)
+  before the answer could come back, and the tool error says so. The server
+  stays unavailable for the rest of that run; the next run opens a fresh
+  connection. A persistent one (`server.session()`) is yours to reopen.
 - **MCP tools run in parallel by default**, like every tool. A server
   whose tools mutate shared state has no barrier protection — wrap the
   risky ones via `include_tools` split across two server entries, or gate

@@ -184,33 +184,24 @@ keeping the id-keyed decisions.
 
 ## Custom policies and stages
 
-Two extension depths. **Custom stages** keep Compaction's machinery
-(watermarks, tail, state, markers) and replace what gets compacted:
+Two extension depths. **`stages=`** picks, orders and configures the
+built-in stages; it keeps Compaction's machinery (watermarks, tail, state,
+markers):
 
 ```python
-class DropOldImages:                      # implements Stage
-    name = "drop_images"
-    async def plan(self, body, ctx) -> bool:
-        ...   # record decisions into ctx.state; return True if anything new
+policy = Compaction(
+    stages=[ClearToolResults(keep_last=2), SummarizeHistory()]
+)
 ```
 
-```python
-policy = Compaction(stages=[DropOldImages(), ClearToolResults()])
-```
-
-Stages *plan* (record sticky decisions); rendering is a pure function of
-transcript + state. Never make a stage undo a decision — monotonicity is
-what keeps the prefix cache-stable. A stage's `ctx` is a `StageContext`
-(the request, the sticky `CompactionState`, a `TokenCounter`, the
-`TokenBudget`, the protected-tail boundary, the aggressive flag — set after
-an overflow, and before sending a view still over the window after an
-ordinary pass). The pieces Compaction itself is built from are exported for
-reuse —
-`render_view`, the `clear_marker` / `offload_marker` / `summary_entry`
-builders, `transcript_to_text`, `OffloadRecord` / `SummaryState`, and the
-summarizer's `REQUIRED_SECTIONS` / `SUMMARY_SYSTEM_PROMPT` /
-`SUMMARY_WRAPPER` templates (customize `LLMSummarizer(prompt=...,
-required_sections=...)` rather than forking it).
+The built-in stages cover the three decisions Compaction can record and
+render: clear a tool result, offload one, summarize a prefix. A new kind of
+decision (dropping old images, say) is not a stage — the state and the
+renderer know only those three — so it takes a custom `ContextPolicy`
+(below). To change the summary, configure `LLMSummarizer(prompt=...,
+required_sections=...)` rather than forking it; `REQUIRED_SECTIONS`,
+`SUMMARY_SYSTEM_PROMPT` and `SUMMARY_WRAPPER` are exported as starting
+points.
 
 **A custom `ContextPolicy`** replaces everything: one method,
 `async compact(req: CompactionRequest) -> ContextResult`. The request
@@ -223,8 +214,7 @@ makes itself and the runner folds it into the run's usage and budget.
 Before slow work (a model call), call `req.announce_compacting()` — the
 runner then brackets it with `ContextCompacting` events — and check
 `req.cancel_token` between slow steps, returning early once it is cancelled:
-the runner raises `RunCancelled` when `compact` returns. Custom stages reach
-both through `ctx.request`.
+the runner raises `RunCancelled` when `compact` returns.
 Return the view plus `changed`/`compacted` flags, optional token
 counts, and an optional `window` — the window the call was budgeted
 against, which the runner forwards as `MessageCompleted.context_window`

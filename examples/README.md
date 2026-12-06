@@ -82,7 +82,6 @@ Two examples run fully offline, no key needed: `10_custom_provider.py` and
 | --- | --- |
 | `26_web_serve.py` | built-in chat UI over HTTP (`pip install "lovia[web]"`) |
 | `27_web_api.py` | JSON + SSE API only; bring your own front-end |
-| `28_eval.py` | offline evals: checks, LLM judge, baseline diff |
 | `29_data_analysis.py` | data-analysis agent over SQLite + chart report |
 | `30_support_bot.py` | capstone: interactive terminal support bot |
 | `31_web_components.py` | a tool result rendered as a table in the chat UI, with a custom renderer replacing the built-in one (`ui_result` + `ChatUI(scripts=...)`) |

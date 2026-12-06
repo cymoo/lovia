@@ -304,5 +304,4 @@ pre-processing for input.
 ## See also
 
 - [Tool approval](tools.md#tool-approval) — per-call gating
-- [Eval](eval.md) — the development-time twin of output guardrails
 - Example: [`13_guardrails.py`](../../examples/13_guardrails.py)

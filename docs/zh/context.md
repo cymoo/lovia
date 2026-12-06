@@ -141,29 +141,20 @@ checkpoint，并在运行结束时写入 session segment 的 `meta`。所以下�
 
 ## 自定义上下文策略
 
-扩展有两层深度。**自定义阶段**保留 Compaction 的水位、尾部、状态和 marker 机制，
-只替换“压缩什么”：
+扩展有两层深度。**`stages=`** 选择、排序并配置内置阶段，Compaction 的水位、尾部、状态和
+marker 机制保持不变：
 
 ```python
-class DropOldImages:                      # implements Stage
-    name = "drop_images"
-    async def plan(self, body, ctx) -> bool:
-        ...   # 把决策记录到 ctx.state；如果有新决策则返回 True
+policy = Compaction(
+    stages=[ClearToolResults(keep_last=2), SummarizeHistory()]
+)
 ```
 
-```python
-policy = Compaction(stages=[DropOldImages(), ClearToolResults()])
-```
-
-stage 只做 *plan*（记录可延续的决策）；渲染是 transcript + state 的纯函数。stage 不要撤销已有决策：
-单调性是保持 prefix cache 稳定的关键。stage 的 `ctx` 是 `StageContext`
-（request、sticky `CompactionState`、`TokenCounter`、`TokenBudget`、受保护尾部边界、aggressive flag——
-溢出后，以及发送前跑完普通一遍仍超窗时为 True）。
-Compaction 自己用到的部件也导出了，方便复用：`render_view`、`clear_marker` /
-`offload_marker` / `summary_entry` builder、`transcript_to_text`、`OffloadRecord` /
-`SummaryState`，以及 summarizer 的 `REQUIRED_SECTIONS` / `SUMMARY_SYSTEM_PROMPT` /
-`SUMMARY_WRAPPER` 模板。要定制 summary，请配置 `LLMSummarizer(prompt=...,
-required_sections=...)`，不要 fork 这段实现。
+内置 stage 覆盖了 Compaction 能记录和渲染的三种决策：清除一个工具结果、转存一个工具结果、
+摘要一段前缀。新的决策种类（比如丢弃旧图片）不是 stage 能表达的——状态和渲染只认识这三种，
+这种需求请写自定义 `ContextPolicy`（见下）。要定制 summary，请配置
+`LLMSummarizer(prompt=..., required_sections=...)`，不要 fork 这段实现；
+`REQUIRED_SECTIONS`、`SUMMARY_SYSTEM_PROMPT`、`SUMMARY_WRAPPER` 作为起点导出。
 
 **自定义 `ContextPolicy`** 则替换全部机制：一个方法
 `async compact(req: CompactionRequest) -> ContextResult`。request 携带只读 entries、provider、
@@ -173,7 +164,7 @@ required_sections=...)`，不要 fork 这段实现。
 本次运行的 usage 和预算。
 做耗时工作（模型调用）之前调用 `req.announce_compacting()`，runner 会用 `ContextCompacting`
 事件把它括起来；耗时步骤之间检查 `req.cancel_token`，已取消就提前返回，runner 会在 `compact`
-返回后抛出 `RunCancelled`。自定义阶段通过 `ctx.request` 拿到这两者。
+返回后抛出 `RunCancelled`。
 返回 view，加上 `changed`/`compacted` 标志、可选 token 数，以及可选的 `window`（这次预算
 所依据的窗口，runner 转发为 `MessageCompleted.context_window`，web 的上下文圆环据此显示）。
 要用真实 token 数校准，就返回一个新的 `view_id`，并把它和估算一起存进 `scratch`。runner 会把它作为 `last_view_id`，

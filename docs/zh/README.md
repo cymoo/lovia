@@ -39,7 +39,7 @@ print(agent.run_sync("天空为什么是蓝色的？").output)
 | 组合多个 Agent | [多 Agent](multi-agent.md) | [插件](plugins.md) |
 | 做成聊天应用 | [Web UI](web-ui.md) | [Web 服务端](web-server.md) · [HTTP API](http-api.md) |
 | 在 lovia web 之上做自己的 harness | [两个入口](web-server.md#两个入口) | [定制页面](web-server.md#定制页面) · [HTTP API](http-api.md) |
-| 测试 Agent 行为 | [测试](testing.md) | [评测](eval.md) · [可观测性](observability.md) |
+| 测试 Agent 行为 | [测试](testing.md) | [可观测性](observability.md) |
 
 ## lovia 的取舍
 

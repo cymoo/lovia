@@ -7,9 +7,8 @@ from lovia.context import (
     OffloadRecord,
     SummaryState,
     TokenCounter,
-    render_view,
 )
-from lovia.context.render import pair_safe_cuts, protected_tail_start
+from lovia.context.render import pair_safe_cuts, protected_tail_start, render_view
 from lovia.context.state import fingerprint
 from lovia.transcript import (
     AssistantTextEntry,

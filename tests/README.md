@@ -21,7 +21,6 @@ tests/
 ├── providers/             openai_chat / anthropic adapters (+ test_live.py)
 ├── runtime/               run loop, checkpoint, steering, budgets
 ├── plugins/               mcp, skills, todo, memory (memory has live tests)
-├── eval/                  lovia.eval framework (+ test_live.py)
 ├── stores/ · tools/ · web/ · workspace/
 ```
 
@@ -62,7 +61,7 @@ empty, that's expected: most live files set the marker **once, at module level**
 which applies it to every test in the file:
 
 ```python
-# tests/context/test_live_context.py, providers/test_live.py, eval/test_live.py,
+# tests/context/test_live_context.py, providers/test_live.py,
 # context/test_ratio_convergence.py
 pytestmark = pytest.mark.live_provider          # marks the whole module
 ```
@@ -82,7 +81,7 @@ pytest -m "not live_provider" --collect-only -q | grep -c ::   # everything else
 LOVIA_LIVE_TESTS=1 pytest -m live_provider
 ```
 
-This runs the standard live set across all six files (context, providers, eval,
+This runs the standard live set across all five files (context, providers,
 memory, ratio-convergence).
 
 ### Opt-in gates

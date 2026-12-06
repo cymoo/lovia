@@ -24,7 +24,6 @@ which stored data a newer lovia still reads.
 | `lovia.stores` | |
 | `lovia.tracing` | |
 | `lovia.testing` | |
-| `lovia.eval` | |
 | `lovia.context` | Except the Stage API (see below) |
 | `lovia.web` | The Python API only |
 
@@ -57,7 +56,7 @@ These may change in any release:
 - `lovia.runtime`.
 - `lovia.context`'s Stage API: `Stage`, `StageContext`, the stage classes
   (`OffloadToolResults`, `ClearToolResults`, `SummarizeHistory`) and
-  `Compaction(stages=...)`, `render_view`, and the prompt constants
+  `Compaction(stages=...)`, and the prompt constants
   (`SUMMARY_SYSTEM_PROMPT`, `SUMMARY_WRAPPER`, `REQUIRED_SECTIONS`).
 - `lovia.web`'s submodules — `lovia.web.api`, `lovia.web.config` (the CLI's
   model configuration), `lovia.web.builder` and the rest. Only what

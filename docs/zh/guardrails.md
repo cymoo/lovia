@@ -247,5 +247,4 @@ coder 的预算里。
 ## 延伸阅读
 
 - [工具审批](tools.md#工具审批)：每个调用的门禁
-- [评测](eval.md)：输出护栏在开发期的对应物
 - 示例：[`13_guardrails.py`](../../examples/13_guardrails.py)

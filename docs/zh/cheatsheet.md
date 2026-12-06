@@ -11,7 +11,7 @@
 | `lovia.workspace` | `Workspace`、`RemoteHost`、`CommandRule`；规则包在 `lovia.workspace.rules` |
 | `lovia.plugins.mcp` | `MCP`、`MCPServerStdio`、`MCPServerStreamableHTTP`（`lovia[mcp]`） |
 | `lovia.web` | `create_app`、`default_app`、`serve`、`ChatUI`、`ui_result`（`lovia[web]`） |
-| `lovia.testing` · `lovia.eval` | `ScriptedProvider` · `evaluate`、`Case` 和各种检查 |
+| `lovia.testing` | `ScriptedProvider` |
 
 ## 作为库
 
@@ -370,14 +370,12 @@ Memory("./memory", scope=lambda ctx: ctx.deps.project)  # + 按项目分开的 N
 
 → [记忆](memory.md)
 
-### 测试与评测
+### 测试
 
-`ScriptedProvider` 用预置的模型回复驱动真实循环和真实工具——离线、确定。`evaluate()`
-给行为打分；任何函数都可以是检查，LLM judge 也只是其中一种。
+`ScriptedProvider` 用预置的模型回复驱动真实循环和真实工具——离线、确定。
 
 ```python
 from lovia import Agent, Runner, tool
-from lovia.eval import Case, contains, evaluate, llm_judge, tool_called
 from lovia.testing import ScriptedProvider, call, text
 
 
@@ -392,18 +390,9 @@ agent = Agent(name="calc", model="<model>", tools=[add])
 # 离线：预置回复驱动真实循环和真实的 `add`。
 offline = agent.clone(model=ScriptedProvider([call("add", {"a": 2, "b": 3}), text("5")]))
 assert (await Runner.run(offline, "2 + 3 等于多少？")).output == "5"
-
-# 对真实模型：多次采样，给行为打分。
-report = await evaluate(agent, [
-    Case("法国首都是哪里？", checks=[contains("巴黎")]),
-    Case("1234 + 5678 等于多少？", checks=[tool_called("add")]),
-    Case("为书店写一句雨天文案", checks=[llm_judge("不超过 30 字，包含雨天和阅读意象")],
-         samples=4, pass_threshold=0.75),
-])
-assert report.passed
 ```
 
-→ [测试](testing.md) · [评测](eval.md)
+→ [测试](testing.md)
 
 ## `lovia web`
 

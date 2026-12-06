@@ -79,6 +79,8 @@ with `create_app`.
 
 `lovia web --app mymodule:app` serves an app built either way, so a customized
 `default_app` keeps the command line's `--host`, `--port` and logging flags.
+While you develop it, add `--reload` to restart the server whenever its code
+changes ([CLI options](web-ui.md#cli-options)).
 
 ## `create_app()` and `serve()`
 

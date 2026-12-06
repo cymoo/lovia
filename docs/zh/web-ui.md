@@ -664,6 +664,7 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 | `--allowed-host` | — | 无；反向代理转发时用的域名或 IP，可重复（[详见](web-server.md#认证)） |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | 创建默认 Agent（或使用自己的 Agent、映射或应用） |
+| `--reload` / `--reload-dir DIR` | — | 关闭 / 当前目录。只能和 `--app` 一起用：监视目录（`--reload-dir` 可重复）里的代码一改就重启服务，用同样的选项和令牌重建应用。用于开发：重启会打断正在流式输出的回答 |
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`；一次模型请求最长可用的时间 |
 | — | `LOVIA_HTTP_TRUST_ENV` | 开启：出站请求（模型、MCP、网页读取）经 `HTTP(S)_PROXY` 或系统代理，遵守其绕过列表；设为 `0` 则直连。设置 → 通用 → 系统代理 优先于它（[详情](providers.md#网络超时代理tls)） |

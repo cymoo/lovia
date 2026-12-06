@@ -17,6 +17,7 @@ the read-only diagnosis. The user-facing contract is the ``--help`` text:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import shutil
@@ -35,8 +36,10 @@ from ..log_config import enable_logging
 from ..workspace import workspace_of
 from . import config as webconfig
 from .app import (
+    _admit,
     _display_host,
     _generated_token,
+    _Serving,
     create_app,
     serve,
 )
@@ -69,6 +72,7 @@ examples:
   lovia web --home ~/lovia-test            # a separate config, history, memory
   lovia web --app myagents:assistant       # serve your own agent
   lovia web --app myserver:app             # ... or your own create_app() app
+  lovia web --app myserver:app --reload    # ... restarted on code changes
   lovia web init-ui ui                     # scaffold a UI directory for ChatUI(assets=)
   lovia web contract                       # the page's public surface, as JSON
 
@@ -276,6 +280,19 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         help="a name or address a reverse proxy forwards under (repeatable); "
         "without a token the API otherwise answers this machine's own "
         "address only. Not authentication: the proxy signs people in",
+    )
+    server.add_argument(
+        "--reload",
+        action="store_true",
+        help="with --app: restart on code changes, for development (a restart "
+        "cuts a streaming answer)",
+    )
+    server.add_argument(
+        "--reload-dir",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="a directory --reload watches (repeatable; default: the current one)",
     )
     server.add_argument("--title", help="page title (env LOVIA_TITLE, default lovia)")
     server.add_argument(
@@ -506,6 +523,166 @@ def _workspace_desc(deployment: Deployment, config: webconfig.WebConfig) -> str:
     return f"{root} ({desc})"
 
 
+def _setup(args: argparse.Namespace) -> str:
+    """Logging, the fd limit and the provider timeout; returns the log level."""
+    level = (_first(args.log_level, os.getenv("LOVIA_LOG_LEVEL")) or "info").upper()
+    if level not in LOG_LEVELS:
+        raise CliError(
+            f"invalid log level: {level!r}",
+            hint=f"choose one of: {', '.join(lv.lower() for lv in LOG_LEVELS)}",
+        )
+    # %(run_source)s tags every line emitted inside a run's task context
+    # with what started it and who is running — [user/lovia],
+    # [subagent:<session>/<agent>], [followups] — so parallel background
+    # work stays legible.
+    enable_logging(
+        level,
+        format="%(asctime)s %(levelname)-7s %(name)s: %(run_source)s%(message)s",
+    )
+    from .supervisor import run_source_log_filter
+
+    for handler in logging.getLogger("lovia").handlers:
+        handler.addFilter(run_source_log_filter())
+
+    # Before anything opens a socket: agents running in parallel outrun a
+    # default soft limit (256 on macOS) in a single burst of tool calls.
+    raise_soft_limit()
+
+    if args.provider_timeout is not None:
+        if args.provider_timeout <= 0:
+            raise CliError(
+                f"--provider-timeout must be > 0, got {args.provider_timeout}"
+            )
+        # The providers read these when constructing their HTTP client.
+        os.environ["LOVIA_PROVIDER_TIMEOUT"] = str(args.provider_timeout)
+    return level
+
+
+def _address(args: argparse.Namespace) -> tuple[str, int, str]:
+    """``(host, port, root_path)`` from the flags, else the environment."""
+    host = _first(args.host, os.getenv("LOVIA_HOST")) or "127.0.0.1"
+    port = args.port if args.port is not None else _env_int("LOVIA_PORT", 8000)
+    root = (_first(args.root_path, os.getenv("LOVIA_ROOT_PATH")) or "").strip("/")
+    return host, port, f"/{root}" if root else ""
+
+
+def _build_custom(
+    args: argparse.Namespace,
+    app_target: str,
+    *,
+    host: str,
+    url: str,
+    token: str | None,
+    announce: bool,
+) -> FastAPI:
+    """The app ``--app`` serves; ``announce`` warns and prints the summary."""
+    if announce:
+        _warn_ignored_agent_flags(args)
+    loaded_target = load_app_target(app_target)
+    db_path = _first(args.db, os.getenv("LOVIA_DB"))
+    if isinstance(loaded_target, FastAPI):
+        # Already an app: served as built, no create_app here.
+        if announce:
+            _warn_ignored_app_flags(args)
+        built_app = loaded_target
+        deps = getattr(built_app.state, "deps", None)
+        custom_agents = (
+            list(deps.agents.values()) if isinstance(deps, RouterDeps) else []
+        )
+        db_desc = "(configured by the app)"
+    else:
+        custom_agents = (
+            list(loaded_target.values())
+            if isinstance(loaded_target, Mapping)
+            else [loaded_target]
+        )
+        # Without --db, create_app derives the file from the agent name.
+        db_desc = db_path or "(./.lovia/<agent>.db, from the agent's name)"
+        # A custom agent served with the CLI's own posture; anything
+        # else is create_app()'s job in its own code.
+        built_app = create_app(
+            loaded_target,
+            title=_first(args.title, os.getenv("LOVIA_TITLE")) or "lovia",
+            db_path=db_path,
+            token=token or _generated_token(host),
+            followups=True,
+            suspend_after=SUSPEND_AFTER,
+        )
+        _add_health_alias(built_app)
+    if announce:
+        for custom_agent in custom_agents:
+            _warn_if_exposed(host, workspace_of(custom_agent))
+        # stdout, not the logger: the summary must be visible at every
+        # log level, while log lines keep flowing to stderr.
+        print(
+            webconfig.format_app_summary(
+                version=__version__, app_target=app_target, db_desc=db_desc, url=url
+            ),
+            flush=True,
+        )
+    return built_app
+
+
+# What a --reload worker rebuilds its app from: the parent's argv and the
+# token it settled on (a generated one must survive every restart).
+_RELOAD_ENV = "LOVIA_WEB_RELOAD"
+
+
+def _serve_reloading(
+    app: FastAPI,
+    app_target: str,
+    argv: list[str],
+    args: argparse.Namespace,
+    *,
+    host: str,
+    port: int,
+    root_path: str,
+    log_level: str,
+) -> None:
+    """Serve ``--app`` under uvicorn's reloader. It restarts a worker from an
+    import string, never a built app: :func:`_reload_app` rebuilds this one
+    there, which this process built first to check and announce it once."""
+    import uvicorn
+
+    notice = _admit(
+        app, host=host, port=port, allowed_hosts=args.allowed_host, root_path=root_path
+    )
+    if notice:
+        print(notice, flush=True)
+    serving = getattr(app.state, "lovia_serving", None)
+    token = serving.token if isinstance(serving, _Serving) else None
+    os.environ[_RELOAD_ENV] = json.dumps(
+        {"argv": argv, "app": app_target, "token": token}
+    )
+    uvicorn.run(
+        "lovia.web.__main__:_reload_app",
+        factory=True,
+        reload=True,
+        reload_dirs=args.reload_dir or None,
+        host=host,
+        port=port,
+        log_level=log_level,
+        root_path=root_path,
+    )
+
+
+def _reload_app() -> FastAPI:
+    """A ``--reload`` worker's app: what :func:`main` would serve, rebuilt
+    from the argv and token the parent left in the environment."""
+    # Popped: the agent's shell commands inherit this process's environment.
+    handoff = json.loads(os.environ.pop(_RELOAD_ENV))
+    args = build_parser().parse_args(handoff["argv"])
+    _setup(args)
+    host, port, root_path = _address(args)
+    app = _build_custom(
+        args, handoff["app"], host=host, url="", token=handoff["token"], announce=False
+    )
+    _admit(
+        app, host=host, port=port, allowed_hosts=args.allowed_host, root_path=root_path
+    )
+    return app
+
+
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["init-ui"]:
@@ -525,99 +702,48 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         return 2
     args = build_parser(prog).parse_args(argv)
     try:
-        level = (_first(args.log_level, os.getenv("LOVIA_LOG_LEVEL")) or "info").upper()
-        if level not in LOG_LEVELS:
+        app_target = _first(args.app, os.getenv("LOVIA_APP"))
+        if args.reload_dir and not args.reload:
+            raise CliError("--reload-dir works with --reload", hint="add --reload")
+        if args.reload and not app_target:
             raise CliError(
-                f"invalid log level: {level!r}",
-                hint=f"choose one of: {', '.join(lv.lower() for lv in LOG_LEVELS)}",
+                "--reload works with --app MODULE:ATTR alone",
+                hint="the default agent reloads its settings without a restart; "
+                "--reload restarts your own --app on code changes",
             )
-        # %(run_source)s tags every line emitted inside a run's task context
-        # with what started it and who is running — [user/lovia],
-        # [subagent:<session>/<agent>], [followups] — so parallel background
-        # work stays legible.
-        enable_logging(
-            level,
-            format="%(asctime)s %(levelname)-7s %(name)s: %(run_source)s%(message)s",
-        )
-        from .supervisor import run_source_log_filter
-
-        for handler in logging.getLogger("lovia").handlers:
-            handler.addFilter(run_source_log_filter())
-
-        # Before anything opens a socket: agents running in parallel outrun a
-        # default soft limit (256 on macOS) in a single burst of tool calls.
-        raise_soft_limit()
-
-        if args.provider_timeout is not None:
-            if args.provider_timeout <= 0:
-                raise CliError(
-                    f"--provider-timeout must be > 0, got {args.provider_timeout}"
-                )
-            # The providers read these when constructing their HTTP client.
-            os.environ["LOVIA_PROVIDER_TIMEOUT"] = str(args.provider_timeout)
-
-        host = _first(args.host, os.getenv("LOVIA_HOST")) or "127.0.0.1"
-        port = args.port if args.port is not None else _env_int("LOVIA_PORT", 8000)
-        title = _first(args.title, os.getenv("LOVIA_TITLE")) or "lovia"
-        db_path = _first(args.db, os.getenv("LOVIA_DB"))
-        # None on a non-loopback bind → one is generated (and printed) below.
-        token = _first(args.token, os.getenv("LOVIA_WEB_TOKEN"))
-        root = (_first(args.root_path, os.getenv("LOVIA_ROOT_PATH")) or "").strip("/")
-        root_path = f"/{root}" if root else ""
+        level = _setup(args)
+        host, port, root_path = _address(args)
         # A wildcard bind is not a browsable address: show one that is.
         url = f"http://{_display_host(host)}:{port}"
         if root_path:
             url += f" (proxied under {root_path})"
+        # None on a non-loopback bind → one is generated (and printed) below.
+        token = _first(args.token, os.getenv("LOVIA_WEB_TOKEN"))
 
         built_app: FastAPI
-        app_target = _first(args.app, os.getenv("LOVIA_APP"))
         if app_target:
             if args.check:
                 raise CliError(
                     "--check works on the default agent's model connection; "
                     "a custom --app brings its own"
                 )
-            _warn_ignored_agent_flags(args)
-            loaded_target = load_app_target(app_target)
-            if isinstance(loaded_target, FastAPI):
-                # Already an app: served as built, no create_app here.
-                _warn_ignored_app_flags(args)
-                built_app = loaded_target
-                deps = getattr(built_app.state, "deps", None)
-                custom_agents = (
-                    list(deps.agents.values()) if isinstance(deps, RouterDeps) else []
-                )
-                db_desc = "(configured by the app)"
-            else:
-                custom_agents = (
-                    list(loaded_target.values())
-                    if isinstance(loaded_target, Mapping)
-                    else [loaded_target]
-                )
-                # Without --db, create_app derives the file from the agent name.
-                db_desc = db_path or "(./.lovia/<agent>.db, from the agent's name)"
-                # A custom agent served with the CLI's own posture; anything
-                # else is create_app()'s job in its own code.
-                built_app = create_app(
-                    loaded_target,
-                    title=title,
-                    db_path=db_path,
-                    token=token or _generated_token(host),
-                    followups=True,
-                    suspend_after=SUSPEND_AFTER,
-                )
-                _add_health_alias(built_app)
-            for custom_agent in custom_agents:
-                _warn_if_exposed(host, workspace_of(custom_agent))
-            # stdout, not the logger: the summary must be visible at every
-            # log level, while log lines keep flowing to stderr.
-            print(
-                webconfig.format_app_summary(
-                    version=__version__, app_target=app_target, db_desc=db_desc, url=url
-                ),
-                flush=True,
+            built_app = _build_custom(
+                args, app_target, host=host, url=url, token=token, announce=True
             )
+            if args.reload:
+                _serve_reloading(
+                    built_app,
+                    app_target,
+                    argv,
+                    args,
+                    host=host,
+                    port=port,
+                    root_path=root_path,
+                    log_level=level.lower(),
+                )
+                return 0
         else:
+            db_path = _first(args.db, os.getenv("LOVIA_DB"))
             home = _home(args)
             if args.check:
                 # Read-only diagnosis: report, probe, exit — never serves.
@@ -634,7 +760,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                 readonly=args.readonly,
                 lock_workspace=args.lock_workspace,
                 db_path=db_path,
-                title=title,
+                title=_first(args.title, os.getenv("LOVIA_TITLE")) or "lovia",
                 token=token or _generated_token(host),
             )
             _add_health_alias(built_app)

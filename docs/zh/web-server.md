@@ -64,7 +64,7 @@ originals=True, customize=None, ...)`：前五个就是命令行的开关（`--h
 hook 里换进来的模型它们都不知道。想在代码里固定模型，就自己构建 Agent，用 `create_app` 托管。
 
 `lovia web --app mymodule:app` 可以托管任一种方式构建的应用，所以定制过的 `default_app` 仍然能用命令行的
-`--host`、`--port` 和日志参数。
+`--host`、`--port` 和日志参数。开发时加上 `--reload`，代码一改服务就会重启（见 [CLI 选项](web-ui.md#cli-选项)）。
 
 ## `create_app()` 与 `serve()`
 

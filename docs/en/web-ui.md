@@ -985,6 +985,7 @@ Each resolves as flag, environment variable, then default.
 | `--allowed-host` | — | None; a name or address a reverse proxy forwards under, repeatable ([details](web-server.md#authentication)) |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | Build the default Agent (or: an Agent, mapping, or app of your own) |
+| `--reload` / `--reload-dir DIR` | — | Off / the current directory. With `--app` only: restart the server when code in the watched directories (`--reload-dir` is repeatable) changes, rebuilding the app with the same options and token. For development: a restart cuts off an answer that is streaming |
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`; how long one model request may take |
 | — | `LOVIA_HTTP_TRUST_ENV` | On: outbound requests — models, MCP, web fetch — go through `HTTP(S)_PROXY` or the OS proxy, its bypass list kept; `0` sends them direct. Settings → General → System proxy overrides it ([details](providers.md#networking-timeouts-proxies-tls)) |

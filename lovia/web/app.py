@@ -703,29 +703,52 @@ def serve(
         if isinstance(target, FastAPI)
         else create_app(target, token=_generated_token(host))
     )
+    notice = _admit(
+        app,
+        host=host,
+        port=port,
+        allowed_hosts=allowed_hosts,
+        root_path=str(uvicorn_kwargs.get("root_path") or ""),
+    )
+    if notice:
+        print(notice, flush=True)
+    uvicorn.run(app, host=host, port=port, **uvicorn_kwargs)
+
+
+def _admit(
+    app: FastAPI,
+    *,
+    host: str,
+    port: int,
+    allowed_hosts: Sequence[str],
+    root_path: str,
+) -> str | None:
+    """:func:`serve`'s rules for an app about to listen on ``host``: refuse
+    one without auth off loopback, pin an unguarded one to local Host names.
+    Returns the token's UI link to print, if any."""
     names = frozenset(filter(None, map(host_name, allowed_hosts)))
     # Only an app create_app built is judged; any other brings its own auth.
     serving = getattr(app.state, "lovia_serving", None)
-    if isinstance(serving, _Serving):
-        if not serving.guarded and not is_loopback(host):
-            raise UserError(
-                f"refusing to serve an app without authentication on {host!r}",
-                hint="build it with create_app(..., token=...) or auth=..., "
-                "or bind to 127.0.0.1",
-            )
-        if not serving.guarded:
-            serving.local_hosts = names
-            runtime = app.state.deps.config_runtime
-            if runtime is not None:
-                runtime.allowed_hosts = names
-        if serving.token:
-            # Under a root_path the page is reachable only through the proxy
-            # that strips it, and this process doesn't know that proxy's address.
-            root = str(uvicorn_kwargs.get("root_path") or "").rstrip("/")
-            origin = "<your proxy>" if root else f"http://{_display_host(host)}:{port}"
-            ui_url = f"{origin}{root}/?token={serving.token}"
-            print(f"web API auth enabled — UI: {ui_url}", flush=True)
-    uvicorn.run(app, host=host, port=port, **uvicorn_kwargs)
+    if not isinstance(serving, _Serving):
+        return None
+    if not serving.guarded and not is_loopback(host):
+        raise UserError(
+            f"refusing to serve an app without authentication on {host!r}",
+            hint="build it with create_app(..., token=...) or auth=..., "
+            "or bind to 127.0.0.1",
+        )
+    if not serving.guarded:
+        serving.local_hosts = names
+        runtime = app.state.deps.config_runtime
+        if runtime is not None:
+            runtime.allowed_hosts = names
+    if not serving.token:
+        return None
+    # Under a root_path the page is reachable only through the proxy
+    # that strips it, and this process doesn't know that proxy's address.
+    root = root_path.rstrip("/")
+    origin = "<your proxy>" if root else f"http://{_display_host(host)}:{port}"
+    return f"web API auth enabled — UI: {origin}{root}/?token={serving.token}"
 
 
 _CREATE_APP_OPTIONS = frozenset(inspect.signature(create_app).parameters) - {

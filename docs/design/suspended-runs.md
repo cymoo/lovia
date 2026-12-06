@@ -168,7 +168,7 @@ supervisor 这边，`RunController` 加一个 `_answers: dict[str, Approval]`。
 
 **子任务续跑用的 agent**（评审补充）：
 
-- 子 agent 是一个临时克隆，名字是 `{parent}-sub`，`plugins=[]`，没有注册（`plugins/subagents.py:402`）。任务对话存的却是父 agent 的注册名（`web/subagents.py:265`）。所以按注册名找不到它；换成父 agent 来续跑也不行，过不了 `resolve_resume_agent` 的校验（`runtime/resume.py:133`）。
+- 子 agent 是一个临时克隆，名字是 `{parent}-sub`，没有注册（当时 `plugins=[]`；v0.9.369 起保留除 `Subagents` 外的插件）。任务对话存的却是父 agent 的注册名（`web/subagents.py:265`）。所以按注册名找不到它；换成父 agent 来续跑也不行，过不了 `resolve_resume_agent` 的校验（`runtime/resume.py:133`）。
 - 子任务等待期间，`run_child` 一直在等 `settled()`，进程也活着，所以内存里记下的 agent（§3）一定还在。续跑就用它。
 - 也正因为这样，子任务的暂停只在进程活着时有效。关闭服务时子任务照旧停止，不暂停（§2），这和文档里现有的"未完成的任务重启后不会续跑"一致。
 - 如果万一出现一个找不到 agent 的等待中任务，按 §4 返回 409，不删 checkpoint。

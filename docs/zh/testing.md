@@ -91,8 +91,7 @@ from fastapi.testclient import TestClient
 from lovia import Agent, Runner, tool
 from lovia.testing import ScriptedProvider, call, text
 from lovia.transcript import ToolResultEntry
-from lovia.web import create_app, keep_ui_data, put_ui_data, ui_result
-from lovia.web.store import ChatStore
+from lovia.web import ChatStore, create_app, keep_ui_data, put_ui_data, ui_result
 
 ROWS = [["A-1", 40], ["B-2", 25], ["C-3", 10]]
 
@@ -191,7 +190,7 @@ async def test_the_tool_keeps_every_row():
 ## 使用建议
 
 - **`ScriptedProvider` 是一次性的。** 它会从共享队列 pop，不可重复，也不并发安全。每次运行都应创建新的
-  provider（和 agent）；在 `evaluate()` 里传 agent **工厂**正是这个原因。
+  provider（和 agent）。
 - **`supports_json_schema` 为 `False`**，因此[结构化输出](structured-output.md)通过提示词实现：
   scripted 最终 turn 必须是 JSON 文档本身（`text('{"title": "..."}')`），schema instructions 会落在
   `provider.calls[0][0]`，你可以对它断言。

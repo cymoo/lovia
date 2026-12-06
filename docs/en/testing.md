@@ -101,8 +101,7 @@ from fastapi.testclient import TestClient
 from lovia import Agent, Runner, tool
 from lovia.testing import ScriptedProvider, call, text
 from lovia.transcript import ToolResultEntry
-from lovia.web import create_app, keep_ui_data, put_ui_data, ui_result
-from lovia.web.store import ChatStore
+from lovia.web import ChatStore, create_app, keep_ui_data, put_ui_data, ui_result
 
 ROWS = [["A-1", 40], ["B-2", 25], ["C-3", 10]]
 
@@ -211,8 +210,7 @@ These examples run as this repo's `tests/web/test_testing_doc.py`.
 ## Sharp edges
 
 - **A `ScriptedProvider` is single-use.** It pops a shared queue — neither
-  repeat- nor concurrency-safe. Build a fresh provider (and agent) per run;
-  with `evaluate()` pass an agent *factory* for exactly this reason.
+  repeat- nor concurrency-safe. Build a fresh provider (and agent) per run.
 - **`supports_json_schema` is `False`**, so
   [structured output](structured-output.md) takes the prompt path: your
   scripted final turn must be the JSON document itself

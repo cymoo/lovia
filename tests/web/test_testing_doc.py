@@ -22,8 +22,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from lovia import Agent, Runner, tool  # noqa: E402
 from lovia.testing import ScriptedProvider, call, text  # noqa: E402
 from lovia.transcript import ToolResultEntry  # noqa: E402
-from lovia.web import create_app, keep_ui_data, put_ui_data, ui_result  # noqa: E402
-from lovia.web.store import ChatStore  # noqa: E402
+from lovia.web import ChatStore, create_app, keep_ui_data, put_ui_data, ui_result  # noqa: E402
 
 ROWS = [["A-1", 40], ["B-2", 25], ["C-3", 10]]
 

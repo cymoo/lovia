@@ -11,7 +11,7 @@ import time
 import uuid
 from dataclasses import replace
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal, cast
 
 try:
     from fastapi import APIRouter, Query
@@ -53,7 +53,8 @@ def _info(
     outcomes. A still-``running`` record reads as "no outcome yet" (None),
     matching a schedule that has never fired.
     """
-    last_status = last_error = None
+    last_status: Literal["ok", "error"] | None = None
+    last_error = None
     if last is not None and last.status != "running":
         last_status = "ok" if last.status == "completed" else "error"
         last_error = run_error(last)
@@ -66,7 +67,8 @@ def _info(
         session_title=session_title,
         workspace_root=row.workspace_root,
         workspace_mode=row.workspace_mode,
-        trigger_kind=row.trigger_kind,
+        # Stored only through ScheduleSpec / SchedulePatch: one of TriggerKind.
+        trigger_kind=cast(Any, row.trigger_kind),
         trigger_expr=row.trigger_expr,
         next_fire=row.next_fire,
         active=row.active,

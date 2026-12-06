@@ -385,6 +385,37 @@ for await (const { event, data } of readSSE(res)) {
 可以把它复制到自己的前端里，也可以将其作为其他语言客户端的参考实现。代码量很小，便于移植。
 它和页面的其他 JavaScript 模块一样不在[稳定范围](stability.md)内。
 
+## 客户端类型
+
+`/api/openapi.json` 描述了所有路由，`components.schemas` 里还有每种 SSE 负载。从运行中的
+服务器生成 TypeScript 类型，每次升级后重新生成：
+
+```bash
+npx openapi-typescript http://127.0.0.1:8000/api/openapi.json -o lovia-api.d.ts
+```
+
+OpenAPI 无法描述事件流，所以每条流的事件是一个 schema，它的属性把事件名映射到负载类型：
+`/api/chat/stream` 和 `/api/chat/reconnect` 是 `ChatStreamEvents`，`/api/events` 是
+`LifecycleEvents`。配合[内置客户端](#内置浏览器客户端)的 `readSSE`：
+
+```ts
+import type { components } from "./lovia-api";
+
+type ChatEvents = components["schemas"]["ChatStreamEvents"];
+type ChatFrame = { [K in keyof ChatEvents]: { event: K; data: ChatEvents[K] } }[keyof ChatEvents];
+
+const res = await api.streamChat({ message: "hello" });
+for await (const frame of readSSE(res) as AsyncIterable<ChatFrame>) {
+  if (frame.event === "text_delta") render(frame.data.delta);
+  else if (frame.event === "tool_call") showCall(frame.data.name, frame.data.arguments);
+  // 其他事件（包括更新版本新增的）：忽略
+}
+```
+
+这些类型描述的是生成它们时的服务器。更新的服务器可能发送类型里没有的事件、字段和 `features`
+key：处理认识的，忽略其余的，正如[聊天 SSE 流](#聊天-sse-流)的要求——所以不要对
+`frame.event` 写穷尽式 `switch`。
+
 ## ChatStore
 
 `ChatStore` 组合了 API 所需的几类存储：保存 transcript 的 `Session`、保存标题、时间戳、

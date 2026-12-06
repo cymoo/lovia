@@ -189,7 +189,7 @@ diff 的做法：服务端读当前内容，与版本一起用 `difflib.unified_
 | --- | --- | --- |
 | 默认应用的 `lovia.sub`（`builder.py` 里显式构建的目录子代理，经过 `customize`） | 插件挂不挂取决于构建时给不给 | 和父 agent 在同一处挂上，Settings 重建 agent 时一并重建 |
 | fork | 克隆父 agent，插件跟着过去 | 不用动，注意别挂两次 |
-| 空目录的自克隆（`plugins/subagents.py`、`web/subagents.py` 的 `_own_clone`） | `clone(plugins=[])`，插件被清掉 | 在 web 这一处补回去 |
+| 空目录的自克隆（`plugins/subagents.py`、`web/subagents.py` 的 `_own_clone`） | 当时是 `clone(plugins=[])`，插件被清掉；v0.9.369 起自克隆保留除 `Subagents` 外的插件（web 下再去掉 `Memory`、`Scheduling`） | 当时在 web 这一处补回去；现在跟着父 agent 过去 |
 
 漏挂的后果：子任务改的文件没有版本，父对话之后再改同一个文件时，会把子任务改过的内容记成那一轮的"改动前"。
 

@@ -92,6 +92,38 @@ def test_envelope_reaches_the_client_verbatim() -> None:
     assert next(m for m in entries if m["role"] == "tool")["content"] == expected
 
 
+async def test_ui_result_over_the_output_cap_is_a_tool_error() -> None:
+    """An envelope the cap would cut into broken JSON fails with a useful error."""
+    from lovia import Runner
+    from lovia.transcript import ToolResultEntry
+    from lovia.web import show_table
+
+    @tool(max_output_chars=200)
+    async def big() -> str:
+        """Stub component tool."""
+        return ui_result("table", {"rows": [["x" * 50]] * 10})
+
+    rows = [["a", 1]] * 500  # the arguments are the data: the envelope stays tiny
+    provider = ScriptedProvider(
+        [
+            call("big", {}, call_id="c1"),
+            call("show_table", {"columns": ["k", "v"], "rows": rows}, call_id="c2"),
+            text("ok"),
+        ]
+    )
+    agent = Agent(
+        name="bot", model=provider, tools=[big, show_table], max_tool_output_chars=1000
+    )
+    result = await Runner.run(agent, "go")
+    big_out, table_out = [e for e in result.entries if isinstance(e, ToolResultEntry)]
+    assert big_out.is_error
+    assert "capped at 200 chars" in big_out.output
+    assert "put_ui_data" in big_out.output
+    assert not table_out.is_error
+    assert json.loads(table_out.output)["lovia_ui"]["from_args"] is True
+    assert len(ui_result("table", {"rows": [["x" * 5000]]})) > 5000  # no call: no cap
+
+
 def _scripts(page: str) -> list[str]:
     """The extension modules main.js imports before it starts."""
     raw = page.split('<script id="app-config" type="application/json">', 1)[1]

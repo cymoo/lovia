@@ -17,6 +17,7 @@ import dataclasses
 import enum
 import inspect
 import json
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -228,6 +229,20 @@ def truncate_tool_output(text: str, limit: int) -> str:
         f"of {len(text):,} chars ...]\n\n"
     )
     return text[:head] + marker + (text[-tail:] if tail else "")
+
+
+_output_limit: ContextVar[int | None] = ContextVar("lovia_output_limit", default=None)
+
+
+def output_limit() -> int | None:
+    """The cap, in chars of the rendered output, on the tool call now running.
+
+    The tool's own ``max_output_chars``, else the agent's
+    ``max_tool_output_chars``; ``None`` outside a tool call or when nothing
+    caps it. A tool returning structured text can check its room and fail
+    with a useful error instead of being cut mid-structure.
+    """
+    return _output_limit.get()
 
 
 async def _awaited_verdict(value: "Awaitable[Decision | Verdict]") -> Verdict:

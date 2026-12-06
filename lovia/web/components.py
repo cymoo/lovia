@@ -17,6 +17,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from ..exceptions import ToolError, UserError
+from ..tools.base import output_limit
 
 if TYPE_CHECKING:
     from .store import ChatStore
@@ -100,9 +101,10 @@ def ui_result(
     Props reach the browser as untrusted data: a renderer must write text with
     ``textContent`` (or sanitize), never as raw HTML.
 
-    Keep the envelope under the agent's ``max_tool_output_chars`` (200K chars
-    by default): a longer output is truncated, which breaks its JSON, and the
-    card falls back to showing it as text.
+    Inside a tool call, an envelope longer than the call's
+    :func:`~lovia.tools.output_limit` raises ``ToolError`` rather than be
+    truncated into broken JSON: the model reads the error and can narrow the
+    result or move the bulk to :func:`put_ui_data`.
     """
     if not isinstance(kind, str) or not _KIND_RE.fullmatch(kind):
         raise UserError(
@@ -148,13 +150,22 @@ def ui_result(
         body["data"] = data
     try:
         # allow_nan=False: NaN/Infinity aren't JSON — the browser can't parse them.
-        return json.dumps({ENVELOPE_KEY: body}, ensure_ascii=False, allow_nan=False)
+        out = json.dumps({ENVELOPE_KEY: body}, ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError) as exc:
         raise UserError(
             f"ui_result props are not JSON-serializable: {exc}",
             hint="convert values to plain dict/list/str/number/bool/None "
             "first (finite numbers only — use None for NaN)",
         ) from exc
+    limit = output_limit()
+    if limit is not None and len(out) > limit:
+        raise ToolError(
+            f"the UI result is {len(out):,} chars; this tool's output is capped "
+            f"at {limit:,} chars",
+            hint="return fewer rows or aggregate, or keep the full data with "
+            "put_ui_data and return a preview",
+        )
+    return out
 
 
 def _check_json_size(value: Any, *, what: str, limit: int, hint: str) -> bytes:

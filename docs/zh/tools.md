@@ -206,6 +206,21 @@ async def get_order(order_id: str) -> dict:
 [工作区](workspace.md)，然后返回路径。（这和[上下文压缩](context.md)不同；压缩是
 无损、只作用于 view 的。）
 
+返回结构化文本（比如 JSON）的工具会被从结构中间截断。`lovia.tools.output_limit()` 给出当前
+这次工具调用的上限（不在工具调用中、或没有上限时为 `None`），这样的工具可以先检查剩余空间，
+用一个模型能据以调整的错误失败：
+
+```python
+from lovia import ToolError
+from lovia.tools import output_limit
+
+out = json.dumps(rows)
+if (limit := output_limit()) is not None and len(out) > limit:
+    raise ToolError(f"{len(out):,} chars; the cap is {limit:,}", hint="filter the rows")
+```
+
+Web UI 的 `ui_result` 对它的信封就是这样做的。
+
 ## 结果渲染器
 
 模型收到的是字符串。默认规则是：字符串原样通过，其他值 JSON 序列化（Pydantic model、

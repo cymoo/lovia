@@ -431,6 +431,41 @@ Copy it into your own front end, or read it as the reference implementation
 for any language — it is intentionally small. Like the page's other
 JavaScript modules it is not part of the [stable surface](stability.md).
 
+## Types for your client
+
+`/api/openapi.json` describes every route and, under `components.schemas`,
+every SSE payload. Generate TypeScript from a running server, again after
+each upgrade:
+
+```bash
+npx openapi-typescript http://127.0.0.1:8000/api/openapi.json -o lovia-api.d.ts
+```
+
+OpenAPI has no way to describe an event stream, so each stream's events are
+one schema whose properties map an event's name to its payload:
+`ChatStreamEvents` for `/api/chat/stream` and `/api/chat/reconnect`,
+`LifecycleEvents` for `/api/events`. With `readSSE` from the
+[bundled client](#the-bundled-browser-client):
+
+```ts
+import type { components } from "./lovia-api";
+
+type ChatEvents = components["schemas"]["ChatStreamEvents"];
+type ChatFrame = { [K in keyof ChatEvents]: { event: K; data: ChatEvents[K] } }[keyof ChatEvents];
+
+const res = await api.streamChat({ message: "hello" });
+for await (const frame of readSSE(res) as AsyncIterable<ChatFrame>) {
+  if (frame.event === "text_delta") render(frame.data.delta);
+  else if (frame.event === "tool_call") showCall(frame.data.name, frame.data.arguments);
+  // anything else, a newer event included: ignore it
+}
+```
+
+The types describe the server you generated them from. A newer one may send
+events, fields and `features` keys they lack: handle what you know and ignore
+the rest, as [Chat SSE streams](#chat-sse-streams) requires — so no
+exhaustive `switch` over `frame.event`.
+
 ## ChatStore
 
 `ChatStore` is the storage bundle behind the API: a `Session` for transcripts,

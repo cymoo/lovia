@@ -24,6 +24,8 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
     raise_missing_web_extra(exc)
 
+from pydantic import TypeAdapter
+
 from .. import __version__
 from ..agent import Agent
 from ..exceptions import UserError
@@ -50,6 +52,7 @@ from .transcribe import TranscribeFn
 if TYPE_CHECKING:
     from .config import ConfigRuntime
 from .run_deps import RunDepsFn
+from .sse import CHAT_EVENTS, LIFECYCLE_EVENTS
 from .workspaces import WorkspaceSwitch, workspace_config
 from .ui import ASSETS_PATH, ChatUI, build_ui_router
 
@@ -251,6 +254,59 @@ def _around(outer: Lifespan, inner: Lifespan) -> Lifespan:
             yield state
 
     return lifespan
+
+
+_REF = "#/components/schemas/{model}"
+
+#: Each SSE route, and the schema naming what its stream sends.
+_STREAMS = {
+    ("/api/chat/stream", "post"): "ChatStreamEvents",
+    ("/api/chat/reconnect", "post"): "ChatStreamEvents",
+    ("/api/events", "get"): "LifecycleEvents",
+}
+
+
+def _document_streams(app: FastAPI) -> None:
+    """Put the SSE payload types in ``app``'s OpenAPI document.
+
+    OpenAPI cannot say what an event stream carries, so each stream gets one
+    object schema — a property per event name, whose schema is that event's
+    data — which the stream routes answer with: what a client's generated
+    types map event names to payloads by.
+    """
+    registries = {"ChatStreamEvents": CHAT_EVENTS, "LifecycleEvents": LIFECYCLE_EVENTS}
+    base = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        doc = base()  # cached as app.openapi_schema: edited in place below
+        payloads = dict.fromkeys(t for r in registries.values() for t in r.values())
+        _, defs = TypeAdapter.json_schemas(
+            [(t, "serialization", TypeAdapter(t)) for t in payloads],
+            ref_template=_REF,
+        )
+        schemas = doc.setdefault("components", {}).setdefault("schemas", {})
+        schemas.update(defs.get("$defs", {}))
+        for name, registry in registries.items():
+            schemas[name] = {
+                "type": "object",
+                "description": "Not a payload: each property is an event this "
+                "stream sends, and its schema that event's data.",
+                "properties": {
+                    event: {"$ref": _REF.format(model=t.__name__)}
+                    for event, t in registry.items()
+                },
+                "required": list(registry),
+            }
+        for (path, method), name in _STREAMS.items():
+            doc["paths"][path][method]["responses"]["200"]["content"] = {
+                "text/event-stream": {"schema": {"$ref": _REF.format(model=name)}}
+            }
+        return doc
+
+    # FastAPI's documented seam for a custom document: replace the method.
+    app.openapi = openapi  # type: ignore[method-assign]
 
 
 def _display_host(host: str) -> str:
@@ -480,6 +536,7 @@ def create_app(
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
     )
+    _document_streams(app)
     if cors_origins:
         from fastapi.middleware.cors import CORSMiddleware
 

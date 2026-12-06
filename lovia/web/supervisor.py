@@ -68,6 +68,8 @@ from .schemas import MessageOut
 from .sse import (
     ApprovalAsked,
     ApprovalResolved,
+    FinishedStatus,
+    LiveStatus,
     RunFinishedData,
     RunStartedData,
     RunStatusData,
@@ -318,7 +320,7 @@ class _Attachment:
     snapshot: list[MessageOut]
     buffered: list[events.Event | LegFrame]
     subscription: _Subscription
-    status: str
+    status: LiveStatus
 
 
 class RunController:
@@ -389,7 +391,7 @@ class RunController:
         # resume: its durable record, lifecycle events and GET /api/runs.
         # start()/start_resume() settle it before anyone can see the run.
         self.record_id = self.run_id or uuid.uuid4().hex
-        self.status = "running"
+        self.status: LiveStatus = "running"
         self.turns = 0
         self.succeeded = False
         self.final_output: Any = None
@@ -583,7 +585,7 @@ class RunController:
             self.session_id, call_id, Approval(allowed, reason)
         )
 
-    def _set_status(self, status: str) -> None:
+    def _set_status(self, status: LiveStatus) -> None:
         """Change the live status and say so on ``/api/events``: a chat's page
         shows its tasks' pending approvals (``RunInfo.pending_approval``) and
         must learn when one starts or stops waiting."""
@@ -1416,6 +1418,7 @@ class RunController:
                 # reaches here with no exception at all — both must read
                 # "cancelled", not whatever the exception said.
                 final_error = "cancelled"
+            status: FinishedStatus
             if self._user_cancelled:
                 # Even if the run finished in the background (a stop during its
                 # final model turn): the chat keeps what was frozen, not that.

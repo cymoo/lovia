@@ -6,7 +6,24 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from ..messages import Role
+from ..plugins.todo import TodoStatus
+from ..workspace import WorkspaceMode
 from .run_deps import MAX_CLIENT_CONTEXT_BYTES, client_context_size
+
+#: How a run's record reads (``GET /api/runs/history``): ``skipped`` is a
+#: schedule's fire that started nothing, ``waiting`` a run suspended on an
+#: approval nobody answered in time.
+RunRecordStatus = Literal[
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+    "skipped",
+    "waiting",
+]
+TriggerKind = Literal["cron", "every", "at"]
 
 
 def _bounded_context(value: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -254,12 +271,12 @@ class UploadedFile(BaseModel):
 class WorkspaceModesInfo(BaseModel):
     """What a chat may pick (``create_app(workspaces=)``), narrowest first."""
 
-    modes: list[str]
+    modes: list[WorkspaceMode]
     # Preselected for a new chat; None runs it on the agent's own workspace.
-    default: str | None = None
+    default: WorkspaceMode | None = None
     # The mode a chat with none stored runs in (the agent's own workspace),
     # where it has a name; None when that workspace is a custom policy.
-    own: str | None = None
+    own: WorkspaceMode | None = None
 
 
 class WorkspaceItem(BaseModel):
@@ -535,7 +552,7 @@ class ToolImageOut(BaseModel):
 
 
 class MessageOut(BaseModel):
-    role: str
+    role: Role | Literal["context_compacted"]
     content: Any
     # A user message's stable id (see api/serialization.py user_turn_refs);
     # None until its run has finished.
@@ -678,7 +695,7 @@ class ChatSessionInfo(BaseModel):
     # ("completed", "failed", "cancelled", …) and, once over, how long it took
     # and when it ended.
     spawn_id: str | None = None
-    last_run_status: str | None = None
+    last_run_status: RunRecordStatus | None = None
     last_run_seconds: float | None = None
     last_run_ended_at: float | None = None
     # Where the chat came from (see SessionDetail.origin). The sidebar marks
@@ -764,17 +781,8 @@ class RunRecordInfo(BaseModel):
     agent: str | None = None
     # What started the run: "user" | "schedule:<id>".
     source: str
-    # "skipped": a schedule's fire that started nothing (``error`` says why);
-    # "waiting": suspended on an approval nobody answered in time.
-    status: Literal[
-        "running",
-        "completed",
-        "failed",
-        "cancelled",
-        "interrupted",
-        "skipped",
-        "waiting",
-    ]
+    # "skipped": ``error`` says why.
+    status: RunRecordStatus
     # Why it did not complete; None for one that did, or still runs or waits.
     error: RunErrorOut | None = None
     started_at: float
@@ -800,7 +808,7 @@ class ScheduleSpec(BaseModel):
     # ``workspace_root`` / ``workspace_mode``); a continued chat keeps its own.
     workspace_root: str | None = Field(default=None, max_length=4096)
     workspace_mode: Literal["readonly", "coding", "trusted"] | None = None
-    trigger_kind: Literal["cron", "every", "at"]
+    trigger_kind: TriggerKind
     trigger_expr: str = Field(max_length=200)
     # Stop condition: natural language, evaluated by each fired run itself
     # (the scheduler appends a cancel-yourself protocol to the fire's input).
@@ -833,7 +841,7 @@ class SchedulePatch(BaseModel):
     session_id: str | None = None
     workspace_root: str | None = Field(default=None, max_length=4096)
     workspace_mode: Literal["readonly", "coding", "trusted"] | None = None
-    trigger_kind: Literal["cron", "every", "at"] | None = None
+    trigger_kind: TriggerKind | None = None
     trigger_expr: str | None = Field(default=None, max_length=200)
     active: bool | None = None
     until: str | None = Field(default=None, max_length=2000)
@@ -853,7 +861,7 @@ class ScheduleInfo(BaseModel):
     # policy). A continued chat works where it always has.
     workspace_root: str | None = None
     workspace_mode: str | None = None
-    trigger_kind: str
+    trigger_kind: TriggerKind
     trigger_expr: str
     next_fire: float
     active: bool
@@ -862,7 +870,7 @@ class ScheduleInfo(BaseModel):
     # Outcome of the schedule's most recent run, derived from its run records:
     # "ok" | "error" | None (never fired or still running); ``last_error``
     # is what is behind an "error".
-    last_status: str | None = None
+    last_status: Literal["ok", "error"] | None = None
     last_error: RunErrorOut | None = None
     created_at: float
     updated_at: float
@@ -877,7 +885,7 @@ class ScheduleInfo(BaseModel):
 
 
 class SchedulePreviewRequest(BaseModel):
-    trigger_kind: Literal["cron", "every", "at"]
+    trigger_kind: TriggerKind
     trigger_expr: str = Field(max_length=200)
 
 
@@ -960,7 +968,7 @@ class SessionPatch(BaseModel):
 
 class TodoItemOut(BaseModel):
     content: str
-    status: str
+    status: TodoStatus
     active_form: str | None = None
 
 

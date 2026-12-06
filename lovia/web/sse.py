@@ -6,7 +6,10 @@ correct keep-alive and disconnect semantics.
 
 The wire protocol is the TypedDicts below: :data:`CHAT_EVENTS` for the chat
 streams, :data:`LIFECYCLE_EVENTS` for ``GET /api/events``. The HTTP API docs
-tables are checked against both registries (``tests/web/test_protocol.py``).
+tables are checked against both registries (``tests/web/test_protocol.py``),
+and the OpenAPI document carries them as schemas (``app.py``), so a payload
+field is typed ``Any`` / ``dict[str, Any]`` where it holds any JSON: pydantic
+cannot build lovia's recursive ``JsonValue`` alias.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from typing import AsyncIterator, Callable, Literal, TypedDict, cast
+from typing import Any, AsyncIterator, Callable, Literal, TypedDict, cast
 
 from ..types import JsonObject, JsonValue
 from .. import events
@@ -43,10 +46,14 @@ class SessionData(TypedDict):
     run_id: str
 
 
+#: A live run's status: waiting on an approval card, or not.
+LiveStatus = Literal["running", "blocked_on_approval"]
+
+
 class SnapshotData(TypedDict):
     session_id: str
-    status: str
-    entries: list[JsonObject]
+    status: LiveStatus
+    entries: list[dict[str, Any]]
 
 
 class DeltaData(TypedDict):
@@ -58,7 +65,7 @@ class EmptyData(TypedDict):
 
 
 class MessageCompletedData(TypedDict):
-    message: JsonObject
+    message: dict[str, Any]
     # This model call's usage (``usage_dict``; ``last_input_tokens`` is its
     # prompt, ``context_window`` the window it was budgeted against), so the
     # context ring moves during a run, not only at ``done``.
@@ -129,7 +136,7 @@ class _ToolResultRequired(TypedDict):
 
 
 class ToolResultData(_ToolResultRequired, total=False):
-    images: list[JsonObject]
+    images: list[dict[str, Any]]
     # With an error only: a call rejected before it started had no
     # ``tool_call`` frame, so this one carries all a client needs to show it.
     arguments: str
@@ -140,7 +147,7 @@ class ToolResultData(_ToolResultRequired, total=False):
 class TodoData(TypedDict):
     call_id: str
     name: str
-    todos: list[JsonObject]
+    todos: list[dict[str, Any]]
 
 
 class TurnStartedData(TypedDict):
@@ -188,7 +195,7 @@ class RetryingData(TypedDict):
 
 
 class DoneData(TypedDict):
-    output: JsonValue
+    output: Any
     usage: dict[str, int]
 
 
@@ -334,10 +341,14 @@ def run_error_data(
     return RunErrorData(message=error.message, code=error.code)
 
 
+#: How a run's record reads once the run is over (or suspended: ``waiting``).
+FinishedStatus = Literal["completed", "failed", "cancelled", "interrupted", "waiting"]
+
+
 class RunFinishedData(TypedDict):
     session_id: str
     run_id: str
-    status: str
+    status: FinishedStatus
     error: RunErrorData | None
     source: str
 
@@ -348,7 +359,7 @@ class RunStatusData(TypedDict):
     # ``waits_on``).
     session_id: str
     run_id: str
-    status: str
+    status: LiveStatus
 
 
 class SessionCreatedData(TypedDict):

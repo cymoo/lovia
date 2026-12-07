@@ -676,7 +676,7 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`；一次模型请求最长可用的时间 |
 | — | `LOVIA_HTTP_TRUST_ENV` | 开启：出站请求（模型、MCP、网页读取）经 `HTTP(S)_PROXY` 或系统代理，遵守其绕过列表；设为 `0` 则直连。设置 → 通用 → 系统代理 优先于它（[详情](providers.md#网络超时代理tls)） |
-| `--log-level` | `LOVIA_LOG_LEVEL` | `info` |
+| `--log-level` | `LOVIA_LOG_LEVEL` | `warning`；设为 `info` 还会显示每次运行的步骤和每个 HTTP 请求 |
 | `--check` | — | 检查模型配置并退出 |
 
 绑定地址只决定要不要令牌：监听 `0.0.0.0` 的服务（比如在容器里）和监听 `127.0.0.1` 的一样，

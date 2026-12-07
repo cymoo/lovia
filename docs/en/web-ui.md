@@ -1003,7 +1003,7 @@ Each resolves as flag, environment variable, then default.
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`; how long one model request may take |
 | — | `LOVIA_HTTP_TRUST_ENV` | On: outbound requests — models, MCP, web fetch — go through `HTTP(S)_PROXY` or the OS proxy, its bypass list kept; `0` sends them direct. Settings → General → System proxy overrides it ([details](providers.md#networking-timeouts-proxies-tls)) |
-| `--log-level` | `LOVIA_LOG_LEVEL` | `info` |
+| `--log-level` | `LOVIA_LOG_LEVEL` | `warning`; `info` also shows each run's steps and every HTTP request |
 | `--check` | — | Check model configuration and exit |
 
 The bind address decides only whether a token is required: a server on

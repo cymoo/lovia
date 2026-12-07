@@ -11,16 +11,14 @@ validated wholesale on load.
 - :mod:`.models` — the file at run time, hot-swapping the served agents,
   each chat's own model.
 - :mod:`.runtime` — building the served agent: the lovia assistant.
-- :mod:`.check` — read-only diagnosis and the startup summary.
+- :mod:`.check` — read-only diagnosis and the startup banner.
 - :mod:`.skills` — skill-directory resolution and discovery.
 """
 
 from __future__ import annotations
 
 from .check import (
-    format_app_summary,
-    format_summary,
-    format_unconfigured_summary,
+    format_banner,
     mask_key,
     run_check,
 )
@@ -94,9 +92,7 @@ __all__ = [
     "config_writable",
     "display_path",
     "flavor_for_model",
-    "format_app_summary",
-    "format_summary",
-    "format_unconfigured_summary",
+    "format_banner",
     "known_context_window",
     "load_active",
     "load_config",

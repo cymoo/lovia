@@ -17,10 +17,12 @@ the read-only diagnosis. The user-facing contract is the ``--help`` text:
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import os
 import shutil
+import socket
 import sys
 from collections.abc import Mapping
 from importlib import import_module
@@ -32,21 +34,20 @@ from .._fdlimit import raise_soft_limit
 from ..agent import Agent
 from ..exceptions import UserError
 from ..http_config import DEFAULT_TIMEOUT
-from ..log_config import enable_logging
+from ..log_config import enable_logging, supports_color
 from ..workspace import workspace_of
 from . import config as webconfig
 from .app import (
+    DEFAULT_PORT,
     _admit,
     _display_host,
-    _generated_token,
     _Serving,
     create_app,
-    serve,
 )
 from fastapi import FastAPI  # after .app: its import names a missing [web] extra
 
 from .api import RouterDeps
-from .auth import is_loopback
+from .auth import generate_token, is_loopback
 from .builder import Deployment
 from .default import SUSPEND_AFTER, default_app
 
@@ -258,7 +259,9 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "--host", help="bind address (env LOVIA_HOST, default 127.0.0.1)"
     )
     server.add_argument(
-        "--port", type=int, help="port to listen on (env LOVIA_PORT, default 8000)"
+        "--port",
+        type=int,
+        help=f"port to listen on (env LOVIA_PORT, default {DEFAULT_PORT})",
     )
     server.add_argument(
         "--root-path",
@@ -313,7 +316,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     advanced.add_argument(
         "--log-level",
         metavar="LEVEL",
-        help="debug, info, warning, error (env LOVIA_LOG_LEVEL, default info)",
+        help="debug, info, warning, error (env LOVIA_LOG_LEVEL, default warning)",
     )
     return p
 
@@ -502,31 +505,10 @@ def _warn_if_remote_capable(host: str, deployment: Deployment) -> None:
     )
 
 
-def _workspace_desc(deployment: Deployment, config: webconfig.WebConfig) -> str:
-    """Human line for the startup summary, e.g. ``/path/to/dir (coding)``:
-    how a new chat works there."""
-    if deployment.workspace is None:
-        return "(none)"
-    agent = config.assistant
-    mode = deployment.effective_mode(agent.mode) or "none"
-    desc = mode
-    if mode == "coding":
-        desc = f"coding, auto-allow: {', '.join(agent.auto_allow) or 'none'}"
-    if mode != agent.mode:
-        desc += f"; {agent.mode} in config.json, capped by --readonly"
-    elif deployment.readonly:
-        desc += ", locked by --readonly"
-    if deployment.lock_workspace:
-        desc += "; every chat here (--lock-workspace)"
-    root = Path(deployment.workspace).resolve()
-    if root == deployment.general_workspace().resolve():
-        desc += "; the general workspace — pass DIR to work in a project"
-    return f"{root} ({desc})"
-
-
 def _setup(args: argparse.Namespace) -> str:
     """Logging, the fd limit and the provider timeout; returns the log level."""
-    level = (_first(args.log_level, os.getenv("LOVIA_LOG_LEVEL")) or "info").upper()
+    # warning by default: run logs and uvicorn's access log come with info.
+    level = (_first(args.log_level, os.getenv("LOVIA_LOG_LEVEL")) or "warning").upper()
     if level not in LOG_LEVELS:
         raise CliError(
             f"invalid log level: {level!r}",
@@ -562,7 +544,7 @@ def _setup(args: argparse.Namespace) -> str:
 def _address(args: argparse.Namespace) -> tuple[str, int, str]:
     """``(host, port, root_path)`` from the flags, else the environment."""
     host = _first(args.host, os.getenv("LOVIA_HOST")) or "127.0.0.1"
-    port = args.port if args.port is not None else _env_int("LOVIA_PORT", 8000)
+    port = args.port if args.port is not None else _env_int("LOVIA_PORT", DEFAULT_PORT)
     root = (_first(args.root_path, os.getenv("LOVIA_ROOT_PATH")) or "").strip("/")
     return host, port, f"/{root}" if root else ""
 
@@ -572,15 +554,13 @@ def _build_custom(
     app_target: str,
     *,
     host: str,
-    url: str,
     token: str | None,
     announce: bool,
 ) -> FastAPI:
-    """The app ``--app`` serves; ``announce`` warns and prints the summary."""
+    """The app ``--app`` serves; ``announce`` warns about it."""
     if announce:
         _warn_ignored_agent_flags(args)
     loaded_target = load_app_target(app_target)
-    db_path = _first(args.db, os.getenv("LOVIA_DB"))
     if isinstance(loaded_target, FastAPI):
         # Already an app: served as built, no create_app here.
         if announce:
@@ -590,22 +570,19 @@ def _build_custom(
         custom_agents = (
             list(deps.agents.values()) if isinstance(deps, RouterDeps) else []
         )
-        db_desc = "(configured by the app)"
     else:
         custom_agents = (
             list(loaded_target.values())
             if isinstance(loaded_target, Mapping)
             else [loaded_target]
         )
-        # Without --db, create_app derives the file from the agent name.
-        db_desc = db_path or "(./.lovia/<agent>.db, from the agent's name)"
         # A custom agent served with the CLI's own posture; anything
         # else is create_app()'s job in its own code.
         built_app = create_app(
             loaded_target,
             title=_first(args.title, os.getenv("LOVIA_TITLE")) or "lovia",
-            db_path=db_path,
-            token=token or _generated_token(host),
+            db_path=_first(args.db, os.getenv("LOVIA_DB")),
+            token=token,
             followups=True,
             suspend_after=SUSPEND_AFTER,
         )
@@ -613,15 +590,72 @@ def _build_custom(
     if announce:
         for custom_agent in custom_agents:
             _warn_if_exposed(host, workspace_of(custom_agent))
-        # stdout, not the logger: the summary must be visible at every
-        # log level, while log lines keep flowing to stderr.
-        print(
-            webconfig.format_app_summary(
-                version=__version__, app_target=app_target, db_desc=db_desc, url=url
-            ),
-            flush=True,
-        )
     return built_app
+
+
+def _served_token(app: FastAPI) -> str | None:
+    serving = getattr(app.state, "lovia_serving", None)
+    return serving.token if isinstance(serving, _Serving) else None
+
+
+class _BindFailure(logging.Filter):
+    """Holds back the error uvicorn logs when it can't bind — logged as the
+    ``OSError`` itself, just before it exits — so :func:`_listen` can say it
+    in its own words."""
+
+    exc: OSError | None = None
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, OSError):
+            self.exc = record.msg
+            return False
+        return True
+
+
+def _listen(
+    app: FastAPI,
+    *,
+    host: str,
+    port: int,
+    root_path: str,
+    log_level: str,
+    banner: str,
+) -> None:
+    """Serve ``app`` until stopped; the banner is printed once the port is
+    bound, so a port in use never shows a link that doesn't work."""
+    import uvicorn
+
+    class Server(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets)
+            if self.started:
+                # stdout, not the logger: visible at every log level.
+                print(banner, flush=True)
+
+    server = Server(
+        uvicorn.Config(
+            app, host=host, port=port, log_level=log_level, root_path=root_path
+        )
+    )
+    uvicorn_log = logging.getLogger("uvicorn.error")
+    failure = _BindFailure()
+    uvicorn_log.addFilter(failure)
+    try:
+        server.run()
+    except SystemExit:
+        exc = failure.exc
+        if exc is None:
+            raise
+        if exc.errno == errno.EADDRINUSE:
+            raise CliError(
+                f"port {port} is in use",
+                hint="pass --port, or stop the server using it",
+            ) from None
+        raise CliError(f"can't listen on {host}:{port}: {exc}") from None
+    finally:
+        uvicorn_log.removeFilter(failure)
+    if not server.started:  # the app's own startup failed, and said so
+        raise SystemExit(3)
 
 
 # What a --reload worker rebuilds its app from: the parent's argv and the
@@ -639,21 +673,17 @@ def _serve_reloading(
     port: int,
     root_path: str,
     log_level: str,
+    banner: str,
 ) -> None:
     """Serve ``--app`` under uvicorn's reloader. It restarts a worker from an
     import string, never a built app: :func:`_reload_app` rebuilds this one
-    there, which this process built first to check and announce it once."""
+    there, which this process built first to check and announce it once.
+    The workers bind, so the banner goes out before they start."""
     import uvicorn
 
-    notice = _admit(
-        app, host=host, port=port, allowed_hosts=args.allowed_host, root_path=root_path
-    )
-    if notice:
-        print(notice, flush=True)
-    serving = getattr(app.state, "lovia_serving", None)
-    token = serving.token if isinstance(serving, _Serving) else None
+    print(banner, flush=True)
     os.environ[_RELOAD_ENV] = json.dumps(
-        {"argv": argv, "app": app_target, "token": token}
+        {"argv": argv, "app": app_target, "token": _served_token(app)}
     )
     uvicorn.run(
         "lovia.web.__main__:_reload_app",
@@ -676,7 +706,7 @@ def _reload_app() -> FastAPI:
     _setup(args)
     host, port, root_path = _address(args)
     app = _build_custom(
-        args, handoff["app"], host=host, url="", token=handoff["token"], announce=False
+        args, handoff["app"], host=host, token=handoff["token"], announce=False
     )
     _admit(
         app, host=host, port=port, allowed_hosts=args.allowed_host, root_path=root_path
@@ -722,8 +752,10 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         url = f"http://{_display_host(host)}:{port}"
         if root_path:
             url += f" (proxied under {root_path})"
-        # None on a non-loopback bind → one is generated (and printed) below.
         token = _first(args.token, os.getenv("LOVIA_WEB_TOKEN"))
+        # Off loopback the API needs one: without it, one for this run.
+        fresh = None if token or is_loopback(host) else generate_token()
+        notes: list[str] = []
 
         built_app: FastAPI
         if app_target:
@@ -733,20 +765,8 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                     "a custom --app brings its own"
                 )
             built_app = _build_custom(
-                args, app_target, host=host, url=url, token=token, announce=True
+                args, app_target, host=host, token=token or fresh, announce=True
             )
-            if args.reload:
-                _serve_reloading(
-                    built_app,
-                    app_target,
-                    argv,
-                    args,
-                    host=host,
-                    port=port,
-                    root_path=root_path,
-                    log_level=level.lower(),
-                )
-                return 0
         else:
             db_path = _first(args.db, os.getenv("LOVIA_DB"))
             home = _home(args)
@@ -766,20 +786,51 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                 lock_workspace=args.lock_workspace,
                 db_path=db_path,
                 title=_first(args.title, os.getenv("LOVIA_TITLE")) or "lovia",
-                token=token or _generated_token(host),
+                token=token or fresh,
             )
             _add_health_alias(built_app)
             runtime = built_app.state.deps.config_runtime
             _warn_if_remote_capable(host, runtime.deployment)
-            print(_summary(runtime, url=url, db_path=db_path), flush=True)
-        serve(
+            if not runtime.configured:
+                notes.append("no model yet — connect one on the page")
+        link = _admit(
             built_app,
             host=host,
             port=port,
             allowed_hosts=args.allowed_host,
-            log_level=level.lower(),
             root_path=root_path,
         )
+        if fresh is not None and _served_token(built_app) == fresh:
+            notes.append(
+                "token generated for this run — set LOVIA_WEB_TOKEN to keep one"
+            )
+        banner = webconfig.format_banner(
+            link or url,
+            version=__version__,
+            notes=notes,
+            color=supports_color(sys.stdout),
+        )
+        if app_target and args.reload:
+            _serve_reloading(
+                built_app,
+                app_target,
+                argv,
+                args,
+                host=host,
+                port=port,
+                root_path=root_path,
+                log_level=level.lower(),
+                banner=banner,
+            )
+        else:
+            _listen(
+                built_app,
+                host=host,
+                port=port,
+                root_path=root_path,
+                log_level=level.lower(),
+                banner=banner,
+            )
     except UserError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -789,30 +840,11 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
 
 
 def _connection(config: webconfig.WebConfig) -> webconfig.Connection:
-    """The connection chats run on — what ``--check`` probes and the summary
-    shows."""
+    """The connection chats run on — what ``--check`` probes."""
     profile = config.default_profile()
     if profile is None:
         return webconfig.Connection()
     return webconfig.Connection.from_profile(profile)
-
-
-def _summary(runtime: webconfig.ConfigRuntime, *, url: str, db_path: str | None) -> str:
-    """The startup block for the default app."""
-    loaded, deployment = runtime.loaded, runtime.deployment
-    db_desc = db_path or str(deployment.home / "lovia.db")
-    if not runtime.configured:
-        return webconfig.format_unconfigured_summary(
-            version=__version__, url=url, db_desc=db_desc, path=loaded.path
-        )
-    return webconfig.format_summary(
-        _connection(loaded.config),
-        version=__version__,
-        url=url,
-        config_desc=loaded.label if loaded.exists else "(not saved — session only)",
-        workspace_desc=_workspace_desc(deployment, loaded.config),
-        db_desc=db_desc,
-    )
 
 
 if __name__ == "__main__":

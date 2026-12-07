@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from lovia import Agent, Memory, RetryPolicy  # noqa: E402
+from lovia import Agent, Memory, RetryPolicy, __version__  # noqa: E402
 from lovia.context import Compaction  # noqa: E402
 from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import ChatStore  # noqa: E402
@@ -82,7 +83,7 @@ def test_resolve_skills_missing_dir_skipped_never_raises(
 ) -> None:
     # A stale path in config.json must never make the server unbootable.
     monkeypatch.chdir(tmp_path)
-    with caplog.at_level("INFO", logger="lovia.web.config"):
+    with caplog.at_level("DEBUG", logger="lovia.web.config"):
         assert resolve_skills_dirs(SkillsConfig(dirs=["~/definitely-nope"])) == []
     assert "skipped" in caplog.text
 
@@ -235,7 +236,7 @@ def test_resolve_instructions_layers_a_repositorys_agents_md_files(
         "be terse\n\n" + _project((repo / "AGENTS.md", "repo rules"))
     )
 
-    caplog.set_level("INFO", logger="lovia.web.builder")
+    caplog.set_level("DEBUG", logger="lovia.web.builder")
     assert builder.resolve_instructions("be terse", repo / "pkg") == (
         "be terse\n\n" + _project((repo / "AGENTS.md", "repo rules"))
     )
@@ -530,14 +531,14 @@ def _write_module(tmp_path: Path, name: str, body: str) -> None:
 
 
 def _capture_serving(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
-    """Stub ``create_app`` + ``serve``: the dict collects the served agent(s)
-    under ``"agent"`` plus both calls' keyword arguments."""
+    """Stub ``create_app``, ``_admit`` and ``_listen``: the dict collects the
+    served agent(s) under ``"agent"`` plus the calls' keyword arguments."""
     captured: dict[str, object] = {}
 
     def fake_create_app(agent_or_agents: object, **kwargs: object) -> object:
         captured["agent"] = agent_or_agents
         captured.update(kwargs)
-        # What main() reads back off a built app: its runtime, for the summary.
+        # What main() reads back off a built app: its runtime, for the banner.
         deps = SimpleNamespace(config_runtime=kwargs.get("config_runtime"))
         routes = cast("list[str]", captured.setdefault("routes", []))
         return SimpleNamespace(
@@ -547,7 +548,8 @@ def _capture_serving(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
     monkeypatch.setattr(cli, "create_app", fake_create_app)  # --app
     monkeypatch.setattr(default, "create_app", fake_create_app)  # default_app
-    monkeypatch.setattr(cli, "serve", lambda app, **kwargs: captured.update(kwargs))
+    monkeypatch.setattr(cli, "_admit", lambda app, **kwargs: captured.update(kwargs))
+    monkeypatch.setattr(cli, "_listen", lambda app, **kwargs: captured.update(kwargs))
     return captured
 
 
@@ -614,7 +616,7 @@ def test_main_serves_a_built_app_as_is(
     _write_module(tmp_path, "appmod_b", _BUILT_APP_MODULE)
     served: dict[str, object] = {}
     monkeypatch.setattr(cli, "create_app", _unexpected_create_app)
-    monkeypatch.setattr(cli, "serve", lambda app, **k: served.update(app=app, **k))
+    monkeypatch.setattr(cli, "_listen", lambda app, **k: served.update(app=app, **k))
     rc = cli.main(["--app", "appmod_b:app", "--title", "Other", "--port", "9124"])
     assert rc == 0
     assert served["app"] is sys.modules["appmod_b"].app
@@ -653,11 +655,11 @@ def test_main_serves_under_a_root_path(
     monkeypatch.chdir(tmp_path)
     _write_module(tmp_path, "appmod_c", _BUILT_APP_MODULE)
     served: dict[str, object] = {}
-    monkeypatch.setattr(cli, "serve", lambda app, **k: served.update(k))
+    monkeypatch.setattr(cli, "_listen", lambda app, **k: served.update(k))
     # Normalized to one leading slash, none trailing.
     assert cli.main(["--app", "appmod_c:app", "--root-path", "lovia/"]) == 0
     assert served["root_path"] == "/lovia"
-    assert "(proxied under /lovia)" in capsys.readouterr().out
+    assert "(proxied under /lovia)" in cast(str, served["banner"])
 
     monkeypatch.setenv("LOVIA_ROOT_PATH", "/chat")
     assert cli.main(["--app", "appmod_c:app"]) == 0
@@ -667,14 +669,68 @@ def test_main_serves_under_a_root_path(
 def test_main_refuses_a_built_app_without_auth_off_loopback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import uvicorn
-
     monkeypatch.chdir(tmp_path)
     _write_module(tmp_path, "appmod_c", _BUILT_APP_MODULE)
-    monkeypatch.setattr(uvicorn, "run", _unexpected_create_app)
+    monkeypatch.setattr(cli, "_listen", _unexpected_create_app)
     rc = cli.main(["--app", "appmod_c:app", "--host", "0.0.0.0"])
     assert rc == 2
     assert "without authentication" in capsys.readouterr().err
+
+
+async def _no_main_loop(self: object) -> None:
+    """``uvicorn.Server.main_loop`` stand-in: stop as soon as started."""
+
+
+def test_main_prints_the_banner_once_bound_and_keeps_uvicorn_quiet(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import logging
+
+    import uvicorn
+
+    monkeypatch.chdir(tmp_path)
+    # One app each: an app's lifespan runs once.
+    _write_module(tmp_path, "appmod_loud", _BUILT_APP_MODULE)
+    _write_module(tmp_path, "appmod_quiet", _BUILT_APP_MODULE)
+    monkeypatch.setattr(uvicorn.Server, "main_loop", _no_main_loop)
+    access = logging.getLogger("uvicorn.access")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    argv = ["--port", str(port), "--app"]
+
+    # --log-level info: the full output, the access log with it.
+    assert cli.main([*argv, "appmod_loud:app", "--log-level", "info"]) == 0
+    assert access.isEnabledFor(logging.INFO)
+    assert "Uvicorn running" in capsys.readouterr().err
+
+    assert cli.main([*argv, "appmod_quiet:app"]) == 0
+    out, err = capsys.readouterr()
+    assert out == (
+        f"  ◆ lovia  http://127.0.0.1:{port}\n    {__version__} · Ctrl+C to stop\n"
+    )
+    # The default level: no start/stop lines, no line per request.
+    assert err == ""
+    assert not access.isEnabledFor(logging.INFO)
+
+
+def test_main_port_in_use_is_an_error_without_a_banner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _write_module(tmp_path, "appmod_busy", _BUILT_APP_MODULE)
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        rc = cli.main(["--app", "appmod_busy:app", "--port", str(port)])
+    assert rc == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == (
+        f"error: port {port} is in use\n"
+        "  hint: pass --port, or stop the server using it\n"
+    )
 
 
 def test_reload_needs_app(
@@ -714,12 +770,14 @@ def test_reload_hands_the_worker_what_it_rebuilds_the_app_from(
     assert run["reload_dirs"] == ["src"]
     assert (run["host"], run["port"]) == ("0.0.0.0", 9200)
     out = capsys.readouterr().out
-    # Generated, announced and linked once, in the parent.
-    assert out.count("web API token (generated)") == 1
-    assert out.count("web API auth enabled") == 1
-    assert out.count("agentmod_reload:agent") == 1  # the startup summary
+    # Generated, announced and linked once, in the parent, before the workers
+    # bind; the app's module is not printed.
     handoff = json.loads(os.environ[cli._RELOAD_ENV])
-    assert handoff["argv"] == argv and handoff["token"] in out
+    assert handoff["argv"] == argv
+    assert out.count(handoff["token"]) == 1
+    assert f"http://127.0.0.1:9200/?token={handoff['token']}" in out
+    assert out.count("token generated for this run") == 1
+    assert "agentmod_reload" not in out
 
     # The worker: the same app, on the same token, and silent.
     app = cli._reload_app()
@@ -856,7 +914,7 @@ def test_main_points_a_removed_option_at_settings(
     argv: list[str],
     where: str,
 ) -> None:
-    monkeypatch.setattr(cli, "serve", _unexpected_create_app)
+    monkeypatch.setattr(cli, "_listen", _unexpected_create_app)
     assert cli.main(argv) == 2
     err = capsys.readouterr().err
     assert argv[0].split("=")[0] in err and where in err
@@ -865,7 +923,7 @@ def test_main_points_a_removed_option_at_settings(
 def test_main_points_removed_env_vars_at_settings(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "serve", _unexpected_create_app)
+    monkeypatch.setattr(cli, "_listen", _unexpected_create_app)
     monkeypatch.setenv("LOVIA_MAX_TURNS", "10")
     monkeypatch.setenv("LOVIA_WORKSPACE_MODE", "readonly")
     assert cli.main([]) == 2
@@ -883,7 +941,7 @@ def test_main_rejects_two_workspace_roots(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "serve", _unexpected_create_app)
+    monkeypatch.setattr(cli, "_listen", _unexpected_create_app)
     assert cli.main(["a", "--workspace", "b"]) == 2
     assert "two workspace roots" in capsys.readouterr().err
 
@@ -1158,9 +1216,12 @@ def test_main_missing_model_serves_the_setup_ui(
     assert captured["routes"] == ["/health"]  # the probe alias the CLI adds
     runtime = captured["config_runtime"]
     assert runtime is not None and not runtime.configured  # type: ignore[union-attr]
-    out = capsys.readouterr().out
-    assert "not configured" in out
-    assert "serving on http://127.0.0.1:8000" in out
+    assert captured["banner"] == (
+        "  ◆ lovia  http://127.0.0.1:8000\n"
+        f"    {__version__} · Ctrl+C to stop\n"
+        "    no model yet — connect one on the page"
+    )
+    assert capsys.readouterr().out == ""  # printed by _listen, once bound
 
 
 def test_main_port_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -1423,7 +1484,7 @@ def test_main_check_reports_and_exits_without_serving(
     def _no_serve(*a: object, **k: object) -> None:
         raise AssertionError("--check must exit before serving")
 
-    monkeypatch.setattr(cli, "serve", _no_serve)
+    monkeypatch.setattr(cli, "_listen", _no_serve)
     rc = cli.main(["--check"])
     assert rc == 0
     out = capsys.readouterr().out
@@ -1443,7 +1504,7 @@ def test_main_check_missing_config_is_exit_2_without_serving(
     def _no_serve(*a: object, **k: object) -> None:
         raise AssertionError("--check must exit before serving")
 
-    monkeypatch.setattr(cli, "serve", _no_serve)
+    monkeypatch.setattr(cli, "_listen", _no_serve)
     rc = cli.main(["--check"])
     assert rc == 2
     assert "missing: model" in capsys.readouterr().out
@@ -1455,16 +1516,21 @@ def test_main_raises_the_open_file_limit(
     monkeypatch.chdir(tmp_path)
     raised: list[int] = []
     monkeypatch.setattr(cli, "raise_soft_limit", lambda: raised.append(1))
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     cli.main(["--check"])
     capsys.readouterr()
     assert raised == [1]
 
 
-def test_main_configured_run_prints_summary_and_skips_wizard(
+def _capture_banner(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    served: dict[str, object] = {}
+    monkeypatch.setattr(cli, "_listen", lambda app, **k: served.update(k))
+    return served
+
+
+def test_main_configured_run_prints_the_short_banner_and_skips_wizard(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
     write_config: Callable[..., Path],
 ) -> None:
     monkeypatch.chdir(tmp_path)
@@ -1474,15 +1540,13 @@ def test_main_configured_run_prints_summary_and_skips_wizard(
         raise AssertionError("configured launches must not prompt or validate")
 
     monkeypatch.setattr("lovia.web.config.check.validate_connection", _boom)
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
-    rc = cli.main([])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "openai:gpt-x" in out
-    assert "https://api.openai.com/v1" in out
-    assert "sk-…9876" in out
-    assert "~/.lovia/config.json" in out
-    assert "serving on http://127.0.0.1:8000" in out
+    served = _capture_banner(monkeypatch)
+    assert cli.main([]) == 0
+    # The model, workspace and home are on the page's Settings, not here.
+    assert served["banner"] == (
+        f"  ◆ lovia  http://127.0.0.1:8000\n    {__version__} · Ctrl+C to stop"
+    )
+    assert served["log_level"] == "warning"
 
 
 @pytest.mark.parametrize(
@@ -1501,14 +1565,39 @@ def test_main_summary_prints_a_browsable_url(
     expected: str,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
     write_config: Callable[..., Path],
 ) -> None:
     monkeypatch.chdir(tmp_path)
     write_config()
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    served = _capture_banner(monkeypatch)
     assert cli.main(["--host", host, "--port", "9000"]) == 0
-    assert f"serving on {expected}" in capsys.readouterr().out
+    assert f"lovia  {expected}" in cast(str, served["banner"])
+
+
+def test_main_off_loopback_links_the_generated_token_once(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    write_config: Callable[..., Path],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("LOVIA_WEB_TOKEN", raising=False)
+    write_config()
+    served = _capture_banner(monkeypatch)
+    assert cli.main(["--host", "0.0.0.0", "--port", "9000"]) == 0
+    first, _, note = cast(str, served["banner"]).splitlines()
+    token = first.split("?token=", 1)[1]
+    assert first == f"  ◆ lovia  http://127.0.0.1:9000/?token={token}"
+    assert note == (
+        "    token generated for this run — set LOVIA_WEB_TOKEN to keep one"
+    )
+
+    # A token of one's own: linked, but nothing to keep.
+    monkeypatch.setenv("LOVIA_WEB_TOKEN", "mine")
+    assert cli.main(["--host", "0.0.0.0", "--port", "9000"]) == 0
+    assert served["banner"] == (
+        "  ◆ lovia  http://127.0.0.1:9000/?token=mine\n"
+        f"    {__version__} · Ctrl+C to stop"
+    )
 
 
 def test_main_app_warns_when_workspace_exposed(
@@ -1525,14 +1614,14 @@ def test_main_app_warns_when_workspace_exposed(
     )
     warned: list[object] = []
     monkeypatch.setattr(cli.log, "warning", lambda *a, **k: warned.append(a))
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     rc = cli.main(["--app", "agentmod_exposed:agent", "--host", "0.0.0.0"])
     assert rc == 0
     assert any("non-loopback" in str(a[0]) for a in warned)
 
 
-def test_main_app_prints_reduced_summary(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_main_app_prints_the_same_banner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
     _write_module(
@@ -1540,13 +1629,11 @@ def test_main_app_prints_reduced_summary(
         "agentmod_sum",
         "from lovia import Agent\nagent = Agent(name='s', model='m')\n",
     )
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
-    rc = cli.main(["--app", "agentmod_sum:agent"])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "agentmod_sum:agent" in out
-    assert "serving on http://127.0.0.1:8000" in out
-    assert "api key" not in out  # endpoint rows are the default agent's
+    served = _capture_banner(monkeypatch)
+    assert cli.main(["--app", "agentmod_sum:agent"]) == 0
+    assert served["banner"] == (
+        f"  ◆ lovia  http://127.0.0.1:8000\n    {__version__} · Ctrl+C to stop"
+    )
 
 
 def test_main_injects_profile_endpoint_into_the_provider(
@@ -1601,7 +1688,7 @@ def test_main_reports_unknown_vendor_at_startup(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     write_config(model="nosuchvendor:m", api_key="sk-x")
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     rc = cli.main([])
     assert rc == 2
     assert "Unknown model spec" in capsys.readouterr().err
@@ -1637,7 +1724,7 @@ def test_main_provider_timeout_sets_env(
     # setenv (not delenv) so monkeypatch restores/removes them on teardown even
     # though main() mutates os.environ directly.
     monkeypatch.setenv("LOVIA_PROVIDER_TIMEOUT", "60")
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     rc = cli.main(["--provider-timeout", "150"])
     assert rc == 0
     assert os.environ["LOVIA_PROVIDER_TIMEOUT"] == "150.0"
@@ -1651,7 +1738,7 @@ def test_main_rejects_bad_provider_timeout(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     write_config()
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     rc = cli.main(["--provider-timeout", "0"])
     assert rc == 2
     assert "must be > 0" in capsys.readouterr().err
@@ -1661,18 +1748,15 @@ def test_main_default_db_lands_in_the_home(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     fake_home: Path,
-    capsys: pytest.CaptureFixture[str],
     write_config: Callable[..., Path],
 ) -> None:
     monkeypatch.chdir(tmp_path)
     write_config()
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     rc = cli.main([])
     assert rc == 0
-    db = fake_home / ".lovia" / "lovia.db"
-    assert db.is_file()
+    assert (fake_home / ".lovia" / "lovia.db").is_file()
     assert not (tmp_path / ".lovia" / "lovia.db").exists()
-    assert str(db) in capsys.readouterr().out
 
 
 def test_main_ignores_a_launch_dir_db(
@@ -1687,7 +1771,7 @@ def test_main_ignores_a_launch_dir_db(
     assert (tmp_path / ".lovia" / "lovia.db").is_file()
     warned: list[str] = []
     monkeypatch.setattr(cli.log, "warning", lambda msg, *a, **k: warned.append(msg % a))
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     assert cli.main([]) == 0
     assert (fake_home / ".lovia" / "lovia.db").is_file()
     # No ./.lovia/config.json here — the old chats are still named.
@@ -1704,7 +1788,6 @@ def test_main_home_holds_config_history_memory_and_general_workspace(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     fake_home: Path,
-    capsys: pytest.CaptureFixture[str],
     write_config: Callable[..., Path],
 ) -> None:
     home = tmp_path / "home"
@@ -1722,7 +1805,6 @@ def test_main_home_holds_config_history_memory_and_general_workspace(
     switch = seen["workspaces"]
     assert switch.general == (home / "workspace").resolve()  # type: ignore[attr-defined]
     assert not (fake_home / ".lovia" / "lovia.db").exists()
-    assert str(home / "config.json") in capsys.readouterr().out
 
 
 def test_main_home_must_be_a_directory(
@@ -1730,7 +1812,7 @@ def test_main_home_must_be_a_directory(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / "file").write_text("x", encoding="utf-8")
-    monkeypatch.setattr(cli, "serve", _unexpected_create_app)
+    monkeypatch.setattr(cli, "_listen", _unexpected_create_app)
     assert cli.main(["--home", "file"]) == 2
     assert "--home is not a directory" in capsys.readouterr().err
 
@@ -1746,7 +1828,7 @@ def test_main_refuses_a_project_directory_as_home(
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".gitignore").write_text(".venv/\n", encoding="utf-8")
     write_config(home=tmp_path)
-    monkeypatch.setattr(cli, "serve", _unexpected_create_app)
+    monkeypatch.setattr(cli, "_listen", _unexpected_create_app)
     assert cli.main(["--home", "."]) == 2
     assert "doesn't ignore everything" in capsys.readouterr().err
     assert not (tmp_path / "lovia.db").exists()
@@ -1931,6 +2013,6 @@ def test_main_check_probes_on_the_saved_system_proxy(
         return ValidationOutcome.OK, "HTTP 200"
 
     monkeypatch.setattr("lovia.web.config.check.validate_connection", probe)
-    monkeypatch.setattr(cli, "serve", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     assert cli.main(["--check"]) == 0
     assert seen == [False]  # routed as it is when served

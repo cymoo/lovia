@@ -322,7 +322,10 @@ one in the `sidebar_nav` block:
   or a chat closes the sidebar drawer.
 - **What shows.** The top bar stays, with the view's title and your
   `topbar_actions`; the parts that belong to the chat hide. The view draws in
-  `[data-part="view"]`, which you may style. A link in `sidebar_nav` to the
+  `[data-part="view"]`, which you may style. It pads your content (20px at
+  the sides, as the top bar does), so text starts under the bar's title; a
+  view that runs edge to edge — a map, a wide table — takes that away with
+  `[data-part="view"] { padding: var(--lv-topbar-h) 0 0; }`. A link in `sidebar_nav` to the
   open view gets `aria-current="page"` (compared by id, so `?view=exec`
   stays current on `exec/perf`).
 - **Lifecycle.** The previous cleanup runs before each draw. A render that

@@ -1447,7 +1447,10 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
   inset: 0;
   z-index: 29; /* under the top bar's glass */
   overflow: auto;
-  padding-top: var(--lv-topbar-h);
+  /* Room around a deployer's content: the top bar's own side padding, so its
+     left edge sits under the title (documented, with the rule that takes it
+     away). */
+  padding: calc(var(--lv-topbar-h) + 8px) 20px 40px;
   background: var(--lv-bg);
 }
 body.lv-view-open #chat-region,

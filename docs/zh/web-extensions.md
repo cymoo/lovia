@@ -277,7 +277,9 @@ lovia.registerView('dashboard', {
   和 `lovia.closeView()` 都会关闭视图。`lovia.send` 不会：消息照常发到下面的对话。视图打开期间
   如果对话开始等用户（审批、提问），页面会提示。在手机上，打开视图或对话都会收起侧栏抽屉。
 - **显示什么。** 顶栏保留，显示视图的标题和你在 `topbar_actions` 里放的内容；属于对话的部分会隐藏。
-  视图画在 `[data-part="view"]` 里，可以给它加样式。`sidebar_nav` 里指向当前视图的链接带有
+  视图画在 `[data-part="view"]` 里，可以给它加样式。它给内容留了内边距（左右 20px，和顶栏一样），
+  文字正好从顶栏标题下方开始；要贴边的视图（地图、宽表格）用
+  `[data-part="view"] { padding: var(--lv-topbar-h) 0 0; }` 去掉它。`sidebar_nav` 里指向当前视图的链接带有
   `aria-current="page"`（按 id 比较，所以打开 `exec/perf` 时 `?view=exec` 仍显示选中）。
 - **生命周期。** 每次绘制前先执行上一次的清理函数。`render` 抛错时视图里显示一条提示，带上错误信息；异步
   `render` 完成时视图已被切走，就立即调用它返回的清理函数。用同一个 `id` 再次注册，正打开的视图

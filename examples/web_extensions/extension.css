@@ -87,7 +87,7 @@
 .acme-docs {
   max-width: var(--lv-content-w);
   margin: 0 auto;
-  padding: 24px 20px;
+  padding: 16px 0; /* the view's container pads the sides */
   line-height: 1.6;
 }
 .acme-docs a {

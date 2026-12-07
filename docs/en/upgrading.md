@@ -7,6 +7,12 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.378
+
+| Before | Now |
+| --- | --- |
+| A [view](web-extensions.md#views)'s container had no padding beyond the top bar's height | It pads the content: 8px under the top bar, 20px at the sides, 40px below. A view that pads itself drops its own, or keeps the old container with `[data-part="view"] { padding: var(--lv-topbar-h) 0 0; }` |
+
 ## v0.9.377
 
 | Before | Now |

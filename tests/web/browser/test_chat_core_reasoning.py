@@ -1,7 +1,8 @@
 """A reply's reasoning (``chat/chat.js``): streamed into a fold (the lone
 step of the reply's activity line) that is open while the model thinks and
-closed, timed, once the answer begins; drawn closed, untimed, when the chat
-is opened again from its history.
+closed, timed, once the answer begins (left open when the user opened its
+line); drawn closed, untimed, when the chat is opened again from its history.
+And the activity line it sits in, while the run calls tools between thoughts.
 
 The model is a stub in this process (``_reasoning_site.py``) that streams
 ``reasoning_content`` before its answer. Skipped without ``playwright``.
@@ -53,6 +54,111 @@ def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the
 
 def is_open(fold: Any) -> bool:
     return bool(fold.evaluate("(d) => d.open"))
+
+
+def spins(line: Any) -> bool:
+    """Whether the folded line's spinner shows."""
+    return bool(
+        line.locator(".lv-activity-now").evaluate(
+            "(n) => getComputedStyle(n, '::before').content !== 'none'"
+        )
+    )
+
+
+def test_the_step_line_names_the_latest_call_while_the_model_thinks_again(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    (site.root / "ws" / "a.txt").write_text("A")
+    (site.root / "ws" / "b.txt").write_text("B")
+    first, called, second, answer = (threading.Event() for _ in range(4))
+    model.script(
+        [("reasoning", "Look at a."), first, ("tool", "read_file", {"path": "a.txt"})],
+        [
+            called,
+            ("reasoning", "Now b."),
+            second,
+            ("tool", "read_file", {"path": "b.txt"}),
+        ],
+        [answer, ("content", "Both read.")],
+    )
+    open_app(page, site.url)
+    send(page, "Read both")
+    reply = replies(page).first
+    line = reply.locator("details.lv-activity")
+    now = line.locator(":scope > summary .lv-activity-now")
+    expect(now).to_have_text("Thinking…")
+    height = line.bounding_box()["height"]
+    assert spins(line)
+
+    first.set()
+    expect(now).to_contain_text("a.txt")
+    # The model is called again: no dots under the line, which still spins
+    # and keeps its place.
+    expect(page.locator("#awaiting-model")).to_have_count(1)
+    expect(page.locator("#awaiting-model")).to_be_hidden()
+    assert spins(line)
+
+    # Thinking again: the line still names the call, not "Thinking…".
+    called.set()
+    expect(line.locator(".lv-reasoning-content").nth(1)).to_have_text("Now b.")
+    expect(now).to_contain_text("a.txt")
+    assert spins(line)
+    assert line.bounding_box()["height"] == height
+
+    second.set()
+    expect(now).to_contain_text("b.txt")
+    assert line.bounding_box()["height"] == height
+
+    # The answer begins: the digest takes the line's place.
+    answer.set()
+    expect(reply.locator(".lv-body")).to_have_text("Both read.")
+    expect(now).to_be_hidden()
+    expect(line.locator(":scope > summary .lv-activity-label")).to_contain_text(
+        "Thought"
+    )
+    idle(page)
+
+
+def test_thinking_the_user_opened_stays_open_once_it_is_done(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    more, answer = threading.Event(), threading.Event()
+    model.script(
+        [
+            ("reasoning", "Weighing "),
+            more,
+            ("reasoning", "it."),
+            answer,
+            ("content", "Blue."),
+        ]
+    )
+    open_app(page, site.url)
+    send(page, "Which color?")
+    reply = replies(page).first
+    fold = reply.locator("details.lv-reasoning")
+    expect(fold.locator(".lv-reasoning-content")).to_have_text("Weighing")
+    line = reply.locator("details.lv-activity")
+    line.locator(":scope > summary").click()
+    expect(fold.locator(".lv-reasoning-content")).to_be_visible()
+    page.wait_for_timeout(1100)  # long enough to be timed
+    more.set()
+    expect(fold.locator(".lv-reasoning-content")).to_have_text("Weighing it.")
+
+    answer.set()
+    expect(reply.locator(".lv-body")).to_have_text("Blue.")
+    expect(fold).to_have_class("lv-reasoning lv-done")
+    expect(fold.locator(".lv-reasoning-label")).to_have_text(
+        re.compile(r"^Thought for \d+\.\ds$")
+    )
+    # Left as the user had it: open, the thought in view.
+    assert is_open(line)
+    assert is_open(fold)
+    expect(fold.locator(".lv-reasoning-content")).to_be_visible()
+    idle(page)
 
 
 def test_reasoning_folds_away_once_the_answer_begins_and_comes_back_folded(

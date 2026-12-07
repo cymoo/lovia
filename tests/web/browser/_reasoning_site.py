@@ -5,7 +5,8 @@ pieces while a test looks.
 
 A run's call (a request that offers tools) takes the next script of
 :attr:`Model.steps`: each a list of ``("reasoning", text)``,
-``("content", text)`` or an Event waited on before the rest. With none
+``("content", text)``, ``("tool", name, args)`` (the call ends the step)
+or an Event waited on before the rest. With none
 left it says "Done."; anything else (a title) is answered at once.
 """
 
@@ -24,6 +25,7 @@ import pytest
 class Model:
     steps: list = field(default_factory=list)
     gates: list = field(default_factory=list)
+    calls: int = 0  # tool calls made, for their ids
     url: str = ""
     server: Any = None
 
@@ -72,14 +74,26 @@ class Model:
                 self.send_header("content-type", "text/event-stream")
                 self.send_header("connection", "close")
                 self.end_headers()
+                end = "stop"
                 for part in step:
                     if isinstance(part, threading.Event):
                         part.wait(30)
+                    elif part[0] == "tool":
+                        _, name, args = part
+                        model.calls += 1
+                        call = {
+                            "index": 0,
+                            "id": f"call_{model.calls}",
+                            "type": "function",
+                            "function": {"name": name, "arguments": json.dumps(args)},
+                        }
+                        self._chunk({"tool_calls": [call]})
+                        end = "tool_calls"
                     else:
                         kind, text = part
                         key = "reasoning_content" if kind == "reasoning" else "content"
                         self._chunk({key: text})
-                self._chunk({}, "stop")
+                self._chunk({}, end)
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
                 self.close_connection = True

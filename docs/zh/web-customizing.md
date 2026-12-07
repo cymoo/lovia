@@ -153,7 +153,7 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 | 侧栏 | `sidebar`、`sidebar-header`、`sidebar-toggle`、`sidebar-nav`、`new-chat`、`schedules`、`settings`、`sessions-label`、`sessions-search`、`sessions` |
 | 顶栏 | `topbar`、`chat-title`、`topbar-actions`、`origin`（分支对话里回到它分出来的那个对话）、`chat-schedules`（接着这个对话运行的定时任务；有才显示）、`parent`（子任务的对话里返回主对话）、`chat-menu`（当前对话的置顶 / 重命名 / 分支 / 导出 / 删除）、`files-toggle` |
 | 视图 | `view`（打开的[视图](web-extensions.md#视图)画在这个容器里） |
-| 对话区 | `transcript`、`welcome`、`turn`（带 `data-role="user"` 或 `"assistant"`）、`tool`（带 `data-tool="<工具名>"` 和 `data-status`：`running`、`awaiting`（等待用户，比如在提问），之后是 `done` 或 `error`）、`activity`（连续的思考 / 工具步骤折叠成的一行摘要，运行中显示最新一步；始终折叠，除非用户展开）、`message-actions`（一条消息的[操作](web-extensions.md#消息操作)；每个按钮带 `data-action="<id>"`）、`files-changed`（回复末尾的卡片：这条回复的调用写过的文件） |
+| 对话区 | `transcript`、`welcome`、`turn`（带 `data-role="user"` 或 `"assistant"`）、`tool`（带 `data-tool="<工具名>"` 和 `data-status`：`running`、`awaiting`（等待用户，比如在提问），之后是 `done` 或 `error`）、`activity`（连续的思考 / 工具步骤折叠成的一行摘要，运行中显示最新的工具调用；始终折叠，除非用户展开）、`message-actions`（一条消息的[操作](web-extensions.md#消息操作)；每个按钮带 `data-action="<id>"`）、`files-changed`（回复末尾的卡片：这条回复的调用写过的文件） |
 | 输入框 | `composer`、`todo-panel`（输入框上方的计划行：Agent 当前在做的一步，点开是完整的 [todo 列表](todo.md)）、`task-approvals`（这个对话的子任务在等的审批，在这里回答）、`mcp-pending`（项目自带、还待开启或关闭的 MCP 服务器）、`background-strip`（输入框上方的一行字：后台任务的状态，点击打开后台任务页签）、`read-only-note`（子任务的对话里，代替输入框的那行说明）、`composer-tools`（输入栏左端：`attach` 和 `composer_actions` 块）、`attach`、`agent-chip`（新对话用哪个 Agent；多于一个时才显示）、`composer-end`（输入栏右端：上下文圆环、停止和发送）、`context-ring` |
 | 其他 | `files-panel`、`background-list`（面板的后台任务页签：这个对话的任务和命令）；设置面板里的 `language`（语言那一行） |
 

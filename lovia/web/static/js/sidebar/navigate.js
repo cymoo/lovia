@@ -163,12 +163,12 @@ export async function switchSession(id) {
     renderOrigin(data.origin);
     // Align the switcher with the chat's own agent BEFORE the history replay:
     // the sync may reset the Files panel, which must not eat the replayed
-    // workspace touches. Follow-ups then run on the agent this chat belongs to.
+    // workspace touches.
     store.emit('sync-agent', data.agent);
     if (chatTitleEl) chatTitleEl.textContent = data.title || t('session.newChat');
     // With what its last run left under the history: the card it is suspended
-    // on (answering it resumes the run; opening the chat must not), why it
-    // failed for good, or its cached follow-up chips.
+    // on (answering it resumes the run; opening the chat must not), or why
+    // it failed for good.
     store.emit('render-history', data.entries || [], data);
     // Auto-reconnect when the session has an unfinished run — a page refresh
     // mid-stream, or a run left streaming when we switched away. The SSE

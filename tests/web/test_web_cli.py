@@ -1806,7 +1806,7 @@ def test_main_launched_in_the_home_directory_names_no_legacy_config(
     assert not any("--home ./.lovia" in w for w in warned)
 
 
-def test_main_wires_the_aux_role_into_titles_and_followups(
+def test_main_wires_the_aux_role_into_titles(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: Callable[..., Path]
 ) -> None:
     monkeypatch.chdir(tmp_path)
@@ -1819,11 +1819,9 @@ def test_main_wires_the_aux_role_into_titles_and_followups(
     )
     seen = _capture_serving(monkeypatch)
     assert cli.main([]) == 0
-    aux = seen["followup_model"]
+    aux = seen["title_model"]
     assert aux is not None
     assert getattr(aux, "model", None) == "gpt-small"
-    # One aux model serves both jobs, as the Settings hint promises.
-    assert seen["title_model"] is aux
 
 
 def test_main_boots_with_the_saved_extra_body(
@@ -1847,7 +1845,7 @@ def test_main_boots_with_the_saved_extra_body(
     assert seen["agent"]["lovia"].model._extra_body == {"reasoning_effort": "medium"}  # type: ignore[index]
 
 
-# ------------------------------------------------------------- followups -
+# ------------------------------------------------------------- aux model -
 
 
 def test_resolve_aux_model_unassigned() -> None:
@@ -1877,16 +1875,15 @@ def test_resolve_aux_model_bad_spec_falls_back(
     assert "falling back" in caplog.text
 
 
-def test_main_passes_followups_to_serve(
+def test_main_passes_the_turn_limit_to_serve(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: Callable[..., Path]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     write_config()
     seen = _capture_serving(monkeypatch)
     assert cli.main([]) == 0
-    # The runtime's suggester: the Settings switch decides.
-    assert seen["followups"] == seen["config_runtime"].followups  # type: ignore[union-attr]
-    assert seen["followup_model"] is None
+    # Follow-ups are the Settings switch's (RouterDeps.chat_agent), not a kwarg.
+    assert "followups" not in seen
     assert seen["max_turns"] == 500
 
     seen.clear()

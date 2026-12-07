@@ -109,10 +109,10 @@ serve(create_app(agent, settings_dir="~/.my-app"))
   你的代码不会再跑一遍；指令、工具、插件、hook 和工作区都保持你构建时的样子。托管多个 Agent 时，它们都用默认模型。
 - **随模型而定的部分。** Agent 的 `Compaction`（默认的上下文策略）会换成按模型档案上下文窗口设定的那个；
   其它类型的策略，以及 `create_app(context_policy=)`，保持原样。构建时没有模型的子 Agent 跑在所在对话的模型上。
-  标题和追问建议用担任辅助角色的模型，没有就用默认模型（追问建议是否开启仍由 `followups=` 决定）。
+  标题用担任辅助角色的模型，没有就用默认模型。
   视觉角色的 `describe_image` 工具，只有每个托管的 Agent 都有本地工作区时才会挂上。
 - **留在代码里的**：`max_turns=`，以及语音输入 `transcribe=`。
-- **启动时以 `UserError` 拒绝**：自带模型的 Agent；`title_model=` 或 `followup_model=`；位于某个 Agent
+- **启动时以 `UserError` 拒绝**：自带模型的 Agent；`title_model=`；位于某个 Agent
   本地工作区里的 `settings_dir`（那里的工具能读到密钥）。
 
 这个文件里有些内容这种方式不读。顶层的系统代理不读：模型自己的系统代理留在“跟随全局”时，按服务启动时的设置走
@@ -143,8 +143,8 @@ serve(create_app(agent, settings_dir="~/.my-app"))
 | `max_turns` / `budget` / `retry` / `context_policy` | `200` / `None` / `None` / `None` | 应用于每个托管 Run 的设置；`max_turns` 也可以是 `{name: n}` 映射，每个 Agent 一个（没列出的用 `200`）。后台子 Agent 任务的 `Subagents` 插件设了自己的 `max_turns` / `budget` 就用插件的，没设就用这里的 |
 | `tracer` | `None` | 托管 Run 的 Span 记录器 |
 | `titles` / `title_model` | `True` / Agent 模型 | 在后台生成对话标题 |
-| `followups` / `followup_model` | `False` / Agent 模型 | 回答结束后生成追问建议（见下文） |
-| `settings_dir` | `None` | 一个目录，其中的 `config.json` 保存“设置 → 模型”配置的模型；Agent 构建时不给模型，也不接受 `title_model` / `followup_model`（见[模型在设置里配](#模型在设置里配)） |
+| `followups` | `False` | 告诉每个对话的 Agent：回答末尾可以附上几个问题，用户点一下就发出（见下文） |
+| `settings_dir` | `None` | 一个目录，其中的 `config.json` 保存“设置 → 模型”配置的模型；Agent 构建时不给模型，也不接受 `title_model`（见[模型在设置里配](#模型在设置里配)） |
 | `transcribe` | `None` | [语音输入](#语音输入)用的语音转文字（实验性） |
 | `suspend_after` | `None` | 审批卡片超过指定秒数无人回答时暂停运行：保留 checkpoint、释放槽位，回答卡片后续跑 |
 | `question_channel` | `None` | 构造 `ask_human` 工具时用的那个 `HumanChannel`；它的提问会以卡片形式出现在对话里（见[来自 Agent 的提问](web-ui.md#来自-agent-的提问)） |
@@ -285,37 +285,24 @@ app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ss
 
 ## 追问建议
 
-内置建议器会在 Run 成功产出回答后单独调用一次模型；这次请求不会写入主对话的
-Transcript，也不会延迟原回答。
-建议器发给追问模型的是：用户此前问过的最近几条（各取开头一段）、最后一个问题，以及最后一段回答的开头和结尾。
-这样它知道哪些已经问过，而请求大小不随对话变长。
-
 ```python
-create_app(agent, followups=True, followup_model="<small-model>")
+create_app(agent, followups=True)
 ```
 
-`create_app()` 默认关闭该功能，因为每次生成建议都可能增加一次模型调用。
-`followup_model` 可改用比 Agent 主模型更便宜的模型；不设置时沿用 Agent 的模型。
-`lovia web` CLI 默认开启，可在设置 → 助手里关闭，
-也可以把[辅助任务角色](web-ui.md#模型配置与切换)指派给一个更便宜的模型。
+每个对话的 Agent 会在指令末尾多收到一小段说明：回答结束时可以附上至多三个用户接下来可能问的问题，
+写成指向 `#ask` 的 Markdown 链接：
 
-如果建议来自 FAQ、向量库或自定义提示词，可以把异步函数直接传给 `followups`，
-替换内置建议器：
-
-```python
-from lovia.web import FollowupRequest, create_app, generate_followups
-
-async def pricing_only(request: FollowupRequest) -> list[str]:
-    return await generate_followups(
-        request, model="<model>", instructions="只提关于价格的问题。"
-    )
-
-create_app(agent, followups=pricing_only)
+```markdown
+- [这个接口怎么加鉴权？](#ask)
 ```
 
-自定义建议器会收到 `FollowupRequest`，其中包含 `session_id`、Agent 的注册名称，以及由
-Transcript 转换而来的聊天消息列表 `messages`。返回字符串序列即可；返回 `[]` 时不显示
-建议。建议器抛出异常时，服务端会记录日志并返回空列表，不影响正常对话。
+页面把回答里的这种链接画成按钮，点一下就把链接文字作为用户的下一条消息发出，和手打的一样
+（运行中则送进这次运行）。链接就是回答的一部分，历史、复制和导出都原样保留；不会多调用一次模型。
+子任务对话里的 Agent 不会收到这段说明：它的回答是交给父对话的报告。`create_app()` 默认关闭；
+`lovia web` CLI 默认开启，可在设置 → 助手里关闭，下一条消息起生效。
+
+想要别的建议方式？保持 `followups` 关闭，在 Agent 自己的 `instructions` 里写明何时输出
+`[问题](#ask)` 链接即可，页面同样会把它们当作可点击的问题。
 
 ## 语音输入
 

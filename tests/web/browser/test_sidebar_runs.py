@@ -43,7 +43,7 @@ RUNNING = re.compile(r"\blv-running\b")
 
 class Model:
     """An OpenAI-compatible endpoint: a streamed reply says "Done." once
-    ``gate`` is set; anything else (a title, follow-ups) is answered now."""
+    ``gate`` is set; anything else (a title) is answered now."""
 
     def __init__(self) -> None:
         self.gate = threading.Event()

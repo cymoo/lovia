@@ -251,7 +251,7 @@ async def test_a_save_that_failed_to_write_is_applied_on_retry(
     assert getattr(app.state.deps.title_model, "model", None) == "gpt-small"
 
 
-def test_aux_role_serves_titles_and_followups_with_its_extras(served) -> None:
+def test_aux_role_serves_titles_with_its_extras(served) -> None:
     client, _runtime, app = served
     _add_model(client, id="chat")
     _add_model(
@@ -263,7 +263,6 @@ def test_aux_role_serves_titles_and_followups_with_its_extras(served) -> None:
     )
     client.put("/api/config/roles", json={"aux": "quiet"})
     deps = app.state.deps
-    assert deps.title_model is deps.followup_model
     assert getattr(deps.title_model, "model", None) == "gpt-small"
     assert deps.title_model._extra_body == {
         "chat_template_kwargs": {"enable_thinking": False}
@@ -276,9 +275,9 @@ def test_aux_role_serves_titles_and_followups_with_its_extras(served) -> None:
 
     retired.aclose = aclose  # type: ignore[method-assign]
     client.put("/api/config/roles", json={"aux": None})
-    assert deps.title_model is None and deps.followup_model is None
+    assert deps.title_model is None
     # The replaced aux provider is retired like the main one (after the
-    # grace period for a title/follow-up call caught mid-swap).
+    # grace period for a title call caught mid-swap).
     assert closed.wait(timeout=5.0)
 
 
@@ -858,7 +857,7 @@ def _served_with(
 
 
 async def test_run_settings_apply_to_the_next_run(served) -> None:
-    from lovia.web.followups import FollowupRequest
+    from lovia.web.followups import ASK_LINKS
 
     client, runtime, app = served
     _add_model(client)
@@ -866,11 +865,13 @@ async def test_run_settings_apply_to_the_next_run(served) -> None:
     # The web's turn limit and retries, where the file sets none.
     assert deps.max_turns_for("lovia") == 500
     assert deps.agents["lovia"].retry.max_attempts == 6
+    told = deps.chat_agent(deps.agents["lovia"], None)
+    assert told._fragments[-1](None) == ASK_LINKS
     res = client.put(ASSISTANT, json={"followups": False})
     assert res.status_code == 200, res.text
     assert res.json()["config"]["assistant"]["followups"] is False
-    asked = FollowupRequest(session_id="s", agent="lovia")
-    assert await runtime.followups(asked) == []
+    agent = deps.agents["lovia"]
+    assert deps.chat_agent(agent, None) is agent
 
 
 async def test_the_limits_are_the_files_to_set(served) -> None:
@@ -916,7 +917,6 @@ def test_a_save_keeps_what_create_app_was_given_and_it_left_alone(
         config_runtime=runtime,
         max_turns=200,
         title_model=titler,
-        followup_model=titler,
         titles=False,
     )
     with TestClient(app, base_url="http://localhost") as client:
@@ -928,7 +928,7 @@ def test_a_save_keeps_what_create_app_was_given_and_it_left_alone(
         assert deps.max_turns_for("mine") == 200
         assert client.put(ASSISTANT, json={"search": False}).status_code == 200
         assert deps.max_turns_for("mine") == 200
-        assert deps.title_model is deps.followup_model is titler
+        assert deps.title_model is titler
         # A save that changes one replaces it.
         _add_model(
             client, id="quiet", model="openai:gpt-small", api_key="sk-q-12345678"

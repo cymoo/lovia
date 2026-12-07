@@ -65,10 +65,10 @@ searches, so a message that doesn't search pays nothing for it. Some proxy
 exits are refused Exa's keyless allowance; go direct or give it a key. Any other
 search server can be added in Settings → MCP (and this one set to Off).
 
-Default features can make model calls outside the main Run. Titles and
-follow-up suggestions use separate calls, and so does a `recall` into past
-conversations (Memory calls a model nowhere else). Turn memory or follow-ups
-off in **Settings → Assistant**, or assign auxiliary work to a cheaper model. See [Memory](memory.md#sharp-edges) for the full cost boundary.
+Default features can make model calls outside the main Run. Titles use a
+separate call, and so does a `recall` into past conversations (Memory calls a
+model nowhere else). Turn memory off in **Settings → Assistant**, or assign
+auxiliary work to a cheaper model. See [Memory](memory.md#sharp-edges) for the full cost boundary.
 
 !!! danger "Local use by default"
 
@@ -123,8 +123,7 @@ and chats whose model has since been deleted. Chats a schedule opens run on the
 default, and so does a background subagent unless its spawn picked a model; a
 fork runs on the model of the run that spawned it, or the one its spawn
 picked. Vision and auxiliary
-work such as titles and follow-up suggestions can be assigned to separate
-profiles.
+work (titles) can be assigned to separate profiles.
 
 **Note for the assistant** (optional, one line, at most 200 characters) says
 what a model is good for: "fast and cheap; good for searches and summaries".
@@ -156,14 +155,14 @@ chips under the editor insert these shapes; they claim nothing about the model.
 
 Every call through the profile carries the fields — the main reply, background
 subagents, compaction summaries, and, for a profile assigned the vision or aux
-role, image descriptions or titles and follow-ups. A second parameter set on the
+role, image descriptions or titles. A second parameter set on the
 same endpoint is a second profile: **Duplicate** copies one server-side (key
 included, since the page never holds it), so "thinking off for titles" is a
 copy with `enable_thinking: false` assigned to the aux role. Thinking models
 need output room: set **Max output tokens** under the profile's advanced
 fields (a `max_tokens` in the extra fields wins over it). It caps every
 reply the profile's model writes — chat, background subagents, history
-summaries, titles, follow-ups and image descriptions — so keep it roomy; the
+summaries, titles and image descriptions — so keep it roomy; the
 context policy's output reserve does not follow it.
 
 The search service, its keys, and skill directories also live in
@@ -1089,11 +1088,12 @@ serve(create_app(agent, question_channel=channel, suspend_after=60))
 
 ## Follow-up suggestions
 
-Follow-up suggestions use a separate model call and never enter the Transcript.
-Turn them off in **Settings → Assistant** to avoid that extra call, or point them at a
-cheaper model by assigning it the aux role ([Models and
-switching](#models-and-switching)). They are opt-in for a custom Agent served
-through `create_app()`; see [Web server](web-server.md#follow-up-suggestions).
+The assistant may end an answer with a few questions you might ask next,
+drawn as chips: click one to send it as your next message. They are part of
+the answer itself, written by the same model in the same call. Turn them off
+in **Settings → Assistant**; it takes effect from the next message. They are
+opt-in for a custom Agent served through `create_app()`; see
+[Web server](web-server.md#follow-up-suggestions).
 
 ## Voice input
 

@@ -8,8 +8,7 @@ tools) takes the next :class:`Step` of its chat's lane: the key a test
 scripted with :meth:`Model.script`, found in the chat's first message, so a
 run left over from another test (the server outlives each one) never takes
 a step meant for this one. A lane with no step left says "Done.". Anything
-else is answered at once: follow-up questions when asked for them, else a
-title.
+else is a title's call, answered at once.
 """
 
 from __future__ import annotations
@@ -24,8 +23,6 @@ from typing import Any, Callable, Iterator, Optional
 import pytest
 
 from ._harness import expect
-
-FOLLOWUPS = ("What comes next?", "Show me an example")
 
 
 @dataclass
@@ -94,9 +91,6 @@ class Model:
                 try:
                     body = json.loads(raw)
                     asked = json.dumps(body.get("messages"))
-                    if "one question per line" in asked:  # follow-ups
-                        self._answer("\n".join(FOLLOWUPS), bool(body.get("stream")))
-                        return
                     if "word title" in asked or not body.get("tools"):  # a title
                         self._answer("A title", bool(body.get("stream")))
                         return

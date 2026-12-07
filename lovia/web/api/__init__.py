@@ -75,7 +75,6 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
             features=Features(
                 checkpointing=deps.store.checkpointer is not None,
                 titles=deps.titles,
-                followups=bool(deps.followups),
                 transcription=deps.transcriber() is not None,
                 workspace=any(
                     files_config(a) is not None for a in deps.agents.values()

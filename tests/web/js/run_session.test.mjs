@@ -63,16 +63,7 @@ test('turn_started marks the input as past the guardrails', () => {
   assert.equal(s.turnStarted, true);
 });
 
-test('the last reply is the last turn that said something', () => {
-  const s = seen([
-    ['message_completed', { message: { content: 'first' } }],
-    ['message_completed', { message: { content: '' } }], // a tool-call-only turn
-    ['message_completed', {}],
-  ]);
-  assert.equal(s.lastReply, 'first');
-});
-
-test('an answered run ends done, with follow-ups', () => {
+test('an answered run ends done', () => {
   assert.deepEqual(streamEnd(seen(['session', 'text_delta', 'done']), CLEAN), {
     status: 'done',
     failed: false,
@@ -93,7 +84,7 @@ test('a broken connection is a detach: the run may go on', () => {
   assert.equal(end.dropped, false, 'a read failure is shown, not recovered silently');
 });
 
-test('a run that ends on an error failed for good: no follow-ups', () => {
+test('a run that ends on an error failed for good', () => {
   const end = streamEnd(seen(['session', 'done', 'error']), CLEAN);
   assert.deepEqual(end, { status: 'error', failed: true, dropped: false, answered: false });
 });

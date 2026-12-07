@@ -53,7 +53,8 @@ def test_it_is_the_app_lovia_web_serves(
         assert info["agents"] == ["lovia"] and info["configured"] is True
         # Every permission mode, follow-ups on: what `lovia web` gives.
         assert info["workspace_modes"]["modes"] == ["readonly", "coding", "trusted"]
-        assert info["features"]["followups"] is True
+        deps = c.app.state.deps
+        assert deps.chat_agent(deps.agents["lovia"], None)._fragments
         assert c.app.state.deps.max_turns_for("lovia") == 500
 
 

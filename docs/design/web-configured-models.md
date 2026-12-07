@@ -2,6 +2,8 @@
 
 > 状态：第 1 期已实现（#776，v0.9.379），第 2 期已实现（v0.9.380），第 3 期已实现（v0.9.381），第 4 期（用户文档）已写（v0.9.382）；§6 的决定都已定（第 5 条：拒绝）。与本文的出入见文末"实现时的出入" · 2026-12-07 · 范围：只改 `lovia/web`（`config/runtime.py` 拆成两半、`app.py` 一个参数、`api/config.py` 拆路由、`api/__init__.py` 两个 feature、设置页和 composer 的几处门控）。core 不动；`lovia web` 的行为不变。
 >
+> v0.9.384：追问建议的单独请求和 `followup_model` 已移除，改为主模型在回答里写 `#ask` 链接；下文 aux 只管标题。
+>
 > 行号指向 `main`（`a6800306`，v0.9.369）。标"（推断）"的是读代码推出来、没跑过验证的。相关：[web-single-agent-and-entry.md](web-single-agent-and-entry.md)（第 2 期 `default_app`、第 5 期模型跟对话走、"不做"一节）。
 
 ## 摘要

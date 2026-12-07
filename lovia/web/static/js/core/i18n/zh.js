@@ -156,7 +156,6 @@ export const ZH = {
   // ---- auth
   'auth.tokenPrompt': '此服务器需要访问令牌（见服务器启动日志）：',
   // ---- chat body
-  'chat.followups': '建议的后续问题',
   'chat.thinking': '思考中…',
   'chat.thought': '已思考 {s} 秒',
   'chat.thoughtDone': '已思考',
@@ -929,7 +928,7 @@ export const ZH = {
   'cfg.roleVision': '视觉理解',
   'cfg.roleVisionHint': '对话模型不支持图片时，由它代看（describe_image）',
   'cfg.roleAux': '辅助任务',
-  'cfg.roleAuxHint': '生成标题与追问建议，可指一个更便宜的模型',
+  'cfg.roleAuxHint': '生成对话标题，可指一个更便宜的模型',
   'cfg.roleNone': '关闭',
   'cfg.roleFollow': '跟随对话模型',
   'cfg.scopeUnsaved': '（尚未写入文件）',
@@ -963,7 +962,7 @@ export const ZH = {
   'cfg.instructionsPlaceholder': '例如：用中文回答，先给结论。',
   'cfg.instructionsHint': '对所有对话生效的系统提示。项目的 AGENTS.md（在 Git 仓库里是从仓库根到对话目录沿途的每一个）接在它后面；留空则只用 AGENTS.md。',
   'cfg.followups': '生成追问建议',
-  'cfg.followupsHint': '每次回复后多调用一次模型，给出几个可以接着问的问题。',
+  'cfg.followupsHint': '助手可在回复末尾附上几个问题，点一下就能发出。',
   'cfg.subagents': '后台子任务',
   'cfg.subagentsHint': '允许把独立的工作交给后台子代理并行完成。',
   'cfg.memory': '长期记忆',

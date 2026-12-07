@@ -351,9 +351,6 @@ class Features(BaseModel):
     checkpointing: bool
     # New chats get a generated title.
     titles: bool
-    # Truthy for both ``followups=True`` and a custom FollowupFn, so the UI
-    # only asks for chips on servers that can produce them.
-    followups: bool
     # Voice input, as configured at this moment (Settings can turn it on and
     # off while the server runs).
     transcription: bool
@@ -980,10 +977,3 @@ class Transcription(BaseModel):
     """A take's text; empty when nothing was recognised."""
 
     text: str
-
-
-class FollowupsResponse(BaseModel):
-    """Suggested next questions. Empty whenever nothing fits — a disabled
-    feature, a conversation that reached its end, or a failed suggester."""
-
-    followups: list[str] = Field(default_factory=list)

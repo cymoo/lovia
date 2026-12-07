@@ -41,7 +41,7 @@
   `bindComposer(hub)` 把它需要的交给它；`initComposer()` 完成初始化。
   `composer/composer-drafts.js` 保存每个对话没发出去的文字，`composer/composer-attachments.js`
   管附件栏。
-- `followups.js`：回复结束后下方的后续问题：获取、按对话缓存、绘制和清除。
+- `ask-links.js`：点击回复里的 `[问题](#ask)` 链接，把链接文字作为用户的下一条消息发出。
 - `run-errors.js`：一次运行的错误怎么说：归到哪个错误码、显示哪句话、下面提供哪个设置页。不碰 DOM。
 - `notice-rows.js`：对话记录里说明运行出了问题的那几行：错误提示、"发消息继续"、没能启动的
   MCP 服务器、被拒绝的消息、正在等待的调用、重新连接。

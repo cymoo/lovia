@@ -249,7 +249,7 @@ def resolve_vision_tool(
 
 
 def resolve_aux_model(profile: ModelProfile | None) -> Provider | None:
-    """The aux-role model for titles and follow-up suggestions, if assigned.
+    """The aux-role model for titles, if assigned.
 
     ``None`` falls back to the agent's own model. An unusable profile must
     not take the whole server down — it logs and falls back instead.

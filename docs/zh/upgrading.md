@@ -6,7 +6,21 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
-## v0.9.379 – v0.9.382
+## v0.9.384
+
+追问建议改由对话自己的模型写在回答里，用 [`#ask` 链接](web-server.md#追问建议)表示，不再在回答之后单独调用一次模型。
+
+| 以前 | 现在 |
+| --- | --- |
+| `create_app(followups=True)`：每次运行结束后单独调用一次模型，在回答下方画出建议按钮 | 同一个开关给每个对话的 Agent 加一小段指令；模型可以在回答末尾写 `- [问题](#ask)` 链接，页面把它们画成点一下就发出的按钮。子任务对话的 Agent 不会收到这段指令 |
+| `create_app(followups=my_fn)`，传入 `FollowupFn` | 已移除。传 `followups=False`，在 Agent 的 `instructions` 里写明何时输出 `[问题](#ask)` 链接，页面同样会发送它们 |
+| `create_app(followup_model=...)` | 已移除：不再有单独的调用，去掉即可 |
+| `lovia.web.FollowupFn`、`FollowupRequest`、`generate_followups`；`lovia.web.followups.FOLLOWUP_INSTRUCTIONS`、`parse_followups`、`coerce_suggestions` | 已移除 |
+| `POST /api/sessions/{id}/followups` | 已移除（404） |
+| `/api/info` 的 `features.followups` | 已移除 |
+| 辅助角色（设置 → 模型）负责标题和追问建议 | 只负责标题 |
+
+## v0.9.379 – v0.9.383
 
 承诺范围内没有破坏性改动。新增的
 [`create_app(settings_dir=)`](web-server.md#模型在设置里配) 在 `/api/info` 里报告 `features.chat_model`

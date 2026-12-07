@@ -534,7 +534,7 @@ def _setup(args: argparse.Namespace) -> str:
         )
     # %(run_source)s tags every line emitted inside a run's task context
     # with what started it and who is running — [user/lovia],
-    # [subagent:<session>/<agent>], [followups] — so parallel background
+    # [subagent:<session>/<agent>] — so parallel background
     # work stays legible.
     enable_logging(
         level,

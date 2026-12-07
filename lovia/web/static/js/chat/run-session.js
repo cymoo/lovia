@@ -19,10 +19,7 @@
  *   one that broke off after a leg's `done` ends on something else.
  * @property {boolean} sawDone At least one `done` (one per auto-chained leg).
  * @property {boolean} sawSuspended The run stopped at a card or question on
- *   purpose: neither a dropped connection nor a reply to follow up on.
- * @property {string} lastReply The last turn's text that said something, for
- *   the follow-up cache signature (`message_completed` clears the drawn text
- *   long before `done`, so it can't be read off the page at the end).
+ *   purpose: neither a dropped connection nor an answer.
  */
 
 /**
@@ -40,7 +37,6 @@ export function openStream({ attach = false, startedAt = 0 } = {}) {
     lastEvent: '',
     sawDone: false,
     sawSuspended: false,
-    lastReply: '',
   };
 }
 
@@ -62,9 +58,6 @@ export function noteEvent(s, event, data) {
       s.stopOnceAdmitted = false;
       return due;
     }
-    case 'message_completed':
-      if (data?.message?.content) s.lastReply = data.message.content;
-      break;
     case 'suspended':
       s.sawSuspended = true;
       break;
@@ -107,7 +100,7 @@ export function requestStop(s) {
  *   terminal (a recovered tool error is followed by more events) and the
  *   next message continues the run. `dropped`: a clean end with no `done`
  *   and nothing shown — the connection dropped mid-run and the reply may be
- *   missing its tail. `answered`: the run answered, so follow-ups apply.
+ *   missing its tail. `answered`: the run answered.
  */
 export function streamEnd(s, { cancelled, readFailed, terminal }) {
   const failed = s.lastEvent === 'error';

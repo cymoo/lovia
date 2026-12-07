@@ -39,8 +39,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("lovia.web.config")
 
-# The served agents by name, and the aux model that serves titles and
-# follow-ups (``None``: the agent's own).
+# The served agents by name, and the aux model that serves titles
+# (``None``: the agent's own).
 Built = tuple[dict[str, Agent[Any]], Provider | None]
 
 
@@ -331,10 +331,9 @@ class ModelRuntime:
                 or config.aux_profile() != previous.aux_profile()
                 or config.trust_env != previous.trust_env
             ):
-                old_aux = deps.followup_model
+                old_aux = deps.title_model
                 stale_aux = old_aux if old_aux is not aux_model else None
                 deps.title_model = aux_model
-                deps.followup_model = aux_model
             old = dict(deps.agents)
             # In place: everything holding the registry sees the swap.
             deps.agents.clear()
@@ -350,7 +349,7 @@ class ModelRuntime:
             # connection must not inherit a stale probe result.
             clear_endpoint_cache()
             served = {id(a.model) for a in agents.values()}
-            served |= {id(deps.title_model), id(deps.followup_model)}
+            served.add(id(deps.title_model))
             retired: set[int] = set()
             for agent in old.values():
                 if id(agent.model) not in served | retired:
@@ -361,8 +360,7 @@ class ModelRuntime:
             for provider, _vision in self._chat_models.values():
                 self._retire(provider)
             self._chat_models.clear()
-            # The aux provider only ever serves transient title/follow-up
-            # calls, which no supervisor entry holds — the retire grace
+            # The aux provider only ever serves transient title calls, which no supervisor entry holds — the retire grace
             # period is what covers one caught mid-swap. A provider factory
             # may hand back the very instance still served: that one stays.
             if stale_aux is not None and id(stale_aux) not in served:
@@ -410,8 +408,8 @@ class ModelRuntime:
                 "retired provider still in use after %ss; leaving open", _RETIRE_TIMEOUT
             )
             return
-        # Small grace for a run that *just* finished (title/followup tasks
-        # capture the model at call start).
+        # Small grace for a run that *just* finished (title tasks capture
+        # the model at call start).
         await asyncio.sleep(1.0)
         with suppress(Exception):
             await provider.aclose()  # type: ignore[attr-defined]

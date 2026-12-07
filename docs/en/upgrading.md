@@ -7,7 +7,23 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
-## v0.9.379 – v0.9.382
+## v0.9.384
+
+Follow-up suggestions are written by the chat's own model, as
+[`#ask` links](web-server.md#follow-up-suggestions) in its answer, instead of
+by a separate call after it.
+
+| Before | Now |
+| --- | --- |
+| `create_app(followups=True)`: a separate model call after each run drew chips under the answer | The same flag adds a short instruction to each chat's agent; the model may end an answer with `- [question](#ask)` links, which the page draws as chips that send. Task chats' agents are not told |
+| `create_app(followups=my_fn)` with a `FollowupFn` | Gone. Pass `followups=False` and tell your agent in its `instructions` when to write `[question](#ask)` links; the page sends any of them |
+| `create_app(followup_model=...)` | Gone: no separate call is made. Drop it |
+| `lovia.web.FollowupFn`, `FollowupRequest`, `generate_followups`; `lovia.web.followups.FOLLOWUP_INSTRUCTIONS`, `parse_followups`, `coerce_suggestions` | Gone |
+| `POST /api/sessions/{id}/followups` | Gone (404) |
+| `/api/info`'s `features.followups` | Gone |
+| The aux role (Settings → Models) made titles and follow-ups | Titles only |
+
+## v0.9.379 – v0.9.383
 
 No breaking changes to the covered surface. The new
 [`create_app(settings_dir=)`](web-server.md#models-from-settings) serves

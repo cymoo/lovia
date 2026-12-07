@@ -314,7 +314,6 @@ window.lovia = lovia;
   const info = await infoPromise;
   if (info) enableSchedules(); // every server has schedules
   if (info) store.canRewind = !!info.features?.rewind;
-  if (info) store.canSuggest = !!info.features?.followups;
   if (info) {
     store.serverInfo = info;
     store.canConfigure = !!info.features?.settings;

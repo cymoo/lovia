@@ -94,7 +94,7 @@ export function drawPanelHead(root, h, on) {
           aria-controls="files-list"
           onClick=${on.toggleList}
         >
-          ${glyph('panel-right', 15)}
+          ${glyph('list', 15)}
         </button>
         <button
           id="files-collapse"
@@ -173,7 +173,7 @@ export function drawFilesButton(root, unseen) {
   const n = badgeText(unseen);
   render(
     html`
-      ${glyph('folder', 17)}
+      ${glyph('panel-right', 17)}
       ${n === null ? null : html`<span class="lv-files-badge" aria-hidden="true">${n}</span>`}
     `,
     root,

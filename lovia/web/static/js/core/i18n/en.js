@@ -301,6 +301,7 @@ export const EN = {
   'toolview.page': 'Page',
   'toolview.chart': 'Chart',
   'toolview.startSession': 'Start a chat',
+  'toolview.askHuman': 'Question for you',
   'toolview.spawnTask': 'Start task',
   'toolview.waitTasks': 'Wait for tasks',
   'toolview.messageTask': 'Message task',
@@ -990,13 +991,12 @@ export const EN = {
   'ws.whereDocker': 'Container',
   'ws.hostSsh': 'host alias, or user@host',
   'ws.hostDocker': '[user@]container',
-  'ws.addRemoteHint':
-    'SSH must log in without a password (a key or ssh-agent), and the host needs python3 3.10+. Commands, files and attachments live there.',
+  'ws.addRemoteHint': 'The host needs passwordless SSH (a key or ssh-agent) and python3 3.10+.',
   'ws.dockerOn': 'on',
   'ws.dockerHere': 'this computer',
   'ws.dockerHostLabel': 'Where Docker runs: empty for this computer, or an SSH host',
   'ws.addDockerHint':
-    'The container must be running, with python3 3.10+. Leave “on” empty for this computer’s Docker, or name an SSH host to use the Docker there.',
+    'The container must be running with python3 3.10+. For remote Docker, replace “this computer” with an SSH host, e.g. user@box.',
   'ws.errHost': 'Name the host first',
   'ws.errContainer': 'Name the container first',
   'ws.errHostWord': 'Host and container names can’t contain spaces or /, or start with -',

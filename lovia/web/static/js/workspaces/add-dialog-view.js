@@ -129,32 +129,34 @@ export function AddWorkspace({ actions, close, onAdded }) {
           value=${where.kind}
           onPick=${choose}
         />
-        <input
-          ref=${host}
-          type="text"
-          class="lv-dialog-input lv-ws-where-host"
-          spellcheck=${false}
-          autocomplete="off"
-          autocapitalize="off"
-          hidden=${!namedKind(where.kind)}
-          placeholder=${where.ask || undefined}
-          aria-label=${where.ask || undefined}
-          onChange=${hostChanged}
-        />
-        <span class="lv-ws-where-on" hidden=${!docker}>${t('ws.dockerOn')}</span>
-        <input
-          ref=${dockerHost}
-          type="text"
-          class="lv-dialog-input lv-ws-where-host lv-ws-where-docker-host"
-          spellcheck=${false}
-          autocomplete="off"
-          autocapitalize="off"
-          placeholder=${t('ws.dockerHere')}
-          title=${t('ws.dockerHostLabel')}
-          aria-label=${t('ws.dockerHostLabel')}
-          hidden=${!docker}
-          onChange=${hostChanged}
-        />
+        <div class="lv-ws-where-fields">
+          <input
+            ref=${host}
+            type="text"
+            class="lv-dialog-input lv-ws-where-host"
+            spellcheck=${false}
+            autocomplete="off"
+            autocapitalize="off"
+            hidden=${!namedKind(where.kind)}
+            placeholder=${where.ask || undefined}
+            aria-label=${where.ask || undefined}
+            onChange=${hostChanged}
+          />
+          <span class="lv-ws-where-on" hidden=${!docker}>${t('ws.dockerOn')}</span>
+          <input
+            ref=${dockerHost}
+            type="text"
+            class="lv-dialog-input lv-ws-where-host lv-ws-where-docker-host"
+            spellcheck=${false}
+            autocomplete="off"
+            autocapitalize="off"
+            placeholder=${t('ws.dockerHere')}
+            title=${t('ws.dockerHostLabel')}
+            aria-label=${t('ws.dockerHostLabel')}
+            hidden=${!docker}
+            onChange=${hostChanged}
+          />
+        </div>
       </div>
     `}
     <${FolderBrowserView}

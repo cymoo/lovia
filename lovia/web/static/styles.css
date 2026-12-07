@@ -1152,22 +1152,29 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
 .lv-ws-where .lv-files-tabs {
   flex: 0 0 auto;
 }
+/* The fields wrap as one, below the tabs where they won't fit beside them;
+   there in every mode, so a narrow dialog holds its height too. */
+.lv-ws-where-fields {
+  flex: 1 1 280px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 35px;
+}
+/* A container and its Docker host share the room: "api on [user@box]". */
 .lv-ws-where-host.lv-dialog-input {
-  flex: 1 1 140px;
+  flex: 1 1 0;
   width: auto;
   min-width: 0;
   margin-top: 0;
   font-family: var(--lv-mono);
   font-size: 13px;
 }
-/* A container's Docker host sits after it, narrower: "api on [box]". */
 .lv-ws-where-on {
   flex: 0 0 auto;
   font-size: 13px;
   color: var(--lv-muted);
-}
-.lv-ws-where-docker-host.lv-dialog-input {
-  flex: 0 1 120px;
 }
 .lv-ws-path {
   position: relative;

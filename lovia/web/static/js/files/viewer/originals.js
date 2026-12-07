@@ -283,6 +283,18 @@ export function forgetEntries() {
 }
 
 /**
+ * Chat `session`'s file at `path` was written back — from the viewer or a
+ * reply's card: what describes it is asked for again ('workspace-file-restored':
+ * the Files panel, the cards), without counting as the chat's own write.
+ * @param {string} session
+ * @param {string} path
+ */
+export function noteRestored(session, path) {
+  forgetEntries();
+  store.emit('workspace-file-restored', { sessionId: session, path });
+}
+
+/**
  * Version `vid`'s text (`diff`: its diff against the file now) as far as it
  * has come: undefined while on its way — `done` runs when it lands (the
  * caller checks it is still what is shown) — else `{ value }` (text: null
@@ -481,7 +493,7 @@ async function writeBack(path, o, ver, latest) {
     try {
       const { undo } = await api.restoreOriginal({ session_id: session, key, version });
       o.done = true; // "Undo changes" goes, until a new diff says otherwise
-      forgetEntries();
+      noteRestored(session, path);
       restored(path);
       return undo;
     } catch (err) {

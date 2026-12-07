@@ -3339,10 +3339,21 @@ button.lv-question-option:hover {
 [data-theme="dark"] .lv-changed-view:hover {
   background: var(--lv-surface);
 }
-.lv-changed-name {
+.lv-changed-label {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.lv-changed-dir {
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--lv-muted);
+}
+.lv-changed-name {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 .lv-changed-stat {
@@ -8027,13 +8038,15 @@ body > .lv-toast-container {
   border-color: color-mix(in srgb, var(--lv-accent) 35%, transparent);
 }
 /* The recommended one, as a primary button — only the first: one marked
-   after it (in its list, its paragraph or a later block) is drawn as the rest. */
+   after it (in its list, loose or tight, its paragraph, a later block or a
+   later text of the reply) is drawn as the rest. */
 .lv-turn.lv-assistant
   .lv-body
   a[href="#ask!"]:not(
     a[href="#ask!"] ~ *,
-    li:has(> a[href="#ask!"]) ~ li *,
-    .lv-body > :has(a[href="#ask!"]) ~ * *
+    li:has(a[href="#ask!"]) ~ li *,
+    .lv-body > :has(a[href="#ask!"]) ~ * *,
+    .lv-body:has(a[href="#ask!"]) ~ * *
   ) {
   color: var(--lv-bg);
   background: var(--lv-ink);
@@ -8043,8 +8056,9 @@ body > .lv-toast-container {
   .lv-body
   a[href="#ask!"]:not(
     a[href="#ask!"] ~ *,
-    li:has(> a[href="#ask!"]) ~ li *,
-    .lv-body > :has(a[href="#ask!"]) ~ * *
+    li:has(a[href="#ask!"]) ~ li *,
+    .lv-body > :has(a[href="#ask!"]) ~ * *,
+    .lv-body:has(a[href="#ask!"]) ~ * *
   ):hover {
   opacity: 0.88;
 }

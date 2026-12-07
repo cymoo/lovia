@@ -131,21 +131,24 @@ def test_a_replys_ask_links_are_chips_that_send(
     assert "#" not in page.url  # the click sent; it didn't jump
 
 
+@pytest.mark.parametrize("gap", ["\n", "\n\n"], ids=["tight", "loose"])
 def test_the_recommended_ask_link_is_filled_and_only_the_first(
     page: Any,
     site: Site,
     model: Model,  # noqa: F811  (shadows the imported fixture)
+    gap: str,
 ) -> None:
-    answer = (
-        "Done.\n\n- [Run the tests](#ask!)\n- [Explain it](#ask)\n- [Ship it](#ask!)\n"
-    )
-    model.script("stream-rec", Step(text=answer), Step(text="Tests pass."))
+    # A loose list (blank lines between items) puts each link in a <p>.
+    items = ["- [Run the tests](#ask!)", "- [Explain it](#ask)", "- [Ship it](#ask!)"]
+    answer = "Done.\n\n" + gap.join(items) + "\n"
+    word = f"stream-rec-{len(gap)}"
+    model.script(word, Step(text=answer), Step(text="Tests pass."))
     open_app(page, site.url)
-    send(page, "stream-rec: begin")
+    send(page, f"{word}: begin")
     idle(page)
-    system = model.calls("stream-rec")[0]["messages"][0]
+    system = model.calls(word)[0]["messages"][0]
     assert "`#ask!`" in system["content"]  # the model was told how to mark one
-    links = replies(page).first.locator(".lv-body li > a")
+    links = replies(page).first.locator(".lv-body li a")
     expect(links).to_have_text(["Run the tests", "Explain it", "Ship it"])
     ink = page.evaluate(
         "() => { const s = document.createElement('span');"

@@ -17,10 +17,10 @@ const source = readFileSync(
 
 const context = { t: (key) => key, store: { emit() {}, on() {} }, icon: () => '' };
 runInNewContext(
-  `${source}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, undoable, lineTotals };`,
+  `${source}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels };`,
   context,
 );
-const { visiblePaths, splitPath, changedFile, undoable, lineTotals } = context.exported;
+const { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels } = context.exported;
 // Arrays cross the vm realm: compare them as plain JSON.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -77,11 +77,29 @@ test('the footer sums the counts the change list has; a row without counts adds 
   assert.deepEqual(plain(lineTotals(['a.py'], new Map())), { added: 0, removed: 0 });
 });
 
-test('Undo is offered for a file changed from a kept version, as the viewer offers it', () => {
-  assert.equal(undoable({ base: 'version', status: 'modified' }), true);
-  // Made by the chat (nothing to put back), back as it was, or counted from git.
-  assert.equal(undoable({ base: 'version', status: 'added' }), false);
-  assert.equal(undoable({ base: 'version', status: null }), false);
-  assert.equal(undoable({ base: 'head', status: 'modified' }), false);
-  assert.equal(undoable(undefined), false);
+test('Undo is offered wherever a kept baseline differs, counted or not', () => {
+  const kept = { kept: true };
+  assert.equal(canUndo(kept, { base: 'version', status: 'modified', added: 1 }), true);
+  // Too big to count, deleted since, or no row at all: it goes back all the same.
+  assert.equal(canUndo(kept, { base: null, status: null }), true);
+  assert.equal(canUndo(kept, { base: 'version', status: 'deleted' }), true);
+  assert.equal(canUndo(kept, undefined), true);
+  // Back as it was already; or nothing to put back (made by the chat, cleaned).
+  assert.equal(canUndo(kept, { base: 'version', status: null }), false);
+  assert.equal(canUndo({ kept: false }, { base: 'version', status: 'modified' }), false);
+  assert.equal(canUndo(null, undefined), false);
+});
+
+test('a row names its file, with the folders it takes to tell it from another', () => {
+  assert.deepEqual(plain(rowLabels(['src/a.py', 'docs/b.md'])), ['a.py', 'b.md']);
+  assert.deepEqual(plain(rowLabels(['client/index.ts', 'server/index.ts', 'x.ts'])), [
+    'client/index.ts',
+    'server/index.ts',
+    'x.ts',
+  ]);
+  assert.deepEqual(plain(rowLabels(['a/lib/index.ts', 'b/lib/index.ts', 'index.ts'])), [
+    'a/lib/index.ts',
+    'b/lib/index.ts',
+    'index.ts',
+  ]);
 });

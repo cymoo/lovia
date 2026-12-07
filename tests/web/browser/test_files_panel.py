@@ -451,3 +451,19 @@ def test_a_late_change_map_of_the_last_folder_is_dropped(page: Any, site: Site) 
         release()
         expect(page.locator(STAT)).to_have_text("")
     expect(page.locator(STAT)).to_have_text("")
+
+
+def test_a_cards_row_opens_its_diff_against_head_from_a_closed_panel(
+    page: Any, site: Site
+) -> None:
+    # No version kept: report.md's change is git's, known only from the
+    # change map a closed panel hasn't asked for yet.
+    load(page, f"{site.url}?session={CHAT}")
+    if page.get_attribute("#files-btn", "aria-expanded") == "true":
+        page.click("#files-btn")
+    page.locator("#transcript .lv-changed .lv-changed-path").filter(
+        has_text="report.md"
+    ).click()
+    expect(
+        page.locator("#files-viewer-body .lv-diff-line.lv-add").first
+    ).to_be_visible()

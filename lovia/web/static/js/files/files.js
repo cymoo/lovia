@@ -1515,13 +1515,8 @@ const viewHooks = {
     const v = fileViewing();
     if (v) backToNow(v.path);
   },
-  restored: (path) => {
-    const key = touchKey(path);
-    state.revs.set(key, (state.revs.get(key) || 0) + 1);
-    queueRefresh();
-    if (state.mode !== 'changes') void refreshChangeMap();
-    backToNow(path, 'file');
-  },
+  // The list and change map refresh on 'workspace-file-restored'.
+  restored: (path) => backToNow(path, 'file'),
   // The diff Undo waits for: the button, and that diff only if
   // it is what is on screen — a file's live preview stays as drawn.
   diffLanded: (vid) => {
@@ -2206,6 +2201,16 @@ export function initFiles() {
     state.unseen.add(key);
     drawHead();
   });
+  // A file written back (viewer or a reply's card): drawn anew, not a touch —
+  // the list keeps its order.
+  store.on('workspace-file-restored', ({ sessionId, path }) => {
+    if (sessionId !== store.sessionId) return;
+    const key = touchKey(path);
+    state.revs.set(key, (state.revs.get(key) || 0) + 1);
+    queueRefresh();
+    if (state.mode !== 'changes') void refreshChangeMap();
+    maybeReloadViewing(key);
+  });
   // A run ended — a task's, say, whose writes announce nothing here: the
   // open file picks up versions it kept.
   store.on('runs-changed', async () => {
@@ -2246,6 +2251,17 @@ export function initFiles() {
     // A file opens on a file tab, never beside the Background list.
     if (state.mode === 'background') void setMode(state.fileMode, { restore: false });
     if (!state.open) setOpen(true);
+    // The change map decides whether there is a diff to open on: a panel
+    // that was closed may not have it yet.
+    if (view === 'diff' && !state.changes.has(path)) {
+      const scope = viewingScope();
+      try {
+        const changes = await fetchChanges();
+        if (scope === viewingScope()) applyChangeMap(changes);
+      } catch {
+        /* opens on what is known */
+      }
+    }
     if (!(await openFile(path, { view }))) {
       toast(t('files.openFailed'), { type: 'error' });
     }

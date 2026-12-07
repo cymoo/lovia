@@ -199,6 +199,23 @@ def test_undo_puts_the_files_back_and_redo_brings_the_edits_again(
     page.locator(".lv-toast").get_by_role("button", name="Redo").click()
     expect(page.locator(STATS)).to_have_text(["+1−1", "+1"])
     assert (site.ws / d / "a.txt").read_text() == "uno\n"
+    # Undo from the viewer: the card says so too.
+    page.locator(PATHS).first.click()
+    page.locator(".lv-files-undo").click()
+    expect(page.locator(STATS)).to_have_text(["+1"])
+    assert (site.ws / d / "a.txt").read_text() == "one\n"
+
+
+def test_files_of_one_name_show_the_folders_that_tell_them_apart(
+    page: Any, site: Site
+) -> None:
+    d = token()
+    ask(page, site, write(f"{d}/client/index.ts"), write(f"{d}/server/index.ts"))
+    done(page)
+    expect(page.locator(f"{PATHS} .lv-changed-label")).to_have_text(
+        ["client/index.ts", "server/index.ts"]
+    )
+    expect(page.locator(PATHS).first).to_have_accessible_name("client/index.ts +1")
 
 
 def test_only_the_chats_latest_card_offers_undo(page: Any, site: Site) -> None:

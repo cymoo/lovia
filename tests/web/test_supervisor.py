@@ -1486,8 +1486,17 @@ async def test_rewind_refuses_when_the_wind_down_outlasts_the_drain() -> None:
     which is exactly what the message tells the client.
     """
     release = asyncio.Event()
+    started = asyncio.Event()
+
+    @tool
+    async def block() -> str:
+        """Block until the test releases it."""
+        started.set()
+        await release.wait()
+        return "unblocked"
+
     provider = ScriptedProvider([call("block", {}, call_id="c1"), text("end")])
-    agent = Agent(name="bot", model=provider, tools=[_blocking_tool(release)])
+    agent = Agent(name="bot", model=provider, tools=[block])
     store = ChatStore.in_memory()
     app = _app(agent, store=store)
     deps = app.state.deps
@@ -1496,7 +1505,10 @@ async def test_rewind_refuses_when_the_wind_down_outlasts_the_drain() -> None:
         task, _ = _spawn(
             ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"}
         )
-        await _wait_calls(provider, 1)
+        # Cancel once the tool is running, not once the model was asked: a
+        # cancel landing before the tool starts winds down without it, fast
+        # enough on a quiet loop to beat the 0.05s drain (a flaky 200).
+        await asyncio.wait_for(started.wait(), timeout=5)
         await ac.post("/api/chat/cancel", params={"session_id": "s1"})
         deps.supervisor.drain = lambda sid, **kw: drain(sid, timeout=0.05)
         res = await ac.post("/api/sessions/s1/rewind", json={"user_turn": 0})

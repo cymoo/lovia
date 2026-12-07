@@ -266,6 +266,11 @@ usual. Then:
 answer. Say in the docstring that the result is shown to the user as is and
 should be called alone: the model then rarely pairs it with another call.
 
+In `lovia web` the result reads as the reply: rendered as Markdown under the
+folded steps, copied with the reply, and exported and summarized as the
+assistant's answer. A result that is a [UI component](web-extensions.md#ui-components) or carries images
+is shown by its open card instead.
+
 ## Output truncation
 
 Rendered tool output is capped before it enters the transcript:

@@ -148,7 +148,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /healthz` | 存活检查，在 `token` 和 `auth` 下都保持开放 |
 | `GET /api/info` | 标题、Agent 列表、默认 Agent、版本和[功能开关](#功能开关) `features`；对话可以选择权限模式时（`create_app(workspaces=)`）还有 `workspace_modes: {modes, default}`，否则为 `null`；服务能在自己的桌面上显示文件时还有 `desktop: {reveal, edit}`（`reveal` 取 `finder`、`explorer` 或 `folder`），否则为 `null`。`take_seconds` 是转写服务接受的最长语音输入秒数，服务端不知道时为 `null` |
 | `GET /api/agents` · `GET /api/agents/{name}` | 查看 Agent 的 instructions、工具和能力（`workspace`、`vision`：模型能否看图） |
-| `POST /api/chat` | 执行一次**阻塞式** Turn → `{output, session_id, usage}`：托管 Run，请求等待其结束（[详见](#阻塞式-turn)） |
+| `POST /api/chat` | 执行一次**阻塞式** Turn → `{output, direct, session_id, usage}`：托管 Run，请求等待其结束（[详见](#阻塞式-turn)）；`direct` 与聊天流 `done` 中的相同 |
 | `POST /api/chat/stream` | **SSE**：启动 Run，或连接到 Session 中正在执行的 Run（新消息会作为追加指令注入）。对话的上一个 Run 被中断时（达到上限、出错或服务关闭），消息会让那个 Run 接着运行：在下一轮读到这条消息，各项上限从此处重新计算；`POST /api/chat` 也是如此 |
 | `POST /api/chat/reconnect?session_id=` | **SSE**：重新连接，或从 Checkpoint 恢复中断的 Run |
 | `POST /api/chat/approve` | 处理未决审批：`{session_id, call_id, decision, remember?, scopes?, reason?}` → `{ok, remembered, resumed}`。回答一个因这条请求而暂停的运行（`suspended`）时，会带着回答把它续跑起来，此时没有客户端连着（`resumed: true`）：用 `POST /api/chat/reconnect` 接上。`POST /api/chat/answer` 对暂停中的 `ask_human` 问题也是如此（返回 `{ok, resumed}`）。`remember`（仅允许时）同时为这条请求自己的每个 `scopes` 在本对话各记一条“总是允许”——传了 `scopes` 时只记其中列出的，只能缩小、不能扩大（列出请求没有的范围 → `400 invalid_request`，本次不做任何决定）；`reason`（仅拒绝时）会传给模型。授权先落库再唤醒运行，同范围的下一条调用不会在此期间再问；一个都没选、请求没有 scopes 或保存失败时 `remembered` 为 false（本次允许照常生效） |
@@ -160,14 +160,14 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /api/sessions/{id}/summary` | 对话的摘要，即不带 transcript 的子任务详情 → `{prompt, step, report, error}`：最初的任务说明、正在执行的工具调用、没有运行时的最后回答，以及最近一次运行失败的原因（一个[运行错误](#运行错误)，否则为 `null`）。404 `session_not_found` |
 | `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | 查询持久化的运行记录，包括 `status`、`error`（一个[运行错误](#运行错误)，正常完成的 Run 为 `null`）、时长和 token 用量；`since` 按结束时间过滤，`run_id` 查询单个 Run |
 | `GET /api/events` | **SSE**：订阅进程级生命周期事件（不重放历史事件） |
-| `GET` / `PATCH` / `DELETE /api/sessions/{id}` | 查看 transcript；重命名、置顶、归档或切换 `workspace_mode`；删除（连同其后台任务和绑定它的定时任务）。`{"title": ""}` 清空标题，之后也不会再自动生成。`{"archived": true}` 把对话收起来而不删除任何内容（同时取消置顶）；置顶它，或用户再发一条消息，就会恢复。`{"background_cleared": [<标记>, …]}` 是网页界面的「清除已结束」：后台任务页签要隐藏的、这个对话里已结束的子任务和命令的完整列表（`cmd:<进程 id>`，或 `task:<id>@<结束时间>`，这样子任务下一次结束时会重新显示），最多 1000 项，重复的会去掉；不删除任何东西，`[]` 恢复全部显示，对话详情里也带这个字段。每条用户消息带 `ref`（`"<run_id>:<n>"`），刷新和回退后不变；其 Run 结束之前为 `null`。它还带消息级的 `origin`，即[谁产生的](cancellation.md#输入是谁产生的)（后台任务的报告是 `"subagent"`；有 origin 之前的记录为 `null`）。每次 Run 的最后一条回答带 `duration`（秒）；记录了用时的 Run，其消息时间戳为真实时间。来自另一个对话的聊天带 `origin`：`kind` 为 `"fork"`（分支）或 `"spawn"`（由那个对话的 agent 用 `start_session` 启动）；定时任务触发时新建的对话为 `"schedule"`（带 `schedule_id` 而不是 `session_id`，`title` 是任务名称）；列表中的 `origin_kind` 与之一致。存储里没有的 id（来自另一个数据库，或已删除）也返回一份空占位，带 `exists: false`；用它发第一条消息就是新开一个对话。`last_error`（一个[运行错误](#运行错误)，否则为 `null`）是对话最后一次 Run 的错误：它彻底失败且之后没有再运行过时才有，内容就是当时 `error` 事件所说的，供之后打开的页面显示 |
+| `GET` / `PATCH` / `DELETE /api/sessions/{id}` | 查看 transcript；重命名、置顶、归档或切换 `workspace_mode`；删除（连同其后台任务和绑定它的定时任务）。`{"title": ""}` 清空标题，之后也不会再自动生成。`{"archived": true}` 把对话收起来而不删除任何内容（同时取消置顶）；置顶它，或用户再发一条消息，就会恢复。`{"background_cleared": [<标记>, …]}` 是网页界面的「清除已结束」：后台任务页签要隐藏的、这个对话里已结束的子任务和命令的完整列表（`cmd:<进程 id>`，或 `task:<id>@<结束时间>`，这样子任务下一次结束时会重新显示），最多 1000 项，重复的会去掉；不删除任何东西，`[]` 恢复全部显示，对话详情里也带这个字段。每条用户消息带 `ref`（`"<run_id>:<n>"`），刷新和回退后不变；其 Run 结束之前为 `null`。它还带消息级的 `origin`，即[谁产生的](cancellation.md#输入是谁产生的)（后台任务的报告是 `"subagent"`；有 origin 之前的记录为 `null`）。每次 Run 的最后一条回答带 `duration`（秒）；记录了用时的 Run，其消息时间戳为真实时间。带 `direct: true` 的 `tool` 消息就是其 Run 的回答：[`return_direct`](tools.md#结果直接作为回答return_direct) 工具的结果（此时 `duration` 在发起调用的那条助手消息上）。来自另一个对话的聊天带 `origin`：`kind` 为 `"fork"`（分支）或 `"spawn"`（由那个对话的 agent 用 `start_session` 启动）；定时任务触发时新建的对话为 `"schedule"`（带 `schedule_id` 而不是 `session_id`，`title` 是任务名称）；列表中的 `origin_kind` 与之一致。存储里没有的 id（来自另一个数据库，或已删除）也返回一份空占位，带 `exists: false`；用它发第一条消息就是新开一个对话。`last_error`（一个[运行错误](#运行错误)，否则为 `null`）是对话最后一次 Run 的错误：它彻底失败且之后没有再运行过时才有，内容就是当时 `error` 事件所说的，供之后打开的页面显示 |
 | `GET /api/sessions/{id}/todos` | 当前 [Todo 列表](todo.md)，从 Transcript 重建 |
 | `POST /api/transcribe` | 请求体直接是一个 WAV 文件，`Content-Type: audio/wav`，返回 `{text}`：把一段录音转成文字，供语音输入使用（实验性，见[稳定性](stability.md#不作承诺)）。上限 10 MiB，边接收边检查；服务端不保存录音。服务端没有配置转写时为 404 `feature_unavailable`（`/api/info` 的 `features.transcription`），其他媒体类型为 415，超过上限为 413，空请求体为 422，转写服务出错为 502 `transcription_failed` |
 | `POST /api/sessions/{id}/rewind` | 从某条用户消息起删除后续内容；用它的 `ref` 指定，或用 `user_turn`（它在用户消息中的索引，从 0 开始）；被删掉的工具调用启动的子任务和后台进程会一并停止（任务不送回报告，任务对话保留）；`ref` 已不在聊天中时返回 404，运行中返回 409，不支持 `rewind` 时返回 501 |
 | `POST /api/sessions/{id}/fork` | `{ref?}` → `{session_id}`：把聊天已完成的历史复制成一个新的独立聊天；给 `ref` 时只复制到该用户消息之前，不给则复制整个聊天。新聊天的详情带 `origin: {kind: "fork", session_id, ref, title, exists}`；删除任一聊天都不影响另一个。fork 复制的是对话，不是工作区：文件保持当前状态。有 Run 正在运行、正在收尾或可恢复时，复制整个聊天返回 409 |
 | `GET /api/sessions/{id}/grants` | 这个对话记住的授权：`[{scope, context, created_at, active}]`——在另一个 agent 或工作区根目录下给出的授权 `active` 为 false（列出但不生效）。后台子任务与它所在任务树最上层的对话共用授权：在任一处点的“总是允许”都记在那个对话上，子任务列出（和撤销）的也是那个对话的 |
 | `DELETE /api/sessions/{id}/grants?scope=&context=` | 撤销一条授权 → `{removed}`；之后同范围的调用会再问，已经批准的调用不受影响 |
-| `GET /api/sessions/{id}/export?format=md\|json\|txt` | 导出聊天 |
+| `GET /api/sessions/{id}/export?format=md\|json\|txt` | 导出聊天。JSON 中的 `tool` 消息与对话详情一样带 `direct`；Markdown 和纯文本把这样的结果作为助手的回答 |
 | `GET /api/sessions/{id}/ui-data/{ref}` | UI 组件的完整 props，由本聊天运行中的 `put_ui_data` 保存（[详情](web-extensions.md#大块数据)） |
 | `GET` / `POST /api/schedules`, `GET` / `PATCH` / `DELETE /api/schedules/{id}`, `POST .../run` | [定时运行](web-server.md#定时任务)：列出、创建、改时间/暂停、删除、立即触发。定时任务用 `last_status`（`"ok"`、`"error"`，还没有一次触发结束时为 `null`）和 `last_error`（一个[运行错误](#运行错误)，没有错误时为 `null`）报告最近一次触发的结果 |
 | `GET /api/schedules/{id}/runs` | 按时间倒序列出定时任务的运行记录；因上一次运行仍在进行而跳过的触发，`status` 为 `"skipped"` |
@@ -328,7 +328,7 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 | `refs` | `{refs}`：刚结束的 Run 中各条用户消息的 `ref`，按顺序排列；在 `done` 之前发送。未配置 checkpointer 时不发送；Run 中含有流里从未显示过的用户条目（结构化输出的修复提示）时也不发送，下次加载对话时会补上 |
 | `timing` | `{finished_at, duration}`：刚结束的 Run 在其 segment 中记录的完成时间（epoch 秒）和用时（秒），实时显示因此与刷新后一致；在 `done` 之前发送。segment 未记录用时时不发送 |
 | `mcp_unavailable` | `{servers}`，即 `[{name, error}]`：Run 开始时没连上的“设置 → MCP”服务器；Run 不带它们的工具继续。只在实时流中发送，刷新后不重放 |
-| `done` | `{output, usage}`：Run 成功结束 |
+| `done` | `{output, usage, direct?}`：Run 成功结束。`direct`（只会是 `true`）：`output` 是这次运行最后一个工具结果，来自 [`return_direct`](tools.md#结果直接作为回答return_direct) 工具，页面把它画成回答 |
 
 `error` 事件的 `code` 标明错误类别；`status_code` 和 `retryable` 来自 Provider 错误，
 `hint` 来自带有提示的 lovia 错误：

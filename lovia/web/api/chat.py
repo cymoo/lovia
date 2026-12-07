@@ -286,6 +286,7 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         if ctrl.final_status == "completed" and ctrl.final_exception is None:
             return ChatResponse(
                 output=_coerce(ctrl.final_output),
+                direct=ctrl.final_direct,
                 session_id=sid,
                 usage=usage_dict(ctrl.usage, last_input_tokens=ctrl.last_input_tokens),
             )

@@ -143,6 +143,12 @@ web 开着 `delete_on_success`。事件发出前崩溃，对话是完整的，�
 
    已经正确、不用改的：标题生成、`as_tool` 委托、子 Agent 报告，它们读的是 `result.output`。
 
+   **已实现（v0.9.386）**：`done` 和 `POST /api/chat` 带 `direct`；会话详情和 JSON 导出给
+   该 Run 最后一条 `tool` 消息标 `direct`（取自段的 `meta`）。页面把结果当回答画在折叠的
+   步骤下面（`.lv-body`，复制、`#ask` 链接随之生效），卡片本身是 UI 组件或带图片时不另画；
+   重放的 `done` 不会画第二份。任务摘要、`read_chat`、Memory 归档、Markdown/TXT/HTML
+   导出都把它当助手的回答。
+
 ## 8. 待定问题
 
 1. **名字**：`return_direct`（LangChain 用户认识）。astra 同意。要换吗？

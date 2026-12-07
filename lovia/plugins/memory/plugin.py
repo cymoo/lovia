@@ -349,12 +349,13 @@ async def _locked(tiers: Sequence[_Tier]) -> AsyncIterator[None]:
 # ---------------------------------------------------------------------------
 
 
-def _run_text(entries: list[TranscriptEntry]) -> str:
+def _run_text(entries: list[TranscriptEntry], answer: str | None = None) -> str:
     """A run as one searchable text: its user and assistant turns, in order.
 
     One document per run keeps a question next to its answer, so a hit reads
     on its own. Tool calls and results stay out — they are bulk, and what
-    mattered in them the assistant said.
+    mattered in them the assistant said — except ``answer``: the result a
+    ``return_direct`` tool ended the run with, the assistant's last word.
     """
     lines: list[str] = []
     for m in entries_to_messages(entries):
@@ -363,6 +364,8 @@ def _run_text(entries: list[TranscriptEntry]) -> str:
         text = text_of(m.content).strip()
         if text:
             lines.append(f"{m.role.upper()}: {text}")
+    if answer and answer.strip():
+        lines.append(f"ASSISTANT: {answer.strip()}")
     text = "\n".join(lines)
     if len(text) <= _RUN_DOC_CHARS:
         return text
@@ -370,12 +373,16 @@ def _run_text(entries: list[TranscriptEntry]) -> str:
     return f"{text[:half]}\n[...]\n{text[-half:]}"
 
 
-def _run_doc(entries: list[TranscriptEntry], ctx: RunContext[Any]) -> Doc | None:
+def _run_doc(
+    entries: list[TranscriptEntry],
+    ctx: RunContext[Any],
+    answer: str | None = None,
+) -> Doc | None:
     """This run's archive doc, or ``None`` when it said nothing.
 
     The id is the run id: a resumed run re-ingests over its earlier copy.
     """
-    text = _run_text(entries)
+    text = _run_text(entries, answer)
     if not text:
         return None
     rid = ctx.run_id or uuid.uuid4().hex
@@ -1182,7 +1189,9 @@ class Memory:
         async def _on_completed(ev: RunCompleted, ctx: RunContext[Any]) -> None:
             # Best-effort: the run already completed.
             try:
-                await self._archive(tier, ev.result.entries, ctx)
+                result = ev.result
+                answer = result.output if result.direct else None
+                await self._archive(tier, result.entries, ctx, answer)
             except Exception:
                 logger.warning("memory: archive ingest failed", exc_info=True)
 
@@ -1190,9 +1199,12 @@ class Memory:
 
     @staticmethod
     async def _archive(
-        tier: _Tier, entries: list[TranscriptEntry], ctx: RunContext[Any]
+        tier: _Tier,
+        entries: list[TranscriptEntry],
+        ctx: RunContext[Any],
+        answer: str | None = None,
     ) -> None:
-        doc = _run_doc(entries, ctx)
+        doc = _run_doc(entries, ctx, answer)
         if doc is None:
             return
         if tier.key is None:

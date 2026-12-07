@@ -395,6 +395,7 @@ class RunController:
         self.turns = 0
         self.succeeded = False
         self.final_output: Any = None
+        self.final_direct = False
         # Terminal outcome, set exactly once in the task's finally — lets a
         # programmatic owner (e.g. the subagent runner) await ``task`` and
         # read what happened without re-querying the run-record store.
@@ -1217,6 +1218,7 @@ class RunController:
                         succeeded = True
                         self.succeeded = True
                         self.final_output = ev.result.output
+                        self.final_direct = ev.result.direct
                         self.usage.add(ev.result.usage)
                         if ev.result.last_input_tokens is not None:
                             self.last_input_tokens = ev.result.last_input_tokens

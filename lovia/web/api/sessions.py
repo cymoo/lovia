@@ -28,7 +28,6 @@ from ...transcript import (
     InputEntry,
     ToolResultEntry,
     TranscriptEntry,
-    entries_to_messages,
     entry_from_dict,
 )
 from ...types import JsonObject
@@ -71,6 +70,7 @@ from .routing import GuardedRoute
 from .serialization import (
     Run,
     export_md,
+    export_messages,
     export_txt,
     message_to_json_dict,
     origin_kind,
@@ -948,8 +948,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
     ) -> Any:
         """Export a session as markdown, JSON, or plain text."""
         meta = await store.get(session_id)
-        entries = await session.load(session_id)
-        msgs = entries_to_messages(entries)
+        entries, msgs, answers = export_messages(await session.segments(session_id))
 
         if format == "json":
             # One per tool message, in order (see tool_result_flags).
@@ -961,9 +960,11 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                     "agent": meta.agent if meta else None,
                     "messages": [
                         message_to_json_dict(
-                            m, flags=next(flags, None) if m.role == "tool" else None
+                            m,
+                            flags=next(flags, None) if m.role == "tool" else None,
+                            direct=i in answers,
                         )
-                        for m in msgs
+                        for i, m in enumerate(msgs)
                     ],
                 }
             )
@@ -971,7 +972,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
         filename = f"lovia-{session_id[:8]}.{format}"
         if format == "txt":
             return PlainTextResponse(
-                export_txt(msgs),
+                export_txt(msgs, answers=answers),
                 headers={"Content-Disposition": f"attachment; filename={filename}"},
             )
 
@@ -980,6 +981,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                 msgs,
                 title=(meta.title if meta else None) or "Chat",
                 session_id=session_id,
+                answers=answers,
             ),
             media_type="text/markdown",
             headers={"Content-Disposition": f"attachment; filename={filename}"},

@@ -13,14 +13,14 @@ change the wire format.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import asdict
 from typing import Any, Literal, NamedTuple, cast
 
 from ...messages import Message
 from ...parts import ImagePart
 from ...plugins.subagents import _FORK_HEAD, leg_started
-from ...session import NOTICE_META_KEY, TIMING_META_KEY, Segment
+from ...session import DIRECT_META_KEY, NOTICE_META_KEY, TIMING_META_KEY, Segment
 from ...transcript import (
     InputEntry,
     ToolResultEntry,
@@ -101,7 +101,8 @@ def session_summary(
 ) -> SessionSummary:
     """``view`` (:func:`segments_to_out`) in short; ``live``: a run is under
     way or waiting, at ``step``."""
-    said = [(m.role, _text_of(m.content)) for m in view]
+    # A return_direct tool's result is its run's answer: the report, even empty.
+    said = [("answer" if m.direct else m.role, _text_of(m.content)) for m in view]
     # A fork's chat opens on the conversation it inherited, which may hold an
     # earlier fork's task too: its own is the last message under the fork's
     # head, and only what follows is its work.
@@ -115,15 +116,20 @@ def session_summary(
     )
     if task is not None:
         said = [("user", said[task][1].removeprefix(_FORK_HEAD)), *said[task + 1 :]]
-    texts = {role: [t for r, t in said if r == role] for role in ("user", "assistant")}
     over = None if live or last_run is None else last_run.status
+    report = next(
+        (
+            t
+            for r, t in reversed(said)
+            if r == "answer" or (r == "assistant" and t.strip())
+        ),
+        None,
+    )
     return SessionSummary(
-        prompt=next(iter(texts["user"]), ""),
+        prompt=next((t for r, t in said if r == "user"), ""),
         step=step if live else None,
         # A stopped run's last words are no report.
-        report=next((t for t in reversed(texts["assistant"]) if t.strip()), None)
-        if over == "completed"
-        else None,
+        report=(report or None) if over == "completed" else None,
         error=run_error(last_run) if over == "failed" else None,
     )
 
@@ -276,11 +282,13 @@ def message_to_out(m: Message, *, timestamp: float | None = None) -> MessageOut:
 class Run(NamedTuple):
     """One run a view covers. ``run_id`` is None while it is in flight (its
     turns get no ref yet); ``timing`` is its segment's recorded ``(started_at,
-    finished_at)``, None when unrecorded."""
+    finished_at)``, None when unrecorded; ``direct``: its last tool result is
+    its answer (``DIRECT_META_KEY``)."""
 
     run_id: str | None
     entries: list[TranscriptEntry]
     timing: tuple[float, float] | None = None
+    direct: bool = False
 
 
 #: The runs a view covers, in transcript order.
@@ -354,6 +362,8 @@ def _runs_to_out(
                 msgs[end].duration = max(0.0, finish - start)
         else:
             times.extend([None] * len(msgs))
+        if run.direct and msgs and msgs[-1].role == "tool":
+            msgs[-1].direct = True
         outs.extend(msgs)
         ends.append(len(outs))
     for out, ts in zip(outs, _fill_gaps(times, created_at, updated_at)):
@@ -401,8 +411,21 @@ def segment_timing(meta: dict[str, Any] | None) -> tuple[float, float] | None:
     return None
 
 
+def segment_direct(meta: dict[str, Any] | None) -> bool:
+    """Whether a segment's run answered with its last tool result."""
+    return (meta or {}).get(DIRECT_META_KEY) is True
+
+
 def segments_runs(segments: list[Segment]) -> Runs:
-    return [Run(seg.run_id, seg.entries, segment_timing(seg.meta)) for seg in segments]
+    return [
+        Run(
+            seg.run_id,
+            seg.entries,
+            segment_timing(seg.meta),
+            segment_direct(seg.meta),
+        )
+        for seg in segments
+    ]
 
 
 def segments_to_out(
@@ -466,15 +489,34 @@ def view_messages(
     return stamp_refs(outs, runs)
 
 
+def export_messages(
+    segments: list[Segment],
+) -> tuple[list[TranscriptEntry], list[Message], set[int]]:
+    """A chat's entries and messages for an export, and the indices of the
+    messages that are their run's answer: the tool result a ``return_direct``
+    tool ended its run with. Run by run, as :func:`_runs_to_out` projects."""
+    entries: list[TranscriptEntry] = []
+    msgs: list[Message] = []
+    answers: set[int] = set()
+    for seg in segments:
+        own = entries_to_messages(seg.entries)
+        entries.extend(seg.entries)
+        msgs.extend(own)
+        if segment_direct(seg.meta) and own and own[-1].role == "tool":
+            answers.add(len(msgs) - 1)
+    return entries, msgs, answers
+
+
 def message_to_json_dict(
-    m: Message, *, flags: ToolFlags | None = None
+    m: Message, *, flags: ToolFlags | None = None, direct: bool = False
 ) -> dict[str, Any]:
     """One message in the JSON-export envelope.
 
     ``tool_call_id``/``name`` are included so a consumer can attribute a tool
     *result* message back to the call it answers (results don't carry the tool
     name themselves). A result also carries ``is_error`` and its ``images``
-    (its ``flags`` from :func:`tool_result_flags`), as the session view does.
+    (its ``flags`` from :func:`tool_result_flags`), as the session view does,
+    and ``direct``: whether it is its run's answer (:func:`export_messages`).
     """
     out: dict[str, Any] = {
         "role": m.role,
@@ -488,27 +530,37 @@ def message_to_json_dict(
         failed, stubs = flags or (False, [])
         out["is_error"] = failed
         out["images"] = [i.model_dump() for i in stubs]
+        out["direct"] = direct
     return out
 
 
-def export_txt(msgs: list[Message]) -> str:
-    """Render a transcript as plain text."""
+def export_txt(msgs: list[Message], *, answers: Collection[int] = ()) -> str:
+    """Render a transcript as plain text; ``answers`` (see
+    :func:`export_messages`) read as the assistant's."""
     lines: list[str] = []
-    for m in msgs:
+    for i, m in enumerate(msgs):
         text = display_text(m)
         if text:
-            lines.append(f"## {m.role.upper()}\n\n{text}\n")
+            role = "assistant" if i in answers else m.role
+            lines.append(f"## {role.upper()}\n\n{text}\n")
         for tc in m.tool_calls:
             lines.append(f"### Tool: {tc.name}\n```\n{tc.arguments}\n```\n")
     return "\n".join(lines)
 
 
-def export_md(msgs: list[Message], *, title: str, session_id: str) -> str:
+def export_md(
+    msgs: list[Message],
+    *,
+    title: str,
+    session_id: str,
+    answers: Collection[int] = (),
+) -> str:
     """Render a transcript as Markdown.
 
     Reasoning is a *visible* blockquote (not a collapsed ``<details>``) so it
     survives a Markdown→PDF conversion, and it precedes the answer under one
     heading — the model reasons first, so the export mirrors that order.
+    ``answers`` (see :func:`export_messages`) read as the assistant's text.
     """
     lines: list[str] = [f"# {title}\n", f"*Session: `{session_id}`*\n"]
     # A tool *result* message has no name of its own; map call id → name so it
@@ -516,8 +568,12 @@ def export_md(msgs: list[Message], *, title: str, session_id: str) -> str:
     # default a missing tool-call id to "", which would collide and mislabel
     # results that also have no id.
     tool_names = {tc.id: tc.name for m in msgs for tc in m.tool_calls if tc.id}
-    for m in msgs:
+    for i, m in enumerate(msgs):
         text = display_text(m)
+        if i in answers:
+            if text.strip():
+                lines.append(f"### Assistant\n\n{text}\n")
+            continue
         if m.role == "tool":
             if not text.strip():
                 continue

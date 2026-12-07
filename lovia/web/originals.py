@@ -30,7 +30,7 @@ import weakref
 import zlib
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence, Set
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
@@ -1005,6 +1005,35 @@ class RestoreRequest(BaseModel):
     )
 
 
+class Span(BaseModel):
+    """One reply's change to one file: from the version kept before it
+    (``start``) to the next one kept after it, or the file now (``end``
+    None)."""
+
+    key: str = Field(min_length=1, max_length=64)
+    start: str = Field(min_length=1, max_length=64)
+    end: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class CountsRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=200)
+    spans: list[Span] = Field(max_length=500)
+
+
+class SpanCount(BaseModel):
+    added: int
+    removed: int
+
+
+class SpanCounts(BaseModel):
+    """``POST /api/originals/counts``: each span's lines, in order; None
+    where there is no count (a side not kept, too large, not UTF-8, the file
+    unreadable). ``uncounted``: the read budget left some uncounted too."""
+
+    counts: list[SpanCount | None]
+    uncounted: bool = False
+
+
 class Restored(BaseModel):
     """``POST /api/originals/restore``: the file written back. ``undo`` is the
     ``before_restore`` version holding what it held — restoring that undoes
@@ -1452,6 +1481,127 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         if now.data == old:  # binary or not: nothing changed
             return WorkspaceDiff(path=entry.path, diff="")
         return await asyncio.to_thread(_unified, entry.path, old, now.data)
+
+    # A span between two kept versions never changes: counted once. One that
+    # ends at the file now is kept by the file's size and mtime.
+    counted: OrderedDict[tuple[Any, ...], SpanCount | None] = OrderedDict()
+
+    @router.post("/api/originals/counts", response_model=SpanCounts)
+    async def span_counts(body: CountsRequest) -> SpanCounts:
+        """Lines each span added and removed — what a reply's "edited files"
+        card shows for it — reading up to :data:`COUNT_BUDGET`."""
+        chat, agent_key = await top(body.session_id)
+        entries = await store.entries(chat)
+        budget = COUNT_BUDGET
+        out: list[SpanCount | None] = []
+        cut = False
+        views: dict[str, Any] = {}  # workspace -> its view, or None
+        async with AsyncExitStack() as stack:
+
+            async def view(where: str) -> Any:
+                if where not in views:
+                    try:
+                        cfg = workspace(agent_key, where, None)
+                        views[where] = await stack.enter_async_context(_view(cfg))
+                    except (WebError, WorkspaceError, OSError):
+                        views[where] = None
+                return views[where]
+
+            for span in body.spans:
+                entry = entries.get(span.key)
+                by_id = {v.id: v for v in entry.versions} if entry else {}
+                start = by_id.get(span.start)
+                end = by_id.get(span.end) if span.end else None
+                if (
+                    entry is None
+                    or start is None
+                    or (span.end and end is None)
+                    # Checked before the cache: quota cleanup unkeeps a version.
+                    or not _countable(start)
+                    or (end is not None and not _countable(end))
+                ):
+                    out.append(None)
+                    continue
+                if end is not None:
+                    key: tuple[Any, ...] = (chat, start.id, end.id)
+                    sizes = (start.size or 0) + (end.size or 0)
+                    files, now = None, None
+                else:
+                    files = await view(entry.workspace)
+                    now = await _stat_now(files, entry.path) if files else None
+                    if now is None or (now.size or 0) > MAX_DIFF_BYTES:
+                        out.append(None)
+                        continue
+                    key = (chat, start.id, now.size, now.mtime)
+                    sizes = (start.size or 0) + (now.size or 0)
+                if key in counted:
+                    counted.move_to_end(key)
+                    out.append(counted[key])
+                    continue
+                if sizes > budget:
+                    out.append(None)
+                    cut = True
+                    continue
+                budget -= sizes
+                got = await _span_lines(chat, start, end, files, entry.path, now)
+                counted[key] = got
+                if len(counted) > COUNT_CACHE:
+                    counted.popitem(last=False)
+                out.append(got)
+        return SpanCounts(counts=out, uncounted=cut)
+
+    async def _stat_now(files: Any, path: str) -> DirEntry | None:
+        """The file now, as the panel may read it; ``size`` None once it
+        is gone. None: not readable unasked, or no stat."""
+        try:
+            await _must_read(files, path)
+            return await files.stat(path)  # type: ignore[no-any-return]
+        except FileNotFoundError:
+            return DirEntry(path=path, is_dir=False)
+        except (WebError, WorkspaceError, OSError):
+            return None
+
+    def _countable(version: Version) -> bool:
+        """Whether a version has a side to count: content of a size to diff,
+        or no file at all."""
+        if not version.existed:
+            return True
+        return version.kept and (version.size or 0) <= MAX_DIFF_BYTES
+
+    async def _side(chat: str, version: Version) -> bytes | None:
+        """A version's bytes; ``b""`` for a file that wasn't there."""
+        if not version.existed:
+            return b""
+        if not _countable(version):
+            return None
+        try:
+            return await store.content(chat, version)
+        except (OSError, ValueError):
+            return None
+
+    async def _span_lines(
+        chat: str,
+        start: Version,
+        end: Version | None,
+        files: Any,
+        path: str,
+        now: DirEntry | None,
+    ) -> SpanCount | None:
+        old = await _side(chat, start)
+        if end is not None:
+            new = await _side(chat, end)
+        elif now is not None and now.size is None:  # deleted since
+            new = b""
+        else:
+            try:
+                got = await files.read_bytes(path, max_bytes=MAX_DIFF_BYTES)
+                new = got.data if got.path == path else None
+            except (OSError, WorkspaceError):
+                new = None
+        if old is None or new is None:
+            return None
+        lines = await asyncio.to_thread(line_counts, old, new)
+        return SpanCount(added=lines[0], removed=lines[1]) if lines else None
 
     @router.post("/api/originals/restore", response_model=Restored)
     async def restore(body: RestoreRequest) -> Restored:

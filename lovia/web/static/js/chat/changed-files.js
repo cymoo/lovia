@@ -6,13 +6,15 @@
 // is a Preact root of its own, drawn whole on every new path; which paths it
 // shows is `visiblePaths`'s.
 //
-// Each row's "+12 −3" is the Files panel's change list (POST
-// /api/workspace/changes), asked once for every card of the chat on screen:
-// the file now against what it held before the chat first changed it (else,
-// in git, the last commit) — so a file two replies wrote counts the same on
-// both, as Undo restores that same version — which is why only the chat's
-// latest card offers Undo. A row with no counts (binary, too big, outside
-// git with no version kept) shows none.
+// Each row's "+12 −3" is what this reply changed: from the version of the
+// file its message kept before first writing it (file originals) to the one
+// the chat's next message kept, else to the file now (`replySpan`; POST
+// /api/originals/counts, asked once for every card on screen). Undo is the
+// latest card's alone — which runs to the file now — and puts back that
+// same version: an older reply's change has later ones on top of it. A row with no counts (binary, too
+// big, no version kept) shows none. Without originals the rows are the Files
+// panel's change list instead (the whole chat's change), and there is no
+// Undo.
 
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
@@ -33,16 +35,19 @@ import {
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
+import { turnRef } from './message-footer.js';
 
 /** Paths listed before the rest fold under "N more". */
 const SHOWN = 5;
-/** ChangesRequest.paths' cap (schemas.py). */
+/** ChangesRequest.paths' cap (schemas.py), and CountsRequest.spans' (originals.py). */
 const MAX_PATHS = 500;
 
 /**
- * @typedef {{ path: string, touched?: boolean, status?: string | null,
- *   added?: number | null, removed?: number | null, base?: 'version' | 'head' | null }} Row
- *   A change list row, as files-list.js's Entry.
+ * @typedef {import('../files/viewer/originals.js').Version} Version
+ * @typedef {{ added?: number | null, removed?: number | null }} Count A row's
+ *   lines added and removed (a change list row has these too).
+ * @typedef {{ start: Version, end: Version | null }} Span Where a reply's
+ *   change to a file runs: `end` null is the file now.
  * @typedef {{ path: string, key: string, version: string }} Target What Undo
  *   writes back over a path: its originals entry and version.
  */
@@ -53,12 +58,16 @@ const _changed = new WeakMap();
 const _cards = new Set();
 /** @type {Element | null} the bubble of the chat's latest card: the one with Undo */
 let _latest = null;
-/** @type {Map<string, Row>} the chat on screen's change list rows, by path */
-let _rows = new Map();
-/** The change list ran out of its read budget: a sum would mislead. */
+/** @type {WeakMap<Element, Map<string, Count>>} each card's counts, by path */
+let _counts = new WeakMap();
+/** @type {WeakMap<Element, Map<string, string>>} the version a card's row opens on, by path */
+let _opens = new WeakMap();
+/** Some went uncounted, out of the read budget: a sum would mislead. */
 let _uncounted = false;
-/** @type {Map<string, Target>} the cards' paths Undo can put back */
+/** @type {Map<string, Target>} the latest card's paths Undo can put back */
 let _targets = new Map();
+/** @type {Element | null} the card `_targets` were worked out for */
+let _undoFor = null;
 let _countSeq = 0;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let _countTimer;
@@ -149,46 +158,153 @@ function queueCount(delay = 300) {
 async function count() {
   for (const b of _cards) if (!b.isConnected) _cards.delete(b);
   if (!_latest?.isConnected) _latest = scanLatest();
-  const paths = [...new Set([..._cards].flatMap((b) => _changed.get(b) ?? []))].slice(-MAX_PATHS);
-  if (!paths.length) return;
+  if (![..._cards].some((b) => _changed.get(b)?.length)) return;
   const seq = ++_countSeq;
   const chat = store.sessionId;
-  const root = scopeRoot();
-  if (originalsOn()) forgetEntries(); // a run may have kept versions since
-  let changes;
-  let entries;
-  try {
-    [changes, entries] = await Promise.all([
-      api.workspaceChanges({ agent: store.agent, paths }),
-      loadEntries(),
-    ]);
-  } catch {
-    return; // the rows go without counts, as before
+  const fresh = originalsOn() && chat ? await countReplies(chat) : await countChat();
+  if (!fresh || seq !== _countSeq || chat !== store.sessionId) return;
+  ({ counts: _counts, opens: _opens, uncounted: _uncounted, targets: _targets, undoFor: _undoFor } =
+    fresh);
+  for (const b of _cards) draw(b);
+}
+
+const USER_TURN = '.lv-turn.lv-user:not(.lv-queued)';
+
+/**
+ * The ref the writes of the reply in `bubble` are kept under — its
+ * message's, as `_turn` in originals.py decides: a report the system made
+ * mid-run starts no turn of its own, so the writes after one belong to the
+ * run's message before it, else to the run's first input. Null while
+ * unknown (its run's refs frame is still to come).
+ * @param {Element} bubble
+ */
+function replyRef(bubble) {
+  const turn = /** @type {HTMLElement | null} */ (bubble.closest('.lv-turn'));
+  const ref = turn && turnRef(turn);
+  if (!turn || !ref) return null;
+  let user = /** @type {Element | null} */ (turn);
+  while (user && !user.matches(USER_TURN)) user = user.previousElementSibling;
+  if (!user?.classList.contains('lv-report')) return ref;
+  const run = ref.slice(0, ref.lastIndexOf(':') + 1);
+  let found = ref;
+  for (let u = user.previousElementSibling; u; u = u.previousElementSibling) {
+    if (!u.matches(USER_TURN)) continue;
+    const r = /** @type {HTMLElement} */ (u).dataset.ref;
+    if (!r?.startsWith(run)) break;
+    found = r;
+    if (!u.classList.contains('lv-report')) break;
   }
-  if (seq !== _countSeq || chat !== store.sessionId) return;
-  /** @type {Row[]} */
-  const files = changes.files;
-  _rows = new Map(files.filter((f) => f.touched).map((f) => [f.path, f]));
-  _uncounted = !!changes.uncounted;
-  _targets = new Map();
-  for (const path of paths) {
-    const entry = findEntry(entries, path, root);
-    // A file another folder of the chat keeps: the viewer asks before that one.
-    if (!entry || (root != null && entry.workspace !== root)) continue;
-    const ver = baseline(collapseVersions(entry.versions));
-    if (canUndo(ver, _rows.get(path))) {
-      _targets.set(path, { path, key: entry.key, version: /** @type {any} */ (ver).id });
+  return found;
+}
+
+/**
+ * Each card's rows as what its reply changed (see the top of this file).
+ * @param {string} chat
+ */
+async function countReplies(chat) {
+  const fresh = blank();
+  const root = scopeRoot();
+  forgetEntries(); // a run may have kept versions since
+  const entries = await loadEntries();
+  /** @type {{ key: string, start: string, end: string | null }[]} */
+  const spans = [];
+  /** @type {Map<string, number>} a span's place in `spans`, by its spelling */
+  const asked = new Map();
+  /** @type {{ bubble: Element, path: string, key: string, span: Span, at: number, sure: boolean }[]} */
+  const rows = [];
+  fresh.undoFor = _latest;
+  for (const bubble of _cards) {
+    const ref = replyRef(bubble);
+    // No ref yet: the latest reply is counted as the chat's last message
+    // to write — but not undone, as that is a guess.
+    if (!ref && bubble !== _latest) continue;
+    for (const path of _changed.get(bubble) ?? []) {
+      const entry = findEntry(entries, path, root);
+      // A file another folder of the chat keeps: the viewer asks before that one.
+      if (!entry || (root != null && entry.workspace !== root)) continue;
+      let span = replySpan(entry.versions, ref);
+      if (!span) continue;
+      // The latest card runs to the file now: a later message that kept a
+      // version yet drew no card (an edit that found no match, a command)
+      // must not take its Undo away.
+      if (bubble === _latest) span = { start: span.start, end: null };
+      const ask = { key: entry.key, start: span.start.id, end: span.end?.id ?? null };
+      const spelled = JSON.stringify(ask);
+      if (!asked.has(spelled)) {
+        asked.set(spelled, spans.length);
+        spans.push(ask);
+      }
+      const at = /** @type {number} */ (asked.get(spelled));
+      rows.push({ bubble, path, key: entry.key, span, at, sure: !!ref });
+      const vid = openOn(entry.versions, span);
+      if (vid) {
+        const opens = fresh.opens.get(bubble) ?? new Map();
+        fresh.opens.set(bubble, opens.set(path, vid));
+      }
     }
   }
-  for (const b of _cards) draw(b);
+  /** @type {{ counts: (Count | null)[], uncounted?: boolean }} */
+  let got = { counts: [] };
+  if (spans.length) {
+    try {
+      got = await api.originalCounts({ session_id: chat, spans: spans.slice(-MAX_PATHS) });
+    } catch {
+      /* the rows go without counts */
+    }
+  }
+  const skipped = Math.max(0, spans.length - MAX_PATHS);
+  fresh.uncounted = !!got.uncounted || skipped > 0;
+  for (const { bubble, path, key, span, at, sure } of rows) {
+    const n = got.counts[at - skipped] ?? null;
+    if (n) {
+      const counts = fresh.counts.get(bubble) ?? new Map();
+      fresh.counts.set(bubble, counts.set(path, n));
+    }
+    if (sure && bubble === _latest && canUndo(span, n)) {
+      fresh.targets.set(path, { path, key, version: span.start.id });
+    }
+  }
+  return fresh;
+}
+
+/** Every card's rows as the Files panel's change list: the whole chat's change. */
+async function countChat() {
+  const paths = [...new Set([..._cards].flatMap((b) => _changed.get(b) ?? []))].slice(-MAX_PATHS);
+  let changes;
+  try {
+    changes = await api.workspaceChanges({ agent: store.agent, paths });
+  } catch {
+    return null; // the rows go without counts, as before
+  }
+  /** @type {(Count & { path: string, touched?: boolean })[]} */
+  const files = changes.files;
+  const rows = new Map(files.filter((f) => f.touched).map((f) => [f.path, f]));
+  const out = blank();
+  for (const b of _cards) out.counts.set(b, rows);
+  out.uncounted = !!changes.uncounted;
+  return out;
+}
+
+/** What `count` puts on the cards, before it is filled in. */
+function blank() {
+  return {
+    /** @type {WeakMap<Element, Map<string, Count>>} */
+    counts: new WeakMap(),
+    /** @type {WeakMap<Element, Map<string, string>>} */
+    opens: new WeakMap(),
+    uncounted: false,
+    /** @type {Map<string, Target>} */
+    targets: new Map(),
+    /** @type {Element | null} */
+    undoFor: null,
+  };
 }
 
 store.on('session-switched', () => {
   _countSeq++;
   _latest = null;
-  _rows = new Map();
-  _uncounted = false;
-  _targets = new Map();
+  ({ counts: _counts, opens: _opens, uncounted: _uncounted, targets: _targets, undoFor: _undoFor } =
+    blank());
 });
 store.on('run-end', ({ sessionId }) => {
   if (sessionId === store.sessionId) queueCount(0);
@@ -224,17 +340,18 @@ function draw(bubble) {
     paths.length === 1 ? t('changed.titleOne') : t('changed.title', { n: paths.length });
   card.setAttribute('role', 'group');
   card.setAttribute('aria-label', label);
-  // Undo goes back to before the chat, not before this reply: only the
-  // chat's latest card offers it, so it never reads as "undo this reply".
+  // A new latest card waits for its own count: the last one's targets would
+  // undo the reply before it too.
   const undo =
-    originalsOn() && !store.streaming && bubble === _latest
+    originalsOn() && !store.streaming && bubble === _latest && bubble === _undoFor
       ? paths.flatMap((p) => _targets.get(p) ?? [])
       : [];
   render(
     html`<${Card}
       paths=${[...paths]}
       label=${label}
-      rows=${_rows}
+      rows=${_counts.get(bubble) ?? new Map()}
+      opens=${_opens.get(bubble) ?? new Map()}
       uncounted=${_uncounted}
       undo=${undo}
     />`,
@@ -243,21 +360,60 @@ function draw(bubble) {
 }
 
 /**
- * Whether Undo can put a file back to `base` (its baseline): it holds
- * content (a file the chat made has none), and the change list doesn't say
- * the file holds it already. Counts aren't needed: a file too big to count,
- * or deleted since, goes back all the same — as the viewer offers it.
- * @param {{ kept: boolean } | null | undefined} base
- * @param {Row | undefined} row
+ * Where the reply whose message is `ref` changed a file, from the file's
+ * versions (oldest first): from the version that message kept before first
+ * writing it, to the one the chat's next message to write it kept — else
+ * to the file now. The chat's and its tasks' versions are listed together:
+ * a chat's reply runs to the chat's next, a task's (its own transcript's
+ * card) to a task's next. `ref` null: the chat's last message to write it.
+ * Null when the message kept none (its only change was a restore).
+ * @param {Version[]} versions
+ * @param {string | null} ref
+ * @returns {Span | null}
  */
-export function canUndo(base, row) {
-  return !!base?.kept && !(row?.base === 'version' && !row.status);
+export function replySpan(versions, ref) {
+  const turns = versions.filter((v) => v.kind === 'before_turn');
+  let at = -1;
+  if (ref) at = turns.findIndex((v) => v.turn === ref);
+  else for (let i = 0; i < turns.length; i++) if (!turns[i].task) at = i;
+  if (at < 0) return null;
+  const start = turns[at];
+  return { start, end: turns.slice(at + 1).find((v) => v.task === start.task) ?? null };
+}
+
+/**
+ * The version a row opens the viewer on, against the file now: the reply's
+ * start, when an earlier message changed the file too — else none, as the
+ * viewer's own baseline is that same start.
+ * @param {Version[]} versions
+ * @param {Span} span
+ * @returns {string | null}
+ */
+export function openOn(versions, { start }) {
+  if (!start.existed || !start.kept) return null;
+  const items = collapseVersions(versions);
+  const first = baseline(items);
+  const same = items.find((i) => i.ids.includes(start.id));
+  return first && same?.ids.includes(first.id) ? null : start.id;
+}
+
+/**
+ * Whether Undo can put a file back to where its reply found it (`span`
+ * running to the file now): that version holds content (a file the reply
+ * made has none), and the file doesn't hold it already (`n`, the span's
+ * count). With no count — too big, binary — it goes back all the same, as
+ * the viewer offers it.
+ * @param {Span} span
+ * @param {Count | null | undefined} n
+ */
+export function canUndo({ start, end }, n) {
+  return !end && start.existed && start.kept && !(n && !n.added && !n.removed);
 }
 
 /**
  * The lines `paths` gained and lost, as far as their rows count them.
  * @param {string[]} paths
- * @param {Map<string, Row>} rows
+ * @param {Map<string, Count>} rows
  */
 export function lineTotals(paths, rows) {
   let added = 0;
@@ -295,10 +451,10 @@ const Stat = ({ added, removed }) =>
     : null;
 
 /**
- * @param {{ paths: string[], label: string, rows: Map<string, Row>,
- *   uncounted: boolean, undo: Target[] }} props
+ * @param {{ paths: string[], label: string, rows: Map<string, Count>,
+ *   opens: Map<string, string>, uncounted: boolean, undo: Target[] }} props
  */
-function Card({ paths, label, rows, uncounted, undo }) {
+function Card({ paths, label, rows, opens, uncounted, undo }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   // The first path "N more" reveals takes the focus the button had.
@@ -345,7 +501,12 @@ function Card({ paths, label, rows, uncounted, undo }) {
       ${shown.map(
         (path, i) =>
           html`<li key=${`path:${path}`}>
-            <${PathButton} path=${path} label=${labels[i]} row=${rows.get(path)} />
+            <${PathButton}
+              path=${path}
+              label=${labels[i]}
+              row=${rows.get(path)}
+              vid=${opens.get(path)}
+            />
           </li>`,
       )}
       ${shown.length < paths.length &&
@@ -396,10 +557,10 @@ export function splitPath(path) {
 /**
  * One path: its kind's icon, its name (with the folders `label` needs to
  * tell it apart; the whole path on hover) and its counts; a click opens it
- * — on its change, when it has one.
- * @param {{ path: string, label: string, row: Row | undefined }} props
+ * — on its change, when it has one: from `vid` (`openOn`), when given.
+ * @param {{ path: string, label: string, row: Count | undefined, vid?: string }} props
  */
-function PathButton({ path, label, row }) {
+function PathButton({ path, label, row, vid }) {
   const [dir, file] = splitPath(label);
   const added = row?.added || 0;
   const removed = row?.removed || 0;
@@ -414,7 +575,7 @@ function PathButton({ path, label, row }) {
       data-focus=${`path:${path}`}
       title=${path}
       aria-label=${name}
-      onClick=${() => store.emit('open-workspace-file', { path, view: 'diff' })}
+      onClick=${() => store.emit('open-workspace-file', { path, view: 'diff', vid })}
     >
       ${glyph(iconName({ path, is_dir: false }, false), 14)}
       <span class="lv-changed-label">
@@ -427,9 +588,9 @@ function PathButton({ path, label, row }) {
 }
 
 /**
- * Undo on each of `targets`: back to what it held before the chat first
- * changed it, as the viewer's Undo does for one — at once, as what each held
- * is kept first; the notice's Redo writes those back.
+ * Undo on each of `targets`: back to what it held before this reply changed
+ * it — at once, as what each held is kept first; the notice's Redo writes
+ * those back.
  * @param {Target[]} targets
  */
 async function undoFiles(targets) {
@@ -457,8 +618,8 @@ async function undoFiles(targets) {
   const file = done.length === 1 ? splitPath(done[0].path)[1] : '';
   const back = /** @type {Target[]} */ (done.filter((d) => d.version));
   // As the viewer's: it stays until dismissed, as Redo is the way back to
-  // edits made after the chat's too.
-  toast(file ? t('originals.undid', { file }) : t('changed.undid', { n: done.length }), {
+  // edits made after the reply's too.
+  toast(file ? t('changed.undidOne', { file }) : t('changed.undid', { n: done.length }), {
     timeout: back.length ? 0 : 10_000,
     action: back.length
       ? {

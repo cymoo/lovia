@@ -436,6 +436,15 @@ export const api = {
   /** @param {{ session_id: string, key: string, version: string }} opts */
   originalDiff: ({ session_id, key, version }) =>
     request(`/api/originals/diff${qs({ session_id, key, version })}`).then(_json),
+  // The lines each span changed — from version `start` to version `end`, or
+  // to the file now: { counts: [{ added, removed } | null], uncounted }.
+  /** @param {{ session_id: string, spans: { key: string, start: string, end: string | null }[] }} body */
+  originalCounts: (body) =>
+    request('/api/originals/counts', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }).then(_json),
   // Write a version back: { path, undo } — restoring `undo` undoes it.
   // `spare`: versions (a batch's earlier undos) keeping this one may not evict.
   /** @param {{ session_id: string, key: string, version: string, spare?: string[] }} body */

@@ -159,7 +159,8 @@ def test_the_recommended_ask_link_is_outlined_and_only_the_first(
     bg = links.evaluate_all("as => as.map(a => getComputedStyle(a).backgroundColor)")
     assert edge[0] == outline  # a darker outline
     assert bg[0] == bg[1]  # not a filled button
-    assert edge[1] != outline and edge[2] == edge[1]  # a second mark is drawn as the rest
+    # A second mark is drawn as the rest.
+    assert edge[1] != outline and edge[2] == edge[1]
 
     links.first.click()
     expect(users(page).nth(1).locator(".lv-body")).to_have_text("Run the tests")

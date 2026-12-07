@@ -586,14 +586,15 @@ narrow for it), the Background tab how many things run.
 
 A reply that wrote files ends with a card naming them — what its
 `write_file` and `edit_file` calls changed, in order (a change made by a shell
-command isn't counted). Each row carries the file's line counts as Changes
-counts them (below: so a file two replies wrote counts the same on both, and a
-binary or too-large one has none) and opens the file here, on its change;
-**View changes** opens the Changes tab, with the sum. **Undo** in the header
-of the chat's latest card does what the viewer's Undo does (below) for each of
-its files that has a kept earlier version, in one go — back to before the
-chat, not just that reply, so older cards don't offer it. The notice's
-**Redo** brings the edits back.
+command isn't counted). Each row carries the lines this reply changed in the
+file (up to the next reply that changed it, if one did; a binary or too-large
+file has none) and opens the file here, on its change from before this reply;
+**View changes** opens the Changes tab, with the card's sum. **Undo** in the
+header of the chat's latest card puts each of its files back to what it held
+before this reply, undoing any edits made since. Older cards don't offer it:
+later changes sit on top of theirs. The notice's **Redo** brings the edits
+back. Without kept versions (file originals off), the rows count the whole
+chat's change, as Changes does, and there is no Undo.
 
 **Changes** lists the files this chat wrote (with its file tools, or a shell
 command or a task whose change was kept, below), plus the Workspace files

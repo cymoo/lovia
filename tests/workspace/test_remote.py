@@ -443,6 +443,53 @@ async def test_cancelling_a_call_kills_what_it_started(host, tmp_path) -> None:
     assert (await session.run("echo ok")).stdout == "ok\n"
 
 
+async def test_a_command_past_its_timeout_goes_on_over_there(host, tmp_path) -> None:
+    session = await host.open(str(tmp_path), policy=WorkspacePolicy.trusted())
+    result = await session.run(
+        "echo early; sleep 0.8; echo late", timeout=0.3, on_timeout="background"
+    )
+    assert (result.stdout, result.timeout, result.exit_code) == ("early\n", 0.3, None)
+    (status,) = await session.background_processes()
+    assert status.process_id == result.process_id and status.status == "running"
+    while (out := await session.read_process_output(result.process_id)).status == (
+        "running"
+    ):
+        assert out.output in ("", "late\n")
+        await asyncio.sleep(0.05)
+    peek = await session.peek_process_output(result.process_id, limit=100)
+    assert peek.text == "early\nlate\n"
+    # The default still kills.
+    killed = await session.run("sleep 30", timeout=0.3)
+    assert killed.timed_out and killed.process_id is None
+
+
+async def test_a_moved_command_whose_reply_came_too_late_is_stopped(
+    host, tmp_path, monkeypatch
+) -> None:
+    # The far side moved the command and replied; the caller gave up while
+    # the reply was on its way. Nobody here knows the process: it must go.
+    session = await host.open(str(tmp_path), policy=WorkspacePolicy.trusted())
+    unframe = host_module.unframe
+
+    def late(line: bytes) -> dict:
+        message = unframe(line)
+        result = message.get("result")
+        if isinstance(result, dict) and result.get("process_id"):
+            task.cancel()  # before this side takes the reply
+        return message
+
+    monkeypatch.setattr(host_module, "unframe", late)
+    task = asyncio.create_task(
+        session.run(
+            "echo $$ > pid; exec sleep 30", timeout=0.3, on_timeout="background"
+        )
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert await _dead(int((tmp_path / "pid").read_text()))
+    assert await session.background_processes() == []
+
+
 async def test_a_lost_connection_fails_calls_and_cleans_up(host, tmp_path) -> None:
     session = await host.open(str(tmp_path), policy=WorkspacePolicy.trusted())
     started = await session.spawn("sleep 30")

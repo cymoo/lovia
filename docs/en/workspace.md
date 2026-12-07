@@ -225,7 +225,7 @@ no `shell` when disabled):
 | `grep_files` | regex, per-file and match caps | yes |
 | `write_file` | `create_only=True` refuses overwrite | **barrier** |
 | `edit_file` | exact-substring replace; fails on 0 or >1 matches unless `replace_all`; CRLF-tolerant | **barrier** |
-| `shell` | `cwd` and per-call `timeout` (default 300s); `background=true` starts a background process instead; optional `description` — a user-facing one-liner the UI shows, ignored by policy | **barrier** |
+| `shell` | `cwd` and per-call `timeout` (default 300s; a command still running then moves to the background); `background=true` starts a background process instead; optional `description` — a user-facing one-liner the UI shows, ignored by policy | **barrier** |
 | `read_process_output` | incremental output + status of a background process | yes |
 | `kill_process` | kill a background process's whole group | **barrier** |
 
@@ -266,7 +266,13 @@ are not passed through; `inherit_env=True` opts into the full environment,
 seconds (`Workspace.local(shell_timeout=300)`; `None` sets no limit), unless
 the call passes its own `timeout`. A timeout reports `timed_out=True` and kills
 the command with its descendants: the fresh process group on POSIX, the
-process tree (`taskkill /T`) on Windows. A foreground command also ends
+process tree (`taskkill /T`) on Windows. The `shell` tool asks for the other
+outcome, `run(..., on_timeout="background")`: a command still running at its
+timeout goes on as a [background process](#background-processes), the same
+process with all its output, and the result names it (`process_id`) and
+carries what it wrote so far (stdout and stderr together, counted as read).
+A custom session whose `run` takes no `on_timeout` keeps killing, and so does
+a custom `ShellExecutor`. A foreground command also ends
 when its shell exits: if something it started (`server &`, a daemon) still
 holds the output open two seconds later, the call stops reading, kills what
 is left of the command, and notes it in `stderr` — run long-lived processes
@@ -312,6 +318,11 @@ Semantics:
 - `kill_process(process_id)` kills the whole process group (children
   included) and returns the final tail. No timeout applies to background
   processes; they die with the session (`close()` reaps every group).
+- A foreground `shell` command that outlives its timeout becomes one of
+  these (see above): its result reads
+  `moved to background as process <id> (pid …) after 300s: still running…`,
+  followed by the output so far, and it is read, killed and announced like
+  any other.
 - Every turn, a transient **status reminder** (same view-injection
   mechanism as the todo re-show — never persisted, never accumulating)
   keeps running processes in the model's view and announces an exit until
@@ -515,8 +526,8 @@ host's account may enter — with `RemoteHost.attachments_list` /
   generated system prompt say the same thing on purpose.
 - **`denied_paths` beats everything, including your own `readable=`
   grants** — check precedence before debugging "why can't it read that".
-- **A cancelled `shell` call may leave work half-done.** The process group
-  is killed on timeout, but a run-level cancel between approval and
+- **A cancelled `shell` call may leave work half-done.** Its process group
+  is killed (its timeout moves it to the background instead), but a run-level cancel between approval and
   completion behaves like any [sync-tool cancellation](tools.md#sharp-edges):
   effects may land anyway. A resume doesn't run it again: the model is told
   its outcome is unknown ([interrupted calls](tools.md#interrupted-calls-and-idempotent)).

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import replace
 
 import pytest
@@ -74,6 +75,32 @@ async def test_background_status_reminder_reaches_the_view(tmp_path) -> None:
     )
     assert not any(marker in (getattr(e, "content", "") or "") for e in result.entries)
     # The runner-owned session closed at run end, killing the process with it.
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+@pytest.mark.asyncio
+async def test_a_command_past_its_call_timeout_moves_with_its_id_kept(
+    tmp_path,
+) -> None:
+    command = "for n in $(seq 1 3000); do echo line-$n; done; sleep 30"
+    provider = ScriptedProvider(
+        [call("shell", {"command": command, "timeout": 1}, call_id="s"), text("ok")]
+    )
+    agent = Agent(
+        name="coder",
+        model=provider,
+        plugins=[Workspace.local(str(tmp_path), mode="trusted")],
+        max_tool_output_chars=500,
+    )
+
+    result = await Runner.run(agent, "run it")
+
+    (out,) = [m.content for m in result.messages if m.role == "tool"]
+    assert out.startswith("moved to background as process bg-")
+    assert "after 1s: still running" in out
+    # Sized to the cap, newest kept: not cut in the middle by the runner.
+    assert len(out) <= 500 and out.endswith("line-3000")
+    assert "tool output truncated" not in out
 
 
 @pytest.mark.asyncio

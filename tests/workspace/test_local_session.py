@@ -2417,3 +2417,247 @@ async def test_custom_executor_is_used_and_output_clipped(tmp_path) -> None:
     with pytest.raises(PermissionDeniedError):
         await denied.run("rm -rf .")
     assert executor.calls == ["echo hi"]
+
+
+# ---------------------------------------------------------------------------
+# run(on_timeout="background"): a command that outlives its timeout goes on
+# as a background process
+# ---------------------------------------------------------------------------
+
+_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+@_posix
+async def test_a_command_past_its_timeout_goes_on_in_the_background(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    before = time.time()
+    result = await session.run(
+        "echo early && sleep 30", timeout=1, on_timeout="background"
+    )
+    assert result.timed_out and result.exit_code is None and result.timeout == 1
+    assert result.stdout.strip() == "early" and result.stderr == ""
+    (status,) = session.background_processes()
+    assert status.process_id == result.process_id and status.status == "running"
+    # The launch, not the move: what a panel counts the run time from.
+    assert before <= status.started_at <= before + 0.9
+    assert not session._procs
+    # What the result carried counts as read.
+    assert (await session.read_process_output(status.process_id)).output == ""
+    killed = await session.kill_process(status.process_id)
+    assert killed.status == "killed"
+    await session.close()
+
+
+@_posix
+async def test_a_timeout_kills_unless_asked_otherwise(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    result = await session.run("echo early && sleep 30", timeout=0.5)
+    assert result.timed_out and result.process_id is None and result.pid is None
+    assert (result.stdout, result.stderr) == ("", "[timeout after 0.5s]")
+    assert session.background_processes() == []
+    # No timeout, nothing to move: the command is waited for.
+    session.shell_timeout = None
+    done = await session.run("sleep 0.3 && echo done", on_timeout="background")
+    assert (done.exit_code, done.stdout.strip(), done.process_id) == (0, "done", None)
+
+
+@_posix
+async def test_a_moved_command_is_the_same_process_with_all_its_output(
+    tmp_path,
+) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    result = await session.run(
+        "echo $$; echo warn >&2; sleep 0.8; echo late; echo done >&2; exit 4",
+        timeout=0.3,
+        on_timeout="background",
+    )
+    pid = int(result.stdout.splitlines()[0])
+    assert result.pid == pid and "warn" in result.stdout
+    final, later, _ = await _drain(session, result.process_id)
+    assert (final.status, final.exit_code) == ("exited", 4)
+    assert sorted(later.split()) == ["done", "late"]
+    whole = await session.peek_process_output(result.process_id, limit=1000)
+    assert whole.text == result.stdout + later and whole.eof
+
+
+@_posix
+async def test_a_character_split_by_the_move_arrives_whole(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    # 中 is e4 b8 ad: two bytes before the move, one after.
+    result = await session.run(
+        r"printf 'a\344\270'; sleep 0.8; printf '\255b\n'",
+        timeout=0.3,
+        on_timeout="background",
+    )
+    assert result.stdout == "a"
+    _, later, _ = await _drain(session, result.process_id)
+    assert later == "中b\n"
+
+
+@_posix
+async def test_a_shell_that_exited_by_the_deadline_is_not_moved(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    marker = tmp_path / "marker"
+    # The shell is gone at once; what it left holds the output past the
+    # timeout, which falls inside the wait for it. That wait is finished and
+    # the leftover killed, as with no timeout near.
+    result = await session.run(
+        f"echo hi; (sleep 3 && touch {marker}) &",
+        timeout=1,
+        on_timeout="background",
+    )
+    assert (result.exit_code, result.stdout, result.timed_out) == (0, "hi\n", False)
+    assert result.process_id is None and "background=true" in result.stderr
+    assert session.background_processes() == [] and not session._procs
+    await asyncio.sleep(2.5)
+    assert not marker.exists()
+
+
+@_posix
+async def test_a_timeout_that_kills_covers_what_the_shell_left(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    marker = tmp_path / "marker"
+    # The shell is gone at once; its leftover would finish inside the grace
+    # that follows, but past the timeout: it is a timeout, and nothing lands.
+    result = await session.run(f"echo hi; (sleep 0.6 && touch {marker}) &", timeout=0.3)
+    assert result.timed_out and result.exit_code is None
+    await asyncio.sleep(0.8)
+    assert not marker.exists()
+
+
+@_posix
+async def test_a_cancel_after_the_wait_still_kills_what_held_the_output(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(local_module, "_REAP_GRACE", 0.3)
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    stop = local_module._Capture.stop
+
+    async def cancelled_on_the_way_out(self) -> None:
+        task.cancel()
+        await asyncio.sleep(0)  # where the cancel lands
+        await stop(self)
+
+    monkeypatch.setattr(local_module._Capture, "stop", cancelled_on_the_way_out)
+    task = asyncio.create_task(session.run("sh -c 'echo $$ > child; exec sleep 30' &"))
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await _until(lambda: not _alive(int((tmp_path / "child").read_text())))
+
+
+@_posix
+async def test_output_closed_by_a_running_shell_does_not_end_the_wait(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    result = await session.run(
+        "echo $$; exec >/dev/null 2>&1; sleep 30", timeout=0.5, on_timeout="background"
+    )
+    assert result.process_id and result.stdout.strip() == str(result.pid)
+    await session.close()
+    await _until(lambda: not _alive(result.pid))
+
+
+@_posix
+async def test_a_close_before_the_move_leaves_nothing_behind(
+    tmp_path, monkeypatch
+) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    closing: list[asyncio.Task[None]] = []
+    wait = local_module._Capture.wait
+
+    async def closed_at_the_deadline(self, timeout):
+        held = await wait(self, timeout)
+        # close() as far as its first await: closed, registries emptied.
+        closing.append(asyncio.create_task(session.close()))
+        await asyncio.sleep(0)
+        return held
+
+    monkeypatch.setattr(local_module._Capture, "wait", closed_at_the_deadline)
+    task = asyncio.create_task(
+        session.run(
+            "echo $$ > pid; exec sleep 30", timeout=0.3, on_timeout="background"
+        )
+    )
+    with pytest.raises(WorkspaceClosedError):
+        await task
+    await closing[0]
+    assert not session._bg and not session._procs
+    await _until(lambda: not _alive(int((tmp_path / "pid").read_text())))
+
+
+@_posix
+async def test_a_close_after_the_move_kills_the_command(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    result = await session.run("sleep 30", timeout=0.3, on_timeout="background")
+    bp = session._bg[result.process_id]
+    await session.close()
+    await _until(lambda: not _alive(result.pid))
+    assert bp.reader.done() and all(pump.done() for pump in bp.pumps)
+
+
+@_posix
+@pytest.mark.parametrize("when", ["before", "at"])
+async def test_a_cancel_up_to_the_move_kills_the_command(
+    tmp_path, monkeypatch, when
+) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    wait = local_module._Capture.wait
+
+    async def cancelled_at_the_deadline(self, timeout):
+        held = await wait(self, timeout)
+        task.cancel()
+        await asyncio.sleep(0)  # where the cancel lands: the last await
+        return held
+
+    if when == "at":
+        monkeypatch.setattr(local_module._Capture, "wait", cancelled_at_the_deadline)
+    task = asyncio.create_task(
+        session.run(
+            "echo $$ > pid; exec sleep 30", timeout=0.4, on_timeout="background"
+        )
+    )
+    if when == "before":
+        await _until(lambda: (tmp_path / "pid").exists() and session._procs)
+        task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not session._bg and not session._procs
+    await _until(lambda: not _alive(int((tmp_path / "pid").read_text())))
+
+
+@_posix
+async def test_a_cancel_after_the_move_leaves_a_process_the_session_owns(
+    tmp_path,
+) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+
+    async def caller() -> None:
+        await session.run("sleep 30", timeout=0.3, on_timeout="background")
+        await asyncio.sleep(30)
+
+    task = asyncio.create_task(caller())
+    (status,) = await _until(session.background_processes)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    # Listed (the per-turn reminder names it), and gone with the session.
+    assert session.background_processes()[0].status == "running"
+    pid = session._bg[status.process_id].proc.pid
+    await session.close()
+    await _until(lambda: not _alive(pid))
+
+
+async def test_an_executor_keeps_its_own_timeout(tmp_path) -> None:
+    executor = _UppercaseExecutor()
+    session = LocalWorkspaceSession(
+        root=str(tmp_path), policy=WorkspacePolicy.trusted(), executor=executor
+    )
+    result = await session.run("echo hi", timeout=1, on_timeout="background")
+    assert executor.calls == ["echo hi"] and result.process_id is None

@@ -29,8 +29,17 @@ import weakref
 from collections import deque
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatch
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterable, Iterator, Literal, Mapping, Sequence
+from typing import (
+    TYPE_CHECKING,
+    Callable,
+    Iterable,
+    Iterator,
+    Literal,
+    Mapping,
+    Sequence,
+)
 
 from ..exceptions import UserError
 from .command_guard import extract_path_claims
@@ -514,9 +523,12 @@ class _BackgroundProcess:
     read_chars: int
     started_at: float = field(default_factory=time.time)
     ended_at: float | None = None
-    # Drains the merged stdout/stderr pipe into ``buffer`` until EOF, then
-    # reaps the child. Always draining matters beyond bookkeeping: an
-    # unread pipe fills up and blocks the process.
+    # One task per output pipe, each draining it into ``buffer`` until EOF:
+    # the merged pipe of a spawn, or the two a foreground command started
+    # with. Always draining matters beyond bookkeeping: an unread pipe fills
+    # up and blocks the process.
+    pumps: list[asyncio.Task[None]] = field(default_factory=list, repr=False)
+    # Waits for the pumps, then reaps the child.
     reader: asyncio.Task[None] = field(init=False, repr=False)
     # All the output is in ``buffer``. The reader finishes with the process,
     # which may go on after closing its output.
@@ -553,6 +565,8 @@ class _BackgroundProcess:
     def release(self) -> None:
         """Let go of the tasks and timers that run for this process."""
         self.reader.cancel()
+        for pump in self.pumps:
+            pump.cancel()
         if self.shrink is not None:
             self.shrink.cancel()
 
@@ -683,7 +697,10 @@ class LocalWorkspaceSession:
         if bgs:
             # Let the cancelled readers finish unwinding so no task outlives
             # the session; return_exceptions collects their CancelledError.
-            await asyncio.gather(*(bp.reader for bp in bgs), return_exceptions=True)
+            await asyncio.gather(
+                *(task for bp in bgs for task in (bp.reader, *bp.pumps)),
+                return_exceptions=True,
+            )
 
     # ------------------------------------------------------------------ #
     # Decisions
@@ -1535,7 +1552,16 @@ class LocalWorkspaceSession:
         cwd: str = ".",
         timeout: float | None = None,
         env: Mapping[str, str] | None = None,
+        on_timeout: Literal["kill", "background"] = "kill",
     ) -> CommandResult:
+        """Run ``command`` and wait for it, for ``timeout`` seconds at most
+        (the session's ``shell_timeout`` when None).
+
+        At the timeout the command is killed, or with
+        ``on_timeout="background"`` goes on as a background process: the
+        result then carries its ``process_id`` and the output so far, which
+        counts as read. A custom executor keeps its own timeout behaviour.
+        """
         self._check_open()
         run_cwd, merged_env = self._prepare_command(command, cwd, env)
         command_timeout = self.shell_timeout if timeout is None else timeout
@@ -1563,6 +1589,7 @@ class LocalWorkspaceSession:
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
         )
+        started_at = time.time()
         self._procs.add(proc)
         # close() may have run during the await above, after _check_open() and
         # before this registration — in which case it snapshotted an empty set
@@ -1574,19 +1601,37 @@ class LocalWorkspaceSession:
             await _reap(proc)
             raise WorkspaceClosedError(f"Workspace session {self.id} is closed.")
 
+        capture = _Capture(
+            proc,
+            _OutputRing(self.limits.max_process_buffer_chars)
+            if on_timeout == "background"
+            else None,
+        )
+        adopted = False
         try:
-            stdout_b, stderr_b, held = await asyncio.wait_for(
-                _communicate(proc), timeout=command_timeout
-            )
-        except asyncio.TimeoutError:
-            _kill_process_group(proc)
-            await _reap(proc)
-            return CommandResult(
-                exit_code=None,
-                stdout="",
-                stderr=f"[timeout after {command_timeout}s]",
-                timed_out=True,
-            )
+            held = await capture.wait(command_timeout)
+            if held is None and capture.ring is not None:
+                result = self._adopt(
+                    capture, command, run_cwd, started_at, command_timeout
+                )
+                adopted = True
+                return result
+            if held is not False:
+                # Past the timeout, or the shell is gone and what it started
+                # holds the output: a foreground command must not outlive its
+                # call (long-lived processes belong in spawn()). Killed before
+                # any await, so no cancellation can skip it once the process
+                # has left _procs.
+                _kill_process_group(proc)
+            if held is None:
+                await _reap(proc)
+                return CommandResult(
+                    exit_code=None,
+                    stdout="",
+                    stderr=f"[timeout after {command_timeout}s]",
+                    timed_out=True,
+                    timeout=command_timeout,
+                )
         except BaseException:
             # Cancellation (run aborted, tool timeout) or any other abrupt
             # exit must not orphan the child: kill its whole process group.
@@ -1595,12 +1640,11 @@ class LocalWorkspaceSession:
             raise
         finally:
             self._procs.discard(proc)
+            if not adopted:
+                await capture.stop()
 
-        stderr = stderr_b.decode("utf-8", errors="replace")
+        stderr = "".join(capture.stderr)
         if held:
-            # A foreground command must not outlive its call; long-lived
-            # processes belong in spawn().
-            _kill_process_group(proc)
             note = (
                 "[the shell exited but a process it started kept the output "
                 "open; stopped reading and killed what was left — run "
@@ -1610,9 +1654,61 @@ class LocalWorkspaceSession:
         return self._clip_command_result(
             CommandResult(
                 exit_code=proc.returncode,
-                stdout=stdout_b.decode("utf-8", errors="replace"),
+                stdout="".join(capture.stdout),
                 stderr=stderr,
             )
+        )
+
+    def _adopt(
+        self,
+        capture: _Capture,
+        command: str,
+        cwd: Path,
+        started_at: float,
+        timeout: float | None,
+    ) -> CommandResult:
+        """Make a foreground command that outlived its timeout a background
+        process, and report it with its output so far.
+
+        Awaits nothing, and the caller awaits nothing before returning the
+        result. close() marks the session closed and empties the registries
+        before its first await, so it either ran before the check here (and
+        the caller kills the command) or finds the process in ``_bg``; and a
+        cancellation can only land where the caller still kills, or after
+        the result is out. Registering is the last step: until then a
+        failure leaves the command to the caller, which kills it.
+        """
+        self._check_open()
+        assert capture.ring is not None
+        process_id = f"bg-{uuid.uuid4().hex[:6]}"
+        bp = _BackgroundProcess(
+            id=process_id,
+            command=command,
+            cwd=cwd.as_posix(),
+            proc=capture.proc,
+            buffer=capture.ring,
+            read_chars=self.limits.max_shell_output_chars,
+            started_at=started_at,
+            pumps=capture.pumps,
+        )
+        capture.merge()
+        # Reading it marks an exit as seen, so one that slipped in is reported
+        # here: nothing else would announce it.
+        out = bp.snapshot()
+        bp.reader = asyncio.create_task(
+            _drain_background(bp), name=f"lovia-bg-{process_id}"
+        )
+        self._bg[process_id] = bp
+        self._procs.discard(capture.proc)
+        return CommandResult(
+            exit_code=out.exit_code,
+            stdout=out.output,
+            stderr="",
+            timed_out=True,
+            truncated=out.truncated,
+            timeout=timeout,
+            process_id=process_id,
+            pid=capture.proc.pid,
         )
 
     def _clip_command_result(self, result: CommandResult) -> CommandResult:
@@ -1687,6 +1783,8 @@ class LocalWorkspaceSession:
             buffer=_OutputRing(self.limits.max_process_buffer_chars),
             read_chars=self.limits.max_shell_output_chars,
         )
+        assert proc.stdout is not None
+        bp.pumps.append(asyncio.create_task(_pump(proc.stdout, bp.buffer.append)))
         bp.reader = asyncio.create_task(
             _drain_background(bp), name=f"lovia-bg-{process_id}"
         )
@@ -1752,6 +1850,19 @@ class LocalWorkspaceSession:
         """
         return (await self._terminate(process_id)).passive_status()
 
+    async def _discard_process(self, process_id: str) -> None:
+        """Kill a background process (its whole group) and forget it.
+
+        For a server whose ``run`` moved a command to the background and
+        could not hand the result on (``remote/serve.py``): nobody else knows
+        the id, so not even the status reminder should name it.
+        """
+        bp = self._bg.pop(process_id, None)
+        if bp is not None:
+            _kill_process_group(bp.proc)
+            bp.release()
+            await _reap(bp.proc)
+
     async def _terminate(self, process_id: str) -> _BackgroundProcess:
         bp = self._known_process(process_id)
         if bp.proc.returncode is None:
@@ -1808,25 +1919,11 @@ def _brief(command: str, limit: int = 40) -> str:
 
 
 async def _drain_background(bp: _BackgroundProcess) -> None:
-    """Pump the merged output pipe into the buffer, then reap.
-
-    Runs for the process's whole life: an undrained pipe fills up and blocks
-    the child. Decodes incrementally so multi-byte UTF-8 sequences split
-    across chunks survive.
-    """
-    assert bp.proc.stdout is not None
-    decoder = codecs.getincrementaldecoder("utf-8")("replace")
-    try:
-        while True:
-            chunk = await bp.proc.stdout.read(65536)
-            if not chunk:
-                break
-            bp.buffer.append(decoder.decode(chunk))
-        bp.buffer.append(decoder.decode(b"", True))
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:  # noqa: BLE001 — a pipe error just ends the stream
-        logger.debug("background %s: output pipe closed (%s)", bp.id, exc)
+    """Wait for the process's output to end, then reap it."""
+    # A pipe error just ends that stream.
+    for error in await asyncio.gather(*bp.pumps, return_exceptions=True):
+        if isinstance(error, Exception):
+            logger.debug("background %s: output pipe closed (%s)", bp.id, error)
     bp.drained = True
     with contextlib.suppress(Exception):
         await bp.proc.wait()
@@ -1849,44 +1946,115 @@ async def _reap(proc: "asyncio.subprocess.Process") -> None:
         await asyncio.wait_for(proc.wait(), _REAP_GRACE)
 
 
-async def _communicate(proc: "asyncio.subprocess.Process") -> tuple[bytes, bytes, bool]:
-    """``proc.communicate()``, but done ``_REAP_GRACE`` after the shell exits.
+async def _pump(stream: asyncio.StreamReader, sink: Callable[[str], None]) -> None:
+    """Hand ``sink`` what one output pipe carries, as text, until it closes.
 
-    A process the command left behind (``server &``, a daemon) inherits the
-    pipes and may keep them open for good, so waiting for EOF alone could
-    outlast the command by up to its whole timeout. The flag says whether
-    the pipes were still held when reading stopped.
+    Decodes incrementally, so a multi-byte UTF-8 sequence split across reads
+    survives. Stopped early, it still hands over what it had begun to decode.
     """
-    assert proc.stdout is not None and proc.stderr is not None
-    out, err = bytearray(), bytearray()
-
-    async def drain(stream: asyncio.StreamReader, buf: bytearray) -> None:
-        while chunk := await stream.read(65536):
-            buf += chunk
-
-    readers = [
-        asyncio.create_task(drain(proc.stdout, out)),
-        asyncio.create_task(drain(proc.stderr, err)),
-    ]
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
     try:
+        while chunk := await stream.read(65536):
+            sink(decoder.decode(chunk))
+    finally:
+        sink(decoder.decode(b"", True))
+
+
+class _Capture:
+    """A foreground command's output: one reader per pipe from its start to
+    the end of the command — past a move to the background, where the same
+    readers go on.
+
+    ``stdout`` and ``stderr`` are what the command's own result reports.
+    ``ring``, when the command may be moved, holds the two together from the
+    start, in the order they were read.
+    """
+
+    def __init__(
+        self, proc: "asyncio.subprocess.Process", ring: _OutputRing | None
+    ) -> None:
+        assert proc.stdout is not None and proc.stderr is not None
+        self.proc = proc
+        self.ring = ring
+        self.stdout: list[str] = []
+        self.stderr: list[str] = []
+        self._apart = True
+        self.pumps = [
+            asyncio.create_task(_pump(proc.stdout, partial(self._keep, self.stdout))),
+            asyncio.create_task(_pump(proc.stderr, partial(self._keep, self.stderr))),
+        ]
+
+    def _keep(self, parts: list[str], text: str) -> None:
+        if self._apart:
+            parts.append(text)
+        if self.ring is not None:
+            self.ring.append(text)
+
+    def merge(self) -> None:
+        """Keep only ``ring`` from now on: a process that runs on has no
+        result for the two streams to go into."""
+        self._apart = False
+        self.stdout.clear()
+        self.stderr.clear()
+
+    async def wait(self, timeout: float | None) -> bool | None:
+        """Wait for the command, as ``proc.communicate()`` does, but only
+        ``_REAP_GRACE`` past the shell's exit: whether the pipes were still
+        held then. None when ``timeout`` ran out first: with the shell
+        running, or (without a ``ring``) with its leftovers holding a pipe.
+
+        A process the command left behind (``server &``, a daemon) inherits
+        the pipes and may keep them open for good, so waiting for EOF alone
+        could outlast the command by up to its whole timeout.
+
+        The deadline is checked here rather than by ``asyncio.wait_for``
+        around this: an exit and a timeout that arrive together must read as
+        the exit, and ``wait_for`` can lose a cancellation to its timeout
+        (Python 3.10).
+        """
+        proc, loop = self.proc, asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
         # Poll for the exit: asyncio's own wait() also waits for the pipes.
         # EOF, the usual case, still wakes this at once.
-        pending: set[asyncio.Task[None]] = set(readers)
+        pending: set[asyncio.Task[None]] = set(self.pumps)
         while pending and proc.returncode is None:
-            _, pending = await asyncio.wait(pending, timeout=0.1)
+            step = 0.1
+            if deadline is not None:
+                if deadline <= loop.time():
+                    return None
+                step = min(step, deadline - loop.time())
+            _, pending = await asyncio.wait(pending, timeout=step)
         if pending:
-            _, pending = await asyncio.wait(pending, timeout=_REAP_GRACE)
-        for task in readers:
+            grace = _REAP_GRACE
+            # Killed at the timeout, a command's leftovers get no more than
+            # it does; one that may be moved is not, as its shell is gone.
+            if self.ring is None and deadline is not None:
+                grace = min(grace, max(0.0, deadline - loop.time()))
+            _, pending = await asyncio.wait(pending, timeout=grace)
+            if pending and grace < _REAP_GRACE:
+                return None
+        for task in self.pumps:
             if task.done():
                 task.result()  # surface a read error
-        if not pending:
+        if not pending and proc.returncode is None:
             # EOF can beat the exit status; with the pipes closed, wait() is
             # the plain exit wait communicate() ends with.
-            await proc.wait()
-    finally:
-        for task in readers:
-            task.cancel()
-    return bytes(out), bytes(err), bool(pending)
+            exited = asyncio.ensure_future(proc.wait())
+            left = None if deadline is None else max(0.0, deadline - loop.time())
+            try:
+                await asyncio.wait({exited}, timeout=left)
+            finally:
+                exited.cancel()
+            if proc.returncode is None:
+                return None
+        return bool(pending)
+
+    async def stop(self) -> None:
+        """Stop reading, and wait until the readers have: ``stdout`` and
+        ``stderr`` are whole only after."""
+        for pump in self.pumps:
+            pump.cancel()
+        await asyncio.gather(*self.pumps, return_exceptions=True)
 
 
 def _kill_process_group(proc: "asyncio.subprocess.Process") -> None:

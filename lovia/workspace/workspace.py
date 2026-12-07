@@ -273,7 +273,8 @@ def render_instructions(
         # git repo brings its own conventions.
         scratch = (
             f"scratch and intermediate files go in '{facts.scratch}' (outside "
-            "the workspace and yours alone), and "
+            "the workspace; other chats here use it too, so pick names of "
+            "your own), and "
             if facts.scratch
             else "delete scratch files once done, "
         )

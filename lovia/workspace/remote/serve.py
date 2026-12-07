@@ -218,7 +218,10 @@ class _Server:
             return {
                 "sid": opened.id,
                 "root": root.as_posix(),
-                "facts": root_facts(root, writes=opened.policy.write != "deny"),
+                # The near side keeps facts by root, for every session at it:
+                # a read-only view must not take the scratch folder from a
+                # writable chat's prompt (the prompt names it only to writers).
+                "facts": root_facts(root),
             }
         session = self._sessions.get(sid or "")
         if session is None:

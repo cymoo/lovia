@@ -736,15 +736,16 @@ class LocalWorkspaceSession:
         return judged[1]
 
     def _remake_scratch(self, p: Path) -> None:
-        """Before a write makes ``p``'s parents: a scratch folder the system's
-        temp cleaning removed is made again privately (:func:`scratch_dir`),
-        never by that ``mkdir`` with the umask's modes."""
+        """Before a write into the scratch folder: its private base vouched
+        for again (:func:`scratch_dir`) — the system's temp cleaning may have
+        removed it since, and someone else made it again — and the folder made
+        again privately, never by the write's ``mkdir`` with the umask's modes."""
         scratch = self._scratch
-        if scratch is None or scratch.is_dir() or not p.is_relative_to(scratch):
+        if scratch is None or not p.is_relative_to(scratch):
             return
         if scratch_dir(self._root) != scratch:
             raise PermissionDeniedError(
-                f"The scratch folder could not be made again: {scratch.as_posix()}"
+                f"The scratch folder is not private to this account: {scratch.as_posix()}"
             )
 
     async def __aenter__(self) -> "LocalWorkspaceSession":

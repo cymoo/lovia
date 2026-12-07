@@ -33,6 +33,7 @@ from ...exceptions import UserError
 from ..errors import WorkspaceClosedError
 from ..local import LocalWorkspaceSession, root_facts
 from ..paths import complete_dirs
+from ..types import CommandResult
 from .wire import PROTOCOL, decode, encode, encode_error, frame, read_lines, unframe
 
 __all__ = ["main"]
@@ -84,6 +85,13 @@ class _Server:
         self._in, self._out = rpc_in, rpc_out
         self._sessions: dict[str, LocalWorkspaceSession] = {}
         self._tasks: dict[int, asyncio.Task[None]] = {}
+        # Commands a ``run`` request moved to the background, by request:
+        # (session id, process id). The near side cancels a request whose
+        # reply its caller did not take — one that may be on its way, or
+        # there already — and then nobody there knows the process. It cancels
+        # no request whose reply was taken, so an entry is kept for as long
+        # as its session.
+        self._moved: dict[int, tuple[str, str]] = {}
         self._closing: set[asyncio.Future[None]] = set()  # kept from the GC
         self._write_lock = asyncio.Lock()
 
@@ -151,6 +159,13 @@ class _Server:
                 task = self._tasks.get(int(params["id"]))
                 if task is not None:
                     task.cancel()
+                sid, process_id = self._moved.pop(int(params["id"]), ("", ""))
+                if sid in self._sessions:
+                    discard = asyncio.ensure_future(
+                        self._sessions[sid]._discard_process(process_id)
+                    )
+                    self._closing.add(discard)
+                    discard.add_done_callback(self._closing.discard)
             elif method == "set_policy" and session is not None:
                 session.set_policy(params["policy"])
         except Exception as exc:  # noqa: BLE001 — one bad message must not end them all
@@ -166,6 +181,10 @@ class _Server:
             result = await self._call(
                 message["method"], message.get("sid"), decode(message.get("params"))
             )
+            # Noted before anything is awaited: a cancel can land from the
+            # first await on.
+            if isinstance(result, CommandResult) and result.process_id:
+                self._moved[message["id"]] = (message["sid"], result.process_id)
             reply: dict[str, Any] = {"id": message["id"], "result": encode(result)}
         except asyncio.CancelledError:
             # The reply to a cancelled request still goes out (_send shields).
@@ -208,6 +227,7 @@ class _Server:
             raise WorkspaceClosedError(f"Workspace session {sid} is closed.")
         if method == "close":
             del self._sessions[session.id]
+            self._moved = {k: v for k, v in self._moved.items() if v[0] != session.id}
             await session.close()
             return None
         if method not in _SESSION_METHODS:

@@ -7,7 +7,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import './_english.mjs';
-import { builtinSummary } from '../../../lovia/web/static/js/render/builtin-views.js';
+import {
+  builtinSummary,
+  movedNote,
+  movedToBackground,
+} from '../../../lovia/web/static/js/render/builtin-views.js';
 import {
   registerToolCard,
   toolCardChain,
@@ -89,4 +93,32 @@ test("a deployer's tool card — even the '*' fallback — beats the built-in on
   assert.deepEqual(toolCardChain('write_file', 'summary').slice(0, 1), [any]);
   assert.equal(toolCardChain('write_file', 'summary').length, 2);
   assert.deepEqual(toolCardChain('order_status', 'summary'), [any]);
+});
+
+// What workspace/tools.py _render_moved writes (tests/web pins the regex).
+const HEAD = "moved to background as process bg-1a2b3c (pid 42) after 300s: still running. read_process_output('bg-1a2b3c') reads what it writes from here on; kill_process('bg-1a2b3c') stops it.";
+
+test('a command moved to the background at its timeout: its process, wait and output', () => {
+  assert.deepEqual(movedToBackground(`${HEAD}\n--- output so far ---\nbuilding\n50%`), {
+    id: 'bg-1a2b3c',
+    seconds: 300,
+    text: 'building\n50%',
+  });
+  // Older output dropped: the note stays with the output.
+  const dropped = '[... earlier output dropped: only the newest output is kept ...]';
+  assert.equal(movedToBackground(`${HEAD}\n--- output so far ---\n${dropped}\nz`)?.text, `${dropped}\nz`);
+  assert.deepEqual(movedToBackground(`${HEAD}\n(no output so far)`), { id: 'bg-1a2b3c', seconds: 300, text: '' });
+  const quick = movedToBackground('moved to background as process bg-1 (pid 7) after 2.5s: it has since exited with code 0.');
+  assert.deepEqual(quick, { id: 'bg-1', seconds: 2.5, text: '' });
+  // A backend that names no wait, and results that are something else.
+  assert.equal(movedToBackground('moved to background as process bg-1 (pid 7): still running.')?.seconds, null);
+  assert.equal(movedToBackground('started background process bg-1 (pid 7). read_process_output'), null);
+  assert.equal(movedToBackground('exit code: 0\nmoved to background as process bg-1 (pid 7)'), null);
+});
+
+test('the card says how long the command ran before it moved', () => {
+  assert.equal(movedNote(300), 'Moved to the background after 5 min');
+  assert.equal(movedNote(90), 'Moved to the background after 1.5 min');
+  assert.equal(movedNote(3), 'Moved to the background after 3 s');
+  assert.equal(movedNote(null), 'Moved to the background');
 });

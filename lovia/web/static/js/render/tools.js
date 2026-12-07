@@ -7,7 +7,7 @@
 // it as `data-status` — public, like `data-tool`, for deployer CSS.
 
 import { liftStep, relabelStep } from '../chat/activity.js';
-import { commandLine } from './builtin-views.js';
+import { commandLine, movedNote, movedToBackground } from './builtin-views.js';
 import { api } from '../core/api.js';
 import {
   BROKEN_KIND,
@@ -576,6 +576,8 @@ const STARTED_PROCESS = /^started background process (\S+) \(pid /;
  */
 function offerBackground(node, result, spawnId) {
   if (node.querySelector('.lv-tool-open-background')) return;
+  const moved = node.dataset.tool === 'shell' ? movedToBackground(result) : null;
+  if (moved) return offerMoved(node, moved);
   const id = node.dataset.tool === 'shell' ? STARTED_PROCESS.exec(result)?.[1] : null;
   if (!id && !spawnId) return;
   const open = toolActionBtn(id ? 'terminal' : 'bot', t(id ? 'bg.viewOutput' : 'bg.viewTask'));
@@ -588,6 +590,29 @@ function offerBackground(node, result, spawnId) {
     else store.emit('open-task', { spawnId });
   });
   node.querySelector('summary')?.appendChild(open);
+}
+
+/**
+ * A command moved to the background at its timeout says so on the card's
+ * line, where a folded card shows it too, and opens in the panel from there.
+ * @param {HTMLElement} node
+ * @param {{ id: string, seconds: number | null }} moved
+ */
+function offerMoved(node, moved) {
+  const row = document.createElement('span');
+  row.className = 'lv-tool-moved';
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'lv-tool-open-background';
+  open.textContent = t('bg.viewOutput');
+  open.addEventListener('click', (e) => {
+    // Inside <summary>: don't let the click also toggle the card.
+    e.preventDefault();
+    e.stopPropagation();
+    store.emit('open-process', { id: moved.id });
+  });
+  row.append(movedNote(moved.seconds), ' · ', open);
+  node.querySelector('summary')?.appendChild(row);
 }
 
 /**
@@ -618,7 +643,12 @@ export function setToolResult(node, result, isError, images, live = false, task)
   if (!isError) offerBackground(node, String(result ?? ''), task);
   const pre = /** @type {HTMLElement | null} */ (node.querySelector('.lv-tool-result'));
   if (!pre) return;
-  const { text, meta } = splitReadFileHeader(node, String(result ?? ''), isError);
+  const split = splitReadFileHeader(node, String(result ?? ''), isError);
+  const { meta } = split;
+  // A moved command's card line says what its result's first line does: the
+  // body is the output alone.
+  const moved = !isError && node.dataset.tool === 'shell' ? movedToBackground(split.text) : null;
+  const text = moved ? moved.text : split.text;
   if (!text.trim() || (!isError && isPlainEdit(node, text))) {
     pre.style.display = 'none';
     node.querySelector('.lv-tool-result-meta')?.remove();

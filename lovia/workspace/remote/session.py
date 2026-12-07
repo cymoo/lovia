@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from ...approvals import Verdict
 from ..errors import WorkspaceClosedError, WorkspaceDisconnectedError
@@ -174,13 +174,19 @@ class RemoteWorkspaceSession:
         cwd: str = ".",
         timeout: float | None = None,
         env: Mapping[str, str] | None = None,
+        on_timeout: Literal["kill", "background"] = "kill",
     ) -> CommandResult:
+        # A command the far side moved to the background stays tied to this
+        # request there: a cancel that lands before the reply is taken here
+        # (``_Connection.call``) stops it, so no process is left that the
+        # caller never heard of.
         return await self._call(
             "run",
             command=command,
             cwd=cwd,
             timeout=timeout,
             env=dict(env) if env is not None else None,
+            on_timeout=on_timeout,
         )
 
     async def spawn(

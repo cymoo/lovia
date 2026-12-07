@@ -176,7 +176,14 @@ class WorkspaceSession(Protocol):
         timeout: float | None = None,
         env: Mapping[str, str] | None = None,
     ) -> CommandResult:
-        """Run a one-shot, non-interactive shell command."""
+        """Run a one-shot, non-interactive shell command.
+
+        A ``run`` may also take ``on_timeout="background"`` (the local and
+        remote sessions do): a command still running at the timeout then
+        goes on as a background process, as if ``spawn`` had started it, and
+        the result names it (``process_id``) with its output so far, counted
+        as read. The shell tool passes it only to a ``run`` that names it.
+        """
         ...
 
     async def spawn(

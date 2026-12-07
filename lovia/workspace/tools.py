@@ -29,7 +29,7 @@ from ..approvals import Verdict, merge_verdicts
 from ..exceptions import ToolError
 from ..parts import ContentPart, ImagePart, TextPart, image_mime, sniff_image_mime
 from ..run_context import RunContext
-from ..tools.base import PermissionFn, tool
+from ..tools.base import PermissionFn, output_limit, tool
 from ..transcript import InputEntry, TranscriptEntry
 from .errors import FileTooLargeError, WorkspaceError
 from .protocol import WorkspaceSession
@@ -527,6 +527,8 @@ def _render_command_result(result: Any, ctx: RunContext[Any]) -> Any:
         )
     if not isinstance(result, CommandResult):
         return result
+    if result.process_id:
+        return _render_moved(result)
     if result.timed_out:
         return f"command timed out\n{result.stderr}".strip()
     parts = [f"exit code: {result.exit_code}"]
@@ -542,6 +544,45 @@ def _render_command_result(result: Any, ctx: RunContext[Any]) -> Any:
     return "\n".join(parts)
 
 
+_EARLIER_DROPPED = "[... earlier output dropped: only the newest output is kept ...]"
+
+
+def _render_moved(result: CommandResult) -> str:
+    """A command moved to the background at its timeout.
+
+    The process id comes first, where no clipping of the result reaches it:
+    the web UI reads it there (``web/api/sessions.py``, ``render/tools.js``),
+    as it does the id of a started one. The output is cut to what the call
+    may return, newest kept, like a read.
+    """
+    pid = result.process_id
+    head = f"moved to background as process {pid} (pid {result.pid})"
+    if result.timeout is not None:
+        seconds = float(result.timeout)
+        head += f" after {int(seconds) if seconds.is_integer() else seconds}s"
+    if result.exit_code is None:
+        head += (
+            f": still running. read_process_output('{pid}') reads what it "
+            f"writes from here on; kill_process('{pid}') stops it."
+        )
+    else:
+        head += f": it has since exited with code {result.exit_code}."
+    body = result.stdout.rstrip("\n")
+    if not body.strip():
+        return f"{head}\n(no output so far)"
+    label = "--- output so far ---"
+    dropped = result.truncated
+    limit = output_limit()
+    if limit is not None:
+        # Room for the notice only where there is one: the cursor has moved
+        # past whatever is cut, so cutting more than needed loses it.
+        room = limit - len(head) - len(label) - 2
+        if dropped or len(body) > room:
+            room = max(0, room - len(_EARLIER_DROPPED) - 1)
+            body, dropped = body[max(0, len(body) - room) :], True
+    return "\n".join([head, label, *([_EARLIER_DROPPED] if dropped else []), body])
+
+
 @tool(
     name="shell",
     description=(
@@ -552,9 +593,12 @@ def _render_command_result(result: Any, ctx: RunContext[Any]) -> Any:
         "command with && (or set cwd=).\n"
         "- No TTY and no interactive input: never run editors, REPLs, or "
         "anything that prompts (use non-interactive flags like --yes "
-        "instead). A foreground command is killed at the timeout; a process "
-        "it leaves running (cmd &) that keeps its output open is killed once "
-        "it exits.\n"
+        "instead). A process a foreground command leaves running (cmd &) "
+        "that keeps its output open is killed once the command exits.\n"
+        "- A command still running at its timeout is moved to the background "
+        "rather than killed, where the workspace supports that: the result "
+        "gives its process id and its output so far, and from then on it is "
+        "a background process like one started with background=true.\n"
         "- background=true starts the command as a background process and "
         "returns its process id immediately — the way to run dev servers, "
         "watchers, and long builds or test runs. Check it with "
@@ -590,7 +634,10 @@ async def shell(
         Field(
             default=None,
             ge=1,
-            description="Override timeout in seconds (ignored with background=true).",
+            description=(
+                "Seconds to wait for the command, in place of the "
+                "workspace's default (ignored with background=true)."
+            ),
         ),
     ] = None,
     background: Annotated[
@@ -623,7 +670,26 @@ async def shell(
     session = require_workspace(ctx)
     if background:
         return await session.spawn(command, cwd=cwd)
+    # Returned as awaited, with nothing in between: a command moved to the
+    # background is known by this result alone.
+    if _takes_on_timeout(session.run):
+        # Not part of the WorkspaceSession protocol, which custom sessions
+        # implement as it was: hence the check, and Any.
+        run: Any = session.run
+        moved: CommandResult = await run(
+            command, cwd=cwd, timeout=timeout, on_timeout="background"
+        )
+        return moved
     return await session.run(command, cwd=cwd, timeout=timeout)
+
+
+def _takes_on_timeout(run: Any) -> bool:
+    """Whether a session's ``run`` names ``on_timeout``: a custom backend
+    need not, and goes on killing at the timeout."""
+    try:
+        return "on_timeout" in inspect.signature(run).parameters
+    except (TypeError, ValueError):  # a callable that shows no signature
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -654,8 +720,9 @@ def _render_process_output(result: Any, ctx: RunContext[Any]) -> Any:
 @tool(
     name="read_process_output",
     description=(
-        "Read new output from a background process started with "
-        "shell(background=true).\n"
+        "Read new output from a background process: one started with "
+        "shell(background=true), or a shell command moved to the background "
+        "at its timeout.\n"
         "- Returns everything the process wrote since the last read (stdout "
         "and stderr merged), plus its status: running, or exited with its "
         "exit code.\n"
@@ -672,7 +739,7 @@ def _render_process_output(result: Any, ctx: RunContext[Any]) -> Any:
 )
 async def read_process_output(
     ctx: RunContext[Any],
-    process_id: Annotated[str, "Process id returned by shell(background=true)."],
+    process_id: Annotated[str, "Process id a shell call returned."],
 ) -> ProcessOutput:
     return await require_workspace(ctx).read_process_output(process_id)
 
@@ -745,7 +812,8 @@ def _process_reminder(statuses: list[ProcessStatus]) -> list[TranscriptEntry] | 
 @tool(
     name="kill_process",
     description=(
-        "Kill a background process started with shell(background=true).\n"
+        "Kill a background process: one started with shell(background=true), "
+        "or a shell command moved to the background at its timeout.\n"
         "- Kills the whole process group (children included) and returns its "
         "final status plus any unread output.\n"
         "- Killing an already-exited process is not an error: it reports how "
@@ -764,6 +832,6 @@ def _process_reminder(statuses: list[ProcessStatus]) -> list[TranscriptEntry] | 
 )
 async def kill_process(
     ctx: RunContext[Any],
-    process_id: Annotated[str, "Process id returned by shell(background=true)."],
+    process_id: Annotated[str, "Process id a shell call returned."],
 ) -> ProcessOutput:
     return await require_workspace(ctx).kill_process(process_id)

@@ -77,6 +77,9 @@ class _Watch:
     titles: dict[str, str] = field(default_factory=dict)
     # Added to the session's times to make them this machine's.
     skew: float | None = None
+    # The command last told of and when, by this clock, it started: what
+    # ``skew`` is measured by.
+    told: tuple[str, float] | None = None
     # Whether to keep looking, and whether a mark came while a look was under
     # way (which may have missed what the mark was for).
     active: bool = False
@@ -157,11 +160,16 @@ class ProcessWatcher:
             task.cancel()
         await asyncio.gather(*notices, return_exceptions=True)
 
-    def mark(self, session_id: str, *, started: str = "", title: str = "") -> None:
+    def mark(
+        self, session_id: str, *, started: str = "", title: str = "", age: float = 0.0
+    ) -> None:
         """Something in the chat's workspace session may have changed:
-        perhaps command ``started`` started, to do ``title``."""
+        perhaps command ``started`` started, to do ``title``, ``age`` seconds
+        ago (one moved to the background at its timeout)."""
         watch = self._watch(session_id)
         if watch is not None:
+            if started and watch.skew is None:
+                watch.told = (started, time.time() - age)
             if started and title:
                 watch.titles[started] = title
                 if started in watch.known:  # seen, and listed, before its title
@@ -228,12 +236,18 @@ class ProcessWatcher:
         if not listed:
             return []
         if watch.skew is None:
-            skew = 0.0
-            if isinstance(watch.session, RemoteWorkspaceSession):
-                # Told of it right after it started, so that is about now.
-                ahead = time.time() - listed[-1].started_at
-                skew = ahead if abs(ahead) > _SAME_CLOCK else 0.0
-            watch.skew = skew
+            if not isinstance(watch.session, RemoteWorkspaceSession):
+                watch.skew = 0.0
+            elif watch.told is not None:
+                # Only by a command told of: the newest listed may be one
+                # moved to the background at its timeout, long after it
+                # started, whose word has yet to come. Until then, times are
+                # shown as the host gives them.
+                process_id, started_at = watch.told
+                for s in listed:
+                    if s.process_id == process_id:
+                        ahead = started_at - s.started_at
+                        watch.skew = ahead if abs(ahead) > _SAME_CLOCK else 0.0
         if not watch.skew:
             return listed
         return [

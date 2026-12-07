@@ -101,8 +101,8 @@ the directory you started from; `lovia web ~/code/app` picks another.
 *A profile charted in the chat, the fix it wrote, and on the right what is
 still running in the background: two tasks and two commands.*
 
-- **It works in your folders.** It reads and edits files, runs commands,
-  searches the web, keeps a plan, and hands independent work to background
+- **It works in your folders.** It reads and edits files, runs commands (one
+  that outlives its timeout carries on in the background), searches the web, keeps a plan, and hands independent work to background
   subagents. When a subagent reports or messages mid-run, or a background
   command exits, the chat
   picks the work up again on its own (one stopped at its turn or budget limit

@@ -51,7 +51,7 @@ from ..transcript import (
     entry_to_dict,
     input_to_entries,
 )
-from ..workspace import ProcessOutput, ProcessStart, workspace_of
+from ..workspace import CommandResult, ProcessOutput, ProcessStart, workspace_of
 from .attachments import attachments_for_run
 from .api.serialization import (
     Run,
@@ -139,6 +139,20 @@ def _described(arguments: str | None) -> str:
     title = args.get("description") if isinstance(args, dict) else None
     # A title, not a page: the record keeps it on its first line.
     return " ".join(title.split())[:200] if isinstance(title, str) else ""
+
+
+def _told_of_commands(result: object) -> tuple[str, float] | None:
+    """What a tool result says of the session's background commands: the one
+    it put there (``""``: none) and how long that had run. None when it says
+    nothing of them."""
+    if isinstance(result, ProcessStart):
+        return result.process_id, 0.0
+    if isinstance(result, ProcessOutput):
+        return "", 0.0
+    if isinstance(result, CommandResult) and result.process_id:
+        # Moved there at its timeout, which is how long it had run.
+        return result.process_id, result.timeout or 0.0
+    return None
 
 
 def _queued_entry(item: Injected) -> JsonObject:
@@ -945,14 +959,14 @@ class RunController:
         return started[-1] if started else None
 
     def _publish(self, ev: events.Event) -> None:
-        if isinstance(ev, events.ToolCallCompleted) and isinstance(
-            ev.result, (ProcessStart, ProcessOutput)
+        if isinstance(ev, events.ToolCallCompleted) and (
+            told := _told_of_commands(ev.result)
         ):
-            started = (
-                ev.result.process_id if isinstance(ev.result, ProcessStart) else ""
-            )
             self.deps.processes.mark(
-                self.session_id, started=started, title=_described(ev.call.arguments)
+                self.session_id,
+                started=told[0],
+                title=_described(ev.call.arguments),
+                age=told[1],
             )
         self._ingest(ev)
         self.hub.publish(ev)

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
+from dataclasses import replace
 
 import pytest
 
 from lovia.exceptions import ToolError
 from lovia.run_context import RunContext
-from lovia.tools.base import render_tool_result
-from lovia.workspace import LocalWorkspaceSession, WorkspaceLimits
+from lovia.tools.base import _output_limit, render_tool_result
+from lovia.workspace import LocalWorkspaceSession, WorkspaceLimits, WorkspaceSession
 from lovia.workspace.types import (
     CommandResult,
     DirEntry,
@@ -483,6 +485,80 @@ def test_render_success_forms_the_web_card_reads() -> None:
 def test_render_command_result_timeout() -> None:
     res = CommandResult(exit_code=None, stdout="", stderr="killed", timed_out=True)
     assert _render_command_result(res, _ctx(None)) == "command timed out\nkilled"
+
+
+def test_a_moved_command_reads_as_its_process_first() -> None:
+    def moved(**kw) -> str:
+        fields = {"exit_code": None, "stdout": "", "stderr": "", "timed_out": True}
+        res = CommandResult(**(fields | {"process_id": "bg-1", "pid": 7} | kw))
+        return _render_command_result(res, _ctx(None))
+
+    assert moved(timeout=300.0, stdout="a\nb\n") == (
+        "moved to background as process bg-1 (pid 7) after 300s: still running. "
+        "read_process_output('bg-1') reads what it writes from here on; "
+        "kill_process('bg-1') stops it.\n--- output so far ---\na\nb"
+    )
+    quiet = moved(timeout=2.5)
+    assert "(pid 7) after 2.5s: still running." in quiet
+    assert quiet.endswith("stops it.\n(no output so far)")
+    # An exit the move itself read is told, not "still running".
+    assert moved(timeout=1.0, exit_code=3, stdout="x").startswith(
+        "moved to background as process bg-1 (pid 7) after 1s: it has since "
+        "exited with code 3.\n"
+    )
+
+
+def test_a_moved_commands_output_fits_its_room_newest_kept() -> None:
+    res = CommandResult(
+        exit_code=None,
+        stdout="".join(f"line {n}\n" for n in range(1000)),
+        stderr="",
+        timed_out=True,
+        timeout=1.0,
+        process_id="bg-1",
+        pid=7,
+    )
+    token = _output_limit.set(400)
+    try:
+        text = _render_command_result(res, _ctx(None))
+    finally:
+        _output_limit.reset(token)
+    assert len(text) <= 400
+    assert text.startswith("moved to background as process bg-1 (pid 7)")
+    assert "earlier output dropped" in text and text.endswith("line 999")
+    # A snapshot that already dropped some says so with room to spare.
+    small = _render_command_result(replace(res, stdout="z", truncated=True), _ctx(None))
+    assert "earlier output dropped" in small and small.endswith("\nz")
+    # Output that fits exactly is all kept: no room went to a notice.
+    whole = _render_command_result(replace(res, stdout="abc"), _ctx(None))
+    token = _output_limit.set(len(whole))
+    try:
+        assert _render_command_result(replace(res, stdout="abc"), _ctx(None)) == whole
+    finally:
+        _output_limit.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_shell_asks_to_move_only_a_session_that_can() -> None:
+    calls: list[dict] = []
+
+    class Plain:  # a custom backend from before on_timeout
+        async def run(self, command, *, cwd=".", timeout=None, env=None):
+            calls.append({"command": command, "timeout": timeout})
+            return CommandResult(exit_code=0, stdout="hi\n", stderr="")
+
+    class Able(Plain):
+        async def run(
+            self, command, *, cwd=".", timeout=None, env=None, on_timeout="kill"
+        ):
+            calls.append({"on_timeout": on_timeout})
+            return CommandResult(exit_code=0, stdout="hi\n", stderr="")
+
+    # The protocol custom sessions implement stays as it was.
+    assert "on_timeout" not in inspect.signature(WorkspaceSession.run).parameters
+    assert (await shell.invoke({"command": "x", "timeout": 5}, _ctx(Plain()))).ok
+    await shell.invoke({"command": "x"}, _ctx(Able()))
+    assert calls == [{"command": "x", "timeout": 5}, {"on_timeout": "background"}]
 
 
 # ---------------------------------------------------------------------------

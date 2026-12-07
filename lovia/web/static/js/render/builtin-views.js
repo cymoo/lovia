@@ -123,6 +123,38 @@ export function commandLine(args) {
   return line && `$ ${line}`;
 }
 
+// What shell answers for a command it moved to the background at its timeout
+// (workspace/tools.py _render_moved): tests/web pins it.
+const MOVED_PROCESS = /^moved to background as process (\S+) \(pid \d+\)(?: after (\d+(?:\.\d+)?)s)?/;
+
+/**
+ * A shell result that says its command was moved to the background: the
+ * process, how long the call had waited, and the output that came before.
+ * @param {string} result
+ * @returns {{ id: string, seconds: number | null, text: string } | null}
+ */
+export function movedToBackground(result) {
+  const m = MOVED_PROCESS.exec(result);
+  if (!m) return null;
+  const nl = result.indexOf('\n');
+  const text = nl < 0 ? '' : result.slice(nl + 1).replace(/^--- output so far ---\n/, '');
+  return {
+    id: m[1],
+    seconds: m[2] ? Number(m[2]) : null,
+    text: text === '(no output so far)' ? '' : text,
+  };
+}
+
+/**
+ * "Moved to the background after 5 min".
+ * @param {number | null} seconds
+ */
+export function movedNote(seconds) {
+  if (seconds === null) return t('bg.moved');
+  if (seconds < 60) return t('bg.movedSec', { n: seconds });
+  return t('bg.movedMin', { n: Math.round(seconds / 6) / 10 });
+}
+
 /**
  * The chat a start_session call opened, from its result.
  * @param {string | undefined} result

@@ -156,7 +156,7 @@ policy = replace(WorkspacePolicy.coding(), read_outside="deny", allow_shell=Fals
 | `grep_files` | regex，每文件和总匹配数上限 | 是 |
 | `write_file` | `create_only=True` 拒绝覆盖 | **屏障** |
 | `edit_file` | 精确子串替换；0 或 >1 匹配时失败，除非 `replace_all`；兼容 CRLF | **屏障** |
-| `shell` | `cwd` 和每次调用 `timeout`（默认 300s）；`background=true` 改为启动后台进程；可选 `description` —— 给用户看的一句话说明，UI 展示、策略忽略 | **屏障** |
+| `shell` | `cwd` 和每次调用 `timeout`（默认 300s；届时仍在运行的命令转入后台）；`background=true` 改为启动后台进程；可选 `description` —— 给用户看的一句话说明，UI 展示、策略忽略 | **屏障** |
 | `read_process_output` | 增量读取后台进程输出及状态 | 是 |
 | `kill_process` | 杀掉后台进程的整个 process group | **屏障** |
 
@@ -186,7 +186,10 @@ shell 执行细节：命令通过系统 shell 运行，默认使用**最小环�
 `inherit_env=True` 才继承完整环境，`env=` 可加特定变量）。一条命令最多运行 `shell_timeout` 秒
 （`Workspace.local(shell_timeout=300)`；`None` 表示不限），调用时自带 `timeout` 的除外。超时报告 `timed_out=True`，
 并连同后代进程一起终止：POSIX 下终止新建的整个 process group，Windows 下终止整棵进程树
-（`taskkill /T`）。前台命令在 shell 退出时也随之结束：如果它启动的进程（`server &`、守护进程）
+（`taskkill /T`）。`shell` 工具请求的是另一种结果 `run(..., on_timeout="background")`：
+超时时仍在运行的命令转为[后台进程](#后台进程)继续运行（同一个进程，输出完整保留），结果给出它的
+`process_id` 和到此为止的输出（stdout 与 stderr 合并，计为已读）。`run` 不接受 `on_timeout`
+的自定义 session 仍在超时时终止命令，自定义 `ShellExecutor` 也一样。前台命令在 shell 退出时也随之结束：如果它启动的进程（`server &`、守护进程）
 两秒后仍占着输出，调用会停止读取、终止命令剩下的进程，并在 `stderr` 中注明；长期运行的进程请用
 `background=true` 启动。重定向了输出的残留进程（`nohup x >log 2>&1 &`）不受跟踪，会继续运行，
 `close()` 之后也不例外。
@@ -218,6 +221,9 @@ process id —— 这是运行 dev server、watcher、长构建/长测试的方�
   错误信息里列出当前存活的 id（没有单独的 list 工具）。
 - `kill_process(process_id)` 杀掉整个 process group（包括子进程）并返回最后的输出尾部。
   后台进程没有超时；它们随 session 一起消亡（`close()` 收割所有 process group）。
+- 超过超时仍在运行的前台 `shell` 命令也会成为后台进程（见上文）：结果写作
+  `moved to background as process <id> (pid …) after 300s: still running…`，后面是到此为止的输出；
+  之后的读取、终止和退出通告都与其他后台进程相同。
 - 每一轮都有一条临时**状态提醒**（与 todo 重新展示相同的视图注入机制——不落 transcript、
   不累积）：让运行中的进程保持在模型视野里，并持续通告某次退出，直到
   `read_process_output`/`kill_process` 把结果交付给模型为止。于是 dev server 崩溃后
@@ -365,7 +371,7 @@ await box.aclose()
 - **命令门禁不是 sandbox。** 它是尽力而为的词法门禁；解释器和命令替换可以绕过它。任何安全关键场景
   都需要 `ShellExecutor` 或隔离主机。文档和生成的 system prompt 都会明确说明这一点。
 - **`denied_paths` 胜过一切，包括你自己的 `readable=` 授权。** 调试“为什么读不了”前，先看优先级。
-- **被取消的 `shell` 调用可能留下半完成状态。** 超时时会杀掉 process group，但运行级取消如果发生在审批后、
+- **被取消的 `shell` 调用可能留下半完成状态。** 取消时会杀掉 process group（超时则改为转入后台），但运行级取消如果发生在审批后、
   完成前，就和任何[同步工具取消](tools.md#使用建议)一样：副作用可能仍然发生。恢复时不会再执行它，
   模型会被告知结果未知（见[被打断的调用](tools.md#被打断的调用与-idempotent)）。
 - **后台进程随 session 存亡。** `close()` 时被杀掉，checkpoint 恢复也不会还原——用

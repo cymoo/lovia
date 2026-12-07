@@ -216,11 +216,14 @@ class Site:
         chat: str,
         command: str,
         description: str | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any]:
-        """Have the assistant of ``chat`` start ``command`` in the background;
-        returns its row once it is listed."""
+        """Have the assistant of ``chat`` start ``command`` in the background
+        — or, given a ``timeout``, run it to be moved there at that; returns
+        its row once it is listed."""
         word = f"cmd-{token()}"
-        args: dict[str, Any] = {"command": command, "background": True}
+        args: dict[str, Any] = {"command": command}
+        args |= {"background": True} if timeout is None else {"timeout": timeout}
         if description is not None:
             args["description"] = description
         before = {p["process_id"] for p in self._processes_or_none(chat)}

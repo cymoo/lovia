@@ -181,6 +181,11 @@ def test_approving_by_mouse_runs_the_call_and_leaves_a_badge(
     expect(reply(page)).to_have_text("Made.")
     expect(row.locator(".lv-tool-result")).to_have_text("exit code: 0\n(no output)")
     assert len(sent) == 1
+    # A reload draws the same badge, from what the server kept.
+    open_app(page, site.url, wait_for_session(page))
+    again = rows(page).first
+    expect(badge(again)).to_have_text("Approved")
+    expect(badge(again)).not_to_have_attribute("title", re.compile("."))
 
 
 @pytest.mark.parametrize(
@@ -223,7 +228,10 @@ def test_denying_tells_the_model_and_the_row_why(
     expect(row.locator(".lv-tool-result")).to_have_text(denial)
     # A reload reads the call from the history: refused, and why.
     open_app(page, site.url, wait_for_session(page))
-    expect(rows(page).first.locator(".lv-tool-result")).to_have_text(denial)
+    row = rows(page).first
+    expect(row.locator(".lv-tool-result")).to_have_text(denial)
+    expect(badge(row)).to_have_text("Denied")
+    expect(badge(row)).to_have_attribute("title", title)
     expect(card(page)).to_have_count(0)
 
 
@@ -385,6 +393,14 @@ def test_always_allow_picks_scopes_and_a_later_call_needs_no_card(
         "title", "touch is allowed for this chat — click to manage"
     )
     expect(second.locator(".lv-tool-result")).to_have_text("exit code: 0\n(no output)")
+    # After a reload: both still say how they were allowed.
+    open_app(page, site.url, wait_for_session(page))
+    expect(badge(rows(page).nth(0))).to_have_text("Approved")
+    auto = badge(rows(page).nth(1))
+    expect(auto).to_have_text("Auto-approved")
+    expect(auto).to_have_attribute(
+        "title", "touch is allowed for this chat — click to manage"
+    )
 
 
 def test_the_grants_dialog_lists_and_revokes_what_is_remembered(

@@ -244,6 +244,46 @@ export const outcomeText = (outcome) => t(OUTCOME_TEXT[outcome][1]);
 export const ranAfter = (outcome) => outcome === 'approve' || outcome === 'auto';
 
 /**
+ * A call's badge, as its tool row shows it: the outcome, its tooltip, and the
+ * tool (a provider may reuse a call id for another call).
+ * @typedef {{ name: string, outcome: ApprovalOutcome, title: string }} ApprovalBadge
+ */
+
+/**
+ * How the server kept a settled approval (a chat detail's `approvals`), as
+ * the badge the live page drew for it.
+ * @param {{ name: string, outcome: ApprovalOutcome, cause?: string | null, reason?: string, scopes?: string[] }} rec
+ * @returns {ApprovalBadge}
+ */
+export function recordedBadge({ name, outcome, cause, reason, scopes = [] }) {
+  let title = ranAfter(outcome) ? '' : outcomeText(outcome);
+  if (cause === 'policy') title = t('approval.byMode');
+  else if (outcome === 'auto') {
+    title = t('approval.autoTitle', { scope: scopes.length ? scopeList(scopes) : name });
+  } else if (outcome === 'deny' && reason) title = t('approval.deniedWhy', { reason });
+  return { name, outcome, title };
+}
+
+/**
+ * Which drawn call each badge goes on, by the call itself: the last one under
+ * its id — the latest settlement is the one kept — and only one of its tool.
+ * @param {any[]} entries The history, as GET /api/sessions/{id} gives it.
+ * @param {Map<string, ApprovalBadge>} badges by call id
+ * @returns {Map<object, ApprovalBadge>}
+ */
+export function badgedCalls(entries, badges) {
+  /** @type {Map<string, object>} */
+  const last = new Map();
+  for (const it of entries) {
+    for (const call of (it.role === 'assistant' && it.tool_calls) || []) {
+      const badge = badges.get(call.id);
+      if (badge && (!badge.name || badge.name === call.name)) last.set(call.id, call);
+    }
+  }
+  return new Map([...last].map(([id, call]) => [call, /** @type {ApprovalBadge} */ (badges.get(id))]));
+}
+
+/**
  * The approvals the chat `chatId` should offer for its tasks, by
  * `${task}:${call}`: each of its tasks whose live run waits on one (the runs
  * snapshot's `pending_approval`), less one already answered here. A task

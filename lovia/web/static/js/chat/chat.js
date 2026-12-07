@@ -58,8 +58,10 @@ import {
 import {
   approvalOutcome,
   askedTool,
+  badgedCalls,
   outcomeText,
   ranAfter,
+  recordedBadge,
   scopeList,
 } from './approvals/approvals.js';
 import { BlockStream } from './stream-blocks.js';
@@ -842,10 +844,33 @@ function decideApproval(id, outcome, title) {
     if (hadFocus) promptEl.focus({ preventScroll: true });
   }
   if (outcome !== 'auto') announce(outcomeText(outcome));
+  keepBadge(id, entry);
   // A call that ran gets its row when it starts, and appendTool adds the
   // badge; a refused one gets its row from resolveApproval.
   const row = findToolNode(id);
   if (row) setApprovalBadge(row, entry);
+}
+
+// The badges of the chat on screen by call id, for its history to draw: what
+// the server kept (its detail's `approvals`) and what was decided here since.
+// Unlike store.approvals they outlive a redraw — a re-attach snapshot brings
+// none.
+/** @type {{ sessionId: string | null, byCall: Map<string, import('./approvals/approvals.js').ApprovalBadge> }} */
+let _badges = { sessionId: null, byCall: new Map() };
+
+/** @param {string | null} sessionId */
+function badgesOf(sessionId) {
+  if (_badges.sessionId !== sessionId) _badges = { sessionId, byCall: new Map() };
+  return _badges.byCall;
+}
+
+/** @param {string} id @param {{ call: { name: string }, outcome?: any, title?: string }} entry */
+function keepBadge(id, entry) {
+  badgesOf(store.sessionId).set(id, {
+    name: entry.call.name,
+    outcome: entry.outcome,
+    title: entry.title ?? '',
+  });
 }
 
 /**
@@ -875,6 +900,7 @@ function noteRemembered(id, text) {
   const entry = store.approvals.get(id);
   if (entry?.outcome !== 'approve') return;
   entry.title = text;
+  keepBadge(id, entry);
   const row = findToolNode(id);
   if (row) setApprovalBadge(row, entry);
 }
@@ -1259,11 +1285,16 @@ store.on('runs-changed', () => {
 /**
  * Replace the transcript with a session's history entries (paged internally).
  * @param {any[]} entries Transcript entries from the session API.
- * @param {import('./history-window.js').HistoryTail | null} [tail]
+ * @param {(import('./history-window.js').HistoryTail & { approvals?: Record<string, any> }) | null} [tail]
  *   The session detail the entries came in: what its last run left under
- *   them is drawn too (drawHistoryTail).
+ *   them is drawn too (drawHistoryTail), its calls with their approvals'
+ *   badges.
  */
 export function renderHistory(entries, tail = null) {
+  const badges = badgesOf(store.sessionId);
+  for (const [id, rec] of Object.entries(tail?.approvals ?? {})) {
+    badges.set(id, recordedBadge(rec));
+  }
   loadHistory(viewHistory, entries, tail, { streaming: !!store.streaming });
   emitHistoryTouches(viewHistory.entries);
   renderHistoryWindow({ stickBottom: true });
@@ -1402,6 +1433,7 @@ function renderHistoryWindow({ stickBottom }) {
     }
   }
   showPlan(plan, { update: false, lastTurn });
+  const badged = badgedCalls(entries, badgesOf(store.sessionId));
 
   setUserTurns(userTurns);
   let userIdx = userTurnsBefore; // keys writesByReply too
@@ -1479,6 +1511,8 @@ function renderHistoryWindow({ stickBottom }) {
           if (planCalls.has(call)) markPlanRow(toolKey(node));
           // Attached first, so a UI component renders into a laid-out card.
           appendBubbleContent(currentBubble, node);
+          const badge = badged.get(call);
+          if (badge) setApprovalBadge(node, badge);
           // Same renderer as the live path: highlighting, error styling, and
           // the copy/expand actions all match. A call with no result yet stays
           // running (its empty <pre> is hidden by CSS).

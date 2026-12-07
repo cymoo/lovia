@@ -128,6 +128,8 @@ async def test_a_denial_reaches_the_model_on_resume() -> None:
     app = _app(_agent(provider, runs), suspend_after=0.2)
     async with _client(app) as ac:
         await _suspend(ac)
+        # Waiting is not settled: the card has no outcome to keep yet.
+        assert (await ac.get("/api/sessions/s1")).json()["approvals"] == {}
         res = await ac.post(
             "/api/chat/approve",
             json={
@@ -139,6 +141,8 @@ async def test_a_denial_reaches_the_model_on_resume() -> None:
         )
         assert res.json()["resumed"] is True
         await _wait_run(ac, "s1", gone=True)
+        kept = (await ac.get("/api/sessions/s1")).json()["approvals"]["c1"]
+        assert (kept["outcome"], kept["reason"]) == ("deny", "open a PR instead")
     assert runs == []
     assert any("not approved: open a PR instead" in t for t in _texts(provider))
 

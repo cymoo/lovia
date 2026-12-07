@@ -10,10 +10,12 @@ import {
   approvalHeading,
   approvalOutcome,
   askedTool,
+  badgedCalls,
   badgeText,
   outcomeText,
   pendingTaskApprovals,
   ranAfter,
+  recordedBadge,
   scopeLabel,
   scopeList,
   scopePick,
@@ -133,6 +135,39 @@ test('the badge names the outcome; only a call that ran gets its own row', () =>
     ['approve', 'auto', 'deny', 'cancel'].map(ranAfter),
     [true, true, false, false],
   );
+});
+
+test('a kept outcome reads as the badge the live page drew', () => {
+  const rec = (outcome, more = {}) => recordedBadge({ name: 'shell', outcome, ...more });
+  assert.deepEqual(rec('approve', { cause: 'user' }), {
+    name: 'shell',
+    outcome: 'approve',
+    title: '',
+  });
+  assert.equal(rec('deny', { cause: 'user' }).title, '✕ Denied');
+  assert.equal(rec('deny', { cause: 'user', reason: 'use a PR' }).title, 'Reason: use a PR');
+  assert.equal(rec('cancel', { cause: 'cancel' }).title, 'The run was stopped');
+  assert.match(rec('deny', { cause: 'policy' }).title, /permission mode/);
+  assert.match(rec('auto', { scopes: ['shell:git push'] }).title, /git push.*allowed/);
+  assert.match(rec('auto').title, /^shell is allowed/);
+});
+
+test("a kept outcome goes on the last call under its id, and only one of its tool", () => {
+  const first = { id: 'call_0', name: 'shell' };
+  const again = { id: 'call_0', name: 'shell' };
+  const other = { id: 'call_1', name: 'read_file' };
+  const entries = [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', tool_calls: [first, other] },
+    { role: 'assistant', tool_calls: [again] },
+  ];
+  const badge = (name) => ({ name, outcome: 'approve', title: '' });
+  const badges = new Map([
+    ['call_0', badge('shell')],
+    ['call_1', badge('shell')], // another tool's: not this call's
+    ['call_9', badge('shell')], // no such call
+  ]);
+  assert.deepEqual([...badgedCalls(entries, badges).keys()], [again]);
 });
 
 test("a chat offers its own tasks' pending approvals, less those it answered", () => {

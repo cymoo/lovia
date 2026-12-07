@@ -616,14 +616,15 @@ def on_model(
 ) -> Agent[Any]:
     """``agent`` run on another configured model — a chat's own pick: the
     model, and what :func:`build_agent` sizes to it (the compaction window,
-    which vision tool it needs; the output cap rides on ``provider``). A context policy a
-    ``customize`` hook put in place stays, unless it is a ``Compaction``
-    sized to another window."""
+    which vision tool it needs; the output cap rides on ``provider``). A
+    context policy the agent's builder or a ``customize`` hook put in place
+    stays, unless it is a ``Compaction`` sized to another window; an agent
+    with none gets one sized to this window."""
     tools = [t for t in agent.tools if t.name != DESCRIBE_IMAGE]
     if vision_tool is not None:
         tools.append(vision_tool)
     policy = agent.context_policy
-    if (
+    if policy is None or (
         isinstance(policy, Compaction)
         and policy.context_window != profile.context_window
     ):

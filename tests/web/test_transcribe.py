@@ -775,7 +775,7 @@ def test_voice_config_refuses_what_it_cannot_mean(
 
 def test_a_voice_write_passes_the_rebinding_guard(served: Any) -> None:
     client, runtime = served
-    runtime.require_local_host = True
+    runtime.models.require_local_host = True
     res = client.put(
         "/api/config/voice", json={"model": "m"}, headers={"host": "evil.example"}
     )

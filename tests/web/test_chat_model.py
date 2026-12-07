@@ -23,7 +23,7 @@ from lovia.web.config import (  # noqa: E402
     WebConfig,
     storage,
 )
-from lovia.web.config import runtime as runtime_module  # noqa: E402
+from lovia.web.config import models as models_module  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
 
@@ -66,7 +66,7 @@ def served(
         built.setdefault(model, []).append(provider)
         return provider
 
-    monkeypatch.setattr(runtime_module, "provider_from_string", make)
+    monkeypatch.setattr(models_module, "provider_from_string", make)
     path = storage.config_path(tmp_path / "home")
     config = WebConfig(
         assistant=AssistantConfig(memory=False, subagents=False, followups=False)
@@ -164,15 +164,15 @@ def test_a_model_this_server_does_not_have_is_refused(served) -> None:
 def test_the_agent_is_sized_to_the_chats_model(served) -> None:
     client, runtime, _built = served
     agent = client.app.state.deps.agents["lovia"]
-    fast = runtime.on_model(agent, "fast")
+    fast = runtime.models.on_model(agent, "fast")
     assert fast.model.model == "fast-model"
     # The output cap rides on the provider.
     assert fast.model.max_tokens == 512
     assert fast.context_policy.context_window == 32_000
     assert fast.name == agent.name and fast.plugins == agent.plugins
     # The default's own id, or one that is gone: the agent as it is.
-    assert runtime.on_model(agent, "main") is agent
-    assert runtime.on_model(agent, "deleted-since") is agent
+    assert runtime.models.on_model(agent, "main") is agent
+    assert runtime.models.on_model(agent, "deleted-since") is agent
 
 
 def test_a_pick_follows_the_models_settings_and_outlives_its_deletion(served) -> None:
@@ -240,7 +240,7 @@ def test_a_customized_context_policy_stays_on_another_model(served) -> None:
         name = "mine"
 
     agent = client.app.state.deps.agents["lovia"].clone(context_policy=Policy())
-    assert isinstance(runtime.on_model(agent, "fast").context_policy, Policy)
+    assert isinstance(runtime.models.on_model(agent, "fast").context_policy, Policy)
 
 
 def test_the_vision_tool_follows_the_model() -> None:

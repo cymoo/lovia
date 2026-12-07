@@ -1443,11 +1443,11 @@ async def test_a_settings_save_keeps_the_running_children_the_parents(
     path = storage.config_path(tmp_path / "home")
     loaded = LoadedConfig(config, path, storage.display_path(path), exists=False)
     runtime = ConfigRuntime(loaded=loaded, store=ChatStore.in_memory())
-    monkeypatch.setattr(runtime, "build", build)
+    monkeypatch.setattr(runtime.models, "_build", build)
     deps = create_app(
         {}, store=runtime.store, config_runtime=runtime, titles=False
     ).state.deps
-    await runtime.apply(config, persist=False)
+    await runtime.models.apply(config, persist=False)
     await deps.store.upsert("s1", agent="lovia", title="chat")
 
     async def run(message: str) -> None:
@@ -1464,7 +1464,7 @@ async def test_a_settings_save_keeps_the_running_children_the_parents(
 
     await run("go")
     await _task_of(deps, "s1", live=True)
-    await runtime.apply(config, persist=False)  # a Settings save
+    await runtime.models.apply(config, persist=False)  # a Settings save
     old, new = ([p for p in a.plugins if isinstance(p, Subagents)][0] for a in built)
     assert new is not old and new._running is old._running
     assert list(new._running["s1"]) == ["t1"]

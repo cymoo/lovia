@@ -48,7 +48,7 @@ from lovia.web.config import (  # noqa: E402
     WebConfig,
     storage,
 )
-from lovia.web.config import runtime as runtime_module  # noqa: E402
+from lovia.web.config import models as models_module  # noqa: E402
 from lovia.web.schemas import MessageOut  # noqa: E402
 from lovia.web.store import ChatStore, LatestRun, RunRow  # noqa: E402
 from lovia.web.subagents import _FORK_DENIED  # noqa: E402
@@ -660,7 +660,7 @@ def two_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]
     def make(model: str, **_kw: Any) -> _Model:
         return providers[model]
 
-    monkeypatch.setattr(runtime_module, "provider_from_string", make)
+    monkeypatch.setattr(models_module, "provider_from_string", make)
     # The vision tool's provider, for a test that assigns the vision role.
     monkeypatch.setattr(builder_module, "provider_from_string", make)
 

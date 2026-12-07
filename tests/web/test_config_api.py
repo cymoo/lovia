@@ -230,7 +230,7 @@ def test_extra_body_rejects_runtime_owned_fields_and_non_objects(served) -> None
 async def test_a_save_that_failed_to_write_is_applied_on_retry(
     served, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from lovia.web.config import runtime as runtime_module
+    from lovia.web.config import models as models_module
 
     client, runtime, app = served
     _add_model(client, id="chat")
@@ -241,13 +241,13 @@ async def test_a_save_that_failed_to_write_is_applied_on_retry(
     def full_disk(*args: Any, **kwargs: Any) -> None:
         raise OSError("disk full")
 
-    save = runtime_module.save_config
-    monkeypatch.setattr(runtime_module, "save_config", full_disk)
+    save = models_module.save_config
+    monkeypatch.setattr(models_module, "save_config", full_disk)
     with pytest.raises(OSError):
-        await runtime.apply(wanted)
+        await runtime.models.apply(wanted)
     assert runtime.config.roles.aux is None  # not adopted
-    monkeypatch.setattr(runtime_module, "save_config", save)
-    await runtime.apply(wanted)
+    monkeypatch.setattr(models_module, "save_config", save)
+    await runtime.models.apply(wanted)
     assert getattr(app.state.deps.title_model, "model", None) == "gpt-small"
 
 
@@ -682,8 +682,8 @@ def test_a_model_keeps_its_proxy_setting_and_tests_with_the_form_s(
     # A chat on it gets a provider routed as it says; unset, through the
     # proxy, as Settings → General does by default.
     lovia = client.app.state.deps.agents["lovia"]
-    assert runtime.on_model(lovia, "in").model._trust_env is True
-    assert runtime.on_model(lovia, "out").model._trust_env is False
+    assert runtime.models.on_model(lovia, "in").model._trust_env is True
+    assert runtime.models.on_model(lovia, "out").model._trust_env is False
 
     seen: list[object] = []
 
@@ -819,7 +819,7 @@ def test_token_auth_lifts_the_host_restriction(
         titles=False,
         token="sesame",
     )
-    assert runtime.require_local_host is False
+    assert runtime.models.require_local_host is False
     with TestClient(app, base_url="http://proxy.example") as client:
         headers = {"Authorization": "Bearer sesame"}
         assert (
@@ -882,7 +882,9 @@ async def test_the_limits_are_the_files_to_set(served) -> None:
     assistant = runtime.config.assistant.model_copy(
         update={"max_turns": 7, "max_retries": 2}
     )
-    await runtime.apply(runtime.config.model_copy(update={"assistant": assistant}))
+    await runtime.models.apply(
+        runtime.config.model_copy(update={"assistant": assistant})
+    )
     deps = app.state.deps
     assert deps.max_turns_for("lovia") == 7
     assert deps.agents["lovia"].retry.max_attempts == 3
@@ -976,7 +978,7 @@ async def test_the_first_save_that_serves_brings_the_aux_model_up(
             ]
         }
     )
-    await runtime.apply(keyed, persist=False)
+    await runtime.models.apply(keyed, persist=False)
     # The aux role is unchanged, but nothing served it until now.
     assert getattr(app.state.deps.title_model, "model", None) == "gpt-small"
 
@@ -1244,7 +1246,7 @@ def test_read_only_config_boots_and_refuses_every_write(
 ) -> None:
     client, runtime = _served_with(monkeypatch, tmp_path, Deployment())
     monkeypatch.setattr(storage, "config_writable", lambda path: False)
-    monkeypatch.setattr("lovia.web.config.runtime.config_writable", lambda path: False)
+    monkeypatch.setattr("lovia.web.config.models.config_writable", lambda path: False)
     with client:
         cfg = client.get("/api/config").json()
         assert cfg["writable"] is False

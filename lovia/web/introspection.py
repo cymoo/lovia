@@ -335,7 +335,7 @@ def _chat_lines(
 
 
 def _model_lines(deps: RouterDeps, meta: ChatMeta | None) -> list[str]:
-    runtime = deps.config_runtime
+    runtime = deps.models
     if runtime is None:
         return []
     config = runtime.config

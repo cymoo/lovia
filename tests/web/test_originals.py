@@ -32,7 +32,7 @@ from lovia.web.config import (  # noqa: E402
     WebConfig,
     storage,
 )
-from lovia.web.config import runtime as runtime_module  # noqa: E402
+from lovia.web.config import models as models_module  # noqa: E402
 from lovia.web.default import default_app  # noqa: E402
 from lovia.web.originals import (  # noqa: E402
     FileOriginals,
@@ -352,9 +352,7 @@ def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
     (tmp_path / "a.txt").write_text("old")
     models: dict[str, _Model] = {}
     clients: list[TestClient] = []
-    monkeypatch.setattr(
-        runtime_module, "provider_from_string", lambda m, **_: models[m]
-    )
+    monkeypatch.setattr(models_module, "provider_from_string", lambda m, **_: models[m])
 
     def serve(
         parent: list[Any], task: list[Any], customize: Any = None, **assistant: Any

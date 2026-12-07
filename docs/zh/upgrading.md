@@ -6,6 +6,13 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.379 – v0.9.382
+
+承诺范围内没有破坏性改动。新增的
+[`create_app(settings_dir=)`](web-server.md#模型在设置里配) 在 `/api/info` 里报告 `features.chat_model`
+为 true、`features.settings` 为 false，所以你自己的客户端如果按 `features.settings` 决定是否提供模型设置，
+改看 `features.chat_model`（见[功能开关](http-api.md#功能开关)）。
+
 ## v0.9.378
 
 | 以前 | 现在 |

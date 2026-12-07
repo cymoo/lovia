@@ -478,7 +478,10 @@ ignored with a warning. For Python deployment and ASGI integration, see
 
 To keep everything on this page and add to it — a tool, a plugin, your own
 auth — build the same app in code with
-[`default_app()`](web-server.md#two-ways-in) and serve that.
+[`default_app()`](web-server.md#three-ways-in) and serve that. To serve your
+own Agent but let the people using it pick and configure the models here,
+build it with no model and pass
+[`create_app(agent, settings_dir=...)`](web-server.md#models-from-settings).
 
 The interface renders GitHub-flavored Markdown, highlighted code, Mermaid, and
 inline images. The default Agent is told about these capabilities; a custom

@@ -79,4 +79,4 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
 | 内置工具名 | 见上文 |
 | `MEMORY.md` | 每行一条 `- fact`，其他行会被忽略，因此可以直接手动编辑 |
 | `FileResultStore` | 每个值存为一个 `<key>.txt` 文件 |
-| `lovia web` 的 home 里的 `config.json`（默认 `~/.lovia`） | 忽略未知字段 |
+| `lovia web` 的 home 里的 `config.json`（默认 `~/.lovia`），或 `create_app(settings_dir=)` 目录里的 | 忽略未知字段。旧版 lovia 写的文件照常读取；`version` 升级后，旧文件仍然读得了 |

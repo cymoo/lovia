@@ -19,19 +19,21 @@ serve(create_app(agent, db_path="lovia.db"), host="127.0.0.1", port=8000)
 Agent，`test_app.py` 离线测试它（见[测试 Web 应用](testing.md#测试-web-应用)），`ui/` 是
 [页面定制目录](web-customizing.md)。用 `LOVIA_MODEL=<model> lovia web --app app:app --reload` 运行。
 
-本页讲托管本身：两个入口、`create_app()` 的选项，以及服务端运行的各项功能。Web 指南的其余部分：
+本页讲托管本身：三个入口、`create_app()` 的选项，以及服务端运行的各项功能。Web 指南的其余部分：
 
 - [搭建你自己的 harness](web-tutorial.md)：教程，从 `lovia web init` 到一个有测试的应用。
 - [定制页面](web-customizing.md)：`ui/` 目录、模板 block、设计变量、`data-part`、文案。
 - [扩展页面](web-extensions.md)：`window.lovia`，包括脚本、事件、工具卡片、命令、视图、UI 组件。
 - [认证与安全](web-security.md)：`token` 和 `auth=`、路径前缀、安全检查、CSP。
 
-## 两个入口
+## 三个入口
 
-构建应用的函数有两个，各管一件事：
+构建应用的函数有两个，对应三种需求：
 
 - **`create_app(agent)`：原样托管你写的 Agent。** 默认值跟随 core，不替你做决定；页面只显示这个 Agent 用得上的部分。
   本页后面讲的都是它。
+- **`create_app(agent, settings_dir=...)`：托管你写的 Agent，模型由使用它的人在“设置 → 模型”里配。**
+  页面多出这一页、模型按钮和首次配置引导，助手的其它设置一概没有（见[模型在设置里配](#模型在设置里配)）。
 - **`default_app(...)`：`lovia web` 启动的那个应用**——现成的助手，在浏览器里配置，保存在 home 目录里。
   命令行只是它的一层包装，所以 `lovia web` 能做的它都能做；命令行参数表达不了的，用 `customize`。
 
@@ -53,14 +55,14 @@ def customize(agent):
 serve(default_app(workspace=".", customize=customize))
 ```
 
-| | `default_app()` / `lovia web` | `create_app(agent)` |
-| --- | --- | --- |
-| Agent | 按 `config.json` 构建：技能、记忆、待办、网页搜索、定时任务、后台子 Agent、工作区 | 你自己的 |
-| 设置页（模型、助手、技能、MCP、联网搜索）、模型按钮、首次配置引导 | 有 | 没有，在代码里配置 |
-| 项目的 `AGENTS.md` 和 `.agents/skills`，按对话加载 | 有 | 用 `WorkspaceSwitch(agent_for=)` |
-| 权限模式按钮 | 启动参数允许的每一种 | 传 `workspaces=WorkspaceSwitch()` |
-| 最大轮数 / 追问建议 / 审批超时 | `500` / 开 / 60 秒 | `200` / 关 / 不超时 |
-| 聊天记录 | `<home>/lovia.db` | `./.lovia/<agent>.db` |
+| | `default_app()` / `lovia web` | `create_app(agent, settings_dir=)` | `create_app(agent)` |
+| --- | --- | --- | --- |
+| Agent | 按 `config.json` 构建：技能、记忆、待办、网页搜索、定时任务、后台子 Agent、工作区 | 你自己的，跑在设置里配的模型上 | 你自己的 |
+| 设置页（模型、助手、技能、MCP、联网搜索）、模型按钮、首次配置引导 | 有 | 只有模型页、模型按钮和首次配置引导 | 没有，在代码里配置 |
+| 项目的 `AGENTS.md` 和 `.agents/skills`，按对话加载 | 有 | 用 `WorkspaceSwitch(agent_for=)` | 用 `WorkspaceSwitch(agent_for=)` |
+| 权限模式按钮 | 启动参数允许的每一种 | 传 `workspaces=WorkspaceSwitch()` | 传 `workspaces=WorkspaceSwitch()` |
+| 最大轮数 / 追问建议 / 审批超时 | `500` / 开 / 60 秒 | `200` / 关 / 不超时 | `200` / 关 / 不超时 |
+| 聊天记录 | `<home>/lovia.db` | `./.lovia/<agent>.db` | `./.lovia/<agent>.db` |
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False, lock_workspace=False, db_path=None,
 originals=True, customize=None, ...)`：前五个就是命令行的开关（`--home`、`DIR`（`None` 即 `--no-workspace`）、`--readonly`、
@@ -74,8 +76,55 @@ originals=True, customize=None, ...)`：前五个就是命令行的开关（`--h
 不要在这里改 Agent 的 `model`。模型归**设置 → 模型**管：对话自己选的模型、子 Agent 的模型、压缩窗口都按那里的模型档案来算，
 hook 里换进来的模型它们都不知道。想在代码里固定模型，就自己构建 Agent，用 `create_app` 托管。
 
-`lovia web --app mymodule:app` 可以托管任一种方式构建的应用，所以定制过的 `default_app` 仍然能用命令行的
+`lovia web --app mymodule:app` 可以托管以上任一种方式构建的应用，所以定制过的 `default_app` 仍然能用命令行的
 `--host`、`--port` 和日志参数。开发时加上 `--reload`，代码一改服务就会重启（见 [CLI 选项](web-ui.md#cli-选项)）。
+
+## 模型在设置里配
+
+构建 Agent 时不给模型，再指定一个存放设置的目录：
+
+```python
+from lovia import Agent, tool
+from lovia.web import create_app, serve
+
+
+@tool
+def lookup(key: str) -> str:
+    """按键查值。"""
+    return key
+
+
+agent = Agent(name="data-analyst", instructions="根据数据回答。", tools=[lookup])
+serve(create_app(agent, settings_dir="~/.my-app"))
+```
+
+`settings_dir` 是一个目录，其中的 `config.json` 保存模型连接和它们的 API 密钥，格式与 `lovia web` 的
+[home](web-ui.md#一条命令启动) 相同。目录不存在时会自动创建，保护方式也和那个 home 一样：只有属主可访问，
+放一个忽略全部内容的 `.gitignore`；仓库根目录，或 `.gitignore` 没有忽略全部内容的目录，会被拒绝。
+
+页面显示“设置 → 模型”、输入框里的[模型按钮](web-ui.md#模型配置与切换)，没配置模型时显示首次配置引导。
+助手的设置一概不显示：没有助手、技能、MCP、联网搜索、语音输入这几页，“通用”里只剩浏览器自己的偏好。
+
+- **每次运行都用已配置的模型**：对话自己选的，否则用默认的。在设置里保存后，同样的 Agent 换到新模型上继续服务，
+  你的代码不会再跑一遍；指令、工具、插件、hook 和工作区都保持你构建时的样子。托管多个 Agent 时，它们都用默认模型。
+- **随模型而定的部分。** Agent 的 `Compaction`（默认的上下文策略）会换成按模型档案上下文窗口设定的那个；
+  其它类型的策略，以及 `create_app(context_policy=)`，保持原样。构建时没有模型的子 Agent 跑在所在对话的模型上。
+  标题和追问建议用担任辅助角色的模型，没有就用默认模型（追问建议是否开启仍由 `followups=` 决定）。
+  视觉角色的 `describe_image` 工具，只有每个托管的 Agent 都有本地工作区时才会挂上。
+- **留在代码里的**：`max_turns=`，以及语音输入 `transcribe=`。
+- **启动时以 `UserError` 拒绝**：自带模型的 Agent；`title_model=` 或 `followup_model=`；位于某个 Agent
+  本地工作区里的 `settings_dir`（那里的工具能读到密钥）。
+
+这个文件里有些内容这种方式不读。顶层的系统代理不读：模型自己的系统代理留在“跟随全局”时，按服务启动时的设置走
+（`LOVIA_HTTP_TRUST_ENV`，没设就走本机代理）。`assistant.max_turns` 也不读，`assistant`、`search`、`skills`、
+`mcp`、`voice` 的其余内容同样不读，保存时原样写回。模型的“给助手的说明”不起作用。
+
+`lovia web --home` 可以用同一个目录，两边共用一套密钥。代价是两边会改动彼此的默认模型，而且一方保存后，
+另一方要等自己下次保存或重启才看到，不是实时的。
+
+`config.json` 里的密钥是明文：让它远离 Agent 工作的地方（见[安全检查](web-security.md#安全检查)）。
+
+从环境变量配模型迁移过来：去掉 `model=model_from_env()`，再传 `settings_dir=`。
 
 ## `create_app()` 与 `serve()`
 
@@ -95,6 +144,7 @@ hook 里换进来的模型它们都不知道。想在代码里固定模型，就
 | `tracer` | `None` | 托管 Run 的 Span 记录器 |
 | `titles` / `title_model` | `True` / Agent 模型 | 在后台生成对话标题 |
 | `followups` / `followup_model` | `False` / Agent 模型 | 回答结束后生成追问建议（见下文） |
+| `settings_dir` | `None` | 一个目录，其中的 `config.json` 保存“设置 → 模型”配置的模型；Agent 构建时不给模型，也不接受 `title_model` / `followup_model`（见[模型在设置里配](#模型在设置里配)） |
 | `transcribe` | `None` | [语音输入](#语音输入)用的语音转文字（实验性） |
 | `suspend_after` | `None` | 审批卡片超过指定秒数无人回答时暂停运行：保留 checkpoint、释放槽位，回答卡片后续跑 |
 | `question_channel` | `None` | 构造 `ask_human` 工具时用的那个 `HumanChannel`；它的提问会以卡片形式出现在对话里（见[来自 Agent 的提问](web-ui.md#来自-agent-的提问)） |
@@ -109,7 +159,7 @@ hook 里换进来的模型它们都不知道。想在代码里固定模型，就
 | `lifespan` | `None` | 你自己资源的生命周期，写法同 `FastAPI(lifespan=...)`（见下文） |
 | `run_deps` | `None` | 用页面上下文和请求中的身份，为每次运行构造 `RunContext.deps`（见[运行依赖](#运行依赖)） |
 | `title` | `"lovia"` | 页面标题，也是 API 报告的标题 |
-| `config_runtime` | `None` | 内部参数：“设置”页的配置接口，由 `default_app()` 传入。不要设置它；需要由“设置”页配置的应用，调用 [`default_app()`](#两个入口) |
+| `config_runtime` | `None` | 内部参数：“设置”页的配置接口，由 `default_app()` 传入。不要设置它；需要由“设置”页配置的应用，调用 [`default_app()`](#三个入口) |
 
 `create_app` 自己占用了应用的 FastAPI `lifespan`，用来启停调度器、收尾仍在运行的 Run。
 工具要用的资源（数据库连接池、HTTP 客户端）想随应用一起打开和关闭，就把你自己的

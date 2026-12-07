@@ -376,6 +376,7 @@ sends from the page. How to test streams and stored data is in
 ## Where to go next
 
 - [Web server](web-server.md): every `create_app()` option, scheduling, per-chat directories.
+- [Models from Settings](web-server.md#models-from-settings): let the people using the app configure and pick the model in the page, in place of `LOVIA_MODEL`.
 - [Customizing the page](web-customizing.md): logo, template blocks, `data-part`, wording and languages.
 - [Extending the page](web-extensions.md): events, message actions, commands, and tool results drawn as tables or charts.
 - [Authentication and security](web-security.md) and [Deployment](deployment.md): before others use it.

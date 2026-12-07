@@ -96,6 +96,15 @@ only the blocks you need:
 | `welcome` | The blank chat state's content; `{{ super() }}` keeps the default title, description and examples. The page restores it on "New chat" |
 | `body_end` | After the app's script: scripts of your own |
 
+A bare `<button>`, `<a>` or `<select>` placed directly in `topbar_actions` or
+`composer_actions` draws like the page's own controls there: a quiet button in
+the top bar, a chip in the composer. Give the element a class and it is yours
+to style.
+
+A block the page doesn't have (a typo such as `composr_actions`) would render
+nowhere, so `create_app` refuses it with an error that lists the blocks. One
+you add while the server runs is logged as a warning in the browser console.
+
 Links in `sidebar_nav` draw like the bundled items, and the one to the open
 [view](web-extensions.md#views) shows as current. Collapsed, the sidebar is a rail of icons:
 a link with an `<svg>` in it stays there as its icon (give it a `title` for

@@ -63,8 +63,8 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 
 Don't `await lovia.ready` at the top level of a script: the page waits for your
 script before it starts, so the two would wait on each other until the
-5-second limit below. A script that fails to load shows an error toast, and the
-page starts without it. One still loading after 5 seconds stops holding up the
+5-second limit below. A script that fails to load shows an error toast with
+the reason, and the page starts without it. One still loading after 5 seconds stops holding up the
 start; it keeps loading and registers when it lands. Scripts are your own code,
 with the page's full privileges, so self-host third-party code in `assets`
 rather than loading it from someone else's CDN.
@@ -199,7 +199,7 @@ lovia.registerMessageAction('rate-up', {
 | `action` field | Description |
 | --- | --- |
 | `label` | The tooltip and accessible name |
-| `icon` | A built-in icon name, SVG markup, or text such as an emoji; the label when absent |
+| `icon` | SVG markup of your own, text such as an emoji, or the name of a built-in icon (`copy`, `list`, `braces`, …); the label when absent. A lower-case word that names no built-in icon is taken for a mistyped name: it throws, and the error lists the names |
 | `when(msg)` | Whether `msg` shows the action; every message when absent |
 | `pressed(msg)` | Draw the button pressed (`aria-pressed`), e.g. a rating already given |
 | `run(msg)` | Called on a click; may be async, and the button is disabled until it settles. An error it throws shows as a toast |
@@ -276,9 +276,12 @@ dashboard, a settings form, a list of records. Register it; `nav` puts a link
 to it in the sidebar:
 
 ```js
+const chartIcon =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>';
+
 lovia.registerView('dashboard', {
   title: 'Dashboard',
-  nav: { icon: 'braces' },
+  nav: { icon: chartIcon },
   async render(el, ctx) {
     const res = await lovia.fetch('/acme/stats');
     el.replaceChildren(drawStats(await res.json(), { tab: ctx.path }));
@@ -291,7 +294,7 @@ lovia.registerView('dashboard', {
 | `view` field | Description |
 | --- | --- |
 | `title` | The top bar's title while the view is open |
-| `nav` | `{ icon, label }`, both optional: a link to the view in the sidebar, drawn like the bundled items — after them and the template's `sidebar_nav` links, in the order the views were registered. `label` defaults to `title`. `icon` is the name of a built-in icon or SVG markup, as for a [message action](#message-actions); an item with no icon is left out of the collapsed sidebar. Undoing the registration removes the link |
+| `nav` | `{ icon, label }`, both optional: a link to the view in the sidebar, drawn like the bundled items — after them and the template's `sidebar_nav` links, in the order the views were registered. `label` defaults to `title`. `icon` is SVG markup of your own, text such as an emoji, or the name of a built-in icon (`nav: { icon: 'list' }`), as for a [message action](#message-actions); an item with no icon is left out of the collapsed sidebar. Undoing the registration removes the link |
 | `render(el, ctx)` | Draw the view into `el`, on each opening and each change of its path. May be async; return a cleanup function. `ctx.path` is what follows the id in `?view=<id>/<path>` (`''` when nothing does) |
 
 Without `nav`, link to the view yourself — any plain link opens it, such as
@@ -323,7 +326,7 @@ one in the `sidebar_nav` block:
   open view gets `aria-current="page"` (compared by id, so `?view=exec`
   stays current on `exec/perf`).
 - **Lifecycle.** The previous cleanup runs before each draw. A render that
-  throws shows a notice in the view; an async one that lands after the view
+  throws shows a notice in the view, with the error's message; an async one that lands after the view
   was left is cleaned up at once. Registering under an `id` again redraws it
   if open; the function `registerView` returns removes it, and an open view
   then shows the view it replaced, or closes. A theme switch doesn't redraw a view (it would

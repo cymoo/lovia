@@ -9,6 +9,8 @@
  * @property {string} [base_path] The mount prefix every API call carries.
  * @property {string} [static_base] The versioned prefix of the bundled assets.
  * @property {string | null} [login_url] Where a signed-out user logs in.
+ * @property {string[]} [unknown_blocks] Blocks the deployer's index.html
+ *   fills that the page doesn't have (a typo): dropped, so say so.
  * @property {{ default_lang?: string | null,
  *   messages?: Record<string, Record<string, string>> }} [i18n]
  */

@@ -118,7 +118,8 @@ def list_orders() -> dict:
 ```
 
 Then register the view at the end of `ui/extension.js`. `nav` puts a link to
-it in the sidebar; `list` is one of the page's built-in icons.
+it in the sidebar; `list` is one of the page's built-in icons; SVG markup of
+your own or an emoji works too.
 
 ```js
 lovia.registerView('orders', {
@@ -217,21 +218,20 @@ shop" and it is found. More in [Run deps](web-server.md#run-deps).
 
 On `127.0.0.1` only your machine reaches the app. Before anyone else does,
 require a token. `create_app(token=...)` guards lovia's own API routes; the
-routes you add are yours to guard, so `require_token` does the same check
-for `/orders`. The page sends the token as the `lovia_token` cookie. Here is
-`app.py` with everything so far:
+routes you add are yours to guard, so `require_token` puts the same check on
+`/orders`: the token as `Authorization: Bearer`, or in the `lovia_token`
+cookie the page sends. Here is `app.py` with everything so far:
 
 ```python
 # app.py
 import os
-import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException
 
 from lovia import Agent, RunContext, model_from_env, tool
-from lovia.web import ChatUI, RunTrigger, create_app
+from lovia.web import ChatUI, RunTrigger, create_app, require_token
 
 ORDERS = {
     "A-1": {"shop": "eu", "status": "shipped, arriving Thursday"},
@@ -276,14 +276,11 @@ ui = ChatUI(
 app = create_app(agent, ui=ui, run_deps=run_deps, token=TOKEN)
 
 
-def require_token(request: Request) -> None:
-    """The check token= makes, for your own routes."""
-    supplied = request.cookies.get("lovia_token", "")
-    if TOKEN and not secrets.compare_digest(supplied, TOKEN):
-        raise HTTPException(401)
+# The check token= makes, for your own routes.
+guarded = [Depends(require_token(TOKEN))] if TOKEN else []
 
 
-@app.get("/orders", dependencies=[Depends(require_token)])
+@app.get("/orders", dependencies=guarded)
 def list_orders() -> dict:
     return ORDERS
 ```

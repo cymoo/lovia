@@ -42,7 +42,7 @@ from .auth import (
     host_allowed,
     host_name,
     is_loopback,
-    token_dependency,
+    require_token,
 )
 from .errors import WebError
 from .followups import FollowupFn
@@ -576,7 +576,7 @@ def create_app(
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    guard = auth if auth is not None else (token_dependency(token) if token else None)
+    guard = auth if auth is not None else (require_token(token) if token else None)
     if config_runtime is not None:
         config_runtime.bind(deps)
         # Without an auth guard the config write endpoints fall back to a

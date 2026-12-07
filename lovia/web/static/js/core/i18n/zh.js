@@ -115,7 +115,7 @@ export const ZH = {
   // ---- toasts / errors
   'toast.exported': '对话已导出',
   'toast.exportFailed': '导出失败',
-  'toast.extensionFailed': '扩展 {name} 加载失败',
+  'toast.extensionFailed': '扩展 {name} 加载失败：{reason}',
   'view.failed': '这个视图加载失败。',
   'view.unknown': '没有名为 {name} 的视图',
   'view.needsYou': '对话在等你确认',

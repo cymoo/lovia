@@ -513,6 +513,30 @@ def test_is_loopback() -> None:
         assert not is_loopback(host)
 
 
+def test_require_token_guards_a_route_of_your_own() -> None:
+    """The public ``require_token`` puts lovia's own check on a deployer's
+    route: both carriers pass, and the 401 is the one the page prompts on."""
+    from fastapi import Depends
+
+    from lovia.web import require_token
+
+    agent = Agent(name="bot", model=ScriptedProvider([text("hi")]))
+    app = create_app(agent, store=ChatStore.in_memory(), titles=False, token=TOKEN)
+
+    @app.get("/orders", dependencies=[Depends(require_token(TOKEN))])
+    def orders() -> dict[str, str]:
+        return {"A-1": "shipped"}
+
+    c = TestClient(app)
+    refused = c.get("/orders")
+    assert refused.status_code == 401
+    assert refused.json()["detail"]["code"] == "server_token"
+    bearer = {"Authorization": f"Bearer {TOKEN}"}
+    assert c.get("/orders", headers=bearer).status_code == 200
+    c.cookies.set(TOKEN_COOKIE, TOKEN)
+    assert c.get("/orders").status_code == 200
+
+
 def test_generate_token_is_urlsafe_and_unique() -> None:
     a, b = generate_token(), generate_token()
     assert a != b

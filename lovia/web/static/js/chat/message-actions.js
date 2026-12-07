@@ -3,7 +3,7 @@
 // chat.js knows the messages: it describes one (LoviaMessageRef) and re-renders
 // footers when watchMessageActions says the actions changed.
 
-import { ICONS, icon } from '../ui/icons.js';
+import { glyphKind, icon } from '../ui/icons.js';
 import { Registry, frozenCopy } from '../core/registry.js';
 import { toast } from '../ui/toast.js';
 
@@ -34,6 +34,7 @@ export function registerMessageAction(id, action) {
   if (action.icon !== undefined && typeof action.icon !== 'string') {
     throw new TypeError('lovia.registerMessageAction: `icon` must be a string');
   }
+  if (action.icon) glyphKind(action.icon, 'lovia.registerMessageAction: `icon`');
   for (const key of /** @type {const} */ (['when', 'pressed', 'run'])) {
     if (action[key] !== undefined && typeof action[key] !== 'function') {
       throw new TypeError(`lovia.registerMessageAction: \`${key}\` must be a function`);
@@ -80,8 +81,9 @@ function ask(id, fn, msg, fallback) {
  */
 function setGlyph(el, action) {
   const glyph = action.icon ?? '';
-  if (Object.hasOwn(ICONS, glyph)) el.innerHTML = icon(glyph, { size: 15 });
-  else if (glyph.trimStart().startsWith('<svg')) el.innerHTML = glyph;
+  const kind = glyph ? glyphKind(glyph, 'lovia.registerMessageAction') : 'text';
+  if (kind === 'icon') el.innerHTML = icon(glyph, { size: 15 });
+  else if (kind === 'svg') el.innerHTML = glyph;
   else {
     el.textContent = glyph || action.label;
     el.classList.add('lv-msg-action--text');

@@ -166,8 +166,10 @@ interface LoviaView {
   title?: string;
   /**
    * A link to the view in the sidebar, after the page's own items and the
-   * template's. `label` defaults to `title`; `icon` is a built-in icon name
-   * or SVG markup — an item without one is left out of the collapsed sidebar.
+   * template's. `label` defaults to `title`; `icon` is SVG markup, text such
+   * as an emoji, or a built-in icon name (a lower-case word that names none
+   * throws, listing them) — an item without one is left out of the collapsed
+   * sidebar.
    */
   nav?: { icon?: string; label?: string };
   /**
@@ -203,7 +205,11 @@ interface LoviaMessageRef {
 interface LoviaMessageAction {
   /** The tooltip and accessible name. */
   label: string;
-  /** A built-in icon name, SVG markup, or text such as an emoji; the label when absent. */
+  /**
+   * SVG markup, text such as an emoji, or a built-in icon name; the label
+   * when absent. A lower-case word that names no built-in icon throws,
+   * listing them.
+   */
   icon?: string;
   /** Whether `msg` shows the action (default: every message), e.g. `m => m.ref !== null`. */
   when?(msg: LoviaMessageRef): boolean;

@@ -1002,7 +1002,7 @@ export const ZH = {
   'ws.dockerHere': '本机',
   'ws.dockerHostLabel': 'Docker 所在主机：留空为本机，或填 SSH 主机别名',
   'ws.addDockerHint':
-    '容器需在运行，且有 python3 3.10+。远程 Docker 把“本机”换成 SSH 主机，如 user@box。',
+    '容器需在运行，有 python3 3.10+。远程 Docker 就把“本机”换成 user@box。',
   'ws.errHost': '请先填写主机',
   'ws.errContainer': '请先填写容器名',
   'ws.errHostWord': '主机和容器名里不能有空格或 /，也不能以 - 开头',

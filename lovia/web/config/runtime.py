@@ -12,7 +12,6 @@ class.
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,7 +22,6 @@ from ...providers import Provider
 from ...run_context import RunContext
 from ...tools import HumanChannel, Tool
 from ...workspace import LocalWorkspace
-from ..followups import FollowupRequest, generate_followups
 from ..transcribe import TranscribeFn, openai_transcriber
 from .models import ModelRuntime, chat_model, default_model
 from .schema import ModelProfile, WebConfig
@@ -169,7 +167,7 @@ class ConfigRuntime:
         the one Memory plugin, built on first need and reused by every build).
 
         Returns ``(agents, aux_model)``: the one served agent by name, and
-        the aux model that serves titles and follow-ups, or ``None`` for
+        the aux model that serves titles, or ``None`` for
         "the agent's own". The CLI boot and ``apply`` both build through
         here, so a field can't reach one path and miss the other. Raises
         :class:`UserError` when the configuration cannot serve and
@@ -242,18 +240,6 @@ class ConfigRuntime:
         return chat_model(
             profile, resolve_workspace(self.deployment), self.config.vision_profile()
         )
-
-    async def followups(self, request: FollowupRequest) -> Sequence[str]:
-        """``create_app(followups=)`` for the CLI: the built-in suggester,
-        while Settings keeps suggestions on."""
-        deps = self._deps
-        on = self.config.assistant.followups
-        if not on or deps is None or request.agent not in deps.agents:
-            return []
-        model = deps.followup_model or deps.agents[request.agent].model
-        if model is None:  # pragma: no cover - a served agent has a model
-            return []
-        return await generate_followups(request, model=model)
 
     def transcriber(self) -> TranscribeFn | None:
         """Voice input's transcriber, as configured now; None while it is off."""

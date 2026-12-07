@@ -37,10 +37,6 @@ export const store = {
   // Both bundled stores support rewind — assume yes until /api/info says no
   // (custom Session backends may lack it).
   canRewind: true,
-  // Follow-up chips after a reply. Off until /api/info says the server can
-  // produce them — the opposite default to canRewind, since asking a server
-  // that has the feature disabled burns a request per run for nothing.
-  canSuggest: false,
   // The server's assistant is configured in Settings (features.settings):
   // its assistant, skills, MCP servers, web search and voice. Off by
   // default: an app from create_app configures its agents in code.

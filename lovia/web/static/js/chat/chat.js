@@ -12,7 +12,7 @@ import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, noteChanged } from './changed-files.js';
 import { icon } from '../ui/icons.js';
-import { clearFollowups, fetchFollowups, initFollowups, maybeRestoreFollowups } from './followups.js';
+import { bindAskLinks } from './ask-links.js';
 import { frameErrorCode, humanizeError, waitingErrorCode } from './run-errors.js';
 import {
   addMessageActions,
@@ -1498,9 +1498,8 @@ function renderHistoryWindow({ stickBottom }) {
 
 /**
  * Under the window just drawn, what the chat's last run left: the card or
- * notice it waits on, why it failed for good, or — settled — the follow-up
- * chips cached for this tail. Nothing while a run goes on: its own end says
- * all of that afresh.
+ * notice it waits on, or why it failed for good. Nothing while a run goes
+ * on: its own end says all of that afresh.
  */
 function drawHistoryTail() {
   const tail = viewHistory.tail;
@@ -1508,7 +1507,6 @@ function drawHistoryTail() {
   const { waiting, last_error: lastError } = tail;
   if (waiting) showWaitingCard(waiting);
   else if (lastError) showLastError(lastError);
-  else maybeRestoreFollowups(viewHistory.entries);
 }
 
 // ---- Scroll: following the end, the jump button (chat-scroll.js) ---------
@@ -1899,8 +1897,6 @@ async function applyEvent({ event, data }, stream) {
   }
 }
 
-// ---- Follow-up chips: followups.js ---------------------------------------
-
 // ---- Streaming ---------------------------------------------------------
 let _streamAbortController = null;
 // runStream's ear for its `session` frame: its run was admitted.
@@ -2069,7 +2065,6 @@ async function runStream(message, attachments = null, { busy, onAdmit } = {}) {
   };
   store.titlePending = false; // set true by the `session` event for new chats
   stopTitlePolling();
-  clearFollowups(); // the previous turn's suggestions are answered or abandoned
   _dropRecoveries = 0; // a fresh user action re-arms auto-recovery
   // Admitting until its `session` frame: a Stop waits for that.
   const stream = openStream({ startedAt: Date.now() / 1000 });
@@ -2243,8 +2238,8 @@ async function showStream(
 /**
  * The end of a stream that stayed on screen (runStream, runReconnect): its
  * reply settles, the composer goes idle, and what comes next is started —
- * a recovery for a dropped connection, a message that raced the run's end,
- * or the follow-up chips.
+ * a recovery for a dropped connection, or a message that raced the run's
+ * end.
  * @param {import('./run-session.js').StreamState} stream
  * @param {{ cancelled: boolean, readFailed: boolean, terminal: boolean }} how
  * @param {{ sessionId: string | null, message?: string }} opts `message`: the
@@ -2281,10 +2276,7 @@ function settleStream(stream, how, { sessionId, message }) {
   if (end.dropped && sessionId) {
     recoverDroppedStream(sessionId);
   } else if (!resumePendingResend() && end.answered) {
-    // Only after a run that actually answered: a cancel or a terminal
-    // failure has nothing to follow up on.
     announce(t('a11y.replyDone'));
-    fetchFollowups(sessionId, stream.lastReply);
   }
 }
 
@@ -2375,14 +2367,12 @@ export function detachStream() {
   //    or resends a raced message into the wrong chat (accepted injects still
   //    replay from the server mailbox on reconnect; an un-accepted one is dropped);
   //  - the plan line (only renderHistory rebuilds it — a failed switch won't);
-  //  - any in-flight follow-up request, whose chips would land in the new view;
   //  - the stream on screen, with any stop waiting for its admission:
   //    leaving isn't stopping.
   _queuedTurns = [];
   _pendingResend = [];
   _stream = null;
   clearPlanView();
-  clearFollowups();
   if (store.streaming) exitStreamingUI();
 }
 
@@ -2631,12 +2621,7 @@ bindComposer({
   queue: sendQueue,
   steerQueued,
 });
-initFollowups({
-  send: (text) => {
-    appendUserTurn(text);
-    runStream(text); // fire-and-forget; clearFollowups runs at its head
-  },
-});
+bindAskLinks(/** @type {Element} */ (document.getElementById('transcript')), (text) => void sendText(text));
 
 // Every wake-up goes through the queue's one pump, which asks the server
 // afresh: the view's own stream ending (after its cleanup), any run starting

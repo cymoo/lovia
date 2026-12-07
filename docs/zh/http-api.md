@@ -162,7 +162,6 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /api/events` | **SSE**：订阅进程级生命周期事件（不重放历史事件） |
 | `GET` / `PATCH` / `DELETE /api/sessions/{id}` | 查看 transcript；重命名、置顶、归档或切换 `workspace_mode`；删除（连同其后台任务和绑定它的定时任务）。`{"title": ""}` 清空标题，之后也不会再自动生成。`{"archived": true}` 把对话收起来而不删除任何内容（同时取消置顶）；置顶它，或用户再发一条消息，就会恢复。`{"background_cleared": [<标记>, …]}` 是网页界面的「清除已结束」：后台任务页签要隐藏的、这个对话里已结束的子任务和命令的完整列表（`cmd:<进程 id>`，或 `task:<id>@<结束时间>`，这样子任务下一次结束时会重新显示），最多 1000 项，重复的会去掉；不删除任何东西，`[]` 恢复全部显示，对话详情里也带这个字段。每条用户消息带 `ref`（`"<run_id>:<n>"`），刷新和回退后不变；其 Run 结束之前为 `null`。它还带消息级的 `origin`，即[谁产生的](cancellation.md#输入是谁产生的)（后台任务的报告是 `"subagent"`；有 origin 之前的记录为 `null`）。每次 Run 的最后一条回答带 `duration`（秒）；记录了用时的 Run，其消息时间戳为真实时间。来自另一个对话的聊天带 `origin`：`kind` 为 `"fork"`（分支）或 `"spawn"`（由那个对话的 agent 用 `start_session` 启动）；定时任务触发时新建的对话为 `"schedule"`（带 `schedule_id` 而不是 `session_id`，`title` 是任务名称）；列表中的 `origin_kind` 与之一致。存储里没有的 id（来自另一个数据库，或已删除）也返回一份空占位，带 `exists: false`；用它发第一条消息就是新开一个对话。`last_error`（一个[运行错误](#运行错误)，否则为 `null`）是对话最后一次 Run 的错误：它彻底失败且之后没有再运行过时才有，内容就是当时 `error` 事件所说的，供之后打开的页面显示 |
 | `GET /api/sessions/{id}/todos` | 当前 [Todo 列表](todo.md)，从 Transcript 重建 |
-| `POST /api/sessions/{id}/followups` | 生成追问建议，返回 `{followups: [...]}`；功能未启用或建议器未返回内容时为 `[]`。该操作可能消耗模型 token，因此使用 POST |
 | `POST /api/transcribe` | 请求体直接是一个 WAV 文件，`Content-Type: audio/wav`，返回 `{text}`：把一段录音转成文字，供语音输入使用（实验性，见[稳定性](stability.md#不作承诺)）。上限 10 MiB，边接收边检查；服务端不保存录音。服务端没有配置转写时为 404 `feature_unavailable`（`/api/info` 的 `features.transcription`），其他媒体类型为 415，超过上限为 413，空请求体为 422，转写服务出错为 502 `transcription_failed` |
 | `POST /api/sessions/{id}/rewind` | 从某条用户消息起删除后续内容；用它的 `ref` 指定，或用 `user_turn`（它在用户消息中的索引，从 0 开始）；被删掉的工具调用启动的子任务和后台进程会一并停止（任务不送回报告，任务对话保留）；`ref` 已不在聊天中时返回 404，运行中返回 409，不支持 `rewind` 时返回 501 |
 | `POST /api/sessions/{id}/fork` | `{ref?}` → `{session_id}`：把聊天已完成的历史复制成一个新的独立聊天；给 `ref` 时只复制到该用户消息之前，不给则复制整个聊天。新聊天的详情带 `origin: {kind: "fork", session_id, ref, title, exists}`；删除任一聊天都不影响另一个。fork 复制的是对话，不是工作区：文件保持当前状态。有 Run 正在运行、正在收尾或可恢复时，复制整个聊天返回 409 |
@@ -226,7 +225,6 @@ API 路由抛出的错误都使用同一种响应体：
 | --- | --- |
 | `checkpointing` | 存储带 checkpointer：被中断的 Run 留有 checkpoint，可以恢复 |
 | `titles` | 新对话会自动生成标题 |
-| `followups` | `POST /api/sessions/{id}/followups` 能返回追问建议 |
 | `transcription` | `POST /api/transcribe` 配置了转写服务；在 CLI 的服务端上，设置里可以在运行期间开关 |
 | `workspace` | 至少有一个 Agent 带工作区：`/api/workspace/*` 有文件可读 |
 | `memory` | 至少有一个 Agent 带 Memory 插件：`/api/memory` 有 Notes 可读 |

@@ -186,9 +186,7 @@ async def test_the_tool_keeps_every_row():
 These examples run as this repo's `tests/web/test_testing_doc.py`.
 
 - **Pass `titles=False`.** A new chat's title is one more model call, and
-  it would take a turn from your script. Follow-up suggestions cost one too,
-  but only when something calls `POST /api/sessions/{id}/followups`: they
-  are off by default, and a test that doesn't ask for them doesn't spend one.
+  it would take a turn from your script.
 - **Open the client with `with`.** That runs the app's lifespan, which starts
   the scheduler and stops live runs at the end, and keeps one event loop for
   every request. Without `with`, each request runs on an event loop of its

@@ -309,14 +309,6 @@ export const api = {
   deleteAllSessions: () => request('/api/sessions', { method: 'DELETE' }),
   getTodos: (id) =>
     request(`/api/sessions/${encodeURIComponent(id)}/todos`).then(_json),
-  // Questions the user might ask next → { followups: string[] }. POST because
-  // it spends model tokens; `[]` whenever the server has nothing to suggest.
-  /** @param {string} id @param {{ signal?: AbortSignal }} [opts] */
-  getFollowups: (id, { signal } = {}) =>
-    request(`/api/sessions/${encodeURIComponent(id)}/followups`, {
-      method: 'POST',
-      signal,
-    }).then(_json),
   // Rewind to just before the userTurn-th user message (edit / regenerate);
   // resolves to { removed, entries } — the authoritative post-rewind view.
   // `target` names the user message: `{ ref }`, or `{ user_turn }` for one

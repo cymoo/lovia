@@ -1,7 +1,6 @@
 """A message's run as the chat draws it (``chat/chat.js``): the user's
 bubble, the reply streaming into its own bubble, and once the run is done
-the reply's footer, the follow-up questions and the chat's row in the
-sidebar.
+the reply's footer, its ask links and the chat's row in the sidebar.
 
 The model is a stub in this process (``_chat_core_site.py``) that streams
 its reply in pieces and holds between them while a test looks. Skipped
@@ -16,7 +15,6 @@ from typing import Any, Iterator
 import pytest
 
 from ._chat_core_site import (
-    FOLLOWUPS,
     Model,
     Step,
     busy,
@@ -105,27 +103,32 @@ def test_a_reply_streams_into_its_own_bubble_and_settles(
     expect(reply.get_by_role("button", name="Regenerate response")).to_have_count(1)
 
 
-def test_a_settled_reply_offers_follow_ups_that_send(
+def test_a_replys_ask_links_are_chips_that_send(
     page: Any,
     site: Site,
     model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
-    model.script("stream-2", Step(text="First answer."), Step(text="Second answer."))
+    asks = ("What comes next?", "Show me an example")
+    answer = "First answer.\n\n" + "".join(f"- [{q}](#ask)\n" for q in asks)
+    model.script("stream-2", Step(text=answer), Step(text="Second answer."))
     open_app(page, site.url)
     send(page, "stream-2: begin")
     idle(page)
-    chips = page.get_by_role("group", name="Suggested follow-ups").get_by_role("button")
-    expect(chips).to_have_text(list(FOLLOWUPS))
+    # Settings → Assistant's switch is on: the model was told about them.
+    system = model.calls("stream-2")[0]["messages"][0]
+    assert system["role"] == "system" and "(#ask)" in system["content"]
+    links = replies(page).first.locator('.lv-body a[href="#ask"]')
+    expect(links).to_have_text(list(asks))
+    # A row of pills, not a bulleted list.
+    expect(links.first).to_have_css("border-top-left-radius", "999px")
+    expect(links.first.locator("xpath=../..")).to_have_css("list-style-type", "none")
 
-    chips.first.click()
+    links.first.click()
     expect(users(page)).to_have_count(2)
-    expect(users(page).nth(1).locator(".lv-body")).to_have_text(FOLLOWUPS[0])
+    expect(users(page).nth(1).locator(".lv-body")).to_have_text(asks[0])
     expect(replies(page).nth(1).locator(".lv-body")).to_have_text("Second answer.")
     idle(page)
-    # One group, for the latest reply.
-    expect(page.get_by_role("group", name="Suggested follow-ups")).to_have_count(1)
-    expect(page.locator("#transcript > #followups")).to_be_visible()
-    expect(page.locator("#transcript > :last-child")).to_have_id("followups")
+    assert "#" not in page.url  # the click sent; it didn't jump
 
 
 def test_a_new_chat_takes_its_row_in_the_sidebar(

@@ -138,13 +138,12 @@ Voice input tab, and General holds only the browser's own preferences.
 - **What follows the model.** An agent's `Compaction` (the default context
   policy) is replaced by one sized to the profile's context window; a policy
   of another kind, and `create_app(context_policy=)`, stay as given. A
-  subagent built with no model runs on its chat's model. Titles and follow-ups
-  use the model with the aux role, else the default (`followups=` still turns
-  follow-ups on). The vision role's `describe_image` tool is attached only
+  subagent built with no model runs on its chat's model. Titles use the model
+  with the aux role, else the default. The vision role's `describe_image` tool is attached only
   when every served agent has a local workspace.
 - **What stays in code**: `max_turns=`, and voice input, `transcribe=`.
 - **Refused at startup** with a `UserError`: an agent with a model of its
-  own; `title_model=` or `followup_model=`; a `settings_dir` inside an agent's
+  own; `title_model=`; a `settings_dir` inside an agent's
   local workspace, where its tools could read the keys.
 
 The file has more than this mode reads. The top-level System proxy is not
@@ -182,8 +181,8 @@ run the app under another ASGI server, skip `serve()`.
 | `max_turns` / `budget` / `retry` / `context_policy` | `200` / `None` / `None` / `None` | Settings applied to every served Run; `max_turns` may also be a `{name: n}` mapping, one per agent (`200` for any left out). A background subagent task runs on its `Subagents` plugin's own `max_turns` / `budget` where it sets them, and on these where it doesn't |
 | `tracer` | `None` | Span recorder for served Runs |
 | `titles` / `title_model` | `True` / Agent model | Generate conversation titles in the background |
-| `followups` / `followup_model` | `False` / Agent model | Suggest follow-up questions after a reply (see below) |
-| `settings_dir` | `None` | A directory whose `config.json` holds the models Settings → Models configures; the agents are built with no model and take no `title_model` / `followup_model` (see [Models from Settings](#models-from-settings)) |
+| `followups` | `False` | Tell each chat's agent it may end an answer with next questions the user sends in one click (see below) |
+| `settings_dir` | `None` | A directory whose `config.json` holds the models Settings → Models configures; the agents are built with no model and take no `title_model` (see [Models from Settings](#models-from-settings)) |
 | `transcribe` | `None` | Speech-to-text for [voice input](#voice-input) (experimental) |
 | `suspend_after` | `None` | Suspend a run whose approval card is unanswered after N seconds: it keeps its checkpoint and frees its slot, and answering the card resumes it |
 | `question_channel` | `None` | The `HumanChannel` your `ask_human` tool was built with; its questions render as cards in the chat (see [Questions from the Agent](web-ui.md#questions-from-the-agent)) |
@@ -375,42 +374,29 @@ and the `/api/workspaces` list.
 
 ## Follow-up suggestions
 
-After a Run produces an answer, the built-in suggester makes a separate small
-model call. The main Transcript never sees that request, and the call does not
-delay the original answer. It is sent the last few things the user asked
-earlier (the start of each), the final question, and the start and end of the
-final answer: enough to know what is already covered, at a size that does not
-grow with the chat.
-
 ```python
-create_app(agent, followups=True, followup_model="<small-model>")
+create_app(agent, followups=True)
 ```
 
-Off by default: unlike a title, this costs one model call per *run*, so the
-serving layer doesn't presume it. `followup_model` points that call at a
-cheaper model than the Agent's own. The bundled `lovia web` CLI opts in on its
-own behalf — turn it off in Settings → Assistant, and point
-it at a small model by assigning that model the
-[aux role](web-ui.md#models-and-switching).
+Each chat's agent is told, in a short addition to its instructions, that it
+may end an answer with up to three questions the user might ask next, written
+as Markdown links to `#ask`:
 
-Pass a callable to replace the built-in suggester entirely — back it with a
-curated FAQ, a vector store, or the same generator under a different prompt:
-
-```python
-from lovia.web import FollowupRequest, create_app, generate_followups
-
-async def pricing_only(request: FollowupRequest) -> list[str]:
-    return await generate_followups(
-        request, model="<model>", instructions="Ask only about pricing."
-    )
-
-create_app(agent, followups=pricing_only)
+```markdown
+- [How do I add auth to this endpoint?](#ask)
 ```
 
-A suggester receives the session's conversation (`session_id`, `agent`, and the
-chat-shaped `messages`) and returns any number of strings. Returning `[]` shows
-nothing, which is also what a raising suggester degrades to — the chips are
-never load-bearing.
+The page draws such a link in an answer as a chip, and a click sends its text
+as the user's next message, as a typed one would go (mid-run, into the run).
+The links are part of the answer, so history, copy and export keep them as
+written. No extra model call is made. A task's agent (a subagent's chat) is
+not told: its answer is a report to its parent. Off by default; the bundled
+`lovia web` CLI turns it on, and Settings → Assistant turns it off for the
+next message.
+
+Want other suggestions? Leave `followups` off and tell your agent in its own
+`instructions` when to write `[question](#ask)` links: the page sends any of
+them the same way.
 
 ## Voice input
 

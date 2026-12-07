@@ -7895,12 +7895,9 @@ body > .lv-toast-container {
   margin-top: 18px;
   max-width: 560px;
 }
-/* The clickable-question pill — purely visual, worn by both kinds of question
-   button. Keep behaviour off this class. `.lv-empty-example` is a *dispatch*
-   selector: the delegated handler on #transcript matches it to fill the
-   composer without sending. A follow-up binds its own click listener and
-   sends, so it must never wear `.lv-empty-example` — wearing both ran both
-   handlers, which is what shipped broken in 0.9.1. */
+/* The clickable-question pill — purely visual. Keep behaviour off this class:
+   `.lv-empty-example` is the *dispatch* selector the delegated handler on
+   #transcript matches to fill the composer without sending. */
 .lv-chip {
   padding: 7px 14px;
   font-size: 13px;
@@ -7920,26 +7917,45 @@ body > .lv-toast-container {
   border-color: var(--lv-border-strong);
 }
 
-/* ---- Follow-up chips ------------------------------------------------------------------------------- */
-/* Suggested next questions after a reply. Same `.lv-chip` pill as the empty
-   state's starter prompts, but left-aligned in the message column instead of
-   centred, and pulled up under the reply it belongs to (the turn above owns
-   30px of bottom margin). */
-.lv-followups {
+/* ---- Ask links -------------------------------------------------------------------------------------- */
+/* A reply's `[question](#ask)` link sends its text (chat/ask-links.js): the
+   `.lv-chip` pill, smaller inline in a sentence. A list of them is a row of
+   chips with no bullets. */
+.lv-turn.lv-assistant .lv-body a[href="#ask"] {
+  display: inline-block;
+  padding: 0 10px;
+  font-size: 0.92em;
+  line-height: 1.6;
+  color: var(--lv-ink-2);
+  text-decoration: none;
+  background: var(--lv-surface);
+  border: 1px solid var(--lv-border);
+  border-radius: 999px;
+  transition:
+    background var(--lv-t-fast),
+    color var(--lv-t-fast),
+    border-color var(--lv-t-fast);
+}
+.lv-turn.lv-assistant .lv-body :is(ul, ol):has(> li > a[href="#ask"]:only-child) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  width: 100%;
-  max-width: var(--lv-content-w);
-  margin: -18px auto 30px;
-  animation: lv-turn-in var(--lv-t-med) var(--lv-ease);
+  /* Room for the focus ring: a turn clips its paint (content-visibility). */
+  padding-left: 4px;
+  list-style: none;
 }
-.lv-followup {
+.lv-turn.lv-assistant .lv-body li:has(> a[href="#ask"]:only-child) {
+  margin: 0;
+}
+.lv-turn.lv-assistant .lv-body li > a[href="#ask"]:only-child {
+  padding: 7px 14px;
+  font-size: 13px;
+  line-height: 1.4;
   text-align: left;
 }
-/* A suggestion is one click from sending: on hover it takes a breath of the
-   accent, like a link, where the other chips just lift. */
-.lv-followup:hover,
+/* One click from sending: on hover it takes a breath of the accent, like a
+   link, where the other chips just lift. */
+.lv-turn.lv-assistant .lv-body a[href="#ask"]:hover,
 .lv-empty-example.lv-chip:hover {
   color: var(--lv-accent-text);
   background: var(--lv-accent-soft);

@@ -1468,7 +1468,6 @@ def test_info_single_agent_capabilities() -> None:
     assert set(data["features"]) == {
         "checkpointing",
         "titles",
-        "followups",
         "transcription",
         "workspace",
         "memory",

@@ -30,12 +30,7 @@ from ...workspace import WorkspaceError, WorkspaceMode
 from ...workspace.workspace import with_workspace
 from ..approvals import ApprovalRegistry
 from ..errors import WebError
-from ..followups import (
-    FollowupFn,
-    FollowupRequest,
-    coerce_suggestions,
-    generate_followups,
-)
+from ..followups import with_ask_links
 from ..processes import ProcessWatcher
 from ..sse import (
     RunStatusData,
@@ -91,12 +86,10 @@ class RouterDeps:
     context_policy: ContextPolicy | None = None
     title_model: str | Provider | None = None
     titles: bool = True
-    # Suggested follow-up questions after a turn. ``False`` (default) is off,
-    # ``True`` uses the built-in LLM suggester, or pass your own ``FollowupFn``.
-    # Unlike titles this costs a call per *run*, so the serving layer doesn't
-    # presume it — the bundled ``lovia web`` CLI opts in on its own behalf.
-    followups: bool | FollowupFn = False
-    followup_model: str | Provider | None = None
+    # A chat's agent may end an answer with next questions as ``#ask`` links
+    # (see :meth:`chat_agent`). An app configured in Settings asks its
+    # configuration instead.
+    followups: bool = False
     # Voice input's speech-to-text (``POST /api/transcribe``); None: off.
     # ``default_app`` leaves it unset — see :meth:`transcriber`.
     transcribe: TranscribeFn | None = None
@@ -870,30 +863,12 @@ class RouterDeps:
             return self.config_runtime.take_seconds()
         return None
 
-    async def suggest_followups(self, request: FollowupRequest) -> list[str]:
-        """Run the configured suggester; ``[]`` when off or on any failure.
-
-        Awaited inline rather than fire-and-forget like titles: the client
-        asked for these and is waiting to render them. A suggester that raises
-        degrades to no chips, never to a failed request.
-        """
-        fn = self.followups
-        if not fn:
-            return []
-        try:
-            if callable(fn):
-                # Arbitrary user code: coerce before the response model sees it,
-                # or a stray non-string turns "no chips" into a 500.
-                return coerce_suggestions(await fn(request))
-            model = self.followup_model or self.agents[request.agent].model
-            if model is None:  # pragma: no cover - a served agent has a model
-                log.warning(
-                    "follow-ups for %s skipped: agent %r has no model",
-                    request.session_id,
-                    request.agent,
-                )
-                return []
-            return await generate_followups(request, model=model)
-        except Exception as exc:  # pragma: no cover - defensive
-            log.warning("follow-ups for %s failed: %s", request.session_id, exc)
-            return []
+    def chat_agent(self, agent: Agent[Any], meta: ChatMeta | None) -> Agent[Any]:
+        """``agent`` as a run of the chat ``meta`` uses it: told it may end
+        an answer with ``#ask`` links while follow-ups are on, unless the
+        chat is a task's, whose answer is a report to its parent."""
+        if meta is not None and meta.parent_id:
+            return agent
+        runtime = self.config_runtime
+        on = runtime.config.assistant.followups if runtime else self.followups
+        return with_ask_links(agent) if on else agent

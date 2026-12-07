@@ -149,7 +149,6 @@ export const EN = {
   'toast.signedOut': 'Not signed in, or your sign-in has expired',
   'auth.tokenPrompt':
     'This server requires an access token (see the server startup log):',
-  'chat.followups': 'Suggested follow-ups',
   'chat.thinking': 'Thinking…',
   'chat.thought': 'Thought for {s}s',
   'chat.thoughtDone': 'Thought',
@@ -923,8 +922,7 @@ export const EN = {
   'cfg.roleVisionHint':
     'Looks at images (describe_image) when the chat model cannot',
   'cfg.roleAux': 'Aux tasks',
-  'cfg.roleAuxHint':
-    'Titles and follow-up suggestions; a cheaper model works well',
+  'cfg.roleAuxHint': 'Chat titles; a cheaper model works well',
   'cfg.roleNone': 'Off',
   'cfg.roleFollow': 'Follow the chat model',
   'cfg.scopeUnsaved': '(not written to a file yet)',
@@ -958,7 +956,7 @@ export const EN = {
   'cfg.instructionsPlaceholder': 'e.g. Lead with the answer; keep it short.',
   'cfg.instructionsHint': 'A system prompt for every chat. The project’s AGENTS.md (in a Git repository, each one from its root down to the chat’s folder) is added after it; leave empty to use AGENTS.md alone.',
   'cfg.followups': 'Suggest follow-up questions',
-  'cfg.followupsHint': 'One extra model call after each reply to offer questions to ask next.',
+  'cfg.followupsHint': 'The assistant may end a reply with questions you can send in one click.',
   'cfg.subagents': 'Background tasks',
   'cfg.subagentsHint': 'Lets the agent hand self-contained work to background subagents.',
   'cfg.memory': 'Long-term memory',

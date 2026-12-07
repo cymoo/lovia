@@ -63,8 +63,8 @@ makes.
   `bindComposer(hub)`; `initComposer()` sets it up.
   `composer/composer-drafts.js` keeps each chat's unsent text, and
   `composer/composer-attachments.js` the attachment tray.
-- `followups.js`: the follow-up chips under a finished reply: fetched,
-  cached per chat, drawn and cleared.
+- `ask-links.js`: a click on a reply's `[question](#ask)` link sends its
+  text as the user's next message.
 - `run-errors.js`: what a run's error says: the code it is filed under, the
   sentence shown for it, and the settings page offered under it. No DOM.
 - `notice-rows.js`: the rows the transcript shows for a run's trouble: the

@@ -97,7 +97,6 @@ def test_a_task_chat_is_view_only_and_its_card_is_still_answered(
     expect(stop).to_be_hidden()
     expect(note).to_be_visible()
     expect(page.locator(".lv-btn-edit, .lv-btn-regen")).to_have_count(0)
-    expect(page.locator(".lv-followups button")).to_have_count(0)
 
     # A reload finds it the same.
     page.reload(wait_until="domcontentloaded")

@@ -45,7 +45,6 @@ from .auth import (
     require_token,
 )
 from .errors import WebError
-from .followups import FollowupFn
 from .store import ChatStore
 from .transcribe import TranscribeFn
 
@@ -393,8 +392,7 @@ def create_app(
     context_policy: ContextPolicy | None = None,
     title_model: str | Provider | None = None,
     titles: bool = True,
-    followups: bool | FollowupFn = False,
-    followup_model: str | Provider | None = None,
+    followups: bool = False,
     transcribe: TranscribeFn | None = None,
     title: str = "lovia",
     max_turns: int | Mapping[str, int] = DEFAULT_MAX_TURNS,
@@ -430,12 +428,10 @@ def create_app(
     call per new chat); ``title_model`` overrides the model it uses, which
     defaults to the first agent's own ``model``.
 
-    ``followups`` offers suggested next questions as clickable chips once a
-    turn finishes: ``False`` (default) is off, ``True`` uses the built-in
-    suggester, and any ``async def f(FollowupRequest) -> Sequence[str]``
-    replaces it wholesale (see :mod:`lovia.web.followups`). Off by default
-    because — unlike a title — it costs one model call per *run*;
-    ``followup_model`` points that call at a cheaper model than the agent's.
+    ``followups=True`` tells each chat's agent it may end an answer with up
+    to three next questions as Markdown links to ``#ask``; the page draws
+    them as chips that send their text (see :mod:`lovia.web.followups`).
+    Task chats' agents are not told. Off by default.
 
     ``transcribe`` turns on voice input: the composer records a take and
     ``POST /api/transcribe`` hands it to this
@@ -521,8 +517,8 @@ def create_app(
     not-yet-configured state whose first ``/api/config`` write brings the
     default agent up. Leave it ``None``: for the app Settings configures,
     call ``default_app``. A save in Settings replaces the served agents,
-    and only what it changed besides: the title and follow-up model when
-    it changes the aux role, ``max_turns`` when the file's limit changed.
+    and only what it changed besides: the title model when it changes the
+    aux role, ``max_turns`` when the file's limit changed.
     Voice input is Settings' too, so ``transcribe`` can't go with it.
 
     ``workspaces`` (a :class:`~lovia.web.WorkspaceSwitch`) lets each chat
@@ -536,9 +532,8 @@ def create_app(
     model (``model=None``): every run is on a configured one — the chat's
     pick, else the default — and until one is configured the page shows the
     first-run setup. Settings shows Models only; the rest of your agent
-    stays as you built it. The configured aux model makes the titles and
-    follow-ups, so ``title_model`` and ``followup_model`` can't go with it,
-    and the directory may not lie inside an agent's local workspace, where
+    stays as you built it. The configured aux model makes the titles, so
+    ``title_model`` can't go with it, and the directory may not lie inside an agent's local workspace, where
     its tools could read the API keys.
     """
     agents = _normalise(agent_or_agents)
@@ -578,13 +573,12 @@ def create_app(
                 "pass either settings_dir= or config_runtime=, not both",
                 hint="config_runtime= is default_app's; leave it out",
             )
-        if title_model is not None or followup_model is not None:
+        if title_model is not None:
             raise UserError(
-                "title_model= and followup_model= can't go with settings_dir=",
+                "title_model= can't go with settings_dir=",
                 hint="assign the aux role in Settings → Models instead",
             )
-        models, agents, aux = _settings_models(settings_dir, templates)
-        title_model = followup_model = aux
+        models, agents, title_model = _settings_models(settings_dir, templates)
 
     if store is not None:
         chat_store = store
@@ -626,7 +620,6 @@ def create_app(
         title_model=title_model,
         titles=titles,
         followups=followups,
-        followup_model=followup_model,
         transcribe=transcribe,
         max_turns=max_turns,
         budget=budget,

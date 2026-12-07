@@ -33,7 +33,6 @@ from ...transcript import (
 )
 from ...types import JsonObject
 from ..errors import WebError, task_chat_read_only
-from ..followups import FollowupRequest
 from ..sse import (
     SessionCreatedData,
     SessionDeletedData,
@@ -43,7 +42,6 @@ from ..sse import (
 )
 from ..schemas import (
     ChatSessionInfo,
-    FollowupsResponse,
     ForkRequest,
     ForkResponse,
     GrantInfo,
@@ -943,27 +941,6 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                 for t in todos
             ]
         )
-
-    @router.post(
-        "/api/sessions/{session_id}/followups", response_model=FollowupsResponse
-    )
-    async def suggest_followups(session_id: str) -> FollowupsResponse:
-        """Questions the user might ask next, for the UI's follow-up chips.
-
-        POST rather than GET like the sibling read-only routes: this spends
-        model tokens, so it must not look safe to prefetch or auto-retry.
-        Empty whenever the feature is off, no turn has been answered yet, or
-        the suggester declined — the UI then renders nothing.
-        """
-        meta = await store.get(session_id)
-        if meta is None:
-            raise WebError(404, "session_not_found", f"unknown session {session_id}")
-        request = FollowupRequest(
-            session_id=session_id,
-            agent=deps.agent_of(meta) or "",
-            messages=entries_to_messages(await session.load(session_id)),
-        )
-        return FollowupsResponse(followups=await deps.suggest_followups(request))
 
     @router.get("/api/sessions/{session_id}/export")
     async def export_session(

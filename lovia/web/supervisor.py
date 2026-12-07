@@ -1819,6 +1819,7 @@ class RunSupervisor:
             # may change the default while what follows awaits.
             chat_model = self.deps.run_model(model_of_run(model, meta))
             agent = self.deps.on_chat_model(agent, model_of_run(model, meta))
+            agent = self.deps.chat_agent(agent, meta)
             # Every run of one web session shares that session's workspace session
             # (lazily opened here), so background processes survive across runs —
             # they die with the *chat* (deletion/shutdown), not with the turn.
@@ -1963,6 +1964,7 @@ class RunSupervisor:
             # may change the default while what follows awaits.
             chat_model = self.deps.run_model(model_of_run(model, meta))
             agent = self.deps.on_chat_model(agent, model_of_run(model, meta))
+            agent = self.deps.chat_agent(agent, meta)
             # Same chat-scoped workspace binding as start(): the resumed leg's
             # background processes are gone (they never survive a restart), but
             # its shell/file tools must land on the chat's one live session.

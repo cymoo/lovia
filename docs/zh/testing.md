@@ -173,9 +173,7 @@ async def test_the_tool_keeps_every_row():
 
 这些示例就是本仓库的 `tests/web/test_testing_doc.py`，会随测试一起运行。
 
-- **传 `titles=False`。** 新聊天的标题要多调用一次模型，会占用 script 里的一轮。后续问题
-  建议也要调用一次，但只在有人请求 `POST /api/sessions/{id}/followups` 时才会发生：它默认
-  关闭，测试不请求就不会消耗。
+- **传 `titles=False`。** 新聊天的标题要多调用一次模型，会占用 script 里的一轮。
 - **用 `with` 打开客户端。** 这样才会运行应用的 lifespan：启动调度器，结束时停掉进行中的
   运行，并让所有请求共用一个事件循环。不用 `with` 时，每个请求各有自己的事件循环，比请求
   活得久的工作（比如后台子 agent 任务）会随请求一起结束。

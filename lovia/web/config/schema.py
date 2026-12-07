@@ -164,7 +164,7 @@ class Roles(BaseModel):
 
     chat: str | None = None  # None -> the first profile
     vision: str | None = None  # None -> no describe_image delegation
-    aux: str | None = None  # titles + follow-ups; None -> the chat model
+    aux: str | None = None  # titles; None -> the chat model
 
 
 class SearchConfig(BaseModel):

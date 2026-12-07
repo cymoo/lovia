@@ -714,7 +714,7 @@ async def test_run_source_filter_tags_task_context_logs() -> None:
             lg.info("inside-run")
 
         async def agent_only() -> None:
-            CURRENT_AGENT.set("followups")  # a parentless helper run
+            CURRENT_AGENT.set("titler")  # a parentless helper run
             lg.info("helper")
 
         async def hostile_name() -> None:
@@ -734,7 +734,7 @@ async def test_run_source_filter_tags_task_context_logs() -> None:
         "outside": "",
         "inside": "[subagent:abc] ",
         "inside-run": "[subagent:abc/digger] ",
-        "helper": "[followups] ",
+        "helper": "[titler] ",
         "hostile": "[bad name] ",
         "outside-after": "",
     }

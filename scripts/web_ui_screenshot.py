@@ -158,6 +158,7 @@ FINAL = (
     "```\n\n"
     "p50 went from **842 ms** to **371 ms**, and the tests pass. A load test "
     "and an audit of the other endpoints are still running in the background."
+    "\n\n" + "".join(f"- [{q}](#ask)\n" for q in FOLLOWUPS)
 )
 
 # Drawn in the chat by the built-in show_chart tool; shares as PROFILE_PY prints.
@@ -293,8 +294,6 @@ def pick_turn(messages: list[dict[str, Any]]) -> dict[str, Any]:
         return {"text": MEMORY_DIGEST}
     if "3-6 word title" in text:
         return {"text": TITLE}
-    if "follow-up" in text.lower():
-        return {"text": "\n".join(FOLLOWUPS)}
     done = sum(1 for m in messages if m.get("role") == "tool")
     opening = next(
         (str(m.get("content")) for m in messages if m.get("role") == "user"), ""
@@ -499,7 +498,11 @@ def shoot(url: str, out: Path) -> None:
         page.click("#new-chat")
         page.fill("#prompt", PROMPT)
         page.click("#send")
-        page.wait_for_selector("#followups .lv-followup", timeout=60_000)
+        # The run is over and its answer's ask links are drawn.
+        page.wait_for_selector(
+            "#transcript[aria-busy='false'] .lv-assistant a[href='#ask']",
+            timeout=60_000,
+        )
         page.wait_for_selector(f"#chat-title:has-text('{TITLE}')")
 
         page.click("#bg-strip .lv-bg-strip")  # the panel, on its Background tab

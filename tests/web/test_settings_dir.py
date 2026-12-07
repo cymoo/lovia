@@ -195,10 +195,9 @@ def test_a_template_with_a_model_is_refused(tmp_path: Path) -> None:
     assert caught.value.hint is not None and "model=None" in caught.value.hint
 
 
-@pytest.mark.parametrize("given", ["title_model", "followup_model"])
-def test_an_aux_model_in_code_is_refused(tmp_path: Path, given: str) -> None:
-    with pytest.raises(UserError, match=given) as caught:
-        create_app(_template(), settings_dir=tmp_path / "s", **{given: Model("aux")})
+def test_an_aux_model_in_code_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(UserError, match="title_model") as caught:
+        create_app(_template(), settings_dir=tmp_path / "s", title_model=Model("aux"))
     assert caught.value.hint is not None
 
 

@@ -293,6 +293,88 @@ def test_a_later_edit_that_changed_nothing_leaves_the_card_its_undo(
     expect(page.locator(UNDO)).to_have_count(1)
 
 
+EDIT = "Edit & resend"
+UNDO_BOX = "#transcript .lv-edit-undo input"
+
+
+def start_edit(page: Any) -> Any:
+    """Open the edit box of the last message: its field."""
+    turn = page.locator("#transcript .lv-turn.lv-user").last
+    turn.locator(".lv-bubble").hover()
+    turn.get_by_role("button", name=EDIT).click()
+    return turn.get_by_role("textbox", name=EDIT)
+
+
+def resend(page: Any, site: Site, field: Any, *steps: Step) -> None:
+    """Send the edit; the new reply runs ``steps``, then says "Rewritten."."""
+    word = f"edited-{token()}"
+    site.model.scripts[word] = [*steps, Step(text="Rewritten.")]
+    field.fill(f"Do it this way ({word})")
+    field.press("Enter")
+    expect(page.locator("#transcript")).to_contain_text("Rewritten.")
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "false")
+
+
+def test_editing_the_last_message_can_undo_its_replys_files_first(
+    page: Any, site: Site
+) -> None:
+    d = token()
+    (site.ws / d).mkdir()
+    (site.ws / d / "a.txt").write_text("one\n")
+    ask(
+        page,
+        site,
+        edit(f"{d}/a.txt", "one", "uno"),
+        write(f"{d}/new.txt", "made\n"),  # made by the reply: nothing to put back
+    )
+    done(page)
+    field = start_edit(page)
+    box = page.get_by_role("checkbox", name="Also undo its changes to 1 file")
+    expect(box).not_to_be_checked()
+    box.check()
+    # The new reply finds a.txt as the old one did: put back before it runs.
+    resend(
+        page,
+        site,
+        field,
+        Step(call=("read_file", {"path": f"{d}/a.txt"})),
+        edit(f"{d}/a.txt", "one", "eins"),
+    )
+    toast = page.locator(".lv-toast")
+    expect(toast).to_contain_text("Undid this reply’s changes to a.txt")
+    expect(toast.get_by_role("button", name="Redo")).to_be_visible()
+    assert (site.ws / d / "a.txt").read_text() == "eins\n"
+    assert (site.ws / d / "new.txt").exists()
+
+
+def test_an_edit_leaves_the_files_unless_asked(page: Any, site: Site) -> None:
+    d = token()
+    (site.ws / d).mkdir()
+    (site.ws / d / "a.txt").write_text("one\n")
+    ask(page, site, edit(f"{d}/a.txt", "one", "uno"))
+    done(page)
+    field = start_edit(page)
+    expect(page.locator(UNDO_BOX)).to_have_count(1)
+    resend(page, site, field)
+    assert (site.ws / d / "a.txt").read_text() == "uno\n"
+    expect(page.locator(".lv-toast")).to_have_count(0)
+
+
+def test_no_undo_is_offered_when_the_reply_changed_nothing_to_put_back(
+    page: Any, site: Site
+) -> None:
+    d = token()
+    ask(page, site, write(f"{d}/new.txt", "made\n"))
+    done(page)
+    expect(page.locator(STATS)).to_have_text(["+1"])  # the card's own count is in
+    # The edit box asks for the chat's versions afresh: once they are in.
+    with page.expect_response(
+        lambda r: "/api/originals?" in r.url and r.request.method == "GET"
+    ):
+        start_edit(page)
+    expect(page.locator(UNDO_BOX)).to_have_count(0)
+
+
 def test_a_path_opens_its_file_on_a_file_tab(page: Any, site: Site) -> None:
     d = token()
     ask(page, site, write(f"{d}/hello.md", "# Hello\n"))

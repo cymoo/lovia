@@ -15,19 +15,30 @@ import { viewHistory } from './chat-view-state.js';
 import { messageActionButtons, watchMessageActions } from './message-actions.js';
 import { viewOnly } from './read-only.js';
 
-/** @type {(node: HTMLElement, message: string) => Promise<boolean>} */
+/**
+ * @typedef {import('./changed-files.js').Target} Target
+ * @typedef {(node: HTMLElement, message: string, opts?: { undo?: Target[] }) => Promise<boolean>} Rewind
+ */
+
+/** @type {Rewind} */
 let rewindTo = async () => false;
+/** @type {(node: HTMLElement) => Promise<Target[]>} */
+let filesSince = async () => [];
 
 /**
  * Hand over the rewind edit and regenerate send through, and redraw every
  * turn's message actions when the registered ones change. Once, where
  * chat.js registered that watcher at load.
- * @param {{ rewindTo: (node: HTMLElement, message: string) => Promise<boolean> }} hub
+ * @param {{ rewindTo: Rewind, filesSince: (node: HTMLElement) => Promise<Target[]> }} hub
  *   `rewindTo`: rewind to just before user turn `node` and run `message` in
- *   its place; false when nothing was rewound.
+ *   its place, first putting back the files `undo` names — false when
+ *   nothing was rewound (nor sent: a file that didn't go back stops it).
+ *   `filesSince`: the files a rewind to `node` can put back (changed-files.js,
+ *   which imports this module).
  */
 export function initMessageFooter(hub) {
   rewindTo = hub.rewindTo;
+  filesSince = hub.filesSince;
   watchMessageActions(() => renderAllMessageActions());
 }
 
@@ -128,16 +139,43 @@ function startEditUserTurn(node) {
     wrap.remove();
     body.style.display = '';
   };
+  // "Also undo …": once the files the replaced turns changed are known.
+  /** @type {Target[]} */
+  let undo = [];
+  /** @type {HTMLInputElement | null} */
+  let undoBox = null;
+  const chat = store.sessionId;
+  filesSince(node).then((targets) => {
+    if (!targets.length || !wrap.isConnected || store.sessionId !== chat) return;
+    undo = targets;
+    const label = document.createElement('label');
+    label.className = 'lv-edit-undo';
+    undoBox = document.createElement('input');
+    undoBox.type = 'checkbox';
+    const text = document.createElement('span');
+    text.textContent =
+      targets.length === 1 ? t('chat.editUndoOne') : t('chat.editUndo', { n: targets.length });
+    label.append(undoBox, text);
+    cancelBtn.before(label);
+  });
+
   const commit = async () => {
     const text = ta.value.trim();
     if (!text) return;
+    // A message sent while this was open: an edit replaces only the last one,
+    // and the files to put back were found for this one.
+    const users = document.querySelectorAll('#transcript .lv-turn.lv-user:not(.lv-report)');
+    if (users[users.length - 1] !== node) {
+      restore();
+      return;
+    }
     sendBtn.disabled = true;
     // Stopping a run is cooperative, so a rewind right after Esc waits for
     // whatever tool was mid-flight — say so rather than looking hung.
     sendBtn.textContent = t('chat.stopping');
     // On success the whole transcript re-renders (editor included); only a
     // failure leaves this editor alive — re-enable it for another try.
-    if (!(await rewindTo(node, text))) {
+    if (!(await rewindTo(node, text, { undo: undoBox?.checked ? undo : [] }))) {
       sendBtn.disabled = false;
       sendBtn.textContent = t('chat.send');
     }

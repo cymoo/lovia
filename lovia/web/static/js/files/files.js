@@ -2236,8 +2236,9 @@ export function initFiles() {
   // A message's uploaded file (chat.js): a preview over the chat.
   store.on('preview-upload', (file) => void previewUpload(file));
   // A tool card's "open in Files panel" action or a files-changed card's
-  // path (chat.js) — open the panel and jump straight to the file.
-  store.on('open-workspace-file', async ({ path }) => {
+  // path (chat.js) — open the panel and jump straight to the file; `view:
+  // 'diff'` (the card's) on its change, when it has one.
+  store.on('open-workspace-file', async ({ path, view }) => {
     if (!state.available) {
       toast(t('files.noWorkspace'));
       return;
@@ -2245,8 +2246,17 @@ export function initFiles() {
     // A file opens on a file tab, never beside the Background list.
     if (state.mode === 'background') void setMode(state.fileMode, { restore: false });
     if (!state.open) setOpen(true);
-    if (!(await openFile(path))) {
+    if (!(await openFile(path, { view }))) {
       toast(t('files.openFailed'), { type: 'error' });
     }
+  });
+  // A files-changed card's "View changes": the panel on its Changes tab.
+  store.on('open-workspace-changes', () => {
+    if (!state.available) {
+      toast(t('files.noWorkspace'));
+      return;
+    }
+    if (!state.open) setOpen(true);
+    void setMode('changes');
   });
 }

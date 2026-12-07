@@ -1,7 +1,8 @@
-"""The "Files changed" card at the end of a reply (``chat/changed-files.js``):
+"""The "Edited files" card at the end of a reply (``chat/changed-files.js``):
 which paths it lists and in what order, how it grows while the reply works,
-how a long list folds, what a path opens, and that a reload draws it again
-from the history.
+how a long list folds, each file's line counts and their sum, Undo, what a
+path and "View changes" open, and that a reload draws it again from the
+history.
 
 The reply's writes are the assistant's own (a stub model calls
 ``write_file`` and ``edit_file``), sent from the page's composer so the card
@@ -28,7 +29,11 @@ pytestmark = pytest.mark.browser
 
 CARD = "#transcript .lv-bubble > .lv-changed"
 PATHS = f"{CARD} .lv-changed-path"
+NAMES = f"{PATHS} .lv-changed-name"
+STATS = f"{PATHS} .lv-changed-stat"
 MORE = f"{CARD} .lv-changed-more"
+VIEW = f"{CARD} .lv-changed-view"
+UNDO = f"{CARD} .lv-changed-undo"
 
 
 @pytest.fixture(scope="module")
@@ -88,37 +93,37 @@ def test_a_reply_lists_each_file_it_changed_once_in_first_touch_order(
     )
     card = page.locator(CARD)
     # The card comes with the first write, while the reply still works.
-    expect(card).to_have_attribute("aria-label", "Files changed: 1")
+    expect(card).to_have_attribute("aria-label", "Edited 1 file")
     expect(card).to_have_attribute("role", "group")
-    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Files changed: 1")
+    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Edited 1 file")
     expect(page.locator(PATHS)).to_have_count(1)
     gate.set()
     done(page)
-    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Files changed: 2")
-    expect(page.locator(PATHS)).to_have_text([f"{d}/notes/a.md", f"{d}/b.txt"])
+    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Edited 2 files")
+    # A row is the file's name; its whole path is its tooltip.
+    expect(page.locator(NAMES)).to_have_text(["a.md", "b.txt"])
     first = page.locator(PATHS).first
     expect(first).to_have_attribute("title", f"{d}/notes/a.md")
-    expect(first.locator(".lv-changed-dir")).to_have_text(f"{d}/notes/")
-    expect(first.locator(".lv-changed-name")).to_have_text("a.md")
+    expect(page.locator(PATHS).nth(1)).to_have_attribute("title", f"{d}/b.txt")
     # Below what the reply said.
     assert page.locator("#transcript .lv-bubble").last.evaluate(
         "b => b.querySelector(':scope > .lv-changed') !== null"
     )
 
     load(page, page.url)  # drawn again from the history
-    expect(page.locator(PATHS)).to_have_text([f"{d}/notes/a.md", f"{d}/b.txt"])
-    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Files changed: 2")
+    expect(page.locator(NAMES)).to_have_text(["a.md", "b.txt"])
+    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Edited 2 files")
 
 
 def test_past_six_paths_the_rest_fold_until_asked(page: Any, site: Site) -> None:
     d = token()
-    names = [f"{d}/f{i}.txt" for i in range(7)]
-    ask(page, site, *(write(n) for n in names))
+    names = [f"f{i}.txt" for i in range(7)]
+    ask(page, site, *(write(f"{d}/{n}") for n in names))
     done(page)
-    expect(page.locator(PATHS)).to_have_text(names[:5])
+    expect(page.locator(NAMES)).to_have_text(names[:5])
     expect(page.locator(MORE)).to_have_text("2 more")
     page.click(MORE)
-    expect(page.locator(PATHS)).to_have_text(names)
+    expect(page.locator(NAMES)).to_have_text(names)
     expect(page.locator(MORE)).to_have_count(0)
     # The first path it revealed takes the focus the button had.
     expect(page.locator(PATHS).nth(5)).to_be_focused()
@@ -126,11 +131,74 @@ def test_past_six_paths_the_rest_fold_until_asked(page: Any, site: Site) -> None
 
 def test_six_paths_all_show(page: Any, site: Site) -> None:
     d = token()
-    names = [f"{d}/f{i}.txt" for i in range(6)]
-    ask(page, site, *(write(n) for n in names))
+    names = [f"f{i}.txt" for i in range(6)]
+    ask(page, site, *(write(f"{d}/{n}") for n in names))
     done(page)
-    expect(page.locator(PATHS)).to_have_text(names)  # "1 more" would save nothing
+    expect(page.locator(NAMES)).to_have_text(names)  # "1 more" would save nothing
     expect(page.locator(MORE)).to_have_count(0)
+
+
+def test_each_file_has_its_line_counts_and_the_footer_their_sum(
+    page: Any, site: Site
+) -> None:
+    d = token()
+    (site.ws / d).mkdir()
+    (site.ws / d / "app.py").write_text("a\nb\nc\n")
+    (site.ws / d / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0")
+    ask(
+        page,
+        site,
+        edit(f"{d}/app.py", "b\nc\n", "B\nC\nD\n"),  # +3 −2
+        write(f"{d}/notes.md", "one\ntwo\n"),  # new: +2
+        write(f"{d}/logo.png", "not text\0"),  # binary: no counts
+    )
+    done(page)
+    expect(page.locator(NAMES)).to_have_text(["app.py", "notes.md", "logo.png"])
+    rows = page.locator(PATHS)
+    expect(rows.nth(0).locator(".lv-changed-stat")).to_have_text("+3−2")
+    expect(rows.nth(1).locator(".lv-changed-stat")).to_have_text("+2")
+    expect(rows.nth(2).locator(".lv-changed-stat")).to_have_count(0)
+    expect(page.locator(VIEW)).to_have_text("View changes+5−2")
+    page.click(VIEW)
+    expect(page.locator("#files-tab-changes")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    rows.first.click()  # a row opens on its change
+    expect(page.locator(NAME)).to_have_text("app.py")
+    expect(page.locator("#files-viewer-body .lv-diff-line.lv-del")).to_have_text(
+        [re.compile("b"), re.compile("c")]
+    )
+
+    load(page, page.url)  # the history's card is counted too
+    expect(page.locator(STATS)).to_have_text(["+3−2", "+2"])
+
+
+def test_undo_puts_the_files_back_and_redo_brings_the_edits_again(
+    page: Any, site: Site
+) -> None:
+    d = token()
+    (site.ws / d).mkdir()
+    (site.ws / d / "a.txt").write_text("one\n")
+    ask(
+        page,
+        site,
+        edit(f"{d}/a.txt", "one", "uno"),
+        write(f"{d}/new.txt", "made\n"),  # nothing to put back: left alone
+    )
+    done(page)
+    expect(page.locator(STATS)).to_have_text(["+1−1", "+1"])
+    page.click(UNDO)
+    expect(page.locator(".lv-toast")).to_contain_text(
+        "a.txt is back to before this chat"
+    )
+    assert (site.ws / d / "a.txt").read_text() == "one\n"
+    assert (site.ws / d / "new.txt").exists()
+    # Nothing of a.txt is left to undo: its counts and Undo go.
+    expect(page.locator(STATS)).to_have_text(["+1"])
+    expect(page.locator(UNDO)).to_have_count(0)
+    page.locator(".lv-toast").get_by_role("button", name="Redo").click()
+    expect(page.locator(STATS)).to_have_text(["+1−1", "+1"])
+    assert (site.ws / d / "a.txt").read_text() == "uno\n"
 
 
 def test_a_path_opens_its_file_on_a_file_tab(page: Any, site: Site) -> None:

@@ -432,8 +432,13 @@ export const ZH = {
   'files.hideList': '隐藏文件列表',
   'files.showList': '显示文件列表',
   'files.noWorkspace': '当前 Agent 没有工作区',
-  'changed.title': '改了 {n} 个文件',
+  'changed.title': '已编辑 {n} 个文件',
+  'changed.titleOne': '已编辑 1 个文件',
   'changed.more': '还有 {n} 个',
+  'changed.view': '查看更改',
+  'changed.undoTitle': '把这些文件恢复到本对话修改前的版本，之后的编辑也会一并撤销',
+  'changed.undid': '{n} 个文件已恢复到本对话修改前',
+  'changed.redid': '已恢复 {n} 个文件的改动',
   'files.openFailed': '无法在面板中打开该文件',
 
   // ---- background work (the panel's third tab): tasks and commands

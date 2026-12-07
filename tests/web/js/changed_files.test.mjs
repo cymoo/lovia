@@ -12,15 +12,15 @@ const source = readFileSync(
   new URL('../../../lovia/web/static/js/chat/changed-files.js', import.meta.url),
   'utf8',
 )
-  .replace(/^import .*;$/gm, '')
+  .replace(/^import [^;]*;$/gm, '')
   .replace(/^export /gm, '');
 
-const context = { t: (key) => key, store: { emit() {} }, icon: () => '' };
+const context = { t: (key) => key, store: { emit() {}, on() {} }, icon: () => '' };
 runInNewContext(
-  `${source}\nglobalThis.api = { visiblePaths, splitPath, changedFile };`,
+  `${source}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, undoable, lineTotals };`,
   context,
 );
-const { visiblePaths, splitPath, changedFile } = context.api;
+const { visiblePaths, splitPath, changedFile, undoable, lineTotals } = context.exported;
 // Arrays cross the vm realm: compare them as plain JSON.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -62,4 +62,26 @@ test('a path splits into its folder and its name', () => {
   assert.deepEqual(plain(splitPath('README.md')), ['', 'README.md']);
   assert.deepEqual(plain(splitPath('/abs/x.txt')), ['/abs/', 'x.txt']);
   assert.deepEqual(plain(splitPath('C:\\code\\a.py')), ['C:\\code\\', 'a.py']);
+});
+
+test('the footer sums the counts the change list has; a row without counts adds nothing', () => {
+  const rows = new Map([
+    ['a.py', { path: 'a.py', added: 55, removed: 15 }],
+    ['b.md', { path: 'b.md', added: 1, removed: null }], // new: no removed
+    ['c.png', { path: 'c.png', added: null, removed: null }], // binary
+  ]);
+  assert.deepEqual(plain(lineTotals(['a.py', 'b.md', 'c.png', 'gone.txt'], rows)), {
+    added: 56,
+    removed: 15,
+  });
+  assert.deepEqual(plain(lineTotals(['a.py'], new Map())), { added: 0, removed: 0 });
+});
+
+test('Undo is offered for a file changed from a kept version, as the viewer offers it', () => {
+  assert.equal(undoable({ base: 'version', status: 'modified' }), true);
+  // Made by the chat (nothing to put back), back as it was, or counted from git.
+  assert.equal(undoable({ base: 'version', status: 'added' }), false);
+  assert.equal(undoable({ base: 'version', status: null }), false);
+  assert.equal(undoable({ base: 'head', status: 'modified' }), false);
+  assert.equal(undoable(undefined), false);
 });

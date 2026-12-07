@@ -584,9 +584,14 @@ diff, a file, a log — for when you come back to it. The Changes tab carries th
 lines this chat's files gained and lost (`+12 −3`, left out on a panel too
 narrow for it), the Background tab how many things run.
 
-A reply that wrote files ends with a quiet card naming them — what its
+A reply that wrote files ends with a card naming them — what its
 `write_file` and `edit_file` calls changed, in order (a change made by a shell
-command isn't counted); a path opens the file here.
+command isn't counted). Each row carries the file's line counts as Changes
+counts them (below: so a file two replies wrote counts the same on both, and a
+binary or too-large one has none) and opens the file here, on its change;
+**View changes** opens the Changes tab, with the sum. **Undo** in its header
+does what the viewer's Undo does (below) for each of its files that has a
+kept earlier version, in one go — the notice's **Redo** brings the edits back.
 
 **Changes** lists the files this chat wrote (with its file tools, or a shell
 command or a task whose change was kept, below), plus the Workspace files

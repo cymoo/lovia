@@ -8069,9 +8069,10 @@ body > .lv-toast-container {
   background: var(--lv-accent-soft);
   border-color: color-mix(in srgb, var(--lv-accent) 35%, transparent);
 }
-/* The recommended one, as a primary button — only the first: one marked
-   after it (in its list, loose or tight, its paragraph, a later block or a
-   later text of the reply) is drawn as the rest. */
+/* The recommended one, a darker outline and ink text — a step up from the
+   rest, not a primary button — only the first: one marked after it (in its
+   list, loose or tight, its paragraph, a later block or a later text of the
+   reply) is drawn as the rest. On hover it takes the accent as they do. */
 .lv-turn.lv-assistant
   .lv-body
   a[href="#ask!"]:not(
@@ -8080,9 +8081,8 @@ body > .lv-toast-container {
     .lv-body > :has(a[href="#ask!"]) ~ * *,
     .lv-body:has(a[href="#ask!"]) ~ * *
   ) {
-  color: var(--lv-bg);
-  background: var(--lv-ink);
-  border-color: var(--lv-ink);
+  color: var(--lv-ink);
+  border-color: var(--lv-muted-2);
 }
 .lv-turn.lv-assistant
   .lv-body
@@ -8092,7 +8092,8 @@ body > .lv-toast-container {
     .lv-body > :has(a[href="#ask!"]) ~ * *,
     .lv-body:has(a[href="#ask!"]) ~ * *
   ):hover {
-  opacity: 0.88;
+  color: var(--lv-accent-text);
+  border-color: color-mix(in srgb, var(--lv-accent) 35%, transparent);
 }
 
 /* ---- Files panel: filter + wrap toggle -------------------------------------------------------------- */

@@ -132,7 +132,7 @@ def test_a_replys_ask_links_are_chips_that_send(
 
 
 @pytest.mark.parametrize("gap", ["\n", "\n\n"], ids=["tight", "loose"])
-def test_the_recommended_ask_link_is_filled_and_only_the_first(
+def test_the_recommended_ask_link_is_outlined_and_only_the_first(
     page: Any,
     site: Site,
     model: Model,  # noqa: F811  (shadows the imported fixture)
@@ -150,14 +150,16 @@ def test_the_recommended_ask_link_is_filled_and_only_the_first(
     assert "`#ask!`" in system["content"]  # the model was told how to mark one
     links = replies(page).first.locator(".lv-body li a")
     expect(links).to_have_text(["Run the tests", "Explain it", "Ship it"])
-    ink = page.evaluate(
+    outline = page.evaluate(
         "() => { const s = document.createElement('span');"
-        " s.style.color = 'var(--lv-ink)'; document.body.append(s);"
+        " s.style.color = 'var(--lv-muted-2)'; document.body.append(s);"
         " const c = getComputedStyle(s).color; s.remove(); return c; }"
     )
+    edge = links.evaluate_all("as => as.map(a => getComputedStyle(a).borderTopColor)")
     bg = links.evaluate_all("as => as.map(a => getComputedStyle(a).backgroundColor)")
-    assert bg[0] == ink  # filled
-    assert bg[1] != ink and bg[2] == bg[1]  # a second mark is drawn as the rest
+    assert edge[0] == outline  # a darker outline
+    assert bg[0] == bg[1]  # not a filled button
+    assert edge[1] != outline and edge[2] == edge[1]  # a second mark is drawn as the rest
 
     links.first.click()
     expect(users(page).nth(1).locator(".lv-body")).to_have_text("Run the tests")

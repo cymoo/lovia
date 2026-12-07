@@ -1609,16 +1609,25 @@ body.lv-view-open #files-btn {
   box-shadow: var(--lv-shadow-md);
   opacity: 0;
   pointer-events: none;
+  /* Hidden, it is out of the Tab order too; visibility flips after the fade. */
+  visibility: hidden;
   transform: translateX(-50%) translateY(8px);
   transition:
     opacity var(--lv-t-med) var(--lv-ease),
     transform var(--lv-t-med) var(--lv-ease),
-    background var(--lv-t-fast);
+    background var(--lv-t-fast),
+    visibility 0s linear var(--lv-t-med);
 }
 .lv-scroll-bottom-btn.lv-visible {
   opacity: 1;
   pointer-events: auto;
+  visibility: visible;
   transform: translateX(-50%) translateY(0);
+  transition:
+    opacity var(--lv-t-med) var(--lv-ease),
+    transform var(--lv-t-med) var(--lv-ease),
+    background var(--lv-t-fast),
+    visibility 0s;
 }
 .lv-scroll-bottom-btn:hover {
   background: var(--lv-surface-2);

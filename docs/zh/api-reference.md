@@ -70,6 +70,7 @@
 | `usage` | 累计输入、输出、缓存和总 Token 用量 |
 | `turns` | 逻辑模型 Turn 数量 |
 | `finish_reason` | Provider 返回的最终停止原因，如有 |
+| `direct` | `output` 是 `return_direct` 工具的原样结果时为 `True` |
 
 | `RunHandle` API | 返回值 | 说明 |
 | --- | --- | --- |

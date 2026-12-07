@@ -61,6 +61,8 @@ from ..steering import Mailbox
 from ..transcript import (
     AssistantTextEntry,
     InputEntry,
+    ToolCallEntry,
+    ToolResultEntry,
     TranscriptEntry,
     as_new_input,
     known_fields,
@@ -89,6 +91,7 @@ from ..run_context import ForkSeed, RunContext
 from .result import RunResult
 from ..session import (
     CALIBRATION_META_KEY,
+    DIRECT_META_KEY,
     NOTICE_META_KEY,
     STATE_META_KEY,
     TIMING_META_KEY,
@@ -373,6 +376,7 @@ class RunLoop:
                         notices=_snapshot_notices(completed),
                         # It finished when its completion was checkpointed.
                         timing=(completed.started_at, completed.updated_at),
+                        direct=completed.output_step.get("direct") is True,
                     )
                 try:
                     result = result_from_completed_snapshot(
@@ -420,11 +424,12 @@ class RunLoop:
                     truncate_repr(input_preview(self.user_input)),
                 )
 
+                output: object = _UNSET
                 if self.resume_from is not None:
                     async for ev in self._drain_pending_calls(state, processor, tracer):
                         yield ev
-
-                output: object = _UNSET
+                    if state.direct:
+                        output = _direct_answer(state)
                 if state.candidate_start is not None:
                     # The run was interrupted with a final answer saved but
                     # not yet judged: settle that one before any new request.
@@ -569,6 +574,13 @@ class RunLoop:
                             state, processor, assistant.tool_calls, tracer
                         ):
                             yield ev
+                        direct = _direct_answer(state)
+                        if direct is not None:
+                            async for ev in self._settle_direct(state, direct):
+                                yield ev
+                            if state.direct:
+                                output = direct
+                            continue  # the turn has ended in the settle
                     else:
                         try:
                             output, sent_back = await self._settle_answer(
@@ -859,6 +871,20 @@ class RunLoop:
         )
         plugins = await self._activate_plugins(agent, resources, run_ctx)
         tools_by_name = self._collect_tools(agent, plugins.tools, provider)
+        direct = next((t for t in tools_by_name.values() if t.return_direct), None)
+        if structured_output is not None and direct is not None:
+            output_name = getattr(
+                structured_output.output_type,
+                "__name__",
+                str(structured_output.output_type),
+            )
+            raise UserError(
+                f"Tool {direct.name!r} has return_direct=True, but the run's "
+                f"output type is {output_name}.",
+                hint="A return_direct tool's text cannot be the answer of a "
+                "structured output run: drop return_direct, or run with "
+                "output_type=str.",
+            )
         return ActiveAgent(
             agent=agent,
             provider=provider,
@@ -919,35 +945,69 @@ class RunLoop:
 
         The interrupted turn already streamed its model output in the
         original process, so this re-enters that turn (same ``turn`` number)
-        for what was left: tool calls without results.
+        for what was left: tool calls without results. When the turn then
+        qualifies for a ``return_direct`` settle — its result possibly saved
+        before the interruption — :meth:`_settle_direct` ends it instead.
         """
         # This run's own: the Session holds finished runs, nothing to resume.
         pending = pending_tool_calls(state.run_entries)
-        if not pending:
-            return
-        logger.info(
-            "run.resume: draining %d pending tool call(s) for turn %d",
-            len(pending),
-            state.turns,
-        )
-        # Before anything runs: the head this resumed may be an exact one
-        # that calls these clean. Once one starts, a crash must not leave
-        # that head saying so — a live head says "unknown" (in_flight
-        # None), as a fresh turn's does before its tools run.
-        await self.checkpoints.save_running(state)
         # Mirror the restored turn counter onto the public context, exactly
-        # as a normal turn start does — tools draining here must see the
-        # turn they belong to, not the RunContext default of 0.
+        # as a normal turn start does — tools draining here and a guardrail
+        # judging a direct answer must see their turn, not the default of 0.
         state.run_ctx.turn = state.turns
-        yield await self._emit(
-            state, events.TurnStarted(agent=state.agent, turn=state.turns)
-        )
-        async for ev in self._tool_phase(state, processor, pending, tracer):
-            yield ev
-        yield await self._emit(
-            state, events.TurnEnded(agent=state.agent, turn=state.turns)
-        )
-        await self.checkpoints.save_running(state)
+        if pending:
+            logger.info(
+                "run.resume: draining %d pending tool call(s) for turn %d",
+                len(pending),
+                state.turns,
+            )
+            # Before anything runs: the head this resumed may be an exact one
+            # that calls these clean. Once one starts, a crash must not leave
+            # that head saying so — a live head says "unknown" (in_flight
+            # None), as a fresh turn's does before its tools run.
+            await self.checkpoints.save_running(state)
+            yield await self._emit(
+                state, events.TurnStarted(agent=state.agent, turn=state.turns)
+            )
+            async for ev in self._tool_phase(state, processor, pending, tracer):
+                yield ev
+        answer = _direct_answer(state)
+        if answer is not None:
+            async for ev in self._settle_direct(state, answer):
+                yield ev
+        elif pending:
+            yield await self._emit(
+                state, events.TurnEnded(agent=state.agent, turn=state.turns)
+            )
+            await self.checkpoints.save_running(state)
+
+    async def _settle_direct(
+        self, state: RunState, answer: str
+    ) -> AsyncIterator[events.Event]:
+        """Settle a ``return_direct`` result as the answer and end its turn.
+
+        Sets ``state.direct`` when the answer stands; otherwise the prompt
+        sent back is in the transcript and the loop rolls another turn. The
+        order is the pending-answer branch's in ``_stream_inner``.
+        """
+        # Settling skips the next turn's start, where these are checked.
+        self.cancel_token.check()
+        if self.budget is not None:
+            self.budget.check(state.run_ctx.usage)
+        turn_ended = events.TurnEnded(agent=state.agent, turn=state.turns)
+        try:
+            output, sent_back = await self._settle_answer(
+                state, answer, state.last_finish_reason, direct=True
+            )
+        except GuardrailTripped:
+            yield await self._emit(state, turn_ended)
+            raise
+        state.direct = output is not _UNSET
+        if sent_back is not None:
+            yield await self._emit(state, sent_back)
+        yield await self._emit(state, turn_ended)
+        if sent_back is not None:
+            await self.checkpoints.save_running(state)
 
     async def _model_phase(
         self, state: RunState, turn: ModelTurnResult, tracer: Tracer
@@ -1380,7 +1440,12 @@ class RunLoop:
                 self.cancel_token.check()
 
     async def _settle_answer(
-        self, state: RunState, content: str, finish_reason: str | None
+        self,
+        state: RunState,
+        content: str,
+        finish_reason: str | None,
+        *,
+        direct: bool = False,
     ) -> tuple[object, events.UserMessageInjected | None]:
         """Settle a final answer: the run's output, or a prompt sent back.
 
@@ -1389,9 +1454,10 @@ class RunLoop:
         parse and a repair is allowed, or a guardrail asked to continue — a
         prompt of the runner's own joins the transcript, and the result is
         :data:`_UNSET` with the event that announces the prompt: the loop
-        rolls another turn. A rejection raises.
+        rolls another turn. A rejection raises. ``direct``: ``content`` is a
+        ``return_direct`` tool's result, where empty is no provider hiccup.
         """
-        if not content and state.active.structured_output is None:
+        if not content and not direct and state.active.structured_output is None:
             # No content and no tool calls still completes the run (the empty
             # string is the output), but it is almost always a provider hiccup
             # or a max_tokens truncation — leave a trace. The structured-output
@@ -1474,6 +1540,7 @@ class RunLoop:
             turns=state.turns,
             finish_reason=state.last_finish_reason,
             last_input_tokens=state.last_input_tokens,
+            direct=state.direct,
         )
         record_run_end(
             span, turns=state.turns, total_tokens=state.run_ctx.usage.total_tokens
@@ -1778,6 +1845,7 @@ class RunLoop:
             ),
             notices=state.context_notices,
             timing=(state.started_at, time.time()),
+            direct=state.direct,
         )
 
     async def _append_session_segment(
@@ -1788,6 +1856,7 @@ class RunLoop:
         calibration: tuple[int, str] | None,
         notices: list[events.CompactionNotice],
         timing: tuple[float | None, float],
+        direct: bool,
     ) -> None:
         """Append one run's ``entries`` to the Session as a segment.
 
@@ -1806,7 +1875,9 @@ class RunLoop:
           web UI to replay on reload (the replay path passes the ones its
           snapshot carried);
         * its ``timing`` — ``(started_at, finished_at)``, untimed when the
-          start is unknown (a resume from a snapshot that predates it).
+          start is unknown (a resume from a snapshot that predates it);
+        * ``direct`` — present (``True``) when the answer is the run's last
+          tool result rather than model text.
         """
         assert self.session is not None and self.session_id is not None
         if not entries:
@@ -1832,6 +1903,8 @@ class RunLoop:
                 "started_at": started_at,
                 "finished_at": finished_at,
             }
+        if direct:
+            meta[DIRECT_META_KEY] = True
         # Key the segment by the run's ``run_id`` (passed as the ``run_id=``
         # argument; ``None`` when not checkpointing -> the store generates
         # one). Append is idempotent on it, so a completed run's entries land
@@ -1911,6 +1984,32 @@ def pending_tool_calls(entries: list[TranscriptEntry]) -> list[ToolCall]:
         ToolCall(id=entry.call_id, name=entry.name, arguments=entry.arguments)
         for entry in unanswered_tool_calls(entries)
     ]
+
+
+def _direct_answer(state: RunState) -> str | None:
+    """The answer a ``return_direct`` tool ends the run with, or ``None``.
+
+    Read off the turn whose calls ran (``turn_start``, ``None`` after an
+    answer): exactly one call, to a tool flagged in the current tool table,
+    whose result is a success and the last entry of the run.
+    """
+    entries, start = state.run_entries, state.turn_start
+    if start is None or not 0 <= start < len(entries):
+        return None
+    calls = [e for e in entries[start:] if isinstance(e, ToolCallEntry)]
+    if len(calls) != 1:
+        return None
+    tool = state.active.tools_by_name.get(calls[0].name)
+    last = entries[-1]
+    if (
+        tool is None
+        or not tool.return_direct
+        or not isinstance(last, ToolResultEntry)
+        or last.call_id != calls[0].call_id
+        or last.is_error
+    ):
+        return None
+    return last.output
 
 
 def _in_doubt(snapshot: RunSnapshot) -> Counter[str]:

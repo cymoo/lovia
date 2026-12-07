@@ -56,7 +56,9 @@ typed events. For Anthropic, set `ANTHROPIC_API_KEY` and write
 What the loop gives you, each a few lines away:
 
 - [**Tools**](https://cymoo.github.io/lovia/tools/) from typed functions, run
-  concurrently, and [**structured output**](https://cymoo.github.io/lovia/structured-output/)
+  concurrently, whose result can be the answer as is
+  ([`return_direct`](https://cymoo.github.io/lovia/tools/#the-result-as-the-answer-return_direct)),
+  and [**structured output**](https://cymoo.github.io/lovia/structured-output/)
   validated into Pydantic models.
 - [**Multi-agent**](https://cymoo.github.io/lovia/multi-agent/) by
   agent-as-tool, or background subagents that report back, message their

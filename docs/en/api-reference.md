@@ -71,6 +71,7 @@ forms are documented in [Agents](agents.md#configuration-overview).
 | `usage` | Cumulative input, output, cache, and total Token usage |
 | `turns` | Number of logical model Turns |
 | `finish_reason` | Final Provider finish reason, if reported |
+| `direct` | `True` when `output` is a `return_direct` tool's result, verbatim |
 
 | `RunHandle` API | Returns | Description |
 | --- | --- | --- |

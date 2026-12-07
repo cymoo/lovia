@@ -144,6 +144,9 @@ class RunState:
     # A fork spawned by one of those calls gets the transcript up to here.
     # Persisted in ``output_step``: a resume may run them, a fork among them.
     turn_start: int | None = None
+    # Set when a ``return_direct`` tool's result settled as the answer; saved
+    # in ``output_step`` with the completed run so its replay says so too.
+    direct: bool = False
     # Whether the run has input that passed the input guardrails. Until it
     # has, nothing of it is saved: a snapshot would be resumed with no check,
     # handing the model an input that was refused, or never judged. Not
@@ -222,6 +225,8 @@ class RunState:
             step["turn"] = self.turn_start
         if self.last_finish_reason is not None:
             step["finish"] = self.last_finish_reason
+        if self.direct:
+            step["direct"] = True
         return step
 
 

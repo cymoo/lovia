@@ -86,7 +86,10 @@ def result_from_completed_snapshot(
             f"Checkpoint {snapshot.run_id!r} completed, but its output is not JSON-safe.",
             hint="Rerun the task or use `CheckpointOptions(..., delete_on_success=True)` for non-serializable outputs.",
         )
-    if target_output_type is not str:
+    # A return_direct answer is the tool's text whatever the agent's type
+    # (the run that gave it had ``output_type=str`` for that run).
+    direct = snapshot.output_step.get("direct") is True
+    if target_output_type is not str and not direct:
         output = coerce_output(target_output_type, output)
     elif output is None:
         output = ""
@@ -101,6 +104,7 @@ def result_from_completed_snapshot(
         turns=snapshot.turns,
         finish_reason=finish if isinstance(finish, str) else None,
         last_input_tokens=snapshot.last_input_tokens,
+        direct=direct,
     )
 
 

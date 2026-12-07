@@ -37,6 +37,7 @@ def search_docs(
 | 写入或其他不可重入副作用 | `parallel=False` |
 | 临时故障可以安全重试 | `retries=` 与 `timeout=` |
 | 崩溃后可以安全地再调一次（读取、查询） | `idempotent=True` |
+| 结果本身就是成品回答（条款原文、报告） | `return_direct=True` |
 | 涉及费用、发送或删除 | `permission="ask"` |
 | 可能返回大量内容 | `max_output_chars=` |
 
@@ -193,6 +194,33 @@ async def get_order(order_id: str) -> dict:
 它的 `readOnlyHint` / `idempotentHint` 注解来定（见 [MCP](mcp.md)）。
 
 抛出 `RunSuspended` 的工具是在要求之后再调一次：恢复时不管这个标记，都会从头重跑。
+
+## 结果直接作为回答：`return_direct=`
+
+有些结果本身就是成品：合同条款原文、查询结果表、专家 Agent 的回答。
+`return_direct=True` 让 run 以这个结果原样结束，不再让模型转述一遍：
+
+```python
+@tool(return_direct=True)
+def lookup_clause(n: int) -> str:
+    """原样返回合同条款。结果会原样展示给用户，请单独调用。"""
+    ...
+```
+
+只有当这一轮**恰好一个**调用、指向这样的工具、且结果不是错误时，run 才这样结束。
+一轮两个调用、工具抛异常、参数不合法、审批被拒，都照常交回模型。结束时：
+
+- `RunResult.output` 是结果文字原样（空字符串也算），`RunResult.direct` 为 `True`。
+  `finish_reason` 是这一轮的（比如 `"tool_calls"`）。
+- 输出 guardrail 照常判它；`Continue` 会把结果和反馈交给模型再走一轮。
+- 结果作为工具结果留在历史里，下一次 run 模型会看到它，只一份。`max_output_chars`
+  会截断它，会话的 `trim_tool_results()` 之后也可能把它缩短。
+- 模型在同一轮写的文字留在 transcript 里，不进回答。
+- 不能与结构化输出同时使用：`output_type` 不是 `str` 的 run 带着这样的工具，
+  启动时抛 `UserError`。
+
+`Agent.as_tool(return_direct=True)` 让专家的回答成为 run 的回答。在 docstring 里写明
+"结果会原样展示给用户，请单独调用"，模型就很少把它和别的调用放在一轮。
 
 ## 输出截断
 

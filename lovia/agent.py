@@ -330,6 +330,7 @@ class Agent(Generic[TDeps]):
         budget: "RunBudget | None" = None,
         retry: "RetryPolicy | None" = None,
         context_policy: "ContextPolicy | None" = None,
+        return_direct: bool = False,
     ) -> Tool:
         """Expose this agent as a :class:`Tool` callable by other agents.
 
@@ -344,6 +345,7 @@ class Agent(Generic[TDeps]):
             budget=budget,
             retry=retry,
             context_policy=context_policy,
+            return_direct=return_direct,
         )
 
     def clone(self, **overrides: Any) -> "Agent[TDeps]":

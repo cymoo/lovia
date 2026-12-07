@@ -162,6 +162,9 @@ class Tool:
     # (OpenAI ``function.strict``, Anthropic ``strict``). ``parameters`` is
     # then held in its strict form (:func:`lovia.schema.strictify`).
     strict: bool = False
+    # The result is the run's answer: when this tool is the turn's only call
+    # and succeeds, the run ends with its output, with no further model call.
+    return_direct: bool = False
     # Set by a tool that only forwards to another (the MCP plugin's
     # ``call_mcp_tool``): given this call's arguments, the name and arguments
     # of the call it will make, or ``None`` when it names no such tool. Tool
@@ -430,6 +433,7 @@ def tool(
     parallel: bool = True,
     returns_images: bool = False,
     idempotent: bool = False,
+    return_direct: bool = False,
     strict: bool = False,
 ) -> Tool: ...
 
@@ -449,6 +453,7 @@ def tool(
     parallel: bool = True,
     returns_images: bool = False,
     idempotent: bool = False,
+    return_direct: bool = False,
     strict: bool = False,
 ) -> Callable[[Callable[..., Any]], Tool]: ...
 
@@ -467,6 +472,7 @@ def tool(
     parallel: bool = True,
     returns_images: bool = False,
     idempotent: bool = False,
+    return_direct: bool = False,
     strict: bool = False,
 ) -> Tool | Callable[[Callable[..., Any]], Tool]:
     """Decorate a function to turn it into a :class:`Tool`.
@@ -507,6 +513,12 @@ def tool(
     say. A resumed run then reruns a call that may have been running when
     the run stopped; otherwise that call is not repeated and the model is
     told its outcome is unknown.
+
+    ``return_direct=True`` makes the result the run's answer: when this tool
+    is the only call of its turn and its result is not an error, the run ends
+    with that result's text verbatim (``RunResult.direct`` is true) instead of
+    asking the model again. Output guardrails still judge it. Not combinable
+    with structured output.
     """
 
     def make(func: Callable[..., Any]) -> Tool:
@@ -572,6 +584,7 @@ def tool(
             parallel=parallel,
             returns_images=returns_images,
             idempotent=idempotent,
+            return_direct=return_direct,
             strict=strict,
         )
 

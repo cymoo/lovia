@@ -74,10 +74,15 @@ class Segment:
 # * ``timing`` — ``{"started_at", "finished_at"}`` in epoch seconds: when the
 #   run first started (a resumed run keeps its original start) and when its
 #   segment was written. Absent on segments from before it was recorded.
+# * ``direct`` — ``True`` when the run's answer is its last tool result, from a
+#   ``return_direct`` tool (``RunResult.direct``), not model text. Absent
+#   otherwise: a run that merely ends on a tool result (a stopped one) is no
+#   such answer.
 STATE_META_KEY = "context_state"
 CALIBRATION_META_KEY = "calibration"
 NOTICE_META_KEY = "context_notice"
 TIMING_META_KEY = "timing"
+DIRECT_META_KEY = "direct"
 
 
 class Session(Protocol):

@@ -47,15 +47,10 @@ if TYPE_CHECKING:
 __all__ = [
     "LocalWorkspace",
     "Workspace",
-    "SCRATCH_DIR",
     "setup_workspace",
     "with_workspace",
     "workspace_of",
 ]
-
-# The one fixed name in the workspace layout the prompt fragment teaches:
-# scratch and intermediates go under it, so it is disposable by convention.
-SCRATCH_DIR = "tmp"
 
 # Every backend's plugin name: an agent has one workspace at most.
 _NAME = "workspace"
@@ -227,7 +222,8 @@ class LocalWorkspace:
     def instructions(self) -> str:
         """Render the workspace fragment appended to the system prompt."""
         root = Path(self.root).expanduser().resolve()
-        return render_instructions(self.policy, root_facts(root))
+        writes = self.policy.write != "deny"
+        return render_instructions(self.policy, root_facts(root, writes=writes))
 
 
 def render_instructions(
@@ -271,22 +267,27 @@ def render_instructions(
             "related edits rather than asking one line at a time."
         )
     if policy.write != "deny":
-        # Layout, not just permission: SCRATCH_DIR is the one fixed name
-        # (intermediates are junk in any workspace), while deliverable
-        # placement follows what the root is — a git repo brings its own
-        # conventions.
+        # Layout, not just permission: intermediates never go in the user's
+        # tree (no name in it is ours to claim — a project's own `tmp/` is
+        # theirs), while deliverable placement follows what the root is — a
+        # git repo brings its own conventions.
+        scratch = (
+            f"scratch and intermediate files go in '{facts.scratch}' (outside "
+            "the workspace; other chats here use it too, so pick names of "
+            "your own), and "
+            if facts.scratch
+            else "delete scratch files once done, "
+        )
         lines.append(
-            "Keep the workspace tidy: scratch and intermediate files go "
-            f"under '{SCRATCH_DIR}/' (disposable — it may be cleaned at "
-            "any time), and never write files nobody asked for — put the "
-            "answer in your reply unless a file is the actual deliverable."
+            f"Keep the workspace tidy: {scratch}never write files nobody "
+            "asked for — put the answer in your reply unless a file is the "
+            "actual deliverable."
         )
         if facts.git:
             lines.append(
                 "The workspace is a git repository: follow its layout "
-                "and conventions, keep the tree clean, and never commit "
-                f"anything under '{SCRATCH_DIR}/'. Commit only when the user "
-                "asks, and never revert changes you did not make."
+                "and conventions and keep the tree clean. Commit only when "
+                "the user asks, and never revert changes you did not make."
             )
         else:
             lines.append(
@@ -297,6 +298,10 @@ def render_instructions(
             )
     outside = _describe_outside_access(policy.read_outside, policy.write_outside)
     if outside:
+        if facts.scratch and policy.write != "deny" and policy.write_outside != "allow":
+            outside = (
+                f"Except for the scratch folder: {outside[0].lower()}{outside[1:]}"
+            )
         lines.append(outside)
     if policy.denied_paths:
         denied = ", ".join(repr(p) for p in policy.denied_paths)
@@ -328,10 +333,11 @@ def render_instructions(
                 "not there — use the file tools or findstr."
             )
             if policy.write != "deny":
+                where = f" in '{facts.scratch}'" if facts.scratch else ""
                 cmd += (
-                    " For a multi-line script, write it to a file under "
-                    f"'{SCRATCH_DIR}/' and run that; change other files with "
-                    "the file tools, not from a script."
+                    f" For a multi-line script, write it to a file{where} and "
+                    "run that; change other files with the file tools, not "
+                    "from a script."
                 )
             lines.append(cmd)
         elif facts.system:

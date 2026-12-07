@@ -674,9 +674,8 @@ for a chat on a remote host. `create_app(desktop=False)` turns both off.
 
 The panel is read-only: it has no upload. To put a file in the project, copy it
 into the folder yourself, or attach it and ask the Agent to save it. The
-agent's scratch dir `tmp/` is a folder like any other here: what this chat
-wrote there lists under Changes, and the rest stays out of the other
-uncommitted changes only when `.gitignore` says so. Chats from before 0.9.239
+Agent's scratch files live outside the project, under the host's temp
+directory, so they don't show here. Chats from before 0.9.239
 kept their attachments in the Workspace's `uploads/`; those messages still
 show them, and nothing moves or deletes that directory.
 

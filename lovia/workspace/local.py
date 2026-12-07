@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
+import glob
+import hashlib
 import logging
 import os
 import platform
@@ -49,8 +51,14 @@ from .errors import (
     WorkspaceClosedError,
     WorkspaceError,
 )
-from .paths import FOLD_CASE, ResolvedPath, resolve_path
-from .policy import FileOp, Verdict, WorkspacePolicy, merge_verdicts
+from .paths import (
+    FOLD_CASE,
+    ResolvedPath,
+    private_temp_base,
+    private_temp_dir,
+    resolve_path,
+)
+from .policy import FileOp, PathRule, Verdict, WorkspacePolicy, merge_verdicts
 
 if TYPE_CHECKING:
     from .protocol import ShellExecutor
@@ -194,18 +202,54 @@ def _python_pkg_flavor(root: Path) -> Literal["uv", "poetry", "pip"]:
     return "pip"
 
 
-def root_facts(root: Path) -> RootFacts:
+def root_facts(root: Path, *, writes: bool = True) -> RootFacts:
     """What the workspace prompt needs to know about ``root`` (resolved).
 
     Here, next to the session, because it reads the root's filesystem: a
-    backend whose files are elsewhere asks for it where they are.
+    backend whose files are elsewhere asks for it where they are. Only a
+    workspace that ``writes`` gets (and makes) a scratch folder.
     """
+    scratch = scratch_dir(root) if writes else None
     return RootFacts(
         name=root.name or str(root),
         git=_git_level((root, *root.parents)) is not None,
         python=_python_pkg_flavor(root),
         system=platform.system(),
+        scratch=scratch.as_posix() if scratch else "",
     )
+
+
+def scratch_dir(root: Path) -> Path | None:
+    """Where the agent at ``root`` (resolved) keeps scratch files: a folder
+    of its own under this host's :func:`private_temp_dir`, one per root,
+    outside the root so nothing lands in the user's project, and left to the
+    system's temp cleaning. Made here; ``None`` when it can't be, or when the
+    temp directory is itself in the root (a project's own ``TMPDIR``)."""
+    key = hashlib.sha256(os.fsencode(root)).hexdigest()[:12]
+    try:
+        if private_temp_base().is_relative_to(root):
+            return None
+        folder = private_temp_dir() / "scratch" / key
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return folder
+
+
+def with_scratch(policy: WorkspacePolicy, scratch: Path | None) -> WorkspacePolicy:
+    """``policy`` with the scratch folder readable, and writable as the root
+    is (``ask`` asks, a read-only workspace gets none). Its rules go after
+    the deployer's ``path_rules``, so one of those that names the folder
+    still wins; ``denied_paths`` and the baseline bind it as everywhere."""
+    if scratch is None or policy.write == "deny":
+        return policy
+    # Patterns are globs: a `[` in the temp path must match itself.
+    where = glob.escape(scratch.as_posix())
+    rules = (
+        PathRule(where, "allow", ops=frozenset({"read"})),
+        PathRule(where, policy.write, ops=frozenset({"write"})),
+    )
+    return replace(policy, path_rules=(*policy.path_rules, *rules))
 
 
 def _git_level(ups: tuple[Path, ...]) -> int | None:
@@ -620,6 +664,14 @@ class LocalWorkspaceSession:
     # The root as a POSIX prefix ending in "/": what a path under it starts with.
     _root_prefix: str = field(init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
+    # The scratch folder (scratch_dir), made the first time a policy that
+    # writes is judged; then the policy as judged, keyed by the `policy` it
+    # was built from (see _acl).
+    _scratch: Path | None = field(default=None, init=False, repr=False)
+    _scratch_made: bool = field(default=False, init=False, repr=False)
+    _judged: "tuple[WorkspacePolicy, WorkspacePolicy] | None" = field(
+        default=None, init=False, repr=False
+    )
     # Per-path write locks keyed by _path_key, so a symlink and its target
     # (and, where the volume ignores case, every spelling) share one lock.
     # Weak-valued so an entry disappears once no in-flight
@@ -671,6 +723,31 @@ class LocalWorkspaceSession:
         """
         self.policy = policy
 
+    @property
+    def _acl(self) -> WorkspacePolicy:
+        """``policy`` as every path and command is judged: with the scratch
+        folder (:func:`with_scratch`). Rebuilt when ``policy`` is replaced."""
+        judged = self._judged
+        if judged is None or judged[0] is not self.policy:
+            if self.policy.write != "deny" and not self._scratch_made:
+                self._scratch, self._scratch_made = scratch_dir(self._root), True
+            judged = (self.policy, with_scratch(self.policy, self._scratch))
+            self._judged = judged
+        return judged[1]
+
+    def _remake_scratch(self, p: Path) -> None:
+        """Before a write into the scratch folder: its private base vouched
+        for again (:func:`scratch_dir`) — the system's temp cleaning may have
+        removed it since, and someone else made it again — and the folder made
+        again privately, never by the write's ``mkdir`` with the umask's modes."""
+        scratch = self._scratch
+        if scratch is None or not p.is_relative_to(scratch):
+            return
+        if scratch_dir(self._root) != scratch:
+            raise PermissionDeniedError(
+                f"The scratch folder is not private to this account: {scratch.as_posix()}"
+            )
+
     async def __aenter__(self) -> "LocalWorkspaceSession":
         return self
 
@@ -710,7 +787,7 @@ class LocalWorkspaceSession:
         """Policy verdict for one path (used by the tools' permission predicates)."""
         rp = resolve_path(self._root, path)
         op: FileOp = "write" if write else "read"
-        return self.policy.decide_path(rel=rp.rel, abs_posix=rp.abs_posix, op=op)
+        return self._acl.decide_path(rel=rp.rel, abs_posix=rp.abs_posix, op=op)
 
     def decide_command(self, command: str, cwd: str = ".") -> Verdict:
         """Combined verdict for a shell command: static rules ⊕ path guard.
@@ -723,7 +800,7 @@ class LocalWorkspaceSession:
         :mod:`lovia.workspace.command_guard` — but never *looser* than the
         static rules alone.
         """
-        verdict = self.policy.decide_command(command)
+        verdict = self._acl.decide_command(command)
         if verdict.action == "deny":
             return verdict
         # A command that asks anyway gains nothing from an argument's ask but
@@ -735,8 +812,8 @@ class LocalWorkspaceSession:
 
         def judge(rp: ResolvedPath, op: FileOp) -> Verdict:
             if op == "read" and allowed:
-                return self.policy.decide_argument(rel=rp.rel, abs_posix=rp.abs_posix)
-            return self.policy.decide_path(rel=rp.rel, abs_posix=rp.abs_posix, op=op)
+                return self._acl.decide_argument(rel=rp.rel, abs_posix=rp.abs_posix)
+            return self._acl.decide_path(rel=rp.rel, abs_posix=rp.abs_posix, op=op)
 
         cwd_rp = resolve_path(self._root, cwd)
         verdicts: list[Verdict] = [verdict, judge(cwd_rp, "read")]
@@ -761,7 +838,7 @@ class LocalWorkspaceSession:
         using the session directly — which is gated the same way ``run``
         handles command decisions.
         """
-        verdict = self.policy.decide_path(rel=rp.rel, abs_posix=rp.abs_posix, op=op)
+        verdict = self._acl.decide_path(rel=rp.rel, abs_posix=rp.abs_posix, op=op)
         if verdict.action != "deny":
             return
         verb = "Writing" if op == "write" else "Reading"
@@ -776,7 +853,7 @@ class LocalWorkspaceSession:
             )
         if (
             op == "write"
-            and self.policy.decide_path(
+            and self._acl.decide_path(
                 rel=rp.rel, abs_posix=rp.abs_posix, op="read"
             ).action
             != "deny"
@@ -825,13 +902,13 @@ class LocalWorkspaceSession:
         """
         _, rel = self._display_and_rel(p)
         abs_posix = p.as_posix()
-        verdict = self.policy.decide_path(rel=rel, abs_posix=abs_posix, op="read")
+        verdict = self._acl.decide_path(rel=rel, abs_posix=abs_posix, op="read")
         if verdict.action == "allow":
             return False
         if verdict.action == "deny":
             return True
         if under_outside and rel is None:
-            return self.policy.rule_bound(rel=rel, abs_posix=abs_posix, op="read")
+            return self._acl.rule_bound(rel=rel, abs_posix=abs_posix, op="read")
         return True
 
     def _is_outside(self, p: Path) -> bool:
@@ -1091,6 +1168,7 @@ class LocalWorkspaceSession:
                 # Before create_only too: a read file deleted since must not
                 # quietly come back, even as a "create".
                 self._refuse_stale(rp)
+                self._remake_scratch(p)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 if create_only:
                     # O_EXCL makes create-or-fail atomic (no exists() race).
@@ -1572,7 +1650,7 @@ class LocalWorkspaceSession:
                 cwd=run_cwd,
                 env=merged_env,
                 timeout=command_timeout,
-                policy=self.policy,
+                policy=self._acl,
                 root=self._root,
             )
             return self._clip_command_result(result)

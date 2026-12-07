@@ -9,8 +9,11 @@ question (:meth:`WorkspacePolicy.decide_path`), not a path-syntax one.
 
 from __future__ import annotations
 
+import errno
 import os
+import stat
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +22,8 @@ __all__ = [
     "ResolvedPath",
     "complete_dirs",
     "is_pseudo_device",
+    "private_temp_base",
+    "private_temp_dir",
     "resolve_path",
 ]
 
@@ -46,6 +51,41 @@ def is_pseudo_device(path: str) -> bool:
         return True
     fd = path.removeprefix("/dev/fd/")
     return fd != path and fd.isdigit()
+
+
+def private_temp_base() -> Path:
+    """This account's own folder under this host's temp directory — named
+    only: :func:`private_temp_dir` makes it and vouches for it."""
+    tmp = Path(tempfile.gettempdir()).resolve()
+    return tmp / ("lovia" if os.name != "posix" else f"lovia-{os.getuid()}")
+
+
+def private_temp_dir() -> Path:
+    """:func:`private_temp_base`, made: where this host keeps what lovia
+    leaves to the system's temp cleaning (attachment copies, scratch files).
+
+    POSIX ``/tmp`` is shared: the folder is made ``0700`` and, if it was
+    already there, must be a real directory this account owns and no one
+    else may enter — or another account that made it first (or planted a
+    link) would be handed the files. Windows' ``%TEMP%`` is the account's
+    own. Raises :class:`PermissionError` for a folder it won't vouch for.
+    """
+    base = private_temp_base()
+    if os.name != "posix":
+        base.mkdir(exist_ok=True)
+        return base
+    try:
+        base.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(base)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PermissionError(
+            errno.EACCES,
+            "not a private directory of this account; nothing is put in it",
+            str(base),
+        )
+    return base
 
 
 # macOS volumes ignore case by default while ``Path.resolve`` keeps a name

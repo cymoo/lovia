@@ -222,7 +222,8 @@ class LocalWorkspace:
     def instructions(self) -> str:
         """Render the workspace fragment appended to the system prompt."""
         root = Path(self.root).expanduser().resolve()
-        return render_instructions(self.policy, root_facts(root))
+        writes = self.policy.write != "deny"
+        return render_instructions(self.policy, root_facts(root, writes=writes))
 
 
 def render_instructions(
@@ -296,6 +297,10 @@ def render_instructions(
             )
     outside = _describe_outside_access(policy.read_outside, policy.write_outside)
     if outside:
+        if facts.scratch and policy.write != "deny" and policy.write_outside != "allow":
+            outside = (
+                f"Except for the scratch folder: {outside[0].lower()}{outside[1:]}"
+            )
         lines.append(outside)
     if policy.denied_paths:
         denied = ", ".join(repr(p) for p in policy.denied_paths)

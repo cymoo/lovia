@@ -126,7 +126,8 @@ still running in the background: two tasks and two commands.*
   going when you close the tab.
 
 It keeps everything in `~/.lovia` — those earlier versions of files too —
-never in your repository. On `127.0.0.1` no
+never in your repository; the Agent's scratch files go in the system's temp
+directory. On `127.0.0.1` no
 credentials are needed; binding any other address requires a token.
 
 **→ [Web UI guide](https://cymoo.github.io/lovia/web-ui/)**

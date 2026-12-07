@@ -51,7 +51,13 @@ from .errors import (
     WorkspaceClosedError,
     WorkspaceError,
 )
-from .paths import FOLD_CASE, ResolvedPath, private_temp_dir, resolve_path
+from .paths import (
+    FOLD_CASE,
+    ResolvedPath,
+    private_temp_base,
+    private_temp_dir,
+    resolve_path,
+)
 from .policy import FileOp, PathRule, Verdict, WorkspacePolicy, merge_verdicts
 
 if TYPE_CHECKING:
@@ -196,13 +202,14 @@ def _python_pkg_flavor(root: Path) -> Literal["uv", "poetry", "pip"]:
     return "pip"
 
 
-def root_facts(root: Path) -> RootFacts:
+def root_facts(root: Path, *, writes: bool = True) -> RootFacts:
     """What the workspace prompt needs to know about ``root`` (resolved).
 
     Here, next to the session, because it reads the root's filesystem: a
-    backend whose files are elsewhere asks for it where they are.
+    backend whose files are elsewhere asks for it where they are. Only a
+    workspace that ``writes`` gets (and makes) a scratch folder.
     """
-    scratch = scratch_dir(root)
+    scratch = scratch_dir(root) if writes else None
     return RootFacts(
         name=root.name or str(root),
         git=_git_level((root, *root.parents)) is not None,
@@ -216,9 +223,12 @@ def scratch_dir(root: Path) -> Path | None:
     """Where the agent at ``root`` (resolved) keeps scratch files: a folder
     of its own under this host's :func:`private_temp_dir`, one per root,
     outside the root so nothing lands in the user's project, and left to the
-    system's temp cleaning. Made here; ``None`` when it can't be."""
-    key = hashlib.sha256(root.as_posix().encode()).hexdigest()[:12]
+    system's temp cleaning. Made here; ``None`` when it can't be, or when the
+    temp directory is itself in the root (a project's own ``TMPDIR``)."""
+    key = hashlib.sha256(os.fsencode(root)).hexdigest()[:12]
     try:
+        if private_temp_base().is_relative_to(root):
+            return None
         folder = private_temp_dir() / "scratch" / key
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     except OSError:
@@ -725,6 +735,18 @@ class LocalWorkspaceSession:
             self._judged = judged
         return judged[1]
 
+    def _remake_scratch(self, p: Path) -> None:
+        """Before a write makes ``p``'s parents: a scratch folder the system's
+        temp cleaning removed is made again privately (:func:`scratch_dir`),
+        never by that ``mkdir`` with the umask's modes."""
+        scratch = self._scratch
+        if scratch is None or scratch.is_dir() or not p.is_relative_to(scratch):
+            return
+        if scratch_dir(self._root) != scratch:
+            raise PermissionDeniedError(
+                f"The scratch folder could not be made again: {scratch.as_posix()}"
+            )
+
     async def __aenter__(self) -> "LocalWorkspaceSession":
         return self
 
@@ -1145,6 +1167,7 @@ class LocalWorkspaceSession:
                 # Before create_only too: a read file deleted since must not
                 # quietly come back, even as a "create".
                 self._refuse_stale(rp)
+                self._remake_scratch(p)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 if create_only:
                     # O_EXCL makes create-or-fail atomic (no exists() race).

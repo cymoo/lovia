@@ -218,7 +218,7 @@ class _Server:
             return {
                 "sid": opened.id,
                 "root": root.as_posix(),
-                "facts": root_facts(root),
+                "facts": root_facts(root, writes=opened.policy.write != "deny"),
             }
         session = self._sessions.get(sid or "")
         if session is None:

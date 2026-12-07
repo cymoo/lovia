@@ -2088,6 +2088,18 @@ export function initFiles() {
     if (focusGone()) _readerOpener?.focus();
     _readerOpener = null;
   });
+  // A workspace link in a reply (`[the report](docs/report.md)`) opens the
+  // file here, as a tool row's button does, rather than downloading it or
+  // opening its bytes in a tab. A modified click keeps the link's own href.
+  document.getElementById('transcript')?.addEventListener('click', (e) => {
+    const a = /** @type {HTMLElement | null} */ (
+      /** @type {Element} */ (e.target).closest?.('a[data-ws-file]')
+    );
+    if (!a || !state.available) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    store.emit('open-workspace-file', { path: a.dataset.wsFile });
+  });
   els.viewerBody.addEventListener('click', (e) => {
     if (zoomImage(e.target)) return;
     const a = e.target.closest('a[href]');

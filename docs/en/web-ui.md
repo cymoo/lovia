@@ -537,10 +537,12 @@ ignore `Content-Disposition` for an image, where an SVG's scripts are disabled,
 and honor it for navigation, where they would run — so the picture shows and
 the URL only ever downloads.
 
-A link — `[report](report.md)` — points at the same endpoint. In a reply it
-opens in a new tab when the browser can display the file (images, PDF) and
-downloads it otherwise; either way the conversation stays put. Inside the Files
-panel the same link opens in the viewer instead. External links in a reply also
+A link — `[report](report.md)` — points at the same endpoint. Clicked in a
+reply, it opens the file in the Files panel, as a tool row's button does; a
+click with ⌘/Ctrl or another modifier is the browser's (a new tab when it can
+display the file — images, PDF — a download otherwise), as is any click where
+there is no Files panel. Inside the Files panel the same link opens in the
+viewer. External links in a reply also
 open in a new tab.
 
 In an empty composer, ↑ brings back this chat's earlier messages, newest

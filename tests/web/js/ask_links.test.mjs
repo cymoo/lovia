@@ -12,7 +12,9 @@ class FakeElement {
     Object.assign(this, { tag, href, cls: cls.split(' '), textContent: text, parent });
   }
   matches(sel) {
-    if (sel === 'a[href="#ask"]') return this.tag === 'a' && this.href === '#ask';
+    if (sel === 'a[href="#ask"], a[href="#ask!"]') {
+      return this.tag === 'a' && (this.href === '#ask' || this.href === '#ask!');
+    }
     if (sel === '.lv-turn.lv-assistant') return this.cls.includes('lv-turn') && this.cls.includes('lv-assistant');
     throw new Error(`unexpected selector ${sel}`);
   }
@@ -54,6 +56,13 @@ test('a click on what an ask link wraps counts as a click on the link', () => {
   assert.deepEqual(sent, ['Why?']);
 });
 
+test('the recommended one (#ask!) sends its text all the same', () => {
+  const { sent, click } = harness();
+  const a = new FakeElement('a', { href: '#ask!', text: 'Run the tests', parent: body('assistant') });
+  assert.equal(click(a).defaultPrevented, true);
+  assert.deepEqual(sent, ['Run the tests']);
+});
+
 test('an ask link in a user message is inert', () => {
   const { sent, click } = harness();
   const a = new FakeElement('a', { href: '#ask', text: 'How do I add auth?', parent: body('user') });
@@ -87,18 +96,20 @@ test('the markdown render keeps href="#ask" as written', async () => {
     };
   };
   const ask = link('#ask');
+  const best = link('#ask!');
   const file = link('notes.md');
   globalThis.document = /** @type {any} */ ({
     createElement: () => ({
-      content: { querySelectorAll: (sel) => (sel === 'a[href]' ? [ask, file] : []) },
+      content: { querySelectorAll: (sel) => (sel === 'a[href]' ? [ask, best, file] : []) },
     }),
   });
   try {
-    sanitizedFragment('<a href="#ask">x</a> <a href="notes.md">y</a>');
+    sanitizedFragment('<a href="#ask">x</a> <a href="#ask!">z</a> <a href="notes.md">y</a>');
   } finally {
     delete globalThis.DOMPurify;
     delete globalThis.document;
   }
   assert.deepEqual(ask.attrs, { href: '#ask' });
+  assert.deepEqual(best.attrs, { href: '#ask!' });
   assert.notEqual(file.attrs.href, 'notes.md'); // the pass did run
 });

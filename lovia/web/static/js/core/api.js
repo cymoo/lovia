@@ -437,7 +437,8 @@ export const api = {
   originalDiff: ({ session_id, key, version }) =>
     request(`/api/originals/diff${qs({ session_id, key, version })}`).then(_json),
   // Write a version back: { path, undo } — restoring `undo` undoes it.
-  /** @param {{ session_id: string, key: string, version: string }} body */
+  // `spare`: versions (a batch's earlier undos) keeping this one may not evict.
+  /** @param {{ session_id: string, key: string, version: string, spare?: string[] }} body */
   restoreOriginal: (body) =>
     request('/api/originals/restore', {
       method: 'POST',

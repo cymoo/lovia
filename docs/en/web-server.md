@@ -388,6 +388,9 @@ as Markdown links to `#ask`:
 
 The page draws such a link in an answer as a chip, and a click sends its text
 as the user's next message, as a typed one would go (mid-run, into the run).
+When one is clearly the best next step, the model links it to `#ask!`
+instead — `- [Run the tests](#ask!)` — and the page draws that chip filled
+(only the first, should it mark more); anywhere else it is a plain link still.
 The links are part of the answer, so history, copy and export keep them as
 written. No extra model call is made. A task's agent (a subagent's chat) is
 not told: its answer is a report to its parent. Off by default; the bundled

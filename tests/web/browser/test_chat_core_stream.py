@@ -131,6 +131,41 @@ def test_a_replys_ask_links_are_chips_that_send(
     assert "#" not in page.url  # the click sent; it didn't jump
 
 
+@pytest.mark.parametrize("gap", ["\n", "\n\n"], ids=["tight", "loose"])
+def test_the_recommended_ask_link_is_filled_and_only_the_first(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+    gap: str,
+) -> None:
+    # A loose list (blank lines between items) puts each link in a <p>.
+    items = ["- [Run the tests](#ask!)", "- [Explain it](#ask)", "- [Ship it](#ask!)"]
+    answer = "Done.\n\n" + gap.join(items) + "\n"
+    word = f"stream-rec-{len(gap)}"
+    model.script(word, Step(text=answer), Step(text="Tests pass."))
+    open_app(page, site.url)
+    send(page, f"{word}: begin")
+    idle(page)
+    system = model.calls(word)[0]["messages"][0]
+    assert "`#ask!`" in system["content"]  # the model was told how to mark one
+    links = replies(page).first.locator(".lv-body li a")
+    expect(links).to_have_text(["Run the tests", "Explain it", "Ship it"])
+    ink = page.evaluate(
+        "() => { const s = document.createElement('span');"
+        " s.style.color = 'var(--lv-ink)'; document.body.append(s);"
+        " const c = getComputedStyle(s).color; s.remove(); return c; }"
+    )
+    bg = links.evaluate_all("as => as.map(a => getComputedStyle(a).backgroundColor)")
+    assert bg[0] == ink  # filled
+    assert bg[1] != ink and bg[2] == bg[1]  # a second mark is drawn as the rest
+
+    links.first.click()
+    expect(users(page).nth(1).locator(".lv-body")).to_have_text("Run the tests")
+    expect(replies(page).nth(1).locator(".lv-body")).to_have_text("Tests pass.")
+    idle(page)
+    assert "#" not in page.url
+
+
 def test_a_new_chat_takes_its_row_in_the_sidebar(
     page: Any,
     site: Site,

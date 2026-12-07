@@ -3261,15 +3261,16 @@ button.lv-question-option:hover {
   gap: 7px;
 }
 
-/* The files a reply changed, at its end: the notice look, quiet. */
+/* The files a reply edited, at its end: a header with Undo, a row per file
+   with its counts, and "View changes" with the sum. */
 .lv-changed {
   margin: 12px 0 4px;
-  padding: 9px 14px 8px;
+  overflow: hidden;
   background: var(--lv-surface);
   border: 1px solid var(--lv-border);
   border-radius: var(--lv-radius);
-  font-size: 12.5px;
-  color: var(--lv-muted);
+  font-size: 13px;
+  color: var(--lv-ink-2);
 }
 [data-theme="dark"] .lv-changed {
   background: var(--lv-surface-2);
@@ -3278,67 +3279,106 @@ button.lv-question-option:hover {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 38px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--lv-border);
 }
 .lv-changed-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 600;
-  color: var(--lv-ink-2);
+  flex: 1;
+  min-width: 0;
 }
-.lv-changed-title svg {
-  flex-shrink: 0;
-  color: var(--lv-muted-2);
+.lv-changed-undo {
+  padding: 3px 6px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--lv-muted);
+  cursor: pointer;
+  border-radius: var(--lv-radius-xs);
+}
+.lv-changed-undo:hover {
+  color: var(--lv-ink);
+}
+.lv-changed-undo:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .lv-changed-list {
-  margin: 5px 0 0;
-  padding: 0;
+  margin: 0;
+  padding: 4px 0 0;
   list-style: none;
 }
 .lv-changed-path,
-.lv-changed-more {
+.lv-changed-more,
+.lv-changed-view {
   display: flex;
+  align-items: center;
+  gap: 9px;
   width: 100%;
   min-width: 0;
-  padding: 2px 4px 2px 21px; /* under the title, past its icon */
+  padding: 4px 14px;
   border: 0;
   background: none;
   text-align: left;
   font: inherit;
+  line-height: 1.45;
+  color: inherit;
   cursor: pointer;
-  border-radius: var(--lv-radius-xs);
 }
-.lv-changed-path {
-  font-family: var(--lv-mono);
-  font-size: 12px;
-  line-height: 1.6;
+.lv-changed-path svg {
+  flex-shrink: 0;
+  color: var(--lv-muted-2);
 }
 .lv-changed-path:hover,
-.lv-changed-more:hover {
+.lv-changed-more:hover,
+.lv-changed-view:hover {
   background: var(--lv-surface-2);
 }
 [data-theme="dark"] .lv-changed-path:hover,
-[data-theme="dark"] .lv-changed-more:hover {
+[data-theme="dark"] .lv-changed-more:hover,
+[data-theme="dark"] .lv-changed-view:hover {
   background: var(--lv-surface);
 }
+.lv-changed-label {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
 .lv-changed-dir {
-  flex-shrink: 1;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--lv-muted-2);
+  color: var(--lv-muted);
 }
 .lv-changed-name {
   flex-shrink: 0;
   max-width: 100%;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--lv-ink-2);
+}
+.lv-changed-stat {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.lv-changed-path .lv-changed-stat {
+  margin-left: auto;
+}
+.lv-changed-stat .lv-add {
+  color: var(--lv-ok);
+}
+.lv-changed-stat .lv-del {
+  color: var(--lv-danger);
 }
 .lv-changed-more {
+  padding-left: 37px; /* under the names, past the icons */
   color: var(--lv-muted);
+}
+.lv-changed-view {
+  padding-bottom: 8px;
 }
 .lv-context-icon {
   flex-shrink: 0;
@@ -7956,8 +7996,8 @@ body > .lv-toast-container {
 /* ---- Ask links -------------------------------------------------------------------------------------- */
 /* A reply's `[question](#ask)` link sends its text (chat/ask-links.js): the
    `.lv-chip` pill, smaller inline in a sentence. A list of them is a row of
-   chips with no bullets. */
-.lv-turn.lv-assistant .lv-body a[href="#ask"] {
+   chips with no bullets. `#ask!` is the recommended one: filled. */
+.lv-turn.lv-assistant .lv-body a:is([href="#ask"], [href="#ask!"]) {
   display: inline-block;
   padding: 0 10px;
   font-size: 0.92em;
@@ -7972,7 +8012,7 @@ body > .lv-toast-container {
     color var(--lv-t-fast),
     border-color var(--lv-t-fast);
 }
-.lv-turn.lv-assistant .lv-body :is(ul, ol):has(> li > a[href="#ask"]:only-child) {
+.lv-turn.lv-assistant .lv-body :is(ul, ol):has(> li > a:is([href="#ask"], [href="#ask!"]):only-child) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -7980,10 +8020,10 @@ body > .lv-toast-container {
   padding-left: 4px;
   list-style: none;
 }
-.lv-turn.lv-assistant .lv-body li:has(> a[href="#ask"]:only-child) {
+.lv-turn.lv-assistant .lv-body li:has(> a:is([href="#ask"], [href="#ask!"]):only-child) {
   margin: 0;
 }
-.lv-turn.lv-assistant .lv-body li > a[href="#ask"]:only-child {
+.lv-turn.lv-assistant .lv-body li > a:is([href="#ask"], [href="#ask!"]):only-child {
   padding: 7px 14px;
   font-size: 13px;
   line-height: 1.4;
@@ -7991,11 +8031,36 @@ body > .lv-toast-container {
 }
 /* One click from sending: on hover it takes a breath of the accent, like a
    link, where the other chips just lift. */
-.lv-turn.lv-assistant .lv-body a[href="#ask"]:hover,
+.lv-turn.lv-assistant .lv-body a:is([href="#ask"], [href="#ask!"]):hover,
 .lv-empty-example.lv-chip:hover {
   color: var(--lv-accent-text);
   background: var(--lv-accent-soft);
   border-color: color-mix(in srgb, var(--lv-accent) 35%, transparent);
+}
+/* The recommended one, as a primary button — only the first: one marked
+   after it (in its list, loose or tight, its paragraph, a later block or a
+   later text of the reply) is drawn as the rest. */
+.lv-turn.lv-assistant
+  .lv-body
+  a[href="#ask!"]:not(
+    a[href="#ask!"] ~ *,
+    li:has(a[href="#ask!"]) ~ li *,
+    .lv-body > :has(a[href="#ask!"]) ~ * *,
+    .lv-body:has(a[href="#ask!"]) ~ * *
+  ) {
+  color: var(--lv-bg);
+  background: var(--lv-ink);
+  border-color: var(--lv-ink);
+}
+.lv-turn.lv-assistant
+  .lv-body
+  a[href="#ask!"]:not(
+    a[href="#ask!"] ~ *,
+    li:has(a[href="#ask!"]) ~ li *,
+    .lv-body > :has(a[href="#ask!"]) ~ * *,
+    .lv-body:has(a[href="#ask!"]) ~ * *
+  ):hover {
+  opacity: 0.88;
 }
 
 /* ---- Files panel: filter + wrap toggle -------------------------------------------------------------- */

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import os
 import uuid
 from dataclasses import replace
 from pathlib import Path
@@ -405,8 +406,8 @@ def test_a_file_saved_during_the_restore_is_kept_too(
     add = s.store.add
     saves = iter(["saved meanwhile!"])
 
-    async def add_then_save(*args: Any) -> Any:
-        added = await add(*args)
+    async def add_then_save(*args: Any, **kw: Any) -> Any:
+        added = await add(*args, **kw)
         for text in saves:
             (s.ws / "a.txt").write_text(text)
         return added
@@ -423,6 +424,43 @@ def test_a_file_saved_during_the_restore_is_kept_too(
     assert kept == [b"old", b"saved meanwhile!"]
     assert entry.versions[-1].id == res.json()["undo"]
     assert (s.ws / "a.txt").read_text() == "before"
+
+
+@pytest.mark.parametrize("spared", [True, False])
+def test_a_batch_keeps_its_earlier_undos_past_the_quota(
+    served: Any, monkeypatch: pytest.MonkeyPatch, spared: bool
+) -> None:
+    # Random bytes don't compress: three copies fit, a fourth must evict one.
+    monkeypatch.setattr(originals_module, "MAX_CHAT_BYTES", 3500)
+    s = served()
+    olds = {p: os.urandom(1000) for p in ("a.txt", "b.txt")}
+    nows = {p: os.urandom(1000) for p in ("a.txt", "b.txt")}
+    base = {p: s.keep(p, olds[p]) for p in olds}
+    for p, data in nows.items():
+        (s.ws / p).write_bytes(data)
+
+    def restore(path: str, version: str, spare: list[str]) -> str:
+        res = s.client.post(
+            "/api/originals/restore",
+            json={
+                "session_id": s.chat,
+                "key": s.key(path),
+                "version": version,
+                "spare": spare,
+            },
+        )
+        assert res.status_code == 200, res.text
+        return res.json()["undo"]
+
+    undo_a = restore("a.txt", base["a.txt"].id, [])
+    restore("b.txt", base["b.txt"].id, [undo_a] if spared else [])
+    entry = s.client.portal.call(s.store.entry, s.chat, s.key("a.txt"))
+    kept = next(v for v in entry.versions if v.id == undo_a)
+    # Unspared, the quota takes a.txt's undo first (newest, not a first version).
+    assert kept.kept is spared
+    if spared:  # Redo of the whole batch still has what a.txt held
+        restore("a.txt", undo_a, [])
+        assert (s.ws / "a.txt").read_bytes() == nows["a.txt"]
 
 
 @pytest.mark.parametrize("state", ["running", "stopping"])

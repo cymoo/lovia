@@ -300,7 +300,10 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             else None
         )
         inherits = remade is not None and runtime is not None
-        pinned = picked if fork or chosen or inherits else None
+        # A child built with no model of its own (create_app(settings_dir=)'s
+        # agents are) has none to run on but its chat's.
+        unmodeled = runtime is not None and child.model is None
+        pinned = picked if fork or chosen or inherits or unmodeled else None
         model = task.model if task is not None else pinned
         if fork or chosen or model is not None:
             # The supervisor puts that model on the served agent a fork is,

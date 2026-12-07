@@ -17,18 +17,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ...agent import Agent
-from ...exceptions import UserError
 from ...http_config import resolve_trust_env
 from ...plugins import Memory
-from ...providers import Provider, provider_from_string
+from ...providers import Provider
 from ...run_context import RunContext
 from ...tools import HumanChannel, Tool
 from ...workspace import LocalWorkspace
 from ..followups import FollowupRequest, generate_followups
 from ..transcribe import TranscribeFn, openai_transcriber
-from .models import ModelRuntime
-from .schema import Connection, ModelProfile, WebConfig
-from .storage import LoadedConfig, config_writable, save_config
+from .models import ModelRuntime, chat_model, default_model
+from .schema import ModelProfile, WebConfig
+from .storage import LoadedConfig
 
 if TYPE_CHECKING:
     from ..api.deps import RouterDeps
@@ -38,22 +37,6 @@ if TYPE_CHECKING:
 
 # The switch every client reads (lovia.http_config.resolve_trust_env).
 _TRUST_ENV = "LOVIA_HTTP_TRUST_ENV"
-
-
-def _provider(profile: ModelProfile) -> Provider:
-    """The provider a complete ``profile`` names. ``ValueError`` for an
-    unknown vendor prefix."""
-    conn = Connection.from_profile(profile)
-    assert conn.model is not None
-    return provider_from_string(
-        conn.model,
-        api_key=conn.api_key,
-        base_url=conn.base_url,
-        supports_vision=profile.vision_override(),
-        extra_body=profile.extra_body,
-        trust_env=profile.trust_env,
-        max_tokens=profile.max_tokens,
-    )
 
 
 class ConfigRuntime:
@@ -83,14 +66,10 @@ class ConfigRuntime:
         self.deployment = deployment if deployment is not None else Deployment()
         self.models = ModelRuntime(
             loaded,
+            build=self.build,
             chat_model=self._chat_model,
             prepare=self._route,
             on_applied=self._applied,
-            # Looked up at each call, on this object and in this module:
-            # where the tests replace them.
-            build=lambda config: self.build(config),
-            save=lambda config, path: save_config(config, path),
-            writable=lambda _path: self.writable,
         )
         self.store = store
         self.question_channel = question_channel
@@ -143,30 +122,6 @@ class ConfigRuntime:
     @property
     def configured(self) -> bool:
         return self.models.configured
-
-    @property
-    def writable(self) -> bool:
-        """Whether Settings can save: a read-only ``config.json`` (say, a
-        read-only mount) makes every config write refuse up front."""
-        return config_writable(self.loaded.path)
-
-    @property
-    def require_local_host(self) -> bool:
-        return self.models.require_local_host
-
-    @require_local_host.setter
-    def require_local_host(self, value: bool) -> None:
-        self.models.require_local_host = value
-
-    async def apply(
-        self, config: WebConfig, *, persist: bool = True, settings_only: bool = False
-    ) -> None:
-        """:meth:`ModelRuntime.apply`."""
-        await self.models.apply(config, persist=persist, settings_only=settings_only)
-
-    def on_model(self, agent: Agent[Any], model_id: str) -> Agent[Any]:
-        """:meth:`ModelRuntime.on_model`."""
-        return self.models.on_model(agent, model_id)
 
     def _route(self, config: WebConfig) -> None:
         """``config``'s System proxy, for every client whose own setting is
@@ -224,12 +179,7 @@ class ConfigRuntime:
         from ..builder import build_agent, resolve_aux_model, resolve_memory
 
         config = config if config is not None else self.config
-        missing = ModelRuntime.serveable(config)
-        if missing:
-            raise UserError(f"no {' or '.join(missing)} configured")
-        profile = config.default_profile()
-        assert profile is not None  # serveable() checked it
-        provider = _provider(profile)
+        _profile, provider = default_model(config)
         memory = None
         if config.assistant.memory:
             if self._memory is None:
@@ -287,16 +237,11 @@ class ConfigRuntime:
     def _chat_model(self, profile: ModelProfile) -> tuple[Provider, Tool | None]:
         """``ModelRuntime``'s ``chat_model``: the provider and vision tool
         of a chat that picked ``profile``."""
-        from ..builder import resolve_vision_tool, resolve_workspace
+        from ..builder import resolve_workspace
 
-        try:
-            provider = _provider(profile)
-        except ValueError as exc:
-            raise UserError(str(exc)) from exc
-        vision = resolve_vision_tool(
-            provider, resolve_workspace(self.deployment), self.config.vision_profile()
+        return chat_model(
+            profile, resolve_workspace(self.deployment), self.config.vision_profile()
         )
-        return provider, vision
 
     async def followups(self, request: FollowupRequest) -> Sequence[str]:
         """``create_app(followups=)`` for the CLI: the built-in suggester,

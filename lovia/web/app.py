@@ -51,6 +51,7 @@ from .transcribe import TranscribeFn
 
 if TYPE_CHECKING:
     from .config import ConfigRuntime
+    from .config.models import ModelRuntime
 from .run_deps import RunDepsFn
 from .sse import CHAT_EVENTS, LIFECYCLE_EVENTS
 from .workspaces import WorkspaceSwitch, workspace_config
@@ -309,6 +310,72 @@ def _document_streams(app: FastAPI) -> None:
     app.openapi = openapi  # type: ignore[method-assign]
 
 
+def _settings_models(
+    settings_dir: str | Path, templates: Mapping[str, Agent[Any]]
+) -> tuple[ModelRuntime, dict[str, Agent[Any]], Provider | None]:
+    """``create_app(settings_dir=)``: the runtime that serves ``templates``
+    on the models the directory's ``config.json`` configures, what it serves
+    now — nothing until one is configured — and the aux model. A save puts
+    the templates on the new model: no user code runs again."""
+    from .builder import on_model, resolve_aux_model, resolve_vision_tool
+    from .config import WebConfig, load_active, protect_home
+    from .config.models import ModelRuntime, chat_model, default_model
+
+    for key, agent in templates.items():
+        if agent.model is not None:
+            raise UserError(
+                f"agent {key!r} has a model of its own, but with settings_dir= "
+                "its model comes from Settings → Models",
+                hint="build it with model=None",
+            )
+    home = Path(settings_dir).expanduser().absolute()
+    for key, agent in templates.items():
+        local = workspace_config(agent)
+        if local is not None and home.resolve().is_relative_to(
+            Path(local.root).expanduser().resolve()
+        ):
+            raise UserError(
+                f"settings_dir {home} is inside agent {key!r}'s workspace, "
+                "where its tools could read the API keys",
+                hint="put settings_dir outside every agent's workspace, e.g. ~/.my-app",
+            )
+    protect_home(home)
+    # describe_image reads images from a local workspace. A chat's pick is
+    # built once per model, not per agent: the tool goes on every agent or
+    # none, so only when each has one.
+    locals_ = [workspace_config(a) for a in templates.values()]
+    workspace = locals_[0] if locals_ and all(locals_) else None
+
+    def build(
+        config: WebConfig,
+    ) -> tuple[dict[str, Agent[Any]], Provider | None]:
+        profile, provider = default_model(config)
+        vision = resolve_vision_tool(provider, workspace, config.vision_profile())
+        served = {
+            key: on_model(agent, provider, profile, vision)
+            for key, agent in templates.items()
+        }
+        return served, resolve_aux_model(config.aux_profile())
+
+    runtime = ModelRuntime(
+        load_active(home),
+        build=build,
+        chat_model=lambda profile: chat_model(
+            profile, workspace, runtime.config.vision_profile()
+        ),
+    )
+    if not runtime.configured:
+        return runtime, {}, None
+    # Eager, so a vendor-prefix typo surfaces now, not on the first chat.
+    try:
+        agents, aux = build(runtime.config)
+    except ValueError as exc:
+        raise UserError(
+            str(exc), hint=f"fix the default model in {runtime.loaded.label}"
+        ) from exc
+    return runtime, agents, aux
+
+
 def _display_host(host: str) -> str:
     """A browsable form of ``host`` for printed URLs — wildcards aren't one."""
     if host in {"0.0.0.0", "::"}:
@@ -348,6 +415,7 @@ def create_app(
     config_runtime: ConfigRuntime | None = None,
     run_deps: RunDepsFn | None = None,
     workspaces: WorkspaceSwitch | None = None,
+    settings_dir: str | Path | None = None,
 ) -> FastAPI:
     """Build a FastAPI app that exposes the given agent(s).
 
@@ -461,10 +529,21 @@ def create_app(
     pick its own permission mode — the composer offers the switch's modes,
     and each run rebuilds its agent's workspace for the chat's mode. ``None``
     (default) runs every chat on its agent's own workspace.
+
+    ``settings_dir`` is a directory whose ``config.json`` keeps the model
+    connections **Settings → Models** edits — the same file, in the same
+    format, as ``lovia web``'s home. With it, build your agents with no
+    model (``model=None``): every run is on a configured one — the chat's
+    pick, else the default — and until one is configured the page shows the
+    first-run setup. Settings shows Models only; the rest of your agent
+    stays as you built it. The configured aux model makes the titles and
+    follow-ups, so ``title_model`` and ``followup_model`` can't go with it,
+    and the directory may not lie inside an agent's local workspace, where
+    its tools could read the API keys.
     """
     agents = _normalise(agent_or_agents)
     models = config_runtime.models if config_runtime is not None else None
-    if not agents and models is None:
+    if not agents and config_runtime is None:
         # Without the reconfiguration API there is no way to ever add an
         # agent to this server — an empty mapping would serve nothing forever.
         raise UserError(
@@ -492,6 +571,20 @@ def create_app(
             "pass either transcribe= or config_runtime=, not both",
             hint="with config_runtime=, Settings → Voice picks the transcriber",
         )
+    templates = agents
+    if settings_dir is not None:
+        if config_runtime is not None:
+            raise UserError(
+                "pass either settings_dir= or config_runtime=, not both",
+                hint="config_runtime= is default_app's; leave it out",
+            )
+        if title_model is not None or followup_model is not None:
+            raise UserError(
+                "title_model= and followup_model= can't go with settings_dir=",
+                hint="assign the aux role in Settings → Models instead",
+            )
+        models, agents, aux = _settings_models(settings_dir, templates)
+        title_model = followup_model = aux
 
     if store is not None:
         chat_store = store
@@ -500,7 +593,7 @@ def create_app(
     elif session is not None:
         chat_store = ChatStore(session, meta_path=":memory:")
     else:
-        chat_store = ChatStore.sqlite(_default_db_path(next(iter(agents), "lovia")))
+        chat_store = ChatStore.sqlite(_default_db_path(next(iter(templates), "lovia")))
 
     questions = (
         QuestionRegistry(question_channel, suspend_after=suspend_after)
@@ -510,8 +603,8 @@ def create_app(
 
     if (
         workspaces is not None
-        and agents
-        and not any(workspace_config(a) is not None for a in agents.values())
+        and templates
+        and not any(workspace_config(a) is not None for a in templates.values())
     ):
         raise UserError(
             "workspaces= switches a local workspace's mode, but no served "

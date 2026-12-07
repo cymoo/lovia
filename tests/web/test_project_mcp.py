@@ -25,7 +25,7 @@ from lovia.web.config import (  # noqa: E402
     WebConfig,
     storage,
 )
-from lovia.web.config import runtime as runtime_module  # noqa: E402
+from lovia.web.config import models as models_module  # noqa: E402
 from lovia.web.project_mcp import ProjectMCP, read_project_servers  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
@@ -189,9 +189,7 @@ def served(
     project.mkdir()
     monkeypatch.chdir(project)
     provider = RecordingProvider()
-    monkeypatch.setattr(
-        runtime_module, "provider_from_string", lambda *a, **k: provider
-    )
+    monkeypatch.setattr(models_module, "provider_from_string", lambda *a, **k: provider)
     home = tmp_path / "home"
     path = storage.config_path(home)
     config = WebConfig(
@@ -413,7 +411,7 @@ def test_a_read_only_home_refuses_the_decision(
 ) -> None:
     client, _provider, project = served
     _write(project, {"proj": _stub()})
-    monkeypatch.setattr(runtime_module, "config_writable", lambda path: False)
+    monkeypatch.setattr(models_module, "config_writable", lambda path: False)
     res = client.put(URL, json={"name": "proj", "on": True})
     assert res.status_code == 409
     assert res.json()["detail"]["code"] == "config_read_only"

@@ -10,7 +10,8 @@ on the old providers.
 
 What the agents *are* is not decided here: :class:`ModelRuntime` builds
 through the ``build`` it is given. :class:`~.runtime.ConfigRuntime` — the
-lovia assistant's half — gives it one.
+lovia assistant's half — gives it one; ``create_app(settings_dir=)`` gives
+it another, its agents on the configured model.
 """
 
 from __future__ import annotations
@@ -24,15 +25,16 @@ from typing import TYPE_CHECKING, Any
 
 from ...agent import Agent
 from ...exceptions import UserError
-from ...providers import Provider
+from ...providers import Provider, provider_from_string
 from ...providers._windows import clear_endpoint_cache
 from ...tools import Tool
 from ..sse import ConfigChangedData
 from .check import mask_key
-from .schema import DEFAULT_AGENT_ID, Connection, ModelProfile, WebConfig
+from .schema import Connection, ModelProfile, WebConfig
 from .storage import LoadedConfig, config_writable, load_config, save_config
 
 if TYPE_CHECKING:
+    from ...workspace import LocalWorkspace
     from ..api.deps import RouterDeps
 
 log = logging.getLogger("lovia.web.config")
@@ -52,6 +54,56 @@ def _text(path: Path) -> str | None:
         return None
     except OSError as exc:
         raise UserError(f"cannot read {path}: {exc}") from exc
+
+
+def profile_provider(profile: ModelProfile) -> Provider:
+    """The provider a complete ``profile`` names. ``ValueError`` for an
+    unknown vendor prefix."""
+    conn = Connection.from_profile(profile)
+    assert conn.model is not None
+    return provider_from_string(
+        conn.model,
+        api_key=conn.api_key,
+        base_url=conn.base_url,
+        supports_vision=profile.vision_override(),
+        extra_body=profile.extra_body,
+        trust_env=profile.trust_env,
+        max_tokens=profile.max_tokens,
+    )
+
+
+def default_model(config: WebConfig) -> tuple[ModelProfile, Provider]:
+    """The default profile of ``config`` and its provider: what a build
+    serves. :class:`UserError` when ``config`` cannot serve, ``ValueError``
+    for an unknown vendor prefix."""
+    missing = ModelRuntime.serveable(config)
+    if missing:
+        raise UserError(
+            f"no {' or '.join(missing)} configured",
+            hint="complete the default model in Settings → Models",
+        )
+    profile = config.default_profile()
+    assert profile is not None  # serveable() checked it
+    return profile, profile_provider(profile)
+
+
+def chat_model(
+    profile: ModelProfile,
+    workspace: "LocalWorkspace | None",
+    vision: ModelProfile | None,
+) -> tuple[Provider, Tool | None]:
+    """A ``chat_model`` for :class:`ModelRuntime`: ``profile``'s provider,
+    and the ``describe_image`` tool it needs on an agent with ``workspace``
+    when ``vision`` is the configured vision model."""
+    from ..builder import resolve_vision_tool
+
+    try:
+        provider = profile_provider(profile)
+    except ValueError as exc:
+        raise UserError(
+            str(exc), hint="fix the model's name in Settings → Models"
+        ) from exc
+    return provider, resolve_vision_tool(provider, workspace, vision)
 
 
 # How long a retired provider may wait for its last run to finish before we
@@ -80,7 +132,6 @@ class ModelRuntime:
       all.
     - ``on_applied(previous, config)`` runs once ``config`` is adopted on a
       bound runtime, before the registry is swapped.
-    - ``save`` and ``writable`` are the file's own.
     """
 
     def __init__(
@@ -91,16 +142,12 @@ class ModelRuntime:
         chat_model: Callable[[ModelProfile], tuple[Provider, Tool | None]],
         prepare: Callable[[WebConfig], None] | None = None,
         on_applied: Callable[[WebConfig, WebConfig], None] | None = None,
-        save: Callable[[WebConfig, Path], object] = save_config,
-        writable: Callable[[Path], bool] = config_writable,
     ) -> None:
         self.loaded = loaded
         self._build = build
         self._chat_model = chat_model
         self._prepare = prepare
         self._on_applied = on_applied
-        self._save_file = save
-        self._writable = writable
         # Set by create_app when the app runs without its own auth guard —
         # the config write endpoints then insist on a loopback Host header
         # (the DNS-rebinding guard; see api/config.py).
@@ -129,7 +176,7 @@ class ModelRuntime:
     def writable(self) -> bool:
         """Whether Settings can save: a read-only ``config.json`` (say, a
         read-only mount) makes every config write refuse up front."""
-        return self._writable(self.loaded.path)
+        return config_writable(self.loaded.path)
 
     def bind(self, deps: "RouterDeps") -> None:
         """Attach the mutation surface (called once by ``create_app``)."""
@@ -157,8 +204,8 @@ class ModelRuntime:
         """``agent`` on the configured model ``model_id`` — a chat's own
         pick; one that is gone is the default. An agent already on that
         model's provider is returned as it is. The default's provider is
-        the one the served assistant runs on now (as a ``customize`` hook
-        left it), so a pick of it changes nothing on that assistant, and
+        the one the default agent runs on now (as a ``customize`` hook
+        left it), so a pick of it changes nothing on that agent, and
         moves an agent built before a Settings change, or put elsewhere by
         the hook, onto it. Raises :class:`UserError` for a model that can't
         be run on (no API key, an unknown vendor prefix)."""
@@ -188,12 +235,16 @@ class ModelRuntime:
         return on_model(agent, built[0], profile, built[1])
 
     def _served(self) -> tuple[Provider | str, Tool | None] | None:
-        """The served assistant's model and vision tool; None before one
-        is served."""
+        """The default agent's model and vision tool; None before one is
+        served."""
         from ..vision import DESCRIBE_IMAGE
 
-        served = self.deps.agents.get(DEFAULT_AGENT_ID) if self.deps else None
-        if served is None or served.model is None:
+        deps = self.deps
+        name = deps.default_agent if deps is not None else None
+        if deps is None or name is None:
+            return None
+        served = deps.agents[name]
+        if served.model is None:
             return None
         vision = next((t for t in served.tools if t.name == DESCRIBE_IMAGE), None)
         return served.model, vision
@@ -201,7 +252,7 @@ class ModelRuntime:
     # ---------------------------------------------------------- applying -
 
     def _save(self, config: WebConfig) -> None:
-        self._save_file(config, self.loaded.path)
+        save_config(config, self.loaded.path)
         self.loaded.exists = True
         self._on_disk = _text(self.loaded.path)
 

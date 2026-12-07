@@ -25,7 +25,8 @@ from lovia.web.config import (
     WebConfig,
     storage,
 )  # noqa: E402
-from lovia.web.config import runtime as runtime_module  # noqa: E402
+from lovia.web.config import models as models_module  # noqa: E402
+from lovia.web.config.models import ModelRuntime  # noqa: E402
 from lovia.web.config.mcp import mask, parse_servers, restore_secrets, spec_of  # noqa: E402
 from lovia.web.config.schema import MCPServerConfig  # noqa: E402
 from lovia.web.mcp import SettingsMCP, describe, server_for  # noqa: E402
@@ -208,9 +209,7 @@ def served(
 ) -> Iterator[tuple[TestClient, ConfigRuntime, RecordingProvider]]:
     monkeypatch.chdir(tmp_path)
     provider = RecordingProvider()
-    monkeypatch.setattr(
-        runtime_module, "provider_from_string", lambda *a, **k: provider
-    )
+    monkeypatch.setattr(models_module, "provider_from_string", lambda *a, **k: provider)
     path = storage.config_path(tmp_path / "home")
     config = WebConfig(
         assistant=AssistantConfig(memory=False, subagents=False, followups=False)
@@ -417,7 +416,7 @@ def test_a_status_counts_for_the_server_as_it_was_tested(served) -> None:
 def test_testing_needs_no_writable_config(served, monkeypatch) -> None:
     client, runtime, _ = served
     client.post("/api/config/mcp", json={"document": {"stub": _stub()}})
-    monkeypatch.setattr(ConfigRuntime, "writable", property(lambda self: False))
+    monkeypatch.setattr(ModelRuntime, "writable", property(lambda self: False))
     assert client.post("/api/config/mcp/test", json={"name": "stub"}).json()["results"][
         0
     ]["ok"]

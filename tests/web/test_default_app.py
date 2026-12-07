@@ -98,7 +98,7 @@ async def test_budget_and_background_runs_reach_create_app_and_outlive_a_save(
     assert deps.budget is budget and deps.max_background_runs == 3
     runtime = deps.config_runtime
     assistant = runtime.config.assistant.model_copy(update={"max_turns": 7})
-    await runtime.apply(
+    await runtime.models.apply(
         runtime.config.model_copy(update={"assistant": assistant}), persist=False
     )
     assert deps.max_turns_for("lovia") == 7

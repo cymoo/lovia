@@ -28,7 +28,7 @@ from lovia.web.config import (  # noqa: E402
     WebConfig,
     storage,
 )
-from lovia.web.config import runtime as runtime_module  # noqa: E402
+from lovia.web.config import models as models_module  # noqa: E402
 from lovia.web.default import default_app  # noqa: E402
 from lovia.web.originals import Originals, Version, restore_policy  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
@@ -95,7 +95,7 @@ class _Served:
 def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
     clients: list[TestClient] = []
     monkeypatch.setattr(
-        runtime_module,
+        models_module,
         "provider_from_string",
         lambda m, **_: _Model("main-model", [], []),
     )

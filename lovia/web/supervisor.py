@@ -1819,7 +1819,6 @@ class RunSupervisor:
             # may change the default while what follows awaits.
             chat_model = self.deps.run_model(model_of_run(model, meta))
             agent = self.deps.on_chat_model(agent, model_of_run(model, meta))
-            agent = self.deps.chat_agent(agent, meta)
             # Every run of one web session shares that session's workspace session
             # (lazily opened here), so background processes survive across runs —
             # they die with the *chat* (deletion/shutdown), not with the turn.
@@ -1856,8 +1855,10 @@ class RunSupervisor:
                 )
             else:
                 seed = as_new_input(input_to_entries(input)) if input else []
-            if is_fork_run(source):
+            fork = is_fork_run(source)
+            if fork:
                 agent = as_fork(agent)
+            agent = self.deps.chat_agent(agent, meta, fork=fork)
             ctrl = RunController(
                 deps=self.deps,
                 supervisor=self,
@@ -1964,7 +1965,6 @@ class RunSupervisor:
             # may change the default while what follows awaits.
             chat_model = self.deps.run_model(model_of_run(model, meta))
             agent = self.deps.on_chat_model(agent, model_of_run(model, meta))
-            agent = self.deps.chat_agent(agent, meta)
             # Same chat-scoped workspace binding as start(): the resumed leg's
             # background processes are gone (they never survive a restart), but
             # its shell/file tools must land on the chat's one live session.
@@ -1995,8 +1995,10 @@ class RunSupervisor:
             self._check_slot(session_id, cap=cap)  # those awaits, as above
             # A fork's by what started the run, not by who resumes it: every
             # resume path hands in the agent without the fork's guardrail.
-            if is_fork_run(records[0].source if records else source):
+            fork = is_fork_run(records[0].source if records else source)
+            if fork:
                 agent = as_fork(agent)
+            agent = self.deps.chat_agent(agent, meta, fork=fork)
             ctrl = RunController(
                 deps=self.deps,
                 supervisor=self,

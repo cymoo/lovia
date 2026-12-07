@@ -863,11 +863,15 @@ class RouterDeps:
             return self.config_runtime.take_seconds()
         return None
 
-    def chat_agent(self, agent: Agent[Any], meta: ChatMeta | None) -> Agent[Any]:
+    def chat_agent(
+        self, agent: Agent[Any], meta: ChatMeta | None, *, fork: bool = False
+    ) -> Agent[Any]:
         """``agent`` as a run of the chat ``meta`` uses it: told it may end
         an answer with ``#ask`` links while follow-ups are on, unless the
-        chat is a task's, whose answer is a report to its parent."""
-        if meta is not None and meta.parent_id:
+        chat is a task's, whose answer is a report to its parent. A fork is
+        told all the same: its prompt must stay its parent's, byte for byte,
+        to read the parent's provider cache."""
+        if meta is not None and meta.parent_id and not fork:
             return agent
         runtime = self.config_runtime
         on = runtime.config.assistant.followups if runtime else self.followups

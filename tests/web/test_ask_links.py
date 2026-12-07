@@ -15,6 +15,7 @@ from lovia.web import create_app  # noqa: E402
 from lovia.web.followups import ASK_LINKS  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
+from ..plugins.test_subagents_fork import Forking  # noqa: E402
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 
 
@@ -66,3 +67,28 @@ async def test_a_tasks_agent_is_not_told() -> None:
         await asyncio.sleep(0.01)
     assert ASK_LINKS in _system(provider)
     assert ASK_LINKS not in _system(child_provider)
+
+
+async def test_a_fork_keeps_its_parents_prompt() -> None:
+    """A fork reads its parent's provider cache only on the same prefix."""
+    provider = Forking(
+        [
+            call("spawn_subagent", {"prompt": "dig", "context": "fork"}),
+            text("spawned"),
+            text("noted"),
+        ],
+        fork=[text("found")],
+    )
+    agent = Agent(name="bot", model=provider, plugins=[Subagents(allow_fork=True)])
+    app = create_app(agent, store=ChatStore.in_memory(), titles=False, followups=True)
+    deps = app.state.deps
+    await _run(deps, agent, "s1")
+    while not provider.views[True]:
+        await asyncio.sleep(0.01)
+
+    def system(entries: list[Any]) -> list[str]:
+        return [str(e.content) for e in entries if getattr(e, "role", "") == "system"]
+
+    parent, fork = system(provider.views[False][0]), system(provider.views[True][0])
+    assert any(ASK_LINKS in part for part in parent)
+    assert fork == parent

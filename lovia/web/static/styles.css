@@ -7985,8 +7985,8 @@ body > .lv-toast-container {
 /* ---- Ask links -------------------------------------------------------------------------------------- */
 /* A reply's `[question](#ask)` link sends its text (chat/ask-links.js): the
    `.lv-chip` pill, smaller inline in a sentence. A list of them is a row of
-   chips with no bullets. */
-.lv-turn.lv-assistant .lv-body a[href="#ask"] {
+   chips with no bullets. `#ask!` is the recommended one: filled. */
+.lv-turn.lv-assistant .lv-body a:is([href="#ask"], [href="#ask!"]) {
   display: inline-block;
   padding: 0 10px;
   font-size: 0.92em;
@@ -8001,7 +8001,7 @@ body > .lv-toast-container {
     color var(--lv-t-fast),
     border-color var(--lv-t-fast);
 }
-.lv-turn.lv-assistant .lv-body :is(ul, ol):has(> li > a[href="#ask"]:only-child) {
+.lv-turn.lv-assistant .lv-body :is(ul, ol):has(> li > a:is([href="#ask"], [href="#ask!"]):only-child) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -8009,10 +8009,10 @@ body > .lv-toast-container {
   padding-left: 4px;
   list-style: none;
 }
-.lv-turn.lv-assistant .lv-body li:has(> a[href="#ask"]:only-child) {
+.lv-turn.lv-assistant .lv-body li:has(> a:is([href="#ask"], [href="#ask!"]):only-child) {
   margin: 0;
 }
-.lv-turn.lv-assistant .lv-body li > a[href="#ask"]:only-child {
+.lv-turn.lv-assistant .lv-body li > a:is([href="#ask"], [href="#ask!"]):only-child {
   padding: 7px 14px;
   font-size: 13px;
   line-height: 1.4;
@@ -8020,11 +8020,33 @@ body > .lv-toast-container {
 }
 /* One click from sending: on hover it takes a breath of the accent, like a
    link, where the other chips just lift. */
-.lv-turn.lv-assistant .lv-body a[href="#ask"]:hover,
+.lv-turn.lv-assistant .lv-body a:is([href="#ask"], [href="#ask!"]):hover,
 .lv-empty-example.lv-chip:hover {
   color: var(--lv-accent-text);
   background: var(--lv-accent-soft);
   border-color: color-mix(in srgb, var(--lv-accent) 35%, transparent);
+}
+/* The recommended one, as a primary button — only the first: one marked
+   after it (in its list, its paragraph or a later block) is drawn as the rest. */
+.lv-turn.lv-assistant
+  .lv-body
+  a[href="#ask!"]:not(
+    a[href="#ask!"] ~ *,
+    li:has(> a[href="#ask!"]) ~ li *,
+    .lv-body > :has(a[href="#ask!"]) ~ * *
+  ) {
+  color: var(--lv-bg);
+  background: var(--lv-ink);
+  border-color: var(--lv-ink);
+}
+.lv-turn.lv-assistant
+  .lv-body
+  a[href="#ask!"]:not(
+    a[href="#ask!"] ~ *,
+    li:has(> a[href="#ask!"]) ~ li *,
+    .lv-body > :has(a[href="#ask!"]) ~ * *
+  ):hover {
+  opacity: 0.88;
 }
 
 /* ---- Files panel: filter + wrap toggle -------------------------------------------------------------- */

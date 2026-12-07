@@ -131,6 +131,38 @@ def test_a_replys_ask_links_are_chips_that_send(
     assert "#" not in page.url  # the click sent; it didn't jump
 
 
+def test_the_recommended_ask_link_is_filled_and_only_the_first(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    answer = (
+        "Done.\n\n- [Run the tests](#ask!)\n- [Explain it](#ask)\n- [Ship it](#ask!)\n"
+    )
+    model.script("stream-rec", Step(text=answer), Step(text="Tests pass."))
+    open_app(page, site.url)
+    send(page, "stream-rec: begin")
+    idle(page)
+    system = model.calls("stream-rec")[0]["messages"][0]
+    assert "`#ask!`" in system["content"]  # the model was told how to mark one
+    links = replies(page).first.locator(".lv-body li > a")
+    expect(links).to_have_text(["Run the tests", "Explain it", "Ship it"])
+    ink = page.evaluate(
+        "() => { const s = document.createElement('span');"
+        " s.style.color = 'var(--lv-ink)'; document.body.append(s);"
+        " const c = getComputedStyle(s).color; s.remove(); return c; }"
+    )
+    bg = links.evaluate_all("as => as.map(a => getComputedStyle(a).backgroundColor)")
+    assert bg[0] == ink  # filled
+    assert bg[1] != ink and bg[2] == bg[1]  # a second mark is drawn as the rest
+
+    links.first.click()
+    expect(users(page).nth(1).locator(".lv-body")).to_have_text("Run the tests")
+    expect(replies(page).nth(1).locator(".lv-body")).to_have_text("Tests pass.")
+    idle(page)
+    assert "#" not in page.url
+
+
 def test_a_new_chat_takes_its_row_in_the_sidebar(
     page: Any,
     site: Site,

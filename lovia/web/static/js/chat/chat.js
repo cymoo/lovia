@@ -10,7 +10,7 @@ import { loadSessions } from '../sidebar/sessions.js';
 import { offerToStopTasks } from '../sidebar/run-watch.js';
 import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
-import { changedFile, noteChanged } from './changed-files.js';
+import { changedFile, filesSince, noteChanged, undoFiles } from './changed-files.js';
 import { icon } from '../ui/icons.js';
 import { bindAskLinks } from './ask-links.js';
 import { frameErrorCode, humanizeError, waitingErrorCode } from './run-errors.js';
@@ -336,11 +336,21 @@ function maybeDateSeparator(transcriptEl, ts, { anchorFirst = false } = {}) {
 // confirms them, matching server transcript order). The count lives in
 // chat-view-state.js.
 
-async function rewindTo(node, message) {
+/**
+ * @param {HTMLElement} node
+ * @param {string} message
+ * @param {{ undo?: import('./changed-files.js').Target[] }} [opts]
+ */
+async function rewindTo(node, message, { undo = [] } = {}) {
   const { ref, userTurn } = node.dataset;
   // Before the rewind: a chat from before chats had a directory picks one
   // first, or the turns after this one would go with nothing to replace them.
   if (!(await ensureLinked())) return false;
+  // The files first: never a rewound chat with its files half put back.
+  if (undo.length && !(await undoFiles(undo))) {
+    toast(t('chat.editUndoFailed'), { type: 'error' });
+    return false;
+  }
   // The server stops the tasks and background commands the replaced turns
   // started; what earlier turns started goes on, so there is nothing to offer.
   try {
@@ -1026,7 +1036,7 @@ function appendMcpUnavailable(/** @type {{ servers: { name: string, error: strin
 // ---- A turn's footer: message-footer.js -----------------------------------
 // Its edit pencil and regenerate rewind through rewindTo above; it redraws
 // the message actions when the registered ones change (registered here).
-initMessageFooter({ rewindTo });
+initMessageFooter({ rewindTo, filesSince });
 
 // A run named its user turns (the `refs` frame, just before `done`): they are
 // the last confirmed ones on screen. Stamp them, then redraw the actions of

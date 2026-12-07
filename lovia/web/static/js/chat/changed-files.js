@@ -411,6 +411,65 @@ export function canUndo({ start, end }, n) {
 }
 
 /**
+ * The version of a file to put back when the chat's turns `refs` go: its
+ * first one from before them — null when they kept none, or when it holds no
+ * content (a file they made: a restore never deletes).
+ * @param {Version[]} versions oldest first
+ * @param {Set<string>} refs
+ */
+export function cutVersion(versions, refs) {
+  const start = versions.find(
+    (v) => v.kind === 'before_turn' && !v.task && v.turn != null && refs.has(v.turn),
+  );
+  return start?.existed && start.kept ? start : null;
+}
+
+/**
+ * What editing user turn `node` can undo with the rewind: the open folder's
+ * files that it and every turn after it changed (replies, task reports and
+ * commands alike, as the originals kept them), each to where the first of
+ * those turns found it — those that don't hold that already. None while a
+ * turn to go has no ref.
+ * @param {HTMLElement} node
+ * @returns {Promise<Target[]>}
+ */
+export async function filesSince(node) {
+  const chat = store.sessionId;
+  if (!originalsOn() || !chat) return [];
+  /** @type {Set<string>} */
+  const refs = new Set();
+  for (let n = /** @type {Element | null} */ (node); n; n = n.nextElementSibling) {
+    if (!n.matches(USER_TURN)) continue;
+    const ref = /** @type {HTMLElement} */ (n).dataset.ref;
+    if (!ref) return [];
+    refs.add(ref);
+  }
+  const root = scopeRoot();
+  forgetEntries(); // a run may have kept versions since
+  /** @type {Target[]} */
+  const found = [];
+  for (const entry of await loadEntries()) {
+    if (root != null && entry.workspace !== root) continue;
+    const start = cutVersion(entry.versions, refs);
+    if (start) found.push({ path: entry.path, key: entry.key, version: start.id });
+  }
+  const targets = found.slice(0, MAX_PATHS);
+  if (!targets.length) return [];
+  /** @type {{ counts: (Count | null)[] }} */
+  let got = { counts: [] };
+  try {
+    const spans = targets.map((x) => ({ key: x.key, start: x.version, end: null }));
+    got = await api.originalCounts({ session_id: chat, spans });
+  } catch {
+    /* uncounted: each goes back, as canUndo has it */
+  }
+  return targets.filter((_, i) => {
+    const n = got.counts[i];
+    return !(n && !n.added && !n.removed);
+  });
+}
+
+/**
  * The lines `paths` gained and lost, as far as their rows count them.
  * @param {string[]} paths
  * @param {Map<string, Count>} rows
@@ -590,12 +649,13 @@ function PathButton({ path, label, row, vid }) {
 /**
  * Undo on each of `targets`: back to what it held before this reply changed
  * it — at once, as what each held is kept first; the notice's Redo writes
- * those back.
+ * those back. Whether every one went back.
  * @param {Target[]} targets
+ * @returns {Promise<boolean>}
  */
-async function undoFiles(targets) {
+export async function undoFiles(targets) {
   const session = store.sessionId;
-  if (!session) return;
+  if (!session) return false;
   /** @param {Target[]} list */
   const write = async (list) => {
     /** @type {{ path: string, key: string, version: string | null }[]} */
@@ -614,7 +674,8 @@ async function undoFiles(targets) {
     return done;
   };
   const done = await write(targets);
-  if (!done.length) return;
+  const all = done.length === targets.length;
+  if (!done.length) return all;
   const file = done.length === 1 ? splitPath(done[0].path)[1] : '';
   const back = /** @type {Target[]} */ (done.filter((d) => d.version));
   // As the viewer's: it stays until dismissed, as Redo is the way back to
@@ -636,4 +697,5 @@ async function undoFiles(targets) {
         }
       : undefined,
   });
+  return all;
 }

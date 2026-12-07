@@ -595,7 +595,10 @@ file has none) and opens the file here, on its change from before this reply;
 header of the chat's latest card puts each of its files back to what it held
 before this reply, undoing any edits made since. Older cards don't offer it:
 later changes sit on top of theirs. The notice's **Redo** brings the edits
-back. Without kept versions (file originals off), the rows count the whole
+back. Editing your last message offers the same: when the turns it replaces
+changed files that can be put back, the edit box has **Also undo its changes
+to N files**, which puts them back before resending (with **Redo** in the
+notice); if any of them can't go back, the message isn't resent. Without kept versions (file originals off), the rows count the whole
 chat's change, as Changes does, and there is no Undo.
 
 **Changes** lists the files this chat wrote (with its file tools, or a shell

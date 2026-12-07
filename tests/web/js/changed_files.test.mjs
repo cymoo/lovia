@@ -21,11 +21,20 @@ runInNewContext(
 );
 const context = { t: (key) => key, store: { emit() {}, on() {} }, icon: () => '', ...viewer.exported };
 runInNewContext(
-  `${load('chat/changed-files.js')}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels, replySpan, openOn };`,
+  `${load('chat/changed-files.js')}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels, replySpan, openOn, cutVersion };`,
   context,
 );
-const { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels, replySpan, openOn } =
-  context.exported;
+const {
+  visiblePaths,
+  splitPath,
+  changedFile,
+  canUndo,
+  lineTotals,
+  rowLabels,
+  replySpan,
+  openOn,
+  cutVersion,
+} = context.exported;
 // Arrays cross the vm realm: compare them as plain JSON.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -137,6 +146,26 @@ test('Undo puts back where the latest reply found a file, unless it holds that a
   assert.equal(canUndo({ start, end: ver('v2', 'r:1') }, { added: 1, removed: 0 }), false);
   assert.equal(canUndo({ start: ver('v1', 'r:0', { existed: false, kept: false }), end: null }, null), false);
   assert.equal(canUndo({ start: ver('v1', 'r:0', { kept: false }), end: null }, null), false);
+});
+
+test('an edit puts a file back to before the first turn it drops', () => {
+  const versions = [
+    ver('v1', 'r:0'),
+    ver('t1', 'r:1', { task: true }), // a task's own: not the chat's
+    ver('u1', null, { kind: 'before_restore' }),
+    ver('v2', 'r:1'),
+    ver('v3', 'r:2'),
+  ];
+  const id = (v) => v?.id ?? null;
+  assert.equal(id(cutVersion(versions, new Set(['r:1', 'r:2']))), 'v2');
+  assert.equal(id(cutVersion(versions, new Set(['r:2']))), 'v3');
+  assert.equal(id(cutVersion(versions, new Set(['r:0', 'r:2']))), 'v1');
+  // The dropped turns never touched it.
+  assert.equal(cutVersion(versions, new Set(['s:0'])), null);
+  // They made it, or its content wasn't kept: nothing to put back.
+  const made = [ver('v1', 'r:0', { existed: false, kept: false }), ver('v2', 'r:1')];
+  assert.equal(cutVersion(made, new Set(['r:0', 'r:1'])), null);
+  assert.equal(cutVersion([ver('v1', 'r:0', { kept: false })], new Set(['r:0'])), null);
 });
 
 test('a row names its file, with the folders it takes to tell it from another', () => {

@@ -1217,7 +1217,7 @@ def test_main_missing_model_serves_the_setup_ui(
     runtime = captured["config_runtime"]
     assert runtime is not None and not runtime.configured  # type: ignore[union-attr]
     assert captured["banner"] == (
-        "  ◆ lovia  http://127.0.0.1:8000\n"
+        "  ◆ lovia  http://127.0.0.1:5683\n"
         f"    {__version__} · Ctrl+C to stop\n"
         "    no model yet — connect one on the page"
     )
@@ -1544,7 +1544,7 @@ def test_main_configured_run_prints_the_short_banner_and_skips_wizard(
     assert cli.main([]) == 0
     # The model, workspace and home are on the page's Settings, not here.
     assert served["banner"] == (
-        f"  ◆ lovia  http://127.0.0.1:8000\n    {__version__} · Ctrl+C to stop"
+        f"  ◆ lovia  http://127.0.0.1:5683\n    {__version__} · Ctrl+C to stop"
     )
     assert served["log_level"] == "warning"
 
@@ -1632,7 +1632,7 @@ def test_main_app_prints_the_same_banner(
     served = _capture_banner(monkeypatch)
     assert cli.main(["--app", "agentmod_sum:agent"]) == 0
     assert served["banner"] == (
-        f"  ◆ lovia  http://127.0.0.1:8000\n    {__version__} · Ctrl+C to stop"
+        f"  ◆ lovia  http://127.0.0.1:5683\n    {__version__} · Ctrl+C to stop"
     )
 
 

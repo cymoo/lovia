@@ -23,7 +23,7 @@ options:
   --version     show the version
 
 examples:
-  lovia web                                # serve on http://127.0.0.1:8000
+  lovia web                                # serve on http://127.0.0.1:5683
   lovia web --port 9000 --readonly
 """
 

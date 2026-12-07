@@ -389,7 +389,7 @@ for await (const { event, data } of readSSE(res)) {
 服务器生成 TypeScript 类型，每次升级后重新生成：
 
 ```bash
-npx openapi-typescript http://127.0.0.1:8000/api/openapi.json -o lovia-api.d.ts
+npx openapi-typescript http://127.0.0.1:5683/api/openapi.json -o lovia-api.d.ts
 ```
 
 OpenAPI 无法描述事件流，所以每条流的事件是一个 schema，它的属性把事件名映射到负载类型：

@@ -37,7 +37,7 @@ directory.
 LOVIA_MODEL=<model> lovia web --app app:app --reload
 ```
 
-Open <http://127.0.0.1:8000> and ask "Where is order A-1?". The agent calls
+Open <http://127.0.0.1:5683> and ask "Where is order A-1?". The agent calls
 `get_order`: a card for the call shows in the reply, and the answer says the
 order arrives Thursday. Leave the server running. `--reload` restarts it
 whenever a `.py` file in this directory changes.
@@ -292,9 +292,9 @@ python -c "from lovia.web import generate_token; print(generate_token())"
 MYAPP_TOKEN=<token> LOVIA_MODEL=<model> lovia web --app app:app --reload
 ```
 
-Open `http://127.0.0.1:8000/?token=<token>`. The page keeps the token in a
+Open `http://127.0.0.1:5683/?token=<token>`. The page keeps the token in a
 cookie and removes it from the address bar. In a private window, open
-<http://127.0.0.1:8000> without it: the page asks for the token, and the
+<http://127.0.0.1:5683> without it: the page asks for the token, and the
 Orders view fails until you give it. Before you serve the app beyond your
 machine, read [Authentication and security](web-security.md); for per-user
 sign-in, use `auth=` instead of a token.

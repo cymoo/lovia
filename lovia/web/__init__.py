@@ -8,7 +8,7 @@ Public surface::
 
     from lovia.web import serve, create_app
 
-    serve(agent)                       # single agent on 127.0.0.1:8000
+    serve(agent)                       # single agent on 127.0.0.1:5683
     serve({"writer": a, "researcher": b})
 
     app = create_app(agents, db_path="chats.db")  # every option lives here

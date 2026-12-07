@@ -436,7 +436,7 @@ every SSE payload. Generate TypeScript from a running server, again after
 each upgrade:
 
 ```bash
-npx openapi-typescript http://127.0.0.1:8000/api/openapi.json -o lovia-api.d.ts
+npx openapi-typescript http://127.0.0.1:5683/api/openapi.json -o lovia-api.d.ts
 ```
 
 OpenAPI has no way to describe an event stream, so each stream's events are

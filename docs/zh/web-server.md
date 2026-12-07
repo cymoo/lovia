@@ -12,7 +12,7 @@ from lovia import Agent
 from lovia.web import create_app, serve
 
 agent = Agent(name="assistant", model="<model>")
-serve(create_app(agent, db_path="lovia.db"), host="127.0.0.1", port=8000)
+serve(create_app(agent, db_path="lovia.db"), host="127.0.0.1", port=5683)
 ```
 
 `lovia web init myapp` 生成一个围绕 `create_app` 的起步项目：`app.py` 托管一个带工具的
@@ -128,7 +128,7 @@ serve(create_app(agent, settings_dir="~/.my-app"))
 
 ## `create_app()` 与 `serve()`
 
-`serve(target, *, host="127.0.0.1", port=8000, allowed_hosts=(), **uvicorn_kwargs)` 运行由 `create_app()`
+`serve(target, *, host="127.0.0.1", port=5683, allowed_hosts=(), **uvicorn_kwargs)` 运行由 `create_app()`
 构建的应用；直接传入 Agent（或 `{name: agent}` 映射）时，则按默认选项构建应用，
 `serve(agent)` 是最快的启动方式。`log_level`、`ssl_certfile`、`workers`、`root_path`
 （[部署在代理后面时](web-security.md#部署在路径前缀下)）等选项会原样传给 uvicorn。改用其他 ASGI 服务器时，

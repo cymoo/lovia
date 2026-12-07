@@ -375,7 +375,7 @@ def _settings_models(
     return runtime, agents, aux
 
 
-DEFAULT_PORT = 8000  # serve()'s and ``lovia web``'s
+DEFAULT_PORT = 5683  # serve()'s and ``lovia web``'s: "LOVE" on a phone keypad
 
 
 def _display_host(host: str) -> str:

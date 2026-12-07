@@ -109,7 +109,7 @@ lovia 应用的那个）沿用自身的中间件，按原样运行。
 
 ```nginx
 location /lovia/ {
-    proxy_pass http://127.0.0.1:8000/;   # 末尾的斜杠会剥掉 /lovia
+    proxy_pass http://127.0.0.1:5683/;   # 末尾的斜杠会剥掉 /lovia
 }
 ```
 

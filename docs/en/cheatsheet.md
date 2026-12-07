@@ -419,7 +419,7 @@ schedules and subagents (`pip install "lovia[web]"`).
 
 | Command | Does |
 | --- | --- |
-| `lovia web` | Serve on `http://127.0.0.1:8000`; new chats work in the current directory |
+| `lovia web` | Serve on `http://127.0.0.1:5683`; new chats work in the current directory |
 | `lovia web ~/code/app` | New chats work in that directory |
 | `lovia web --home ./.lovia` | Keep config, history and memory there instead of `~/.lovia` |
 | `lovia web --readonly` / `--lock-workspace` / `--no-workspace` | Narrow what chats may do and where |
@@ -555,7 +555,7 @@ app = create_app(agent, ui=False, token="...")   # or auth=your_dependency
 ```
 
 ```bash
-curl -N http://127.0.0.1:8000/api/chat/stream \
+curl -N http://127.0.0.1:5683/api/chat/stream \
   -H 'content-type: application/json' -d '{"message": "Hello"}'
 ```
 

@@ -99,7 +99,7 @@ stream.
 
 ## The Web server is unreachable or unsafe to expose
 
-- Default bind: `127.0.0.1:8000`; remote machines cannot reach Loopback.
+- Default bind: `127.0.0.1:5683`; remote machines cannot reach Loopback.
 - There is no built-in authentication or rate limiting.
 - Use one worker; live Run supervision and approvals are process-local.
 - Disable or restrict a writable Workspace before exposing the server.

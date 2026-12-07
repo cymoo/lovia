@@ -126,7 +126,7 @@ before forwarding, tell uvicorn the prefix:
 
 ```nginx
 location /lovia/ {
-    proxy_pass http://127.0.0.1:8000/;   # the trailing slash strips /lovia
+    proxy_pass http://127.0.0.1:5683/;   # the trailing slash strips /lovia
 }
 ```
 

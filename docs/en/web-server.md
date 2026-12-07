@@ -12,7 +12,7 @@ from lovia import Agent
 from lovia.web import create_app, serve
 
 agent = Agent(name="assistant", model="<model>")
-serve(create_app(agent, db_path="lovia.db"), host="127.0.0.1", port=8000)
+serve(create_app(agent, db_path="lovia.db"), host="127.0.0.1", port=5683)
 ```
 
 `lovia web init myapp` starts a project around `create_app`: `app.py` serves
@@ -165,7 +165,7 @@ and pass `settings_dir=`.
 
 ## `create_app()` and `serve()`
 
-`serve(target, *, host="127.0.0.1", port=8000, allowed_hosts=(), **uvicorn_kwargs)` runs an app
+`serve(target, *, host="127.0.0.1", port=5683, allowed_hosts=(), **uvicorn_kwargs)` runs an app
 from `create_app()`, or builds one with the defaults when given an Agent (or a
 `{name: agent}` mapping) directly — `serve(agent)` is the quickest start.
 Server options such as `log_level`, `ssl_certfile`, `workers`, and `root_path`

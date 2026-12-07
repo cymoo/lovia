@@ -403,7 +403,7 @@ assert (await Runner.run(offline, "2 + 3 等于多少？")).output == "5"
 
 | 命令 | 作用 |
 | --- | --- |
-| `lovia web` | 在 `http://127.0.0.1:8000` 启动；新对话在当前目录工作 |
+| `lovia web` | 在 `http://127.0.0.1:5683` 启动；新对话在当前目录工作 |
 | `lovia web ~/code/app` | 新对话在指定目录工作 |
 | `lovia web --home ./.lovia` | 配置、聊天记录和记忆放在这里，而不是 `~/.lovia` |
 | `lovia web --readonly` / `--lock-workspace` / `--no-workspace` | 收窄对话能做的事和能去的目录 |
@@ -534,7 +534,7 @@ app = create_app(agent, ui=False, token="...")   # 或 auth=你的依赖
 ```
 
 ```bash
-curl -N http://127.0.0.1:8000/api/chat/stream \
+curl -N http://127.0.0.1:5683/api/chat/stream \
   -H 'content-type: application/json' -d '{"message": "你好"}'
 ```
 

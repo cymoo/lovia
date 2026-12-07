@@ -290,12 +290,13 @@ def _messages(
     run's answer (a ``return_direct`` tool's), read as the assistant's. Not
     the page's rendering: an attachment note, say, stays as written."""
     out: list[tuple[str, str]] = []
+    direct = {id(a) for a in answers}
     for entry in entries:
         if isinstance(entry, InputEntry) and entry.role == "user":
             text, role = without_stop_check(text_of(entry.content)), "user"
         elif isinstance(entry, AssistantTextEntry):
             text, role = entry.content, "assistant"
-        elif isinstance(entry, ToolResultEntry) and any(entry is a for a in answers):
+        elif isinstance(entry, ToolResultEntry) and id(entry) in direct:
             text, role = entry.output, "assistant"
         else:
             continue

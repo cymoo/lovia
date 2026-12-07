@@ -107,8 +107,8 @@ function renderMessage(m, toolNames = {}, snapshots = new Map()) {
     const result = contentText(m.content);
     if (!result.trim()) return '';
     // A return_direct tool's result is its run's answer: drawn as one, as in
-    // the chat — unless images make it the card the chat lifts into view.
-    if (m.direct && !m.images?.length) {
+    // the chat (its images are not exported; the text still is the answer).
+    if (m.direct) {
       return renderMessage({ role: 'assistant', content: result });
     }
     const name = (m.tool_call_id && toolNames[m.tool_call_id]) || m.name || '';

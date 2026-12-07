@@ -69,9 +69,9 @@ test("a return_direct result draws as the assistant's answer, not a folded outpu
     doc,
     /<section class="lv-msg lv-msg-assistant"><div class="lv-msg-role">Assistant<\/div><div class="lv-msg-body"><p>the clause<\/p><\/div><\/section>/,
   );
-  // With images, the chat shows the card itself: so does the export.
-  assert.equal(doc.match(/class="lv-tool-output"/g)?.length, 1);
-  assert.match(doc, /a picture/);
+  // Images are not exported: the text beside them is still the answer.
+  assert.doesNotMatch(doc, /class="lv-tool-output"/);
+  assert.match(doc, /<div class="lv-msg-body"><p>a picture<\/p>/);
 });
 
 test('without DOMPurify, snapshots are skipped rather than embedded unsanitized', async () => {

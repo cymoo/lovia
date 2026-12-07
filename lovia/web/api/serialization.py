@@ -101,8 +101,8 @@ def session_summary(
 ) -> SessionSummary:
     """``view`` (:func:`segments_to_out`) in short; ``live``: a run is under
     way or waiting, at ``step``."""
-    # A return_direct tool's result is its run's answer, as the assistant's.
-    said = [("assistant" if m.direct else m.role, _text_of(m.content)) for m in view]
+    # A return_direct tool's result is its run's answer: the report, even empty.
+    said = [("answer" if m.direct else m.role, _text_of(m.content)) for m in view]
     # A fork's chat opens on the conversation it inherited, which may hold an
     # earlier fork's task too: its own is the last message under the fork's
     # head, and only what follows is its work.
@@ -116,15 +116,20 @@ def session_summary(
     )
     if task is not None:
         said = [("user", said[task][1].removeprefix(_FORK_HEAD)), *said[task + 1 :]]
-    texts = {role: [t for r, t in said if r == role] for role in ("user", "assistant")}
     over = None if live or last_run is None else last_run.status
+    report = next(
+        (
+            t
+            for r, t in reversed(said)
+            if r == "answer" or (r == "assistant" and t.strip())
+        ),
+        None,
+    )
     return SessionSummary(
-        prompt=next(iter(texts["user"]), ""),
+        prompt=next((t for r, t in said if r == "user"), ""),
         step=step if live else None,
         # A stopped run's last words are no report.
-        report=next((t for t in reversed(texts["assistant"]) if t.strip()), None)
-        if over == "completed"
-        else None,
+        report=(report or None) if over == "completed" else None,
         error=run_error(last_run) if over == "failed" else None,
     )
 

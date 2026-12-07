@@ -83,7 +83,7 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
                 memory=any(memory_plugin(a) is not None for a in deps.agents.values()),
                 rewind=hasattr(deps.session, "rewind"),
                 settings=deps.config_runtime is not None,
-                chat_model=deps.config_runtime is not None,
+                chat_model=deps.models is not None,
                 workspace_switch=deps.workspace_switch is not None,
                 originals=originals is not None,
             ),
@@ -95,10 +95,19 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
             ),
         )
 
-    if deps.config_runtime is not None:
-        from .config import build_config_router
+    if deps.models is not None:
+        from .config import (
+            ConfigDocument,
+            build_assistant_router,
+            build_models_router,
+        )
 
-        router.include_router(build_config_router(deps.config_runtime, deps))
+        document = ConfigDocument(deps.models)
+        router.include_router(build_models_router(document))
+        if deps.config_runtime is not None:
+            router.include_router(
+                build_assistant_router(document, deps.config_runtime, deps)
+            )
     router.include_router(build_agents_router(deps))
     router.include_router(build_chat_router(deps))
     router.include_router(build_events_router(deps))

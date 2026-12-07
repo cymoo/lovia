@@ -8,7 +8,9 @@ validated wholesale on load.
 - :mod:`.schema` — what the file says (profiles, roles, search, skills, voice).
 - :mod:`.storage` — where it lives (lovia's home), and atomic owner-only writes.
 - :mod:`.probe` — endpoint validation shared by every front-end.
-- :mod:`.runtime` — building and hot-swapping the served agent.
+- :mod:`.models` — the file at run time, hot-swapping the served agents,
+  each chat's own model.
+- :mod:`.runtime` — building the served agent: the lovia assistant.
 - :mod:`.check` — read-only diagnosis and the startup summary.
 - :mod:`.skills` — skill-directory resolution and discovery.
 """

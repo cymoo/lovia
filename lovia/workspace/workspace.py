@@ -330,7 +330,8 @@ def render_instructions(
             if policy.write != "deny":
                 cmd += (
                     " For a multi-line script, write it to a file under "
-                    f"'{SCRATCH_DIR}/' and run that."
+                    f"'{SCRATCH_DIR}/' and run that; change other files with "
+                    "the file tools, not from a script."
                 )
             lines.append(cmd)
         elif facts.system:

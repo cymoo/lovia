@@ -763,7 +763,10 @@ class _Kept:
 
 
 _RESTORE_INSTRUCTIONS = (
-    "## Restoring files\n"
+    "## Changing and restoring files\n"
+    "Change files with `edit_file` or `write_file`, not by running a script "
+    "that rewrites them: what those tools change is what the user can review "
+    "and undo.\n"
     "When the user asks to undo or go back on a change to a file, use "
     "`restore_file` rather than rewriting the file from memory. Versions are "
     "kept of files changed with the file tools or by a shell command that "

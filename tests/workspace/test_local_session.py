@@ -1301,6 +1301,9 @@ def test_workspace_instructions_name_cmd_exe_where_it_runs_commands() -> None:
     assert "cmd.exe" not in text(coding, "Linux")
     assert "cmd.exe" in text(coding, "Windows")
     assert "write it to a file" in text(coding, "Windows")
+    # A script runs; it is not how other files are changed (the panel and
+    # its undo see only what the file tools write).
+    assert "not from a script" in text(coding, "Windows")
     # Nowhere to put the script: no advice to write one.
     readonly = replace(coding, write="deny")
     assert "write it to a file" not in text(readonly, "Windows")

@@ -20,6 +20,7 @@ import pytest
 from ._approvals_site import (
     Model,
     Turn,
+    badge,
     card,
     coding,
     decisions,
@@ -132,6 +133,10 @@ def test_denying_a_paused_card_resumes_the_run_with_the_reason(
     denial = "Tool shell was not approved: not now"
     expect(rows(page).first.locator(".lv-tool-result")).to_have_text(denial)
     assert model.results() == [denial]
+    # A reload keeps how the paused card was answered.
+    open_app(page, site.url, wait_for_session(page))
+    expect(badge(rows(page).first)).to_have_text("Denied")
+    expect(badge(rows(page).first)).to_have_attribute("title", "Reason: not now")
 
 
 def test_a_failed_answer_to_a_reloaded_paused_card_offers_it_again(

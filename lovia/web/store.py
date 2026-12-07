@@ -29,7 +29,7 @@ import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar, cast
+from typing import Any, Literal, NamedTuple, TypeVar, cast
 
 from ..checkpointer import Checkpointer
 from ..reliability import RunBudget
@@ -91,6 +91,16 @@ def _ref_offset(segments: list[Segment], ref: str) -> int | None:
             return offset + users[int(n)] if int(n) < len(users) else None
         offset += len(seg.entries)
     return None
+
+
+def _copy_approvals(conn: sqlite3.Connection, source_id: str, target_id: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO chat_approvals (session_id, call_id, name, "
+        "arguments, outcome, cause, reason, scopes, decided_at) SELECT ?, call_id, "
+        "name, arguments, outcome, cause, reason, scopes, decided_at "
+        "FROM chat_approvals WHERE session_id = ?",
+        (target_id, source_id),
+    )
 
 
 # Column order shared by every ``RunRow`` SELECT (and ``from_row``).
@@ -383,6 +393,19 @@ def _background_cleared(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_sessions ADD COLUMN background_cleared TEXT")
 
 
+def _approval_outcomes(conn: sqlite3.Connection) -> None:
+    """Approval outcomes (#349): how each asked call was settled, one row per
+    (chat, call id), so a reopened chat badges the call as the live page did.
+    ``scopes`` is a JSON list."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS chat_approvals ("
+        "session_id TEXT NOT NULL, call_id TEXT NOT NULL, name TEXT NOT NULL, "
+        "arguments TEXT, outcome TEXT NOT NULL, cause TEXT, reason TEXT NOT NULL, "
+        "scopes TEXT NOT NULL, decided_at REAL NOT NULL, "
+        "PRIMARY KEY (session_id, call_id))"
+    )
+
+
 _MIGRATIONS: tuple[Migration, ...] = (
     _reconcile_unversioned,
     _fork_origin,
@@ -399,6 +422,7 @@ _MIGRATIONS: tuple[Migration, ...] = (
     _run_limits,
     _run_error_code,
     _background_cleared,
+    _approval_outcomes,
 )
 
 # What may name an attachment folder: the hex of a minted chat id. A
@@ -594,6 +618,50 @@ class GrantRow:
             "context": self.context,
             "created_at": self.created_at,
         }
+
+
+#: How a call's approval was settled, as its tool row's badge says it:
+#: decided (``approve``, ``deny``, ``cancel`` by a stop) or answered by
+#: remembered approvals before anyone saw it (``auto``).
+ApprovalOutcome = Literal["approve", "deny", "cancel", "auto"]
+
+
+@dataclass(frozen=True)
+class ApprovalRow:
+    """How the call ``call_id`` of a chat was settled (``chat_approvals``):
+    what a reopened chat needs to badge its tool row as the live page did.
+    Display only — the model sees the call's result, never this.
+
+    ``cause`` is the ``approval_resolved`` frame's (None for ``auto``);
+    ``reason`` a person's reason for a denial; ``scopes`` the request's own.
+    ``arguments`` (the call's JSON text) tells apart calls under a reused id;
+    kept only up to :data:`APPROVAL_ARGS_KEPT` bytes, else None.
+    """
+
+    call_id: str
+    name: str
+    arguments: str | None
+    outcome: ApprovalOutcome
+    cause: Literal["user", "cancel", "policy"] | None
+    reason: str
+    scopes: tuple[str, ...]
+    decided_at: float
+
+    @classmethod
+    def from_row(cls, row: Any) -> "ApprovalRow":
+        return cls(
+            row[0],
+            row[1],
+            row[2],
+            row[3],
+            row[4],
+            row[5],
+            tuple(json.loads(row[6])),
+            row[7],
+        )
+
+
+APPROVAL_ARGS_KEPT = 4096
 
 
 @dataclass(frozen=True)
@@ -1346,10 +1414,11 @@ class ChatStore:
         fork's snapshot, so a run, rewind or delete racing it needs no lock.
         The copy is published when complete rather than atomic — the
         transcript lands under a fresh id nobody holds yet, then one metadata
-        transaction re-checks the source, copies its UI data and inserts the
-        row that makes the chat exist. A failure clears the copied transcript;
-        a crash in between leaves it unreferenced, where nothing shows it (the
-        ``Session`` protocol can't enumerate ids, so there is no sweep).
+        transaction re-checks the source, copies its UI data and approval
+        outcomes, and inserts the row that makes the chat exist. A failure
+        clears the copied transcript; a crash in between leaves it
+        unreferenced, where nothing shows it (the ``Session`` protocol can't
+        enumerate ids, so there is no sweep).
         """
         segments = await self.session.segments(source_id)
         if ref is None:
@@ -1383,6 +1452,7 @@ class ChatStore:
                     "WHERE session_id = ?",
                     (fork_id, source_id),
                 )
+                _copy_approvals(conn, source_id, fork_id)
                 # A fork keeps its source's workspace binding: its history
                 # refers to that directory, under those permissions. And its
                 # model: it carries the conversation on. And its attachment
@@ -1530,6 +1600,7 @@ class ChatStore:
                     ("chat_runs", "session_id"),
                     ("chat_ui_data", "session_id"),
                     ("chat_grants", "session_id"),
+                    ("chat_approvals", "session_id"),
                     ("chat_sessions", "id"),
                 ):
                     conn.executemany(
@@ -1584,6 +1655,7 @@ class ChatStore:
         await self._write("DELETE FROM chat_runs")
         await self._write("DELETE FROM chat_ui_data")
         await self._write("DELETE FROM chat_grants")
+        await self._write("DELETE FROM chat_approvals")
         for root, claimed in (
             (self._attachments, set(owners)),
             (self._process_logs, set(ids)),
@@ -1650,6 +1722,55 @@ class ChatStore:
                 return cur.rowcount > 0
 
         return await self._meta._run(_impl)
+
+    # ---- approval outcomes ------------------------------------------------
+
+    async def record_approval(self, session_id: str, row: ApprovalRow) -> None:
+        """Keep how a call of ``session_id`` was settled. A later settlement
+        under the same call id replaces it, as the live badge does.
+
+        Nothing when the chat no longer exists: a run cancelled by deleting
+        its chat settles its card as it winds down, after the delete.
+        """
+        args = row.arguments
+        if args is not None and len(args.encode()) > APPROVAL_ARGS_KEPT:
+            args = None
+        await self._write(
+            "INSERT OR REPLACE INTO chat_approvals (session_id, call_id, name, "
+            "arguments, outcome, cause, reason, scopes, decided_at) "
+            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS "
+            "(SELECT 1 FROM chat_sessions WHERE id = ?)",
+            (
+                session_id,
+                row.call_id,
+                row.name,
+                args,
+                row.outcome,
+                row.cause,
+                row.reason,
+                json.dumps(row.scopes),
+                row.decided_at,
+                session_id,
+            ),
+        )
+
+    async def list_approvals(self, session_id: str) -> Sequence[ApprovalRow]:
+        return await self._read_all(
+            "SELECT call_id, name, arguments, outcome, cause, reason, scopes, "
+            "decided_at FROM chat_approvals WHERE session_id = ?",
+            (session_id,),
+            ApprovalRow.from_row,
+        )
+
+    async def copy_approvals(self, source_id: str, target_id: str) -> None:
+        """Give ``target_id`` ``source_id``'s outcomes: a history copied from
+        that chat badges its calls as the source does."""
+
+        def _impl() -> None:
+            with self._meta._tx() as conn:
+                _copy_approvals(conn, source_id, target_id)
+
+        await self._meta._run(_impl)
 
     async def _drop_checkpoint(self, session_id: str) -> None:
         """Delete the session's active-run snapshot, if any (best-effort)."""

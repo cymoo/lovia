@@ -40,6 +40,7 @@ from ..sse import (
     approval_data,
 )
 from ..schemas import (
+    ApprovalOut,
     ChatSessionInfo,
     ForkRequest,
     ForkResponse,
@@ -474,6 +475,18 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             workspace_root=meta.workspace_root if meta else None,
             model=meta.model if meta else None,
             background_cleared=list(meta.background_cleared) if meta else [],
+            approvals={
+                row.call_id: ApprovalOut(
+                    name=row.name,
+                    arguments=row.arguments,
+                    outcome=row.outcome,
+                    cause=row.cause,
+                    reason=row.reason,
+                    scopes=list(row.scopes),
+                    decided_at=row.decided_at,
+                )
+                for row in await store.list_approvals(session_id)
+            },
             exists=meta is not None,
         )
 

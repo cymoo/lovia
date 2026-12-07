@@ -260,6 +260,9 @@ class ApprovalResolved:
     call_id: str
     approved: bool
     cause: Literal["user", "cancel", "policy"]
+    # The decision's reason: kept with the outcome (a person's, for a
+    # denial's badge), not sent.
+    reason: str = ""
 
 
 @dataclass(frozen=True)

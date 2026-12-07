@@ -631,6 +631,26 @@ class RunErrorOut(BaseModel):
         return cls(message=message, code=code)
 
 
+class ApprovalOut(BaseModel):
+    """How a call that asked for approval was settled — what its live
+    ``approval_resolved`` frame (or remembered approvals' note) said, for a
+    page drawing the chat afterwards."""
+
+    # The call's tool and its arguments (JSON text; null when too long to
+    # keep): a provider may reuse a call id for another call.
+    name: str
+    arguments: str | None = None
+    # ``auto``: answered by remembered approvals before anyone saw it.
+    outcome: Literal["approve", "deny", "cancel", "auto"]
+    # The frame's ``cause``; null for ``auto``.
+    cause: Literal["user", "cancel", "policy"] | None = None
+    # A person's reason for a denial; empty otherwise.
+    reason: str = ""
+    # What the request asked to be allowed (``["shell:git push"]``).
+    scopes: list[str] = Field(default_factory=list)
+    decided_at: float
+
+
 class SessionDetail(BaseModel):
     id: str
     title: str | None = None
@@ -676,6 +696,8 @@ class SessionDetail(BaseModel):
     # Clear finished: the marks of the chat's ended tasks and commands the
     # Background tab hides; see SessionPatch.background_cleared.
     background_cleared: list[str] = Field(default_factory=list)
+    # How the chat's calls that asked for approval were settled, by call id.
+    approvals: dict[str, ApprovalOut] = Field(default_factory=dict)
     # False: the store has no such chat (an id from another database, or one
     # deleted) — the rest is a placeholder; a first message starts it anew.
     exists: bool = True

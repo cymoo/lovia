@@ -389,7 +389,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                         # A fork's chat opens on the conversation it goes on
                         # from, as frozen at the spawn: the parent's session
                         # may hold the spawning turn by now. With the parent's
-                        # cards' data, for the cards in it.
+                        # cards' data and approval outcomes, for the calls in it.
                         await deps.session.append(
                             child_sid,
                             spec.seed.entries,
@@ -397,6 +397,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
                         )
                         if parent is not None:
                             await deps.store.copy_ui_data(parent, child_sid)
+                            await deps.store.copy_approvals(parent, child_sid)
                     await deps.store.upsert(
                         child_sid,
                         agent=agent_key,

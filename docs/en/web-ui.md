@@ -1057,7 +1057,9 @@ carries the outcome as a badge: **Approved** (hover: what was remembered),
 **Auto-approved** for a call grants answered — click it to list the chat's
 grants and revoke one (revoking affects later calls only). A refused call
 gets its row at once, filled by its error result, as a reloaded chat shows
-it.
+it. The badge stays when the chat is reloaded or reopened — the server keeps
+how each call was settled — though what was remembered shows only on the page
+that approved it.
 
 An approval nobody answers within a minute pauses its run in `lovia web`:
 the run stops at the call and frees its slot, and the card stays, marked

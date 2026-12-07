@@ -91,7 +91,7 @@ from ..types import JsonObject
 from ..workspace.remote import RemoteWorkspace
 from ..workspace.workspace import LocalWorkspace, WorkspaceSessionBinding
 from .run_deps import RUN_CLIENT, RUN_PROJECT, RUN_SERVER
-from .store import RunRow, grant_context
+from .store import ApprovalOutcome, ApprovalRow, RunRow, grant_context
 from .subagents import as_fork, is_fork_run
 from .waiting import (
     CHATS_OWN,
@@ -695,7 +695,43 @@ class RunController:
         )
         # Spent: a provider may reuse the call id for a later request.
         self._policy_settled = None
-        return ApprovalResolved(ev.call.id, approval.approved, cause)
+        return ApprovalResolved(ev.call.id, approval.approved, cause, approval.reason)
+
+    async def _settled(
+        self,
+        ev: events.ApprovalRequired,
+        frame: ApprovalResolved | ApprovalAsked,
+    ) -> None:
+        """Publish how ``ev`` was settled (``frame``: a decision, or remembered
+        approvals' note), and keep it for the chat's history (best effort)."""
+        self._publish_frame(frame)
+        outcome: ApprovalOutcome = "auto"
+        cause = None
+        reason = ""
+        if isinstance(frame, ApprovalResolved):
+            cause = frame.cause
+            if frame.approved:
+                outcome = "approve"
+            elif cause == "cancel":
+                outcome = "cancel"
+            else:
+                outcome = "deny"
+                # Only a person's reason is shown: a mode's is ours.
+                reason = frame.reason if cause == "user" else ""
+        row = ApprovalRow(
+            call_id=ev.call.id,
+            name=ev.call.name,
+            arguments=ev.call.arguments,
+            outcome=outcome,
+            cause=cause,
+            reason=reason,
+            scopes=tuple(ev.scopes),
+            decided_at=time.time(),
+        )
+        try:
+            await self.deps.store.record_approval(self.session_id, row)
+        except Exception as exc:  # noqa: BLE001 — a badge lost on reload, not the run
+            log.warning("approval outcome not kept for %s: %s", self.session_id, exc)
 
     def freeze(self) -> None:
         """Fold what the user has seen of this leg into the durable Session.
@@ -1168,8 +1204,11 @@ class RunController:
                                 ev.approve()
                             else:
                                 ev.reject(answer.reason)
-                            self._publish_frame(
-                                ApprovalResolved(ev.call.id, answer.approved, "user")
+                            await self._settled(
+                                ev,
+                                ApprovalResolved(
+                                    ev.call.id, answer.approved, "user", answer.reason
+                                ),
                             )
                             continue
                         if await self._granted(ev):
@@ -1177,7 +1216,7 @@ class RunController:
                             # the card's place. Never for a deny — a verdict
                             # with a scope is an ask by construction.
                             ev.approve()
-                            self._publish_frame(ApprovalAsked(ev, granted=True))
+                            await self._settled(ev, ApprovalAsked(ev, granted=True))
                             continue
                         if self.cancel.is_cancelled:
                             # A stop landed during the grant lookup, before the
@@ -1208,7 +1247,7 @@ class RunController:
                             self._suspended = asked
                             self._publish_frame(Suspended(ev.call.id))
                         else:
-                            self._publish_frame(resolved)
+                            await self._settled(ev, resolved)
                         continue
                     if isinstance(ev, events.RunFailed):
                         error_seen = True

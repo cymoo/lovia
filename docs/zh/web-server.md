@@ -287,7 +287,8 @@ app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ss
 
 内置建议器会在 Run 成功产出回答后单独调用一次模型；这次请求不会写入主对话的
 Transcript，也不会延迟原回答。
-建议器只会把最近一组用户问题和模型回答发给追问模型，过长内容会先截断。
+建议器发给追问模型的是：用户此前问过的最近几条（各取开头一段）、最后一个问题，以及最后一段回答的开头和结尾。
+这样它知道哪些已经问过，而请求大小不随对话变长。
 
 ```python
 create_app(agent, followups=True, followup_model="<small-model>")

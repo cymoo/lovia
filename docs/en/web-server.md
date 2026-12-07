@@ -377,7 +377,10 @@ and the `/api/workspaces` list.
 
 After a Run produces an answer, the built-in suggester makes a separate small
 model call. The main Transcript never sees that request, and the call does not
-delay the original answer.
+delay the original answer. It is sent the last few things the user asked
+earlier (the start of each), the final question, and the start and end of the
+final answer: enough to know what is already covered, at a size that does not
+grow with the chat.
 
 ```python
 create_app(agent, followups=True, followup_model="<small-model>")

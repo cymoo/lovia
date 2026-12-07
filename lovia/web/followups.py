@@ -48,24 +48,29 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-# How much of the last exchange the suggester sees. A reply can be arbitrarily
-# long (a whole file listing, a big table); the tail of it is rarely what a
-# follow-up hangs off, so cut hard and keep the call small.
+# How much of the conversation the suggester sees, so the call stays small
+# however long the chat is. What the user asked before the last exchange says
+# what is already covered; a few short lines of it are enough for that.
+_MAX_EARLIER = 6
+_MAX_EARLIER_EACH = 200
 _MAX_QUESTION = 600
-_MAX_REPLY = 1200
+# A reply can be arbitrarily long (a whole file listing, a big table). Its
+# start says what was answered and its end where it arrived, so the middle
+# is what goes.
+_MAX_REPLY = 1600
 # Longest a single suggestion may be. They render as one-line chips — anything
 # past this is a paragraph the model smuggled in, not a question.
 _MAX_SUGGESTION = 120
 
 FOLLOWUP_INSTRUCTIONS = (
     "You propose what the USER might want to ask next, given the exchange that "
-    "just happened.\n"
+    "just happened and what they asked before it.\n"
     "Rules:\n"
     "- Write in the user's own voice — 'How do I …', never 'Would you like me to …'.\n"
     "- Use the language the conversation is in.\n"
     "- Keep each under 12 words; they render as one-line buttons.\n"
-    "- Each must open new ground. Never rephrase the question just answered, "
-    "and never ask for something the reply already gave.\n"
+    "- Each must open new ground. Never rephrase a question the user already "
+    "asked, and never ask for something the reply already gave.\n"
     "- Prefer concrete next steps the assistant can actually act on.\n"
     "Reply with one question per line, at most 3 lines, and nothing else — no "
     "numbering, no bullets, no preamble.\n"
@@ -103,8 +108,28 @@ def _truncate(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def _last_exchange(messages: Sequence[Message]) -> tuple[str, str]:
-    """The final user question and the assistant reply that answered it.
+def _clip_middle(text: str, n: int) -> str:
+    """``text`` cut to ``n`` characters by dropping its middle."""
+    text = text.strip()
+    if len(text) <= n:
+        return text
+    half = (n - 3) // 2
+    return f"{text[:half]}\n…\n{text[-half:]}"
+
+
+def _asked(message: Message) -> bool:
+    """Whether ``message`` is something the person typed: not a prompt the
+    runner or another agent put in the user's place."""
+    return (
+        message.role == "user"
+        and message.origin in (None, "user")
+        and bool(message.text.strip())
+    )
+
+
+def _conversation(messages: Sequence[Message]) -> tuple[list[str], str, str]:
+    """What the user asked earlier, the final question, and the assistant
+    reply that answered it.
 
     Scans backwards so intervening tool traffic — which carries no follow-up
     signal of its own — is skipped without special-casing it.
@@ -116,10 +141,18 @@ def _last_exchange(messages: Sequence[Message]) -> tuple[str, str]:
             reply, reply_at = messages[i].text, i
             break
     question = ""
+    question_at = reply_at
     for i in range(reply_at - 1, -1, -1):
-        if messages[i].role == "user" and messages[i].text.strip():
-            question = messages[i].text
+        if _asked(messages[i]):
+            question, question_at = messages[i].text, i
             break
+    earlier = [m.text for m in messages[:question_at] if _asked(m)]
+    return earlier, question, reply
+
+
+def _last_exchange(messages: Sequence[Message]) -> tuple[str, str]:
+    """The final user question and the assistant reply that answered it."""
+    _earlier, question, reply = _conversation(messages)
     return question, reply
 
 
@@ -195,15 +228,20 @@ async def generate_followups(
     separately ask the model for at most 3. Raise both together if you want
     more.
     """
-    question, reply = _last_exchange(request.messages)
+    earlier, question, reply = _conversation(request.messages)
     if not reply.strip():
         # Nothing was answered (an empty or tool-only turn) — no ground to
         # suggest from, and no reason to spend a call finding that out.
         return []
 
+    covered = "".join(
+        f"- {_truncate(' '.join(asked.split()), _MAX_EARLIER_EACH)}\n"
+        for asked in earlier[-_MAX_EARLIER:]
+    )
     prompt = (
-        f"USER: {_truncate(question, _MAX_QUESTION)}\n\n"
-        f"ASSISTANT: {_truncate(reply, _MAX_REPLY)}\n\n"
+        (f"EARLIER, THE USER ASKED:\n{covered}\n" if covered else "")
+        + f"USER: {_truncate(question, _MAX_QUESTION)}\n\n"
+        f"ASSISTANT: {_clip_middle(reply, _MAX_REPLY)}\n\n"
         f"Follow-up questions:"
     )
     suggester: Agent[Any] = Agent(

@@ -183,7 +183,15 @@ def test_a_row_a_new_list_moves_keeps_focus(page: Any, site: Site) -> None:
     expect(names(page)).to_have_count(7)
     mine, others = names(page).all_inner_texts()[:2], names(page).all_inner_texts()[2:]
 
+    # Routed once and switched, never unrouted: the chat's edited-files card
+    # also asks for the changes, and unrouting while its request is in flight
+    # fails that request's fulfil.
+    reverse = False
+
     def reordered(route: Any) -> None:
+        if not reverse:
+            route.fallback()
+            return
         answer = route.fetch()
         body = answer.json()
         files = body["files"]
@@ -192,19 +200,17 @@ def test_a_row_a_new_list_moves_keeps_focus(page: Any, site: Site) -> None:
         ][::-1]
         route.fulfill(response=answer, json=body)
 
-    pattern = "**/api/workspace/changes*"
+    page.route("**/api/workspace/changes*", reordered)
     refresh = "() => document.getElementById('files-refresh').click()"  # no focus moves
     # The last of the others is focused at the bottom, then at the top:
     # whichever row a reorder moves, one of the two moves the focused one.
     last = others[-1]
     for order in (others[::-1], others):
         row(page, last).focus()
-        if order[0] == last:
-            page.route(pattern, reordered)
+        reverse = order[0] == last
         page.evaluate(refresh)
         expect(names(page)).to_have_text(mine + order)
         expect(row(page, last)).to_be_focused()
-        page.unroute(pattern)
 
 
 def test_loading_belongs_to_the_tab_whose_listing_is_out(page: Any, site: Site) -> None:

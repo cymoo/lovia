@@ -100,6 +100,7 @@ def test_the_view_follows_a_reply_until_the_reader_scrolls_up(
     page.mouse.wheel(0, -900)
     page.wait_for_function(f"() => {GAP} > 600")
     expect(page.locator("#scroll-bottom")).to_have_class(SHOWN)  # a way back down
+    expect(page.locator("#scroll-bottom")).to_be_visible()
     top = scroll_top(page)
     second.set()
     expect(body).to_contain_text("Two, line 39.")
@@ -111,6 +112,8 @@ def test_the_view_follows_a_reply_until_the_reader_scrolls_up(
     page.mouse.wheel(0, 5000)
     at_bottom(page)
     expect(page.locator("#scroll-bottom")).not_to_have_class(SHOWN)
+    # Hidden, it is out of the Tab order (visibility, not just opacity).
+    expect(page.locator("#scroll-bottom")).to_be_hidden()
     third.set()
     expect(body).to_contain_text("Three, line 39.")
     at_bottom(page)

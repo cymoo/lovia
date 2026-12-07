@@ -6,6 +6,7 @@ notice of theirs reaches the chat. What kept turns started goes on."""
 from __future__ import annotations
 
 import asyncio
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -29,8 +30,12 @@ from lovia.transcript import (  # noqa: E402
 )
 from lovia.messages import Usage  # noqa: E402
 from lovia.web.store import RunRow  # noqa: E402
-from lovia.workspace import Workspace  # noqa: E402
-from lovia.workspace.tools import _process_reminder  # noqa: E402
+from lovia.web.api.sessions import _COMMAND_STARTED  # noqa: E402
+from lovia.workspace import CommandResult, Workspace  # noqa: E402
+from lovia.workspace.tools import (  # noqa: E402
+    _process_reminder,
+    _render_command_result,
+)
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 from .test_processes import _until  # noqa: E402
@@ -257,6 +262,27 @@ async def test_a_spawn_cut_before_its_task_started_starts_none() -> None:
 posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
 
 
+def test_the_card_and_the_rewind_read_what_shell_writes_of_a_move() -> None:
+    """A command moved at its timeout is found by its result's text: by the
+    rewind here, by the card in builtin-views.js. Neither side can change it
+    alone."""
+    result = CommandResult(
+        exit_code=None,
+        stdout="so far\n",
+        stderr="",
+        timed_out=True,
+        timeout=300.0,
+        process_id="bg-1a2b3c",
+        pid=42,
+    )
+    said = _render_command_result(result, None)  # type: ignore[arg-type]
+    js = Path(__file__).parents[2] / "lovia/web/static/js/render/builtin-views.js"
+    literal = re.search(r"const MOVED_PROCESS = /(.+)/;", js.read_text())
+    card = re.compile(literal.group(1))  # type: ignore[union-attr]
+    assert card.match(said).groups() == ("bg-1a2b3c", "300")  # type: ignore[union-attr]
+    assert _COMMAND_STARTED.search(said).group(1) == "bg-1a2b3c"  # type: ignore[union-attr]
+
+
 @pytest.fixture
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(processes, "_EVERY", 0.05)
@@ -273,11 +299,15 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
-def _serving(tmp_path: Path, ids: tuple[str | None, str | None]) -> Any:
-    """An app whose assistant starts one background command per message."""
+def _serving(
+    tmp_path: Path, ids: tuple[str | None, str | None], *, moved: bool = False
+) -> Any:
+    """An app whose assistant starts one background command per message —
+    or, ``moved``, runs one that outlives its timeout."""
     script: list[Any] = []
     for n, call_id in enumerate(ids):
-        args = {"command": f"echo {n}; sleep 30", "background": True}
+        args: dict[str, Any] = {"command": f"echo {n}; sleep 30"}
+        args |= {"timeout": 1} if moved else {"background": True}
         script += [call("shell", args, call_id=call_id), text("serving")]
     (tmp_path / "ws").mkdir()
     agent = Agent(
@@ -296,12 +326,16 @@ async def _commands(ac: Any, sid: str) -> list[tuple[str, str | None]]:
 
 @posix
 # Some providers reuse call ids across turns: a command is known by the id
-# its result names, not by its call's.
-@pytest.mark.parametrize("ids", [("c1", "c2"), ("c1", "c1")])
+# its result names, not by its call's. One moved to the background at its
+# timeout is known the same way.
+@pytest.mark.parametrize(
+    ("ids", "moved"),
+    [(("c1", "c2"), False), (("c1", "c1"), False), (("c1", "c2"), True)],
+)
 async def test_a_rewind_stops_the_commands_its_cut_turns_started(
-    tmp_path, quick, sent, ids: tuple[str, str]
+    tmp_path, quick, sent, ids: tuple[str, str], moved: bool
 ) -> None:
-    app = _serving(tmp_path, ids)
+    app = _serving(tmp_path, ids, moved=moved)
     deps = app.state.deps
     async with app.router.lifespan_context(app), _client(app) as ac:
         sid = await _say(ac, "serve")

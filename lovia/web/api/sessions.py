@@ -123,7 +123,9 @@ def _in_flight(snapshot: RunSnapshot) -> Run:
 # in the result's ``raw`` (plugins/subagents.py leg_started); a command (the
 # shell tool, workspace/tools.py) in its text, which tests/web pins.
 # By what the result names, not by call id: some providers reuse those.
-_COMMAND_STARTED = re.compile(r"started background process (\S+) ")
+_COMMAND_STARTED = re.compile(
+    r"(?:started background process|moved to background as process) (\S+) "
+)
 # The head of what such work sends the chat: a task's report or message, a
 # command's exit notice (plugins/subagents.py, web/processes.py).
 _WORK_SAYS = re.compile(r"\[(?:subagent (t\d+)|process (\S+)): ")

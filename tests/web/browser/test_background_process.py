@@ -411,6 +411,28 @@ def test_a_late_log_page_is_not_drawn_into_the_next_commands_page(
     expect_log(page, "second log\n")
 
 
+def test_a_command_moved_at_its_timeout_says_so_on_its_card(
+    page: Any, site: Site
+) -> None:
+    chat = new_chat()
+    gate = token()
+    site.start_command(chat, held_command(gate, "so far\\n"), "Slow", timeout=1)
+    open_chat(page, site, chat)
+    page.locator("#transcript .lv-activity > summary").click()  # its steps
+    moved = page.locator("#transcript .lv-tool-moved")
+    expect(moved).to_have_text("Moved to the background after 1 s · View output")
+    # The card's body is the output alone: its line already says the rest.
+    page.locator("#transcript .lv-tool > summary").click()
+    expect(page.locator("#transcript .lv-tool-result")).to_have_text("so far")
+    moved.get_by_role("button", name="View output").click()
+    expect(page.locator("#files-tab-background")).to_have_class(
+        re.compile(r"\blv-active\b")
+    )
+    expect(page.locator(NAME)).to_have_text("Slow")
+    expect_log(page, "so far\n")
+    site.release(gate)
+
+
 def test_a_shell_cards_view_output_opens_its_page(page: Any, site: Site) -> None:
     chat = new_chat()
     site.start_command(chat, "printf 'from the card\\n'", "Carded")

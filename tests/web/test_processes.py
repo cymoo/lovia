@@ -81,7 +81,8 @@ class _World:
 
     async def spawn(self, command: str) -> str:
         started = await (await self.session()).spawn(command)
-        self.deps.processes.mark(CHAT)
+        # As the supervisor does for a shell call's ProcessStart.
+        self.deps.processes.mark(CHAT, started=started.process_id)
         return started.process_id
 
     async def info(self, process_id: str):
@@ -415,6 +416,37 @@ async def test_a_remote_hosts_times_are_shown_by_this_clock(tmp_path) -> None:
             record = w.record(pid)[0]
             assert abs(record.started_at - time.time()) < 60
             assert 0.2 < record.ended_at - record.started_at < 5
+    finally:
+        await host.aclose()
+
+
+async def test_a_command_moved_at_its_timeout_is_not_taken_for_skew(
+    tmp_path,
+) -> None:
+    host = RemoteHost("far", command=(), python=f"{sys.executable} -I -S")
+    agent = replace(
+        _agent(tmp_path / "ws"),
+        plugins=[Workspace.remote(host, str(tmp_path / "ws"), mode="trusted")],
+    )
+    try:
+        async with _world(tmp_path, agent) as w:
+            session = await w.session()
+            result = await session.run("sleep 1", timeout=0.2, on_timeout="background")
+            real = session.background_processes
+
+            async def launched_a_minute_ago():
+                return [replace(s, started_at=s.started_at - 60) for s in await real()]
+
+            # Same clock: its launch is as long ago as its result says.
+            session.background_processes = launched_a_minute_ago
+            # Listed before the call's result is told of (the panel asked):
+            # no clock is judged by it yet.
+            (info,) = await w.deps.processes.infos(CHAT)
+            assert 55 < time.time() - info.started_at < 70
+            w.deps.processes.mark(CHAT, started=result.process_id, age=60.0)
+            await _until(lambda: load_records(w.folder))
+            record = w.record(result.process_id)[0]
+            assert 55 < time.time() - record.started_at < 70
     finally:
         await host.aclose()
 

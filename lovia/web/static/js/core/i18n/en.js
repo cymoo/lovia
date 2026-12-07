@@ -996,7 +996,7 @@ export const EN = {
   'ws.dockerHere': 'this computer',
   'ws.dockerHostLabel': 'Where Docker runs: empty for this computer, or an SSH host',
   'ws.addDockerHint':
-    'The container must be running and have python3 3.10+. Docker on another machine? Replace “this computer” with its SSH host, e.g. user@box.',
+    'The container must be running with python3 3.10+. For remote Docker, replace “this computer” with an SSH host, e.g. user@box.',
   'ws.errHost': 'Name the host first',
   'ws.errContainer': 'Name the container first',
   'ws.errHostWord': 'Host and container names can’t contain spaces or /, or start with -',

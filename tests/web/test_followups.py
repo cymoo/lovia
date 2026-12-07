@@ -154,7 +154,62 @@ async def test_generate_followups_truncates_a_long_reply() -> None:
     prompt = provider.calls[0][-1].text
     # Both halves are cut, and the ellipsis marks where.
     assert "…" in prompt
-    assert len(prompt) < 2200
+    assert len(prompt) < 2400
+
+
+async def test_generate_followups_keeps_both_ends_of_a_long_reply() -> None:
+    """A long answer opens with what it covers and ends where it arrived."""
+    provider = ScriptedProvider([text("A?")])
+    reply = "OPENING " + "filler " * 2000 + " CONCLUSION"
+    await generate_followups(_request("q", reply), model=provider)
+    prompt = provider.calls[0][-1].text
+    assert "OPENING" in prompt and "CONCLUSION" in prompt
+
+
+async def test_generate_followups_shows_what_was_asked_earlier() -> None:
+    """Earlier questions say what is covered; only the person's own count."""
+    provider = ScriptedProvider([text("A?")])
+    messages = [Message(role="user", content=f"old question {i}") for i in range(3)]
+    messages += [
+        Message(role="user", content="first question\nsecond line"),
+        Message(role="assistant", content="first answer"),
+        Message(role="user", content="try again", origin="runtime"),
+        Message(role="user", content="e" * 900),
+        Message(role="assistant", content="middle answer"),
+        Message(role="user", content="last question"),
+        Message(role="assistant", content="last answer"),
+    ]
+    await generate_followups(
+        FollowupRequest(session_id="s1", agent="bot", messages=messages),
+        model=provider,
+    )
+    prompt = provider.calls[0][-1].text
+    assert "- first question second line\n" in prompt
+    assert "old question 0" in prompt
+    assert "try again" not in prompt  # the runner's prompt, not the person's
+    assert "first answer" not in prompt and "middle answer" not in prompt
+    assert "e" * 201 not in prompt
+    assert prompt.count("last question") == 1
+    assert prompt.endswith("ASSISTANT: last answer\n\nFollow-up questions:")
+
+
+async def test_generate_followups_caps_the_earlier_questions() -> None:
+    provider = ScriptedProvider([text("A?")])
+    messages = [Message(role="user", content=f"asked {i}") for i in range(20)]
+    messages.append(Message(role="assistant", content="answer"))
+    await generate_followups(
+        FollowupRequest(session_id="s1", agent="bot", messages=messages),
+        model=provider,
+    )
+    prompt = provider.calls[0][-1].text
+    assert "asked 12" not in prompt and "- asked 13\n" in prompt
+    assert "USER: asked 19" in prompt
+
+
+async def test_generate_followups_of_a_first_exchange_has_no_earlier_part() -> None:
+    provider = ScriptedProvider([text("A?")])
+    await generate_followups(_request("q", "r"), model=provider)
+    assert provider.calls[0][-1].text.startswith("USER: q")
 
 
 async def test_generate_followups_swallows_a_provider_failure() -> None:

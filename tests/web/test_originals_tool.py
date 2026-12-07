@@ -336,7 +336,10 @@ async def test_the_approval_is_the_one_an_edit_would_get(tmp_path: Path) -> None
     session = await workspace_of(agent).open()  # type: ignore[union-attr]
     try:
         ctx = RunContext(deps=None, entries=[], agent=agent, workspace=session)
-        (tool,) = (await plugin.setup(ctx)).tools
+        instance = await plugin.setup(ctx)
+        (tool,) = instance.tools
+        # Edits made by a script the shell runs are neither listed nor kept.
+        assert "not by running a script" in (instance.instructions or "")
         verdicts = {}
         for path in ("a.txt", "secret.txt", "held.txt"):
             verdicts[path] = tool.decide({"path": path}, ctx)

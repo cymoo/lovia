@@ -58,6 +58,7 @@ from ..workspaces import (
 
 if TYPE_CHECKING:
     from ..config import ConfigRuntime
+    from ..config.models import ModelRuntime
     from ..questions import QuestionRegistry
     from ..run_deps import RunDepsFn
     from ..supervisor import EventHub, RunSupervisor
@@ -132,8 +133,12 @@ class RouterDeps:
     # runs on its agent's own workspace.
     workspace_switch: WorkspaceSwitch | None = None
     # ``default_app``'s runtime-reconfiguration surface, set by ``create_app``
-    # when it received one. ``None`` — an app from ``create_app`` alone —
-    # means no ``/api/config`` routes and no ``settings`` feature flag.
+    # when it received one, in its two halves: ``models`` is the configured
+    # models (the file, the registry swap, each chat's own model), and
+    # ``config_runtime`` the lovia assistant's settings. ``None`` — an app
+    # from ``create_app`` alone — means no ``/api/config`` routes and
+    # neither the ``chat_model`` nor the ``settings`` feature flag.
+    models: "ModelRuntime | None" = None
     config_runtime: "ConfigRuntime | None" = None
     # Serve "show in Finder" / "open in editor" (desktop.py): they act on this
     # machine, so only for a browser on it — ``create_app(desktop=)``, by
@@ -742,7 +747,7 @@ class RouterDeps:
         """Refuse a model a chat asks for that this server can't put it on:
         only ``default_app`` — which has models to pick from — lets a chat
         pick one."""
-        runtime = self.config_runtime
+        runtime = self.models
         if runtime is None:
             raise WebError(
                 404,
@@ -763,7 +768,7 @@ class RouterDeps:
         default's for a chat that picked none (None on a server with no
         models to pick from). What a fork is pinned to: the default may
         change while it works."""
-        runtime = self.config_runtime
+        runtime = self.models
         if runtime is None:
             return model
         # A pick that is gone runs on the default too (``on_chat_model``).
@@ -774,7 +779,7 @@ class RouterDeps:
         """``agent`` on the model a chat picked; unchanged for a chat that
         picked none, or whose pick is gone or is the default. A pick that
         can't be run on (its key cleared since) is refused, saying why."""
-        runtime = self.config_runtime
+        runtime = self.models
         if runtime is None or model is None:
             return agent
         try:

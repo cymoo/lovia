@@ -209,3 +209,49 @@ def test_lovia_web_can_serve_a_customized_default_app(
     assert cli.main(["--app", "mine:app", "--port", "9001"]) == 0
     assert served["port"] == 9001
     assert list(served["app"].state.deps.agents) == ["lovia"]
+
+
+def test_get_config_has_the_models_keys_and_the_assistants(
+    tmp_path: Path, write_config: Callable[..., Path]
+) -> None:
+    """Two routers answer ``GET /api/config`` as one document: the models'
+    keys, then the assistant's, with ``scope`` holding both halves'."""
+    home = tmp_path / "home"
+    write_config(home=home)
+    with _client(default_app(home=home, workspace=tmp_path)) as c:
+        body = c.get("/api/config").json()
+    assert list(body) == [
+        "configured",
+        "missing",
+        "writable",
+        "scope",
+        "defaults",
+        "models",
+        "roles",
+        "search",
+        "skills",
+        "mcp",
+        "assistant",
+        "permissions",
+        "proxy",
+        "keep_awake",
+        "voice",
+    ]
+    assert list(body["scope"]) == ["label", "exists", "history", "memory"]
+    assert list(body["models"][0]) == [
+        "id",
+        "name",
+        "display_name",
+        "model",
+        "flavor",
+        "base_url",
+        "api_key",
+        "context_window",
+        "window",
+        "max_tokens",
+        "vision",
+        "sees_images",
+        "extra_body",
+        "trust_env",
+        "note",
+    ]

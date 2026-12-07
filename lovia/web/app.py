@@ -463,7 +463,8 @@ def create_app(
     (default) runs every chat on its agent's own workspace.
     """
     agents = _normalise(agent_or_agents)
-    if not agents and config_runtime is None:
+    models = config_runtime.models if config_runtime is not None else None
+    if not agents and models is None:
         # Without the reconfiguration API there is no way to ever add an
         # agent to this server — an empty mapping would serve nothing forever.
         raise UserError(
@@ -522,6 +523,7 @@ def create_app(
         agents=agents,
         store=chat_store,
         workspace_switch=workspaces,
+        models=models,
         config_runtime=config_runtime,
         run_deps=run_deps,
         title=title,
@@ -577,11 +579,11 @@ def create_app(
         return {"status": "ok"}
 
     guard = auth if auth is not None else (require_token(token) if token else None)
-    if config_runtime is not None:
-        config_runtime.bind(deps)
+    if models is not None:
+        models.bind(deps)
         # Without an auth guard the config write endpoints fall back to a
         # loopback-Host check (the DNS-rebinding guard in api/config.py).
-        config_runtime.require_local_host = guard is None
+        models.require_local_host = guard is None
     deps.desktop = guard is None if desktop is None else desktop
     serving = _Serving(token=token, guarded=guard is not None)
 
@@ -739,9 +741,9 @@ def _admit(
         )
     if not serving.guarded:
         serving.local_hosts = names
-        runtime = app.state.deps.config_runtime
-        if runtime is not None:
-            runtime.allowed_hosts = names
+        models = app.state.deps.models
+        if models is not None:
+            models.allowed_hosts = names
     if not serving.token:
         return None
     # Under a root_path the page is reachable only through the proxy

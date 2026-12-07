@@ -179,7 +179,7 @@ def _own_clone(
     if not _is_own_clone(deps, key, spec):
         return None
     child = _task_plugins(deps.agents[key or ""]).clone(name=spec.agent.name)
-    if spec.model is not None and deps.config_runtime is None:
+    if spec.model is not None and deps.models is None:
         child = child.clone(model=spec.model)
     return child
 
@@ -274,7 +274,7 @@ def subagent_runner(deps: "RouterDeps") -> RunChildFn:
             agent_key = row.agent
         inherited = deps.inherited(spawned_by, row)
         child = spec.agent
-        runtime = deps.config_runtime
+        runtime = deps.models
         # One of the configured models, by profile id (default_app's list).
         chosen = spec.model is not None and runtime is not None
         if spec.model is not None and runtime is not None:
@@ -612,7 +612,7 @@ def _wire(deps: "RouterDeps") -> int:
     """
     deliver = subagent_deliver(deps)
     run_child = subagent_runner(deps)
-    current = _run_model(deps) if deps.config_runtime is not None else None
+    current = _run_model(deps) if deps.models is not None else None
     wired: set[int] = set()
     for agent in _reachable(deps.agents.values()):
         for plugin in agent.plugins:

@@ -65,7 +65,6 @@ from .types import (
 # ``setup_workspace``, a custom backend's ``setup``, and ``with_workspace``,
 # a serving layer's swap.
 from .workspace import (  # noqa: F401
-    SCRATCH_DIR,
     LocalWorkspace,
     Workspace,
     WorkspaceSessionBinding,
@@ -106,7 +105,6 @@ __all__ = [
     "ProcessOutput",
     "ProcessStart",
     "ProcessStatus",
-    "SCRATCH_DIR",
     "Verdict",
     "Workspace",
     "WorkspaceClosedError",

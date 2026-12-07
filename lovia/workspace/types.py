@@ -196,6 +196,9 @@ class RootFacts:
     system: str = ""
     """The OS there, as ``platform.system()`` names it (``""``: not known).
     Shell commands run under cmd.exe on ``"Windows"``, ``/bin/sh`` elsewhere."""
+    scratch: str = ""
+    """Where scratch files go there: a folder outside the root under the
+    host's temp directory, absolute and POSIX (``""``: none could be made)."""
 
 
 @dataclass(frozen=True, kw_only=True)

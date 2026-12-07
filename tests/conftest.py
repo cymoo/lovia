@@ -9,6 +9,17 @@ import pytest
 from lovia.providers._windows import clear_endpoint_cache
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _isolate_host_temp(tmp_path_factory: pytest.TempPathFactory):
+    """A writable workspace session makes its scratch folder under the
+    host's temp directory: the suite's go under its own, not the machine's."""
+    import tempfile
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(tempfile, "tempdir", str(tmp_path_factory.mktemp("host-temp")))
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _isolate_endpoint_window_cache():
     """Context windows are memoized per endpoint for the life of the process.

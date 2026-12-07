@@ -379,9 +379,13 @@ doesn't). An explicit `env={"PATH": ...}` still wins. The workspace's
 system-prompt fragment tells the model to create `.venv` before installing
 Python packages rather than installing globally.
 
-For writable workspaces, the automatic instructions place temporary work in
-`tmp/`, follow the existing repository layout, and never treat `tmp/` as a
-deliverable.
+For writable workspaces, the automatic instructions keep temporary work out of
+the project: scratch files go in a folder of the root's own under the host's
+temp directory (`/tmp/lovia-<uid>/scratch/<hash of the root>/`; on macOS under
+`$TMPDIR`, on Windows `%TEMP%\lovia\scratch\…`). It is readable, and writable as the root
+is: a workspace whose writes ask asks there too, and a read-only one has none.
+lovia never deletes it; the system's temp cleaning does (Windows only when
+Storage Sense is on). Deliverables follow the existing repository layout.
 
 ## The command guard
 

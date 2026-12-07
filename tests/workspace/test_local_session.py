@@ -1215,13 +1215,60 @@ async def test_workspace_instructions_state_no_venv_that_is_not_there(
 
 
 async def test_workspace_instructions_layout_needs_writes(tmp_path) -> None:
-    # Writable workspaces carry the tidiness convention (scratch under tmp/,
-    # no unsolicited files); read-only ones have nothing to keep tidy.
+    # Writable workspaces carry the tidiness convention (scratch in a folder
+    # outside the root, no unsolicited files); read-only ones have nothing
+    # to keep tidy. No name in the user's tree is claimed: `tmp/` is theirs.
+    scratch = local_module.scratch_dir(tmp_path.resolve())
+    assert scratch is not None
     text = Workspace.local(str(tmp_path), mode="coding").instructions()
-    assert "'tmp/'" in text
+    assert f"'{scratch.as_posix()}'" in text
     assert "nobody asked for" in text
+    assert "'tmp/'" not in text
     readonly = Workspace.local(str(tmp_path), mode="readonly").instructions()
-    assert "'tmp/'" not in readonly
+    assert scratch.as_posix() not in readonly
+    # No folder to give: scratch files are deleted once done instead.
+    facts = RootFacts(name="ws")
+    assert "delete scratch files" in render_instructions(
+        WorkspacePolicy.coding(), facts
+    )
+
+
+async def test_scratch_is_outside_the_root_and_writable_as_the_root(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path.resolve()
+    scratch = local_module.scratch_dir(root)
+    assert scratch is not None and scratch.is_dir()
+    assert not scratch.is_relative_to(root)
+    assert scratch.is_relative_to(local_module.private_temp_dir())
+    assert local_module.scratch_dir(root) == scratch  # one per root
+    script = scratch / "fix.py"
+    session = LocalWorkspaceSession(root, policy=WorkspacePolicy.coding())
+    try:
+        await session.write_text(str(script), "print(1)\n")
+        assert script.read_text() == "print(1)\n"
+        assert session.decide_path(str(script)).action == "allow"
+        # A command naming it runs as one inside the root would; one naming
+        # another outside path still asks.
+        session.set_policy(replace(WorkspacePolicy.coding(), shell_default="allow"))
+        assert session.decide_command(f"python {script}").action == "allow"
+        assert session.decide_command(f"echo 1 > {scratch}/out.txt").action == "allow"
+        outside = session.decide_command(f"cat {tmp_path.parent / 'x.txt'}")
+        assert outside.action == "ask"
+        # Anywhere else outside the root is as before.
+        other = tmp_path.parent / "elsewhere.txt"
+        assert session.decide_path(str(other), write=True).action == "deny"
+        # Writable as the root is: asks when root writes ask, none when read-only.
+        session.set_policy(replace(WorkspacePolicy.coding(), write="ask"))
+        assert session.decide_path(str(script), write=True).action == "ask"
+        session.set_policy(replace(WorkspacePolicy.coding(), write="deny"))
+        assert session.decide_path(str(script), write=True).action == "deny"
+        # A deployer's rule naming the folder still wins.
+        held = PathRule(str(scratch), "deny")
+        session.set_policy(replace(WorkspacePolicy.coding(), path_rules=(held,)))
+        assert session.decide_path(str(script), write=True).action == "deny"
+    finally:
+        await session.close()
 
 
 async def test_workspace_instructions_follow_the_effective_rules(tmp_path) -> None:
@@ -1274,7 +1321,6 @@ async def test_workspace_instructions_layout_follows_root_kind(tmp_path) -> None
     (tmp_path / ".git").write_text("gitdir: /elsewhere/.git/worktrees/x\n")
     text = Workspace.local(str(tmp_path), mode="coding").instructions()
     assert "git repository" in text
-    assert "never commit" in text
     assert "Commit only when the user asks" in text
     assert "topical subdirectory" not in text
 

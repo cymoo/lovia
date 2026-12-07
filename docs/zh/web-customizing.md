@@ -90,6 +90,9 @@ block、文案、新增语言），`examples/33_web_extensions.py` 通过 `windo
 | `welcome` | 空白聊天页的内容；`{{ super() }}` 保留默认的标题、说明和示例问题。点"新对话"时页面会恢复它 |
 | `body_end` | 应用脚本之后：你自己的脚本 |
 
+直接放在 `topbar_actions` 或 `composer_actions` 里、不带 class 的 `<button>`、`<a>`、`<select>`，
+会画成页面在那里自带控件的样子：顶栏里是低调的按钮，输入框下方是 chip。给元素加上 class，样式就由你自己决定。
+
 页面没有的 block（比如拼错成 `composr_actions`）不会渲染到任何地方，所以 `create_app`
 会拒绝它，错误信息里列出全部 block。服务运行期间加进去的，会在浏览器控制台里记一条警告。
 

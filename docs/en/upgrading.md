@@ -14,6 +14,7 @@ It starts at v0.9.352. Releases before it are not covered here.
 | `registerMessageAction` with an `icon` that is a lower-case word but no built-in icon's name (`'thumbsup'`) drew the word as text | Throws, listing the built-in names. Other text (`'👍'`, `'OK'`) still draws as text, and `registerView`'s `nav.icon` now takes text too |
 | An `index.html` filling a block the page doesn't have rendered without it | `create_app` raises `UserError` |
 | The string `toast.extensionFailed` took `{name}` | It also takes `{reason}`, the error's message |
+| A bare `<button>`, `<a>` or `<select>` directly in `topbar_actions` or `composer_actions` kept the browser's look | Draws like the page's own controls there. To keep your own look, give the element a class |
 | `lovia.web.auth.token_dependency` (not exported since v0.9.363) | `from lovia.web import require_token`: the token check, for routes of your own |
 
 ## v0.9.376

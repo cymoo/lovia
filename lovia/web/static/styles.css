@@ -267,11 +267,21 @@ textarea {
   display: none !important;
 }
 
-/* Focus ring */
+/* Focus ring — keyboard only, one ring on the element's own radius: outside a
+   control with a box of its own (a button, chip, switch); inside a row of a
+   list, rail or menu and inside a bare icon button, tracing the box their
+   hover fills — an outer ring there is clipped by the scroller, or overhangs
+   the rows and fields beside it. Neutral, as a focused field is. */
+:root {
+  --lv-focus-ring: 2px solid var(--lv-muted);
+}
 :focus-visible {
-  outline: 2px solid var(--lv-accent);
+  outline: var(--lv-focus-ring);
   outline-offset: 2px;
-  border-radius: 2px;
+}
+:is(.lv-sessions-list, .lv-sidebar-nav, .lv-settings-rail, .lv-popup-menu) :focus-visible,
+.lv-btn-icon:focus-visible {
+  outline-offset: -2px;
 }
 
 /* Translucent, so selection darkens whatever it lands on rather than replacing
@@ -564,6 +574,11 @@ body.lv-sidebar-collapsed .lv-sidebar-nav .lv-nav-glyph {
 body.lv-sidebar-resizing .lv-sidebar-resizer::after {
   opacity: 0.55;
 }
+/* Focused, a divider shows its line (above), not a ring round its full-height
+   hit strip. */
+:is(.lv-sidebar-resizer, .lv-files-resizer):focus-visible {
+  outline: none;
+}
 /* The columns follow the pointer, not an easing behind it. */
 body.lv-sidebar-resizing {
   cursor: col-resize;
@@ -630,11 +645,6 @@ body.lv-sidebar-resizing {
      sliver for scrolled rows to show through above it. */
   padding: 0 10px 10px;
   overscroll-behavior: contain;
-}
-/* Inside the control, as the Files list's rows: an outer ring is clipped
-   at the scroller's edges and hidden under a sticky heading. */
-.lv-sessions-list :focus-visible {
-  outline-offset: -2px;
 }
 .lv-sessions-empty {
   color: var(--lv-muted-2);
@@ -905,6 +915,21 @@ body.lv-sidebar-resizing {
 }
 .lv-ws-group-head:is(:hover, :focus-within) {
   --lv-head-bg: var(--lv-sidebar-hover);
+}
+/* The toggle's ring is drawn by a layer over the whole heading: the floating
+   actions (positioned, opaque) paint over anything of the toggle's own. */
+.lv-ws-group-toggle:focus-visible {
+  outline: none;
+}
+.lv-ws-group-head:has(> .lv-ws-group-toggle:focus-visible)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  outline: var(--lv-focus-ring);
+  outline-offset: -2px;
+  pointer-events: none;
 }
 .lv-ws-group-icon,
 .lv-ws-group-chevron {
@@ -3092,7 +3117,6 @@ button.lv-tool-approval:hover {
   border-color: color-mix(in srgb, var(--lv-ok) 45%, transparent);
 }
 button.lv-tool-approval:focus-visible {
-  outline: 2px solid var(--lv-accent);
   outline-offset: 1px;
 }
 
@@ -3455,7 +3479,7 @@ button.lv-question-option:hover {
   outline: none;
 }
 .lv-report-card:has(> summary:focus-visible) {
-  outline: 2px solid var(--lv-accent);
+  outline: var(--lv-focus-ring);
   outline-offset: 2px;
 }
 .lv-report-chevron {
@@ -7763,7 +7787,6 @@ body > .lv-toast-container {
   border-color: color-mix(in srgb, var(--lv-accent) 55%, var(--lv-border));
 }
 .lv-scope:focus-visible {
-  outline: 2px solid var(--lv-accent);
   outline-offset: 1px;
 }
 .lv-scope[aria-pressed="true"] {
@@ -8270,7 +8293,7 @@ body > .lv-toast-container {
   box-shadow: 0 0 0 2px var(--lv-accent);
 }
 .lv-look-choice:has(:focus-visible) :is(.lv-theme-card-pic, .lv-swatch) {
-  outline: 2px solid var(--lv-accent);
+  outline: var(--lv-focus-ring);
   outline-offset: 3px;
 }
 .lv-theme-card-name {
@@ -8701,7 +8724,14 @@ body > .lv-toast-container {
   min-width: 0;
   overflow-y: auto;
   height: min(62vh, 560px);
-  padding-right: 2px;
+  /* Room for the focus ring of a full-width row, which the scroller would
+     clip; the margin gives it back, so the pane doesn't move. */
+  padding: 4px;
+  margin: -4px;
+  scrollbar-width: none;
+}
+.lv-settings-pane-host::-webkit-scrollbar {
+  display: none;
 }
 @media (max-width: 640px) {
   .lv-settings-body {
@@ -9382,7 +9412,7 @@ body > .lv-toast-container {
   background: var(--lv-surface-3);
 }
 .lv-seg-btn:has(:focus-visible) {
-  outline: 2px solid var(--lv-accent);
+  outline: var(--lv-focus-ring);
   outline-offset: 1px;
 }
 .lv-cfg-test-row {

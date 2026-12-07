@@ -589,9 +589,11 @@ A reply that wrote files ends with a card naming them — what its
 command isn't counted). Each row carries the file's line counts as Changes
 counts them (below: so a file two replies wrote counts the same on both, and a
 binary or too-large one has none) and opens the file here, on its change;
-**View changes** opens the Changes tab, with the sum. **Undo** in its header
-does what the viewer's Undo does (below) for each of its files that has a
-kept earlier version, in one go — the notice's **Redo** brings the edits back.
+**View changes** opens the Changes tab, with the sum. **Undo** in the header
+of the chat's latest card does what the viewer's Undo does (below) for each of
+its files that has a kept earlier version, in one go — back to before the
+chat, not just that reply, so older cards don't offer it. The notice's
+**Redo** brings the edits back.
 
 **Changes** lists the files this chat wrote (with its file tools, or a shell
 command or a task whose change was kept, below), plus the Workspace files

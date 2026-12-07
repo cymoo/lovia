@@ -201,6 +201,34 @@ def test_undo_puts_the_files_back_and_redo_brings_the_edits_again(
     assert (site.ws / d / "a.txt").read_text() == "uno\n"
 
 
+def test_only_the_chats_latest_card_offers_undo(page: Any, site: Site) -> None:
+    d = token()
+    (site.ws / d).mkdir()
+    (site.ws / d / "a.txt").write_text("one\n")
+    (site.ws / d / "b.txt").write_text("two\n")
+    ask(page, site, edit(f"{d}/a.txt", "one", "uno"))
+    done(page)
+    cards = page.locator(CARD)
+    expect(cards.locator(".lv-changed-undo")).to_have_count(1)
+    # A later reply's card takes Undo from it.
+    word = f"again-{token()}"
+    site.model.scripts[word] = [edit(f"{d}/b.txt", "two", "dos"), Step(text="Again.")]
+    page.fill("#prompt", f"Once more ({word})")
+    page.click("#send")
+    expect(page.locator("#transcript")).to_contain_text("Again.")
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "false")
+    expect(cards).to_have_count(2)
+    expect(cards.nth(1).locator(".lv-changed-undo")).to_have_count(1)
+    expect(cards.nth(0).locator(".lv-changed-undo")).to_have_count(0)
+    # The older card's counts stay.
+    expect(cards.nth(0).locator(".lv-changed-stat").first).to_have_text("+1−1")
+
+    load(page, page.url)  # the same from the history
+    expect(cards.nth(1).locator(".lv-changed-undo")).to_have_count(1)
+    expect(cards.nth(0).locator(".lv-changed-stat").first).to_have_text("+1−1")
+    expect(cards.nth(0).locator(".lv-changed-undo")).to_have_count(0)
+
+
 def test_a_path_opens_its_file_on_a_file_tab(page: Any, site: Site) -> None:
     d = token()
     ask(page, site, write(f"{d}/hello.md", "# Hello\n"))

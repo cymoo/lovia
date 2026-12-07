@@ -94,8 +94,11 @@ export function noteChanged(bubble, name, result) {
   if (paths.includes(path)) return;
   paths.push(path);
   _changed.set(bubble, paths);
+  const fresh = !_cards.has(bubble);
   _cards.add(bubble);
-  draw(bubble);
+  // A new card takes Undo from the one before it.
+  if (fresh) for (const b of _cards) draw(b);
+  else draw(bubble);
   // A live reply is counted once it ends (run-end); a replayed one now.
   if (!store.streaming) queueCount();
 }
@@ -154,11 +157,27 @@ function draw(bubble) {
     paths.length === 1 ? t('changed.titleOne') : t('changed.title', { n: paths.length });
   card.setAttribute('role', 'group');
   card.setAttribute('aria-label', label);
-  const undo = originalsOn() && !store.streaming ? paths.filter((p) => undoable(_rows.get(p))) : [];
+  // Undo goes back to before the chat, not before this reply: only the
+  // chat's latest card offers it, so it never reads as "undo this reply".
+  const undo =
+    originalsOn() && !store.streaming && latestCard() === bubble
+      ? paths.filter((p) => undoable(_rows.get(p)))
+      : [];
   render(
     html`<${Card} paths=${[...paths]} label=${label} rows=${_rows} undo=${undo} />`,
     card,
   );
+}
+
+/** The bubble of the last card on screen, in transcript order ("load earlier" adds older ones after). */
+function latestCard() {
+  /** @type {Element | null} */
+  let last = null;
+  for (const b of _cards) {
+    if (!b.isConnected) continue;
+    if (!last || last.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) last = b;
+  }
+  return last;
 }
 
 /**

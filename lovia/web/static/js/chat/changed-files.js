@@ -10,8 +10,8 @@
 // file its message kept before first writing it (file originals) to the one
 // the chat's next message kept, else to the file now (`replySpan`; POST
 // /api/originals/counts, asked once for every card on screen). Undo is the
-// latest card's alone, and puts back that same version: an older reply's
-// change has later ones on top of it. A row with no counts (binary, too
+// latest card's alone — which runs to the file now — and puts back that
+// same version: an older reply's change has later ones on top of it. A row with no counts (binary, too
 // big, no version kept) shows none. Without originals the rows are the Files
 // panel's change list instead (the whole chat's change), and there is no
 // Undo.
@@ -66,6 +66,8 @@ let _opens = new WeakMap();
 let _uncounted = false;
 /** @type {Map<string, Target>} the latest card's paths Undo can put back */
 let _targets = new Map();
+/** @type {Element | null} the card `_targets` were worked out for */
+let _undoFor = null;
 let _countSeq = 0;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let _countTimer;
@@ -161,8 +163,38 @@ async function count() {
   const chat = store.sessionId;
   const fresh = originalsOn() && chat ? await countReplies(chat) : await countChat();
   if (!fresh || seq !== _countSeq || chat !== store.sessionId) return;
-  ({ counts: _counts, opens: _opens, uncounted: _uncounted, targets: _targets } = fresh);
+  ({ counts: _counts, opens: _opens, uncounted: _uncounted, targets: _targets, undoFor: _undoFor } =
+    fresh);
   for (const b of _cards) draw(b);
+}
+
+const USER_TURN = '.lv-turn.lv-user:not(.lv-queued)';
+
+/**
+ * The ref the writes of the reply in `bubble` are kept under — its
+ * message's, as `_turn` in originals.py decides: a report the system made
+ * mid-run starts no turn of its own, so the writes after one belong to the
+ * run's message before it, else to the run's first input. Null while
+ * unknown (its run's refs frame is still to come).
+ * @param {Element} bubble
+ */
+function replyRef(bubble) {
+  const turn = /** @type {HTMLElement | null} */ (bubble.closest('.lv-turn'));
+  const ref = turn && turnRef(turn);
+  if (!turn || !ref) return null;
+  let user = /** @type {Element | null} */ (turn);
+  while (user && !user.matches(USER_TURN)) user = user.previousElementSibling;
+  if (!user?.classList.contains('lv-report')) return ref;
+  const run = ref.slice(0, ref.lastIndexOf(':') + 1);
+  let found = ref;
+  for (let u = user.previousElementSibling; u; u = u.previousElementSibling) {
+    if (!u.matches(USER_TURN)) continue;
+    const r = /** @type {HTMLElement} */ (u).dataset.ref;
+    if (!r?.startsWith(run)) break;
+    found = r;
+    if (!u.classList.contains('lv-report')) break;
+  }
+  return found;
 }
 
 /**
@@ -178,26 +210,32 @@ async function countReplies(chat) {
   const spans = [];
   /** @type {Map<string, number>} a span's place in `spans`, by its spelling */
   const asked = new Map();
-  /** @type {{ bubble: Element, path: string, key: string, span: Span, at: number }[]} */
+  /** @type {{ bubble: Element, path: string, key: string, span: Span, at: number, sure: boolean }[]} */
   const rows = [];
+  fresh.undoFor = _latest;
   for (const bubble of _cards) {
-    const ref = turnRef(/** @type {HTMLElement} */ (bubble.closest('.lv-turn') ?? bubble));
-    // No ref yet (its run's refs frame is still to come): the latest reply
-    // is the chat's last message to write.
+    const ref = replyRef(bubble);
+    // No ref yet: the latest reply is counted as the chat's last message
+    // to write — but not undone, as that is a guess.
     if (!ref && bubble !== _latest) continue;
     for (const path of _changed.get(bubble) ?? []) {
       const entry = findEntry(entries, path, root);
       // A file another folder of the chat keeps: the viewer asks before that one.
       if (!entry || (root != null && entry.workspace !== root)) continue;
-      const span = replySpan(entry.versions, ref);
+      let span = replySpan(entry.versions, ref);
       if (!span) continue;
+      // The latest card runs to the file now: a later message that kept a
+      // version yet drew no card (an edit that found no match, a command)
+      // must not take its Undo away.
+      if (bubble === _latest) span = { start: span.start, end: null };
       const ask = { key: entry.key, start: span.start.id, end: span.end?.id ?? null };
       const spelled = JSON.stringify(ask);
       if (!asked.has(spelled)) {
         asked.set(spelled, spans.length);
         spans.push(ask);
       }
-      rows.push({ bubble, path, key: entry.key, span, at: /** @type {number} */ (asked.get(spelled)) });
+      const at = /** @type {number} */ (asked.get(spelled));
+      rows.push({ bubble, path, key: entry.key, span, at, sure: !!ref });
       const vid = openOn(entry.versions, span);
       if (vid) {
         const opens = fresh.opens.get(bubble) ?? new Map();
@@ -216,13 +254,13 @@ async function countReplies(chat) {
   }
   const skipped = Math.max(0, spans.length - MAX_PATHS);
   fresh.uncounted = !!got.uncounted || skipped > 0;
-  for (const { bubble, path, key, span, at } of rows) {
+  for (const { bubble, path, key, span, at, sure } of rows) {
     const n = got.counts[at - skipped] ?? null;
     if (n) {
       const counts = fresh.counts.get(bubble) ?? new Map();
       fresh.counts.set(bubble, counts.set(path, n));
     }
-    if (bubble === _latest && canUndo(span, n)) {
+    if (sure && bubble === _latest && canUndo(span, n)) {
       fresh.targets.set(path, { path, key, version: span.start.id });
     }
   }
@@ -257,13 +295,16 @@ function blank() {
     uncounted: false,
     /** @type {Map<string, Target>} */
     targets: new Map(),
+    /** @type {Element | null} */
+    undoFor: null,
   };
 }
 
 store.on('session-switched', () => {
   _countSeq++;
   _latest = null;
-  ({ counts: _counts, opens: _opens, uncounted: _uncounted, targets: _targets } = blank());
+  ({ counts: _counts, opens: _opens, uncounted: _uncounted, targets: _targets, undoFor: _undoFor } =
+    blank());
 });
 store.on('run-end', ({ sessionId }) => {
   if (sessionId === store.sessionId) queueCount(0);
@@ -299,8 +340,10 @@ function draw(bubble) {
     paths.length === 1 ? t('changed.titleOne') : t('changed.title', { n: paths.length });
   card.setAttribute('role', 'group');
   card.setAttribute('aria-label', label);
+  // A new latest card waits for its own count: the last one's targets would
+  // undo the reply before it too.
   const undo =
-    originalsOn() && !store.streaming && bubble === _latest
+    originalsOn() && !store.streaming && bubble === _latest && bubble === _undoFor
       ? paths.flatMap((p) => _targets.get(p) ?? [])
       : [];
   render(
@@ -320,17 +363,22 @@ function draw(bubble) {
  * Where the reply whose message is `ref` changed a file, from the file's
  * versions (oldest first): from the version that message kept before first
  * writing it, to the one the chat's next message to write it kept — else
- * to the file now. A task's versions are no message's. `ref` null: the
- * chat's last message to write it. Null when the message kept none (its
- * only change was a restore).
+ * to the file now. The chat's and its tasks' versions are listed together:
+ * a chat's reply runs to the chat's next, a task's (its own transcript's
+ * card) to a task's next. `ref` null: the chat's last message to write it.
+ * Null when the message kept none (its only change was a restore).
  * @param {Version[]} versions
  * @param {string | null} ref
  * @returns {Span | null}
  */
 export function replySpan(versions, ref) {
-  const turns = versions.filter((v) => v.kind === 'before_turn' && !v.task);
-  const at = ref ? turns.findIndex((v) => v.turn === ref) : turns.length - 1;
-  return at < 0 ? null : { start: turns[at], end: turns[at + 1] ?? null };
+  const turns = versions.filter((v) => v.kind === 'before_turn');
+  let at = -1;
+  if (ref) at = turns.findIndex((v) => v.turn === ref);
+  else for (let i = 0; i < turns.length; i++) if (!turns[i].task) at = i;
+  if (at < 0) return null;
+  const start = turns[at];
+  return { start, end: turns.slice(at + 1).find((v) => v.task === start.task) ?? null };
 }
 
 /**

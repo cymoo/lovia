@@ -391,6 +391,8 @@ def test_a_span_with_a_side_unknown_has_no_count(
     assert body == {"counts": [None, None, None], "uncounted": False}
     # Past the read budget: no count, and the reply says some went uncounted.
     monkeypatch.setattr(originals_module, "COUNT_BUDGET", 2)
+    # A side with nothing to count spends none of it.
+    assert _counts(s, ("a.txt", lost, None)) == {"counts": [None], "uncounted": False}
     (s.ws / "a.txt").write_text("new\n")
     assert _counts(s, ("a.txt", ok, None)) == {"counts": [None], "uncounted": True}
 

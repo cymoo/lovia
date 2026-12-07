@@ -273,6 +273,26 @@ def test_each_card_counts_its_own_reply_and_the_latest_undoes_it(
     expect(cards.nth(0).locator(ROW_STATS)).to_have_text(["+1−1"])
 
 
+def test_a_later_edit_that_changed_nothing_leaves_the_card_its_undo(
+    page: Any, site: Site
+) -> None:
+    d = token()
+    (site.ws / d).mkdir()
+    (site.ws / d / "a.txt").write_text("one\n")
+    ask(page, site, edit(f"{d}/a.txt", "one", "uno"))
+    done(page)
+    # The next reply's edit finds no match: it keeps a version, draws no card.
+    word = f"miss-{token()}"
+    site.model.scripts[word] = [edit(f"{d}/a.txt", "absent", "x"), Step(text="Missed.")]
+    page.fill("#prompt", f"Try again ({word})")
+    page.click("#send")
+    expect(page.locator("#transcript")).to_contain_text("Missed.")
+    expect(page.locator("#transcript")).to_have_attribute("aria-busy", "false")
+    expect(page.locator(CARD)).to_have_count(1)
+    expect(page.locator(STATS)).to_have_text(["+1−1"])
+    expect(page.locator(UNDO)).to_have_count(1)
+
+
 def test_a_path_opens_its_file_on_a_file_tab(page: Any, site: Site) -> None:
     d = token()
     ask(page, site, write(f"{d}/hello.md", "# Hello\n"))

@@ -1512,7 +1512,14 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
                 by_id = {v.id: v for v in entry.versions} if entry else {}
                 start = by_id.get(span.start)
                 end = by_id.get(span.end) if span.end else None
-                if entry is None or start is None or (span.end and end is None):
+                if (
+                    entry is None
+                    or start is None
+                    or (span.end and end is None)
+                    # Checked before the cache: quota cleanup unkeeps a version.
+                    or not _countable(start)
+                    or (end is not None and not _countable(end))
+                ):
                     out.append(None)
                     continue
                 if end is not None:
@@ -1522,7 +1529,7 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
                 else:
                     files = await view(entry.workspace)
                     now = await _stat_now(files, entry.path) if files else None
-                    if now is None:
+                    if now is None or (now.size or 0) > MAX_DIFF_BYTES:
                         out.append(None)
                         continue
                     key = (chat, start.id, now.size, now.mtime)
@@ -1554,11 +1561,18 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         except (WebError, WorkspaceError, OSError):
             return None
 
+    def _countable(version: Version) -> bool:
+        """Whether a version has a side to count: content of a size to diff,
+        or no file at all."""
+        if not version.existed:
+            return True
+        return version.kept and (version.size or 0) <= MAX_DIFF_BYTES
+
     async def _side(chat: str, version: Version) -> bytes | None:
         """A version's bytes; ``b""`` for a file that wasn't there."""
         if not version.existed:
             return b""
-        if not version.kept or (version.size or 0) > MAX_DIFF_BYTES:
+        if not _countable(version):
             return None
         try:
             return await store.content(chat, version)

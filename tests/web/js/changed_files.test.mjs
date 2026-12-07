@@ -97,7 +97,7 @@ const ver = (id, turn, more = {}) => ({
 test('a reply’s change runs from its own version to the next message’s, else to now', () => {
   const versions = [
     ver('v1', 'r:0'),
-    ver('t1', 'task:0', { task: true }), // a task's: no message's
+    ver('t1', 'task:0', { task: true }), // a task's: no message of the chat's
     ver('u1', null, { kind: 'before_restore' }), // a restore's
     ver('v2', 'r:1'),
     ver('v3', 's:0'),
@@ -106,6 +106,8 @@ test('a reply’s change runs from its own version to the next message’s, else
   assert.deepEqual(ids(replySpan(versions, 'r:0')), ['v1', 'v2']);
   assert.deepEqual(ids(replySpan(versions, 'r:1')), ['v2', 'v3']);
   assert.deepEqual(ids(replySpan(versions, 's:0')), ['v3', null]);
+  // A task's card (its own transcript) runs to a task's next version.
+  assert.deepEqual(ids(replySpan(versions, 'task:0')), ['t1', null]);
   // Its refs not in yet: the chat's last message to write it.
   assert.deepEqual(ids(replySpan(versions, null)), ['v3', null]);
   // A message that kept none (it only restored the file).

@@ -21,7 +21,7 @@ an agent with one tool, `test_app.py` tests it offline
 [page's customization directory](web-customizing.md). Run it with
 `LOVIA_MODEL=<model> lovia web --app app:app --reload`.
 
-This page covers serving: the two entry points, `create_app()`'s options, and
+This page covers serving: the three ways in, `create_app()`'s options, and
 the features the server runs. The rest of the web guide:
 
 - [Build your own harness](web-tutorial.md) — a tutorial, from `lovia web init` to a tested app.
@@ -29,13 +29,17 @@ the features the server runs. The rest of the web guide:
 - [Extending the page](web-extensions.md) — `window.lovia`: scripts, events, tool cards, commands, views, UI components.
 - [Authentication and security](web-security.md) — `token` and `auth=`, a path prefix, the security checklist, a CSP.
 
-## Two ways in
+## Three ways in
 
-There are two functions that build an app, and they answer different needs:
+Two functions build an app, and they answer three different needs:
 
 - **`create_app(agent)` serves the agent you built, as you built it.** Its
   defaults follow the core library and decide nothing for you; the page shows
   what your agent can use. Everything on this page below is about it.
+- **`create_app(agent, settings_dir=...)` serves the agent you built on the
+  models the people using it configure** in Settings → Models. The page adds
+  that tab, the model chip and the first-run setup, and none of the
+  assistant's other settings ([Models from Settings](#models-from-settings)).
 - **`default_app(...)` is the app `lovia web` serves** — the ready-made
   assistant, configured in the browser and saved in a home directory. The
   command line is a thin wrapper over it, so anything `lovia web` does, this
@@ -59,14 +63,14 @@ def customize(agent):
 serve(default_app(workspace=".", customize=customize))
 ```
 
-| | `default_app()` / `lovia web` | `create_app(agent)` |
-| --- | --- | --- |
-| The agent | Built from `config.json`: skills, memory, todos, web search, scheduled runs, background subagents, a workspace | Yours |
-| Settings (models, assistant, skills, MCP, web search), the model chip, first-run setup | Yes | No — you configure in code |
-| The project's `AGENTS.md` and `.agents/skills`, per chat | Yes | With `WorkspaceSwitch(agent_for=)` |
-| Permission-mode chip | Every mode the launch allows | With `workspaces=WorkspaceSwitch()` |
-| Max turns / follow-ups / approval timeout | `500` / on / 60 s | `200` / off / none |
-| Chat history | `<home>/lovia.db` | `./.lovia/<agent>.db` |
+| | `default_app()` / `lovia web` | `create_app(agent, settings_dir=)` | `create_app(agent)` |
+| --- | --- | --- | --- |
+| The agent | Built from `config.json`: skills, memory, todos, web search, scheduled runs, background subagents, a workspace | Yours, on a model from Settings | Yours |
+| Settings (models, assistant, skills, MCP, web search), the model chip, first-run setup | Yes | Models, the model chip and first-run setup only | No — you configure in code |
+| The project's `AGENTS.md` and `.agents/skills`, per chat | Yes | With `WorkspaceSwitch(agent_for=)` | With `WorkspaceSwitch(agent_for=)` |
+| Permission-mode chip | Every mode the launch allows | With `workspaces=WorkspaceSwitch()` | With `workspaces=WorkspaceSwitch()` |
+| Max turns / follow-ups / approval timeout | `500` / on / 60 s | `200` / off / none | `200` / off / none |
+| Chat history | `<home>/lovia.db` | `./.lovia/<agent>.db` | `./.lovia/<agent>.db` |
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False,
 lock_workspace=False, db_path=None, originals=True, customize=None, ...)`: the
@@ -91,10 +95,74 @@ out from the profiles there, and none of them knows about a model the hook
 swapped in. To fix the model in code, build the agent yourself and serve it
 with `create_app`.
 
-`lovia web --app mymodule:app` serves an app built either way, so a customized
+`lovia web --app mymodule:app` serves an app built any of these ways, so a customized
 `default_app` keeps the command line's `--host`, `--port` and logging flags.
 While you develop it, add `--reload` to restart the server whenever its code
 changes ([CLI options](web-ui.md#cli-options)).
+
+## Models from Settings
+
+Build the agent with no model and name a directory for the settings:
+
+```python
+from lovia import Agent, tool
+from lovia.web import create_app, serve
+
+
+@tool
+def lookup(key: str) -> str:
+    """Look a key up."""
+    return key
+
+
+agent = Agent(name="data-analyst", instructions="Answer from the data.", tools=[lookup])
+serve(create_app(agent, settings_dir="~/.my-app"))
+```
+
+`settings_dir` is a directory. Its `config.json` holds the model connections
+and their API keys, in the same format as `lovia web`'s
+[home](web-ui.md#start-in-one-command). The directory is created if missing
+and protected as that home is: owner-only, with a `.gitignore` that ignores
+everything; a repository's root, or a directory whose `.gitignore` doesn't
+ignore everything, is refused.
+
+The page shows Settings → Models, the [model chip](web-ui.md#models-and-switching)
+in the composer, and the first-run setup while no model is configured. It shows
+none of the assistant's settings: no Assistant, Skills, MCP, Web search or
+Voice input tab, and General holds only the browser's own preferences.
+
+- **Every run is on a configured model**: the chat's pick, else the default.
+  A save in Settings serves the same agents on the new model; your code does
+  not run again. Instructions, tools, plugins, hooks and workspace stay as you
+  built them. With several agents, all run on the default model.
+- **What follows the model.** An agent's `Compaction` (the default context
+  policy) is replaced by one sized to the profile's context window; a policy
+  of another kind, and `create_app(context_policy=)`, stay as given. A
+  subagent built with no model runs on its chat's model. Titles and follow-ups
+  use the model with the aux role, else the default (`followups=` still turns
+  follow-ups on). The vision role's `describe_image` tool is attached only
+  when every served agent has a local workspace.
+- **What stays in code**: `max_turns=`, and voice input, `transcribe=`.
+- **Refused at startup** with a `UserError`: an agent with a model of its
+  own; `title_model=` or `followup_model=`; a `settings_dir` inside an agent's
+  local workspace, where its tools could read the keys.
+
+The file has more than this mode reads. The top-level System proxy is not
+read: a model whose own System proxy is left at Default follows how the server
+was started (`LOVIA_HTTP_TRUST_ENV`, else the machine's proxy). Neither is
+`assistant.max_turns`, nor the rest of `assistant`, `search`, `skills`, `mcp`
+and `voice`; a save writes them back unchanged. A model's Note for the
+assistant has no effect.
+
+`lovia web --home` can use the same directory, so both share one set of keys.
+Each then changes the other's default model, and a save by one reaches the
+other on its next save or restart, not at once.
+
+`config.json` holds the keys in plain text: keep it away from what the agent
+works on ([Security checklist](web-security.md#security-checklist)).
+
+Moving from a model in environment variables: drop `model=model_from_env()`
+and pass `settings_dir=`.
 
 ## `create_app()` and `serve()`
 
@@ -115,6 +183,7 @@ run the app under another ASGI server, skip `serve()`.
 | `tracer` | `None` | Span recorder for served Runs |
 | `titles` / `title_model` | `True` / Agent model | Generate conversation titles in the background |
 | `followups` / `followup_model` | `False` / Agent model | Suggest follow-up questions after a reply (see below) |
+| `settings_dir` | `None` | A directory whose `config.json` holds the models Settings → Models configures; the agents are built with no model and take no `title_model` / `followup_model` (see [Models from Settings](#models-from-settings)) |
 | `transcribe` | `None` | Speech-to-text for [voice input](#voice-input) (experimental) |
 | `suspend_after` | `None` | Suspend a run whose approval card is unanswered after N seconds: it keeps its checkpoint and frees its slot, and answering the card resumes it |
 | `question_channel` | `None` | The `HumanChannel` your `ask_human` tool was built with; its questions render as cards in the chat (see [Questions from the Agent](web-ui.md#questions-from-the-agent)) |
@@ -129,7 +198,7 @@ run the app under another ASGI server, skip `serve()`.
 | `lifespan` | `None` | Your own resources' lifespan, as for `FastAPI(lifespan=...)` (see below) |
 | `run_deps` | `None` | Builds each run's `RunContext.deps` from the page's context and the request's identity (see [Run deps](#run-deps)) |
 | `title` | `"lovia"` | Page title and the API's reported title |
-| `config_runtime` | `None` | Internal: the Settings page's configuration API, which `default_app()` passes. Leave it unset; call [`default_app()`](#two-ways-in) for an app that Settings configures |
+| `config_runtime` | `None` | Internal: the Settings page's configuration API, which `default_app()` passes. Leave it unset; call [`default_app()`](#three-ways-in) for an app that Settings configures |
 
 `create_app` sets the app's FastAPI `lifespan` itself, to start and stop its
 scheduler and wind down live runs. Pass your own as `lifespan=` to open

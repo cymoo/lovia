@@ -7,6 +7,15 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.379 – v0.9.382
+
+No breaking changes to the covered surface. The new
+[`create_app(settings_dir=)`](web-server.md#models-from-settings) serves
+`/api/info` with `features.chat_model` true and `features.settings` false, so
+a client of your own that offers model settings when `features.settings` is
+true checks `features.chat_model` instead
+([Feature flags](http-api.md#feature-flags)).
+
 ## v0.9.378
 
 | Before | Now |

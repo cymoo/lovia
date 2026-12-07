@@ -114,6 +114,7 @@ lovia web
 | --- | --- | --- |
 | 同一个助手，再加上你的工具 | `default_app(customize=...)` | `lovia web` 的全部：设置页、记忆、工作区、定时任务 |
 | 你自己的 Agent，放进换了品牌、加了扩展的聊天页面 | `create_app(agent, ui=ChatUI(...))` | 聊天页面：流式输出、审批、历史、文件 |
+| 你自己的 Agent，模型在页面里选 | `create_app(agent, settings_dir=...)` | 聊天页面，加上“设置 → 模型”和模型按钮 |
 | 你自己的前端 | `create_app(agent, ui=False)` | 页面背后的 JSON + SSE API（`/api/docs`） |
 
 **同一个助手，再加上你的工具。** `default_app()` 构建的正是 `lovia web` 启动的应用，

@@ -95,4 +95,4 @@ A newer lovia reads what an older one wrote:
 | Built-in tool names | As above |
 | `MEMORY.md` | One `- fact` per line; other lines are ignored, so people can edit it |
 | `FileResultStore` | One `<key>.txt` file per stored value |
-| `config.json` in the `lovia web` home (`~/.lovia` by default) | Unknown fields are ignored |
+| `config.json` in the `lovia web` home (`~/.lovia` by default) or a `create_app(settings_dir=)` directory | Unknown fields are ignored. A file an older lovia wrote is read; when its `version` goes up, older files are still read |

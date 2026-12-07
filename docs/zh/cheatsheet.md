@@ -449,7 +449,7 @@ def customize(agent):
 serve(default_app(workspace=".", customize=customize))
 ```
 
-→ [两个入口](web-server.md#两个入口)
+→ [三个入口](web-server.md#三个入口)
 
 ### 你的 Agent，你的页面
 
@@ -473,6 +473,16 @@ def stats() -> dict: ...
 
 
 serve(app)
+```
+
+想让使用它的人在“设置 → 模型”里配置和选择模型，就构建 Agent 时不给模型，再传一个存放密钥的目录：
+
+```python
+from lovia import Agent
+from lovia.web import create_app
+
+agent = Agent(name="data-analyst", instructions="根据数据回答。")  # 不给模型
+app = create_app(agent, settings_dir="~/.my-app")
 ```
 
 工具结果可以渲染成 UI：返回 `ui_result(kind, props)` 即可。内置表格、ECharts 图表和
@@ -508,6 +518,7 @@ lovia.registerView('dashboard', { title: '仪表盘', render: (el) => drawDashbo
 [定制页面](web-customizing.md) ·
 [UI 组件](web-extensions.md#ui-组件) ·
 [运行依赖](web-server.md#运行依赖) ·
+[模型在设置里配](web-server.md#模型在设置里配) ·
 [认证](web-security.md#认证)
 
 ### 只要 API

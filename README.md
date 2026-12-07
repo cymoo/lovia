@@ -137,6 +137,7 @@ credentials are needed; binding any other address requires a token.
 | --- | --- | --- |
 | The same assistant, plus your tools | `default_app(customize=...)` | All of `lovia web`: Settings, memory, workspaces, schedules |
 | Your own agent in a branded, extended chat page | `create_app(agent, ui=ChatUI(...))` | The chat page: streaming, approvals, history, files |
+| Your own agent, its models picked in the page | `create_app(agent, settings_dir=...)` | The chat page, plus Settings → Models and the model chip |
 | Your own front end | `create_app(agent, ui=False)` | The JSON + SSE API behind the page (`/api/docs`) |
 
 **The same assistant, plus your tools.** `default_app()` builds exactly what

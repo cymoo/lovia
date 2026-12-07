@@ -348,6 +348,7 @@ pytest
 ## 接下来
 
 - [Web 服务端](web-server.md)：`create_app()` 的全部选项、定时任务、每个对话的目录。
+- [模型在设置里配](web-server.md#模型在设置里配)：让使用应用的人在页面里配置和选择模型，取代 `LOVIA_MODEL`。
 - [定制页面](web-customizing.md)：logo、模板 block、`data-part`、文案与语言。
 - [扩展页面](web-extensions.md)：事件、消息操作、命令，以及画成表格或图表的工具结果。
 - [认证与安全](web-security.md)和[生产部署](deployment.md)：交给别人用之前。

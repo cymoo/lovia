@@ -468,7 +468,7 @@ def customize(agent):
 serve(default_app(workspace=".", customize=customize))
 ```
 
-→ [Two ways in](web-server.md#two-ways-in)
+→ [Three ways in](web-server.md#three-ways-in)
 
 ### Your agent, your page
 
@@ -492,6 +492,17 @@ def stats() -> dict: ...
 
 
 serve(app)
+```
+
+To let the people using it configure and pick the models in Settings → Models,
+build the agent with no model and pass a directory for the keys:
+
+```python
+from lovia import Agent
+from lovia.web import create_app
+
+agent = Agent(name="data-analyst", instructions="Answer from the data.")  # no model
+app = create_app(agent, settings_dir="~/.my-app")
 ```
 
 A tool result can draw UI: return `ui_result(kind, props)`. Tables, ECharts
@@ -527,6 +538,7 @@ bundled chat, extended with React pages drawn as lovia views.
 [Customizing the page](web-customizing.md) ·
 [UI components](web-extensions.md#ui-components) ·
 [Run deps](web-server.md#run-deps) ·
+[Models from Settings](web-server.md#models-from-settings) ·
 [Authentication](web-security.md#authentication)
 
 ### Only the API

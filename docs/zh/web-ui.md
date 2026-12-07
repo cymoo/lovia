@@ -329,7 +329,9 @@ lovia web --app app:assistant
 [Web 服务端](web-server.md)。
 
 想保留本页的全部功能，再加点自己的东西——一个工具、一个插件、自己的鉴权——就在代码里用
-[`default_app()`](web-server.md#两个入口) 构建同一个应用，再托管它。
+[`default_app()`](web-server.md#三个入口) 构建同一个应用，再托管它。想托管自己的 Agent，
+又让使用它的人在这里选择和配置模型，就构建时不给模型，并传
+[`create_app(agent, settings_dir=...)`](web-server.md#模型在设置里配)。
 
 界面支持 GitHub 风格 Markdown、代码高亮、Mermaid 和内嵌图片。默认 Agent 已知道这些能力；
 自定义 Agent 不会自动获得相关提示。如果希望模型主动使用这些格式，可以加入 `SURFACE_NOTE`：

@@ -192,7 +192,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `POST /api/sessions/associate` | `{session_ids, root}` → `{associated, root}`：把还没有目录的旧对话（`workspace_root: null`）关联到一个目录，关联后不能再改；单个对话也可以用 `PATCH /api/sessions/{id}` 的 `workspace_root`。对话里正有运行在另一个目录进行（比如定时任务在 Agent 自己的目录里跑）时，返回 `run_active`，等它结束后再关联 |
 | `GET /api/skills?agent=` | 一次 run 能看到的技能 → `[{name, description}]`，顺序同提示词索引：先按 run 的方式构造 agent（包括[工作区切换](web-ui.md#工作区)的项目钩子），再取每个 `Skills` 插件的 catalog，过滤和同名优先级照常生效。已有对话用 `?session_id=`，即将在某目录打开的草稿用 `?root=` |
 | `GET` / `PUT` / `DELETE /api/memory?agent=&layer=&session_id=&root=` | 读取 / 替换 / 清空 [Memory Notes](memory.md#记忆如何写入) → `{content, used, budget, layer, scope_key}`。`layer` 取 `user`（默认：Agent 记住的关于用户的内容）或 `project`：`session_id` 指定的对话所在的项目（用的是该对话的 Agent 的记忆，与 `agent` 无关），或即将在 `root` 打开的草稿的项目（按新对话的规则校验），都不带则是 Agent 自己目录的项目；`scope_key` 是这个项目的键（`user` 层为 `null`）。`PUT` 接收 `{content}`，返回实际存下的内容。`DELETE` 彻底忘掉一个项目——它的 Notes 和对话归档，不可恢复——并返回清空后的 Notes；只能用于 `layer=project`（否则 400 `invalid_request`）。Agent 没有记忆、或它的记忆不按项目划分却请求 `layer=project` 时返回 404 `feature_unavailable`；对话不属于任何项目时返回 400 `invalid_request`；对话不存在时返回 404 `session_not_found` |
-| `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI 内部接口**，服务于 CLI 内置的设置界面，不属于[稳定 API](stability.md)：CLI 的[模型配置](web-ui.md#模型配置与切换)、[Skill 目录](web-ui.md#skills)、[MCP 服务器](web-ui.md#mcp-服务器)与[助手的设置](web-ui.md#助手)——仅当 `/api/info` 报告 `features.settings` 时存在。密钥只写不读（`null` 保留、`""` 清除；读取返回 `{set, hint}`）；MCP 的 `env` 和 `headers` 值读取时打码，原样发回的打码值保留已存的值；`…/secrets` 返回单个服务器未打码的值（设置里的“显示密钥”），需本机访问或带令牌。写入会整体校验、持久化并热切换所服务的 Agent。`GET /api/config/skills` 返回逐目录的发现报告 |
+| `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI 内部接口**，服务于 CLI 内置的设置界面，不属于[稳定 API](stability.md)：CLI 的[模型配置](web-ui.md#模型配置与切换)、[Skill 目录](web-ui.md#skills)、[MCP 服务器](web-ui.md#mcp-服务器)与[助手的设置](web-ui.md#助手)。`GET /api/config` 以及 `models`、`roles`、`test` 这几条路由在 `/api/info` 报告 `features.chat_model` 时存在，其余的仅当它报告 `features.settings` 时存在。密钥只写不读（`null` 保留、`""` 清除；读取返回 `{set, hint}`）；MCP 的 `env` 和 `headers` 值读取时打码，原样发回的打码值保留已存的值；`…/secrets` 返回单个服务器未打码的值（设置里的“显示密钥”），需本机访问或带令牌。写入会整体校验、持久化并热切换所服务的 Agent。`GET /api/config/skills` 返回逐目录的发现报告 |
 
 `POST /api/chat` 和 `/api/chat/stream` 的请求体为 `{message, session_id?, agent?, attachments?, context?}`，
 `POST /api/schedules` 同样接受 `context`。`context` 是一个不超过 64 KB 的 JSON 对象，即
@@ -208,7 +208,7 @@ API 路由抛出的错误都使用同一种响应体：
 以及每次切换都会加 1 的 `workspace_mode_rev`：同一对话的模式有多份报告时（列表、详情、`PATCH` 的响应、事件），
 无论到达顺序如何，版本号更大的那份更新。服务端已不提供的模式，按它下方最宽的可用模式运行。
 
-在 CLI 的服务端上（`features.chat_model`），对话的请求可以带 `model`——某个已配置模型档案的 `id`，
+在模型由设置页配置的服务端上（`features.chat_model`），对话的请求可以带 `model`——某个已配置模型档案的 `id`，
 或 `null` 表示默认模型——这次运行就用它。新对话会把它作为自己的模型；已有对话只有这条消息的运行用它（不带时用对话自己的）。
 `PATCH /api/sessions/{id}` 修改对话自己的模型，从对话的下次运行起生效（`null` 表示重新跟随默认）。未知的 id 会被拒绝
 （400 `invalid_request`）。会话里返回 `model`，跟随默认时为 `null`；保存的 id 对应的档案已被删除时，按默认模型运行。
@@ -231,8 +231,8 @@ API 路由抛出的错误都使用同一种响应体：
 | `workspace` | 至少有一个 Agent 带工作区：`/api/workspace/*` 有文件可读 |
 | `memory` | 至少有一个 Agent 带 Memory 插件：`/api/memory` 有 Notes 可读 |
 | `rewind` | Session 存储支持截掉对话的尾部：`POST /api/sessions/{id}/rewind` 可用（否则 501） |
-| `settings` | 存在 `/api/config/*` 路由：服务端在页面里配置（仅 CLI 的服务端） |
-| `chat_model` | 对话可以自选模型：聊天请求和 `PATCH /api/sessions/{id}` 里的 `model` |
+| `settings` | lovia 助手的设置在页面里配置：存在它的 `/api/config/*` 路由（仅 `default_app()` 和 `lovia web`） |
+| `chat_model` | 模型在设置页里配置，对话可以从中自选：存在模型的 `/api/config` 路由，聊天请求和 `PATCH /api/sessions/{id}` 可以带 `model`（`default_app()`，以及 `create_app(settings_dir=)`） |
 | `workspace_switch` | 对话可以选目录和权限模式（`create_app(workspaces=)`）：`/api/workspaces`，以及聊天请求里的 `workspace_root` / `workspace_mode` |
 | `originals` | 存在 `/api/originals` 路由：对话改过的文件之前的版本 |
 

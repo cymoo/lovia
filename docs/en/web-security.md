@@ -159,6 +159,15 @@ way.
   other people `ask` means `allow`: make access outside the workspace a
   `deny` and keep secrets off the file system the agent can reach (see
   [Workspace](workspace.md#modes)).
+- With [`create_app(settings_dir=)`](web-server.md#models-from-settings),
+  that directory's `config.json` holds the API keys in plain text, and
+  anyone who can use the page can change the models. Only a `settings_dir`
+  inside an agent's local workspace is refused. The workspace baseline
+  protects `~/.lovia/config.*` alone, so elsewhere the file is like any other
+  outside the root: `coding` mode's file tools read it without asking, and a
+  shell command can read any file the server's account can. Keep
+  `settings_dir` away from what the agent works on and treat the file as a
+  secret.
 - The chat page sets no Content-Security-Policy, so your blocks and extension
   scripts may embed iframes from other sites. Untrusted content lovia renders
   (`html` pages, the Files panel's HTML preview) runs in frames that carry

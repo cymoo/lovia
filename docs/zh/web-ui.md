@@ -9,7 +9,7 @@ pip install "lovia[web]"
 lovia web
 ```
 
-访问 `http://127.0.0.1:8000`，首次启动时配置一个模型即可。之后可用
+访问 `http://127.0.0.1:5683`，首次启动时配置一个模型即可。之后可用
 `lovia web --check` 检查配置并探测端点，而不启动服务。
 
 服务保存的一切都在一个目录里，即 lovia 的 **home**——默认 `~/.lovia`，`--home DIR`
@@ -666,7 +666,7 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 | `--readonly` | — | 关闭。开启后所有运行都是只读，设置页不能修改 |
 | `--no-workspace` | — | 关闭。开启后没有文件和 shell 工具 |
 | `--lock-workspace` | — | 关闭。开启后所有对话都在 `DIR` 里工作，浏览器不能打开其他目录，本机和远程都不行 |
-| `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `8000` |
+| `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `5683` |
 | `--root-path` | `LOVIA_ROOT_PATH` | 无；代理发布应用时使用的路径前缀（[详见](web-security.md#部署在路径前缀下)） |
 | `--token` | `LOVIA_WEB_TOKEN` | 回环地址无需设置；其他地址自动生成 |
 | `--allowed-host` | — | 无；反向代理转发时用的域名或 IP，可重复（[详见](web-security.md#认证)） |
@@ -676,7 +676,7 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`；一次模型请求最长可用的时间 |
 | — | `LOVIA_HTTP_TRUST_ENV` | 开启：出站请求（模型、MCP、网页读取）经 `HTTP(S)_PROXY` 或系统代理，遵守其绕过列表；设为 `0` 则直连。设置 → 通用 → 系统代理 优先于它（[详情](providers.md#网络超时代理tls)） |
-| `--log-level` | `LOVIA_LOG_LEVEL` | `info` |
+| `--log-level` | `LOVIA_LOG_LEVEL` | `warning`；设为 `info` 还会显示每次运行的步骤和每个 HTTP 请求 |
 | `--check` | — | 检查模型配置并退出 |
 
 绑定地址只决定要不要令牌：监听 `0.0.0.0` 的服务（比如在容器里）和监听 `127.0.0.1` 的一样，

@@ -34,7 +34,7 @@ Agent。`ui` 让页面使用 `ui/` 目录。
 LOVIA_MODEL=<model> lovia web --app app:app --reload
 ```
 
-打开 <http://127.0.0.1:8000>，问一句"Where is order A-1?"。Agent 会调用 `get_order`：回复里出现
+打开 <http://127.0.0.1:5683>，问一句"Where is order A-1?"。Agent 会调用 `get_order`：回复里出现
 这次调用的卡片，回答说订单周四送到。让服务一直开着。有了 `--reload`，这个目录里的 `.py` 文件一改，
 服务就会重启。
 
@@ -269,8 +269,8 @@ python -c "from lovia.web import generate_token; print(generate_token())"
 MYAPP_TOKEN=<token> LOVIA_MODEL=<model> lovia web --app app:app --reload
 ```
 
-打开 `http://127.0.0.1:8000/?token=<token>`。页面把 token 存进 cookie，并从地址栏去掉它。在无痕窗口里
-不带 token 打开 <http://127.0.0.1:8000>：页面会要求输入 token，在输入之前 Orders 视图也加载不出来。
+打开 `http://127.0.0.1:5683/?token=<token>`。页面把 token 存进 cookie，并从地址栏去掉它。在无痕窗口里
+不带 token 打开 <http://127.0.0.1:5683>：页面会要求输入 token，在输入之前 Orders 视图也加载不出来。
 把应用开放到本机之外之前，请读[认证与安全](web-security.md)；需要按用户登录时，用 `auth=` 代替 token。
 
 ## 9. 测试

@@ -10,7 +10,7 @@ pip install "lovia[web]"
 lovia web
 ```
 
-Open `http://127.0.0.1:8000` and configure one model on first launch. Later,
+Open `http://127.0.0.1:5683` and configure one model on first launch. Later,
 `lovia web --check` validates the configuration and probes the endpoint without
 starting the server.
 
@@ -993,7 +993,7 @@ Each resolves as flag, environment variable, then default.
 | `--readonly` | — | Off. On, every run is read-only and Settings can't change it |
 | `--no-workspace` | — | Off. On, no file or shell tools |
 | `--lock-workspace` | — | Off. On, every chat works in `DIR`: the browser can't open another, on this machine or a remote one |
-| `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `8000` |
+| `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `5683` |
 | `--root-path` | `LOVIA_ROOT_PATH` | None; the prefix a proxy serves the app under ([details](web-security.md#serving-under-a-path-prefix)) |
 | `--token` | `LOVIA_WEB_TOKEN` | Not needed on loopback; generated otherwise |
 | `--allowed-host` | — | None; a name or address a reverse proxy forwards under, repeatable ([details](web-security.md#authentication)) |
@@ -1003,7 +1003,7 @@ Each resolves as flag, environment variable, then default.
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`; how long one model request may take |
 | — | `LOVIA_HTTP_TRUST_ENV` | On: outbound requests — models, MCP, web fetch — go through `HTTP(S)_PROXY` or the OS proxy, its bypass list kept; `0` sends them direct. Settings → General → System proxy overrides it ([details](providers.md#networking-timeouts-proxies-tls)) |
-| `--log-level` | `LOVIA_LOG_LEVEL` | `info` |
+| `--log-level` | `LOVIA_LOG_LEVEL` | `warning`; `info` also shows each run's steps and every HTTP request |
 | `--check` | — | Check model configuration and exit |
 
 The bind address decides only whether a token is required: a server on

@@ -180,7 +180,7 @@ def resolve_memory(enabled: bool, root: str | Path) -> Memory | None:
     path = Path(root).expanduser()
     if path.exists() and not path.is_dir():
         raise UserError(f"memory path is not a directory: {path}")
-    log.info("memory enabled at %s", path)
+    log.debug("memory enabled at %s", path)
     # Split by project: notes about the user everywhere, the rest per chat
     # directory (the Memory page's two scopes).
     return Memory(str(path), scope=chat_project, scope_name="project")
@@ -216,13 +216,13 @@ def resolve_vision_tool(
     if profile is None:
         return None
     if workspace is None:
-        log.info(
+        log.debug(
             "a vision model is configured but there is no workspace; "
             "describe_image disabled."
         )
         return None
     if supports_vision(provider):
-        log.info(
+        log.debug(
             "main model is vision-capable; ignoring the vision role "
             "(it gets view_image / inline ImageParts instead)."
         )
@@ -244,7 +244,7 @@ def resolve_vision_tool(
             exc,
         )
         return None
-    log.info("describe_image enabled via vision model %r", profile.model)
+    log.debug("describe_image enabled via vision model %r", profile.model)
     return make_describe_image_tool(vision_provider)
 
 
@@ -322,7 +322,7 @@ def _project_text(files: list[InstructionFile]) -> str:
     used = [f for f in files if not f.skipped]
     if not used:
         return ""
-    log.info("instructions from %s", ", ".join(f.path for f in used))
+    log.debug("instructions from %s", ", ".join(f.path for f in used))
     tagged = (
         f'<project_instructions path="{f.path}">\n{f.text.strip()}\n'
         "</project_instructions>"
@@ -506,7 +506,7 @@ def build_agent(
     plugins: list[Plugin] = [] if workspace is None else [workspace]
     if skills_dirs:
         plugins.append(Skills(*skills_dirs))
-        log.info("loaded skills from %s", ", ".join(str(d) for d in skills_dirs))
+        log.debug("loaded skills from %s", ", ".join(str(d) for d in skills_dirs))
     plugins.append(Todo())
     # Let the model create Scheduled runs from chat (gated by approval). Closes
     # over the app's store so it writes the rows the scheduler polls.

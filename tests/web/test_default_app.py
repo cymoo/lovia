@@ -206,7 +206,7 @@ def test_lovia_web_can_serve_a_customized_default_app(
     )
     monkeypatch.chdir(tmp_path)
     served: dict[str, Any] = {}
-    monkeypatch.setattr(cli, "serve", lambda app, **kw: served.update(app=app, **kw))
+    monkeypatch.setattr(cli, "_listen", lambda app, **kw: served.update(app=app, **kw))
     assert cli.main(["--app", "mine:app", "--port", "9001"]) == 0
     assert served["port"] == 9001
     assert list(served["app"].state.deps.agents) == ["lovia"]

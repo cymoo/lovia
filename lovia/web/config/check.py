@@ -1,9 +1,10 @@
-"""Read-only diagnosis (``--check``) and the startup summary block."""
+"""Read-only diagnosis (``--check``) and the startup banner."""
 
 from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
@@ -52,7 +53,7 @@ def _context_window_cell(conn: Connection) -> str:
 
 
 def _connection_rows(conn: Connection) -> list[tuple[str, str]]:
-    """The four connection values, for the startup summary and ``--check``."""
+    """The four connection values ``--check`` reports."""
     return [
         ("model", str(conn.model)),
         ("base URL", str(conn.base_url)),
@@ -114,48 +115,21 @@ def run_check(
     return 0 if ok else 2
 
 
-def format_summary(
-    conn: Connection,
-    *,
-    version: str,
-    url: str,
-    config_desc: str,
-    workspace_desc: str,
-    db_desc: str,
+def format_banner(
+    url: str, *, version: str, notes: Sequence[str] = (), color: bool = False
 ) -> str:
-    """The startup block: the connection in play, and where it came from."""
-    rows = _connection_rows(conn) + [
-        ("config", config_desc),
-        ("workspace", workspace_desc),
-        ("db", db_desc),
-    ]
-    lines = [f"lovia v{version}"]
-    lines += [f"  {label:<16} {value}" for label, value in rows]
-    lines += ["", f"serving on {url}"]
-    return "\n".join(lines)
+    """The startup banner: the page to open, then only what needs doing.
 
+    Everything else (model, workspace, home) is on the page's Settings;
+    ``--check`` prints the connection.
+    """
 
-def format_unconfigured_summary(
-    *, version: str, url: str, db_desc: str, path: Path | None = None
-) -> str:
-    """The startup block for a headless launch with nothing configured yet."""
+    def paint(sgr: str, text: str) -> str:
+        return f"\033[{sgr}m{text}\033[0m" if color else text
+
     lines = [
-        f"lovia v{version}",
-        "  model            (not configured — open the UI to connect one)",
-        f"  {'config':<16} {_config_file_cell(path or config_path())}",
-        f"  db               {db_desc}",
-        "",
-        f"serving on {url}",
+        f"  {paint('36', '◆')} lovia  {paint('1', url)}",
+        f"    {paint('2', f'{version} · Ctrl+C to stop')}",
     ]
-    return "\n".join(lines)
-
-
-def format_app_summary(*, version: str, app_target: str, db_desc: str, url: str) -> str:
-    lines = [
-        f"lovia v{version}",
-        f"  app              {app_target}",
-        f"  db               {db_desc}",
-        "",
-        f"serving on {url}",
-    ]
+    lines += [f"    {note}" for note in notes]
     return "\n".join(lines)

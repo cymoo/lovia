@@ -75,7 +75,7 @@ def resolve_skills_dirs(
         if root.exists:
             candidates.append(root.resolved)
         elif not quiet:
-            log.info("skills directory not found, skipped: %s", root.path)
+            log.debug("skills directory not found, skipped: %s", root.path)
     dirs: list[Path] = []
     seen: set[Path] = set()
     for path in candidates:

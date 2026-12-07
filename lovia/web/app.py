@@ -375,6 +375,9 @@ def _settings_models(
     return runtime, agents, aux
 
 
+DEFAULT_PORT = 5683  # serve()'s and ``lovia web``'s: "LOVE" on a phone keypad
+
+
 def _display_host(host: str) -> str:
     """A browsable form of ``host`` for printed URLs — wildcards aren't one."""
     if host in {"0.0.0.0", "::"}:
@@ -752,7 +755,7 @@ def serve(
     target: "FastAPI | Agent[Any] | Mapping[str, Agent[Any]]",
     *,
     host: str = "127.0.0.1",
-    port: int = 8000,
+    port: int = DEFAULT_PORT,
     allowed_hosts: Sequence[str] = (),
     **uvicorn_kwargs: Any,
 ) -> None:
@@ -791,15 +794,15 @@ def serve(
         if isinstance(target, FastAPI)
         else create_app(target, token=_generated_token(host))
     )
-    notice = _admit(
+    link = _admit(
         app,
         host=host,
         port=port,
         allowed_hosts=allowed_hosts,
         root_path=str(uvicorn_kwargs.get("root_path") or ""),
     )
-    if notice:
-        print(notice, flush=True)
+    if link:
+        print(f"web API auth enabled — UI: {link}", flush=True)
     uvicorn.run(app, host=host, port=port, **uvicorn_kwargs)
 
 
@@ -813,7 +816,7 @@ def _admit(
 ) -> str | None:
     """:func:`serve`'s rules for an app about to listen on ``host``: refuse
     one without auth off loopback, pin an unguarded one to local Host names.
-    Returns the token's UI link to print, if any."""
+    Returns the page's link with its token, if it has one."""
     names = frozenset(filter(None, map(host_name, allowed_hosts)))
     # Only an app create_app built is judged; any other brings its own auth.
     serving = getattr(app.state, "lovia_serving", None)
@@ -836,7 +839,7 @@ def _admit(
     # that strips it, and this process doesn't know that proxy's address.
     root = root_path.rstrip("/")
     origin = "<your proxy>" if root else f"http://{_display_host(host)}:{port}"
-    return f"web API auth enabled — UI: {origin}{root}/?token={serving.token}"
+    return f"{origin}{root}/?token={serving.token}"
 
 
 _CREATE_APP_OPTIONS = frozenset(inspect.signature(create_app).parameters) - {

@@ -93,7 +93,7 @@ pip install "lovia[web]"
 lovia web
 ```
 
-Open `http://127.0.0.1:8000` and add a model on first launch. New chats work in
+Open `http://127.0.0.1:5683` and add a model on first launch. New chats work in
 the directory you started from; `lovia web ~/code/app` picks another.
 
 ![The lovia web UI](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)

@@ -166,6 +166,7 @@ async def test_every_route_is_behind_the_guard_before_its_body(
     app = default_app(home=tmp_path / "home", workspace=tmp_path / "ws", token=TOKEN)
     statuses = await _statuses_unread(app)
     assert statuses["POST /api/originals/restore"] == 401
+    assert statuses["POST /api/originals/counts"] == 401
     with TestClient(app) as client:
         for route in ("", "/content", "/diff"):
             res = client.get(f"/api/originals{route}", params={"session_id": "x"})
@@ -329,6 +330,69 @@ def test_an_identical_copy_has_no_diff_binary_or_large(served: Any) -> None:
             "binary": False,
             "truncated": False,
         }
+
+
+def _counts(s: Any, *spans: tuple[str, Version, Version | None]) -> Any:
+    res = s.client.post(
+        "/api/originals/counts",
+        json={
+            "session_id": s.chat,
+            "spans": [
+                {"key": s.key(p), "start": a.id, "end": b.id if b else None}
+                for p, a, b in spans
+            ],
+        },
+    )
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_counts_run_from_a_reply_to_the_next_version_or_the_file_now(
+    served: Any,
+) -> None:
+    # Each reply's card counts its own change: up to what the next reply
+    # found, the last one up to the file now.
+    s = served()
+    first = s.keep("a.txt", b"one\ntwo\n", turn="r:0")
+    second = s.keep("a.txt", b"one\ntwo\nthree\n", turn="r:1")
+    (s.ws / "a.txt").write_text("one\nthree\nfour\n")
+    body = _counts(s, ("a.txt", first, second), ("a.txt", second, None))
+    assert body == {
+        "counts": [{"added": 1, "removed": 0}, {"added": 1, "removed": 1}],
+        "uncounted": False,
+    }
+    # Asked again, the file changed since: the span to now follows it.
+    (s.ws / "a.txt").write_text("one\ntwo\nthree\n")
+    body = _counts(s, ("a.txt", first, second), ("a.txt", second, None))
+    assert body["counts"] == [{"added": 1, "removed": 0}, {"added": 0, "removed": 0}]
+
+
+def test_counts_of_a_file_made_or_deleted_by_the_reply(served: Any) -> None:
+    s = served()
+    (s.ws / "new.txt").write_text("x\ny\n")
+    made = s.keep("new.txt", None, turn="r:0", existed=False)
+    gone = s.keep("a.txt", b"a\nb\n", turn="r:0")
+    (s.ws / "a.txt").unlink()
+    body = _counts(s, ("new.txt", made, None), ("a.txt", gone, None))
+    assert body["counts"] == [{"added": 2, "removed": 0}, {"added": 0, "removed": 2}]
+
+
+def test_a_span_with_a_side_unknown_has_no_count(
+    served: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = served()
+    lost = s.keep("a.txt", None, turn="r:0", reason="too_large")  # not kept
+    binary = s.keep("a.txt", b"\xff\xfe", turn="r:1")
+    ok = s.keep("a.txt", b"old", turn="r:2")
+    stranger = Version(turn="r:3")  # no version of this chat
+    body = _counts(
+        s, ("a.txt", lost, None), ("a.txt", binary, None), ("a.txt", ok, stranger)
+    )
+    assert body == {"counts": [None, None, None], "uncounted": False}
+    # Past the read budget: no count, and the reply says some went uncounted.
+    monkeypatch.setattr(originals_module, "COUNT_BUDGET", 2)
+    (s.ws / "a.txt").write_text("new\n")
+    assert _counts(s, ("a.txt", ok, None)) == {"counts": [None], "uncounted": True}
 
 
 def test_a_tampered_copy_is_refused(served: Any) -> None:

@@ -31,6 +31,7 @@ CARD = "#transcript .lv-bubble > .lv-changed"
 PATHS = f"{CARD} .lv-changed-path"
 NAMES = f"{PATHS} .lv-changed-name"
 STATS = f"{PATHS} .lv-changed-stat"
+ROW_STATS = ".lv-changed-path .lv-changed-stat"  # within one card
 MORE = f"{CARD} .lv-changed-more"
 VIEW = f"{CARD} .lv-changed-view"
 UNDO = f"{CARD} .lv-changed-undo"
@@ -189,7 +190,7 @@ def test_undo_puts_the_files_back_and_redo_brings_the_edits_again(
     expect(page.locator(STATS)).to_have_text(["+1−1", "+1"])
     page.click(UNDO)
     expect(page.locator(".lv-toast")).to_contain_text(
-        "a.txt is back to before this chat"
+        "Undid this reply’s changes to a.txt"
     )
     assert (site.ws / d / "a.txt").read_text() == "one\n"
     assert (site.ws / d / "new.txt").exists()
@@ -218,7 +219,9 @@ def test_files_of_one_name_show_the_folders_that_tell_them_apart(
     expect(page.locator(PATHS).first).to_have_accessible_name("client/index.ts +1")
 
 
-def test_only_the_chats_latest_card_offers_undo(page: Any, site: Site) -> None:
+def test_each_card_counts_its_own_reply_and_the_latest_undoes_it(
+    page: Any, site: Site
+) -> None:
     d = token()
     (site.ws / d).mkdir()
     (site.ws / d / "a.txt").write_text("one\n")
@@ -229,7 +232,11 @@ def test_only_the_chats_latest_card_offers_undo(page: Any, site: Site) -> None:
     expect(cards.locator(".lv-changed-undo")).to_have_count(1)
     # A later reply's card takes Undo from it.
     word = f"again-{token()}"
-    site.model.scripts[word] = [edit(f"{d}/b.txt", "two", "dos"), Step(text="Again.")]
+    site.model.scripts[word] = [
+        edit(f"{d}/a.txt", "uno", "uno\ndos"),
+        edit(f"{d}/b.txt", "two", "dos"),
+        Step(text="Again."),
+    ]
     page.fill("#prompt", f"Once more ({word})")
     page.click("#send")
     expect(page.locator("#transcript")).to_contain_text("Again.")
@@ -237,13 +244,33 @@ def test_only_the_chats_latest_card_offers_undo(page: Any, site: Site) -> None:
     expect(cards).to_have_count(2)
     expect(cards.nth(1).locator(".lv-changed-undo")).to_have_count(1)
     expect(cards.nth(0).locator(".lv-changed-undo")).to_have_count(0)
-    # The older card's counts stay.
-    expect(cards.nth(0).locator(".lv-changed-stat").first).to_have_text("+1−1")
+    # Each card counts what its own reply did to a.txt.
+    expect(cards.nth(0).locator(ROW_STATS)).to_have_text(["+1−1"])
+    expect(cards.nth(1).locator(ROW_STATS)).to_have_text(["+1", "+1−1"])
+    expect(cards.nth(1).locator(".lv-changed-view")).to_have_text("View changes+2−1")
+    # Its row opens on that reply's change alone.
+    cards.nth(1).locator(".lv-changed-path").first.click()
+    expect(page.locator(NAME)).to_have_text("a.txt")
+    expect(page.locator("#files-viewer-body .lv-diff-line.lv-add")).to_have_text(
+        [re.compile("dos")]
+    )
+    expect(page.locator("#files-viewer-body .lv-diff-line.lv-del")).to_have_count(0)
 
     load(page, page.url)  # the same from the history
     expect(cards.nth(1).locator(".lv-changed-undo")).to_have_count(1)
-    expect(cards.nth(0).locator(".lv-changed-stat").first).to_have_text("+1−1")
+    expect(cards.nth(0).locator(ROW_STATS)).to_have_text(["+1−1"])
+    expect(cards.nth(1).locator(ROW_STATS)).to_have_text(["+1", "+1−1"])
     expect(cards.nth(0).locator(".lv-changed-undo")).to_have_count(0)
+    # Undo takes back the latest reply's changes, not the first's.
+    cards.nth(1).locator(".lv-changed-undo").click()
+    expect(page.locator(".lv-toast")).to_contain_text(
+        "Undid this reply’s changes to 2 files"
+    )
+    assert (site.ws / d / "a.txt").read_text() == "uno\n"
+    assert (site.ws / d / "b.txt").read_text() == "two\n"
+    expect(cards.nth(1).locator(ROW_STATS)).to_have_count(0)
+    expect(cards.nth(1).locator(".lv-changed-undo")).to_have_count(0)
+    expect(cards.nth(0).locator(ROW_STATS)).to_have_text(["+1−1"])
 
 
 def test_a_path_opens_its_file_on_a_file_tab(page: Any, site: Site) -> None:

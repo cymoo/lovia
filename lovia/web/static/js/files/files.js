@@ -2242,8 +2242,9 @@ export function initFiles() {
   store.on('preview-upload', (file) => void previewUpload(file));
   // A tool card's "open in Files panel" action or a files-changed card's
   // path (chat.js) — open the panel and jump straight to the file; `view:
-  // 'diff'` (the card's) on its change, when it has one.
-  store.on('open-workspace-file', async ({ path, view }) => {
+  // 'diff'` (the card's) on its change, when it has one — from version
+  // `vid`, when given.
+  store.on('open-workspace-file', async ({ path, view, vid }) => {
     if (!state.available) {
       toast(t('files.noWorkspace'));
       return;
@@ -2262,7 +2263,7 @@ export function initFiles() {
         /* opens on what is known */
       }
     }
-    if (!(await openFile(path, { view }))) {
+    if (!(await openFile(path, { view, vid }))) {
       toast(t('files.openFailed'), { type: 'error' });
     }
   });

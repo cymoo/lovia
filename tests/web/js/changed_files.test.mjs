@@ -8,19 +8,24 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(
-  new URL('../../../lovia/web/static/js/chat/changed-files.js', import.meta.url),
-  'utf8',
-)
-  .replace(/^import [^;]*;$/gm, '')
-  .replace(/^export /gm, '');
+const load = (path) =>
+  readFileSync(new URL(`../../../lovia/web/static/js/${path}`, import.meta.url), 'utf8')
+    .replace(/^import [^;]*;$/gm, '')
+    .replace(/^export /gm, '');
 
-const context = { t: (key) => key, store: { emit() {}, on() {} }, icon: () => '' };
+// The originals helpers the card shares with the viewer, as they are.
+const viewer = { store: { on() {} } };
 runInNewContext(
-  `${source}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels };`,
+  `${load('files/viewer/originals.js')}\nglobalThis.exported = { collapseVersions, baseline };`,
+  viewer,
+);
+const context = { t: (key) => key, store: { emit() {}, on() {} }, icon: () => '', ...viewer.exported };
+runInNewContext(
+  `${load('chat/changed-files.js')}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels, replySpan, openOn };`,
   context,
 );
-const { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels } = context.exported;
+const { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels, replySpan, openOn } =
+  context.exported;
 // Arrays cross the vm realm: compare them as plain JSON.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -77,17 +82,59 @@ test('the footer sums the counts the change list has; a row without counts adds 
   assert.deepEqual(plain(lineTotals(['a.py'], new Map())), { added: 0, removed: 0 });
 });
 
-test('Undo is offered wherever a kept baseline differs, counted or not', () => {
-  const kept = { kept: true };
-  assert.equal(canUndo(kept, { base: 'version', status: 'modified', added: 1 }), true);
-  // Too big to count, deleted since, or no row at all: it goes back all the same.
-  assert.equal(canUndo(kept, { base: null, status: null }), true);
-  assert.equal(canUndo(kept, { base: 'version', status: 'deleted' }), true);
-  assert.equal(canUndo(kept, undefined), true);
-  // Back as it was already; or nothing to put back (made by the chat, cleaned).
-  assert.equal(canUndo(kept, { base: 'version', status: null }), false);
-  assert.equal(canUndo({ kept: false }, { base: 'version', status: 'modified' }), false);
-  assert.equal(canUndo(null, undefined), false);
+/** A version record, as GET /api/originals lists it. */
+const ver = (id, turn, more = {}) => ({
+  id,
+  turn,
+  kind: 'before_turn',
+  task: false,
+  existed: true,
+  kept: true,
+  sha: id,
+  ...more,
+});
+
+test('a reply’s change runs from its own version to the next message’s, else to now', () => {
+  const versions = [
+    ver('v1', 'r:0'),
+    ver('t1', 'task:0', { task: true }), // a task's: no message's
+    ver('u1', null, { kind: 'before_restore' }), // a restore's
+    ver('v2', 'r:1'),
+    ver('v3', 's:0'),
+  ];
+  const ids = (s) => s && [s.start.id, s.end?.id ?? null];
+  assert.deepEqual(ids(replySpan(versions, 'r:0')), ['v1', 'v2']);
+  assert.deepEqual(ids(replySpan(versions, 'r:1')), ['v2', 'v3']);
+  assert.deepEqual(ids(replySpan(versions, 's:0')), ['v3', null]);
+  // Its refs not in yet: the chat's last message to write it.
+  assert.deepEqual(ids(replySpan(versions, null)), ['v3', null]);
+  // A message that kept none (it only restored the file).
+  assert.equal(replySpan(versions, 'q:0'), null);
+  assert.equal(replySpan([], null), null);
+});
+
+test('a row opens from its reply’s version only when an earlier one changed the file', () => {
+  const versions = [ver('v1', 'r:0'), ver('v2', 'r:1')];
+  assert.equal(openOn(versions, { start: versions[0], end: versions[1] }), null);
+  assert.equal(openOn(versions, { start: versions[1], end: null }), 'v2');
+  // A later message that found the file as the first did: the same row.
+  const same = [ver('v1', 'r:0'), ver('v2', 'r:1', { sha: 'v1' })];
+  assert.equal(openOn(same, { start: same[1], end: null }), null);
+  // Nothing to show it from: made by the reply, or not kept.
+  const made = [ver('v1', 'r:0'), ver('v2', 'r:1', { existed: false, kept: false })];
+  assert.equal(openOn(made, { start: made[1], end: null }), null);
+});
+
+test('Undo puts back where the latest reply found a file, unless it holds that already', () => {
+  const start = ver('v1', 'r:0');
+  assert.equal(canUndo({ start, end: null }, { added: 1, removed: 0 }), true);
+  // Too big or binary to count: it goes back all the same.
+  assert.equal(canUndo({ start, end: null }, null), true);
+  // Back as it was already; a later message wrote it since; nothing to put back.
+  assert.equal(canUndo({ start, end: null }, { added: 0, removed: 0 }), false);
+  assert.equal(canUndo({ start, end: ver('v2', 'r:1') }, { added: 1, removed: 0 }), false);
+  assert.equal(canUndo({ start: ver('v1', 'r:0', { existed: false, kept: false }), end: null }, null), false);
+  assert.equal(canUndo({ start: ver('v1', 'r:0', { kept: false }), end: null }, null), false);
 });
 
 test('a row names its file, with the folders it takes to tell it from another', () => {

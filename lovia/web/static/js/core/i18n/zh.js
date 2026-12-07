@@ -436,8 +436,9 @@ export const ZH = {
   'changed.titleOne': '已编辑 1 个文件',
   'changed.more': '还有 {n} 个',
   'changed.view': '查看更改',
-  'changed.undoTitle': '把这些文件恢复到本对话修改前的版本，之后的编辑也会一并撤销',
-  'changed.undid': '{n} 个文件已恢复到本对话修改前',
+  'changed.undoTitle': '撤销这条回复对这些文件的改动',
+  'changed.undidOne': '已撤销这条回复对 {file} 的改动',
+  'changed.undid': '已撤销这条回复对 {n} 个文件的改动',
   'changed.redid': '已恢复 {n} 个文件的改动',
   'files.openFailed': '无法在面板中打开该文件',
 

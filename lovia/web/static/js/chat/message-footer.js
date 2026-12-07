@@ -282,25 +282,34 @@ function addCopyButton(footer, markdown) {
 }
 
 /**
- * A turn as message actions see it. A reply carries the ref of the user
- * message it answers: the nearest confirmed user turn above it.
+ * A turn's ref; a reply's is that of the user message it answers, the
+ * nearest confirmed user turn above it. Null while that turn has none (its
+ * run is still going).
+ * @param {HTMLElement} turn
+ * @returns {string | null}
+ */
+export function turnRef(turn) {
+  let user = /** @type {Element | null} */ (turn);
+  while (user && !user.matches('.lv-turn.lv-user:not(.lv-queued)')) user = user.previousElementSibling;
+  if (!user && turn.dataset.question) {
+    // Its question is above the rendered window: the history still has it.
+    const cached = viewHistory.entries.filter((e) => e.role === 'user');
+    return cached[Number(turn.dataset.question)]?.ref ?? null;
+  }
+  return /** @type {HTMLElement | null} */ (user)?.dataset.ref || null;
+}
+
+/**
+ * A turn as message actions see it.
  * @param {HTMLElement} turn
  * @returns {LoviaMessageRef}
  */
 function describeMessage(turn) {
   const role = turn.classList.contains('lv-user') ? 'user' : 'assistant';
-  let user = /** @type {Element | null} */ (turn);
-  while (user && !user.matches('.lv-turn.lv-user:not(.lv-queued)')) user = user.previousElementSibling;
-  let ref = /** @type {HTMLElement | null} */ (user)?.dataset.ref ?? null;
-  if (!user && turn.dataset.question) {
-    // Its question is above the rendered window: the history still has it.
-    const cached = viewHistory.entries.filter((e) => e.role === 'user');
-    ref = cached[Number(turn.dataset.question)]?.ref ?? null;
-  }
   const bubble = turn.querySelector('.lv-bubble');
   return Object.freeze({
     sessionId: store.sessionId,
-    ref,
+    ref: turnRef(turn),
     role,
     text: bubble ? bubbleMarkdown(bubble) : '',
   });

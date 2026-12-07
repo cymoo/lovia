@@ -64,7 +64,7 @@ import {
 } from './approvals/approvals.js';
 import { BlockStream } from './stream-blocks.js';
 import { createSendQueue } from './composer/send-queue.js';
-import { removeStep } from './activity.js';
+import { isStep, removeStep } from './activity.js';
 import { initReadOnlyComposer, viewOnly } from './read-only.js';
 import {
   fillPlanRow,
@@ -497,6 +497,35 @@ function ensureBody() {
     store.rawText = '';
   }
   return store.body;
+}
+
+/** A settled reply's text as one body, drawn as a reload draws it. */
+function appendAnswerBody(bubble, text) {
+  const body = document.createElement('div');
+  body.className = 'lv-body';
+  body.dataset.raw = text; // store raw markdown for copy
+  renderMarkdownInto(body, text, { agent: store.agent });
+  appendBubbleContent(bubble, body);
+  highlightCode(body);
+  renderMermaid(body);
+  return body;
+}
+
+/**
+ * A `return_direct` tool's result is the run's answer (`done.direct`, a
+ * history result's `direct`): drawn under its card as the reply's body. Not
+ * when the card is the payload already, lifted into view (a UI component,
+ * images). Once per card: a replayed `done` finds it drawn.
+ * @param {HTMLElement | null} bubble
+ * @param {HTMLElement | null | undefined} card
+ * @param {string} text
+ */
+function drawDirectAnswer(bubble, card, text) {
+  if (!bubble || !card || !text || !isStep(card)) return;
+  for (const body of bubble.querySelectorAll(':scope > .lv-body[data-direct]')) {
+    if (card.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING) return;
+  }
+  appendAnswerBody(bubble, text).dataset.direct = '';
 }
 
 function ensureReasoning() {
@@ -1426,15 +1455,7 @@ function renderHistoryWindow({ stickBottom }) {
         details.appendChild(rc);
         appendBubbleContent(currentBubble, details);
       }
-      if (text) {
-        const body = document.createElement('div');
-        body.className = 'lv-body';
-        body.dataset.raw = text; // store raw markdown for copy
-        renderMarkdownInto(body, text, { agent: store.agent });
-        appendBubbleContent(currentBubble, body);
-        highlightCode(body);
-        renderMermaid(body);
-      }
+      if (text) appendAnswerBody(currentBubble, text);
       if (it.tool_calls) {
         for (const call of it.tool_calls) {
           const result = pendingResults.get(call);
@@ -1449,6 +1470,7 @@ function renderHistoryWindow({ stickBottom }) {
           if (result) {
             const { text, isError, images, task } = result;
             setToolResult(node, text, isError, images, false, task);
+            if (result.direct) drawDirectAnswer(currentBubble, node, text);
           }
           else refreshTool(node);
           if (planCalls.has(call)) fillPlanRow(node, parsePlan(call.arguments) ?? []);
@@ -1874,6 +1896,15 @@ async function applyEvent({ event, data }, stream) {
       break;
 
     case 'done': {
+      if (data?.direct && store.bubble) {
+        // Its last tool card is the call that answered: the run ends on it.
+        const cards = store.bubble.querySelectorAll(
+          ':scope > .lv-tool, :scope > .lv-activity > .lv-activity-steps > .lv-tool',
+        );
+        const card = /** @type {HTMLElement | undefined} */ (cards[cards.length - 1]);
+        drawDirectAnswer(store.bubble, card, String(data.output ?? ''));
+        scrollDown();
+      }
       if (_shownRun) _shownRun.usage = data?.usage ?? null;
       _dropRecoveries = 0; // the connection proved healthy — re-arm recovery
       _runUsage = null; // `done` names no window: the calls' one stands

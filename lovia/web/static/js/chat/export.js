@@ -106,6 +106,11 @@ function renderMessage(m, toolNames = {}, snapshots = new Map()) {
     if (snapshot) return `<section class="lv-msg lv-msg-component">${snapshot}</section>`;
     const result = contentText(m.content);
     if (!result.trim()) return '';
+    // A return_direct tool's result is its run's answer: drawn as one, as in
+    // the chat — unless images make it the card the chat lifts into view.
+    if (m.direct && !m.images?.length) {
+      return renderMessage({ role: 'assistant', content: result });
+    }
     const name = (m.tool_call_id && toolNames[m.tool_call_id]) || m.name || '';
     const label = name ? `Tool result: ${escapeHtml(name)}` : 'Tool result';
     return (

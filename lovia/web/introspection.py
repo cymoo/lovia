@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Annotated, Any
 
 from .. import __version__
@@ -24,7 +25,13 @@ from ..parts import text_of
 from ..plugins.base import PluginInstance
 from ..run_context import RunContext
 from ..tools import Tool, tool
-from ..transcript import AssistantTextEntry, InputEntry, TranscriptEntry
+from ..transcript import (
+    AssistantTextEntry,
+    InputEntry,
+    ToolResultEntry,
+    TranscriptEntry,
+)
+from .api.serialization import segment_direct
 from .api.workspaces import workspace_list
 from .errors import WebError
 from .config.schema import MCPServerConfig
@@ -221,7 +228,10 @@ async def read_chat(
     segments = await deps.session.segments(meta.id)
     if any(s.run_id == run_id for s in segments):
         unfinished = []
-    messages = _messages([e for s in segments for e in s.entries] + unfinished)
+    answers = [s.entries[-1] for s in segments if segment_direct(s.meta) and s.entries]
+    messages = _messages(
+        [e for s in segments for e in s.entries] + unfinished, answers=answers
+    )
     end = max(0, len(messages) - max(0, skip))
     page = messages[max(0, end - max(1, min(last, 50))) : end]
     # Newest first until the budget runs out, so a page never ends mid-way.
@@ -271,17 +281,22 @@ async def _unfinished(
     return run_id, list(snapshot.entries)
 
 
-def _messages(entries: list[TranscriptEntry]) -> list[tuple[str, str]]:
+def _messages(
+    entries: list[TranscriptEntry], *, answers: Sequence[TranscriptEntry] = ()
+) -> list[tuple[str, str]]:
     """The user's text (without a schedule's stop check: an instruction to
     that chat's agent) and the assistant's, a run of assistant text between
-    tool calls joined into one. Not the page's rendering: an attachment
-    note, say, stays as written."""
+    tool calls joined into one. ``answers``: tool results that are their
+    run's answer (a ``return_direct`` tool's), read as the assistant's. Not
+    the page's rendering: an attachment note, say, stays as written."""
     out: list[tuple[str, str]] = []
     for entry in entries:
         if isinstance(entry, InputEntry) and entry.role == "user":
             text, role = without_stop_check(text_of(entry.content)), "user"
         elif isinstance(entry, AssistantTextEntry):
             text, role = entry.content, "assistant"
+        elif isinstance(entry, ToolResultEntry) and any(entry is a for a in answers):
+            text, role = entry.output, "assistant"
         else:
             continue
         text = text.strip()

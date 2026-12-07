@@ -57,9 +57,10 @@ export function alignStart(entries, idx) {
 
 /**
  * @typedef {object} HistoryIndex
- * @property {Map<object, { text: string, isError: boolean, images: any, task?: string | null }>} results
+ * @property {Map<object, { text: string, isError: boolean, images: any, task?: string | null, direct: boolean }>} results
  *   Each answered call's result, keyed by the call itself; `task` is the
- *   spawn id of the subagent task the call started a leg of.
+ *   spawn id of the subagent task the call started a leg of; `direct`: the
+ *   result is its run's answer (a `return_direct` tool's).
  * @property {Map<number, [string, string][]>} writesByReply Each reply's
  *   successful calls as `[tool name, result text]`, keyed by the number of
  *   user messages before the reply.
@@ -107,6 +108,7 @@ export function indexHistory(entries, start, textOf) {
           isError: !!it.is_error,
           images: it.images,
           task: it.task,
+          direct: !!it.direct,
         });
     }
   }

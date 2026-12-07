@@ -222,6 +222,10 @@ def lookup_clause(n: int) -> str:
 `Agent.as_tool(return_direct=True)` 让专家的回答成为 run 的回答。在 docstring 里写明
 "结果会原样展示给用户，请单独调用"，模型就很少把它和别的调用放在一轮。
 
+在 `lovia web` 里，这个结果就是回复：以 Markdown 显示在折叠的步骤下面，随回复一起复制，
+导出和摘要里也算作助手的回答。结果是 [UI 组件](web-extensions.md#ui-组件) 或带图片时，由展开的卡片显示，
+不另画一份。
+
 ## 输出截断
 
 工具输出写入 transcript 前会先限长：优先使用工具级

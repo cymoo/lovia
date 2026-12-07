@@ -198,9 +198,17 @@ class RetryingData(TypedDict):
     message: str
 
 
-class DoneData(TypedDict):
+class _DoneRequired(TypedDict):
     output: Any
     usage: dict[str, int]
+
+
+class DoneData(_DoneRequired, total=False):
+    """``direct`` (only ever ``True``): ``output`` is the run's last tool
+    result — a ``return_direct`` tool ended it — so the page draws it as the
+    answer."""
+
+    direct: bool
 
 
 class RefsData(TypedDict):
@@ -685,16 +693,15 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         # default=str: last-resort stringification for exotic values nested
         # inside a dict/list output — never lose the terminal event over one
         # unserialisable field.
-        return frame(
-            "done",
-            DoneData(
-                output=_coerce(ev.result.output),
-                usage=usage_dict(
-                    ev.result.usage, last_input_tokens=ev.result.last_input_tokens
-                ),
+        done = DoneData(
+            output=_coerce(ev.result.output),
+            usage=usage_dict(
+                ev.result.usage, last_input_tokens=ev.result.last_input_tokens
             ),
-            default=str,
         )
+        if ev.result.direct:
+            done["direct"] = True
+        return frame("done", done, default=str)
     return None
 
 

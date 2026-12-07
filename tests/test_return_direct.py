@@ -357,7 +357,11 @@ async def test_a_completed_replay_keeps_direct_and_heals_the_session() -> None:
     with pytest.raises(ConnectionError):
         await Runner.run(agent, "hi", **opts)
 
-    replay, _ = _agent([])
+    class Brief(BaseModel):
+        text: str
+
+    # A typed agent (the first run overrode it): the text is not coerced.
+    replay, _ = _agent([], output_type=Brief)
     result = await Runner.run(replay, "hi", **opts)
     assert result.output == CLAUSE and result.direct is True
     [seg] = await session.segments("s")

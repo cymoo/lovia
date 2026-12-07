@@ -158,13 +158,13 @@ class Tool:
     # running is run again only when this is true; otherwise its result says
     # the outcome is unknown. False, as the MCP ``idempotentHint`` defaults.
     idempotent: bool = False
-    # The result is the run's answer: when this tool is the turn's only call
-    # and succeeds, the run ends with its output, with no further model call.
-    return_direct: bool = False
     # Ask the provider to enforce ``parameters`` while it samples the call
     # (OpenAI ``function.strict``, Anthropic ``strict``). ``parameters`` is
     # then held in its strict form (:func:`lovia.schema.strictify`).
     strict: bool = False
+    # The result is the run's answer: when this tool is the turn's only call
+    # and succeeds, the run ends with its output, with no further model call.
+    return_direct: bool = False
     # Set by a tool that only forwards to another (the MCP plugin's
     # ``call_mcp_tool``): given this call's arguments, the name and arguments
     # of the call it will make, or ``None`` when it names no such tool. Tool

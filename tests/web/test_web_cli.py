@@ -2016,3 +2016,18 @@ def test_main_check_probes_on_the_saved_system_proxy(
     monkeypatch.setattr(cli, "_listen", lambda *a, **k: None)
     assert cli.main(["--check"]) == 0
     assert seen == [False]  # routed as it is when served
+
+
+def test_the_banner_falls_back_to_ascii_where_stdout_cannot_encode_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", out)
+    cli._print_banner("  ◆ lovia  http://127.0.0.1:5683\n    1.0 · Ctrl+C to stop")
+    out.flush()
+    assert raw.getvalue().decode("cp1252") == (
+        "  * lovia  http://127.0.0.1:5683\n    1.0 - Ctrl+C to stop\n"
+    )

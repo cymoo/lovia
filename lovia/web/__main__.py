@@ -598,6 +598,16 @@ def _served_token(app: FastAPI) -> str | None:
     return serving.token if isinstance(serving, _Serving) else None
 
 
+def _print_banner(banner: str) -> None:
+    """stdout, not the logger: visible at every log level. ASCII where stdout
+    can't encode it (a redirect on a cp1252 Windows)."""
+    try:
+        print(banner, flush=True)
+    except UnicodeEncodeError:
+        plain = banner.replace("◆", "*").replace("·", "-").replace("—", "-")
+        print(plain.encode("ascii", "replace").decode("ascii"), flush=True)
+
+
 class _BindFailure(logging.Filter):
     """Holds back the error uvicorn logs when it can't bind — logged as the
     ``OSError`` itself, just before it exits — so :func:`_listen` can say it
@@ -629,8 +639,7 @@ def _listen(
         async def startup(self, sockets: list[socket.socket] | None = None) -> None:
             await super().startup(sockets)
             if self.started:
-                # stdout, not the logger: visible at every log level.
-                print(banner, flush=True)
+                _print_banner(banner)
 
     server = Server(
         uvicorn.Config(
@@ -681,7 +690,7 @@ def _serve_reloading(
     The workers bind, so the banner goes out before they start."""
     import uvicorn
 
-    print(banner, flush=True)
+    _print_banner(banner)
     os.environ[_RELOAD_ENV] = json.dumps(
         {"argv": argv, "app": app_target, "token": _served_token(app)}
     )

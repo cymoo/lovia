@@ -343,6 +343,7 @@ function maybeDateSeparator(transcriptEl, ts, { anchorFirst = false } = {}) {
  */
 async function rewindTo(node, message, { undo = [] } = {}) {
   const { ref, userTurn } = node.dataset;
+  const chat = store.sessionId;
   // Before the rewind: a chat from before chats had a directory picks one
   // first, or the turns after this one would go with nothing to replace them.
   if (!(await ensureLinked())) return false;
@@ -351,6 +352,8 @@ async function rewindTo(node, message, { undo = [] } = {}) {
     toast(t('chat.editUndoFailed'), { type: 'error' });
     return false;
   }
+  // Another chat opened meanwhile: the rewind below is this one's, not that one's.
+  if (store.sessionId !== chat) return false;
   // The server stops the tasks and background commands the replaced turns
   // started; what earlier turns started goes on, so there is nothing to offer.
   try {

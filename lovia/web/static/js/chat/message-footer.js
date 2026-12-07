@@ -162,6 +162,13 @@ function startEditUserTurn(node) {
   const commit = async () => {
     const text = ta.value.trim();
     if (!text) return;
+    // A message sent while this was open: an edit replaces only the last one,
+    // and the files to put back were found for this one.
+    const users = document.querySelectorAll('#transcript .lv-turn.lv-user:not(.lv-report)');
+    if (users[users.length - 1] !== node) {
+      restore();
+      return;
+    }
     sendBtn.disabled = true;
     // Stopping a run is cooperative, so a rewind right after Esc waits for
     // whatever tool was mid-flight — say so rather than looking hung.

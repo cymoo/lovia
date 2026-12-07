@@ -36,6 +36,7 @@ test('a call reads as what it did and to what', () => {
   assert.equal(builtinSummary('list_files', { path: '.' }), 'List files');
   assert.equal(builtinSummary('list_files', { path: 'src' }), 'List files src');
   assert.equal(builtinSummary('now', undefined), 'Check the time');
+  assert.equal(builtinSummary('ask_human', { question: 'Which?' }), 'Question for you');
   assert.equal(
     builtinSummary('show_chart', { option: { title: [{ text: 'Sales' }] } }),
     'Chart Sales',

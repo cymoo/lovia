@@ -47,6 +47,8 @@ const TOOLS = {
   show_html: ['toolview.page', (a) => str(a.title) ?? ''],
   show_chart: ['toolview.chart', (a) => chartTitle(a.option) ?? ''],
   start_session: ['toolview.startSession', (a) => quoted(a.title) ?? ''],
+  // The question card beside it shows the question.
+  ask_human: ['toolview.askHuman', null],
   // Background tasks (the Subagents plugin). A task is named by its prompt's
   // first line, as its row in the Background tab is.
   spawn_subagent: ['toolview.spawnTask', (a) => quoted(String(a.prompt ?? '').split('\n')[0])],

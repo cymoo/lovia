@@ -310,6 +310,7 @@ export const ZH = {
   'toolview.page': '页面',
   'toolview.chart': '图表',
   'toolview.startSession': '新建对话',
+  'toolview.askHuman': '向你提问',
   'toolview.spawnTask': '启动后台任务',
   'toolview.waitTasks': '等待后台任务',
   'toolview.messageTask': '给后台任务发消息',
@@ -996,13 +997,12 @@ export const ZH = {
   'ws.whereDocker': '容器',
   'ws.hostSsh': '主机别名，或 user@host',
   'ws.hostDocker': '[user@]容器名',
-  'ws.addRemoteHint':
-    '需要能免密 SSH 登录（密钥或 ssh-agent），主机上有 python3 3.10+。对话里的命令、文件和附件都在那台主机上。',
+  'ws.addRemoteHint': '主机需能免密 SSH 登录（密钥或 ssh-agent），且有 python3 3.10+。',
   'ws.dockerOn': '在',
   'ws.dockerHere': '本机',
   'ws.dockerHostLabel': 'Docker 所在主机：留空为本机，或填 SSH 主机别名',
   'ws.addDockerHint':
-    '容器需在运行，且有 python3 3.10+。“在”留空用本机的 Docker；填 SSH 主机则用那台主机的 Docker，本机不必安装。',
+    '容器需在运行，且有 python3 3.10+。Docker 在别的机器上？把“本机”换成它的 SSH 主机，如 user@box。',
   'ws.errHost': '请先填写主机',
   'ws.errContainer': '请先填写容器名',
   'ws.errHostWord': '主机和容器名里不能有空格或 /，也不能以 - 开头',

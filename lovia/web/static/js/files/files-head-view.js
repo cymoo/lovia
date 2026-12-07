@@ -173,7 +173,7 @@ export function drawFilesButton(root, unseen) {
   const n = badgeText(unseen);
   render(
     html`
-      ${glyph('folder', 17)}
+      ${glyph('files', 17)}
       ${n === null ? null : html`<span class="lv-files-badge" aria-hidden="true">${n}</span>`}
     `,
     root,

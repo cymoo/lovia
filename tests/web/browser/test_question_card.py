@@ -149,6 +149,7 @@ def test_a_plain_question_is_answered_by_typing(
     # In the reply, beside the call's row, which waits on the user.
     row = page.locator('#transcript .lv-tool[data-tool="ask_human"]')
     expect(row).to_have_attribute("data-status", "awaiting")
+    expect(row.locator(".lv-tool-summary")).to_have_text("Question for you")
     expect(ask).to_be_in_viewport()
     # The composer was empty: the keyboard lands in the answer box.
     expect(box).to_be_focused()

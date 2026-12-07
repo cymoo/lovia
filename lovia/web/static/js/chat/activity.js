@@ -9,9 +9,10 @@
 // an error — ends the run of steps and is never folded.
 //
 // A group is never opened or closed for the user: while its run works, the
-// folded line names the latest step (styles.css swaps it for the digest), so
-// progress shows without the layout jumping. Opened, the line stays where it
-// is and the steps appear under it.
+// folded line names the latest tool call (styles.css swaps it for the digest)
+// beside one steady spinner, so progress shows without the line flickering or
+// the layout jumping. Opened, the line stays where it is and the steps appear
+// under it.
 
 import { t } from '../core/i18n.js';
 import { icon } from '../ui/icons.js';
@@ -107,7 +108,10 @@ function relabel(group) {
   // One tool call reads as itself, not as a digest of one.
   if (label) label.textContent = steps.length === 1 && steps[0].tool ? stepLine(kids[0]) : summarize(steps).join(' · ');
   const now = group.querySelector('.lv-activity-now');
-  if (now && kids.length) now.textContent = stepLine(kids[kids.length - 1]);
+  // The latest tool call, not the thinking after it: the line would flip back
+  // to "Thinking…" every model turn. The spinner says the run still works.
+  const latest = [...kids].reverse().find((n) => /** @type {HTMLElement} */ (n).dataset.tool) ?? kids[kids.length - 1];
+  if (now && latest) now.textContent = stepLine(latest);
 }
 
 /**

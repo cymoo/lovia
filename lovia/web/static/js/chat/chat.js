@@ -550,10 +550,12 @@ function ensureReasoning() {
 
 function finalizeReasoning() {
   if (!store.reasoningNode || !store.reasoningText) return;
-  // Only collapse on the first call — subsequent calls (e.g. from
-  // repeated text_delta events) must not reset the user's toggle.
+  // Only on the first call — subsequent calls (e.g. from repeated text_delta
+  // events) must not reset the user's toggle.
   if (store.reasoningNode.classList.contains('lv-done')) return;
-  store.reasoningNode.open = false;
+  // Folded away, as a replay draws it, unless the user opened its line and is
+  // reading it: that stays as they left it.
+  if (!store.reasoningNode.closest('details.lv-activity')?.open) store.reasoningNode.open = false;
   store.reasoningNode.classList.add('lv-done');
   const end = store.reasoningEnd || Date.now();
   const start = store.reasoningStart || end;

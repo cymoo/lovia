@@ -1621,7 +1621,7 @@ body.lv-view-open #files-btn {
 .lv-transcript > .lv-turn:not(.lv-user):last-child {
   margin-bottom: 16px;
 }
-.lv-transcript > .lv-turn:last-child .lv-bubble > .lv-activity:last-child {
+.lv-transcript > .lv-turn:last-child .lv-bubble > .lv-activity:is(:last-child, :not([open]):has(+ .lv-awaiting:last-child > .lv-awaiting-text:empty)) {
   margin-bottom: 0;
 }
 /* A reply that is only a folded step line, between two cards (task reports):
@@ -2363,6 +2363,11 @@ body.lv-view-open #files-btn {
 .lv-awaiting-text:empty {
   display: none;
 }
+/* Under a folded step line its spinner says it: the dots coming and going
+   between steps would only bob the line's height. A retry's words still show. */
+.lv-bubble > .lv-activity:not([open]) + .lv-awaiting:has(> .lv-awaiting-text:empty) {
+  display: none;
+}
 @keyframes lv-awaiting-breathe {
   40% {
     opacity: 1;
@@ -2489,8 +2494,9 @@ body.lv-view-open #files-btn {
 .lv-turn.lv-streaming .lv-bubble > .lv-activity:not([open], :has(~ .lv-body)) .lv-activity-now {
   display: block;
 }
-/* Still working: the reply is streaming and a step hasn't settled. */
-.lv-turn.lv-streaming .lv-activity:has([data-status="running"], [data-status="awaiting"], .lv-reasoning:not(.lv-done)) :is(.lv-activity-label, .lv-activity-now)::before {
+/* Still working: the reply is streaming and a step hasn't settled, or the
+   line is still the reply's tail (between steps, the model is called again). */
+.lv-turn.lv-streaming .lv-activity:is(:has([data-status="running"], [data-status="awaiting"], .lv-reasoning:not(.lv-done)), :not(:has(~ :not(.lv-awaiting, .lv-turn-footer)))) :is(.lv-activity-label, .lv-activity-now)::before {
   content: "";
   display: inline-block;
   width: 7px;

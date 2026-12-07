@@ -541,7 +541,8 @@ export const api = {
     ),
 
   // ---- configuration (Settings → Models/Web search/Skills/Agents; the CLI's) ----
-  // Only served when /api/info reports features.settings. API keys never
+  // The models' routes are served when /api/info reports features.chat_model,
+  // the rest only with features.settings too. API keys never
   // round-trip: reads carry { set, hint }; writes use null=keep, ''=clear.
   getConfig: () => request('/api/config').then(_json),
   /** @param {object} body Profile fields: { id?, name?, model, flavor?, base_url?, api_key?, context_window?, max_tokens?, vision?, extra_body?, trust_env? }. */

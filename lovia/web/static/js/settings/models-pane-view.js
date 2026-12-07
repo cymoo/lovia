@@ -36,6 +36,7 @@ import {
   parseExtra,
   probeBody,
   probeResult,
+  proxyHint,
   requestBody,
   roleOptions,
   rowView,
@@ -620,7 +621,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
               onPick=${field('vision')}
             />
           <//>
-          <${Field} label=${t('cfg.proxy')} hint=${t('cfg.proxyHint')}>
+          <${Field} label=${t('cfg.proxy')} hint=${proxyHint(store.canConfigure, t)}>
             <${Segmented}
               label=${t('cfg.proxy')}
               options=${[

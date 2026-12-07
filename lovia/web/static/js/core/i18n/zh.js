@@ -903,6 +903,7 @@ export const ZH = {
   'cfg.proxyOff': '直连',
   'cfg.proxyOn': '经代理',
   'cfg.proxyHint': '跟随全局：按 设置 → 通用 → 系统代理。',
+  'cfg.proxyHintOwn': '跟随全局：按服务启动时的设置。',
   'settings.keepAwake': '运行时保持唤醒',
   'settings.keepAwakeHint':
     '任务进行中，这台电脑不会自动休眠；等你批准或回答时除外。合上盖子仍会休眠。',
@@ -1098,6 +1099,7 @@ export const ZH = {
   'cfg.madeDefault': '默认模型已设为 {name}',
   'cfg.heroTitle': '接入你的第一个模型',
   'cfg.heroBody': 'lovia 需要一个模型端点才能开始对话。填写 Base URL、API Key 与模型 ID，配置保存在服务端的 config.json，今后启动即用。',
+  'cfg.heroBodyOwn': '需要一个模型端点才能开始对话。填写 Base URL、API Key 与模型 ID，配置保存在服务端的 config.json，今后启动即用。',
   'cfg.heroCta': '配置模型',
-  'cfg.heroAlt': '也可以直接编辑 ~/.lovia/config.json',
+  'cfg.heroAlt': '也可以直接编辑 {file}',
 };

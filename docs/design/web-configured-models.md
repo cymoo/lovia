@@ -1,6 +1,6 @@
 # 自己的 Agent，模型在页面里配：`create_app(settings_dir=)`
 
-> 状态：第 1 期已实现（#776，v0.9.379），第 2 期已实现（v0.9.380），第 3、4 期未做；§6 的决定都已定（第 5 条：拒绝）。与本文的出入见文末"实现时的出入" · 2026-12-07 · 范围：只改 `lovia/web`（`config/runtime.py` 拆成两半、`app.py` 一个参数、`api/config.py` 拆路由、`api/__init__.py` 两个 feature、设置页和 composer 的几处门控）。core 不动；`lovia web` 的行为不变。
+> 状态：第 1 期已实现（#776，v0.9.379），第 2 期已实现（v0.9.380），第 3 期已实现（v0.9.381），第 4 期未做；§6 的决定都已定（第 5 条：拒绝）。与本文的出入见文末"实现时的出入" · 2026-12-07 · 范围：只改 `lovia/web`（`config/runtime.py` 拆成两半、`app.py` 一个参数、`api/config.py` 拆路由、`api/__init__.py` 两个 feature、设置页和 composer 的几处门控）。core 不动；`lovia web` 的行为不变。
 >
 > 行号指向 `main`（`a6800306`，v0.9.369）。标"（推断）"的是读代码推出来、没跑过验证的。相关：[web-single-agent-and-entry.md](web-single-agent-and-entry.md)（第 2 期 `default_app`、第 5 期模型跟对话走、"不做"一节）。
 
@@ -282,7 +282,16 @@ b 的两个变体：
 - **视觉是收窄，不是按 Agent。** 对话选中的模型按 profile 缓存，不按 Agent。所以只在**每个**模板 Agent 都有本地工作区时才挂 `describe_image`；有的有、有的没有时都不挂。单 Agent 的情况与 §3.3 一致。
 - **两条已有的错误多了 `hint`**："no … configured" 和对话选中模型的未知厂商前缀。文字没变，`default_app` 也会看到这两条 hint。
 - **第 5 条（Q5）定为拒绝**：`settings_dir` 位于某个 Agent 的本地工作区根之下时启动报错，只按目录位置判断；检查在 `protect_home` 之前，被拒绝的目录不会被创建。
-- **这一期没有写用户文档，页面也还没有门控**（第 3、4 期）：参数已经可用，但页面在第 3 期之前仍只看 `features.settings`，不会显示模型页。
+- **这一期没有写用户文档，页面也还没有门控**（第 3、4 期）：参数已经可用，页面到第 3 期才显示模型页。
+
+第 3 期：
+
+- **`store.hasModels`（`features.chat_model`）管模型页、chip、首次设置、错误行的"模型设置"按钮和首次配置后的 reload；`store.canConfigure`（`features.settings`）只管助手的那几页。** 与 §3.4 的表一致。错误行里"改轮数上限"的按钮和 MCP 提示里的"MCP 设置"按钮留在 `canConfigure`。
+- **关于页多做了一点**：除了 `?.`，"配置文件"一行在这种模式下也显示（§3.4 写的是"关于：总是"）；讲命令行参数的脚注仍只在 `canConfigure` 时显示。
+- **三处文案在这种模式下不准确，按事实改了**（§3.4 没有提到）：
+  - 首次设置页的正文在这种模式下不提 lovia（"需要一个模型端点才能开始对话…"）；`default_app` 的句子不变。
+  - "也可以直接编辑 …"后面是服务端报告的真实路径（关于页"配置文件"一行的同一个值），两种模式都是。默认 home 下 `default_app` 的文字不变，用 `--home` 时显示的是那个 home 里的文件。
+  - 模型表单高级项里系统代理的提示，在这种模式下是"跟随全局：按服务启动时的设置"：顶层 `trust_env` 不读，profile 没设时就是进程启动时的 `LOVIA_HTTP_TRUST_ENV`，没设则走系统代理。
 
 ## 参考
 

@@ -13,6 +13,8 @@ from typing import Any, Iterator
 
 import pytest
 
+from lovia.web.config.storage import display_path
+
 from ._chat_widgets_site import (
     Model,
     Site,
@@ -151,8 +153,9 @@ def test_a_server_with_no_model_shows_the_setup_instead(page: Any, bare: Site) -
     open_app(page, bare.url)
     hero = page.locator("#transcript .lv-setup-hero")
     expect(hero.locator("h2")).to_have_text("Connect your first model")
+    # The file this server reads, not the default home's.
     expect(hero.locator(".lv-setup-hero-alt")).to_have_text(
-        "Or hand-edit ~/.lovia/config.json"
+        f"Or hand-edit {display_path(bare.home / 'config.json')}"
     )
     expect(page.locator(WELCOME)).to_have_count(0)
     hero.get_by_role("button", name="Configure a model").click()

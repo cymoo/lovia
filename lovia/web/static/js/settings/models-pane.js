@@ -112,6 +112,33 @@ export function roleOptions(config, empty) {
   ];
 }
 
+/**
+ * The first-run setup's words: its body, and the line that names the config
+ * file — `null` while the file isn't known. Where Settings configures the
+ * models alone (`configure` false) the app is not lovia's assistant, so the
+ * body names no product and no path is assumed before the config loaded.
+ * @param {boolean} configure Whether Settings configures the assistant too.
+ * @param {any} config The config as loaded; null before it is.
+ * @param {Translate} t
+ * @returns {{ body: string, alt: string | null }}
+ */
+export function setupWords(configure, config, t) {
+  const file = config?.scope?.label || (configure ? '~/.lovia/config.json' : null);
+  return {
+    body: t(configure ? 'cfg.heroBody' : 'cfg.heroBodyOwn'),
+    alt: file ? t('cfg.heroAlt', { file }) : null,
+  };
+}
+
+/**
+ * The hint under a model's System proxy. Its Default follows Settings →
+ * General where that row exists (`configure`), else how the server started.
+ * @param {boolean} configure @param {Translate} t
+ */
+export function proxyHint(configure, t) {
+  return t(configure ? 'cfg.proxyHint' : 'cfg.proxyHintOwn');
+}
+
 /** The base URL a model on `flavor` uses when it sets none. @param {any} config @param {string} flavor */
 export function baseUrlDefault(config, flavor) {
   const d = config?.defaults;

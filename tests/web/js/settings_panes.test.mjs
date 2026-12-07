@@ -56,6 +56,16 @@ test('before the config arrives, About names the usual file', () => {
   ]);
 });
 
+test('a server whose Settings has the models only: its config file, nothing else', () => {
+  const config = { scope: { label: '/srv/app/config.json', exists: true } };
+  assert.deepEqual(aboutRows({ version: '1' }, true, config, t), [
+    ['cfg.aboutVersion', '1'],
+    ['cfg.aboutConfig', '/srv/app/config.json'],
+  ]);
+  // No assistant in the config: the memory row is skipped, not a TypeError.
+  assert.deepEqual(aboutRows({ version: '1' }, true, { scope }, t).length, 3);
+});
+
 test('a server without settings: the version only, a dash when unknown', () => {
   assert.deepEqual(aboutRows(null, false, { scope }, t), [['cfg.aboutVersion', '—']]);
 });

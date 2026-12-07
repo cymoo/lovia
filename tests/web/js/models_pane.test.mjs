@@ -18,9 +18,11 @@ import {
   positiveInt,
   probeBody,
   probeResult,
+  proxyHint,
   requestBody,
   roleOptions,
   rowView,
+  setupWords,
   withPreset,
 } from '../../../lovia/web/static/js/settings/models-pane.js';
 
@@ -257,6 +259,27 @@ test('a connection test sends the key as typed, or the stored model to use its o
   const cleared = probeBody({ ...draftOf(alpha), keyMode: 'clear' }, alpha);
   assert.equal('api_key' in cleared || 'profile_id' in cleared, false);
   assert.equal(probeBody({ ...draftOf(alpha), model: ' ' }, alpha).model, 'alpha-1');
+});
+
+test('the first-run setup names the file the server reads, and lovia only where it is lovia', () => {
+  const loaded = { scope: { label: '~/.my-app/config.json', exists: false } };
+  // lovia's assistant: its own sentence, and the default home until the config says.
+  assert.deepEqual(setupWords(true, null, t), {
+    body: 'cfg.heroBody',
+    alt: 'cfg.heroAlt:{"file":"~/.lovia/config.json"}',
+  });
+  assert.equal(setupWords(true, loaded, t).alt, 'cfg.heroAlt:{"file":"~/.my-app/config.json"}');
+  // Someone's own agent: no product named, and no path guessed.
+  assert.deepEqual(setupWords(false, null, t), { body: 'cfg.heroBodyOwn', alt: null });
+  assert.deepEqual(setupWords(false, loaded, t), {
+    body: 'cfg.heroBodyOwn',
+    alt: 'cfg.heroAlt:{"file":"~/.my-app/config.json"}',
+  });
+});
+
+test('a model’s proxy hint points at General only where General has the row', () => {
+  assert.equal(proxyHint(true, t), 'cfg.proxyHint');
+  assert.equal(proxyHint(false, t), 'cfg.proxyHintOwn');
 });
 
 test('a connection test’s answer as its line says it', () => {

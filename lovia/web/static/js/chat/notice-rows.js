@@ -63,8 +63,8 @@ export function continueRow(code) {
     hint.textContent = t('chat.sendToContinue');
     node.appendChild(hint);
   }
-  const fix = store.canConfigure ? settingsPageFor(code) : null;
-  if (fix === 'models') {
+  const fix = settingsPageFor(code);
+  if (fix === 'models' && store.hasModels) {
     const settings = document.createElement('button');
     settings.type = 'button';
     settings.className = 'lv-btn lv-btn-ghost lv-btn-sm';
@@ -72,7 +72,7 @@ export function continueRow(code) {
     settings.addEventListener('click', () => openSettings('models'));
     node.appendChild(settings);
   }
-  if (fix === 'assistant') {
+  if (fix === 'assistant' && store.canConfigure) {
     const limit = document.createElement('button');
     limit.type = 'button';
     limit.className = 'lv-btn lv-btn-ghost lv-btn-sm';

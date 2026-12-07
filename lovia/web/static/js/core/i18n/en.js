@@ -896,6 +896,7 @@ export const EN = {
   'cfg.proxyOff': 'Direct',
   'cfg.proxyOn': 'Use proxy',
   'cfg.proxyHint': 'Default: as Settings → General → System proxy says.',
+  'cfg.proxyHintOwn': 'Default: as the server was started.',
   'settings.keepAwake': 'Keep awake while working',
   'settings.keepAwakeHint':
     "This computer won't sleep on its own while a task is running, except one waiting on you. Closing the lid still puts it to sleep.",
@@ -1106,6 +1107,10 @@ export const EN = {
     'lovia needs a model endpoint to chat. Enter a Base URL, API key and '
     + 'model ID — saved server-side in config.json, ready on every '
     + 'later launch.',
+  'cfg.heroBodyOwn':
+    'A model endpoint is needed to chat. Enter a Base URL, API key and '
+    + 'model ID — saved server-side in config.json, ready on every '
+    + 'later launch.',
   'cfg.heroCta': 'Configure a model',
-  'cfg.heroAlt': 'Or hand-edit ~/.lovia/config.json',
+  'cfg.heroAlt': 'Or hand-edit {file}',
 };

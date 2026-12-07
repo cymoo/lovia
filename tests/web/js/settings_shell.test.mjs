@@ -15,7 +15,7 @@ import {
 } from '../../../lovia/web/static/js/settings/settings-model.js';
 
 test('every tab in three groups where Settings edits the config', () => {
-  assert.deepEqual(tabGroups({ memory: true, configure: true }), [
+  assert.deepEqual(tabGroups({ memory: true, models: true, configure: true }), [
     ['general', 'appearance', 'memory'],
     ['models', 'assistant', 'skills', 'mcp', 'search', 'voice'],
     ['about'],
@@ -23,11 +23,27 @@ test('every tab in three groups where Settings edits the config', () => {
 });
 
 test('no Memory tab without memory, no server tabs without settings', () => {
-  assert.deepEqual(tabGroups({ memory: false, configure: false }), [
+  assert.deepEqual(tabGroups({ memory: false, models: false, configure: false }), [
     ['general', 'appearance'],
     ['about'],
   ]);
-  assert.deepEqual(tabGroups({ memory: false, configure: true })[0], ['general', 'appearance']);
+  assert.deepEqual(tabGroups({ memory: false, models: true, configure: true })[0], [
+    'general',
+    'appearance',
+  ]);
+});
+
+test("where Settings configures the models only: Models, none of the assistant's tabs", () => {
+  assert.deepEqual(tabGroups({ memory: false, models: true, configure: false }), [
+    ['general', 'appearance'],
+    ['models'],
+    ['about'],
+  ]);
+  assert.deepEqual(tabGroups({ memory: true, models: true, configure: false })[0], [
+    'general',
+    'appearance',
+    'memory',
+  ]);
 });
 
 test('a tab is named by its i18n key', () => {
@@ -37,7 +53,7 @@ test('a tab is named by its i18n key', () => {
 });
 
 test('Settings opens on the tab asked for, if offered; else on General', () => {
-  const groups = tabGroups({ memory: false, configure: false });
+  const groups = tabGroups({ memory: false, models: false, configure: false });
   assert.equal(startTab(groups, 'about'), 'about');
   assert.equal(startTab(groups, 'models'), 'general');
   assert.equal(startTab(groups, 'memory'), 'general');

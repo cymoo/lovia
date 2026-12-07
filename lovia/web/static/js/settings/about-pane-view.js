@@ -17,7 +17,7 @@ function AboutPane() {
     setConfig(cfg()); // what loaded before the listener did
     return off;
   }, []);
-  const rows = aboutRows(store.serverInfo, store.canConfigure, config, t);
+  const rows = aboutRows(store.serverInfo, store.hasModels, config, t);
   return html`
     <div class="lv-cfg-pane-title">${t('settings.tabAbout')}</div>
     <div class="lv-cfg-about">

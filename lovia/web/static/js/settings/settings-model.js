@@ -4,14 +4,19 @@
 /**
  * The tabs' ids in their groups. This browser's (Memory when the assistant
  * has one); the server's, only where Settings edits its config, what the
- * assistant runs on first (nothing works without a model); then About.
- * @param {{ memory: boolean, configure: boolean }} has
+ * assistant runs on first (nothing works without a model): Models where
+ * Settings configures the models, the rest where it configures the assistant
+ * too; then About.
+ * @param {{ memory: boolean, models: boolean, configure: boolean }} has
  * @returns {string[][]}
  */
-export function tabGroups({ memory, configure }) {
+export function tabGroups({ memory, models, configure }) {
   return [
     ['general', 'appearance', ...(memory ? ['memory'] : [])],
-    configure ? ['models', 'assistant', 'skills', 'mcp', 'search', 'voice'] : [],
+    [
+      ...(models ? ['models'] : []),
+      ...(configure ? ['assistant', 'skills', 'mcp', 'search', 'voice'] : []),
+    ],
     ['about'],
   ].filter((g) => g.length);
 }

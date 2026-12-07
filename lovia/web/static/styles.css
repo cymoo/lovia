@@ -408,8 +408,11 @@ body.lv-sidebar-collapsed .lv-sidebar-nav :is(.lv-sidebar-nav-item, a[href]) {
   gap: 0;
   font-size: 0;
 }
-body.lv-sidebar-collapsed .lv-sidebar-nav :is(.lv-sidebar-nav-item, a[href]):not(:has(svg)) {
+body.lv-sidebar-collapsed .lv-sidebar-nav :is(.lv-sidebar-nav-item, a[href]):not(:has(svg, .lv-nav-glyph)) {
   display: none;
+}
+body.lv-sidebar-collapsed .lv-sidebar-nav .lv-nav-glyph {
+  font-size: 14px;
 }
 
 .lv-sidebar-head {
@@ -489,6 +492,13 @@ body.lv-sidebar-collapsed .lv-sidebar-nav :is(.lv-sidebar-nav-item, a[href]):not
   flex-shrink: 0;
   color: var(--lv-muted);
   transition: color var(--lv-t-fast);
+}
+/* A view's text icon (an emoji) takes an icon's box, so labels line up. */
+.lv-nav-glyph {
+  flex-shrink: 0;
+  width: 16px;
+  text-align: center;
+  line-height: 1;
 }
 .lv-sidebar-nav-item:hover svg,
 .lv-sidebar-nav a[href]:hover svg {

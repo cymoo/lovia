@@ -90,6 +90,9 @@ block、文案、新增语言），`examples/33_web_extensions.py` 通过 `windo
 | `welcome` | 空白聊天页的内容；`{{ super() }}` 保留默认的标题、说明和示例问题。点"新对话"时页面会恢复它 |
 | `body_end` | 应用脚本之后：你自己的脚本 |
 
+页面没有的 block（比如拼错成 `composr_actions`）不会渲染到任何地方，所以 `create_app`
+会拒绝它，错误信息里列出全部 block。服务运行期间加进去的，会在浏览器控制台里记一条警告。
+
 `sidebar_nav` 里的链接按内置导航项的样式绘制，指向当前[视图](web-extensions.md#视图)的那一个显示为选中。
 侧栏折叠后是一列图标：链接里带 `<svg>` 的会作为图标留在那里（加上 `title` 就有悬停提示），
 不带的和 `sidebar_header`、`sidebar_footer` 一样，等侧栏展开后再显示。

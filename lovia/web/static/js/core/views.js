@@ -8,7 +8,7 @@
 //
 // No DOM access at import time (the pure helpers are unit-tested under node).
 
-import { ICONS, icon } from '../ui/icons.js';
+import { glyphKind, icon } from '../ui/icons.js';
 import { t } from './i18n.js';
 import { Registry, frozenCopy } from './registry.js';
 
@@ -120,20 +120,14 @@ function navCopy(nav) {
   if (copy.label !== undefined && (typeof copy.label !== 'string' || !copy.label.trim())) {
     throw new TypeError('lovia.registerView: `nav.label` must be a non-empty string');
   }
-  const glyph = copy.icon;
-  if (
-    glyph !== undefined &&
-    (typeof glyph !== 'string' || !(Object.hasOwn(ICONS, glyph) || isSvg(glyph)))
-  ) {
-    throw new TypeError(
-      `lovia.registerView: \`nav.icon\` must be a built-in icon name or SVG markup, not ${JSON.stringify(glyph)}`,
-    );
+  if (copy.icon !== undefined) {
+    if (typeof copy.icon !== 'string') {
+      throw new TypeError('lovia.registerView: `nav.icon` must be a string');
+    }
+    glyphKind(copy.icon, 'lovia.registerView: `nav.icon`');
   }
   return copy;
 }
-
-/** @param {string} glyph */
-const isSvg = (glyph) => glyph.trimStart().startsWith('<svg');
 
 /**
  * One of lovia's own pages, under the reserved `lovia…` ids (not exposed on
@@ -227,7 +221,9 @@ function show(next) {
     if (mine !== gen) return;
     const note = document.createElement('p');
     note.className = 'lv-view-failed';
-    note.textContent = t('view.failed');
+    // The reason too, as a command's or a message action's error is shown.
+    const reason = err instanceof Error ? err.message : '';
+    note.textContent = reason ? `${t('view.failed')} ${reason}` : t('view.failed');
     el.replaceChildren(note);
   };
   const adopt = (/** @type {unknown} */ fn) => {
@@ -312,8 +308,19 @@ function drawNav() {
     a.href = `?view=${id}`;
     a.title = label;
     const glyph = view.nav.icon;
-    // SVG markup comes from the deployer's own script, as a message action's does.
-    if (glyph) a.innerHTML = isSvg(glyph) ? glyph : icon(glyph, { size: 16 });
+    if (glyph) {
+      const kind = glyphKind(glyph, 'lovia.registerView');
+      // SVG markup comes from the deployer's own script, as a message action's does.
+      if (kind === 'svg') a.innerHTML = glyph;
+      else if (kind === 'icon') a.innerHTML = icon(glyph, { size: 16 });
+      else {
+        const mark = document.createElement('span');
+        mark.className = 'lv-nav-glyph';
+        mark.ariaHidden = 'true';
+        mark.textContent = glyph;
+        a.append(mark);
+      }
+    }
     const text = document.createElement('span');
     text.textContent = label;
     a.append(text);

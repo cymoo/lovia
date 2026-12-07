@@ -107,7 +107,7 @@ def list_orders() -> dict:
     return ORDERS
 ```
 
-再在 `ui/extension.js` 末尾注册视图。`nav` 会在侧栏放一个指向它的链接；`list` 是页面的内置图标之一。
+再在 `ui/extension.js` 末尾注册视图。`nav` 会在侧栏放一个指向它的链接；`list` 是页面的内置图标之一，也可以传你自己的 SVG 标记或 emoji。
 
 ```js
 lovia.registerView('orders', {

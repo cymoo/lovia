@@ -141,4 +141,24 @@ export function icon(name, { size = 18, stroke = 1.75, cls = '' } = {}) {
   );
 }
 
+/**
+ * What a deployer's `icon` string is: a built-in icon's name, SVG markup of
+ * their own, or text such as an emoji. A lower-case word that names no icon
+ * is a mistyped name, not text: it throws, listing the names.
+ * @param {string} glyph
+ * @param {string} where The call to name in the error.
+ * @returns {'icon' | 'svg' | 'text'}
+ */
+export function glyphKind(glyph, where) {
+  if (Object.hasOwn(PATHS, glyph)) return 'icon';
+  if (glyph.trimStart().startsWith('<svg')) return 'svg';
+  if (/^[a-z][a-z0-9-]*$/.test(glyph)) {
+    throw new TypeError(
+      `${where}: no built-in icon ${JSON.stringify(glyph)} — pass SVG markup, text such as ` +
+        `an emoji, or one of: ${Object.keys(PATHS).join(', ')}`,
+    );
+  }
+  return 'text';
+}
+
 export { PATHS as ICONS };

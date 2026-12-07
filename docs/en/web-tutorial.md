@@ -118,7 +118,8 @@ def list_orders() -> dict:
 ```
 
 Then register the view at the end of `ui/extension.js`. `nav` puts a link to
-it in the sidebar; `list` is one of the page's built-in icons.
+it in the sidebar; `list` is one of the page's built-in icons; SVG markup of
+your own or an emoji works too.
 
 ```js
 lovia.registerView('orders', {

@@ -171,6 +171,29 @@ def _templates(directory: str | Path | None) -> Jinja2Templates:
     return Jinja2Templates(env=env)
 
 
+def _unknown_blocks(env: jinja2.Environment) -> list[str]:
+    """Blocks a page extending the bundled one fills that it doesn't have.
+
+    Jinja drops such a block without a word, so a typo (``composr_actions``)
+    would only show as markup that never appears. A page that doesn't extend
+    the bundled one names its blocks itself.
+    """
+    assert env.loader is not None
+    body = env.parse(env.loader.get_source(env, "index.html")[0]).body
+    if not any(isinstance(node, jinja2.nodes.Extends) for node in body):
+        return []
+    known = _page_blocks(env)
+    return sorted(
+        node.name
+        for node in body
+        if isinstance(node, jinja2.nodes.Block) and node.name not in known
+    )
+
+
+def _page_blocks(env: jinja2.Environment) -> list[str]:
+    return list(env.get_template("lovia/index.html").blocks)
+
+
 def _as_list(value: str | Sequence[str]) -> list[str]:
     # A bare string is one item, not an iterable of characters.
     return [value] if isinstance(value, str) else list(value)
@@ -197,6 +220,23 @@ def build_ui_router(ui: ChatUI, *, title: str) -> APIRouter:
     """Router that serves the bundled single-page chat UI."""
     router = APIRouter()
     templates = _templates(ui.assets)
+    env = templates.env
+    if unknown := _unknown_blocks(env):
+        raise UserError(
+            f"ChatUI: index.html fills blocks the page doesn't have: "
+            f"{', '.join(unknown)}",
+            hint=f"the page's blocks are {', '.join(sorted(_page_blocks(env)))}",
+        )
+    # An edit made while the server runs is checked on the load that first
+    # serves it (Jinja hands out a new template then), and told to the page.
+    checked: dict[str, Any] = {"template": None, "unknown": []}
+
+    def unknown_blocks() -> list[str]:
+        template = env.get_template("index.html")
+        if template is not checked["template"]:
+            checked.update(template=template, unknown=_unknown_blocks(env))
+        return list(checked["unknown"])
+
     examples = _as_list(ui.welcome_examples)
     scripts = _as_list(ui.scripts)
     styles = _as_list(ui.styles)
@@ -231,6 +271,7 @@ def build_ui_router(ui: ChatUI, *, title: str) -> APIRouter:
                     # loads on demand (charts.js → echarts).
                     "static_base": request.url_for("static", path="").path,
                     "login_url": ui.login_url,
+                    "unknown_blocks": unknown_blocks(),
                 },
             },
         )

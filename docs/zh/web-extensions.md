@@ -54,7 +54,7 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 ```
 
 不要在脚本顶层 `await lovia.ready`：页面要等你的脚本加载完才启动，两边会互相等待，直到下面说的
-5 秒上限。加载失败的脚本会弹出错误提示，页面不带它照常启动。5 秒后仍在加载的脚本不再阻塞启动，
+5 秒上限。加载失败的脚本会弹出带原因的错误提示，页面不带它照常启动。5 秒后仍在加载的脚本不再阻塞启动，
 它会继续加载，加载完再注册。脚本是你自己的代码，拥有页面的全部权限，所以第三方代码请放进
 `assets` 自托管，不要直接引用别人的 CDN。
 
@@ -175,7 +175,7 @@ lovia.registerMessageAction('rate-up', {
 | `action` 字段 | 说明 |
 | --- | --- |
 | `label` | 悬停提示和无障碍名称 |
-| `icon` | 内置图标名、SVG 标记，或 emoji 之类的文字；不提供时显示 `label` |
+| `icon` | 你自己的 SVG 标记、emoji 之类的文字，或内置图标名（`copy`、`list`、`braces` 等）；不提供时显示 `label`。全小写的单词如果不是内置图标名，会被当作拼错的名字：抛出错误，错误信息里列出全部名字 |
 | `when(msg)` | 这条消息是否显示该操作；不提供时所有消息都显示 |
 | `pressed(msg)` | 按钮是否画成按下状态（`aria-pressed`），比如已经给过的评分 |
 | `run(msg)` | 点击时调用；可以是 async，结束前按钮处于禁用状态。抛出的错误以提示框显示 |
@@ -239,9 +239,12 @@ lovia.registerCommand('ticket', {
 侧栏里就有一个指向它的链接：
 
 ```js
+const chartIcon =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>';
+
 lovia.registerView('dashboard', {
   title: '仪表盘',
-  nav: { icon: 'braces' },
+  nav: { icon: chartIcon },
   async render(el, ctx) {
     const res = await lovia.fetch('/acme/stats');
     el.replaceChildren(drawStats(await res.json(), { tab: ctx.path }));
@@ -254,7 +257,7 @@ lovia.registerView('dashboard', {
 | `view` 字段 | 说明 |
 | --- | --- |
 | `title` | 视图打开时顶栏显示的标题 |
-| `nav` | `{ icon, label }`，两项都可省略：在侧栏放一个指向该视图的链接，样式和内置导航项一样，排在内置项和模板 `sidebar_nav` 里的链接之后，按视图注册的先后排列。`label` 默认取 `title`。`icon` 是内置图标名或 SVG 标记，规则同[消息操作](#消息操作)；没有图标的项在侧栏收起时不显示。撤销注册时链接一并移除 |
+| `nav` | `{ icon, label }`，两项都可省略：在侧栏放一个指向该视图的链接，样式和内置导航项一样，排在内置项和模板 `sidebar_nav` 里的链接之后，按视图注册的先后排列。`label` 默认取 `title`。`icon` 是你自己的 SVG 标记、emoji 之类的文字，或内置图标名（`nav: { icon: 'list' }`），规则同[消息操作](#消息操作)；没有图标的项在侧栏收起时不显示。撤销注册时链接一并移除 |
 | `render(el, ctx)` | 把视图画进 `el`，每次打开、子路径每次变化时调用。可以是 async，可以返回清理函数。`ctx.path` 是 `?view=<id>/<path>` 里 id 之后的部分（没有时为 `''`） |
 
 不用 `nav` 时自己放链接：任何普通链接都能打开视图，比如放在 `sidebar_nav` block 里：
@@ -276,7 +279,7 @@ lovia.registerView('dashboard', {
 - **显示什么。** 顶栏保留，显示视图的标题和你在 `topbar_actions` 里放的内容；属于对话的部分会隐藏。
   视图画在 `[data-part="view"]` 里，可以给它加样式。`sidebar_nav` 里指向当前视图的链接带有
   `aria-current="page"`（按 id 比较，所以打开 `exec/perf` 时 `?view=exec` 仍显示选中）。
-- **生命周期。** 每次绘制前先执行上一次的清理函数。`render` 抛错时视图里显示一条提示；异步
+- **生命周期。** 每次绘制前先执行上一次的清理函数。`render` 抛错时视图里显示一条提示，带上错误信息；异步
   `render` 完成时视图已被切走，就立即调用它返回的清理函数。用同一个 `id` 再次注册，正打开的视图
   会重新绘制；调用 `registerView` 返回的函数会移除它，正打开的视图随之换成被它替换的那个，没有则关闭。
   切换主题不会重新绘制视图（会丢掉表单输入和滚动位置），需要跟随

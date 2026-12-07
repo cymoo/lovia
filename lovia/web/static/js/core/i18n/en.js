@@ -109,7 +109,7 @@ export const EN = {
   'topbar.files': 'Workspace files',
   'toast.exported': 'Chat exported',
   'toast.exportFailed': 'Export failed',
-  'toast.extensionFailed': 'Extension {name} failed to load',
+  'toast.extensionFailed': 'Extension {name} failed to load: {reason}',
   'view.failed': 'This view failed to load.',
   'view.unknown': 'No view named {name}',
   'view.needsYou': 'The chat is waiting for you',

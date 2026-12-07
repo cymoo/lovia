@@ -47,6 +47,10 @@ test('an action needs an id, a label and run; unknown fields are refused', () =>
   assert.throws(() => registerMessageAction('a', { label: 'x', run, when: true }), /`when`/);
   assert.throws(() => registerMessageAction('a', { label: 'x', run, onClick: run }), /"onClick"/);
   assert.throws(() => registerMessageAction('a', { label: 'x', run, icon: 1 }), /`icon`/);
+  assert.throws(
+    () => registerMessageAction('a', { label: 'x', run, icon: 'thumbsup' }),
+    /`icon`: no built-in icon "thumbsup" .* one of: .*\bcopy\b/,
+  );
 });
 
 test('when picks the messages; registration order is button order; disposing removes', () => {

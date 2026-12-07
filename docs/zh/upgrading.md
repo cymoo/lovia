@@ -6,6 +6,14 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.377
+
+| 以前 | 现在 |
+| --- | --- |
+| `registerMessageAction` 的 `icon` 是全小写单词、又不是内置图标名时（`'thumbsup'`），把这个词当文字画出来 | 抛出错误，并列出内置图标名。其他文字（`'👍'`、`'OK'`）照旧当文字显示；`registerView` 的 `nav.icon` 现在也接受文字 |
+| `index.html` 里填了页面没有的 block，渲染时直接丢掉 | `create_app` 抛出 `UserError` |
+| 字符串 `toast.extensionFailed` 只有 `{name}` | 多了 `{reason}`，即错误信息 |
+
 ## v0.9.376
 
 | 以前 | 现在 |

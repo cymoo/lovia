@@ -279,12 +279,20 @@ window.lovia = lovia;
 (async function () {
   configureApi({ base: basePath, onUnauthorized });
   adoptTokenFromURL(); // before the first API call
+  if (pageConfig.unknown_blocks?.length) {
+    console.warn(
+      `lovia: index.html fills blocks the page doesn't have: ${pageConfig.unknown_blocks.join(', ')}`,
+    );
+  }
   applyStaticI18n(); // before init code reads/sets any labels
   // Extensions register before anything renders, so the first render has them.
   await loadExtensions(pageConfig.scripts ?? [], {
-    onFailure: (url) => {
+    onFailure: (url, err) => {
       const name = url.split('/').pop() || url;
-      toast(t('toast.extensionFailed', { name }), { type: 'error' });
+      // The start of the reason: the console has the whole of it.
+      const full = err instanceof Error ? err.message : String(err);
+      const reason = full.length > 100 ? `${full.slice(0, 100)}…` : full;
+      toast(t('toast.extensionFailed', { name, reason }), { type: 'error' });
     },
   });
   initTheme();

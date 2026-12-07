@@ -115,7 +115,7 @@ create_app(agent, settings_dir="~/.my-app")   # agent 构建时 model=None
 
 ### 3.1 公开面
 
-```python
+```text
 def create_app(
     agent_or_agents: Agent | Mapping[str, Agent],
     *,

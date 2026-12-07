@@ -47,7 +47,7 @@ from .api.serialization import drop_system_entries
 from .errors import WebError
 from .run_deps import RunTrigger, build_run_deps
 from .sse import RunFinishedData, run_error_data
-from .store import ChatMeta, RunRow
+from .store import ApprovalRow, ChatMeta, RunRow
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -426,6 +426,25 @@ async def stop_waiting(deps: RouterDeps, waiting: Waiting) -> bool:
         )
         # After the record says so: a follower woken here reads "cancelled".
         deps.supervisor.forget(sid)
+    if waiting.kind == "approval" and waiting.call_id:
+        # Its card was stopped, as a live run's is.
+        req = waiting.request
+        try:
+            await store.record_approval(
+                sid,
+                ApprovalRow(
+                    call_id=waiting.call_id,
+                    name=str(req.get("name") or ""),
+                    arguments=cast("str | None", req.get("arguments")),
+                    outcome="cancel",
+                    cause="cancel",
+                    reason="",
+                    scopes=tuple(waiting.scopes),
+                    decided_at=time.time(),
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 — a badge lost on reload, not the stop
+            log.warning("approval outcome not kept for %s: %s", sid, exc)
     log.info("run stop requested: session=%s (a stop while it waited on approval)", sid)
     meta = await store.get(sid)
     if meta is not None and meta.parent_id:

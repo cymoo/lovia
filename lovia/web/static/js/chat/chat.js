@@ -741,6 +741,7 @@ function appendApproval(bubble, call, { restored = false, draft = null } = {}) {
       const entry = store.approvals.get(call.id);
       if (store.sessionId !== sessionId || entry?.call !== call || entry.settled) return;
       findToolNode(call.id)?.querySelector('summary > .lv-tool-approval')?.remove();
+      badgesOf(sessionId).delete(call.id); // undecided again: no badge on a redraw
       toast(t('approval.notSent'), { type: 'error' });
       const under = entry.suspended ? entry.bubble ?? store.bubble : store.bubble;
       appendApproval(under, call, { restored: !!entry.suspended, draft: left });
@@ -864,10 +865,11 @@ function badgesOf(sessionId) {
   return _badges.byCall;
 }
 
-/** @param {string} id @param {{ call: { name: string }, outcome?: any, title?: string }} entry */
+/** @param {string} id @param {{ call: { name: string, arguments?: string }, outcome?: any, title?: string }} entry */
 function keepBadge(id, entry) {
   badgesOf(store.sessionId).set(id, {
     name: entry.call.name,
+    arguments: entry.call.arguments || null,
     outcome: entry.outcome,
     title: entry.title ?? '',
   });

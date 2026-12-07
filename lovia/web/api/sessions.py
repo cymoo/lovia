@@ -478,6 +478,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             approvals={
                 row.call_id: ApprovalOut(
                     name=row.name,
+                    arguments=row.arguments,
                     outcome=row.outcome,
                     cause=row.cause,
                     reason=row.reason,

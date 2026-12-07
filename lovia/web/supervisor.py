@@ -721,6 +721,7 @@ class RunController:
         row = ApprovalRow(
             call_id=ev.call.id,
             name=ev.call.name,
+            arguments=ev.call.arguments,
             outcome=outcome,
             cause=cause,
             reason=reason,

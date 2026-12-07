@@ -4,6 +4,7 @@ stored per chat and call id, and handed back with the chat's history."""
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from .test_supervisor import _spawn, _wait_run  # noqa: E402
 def _row(call_id: str = "c1", outcome: str = "approve", **kw) -> ApprovalRow:
     fields = {
         "name": "push",
+        "arguments": "{}",
         "cause": "user",
         "reason": "",
         "scopes": ("shell:git push",),
@@ -49,6 +51,14 @@ async def test_outcomes_roundtrip_last_wins_and_go_with_the_chat() -> None:
     # A chat that no longer exists (deleted while its run wound down) gets none.
     await store.record_approval("gone", _row())
     assert await store.list_approvals("gone") == []
+
+    # Arguments too long to keep are not: the call is then known by id and tool.
+    await store.record_approval(
+        "s1", _row("c3", arguments='{"a": "' + "x" * 5000 + '"}')
+    )
+    assert {r.call_id: r for r in await store.list_approvals("s1")}[
+        "c3"
+    ].arguments is None
 
     await store.delete("s1")
     assert await store.list_approvals("s1") == []
@@ -131,6 +141,7 @@ async def test_a_settled_approval_comes_back_with_the_history(tmp_path: Path) ->
         await _wait_run(ac, "s1", gone=True)
         (c1,) = (await _approvals(ac, "s1")).values()
         assert c1["name"] == "push" and c1["decided_at"] > 0
+        assert json.loads(c1["arguments"]) == {}
         assert {k: c1[k] for k in ("outcome", "cause", "reason", "scopes")} == {
             "outcome": "approve",
             "cause": "user",

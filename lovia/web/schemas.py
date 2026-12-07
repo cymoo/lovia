@@ -636,8 +636,10 @@ class ApprovalOut(BaseModel):
     ``approval_resolved`` frame (or remembered approvals' note) said, for a
     page drawing the chat afterwards."""
 
-    # The call's tool: a provider may reuse a call id for another call.
+    # The call's tool and its arguments (JSON text; null when too long to
+    # keep): a provider may reuse a call id for another call.
     name: str
+    arguments: str | None = None
     # ``auto``: answered by remembered approvals before anyone saw it.
     outcome: Literal["approve", "deny", "cancel", "auto"]
     # The frame's ``cause``; null for ``auto``.

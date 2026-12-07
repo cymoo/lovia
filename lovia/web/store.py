@@ -95,9 +95,10 @@ def _ref_offset(segments: list[Segment], ref: str) -> int | None:
 
 def _copy_approvals(conn: sqlite3.Connection, source_id: str, target_id: str) -> None:
     conn.execute(
-        "INSERT OR REPLACE INTO chat_approvals (session_id, call_id, name, outcome, "
-        "cause, reason, scopes, decided_at) SELECT ?, call_id, name, outcome, "
-        "cause, reason, scopes, decided_at FROM chat_approvals WHERE session_id = ?",
+        "INSERT OR REPLACE INTO chat_approvals (session_id, call_id, name, "
+        "arguments, outcome, cause, reason, scopes, decided_at) SELECT ?, call_id, "
+        "name, arguments, outcome, cause, reason, scopes, decided_at "
+        "FROM chat_approvals WHERE session_id = ?",
         (target_id, source_id),
     )
 
@@ -399,7 +400,7 @@ def _approval_outcomes(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS chat_approvals ("
         "session_id TEXT NOT NULL, call_id TEXT NOT NULL, name TEXT NOT NULL, "
-        "outcome TEXT NOT NULL, cause TEXT, reason TEXT NOT NULL, "
+        "arguments TEXT, outcome TEXT NOT NULL, cause TEXT, reason TEXT NOT NULL, "
         "scopes TEXT NOT NULL, decided_at REAL NOT NULL, "
         "PRIMARY KEY (session_id, call_id))"
     )
@@ -633,10 +634,13 @@ class ApprovalRow:
 
     ``cause`` is the ``approval_resolved`` frame's (None for ``auto``);
     ``reason`` a person's reason for a denial; ``scopes`` the request's own.
+    ``arguments`` (the call's JSON text) tells apart calls under a reused id;
+    kept only up to :data:`APPROVAL_ARGS_KEPT` bytes, else None.
     """
 
     call_id: str
     name: str
+    arguments: str | None
     outcome: ApprovalOutcome
     cause: Literal["user", "cancel", "policy"] | None
     reason: str
@@ -646,8 +650,18 @@ class ApprovalRow:
     @classmethod
     def from_row(cls, row: Any) -> "ApprovalRow":
         return cls(
-            row[0], row[1], row[2], row[3], row[4], tuple(json.loads(row[5])), row[6]
+            row[0],
+            row[1],
+            row[2],
+            row[3],
+            row[4],
+            row[5],
+            tuple(json.loads(row[6])),
+            row[7],
         )
+
+
+APPROVAL_ARGS_KEPT = 4096
 
 
 @dataclass(frozen=True)
@@ -1718,15 +1732,19 @@ class ChatStore:
         Nothing when the chat no longer exists: a run cancelled by deleting
         its chat settles its card as it winds down, after the delete.
         """
+        args = row.arguments
+        if args is not None and len(args.encode()) > APPROVAL_ARGS_KEPT:
+            args = None
         await self._write(
             "INSERT OR REPLACE INTO chat_approvals (session_id, call_id, name, "
-            "outcome, cause, reason, scopes, decided_at) "
-            "SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS "
+            "arguments, outcome, cause, reason, scopes, decided_at) "
+            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS "
             "(SELECT 1 FROM chat_sessions WHERE id = ?)",
             (
                 session_id,
                 row.call_id,
                 row.name,
+                args,
                 row.outcome,
                 row.cause,
                 row.reason,
@@ -1738,8 +1756,8 @@ class ChatStore:
 
     async def list_approvals(self, session_id: str) -> Sequence[ApprovalRow]:
         return await self._read_all(
-            "SELECT call_id, name, outcome, cause, reason, scopes, decided_at "
-            "FROM chat_approvals WHERE session_id = ?",
+            "SELECT call_id, name, arguments, outcome, cause, reason, scopes, "
+            "decided_at FROM chat_approvals WHERE session_id = ?",
             (session_id,),
             ApprovalRow.from_row,
         )

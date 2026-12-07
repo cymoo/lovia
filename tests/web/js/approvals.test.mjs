@@ -141,6 +141,7 @@ test('a kept outcome reads as the badge the live page drew', () => {
   const rec = (outcome, more = {}) => recordedBadge({ name: 'shell', outcome, ...more });
   assert.deepEqual(rec('approve', { cause: 'user' }), {
     name: 'shell',
+    arguments: null,
     outcome: 'approve',
     title: '',
   });
@@ -168,6 +169,29 @@ test("a kept outcome goes on the last call under its id, and only one of its too
     ['call_9', badge('shell')], // no such call
   ]);
   assert.deepEqual([...badgedCalls(entries, badges).keys()], [again]);
+});
+
+test('a kept outcome with arguments goes only on the call that has them', () => {
+  // A provider reusing call_0 every turn: the denied call, then one that
+  // never asked (a rule allowed it).
+  const denied = { id: 'call_0', name: 'shell', arguments: '{"command": "rm -r build", "timeout": 5}' };
+  const ran = { id: 'call_0', name: 'shell', arguments: '{"command":"ls"}' };
+  const entries = [
+    { role: 'assistant', tool_calls: [denied] },
+    { role: 'assistant', tool_calls: [ran] },
+  ];
+  // As the server keeps it: other spacing, other key order.
+  const kept = recordedBadge({
+    name: 'shell',
+    arguments: '{"timeout":5,"command":"rm -r build"}',
+    outcome: 'deny',
+    cause: 'user',
+    reason: 'no',
+  });
+  const badged = badgedCalls(entries, new Map([['call_0', kept]]));
+  assert.deepEqual([...badged.keys()], [denied]);
+  // A rewind left only the new call under the id: no badge for it.
+  assert.equal(badgedCalls([entries[1]], new Map([['call_0', kept]])).size, 0);
 });
 
 test("a chat offers its own tasks' pending approvals, less those it answered", () => {

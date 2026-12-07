@@ -207,8 +207,10 @@ function resolveWorkspaceRefs(root, { agent, base = '', refUrl = undefined } = {
     const path = href.startsWith('/') ? candidates[candidates.length - 1] : candidates[0];
     if (!path) return;
     // The Files panel navigates in-panel instead, and resolves the reference
-    // itself — keep the original around for it.
+    // itself — keep the original around for it. A reply's link opens the
+    // file in the panel (files.js), by the path read here.
     a.dataset.wsPath = href;
+    a.dataset.wsFile = path;
     if (servesInline(path)) {
       a.href = api.workspaceRawUrl({ agent, path });
       a.target = '_blank';

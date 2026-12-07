@@ -39,7 +39,7 @@ from __future__ import annotations
 
 try:
     from .app import create_app, serve
-    from .auth import generate_token, is_loopback
+    from .auth import generate_token, is_loopback, require_token
     from .charts import show_chart, validate_chart_option
     from .components import keep_ui_data, put_ui_data, ui_result
     from .default import default_app
@@ -79,6 +79,7 @@ __all__ = [
     "is_loopback",
     "keep_ui_data",
     "put_ui_data",
+    "require_token",
     "serve",
     "show_chart",
     "show_html",

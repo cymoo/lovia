@@ -30,7 +30,9 @@ serve(create_app(agent, token="s3cret"), host="0.0.0.0")   # 固定 token
 serve(agent, host="0.0.0.0")                                # 自动生成并打印
 ```
 
-token 会保护所有 API 路由。`/healthz`、`/api/docs`、
+token 会保护 lovia 的所有 API 路由。你自己加的路由用
+`dependencies=[Depends(require_token("s3cret"))]`（`from lovia.web import require_token`）加上同样的检查。
+`/healthz`、`/api/docs`、
 `/api/openapi.json`、UI 页面和静态资源默认不要求认证。`lovia web` 自己构建的 app 还会在
 `/health` 上应答健康检查（`--app` 传入的 app 按原样提供）。客户端可以通过以下方式提交 token：
 

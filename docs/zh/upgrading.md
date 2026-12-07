@@ -13,6 +13,7 @@
 | `registerMessageAction` 的 `icon` 是全小写单词、又不是内置图标名时（`'thumbsup'`），把这个词当文字画出来 | 抛出错误，并列出内置图标名。其他文字（`'👍'`、`'OK'`）照旧当文字显示；`registerView` 的 `nav.icon` 现在也接受文字 |
 | `index.html` 里填了页面没有的 block，渲染时直接丢掉 | `create_app` 抛出 `UserError` |
 | 字符串 `toast.extensionFailed` 只有 `{name}` | 多了 `{reason}`，即错误信息 |
+| `lovia.web.auth.token_dependency`（v0.9.363 起不再导出） | `from lovia.web import require_token`：token 检查，给你自己的路由用 |
 
 ## v0.9.376
 

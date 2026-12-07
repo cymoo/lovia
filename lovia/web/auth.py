@@ -82,9 +82,11 @@ def generate_token() -> str:
     return secrets.token_urlsafe(24)
 
 
-def token_dependency(token: str) -> Callable[[Request], Awaitable[None]]:
+def require_token(token: str) -> Callable[[Request], Awaitable[None]]:
     """A FastAPI dependency that rejects requests lacking ``token``.
 
+    The check ``create_app(token=...)`` puts on lovia's routes, for routes of
+    your own: ``@app.get("/orders", dependencies=[Depends(require_token(t))])``.
     Accepts the token from the ``Authorization: Bearer`` header first, then
     the :data:`TOKEN_COOKIE` cookie. Comparison is constant-time.
     """

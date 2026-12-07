@@ -196,20 +196,19 @@ Agent 说 us 店铺里没有这个订单。换成"EU shop"就能查到。详见[
 ## 8. 加上 token
 
 在 `127.0.0.1` 上只有你这台机器能访问。让别人访问之前，先要求 token。`create_app(token=...)` 保护
-lovia 自己的 API 路由；你加的路由要自己保护，所以 `require_token` 给 `/orders` 做同样的检查。页面把
-token 放在 `lovia_token` cookie 里发送。下面是到目前为止完整的 `app.py`：
+lovia 自己的 API 路由；你加的路由要自己保护，所以用 `require_token` 给 `/orders` 加上同样的检查：token 放在
+`Authorization: Bearer` 请求头里，或者页面发送的 `lovia_token` cookie 里。下面是到目前为止完整的 `app.py`：
 
 ```python
 # app.py
 import os
-import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException
 
 from lovia import Agent, RunContext, model_from_env, tool
-from lovia.web import ChatUI, RunTrigger, create_app
+from lovia.web import ChatUI, RunTrigger, create_app, require_token
 
 ORDERS = {
     "A-1": {"shop": "eu", "status": "shipped, arriving Thursday"},
@@ -254,14 +253,11 @@ ui = ChatUI(
 app = create_app(agent, ui=ui, run_deps=run_deps, token=TOKEN)
 
 
-def require_token(request: Request) -> None:
-    """The check token= makes, for your own routes."""
-    supplied = request.cookies.get("lovia_token", "")
-    if TOKEN and not secrets.compare_digest(supplied, TOKEN):
-        raise HTTPException(401)
+# The check token= makes, for your own routes.
+guarded = [Depends(require_token(TOKEN))] if TOKEN else []
 
 
-@app.get("/orders", dependencies=[Depends(require_token)])
+@app.get("/orders", dependencies=guarded)
 def list_orders() -> dict:
     return ORDERS
 ```

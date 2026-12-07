@@ -36,7 +36,9 @@ serve(create_app(agent, token="s3cret"), host="0.0.0.0")   # fixed token
 serve(agent, host="0.0.0.0")                                # generated + printed
 ```
 
-The token guards every API route.
+The token guards every API route of lovia's. A route you add takes the same
+check with `dependencies=[Depends(require_token("s3cret"))]`
+(`from lovia.web import require_token`).
 `/healthz`, `/api/docs`, `/api/openapi.json`, the UI shell, and static assets
 remain public. The apps `lovia web` builds also answer the probe at `/health`
 (an `--app` app is served as built). Clients can supply the token in two ways:

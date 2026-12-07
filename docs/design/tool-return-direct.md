@@ -1,6 +1,8 @@
 # 工具结果直接作为回答：`@tool(return_direct=True)`
 
-状态：设计稿，astra 审过一轮并已按意见修改（见第 9 节）。未实现，等 Neo 看。
+状态：第一期（core）已实现，v0.9.385。与初稿的出入：已完成运行的重放不再推断
+`direct`，改为存进检查点（第 4、5 节）；guardrail 必需的"继续"在没有剩余轮次时
+与文字回答一样以 `MaxTurnsExceeded` 结束（第 4 节）。
 
 ## 1. 要解决的问题
 
@@ -79,7 +81,9 @@ def lookup_clause(n: int) -> str:
   `_finalize_run` → 检查点完成 → 写入 Session → `RunCompleted`。
 - guardrail 要求**继续**：有剩余轮次时，一条运行时消息追加到 transcript，循环继续，
   模型看到工具结果和反馈；条件 3 此后不成立，不会重复收尾。没有剩余轮次时，
-  和文字回答一样：非必需的要求被丢弃、回答成立，必需的要求抛 `GuardrailTripped`。
+  和文字回答一样：非必需的要求被丢弃、回答成立；必需的要求仍追加反馈，
+  下一轮开头以 `MaxTurnsExceeded` 结束（初稿写成 `GuardrailTripped`，与代码不符；
+  `GuardrailTripped` 只在继续的轮数 `output_continue_limit` 用完时抛）。
 - guardrail **拒绝**：`GuardrailTripped`，与普通回答相同。
 
 **崩溃与恢复**不需要新的顶层检查点字段。工具结果按现有节奏存盘；收尾前崩溃，
@@ -88,8 +92,8 @@ def lookup_clause(n: int) -> str:
 `candidate_start` 保持只表示文字回答。
 
 **已完成运行的重放**（`result_from_completed_snapshot`）不经过上面两处，
-要在那里重建 `direct`。依据：普通的最终回答会清掉 `turn_start`；
-`turn_start` 仍指向一个工具轮、且它的结果是末尾，就是以工具结果收尾。
+也不推断：收尾成立时 `RunState.direct` 置真，随 `output_step` 以
+`"direct": true` 存进完成的检查点（只在为真时写，挨着 `finish`），重放直接读它。
 
 **transcript 不追加任何条目。** 运行的最后一条就是工具结果，没有伪造的模型消息。
 astra 对照代码确认：两个 provider adapter、`pair_safe_cuts`、Session 和 `Message`
@@ -101,8 +105,9 @@ astra 对照代码确认：两个 provider adapter、`pair_safe_cuts`、Session 
 web 开着 `delete_on_success`。事件发出前崩溃，对话是完整的，却没有任何地方记着
 这次的回答是工具结果。而被用户停掉的运行也可能以工具结果结尾，所以光看末尾分不出来。
 
-因此 `direct` 写进 Session 这一段的 `meta`，和条目在同一次追加里，
-"已完成快照重放时补写 Session"的那条路径也一样。
+因此 `direct` 写进 Session 这一段的 `meta`（`DIRECT_META_KEY = "direct"`，只在为真时写），
+和条目在同一次追加里；"已完成快照重放时补写 Session"的那条路径从检查点的
+`output_step` 取同一个值。
 
 ## 6. 与其他功能的关系
 
@@ -134,7 +139,6 @@ web 开着 `delete_on_success`。事件发出前崩溃，对话是完整的，�
    它们今天都只认模型文字，会显示过渡语或上一轮的回答：
    - 浏览器的 `done` 处理（只读用量，不读 `output`）；
    - 复制（读助手消息节点）、HTML 导出（工具输出默认折叠）；
-   - 追问（向后找助手文字）；
    - 对话自省（`web/introspection.py`）和 Memory 归档（都跳过工具角色的文字）。
 
    已经正确、不用改的：标题生成、`as_tool` 委托、子 Agent 报告，它们读的是 `result.output`。

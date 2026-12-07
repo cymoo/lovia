@@ -46,6 +46,10 @@ class RunResult:
     actually is, unlike :attr:`usage`'s ``input_tokens`` which sums the
     prompts of every call the run made. ``None`` when no call reported it."""
 
+    direct: bool = False
+    """Whether :attr:`output` is the run's last tool result, verbatim — a
+    ``return_direct`` tool ended the run — rather than the model's text."""
+
     @property
     def messages(self) -> list[Message]:
         """Lossy message view derived from :attr:`entries`."""

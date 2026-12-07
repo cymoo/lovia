@@ -38,6 +38,7 @@ Choose safeguards from the Tool's behavior:
 | Writes or other non-reentrant side effects | `parallel=False` |
 | Temporary failures are safe to retry | `retries=` and `timeout=` |
 | Safe to call again after a crash (reads, lookups) | `idempotent=True` |
+| Its result is the finished answer (a clause, a report) | `return_direct=True` |
 | Charges, sends, deletes, or other sensitive effects | `permission="ask"` |
 | May return a large payload | `max_output_chars=` |
 
@@ -228,6 +229,42 @@ the other subagent tools are not. MCP tools take it from their `readOnlyHint` /
 
 A tool that raises `RunSuspended` asks to be called again: it is rerun on
 resume whatever its flag, from the start.
+
+## The result as the answer: `return_direct=`
+
+Some results are the finished product: a contract clause, a query's table, a
+specialist agent's answer. `return_direct=True` ends the run with the result
+as is, instead of asking the model to restate it:
+
+```python
+@tool(return_direct=True)
+def lookup_clause(n: int) -> str:
+    """Return a contract clause verbatim. Its result is shown to the user as
+    is; call this tool alone."""
+    ...
+```
+
+The run ends this way only when the turn made **exactly one** call, to such a
+tool, and its result is not an error. Two calls in one turn, a tool that
+raises, invalid arguments or a denied approval all go back to the model as
+usual. Then:
+
+- `RunResult.output` is the result's text, verbatim (the empty string
+  included), and `RunResult.direct` is `True`. `finish_reason` is that turn's
+  (e.g. `"tool_calls"`).
+- Output guardrails still judge it; a `Continue` hands the result and the
+  feedback to the model for one more turn.
+- The result stays in the history as a tool result, so the model sees it on
+  the next run, once. `max_output_chars` caps it, and a session's
+  `trim_tool_results()` may shorten it later.
+- Text the model wrote beside the call stays in the transcript, not in the
+  answer.
+- It cannot be combined with structured output: a run with an `output_type`
+  other than `str` and such a tool raises `UserError` at start.
+
+`Agent.as_tool(return_direct=True)` makes a specialist's answer the run's
+answer. Say in the docstring that the result is shown to the user as is and
+should be called alone: the model then rarely pairs it with another call.
 
 ## Output truncation
 

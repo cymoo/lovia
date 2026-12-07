@@ -101,6 +101,7 @@ def result_from_completed_snapshot(
         turns=snapshot.turns,
         finish_reason=finish if isinstance(finish, str) else None,
         last_input_tokens=snapshot.last_input_tokens,
+        direct=snapshot.output_step.get("direct") is True,
     )
 
 

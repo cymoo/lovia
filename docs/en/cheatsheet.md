@@ -83,7 +83,8 @@ result = await Runner.run(agent, [photo])
 
 `@tool` builds the schema from the signature, docstring, `Annotated` and
 Pydantic `Field`. One turn's calls run concurrently; `parallel=False` makes a
-tool a barrier. `fence()` marks fetched text as material, not instructions.
+tool a barrier; `return_direct=True` makes a lone call's result the run's
+answer, verbatim. `fence()` marks fetched text as material, not instructions.
 
 ```python
 from typing import Annotated

@@ -37,6 +37,7 @@ def agent_as_tool(
     budget: "RunBudget | None" = None,
     retry: "RetryPolicy | None" = None,
     context_policy: "ContextPolicy | None" = None,
+    return_direct: bool = False,
 ) -> Tool:
     """Wrap ``agent`` as a tool callable by another agent.
 
@@ -55,7 +56,8 @@ def agent_as_tool(
     parent's ``deps`` and accumulates into its :class:`Usage` automatically.
     ``budget`` is copied per invocation, so its limits (``max_seconds``,
     ``max_tool_calls``, ...) apply to each sub-run individually rather than
-    accumulating across every call of this tool.
+    accumulating across every call of this tool. ``return_direct=True`` makes
+    the sub-run's answer the parent run's answer (see :func:`~lovia.tool`).
 
     The sub-run also inherits the parent's ``cancel_token``: cancellation is
     cooperative, so while the parent is blocked awaiting this sub-run only the
@@ -120,6 +122,7 @@ def agent_as_tool(
         description=tool_desc,
         parameters=parameters,
         invoke=invoke,
+        return_direct=return_direct,
     )
 
 

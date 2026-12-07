@@ -41,10 +41,14 @@ export const store = {
   // produce them — the opposite default to canRewind, since asking a server
   // that has the feature disabled burns a request per run for nothing.
   canSuggest: false,
-  // The server is configured in Settings (features.settings): its models,
-  // assistant, skills, MCP servers and web search. Off by default: an app
-  // from create_app configures its agents in code.
+  // The server's assistant is configured in Settings (features.settings):
+  // its assistant, skills, MCP servers, web search and voice. Off by
+  // default: an app from create_app configures its agents in code.
   canConfigure: false,
+  // Its models are configured in Settings and each chat picks one
+  // (features.chat_model): the Models tab, the composer's model chip and the
+  // first-run setup. On wherever canConfigure is, and with settings_dir.
+  hasModels: false,
   // False only in the CLI's not-yet-configured state — the chat is replaced
   // by the first-run setup until /api/config receives a model.
   configured: true,

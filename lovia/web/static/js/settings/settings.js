@@ -2,11 +2,11 @@
 // tabs in three groups. Yours: General (this browser's preferences in
 // localStorage — language, Enter behavior, notifications, sound),
 // Appearance (appearance-pane-view.js) and Memory (memory.js; when an agent
-// has it). The server's, shared by everyone on it, shown only when it reports
-// features.settings: Models, Assistant, Skills, MCP, Web search, Voice input
-// (config.json through config.js, assistant-pane-view.js,
-// mcp-config.js, voice-pane-view.js). Then About. Drawn with Preact; what it
-// decides is settings-model.js's.
+// has it). The server's, shared by everyone on it: Models where it reports
+// features.chat_model, and Assistant, Skills, MCP, Web search, Voice input
+// where it reports features.settings (config.json through config.js,
+// assistant-pane-view.js, mcp-config.js, voice-pane-view.js). Then About.
+// Drawn with Preact; what it decides is settings-model.js's.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { showDialog } from '../ui/dialog.js';
@@ -371,9 +371,9 @@ export function openSettings(initialTab = 'general', opts = {}) {
     general: buildGeneralPane,
     appearance: buildAppearancePane,
     ...(memory ? { memory: memoryPane(opts) } : {}),
+    ...(store.hasModels ? { models: buildModelsPane } : {}),
     ...(store.canConfigure
       ? {
-          models: buildModelsPane,
           assistant: buildAssistantPane,
           skills: buildSkillsPane,
           mcp: mcpPane(opts),
@@ -383,7 +383,7 @@ export function openSettings(initialTab = 'general', opts = {}) {
       : {}),
     about: buildAboutPane,
   };
-  const ids = tabGroups({ memory, configure: store.canConfigure });
+  const ids = tabGroups({ memory, models: store.hasModels, configure: store.canConfigure });
   const groups = ids.map((group) => group.map((id) => ({ id, label: t(tabLabel(id)), build: builds[id] })));
 
   /** @type {HTMLDialogElement | null} */

@@ -318,8 +318,9 @@ window.lovia = lovia;
   if (info) {
     store.serverInfo = info;
     store.canConfigure = !!info.features?.settings;
+    store.hasModels = !!info.features?.chat_model;
     store.configured = info.configured !== false;
-    // The model chip + first-run setup; a no-op on embedder servers.
+    // The model chip + first-run setup; a no-op unless Settings configures models.
     initModelChip();
     initConfig();
     // The permission-mode chip, where chats may pick one, then the agent's.
@@ -333,7 +334,7 @@ window.lovia = lovia;
     initProjectMcp();
     // The welcome view rendered before /api/info resolved; an unconfigured
     // server replaces it with the setup hero (no session exists yet).
-    if (store.canConfigure && !store.configured) renderEmptyState();
+    if (store.hasModels && !store.configured) renderEmptyState();
   } else {
     initAgentChip(); // an opened chat still syncs to its own agent
   }

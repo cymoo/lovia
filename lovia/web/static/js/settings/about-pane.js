@@ -20,6 +20,6 @@ export function aboutRows(info, configure, config, t) {
     : '.lovia/config.json';
   rows.push([t('cfg.aboutConfig'), file]);
   if (scope?.history) rows.push([t('cfg.aboutHistory'), scope.history]);
-  if (scope?.memory && config?.assistant.memory) rows.push([t('cfg.aboutMemory'), scope.memory]);
+  if (scope?.memory && config?.assistant?.memory) rows.push([t('cfg.aboutMemory'), scope.memory]);
   return rows;
 }

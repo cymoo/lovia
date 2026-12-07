@@ -5,16 +5,26 @@
 // it; the welcome is the server's (its `welcome` block, a deployer's
 // overrides included) and is copied from its template as it is.
 import { render } from '../../vendor/preact.js';
+import { useLayoutEffect, useState } from '../../vendor/preact-hooks.js';
 import { applyStaticI18n, t } from '../core/i18n.js';
 import { store } from '../core/store.js';
+import { cfg } from '../settings/config.js';
+import { setupWords } from '../settings/models-pane.js';
 import { html } from '../ui/preact-html.js';
 
-/** The first-run setup hero's insides. */
+/** The first-run setup hero's insides; the config names its file once loaded. */
 function SetupHero() {
+  const [config, setConfig] = useState(cfg);
+  useLayoutEffect(() => {
+    const off = store.on('config-loaded', () => setConfig(cfg()));
+    setConfig(cfg()); // what loaded before the listener did
+    return off;
+  }, []);
+  const words = setupWords(store.canConfigure, config, t);
   return html`
     <div class="lv-setup-hero-glyph">◈</div>
     <h2>${t('cfg.heroTitle')}</h2>
-    <p>${t('cfg.heroBody')}</p>
+    <p>${words.body}</p>
     <button
       type="button"
       class="lv-btn lv-btn-primary lv-setup-hero-cta"
@@ -22,7 +32,7 @@ function SetupHero() {
     >
       ${t('cfg.heroCta')}
     </button>
-    <div class="lv-setup-hero-alt">${t('cfg.heroAlt')}</div>
+    ${words.alt && html`<div class="lv-setup-hero-alt">${words.alt}</div>`}
   `;
 }
 
@@ -31,9 +41,9 @@ export function renderEmptyState() {
   const transcript = document.getElementById('transcript');
   if (!transcript) return;
   const empty = document.createElement('div');
-  if (store.canConfigure && !store.configured) {
+  if (store.hasModels && !store.configured) {
     // Shown instead of the welcome view until the server has a model to
-    // chat with (CLI default agent only).
+    // chat with (only where Settings configures the models).
     empty.className = 'lv-empty-state lv-setup-hero';
     empty.id = 'empty-state';
     render(html`<${SetupHero} />`, empty);

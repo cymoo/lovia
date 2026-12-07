@@ -1,7 +1,7 @@
 // config.js — the server's config as the page holds it. It exists only when
-// /api/info reports features.settings (the CLI's default agent); embedder
-// servers have none of this. The Settings panes that edit the config are
-// their own modules (models-pane-view.js, search-pane-view.js, …), and the
+// /api/info reports features.chat_model (the CLI's default agent, or
+// create_app with settings_dir); other embedder servers have none of this.
+// The Settings panes that edit the config are their own modules (models-pane-view.js, search-pane-view.js, …), and the
 // composer's model chip, which reads it, is chat/composer/model-chip.js.
 //
 // Data flow: GET /api/config is cached on store.modelConfig (keys arrive
@@ -68,9 +68,9 @@ function _onConfigChanged(data) {
 
 /**
  * Follow the server's config changes. Called from main.js once /api/info
- * resolved; a no-op unless the server reports features.settings.
+ * resolved; a no-op unless the server reports features.chat_model.
  */
 export function initConfig() {
-  if (!store.canConfigure) return;
+  if (!store.hasModels) return;
   store.on('config-changed', _onConfigChanged);
 }

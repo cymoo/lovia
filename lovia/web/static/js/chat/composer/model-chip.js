@@ -1,7 +1,8 @@
 // model-chip.js — the chat's own model, and the composer's chip that shows
-// and picks it. It exists only when /api/info reports features.settings (the
-// CLI's default agent). What a pick means is model-pick.js's, the chip is
-// drawn by model-chip-view.js, and the config it reads is settings/config.js's.
+// and picks it. It exists only when /api/info reports features.chat_model (the
+// CLI's default agent, or create_app with settings_dir). What a pick means is
+// model-pick.js's, the chip is drawn by model-chip-view.js, and the config it
+// reads is settings/config.js's.
 import { api } from '../../core/api.js';
 import { store } from '../../core/store.js';
 import { t } from '../../core/i18n.js';
@@ -237,10 +238,10 @@ function mountChip() {
 
 /**
  * Boot the chip and the chat's own model. Called from main.js once
- * /api/info resolved; a no-op unless the server reports features.settings.
+ * /api/info resolved; a no-op unless the server reports features.chat_model.
  */
 export function initModelChip() {
-  if (!store.canConfigure) return;
+  if (!store.hasModels) return;
   mountChip();
   store.on('config-loaded', () => drawChip());
   store.on('run-start', () => void _runsStarted++);

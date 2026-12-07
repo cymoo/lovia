@@ -570,14 +570,17 @@ body.lv-sidebar-collapsed .lv-sidebar-nav .lv-nav-glyph {
   transition: opacity var(--lv-t-fast);
 }
 .lv-sidebar-resizer:hover::after,
-.lv-sidebar-resizer:focus-visible::after,
 body.lv-sidebar-resizing .lv-sidebar-resizer::after {
   opacity: 0.55;
 }
 /* Focused, a divider shows its line (above), not a ring round its full-height
-   hit strip. */
+   hit strip — in the focus ring's gray, not the hover/drag accent. */
 :is(.lv-sidebar-resizer, .lv-files-resizer):focus-visible {
   outline: none;
+}
+:is(.lv-sidebar-resizer, .lv-files-resizer):focus-visible::after {
+  background: var(--lv-muted);
+  opacity: 1;
 }
 /* The columns follow the pointer, not an easing behind it. */
 body.lv-sidebar-resizing {
@@ -5840,7 +5843,6 @@ details[open] > summary.lv-sched-group-head svg {
   transition: opacity var(--lv-t-fast);
 }
 .lv-files-resizer:hover::after,
-.lv-files-resizer:focus-visible::after,
 body.lv-files-resizing .lv-files-resizer::after {
   opacity: 0.55;
 }

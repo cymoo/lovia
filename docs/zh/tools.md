@@ -150,6 +150,42 @@ async def apply_migration(name: str) -> str:
 - `parallel=` 控制的是**执行**。请求侧的对应项，也就是模型是否可以在同一轮发出
   多个工具调用，是 `ModelSettings.parallel_tool_calls`
   （见 [Provider](providers.md#modelsettings)）。
+- 每个调用（屏障也一样）都在自己的 task 里运行：工具设置的 `ContextVar` 只留在
+  这次调用里，工具里的 `asyncio.current_task()` 也不是运行本身的 task。
+
+## 报告进度
+
+耗时的调用可以在运行中说明进行到哪了。在工具函数体里调用
+`lovia.tools.progress_reporter()`，会得到一个绑定到这次调用的函数：
+
+```python
+from lovia.tools import progress_reporter
+
+@tool
+async def crawl(urls: list[str]) -> str:
+    """抓取每个页面。"""
+    report = progress_reporter()
+    for i, url in enumerate(urls):
+        report(f"fetching {url}", i, len(urls))
+        ...
+    return "done"
+```
+
+每次报告都会变成一个 [`ToolCallProgress`](streaming.md#工具与审批) 事件，并**取代**
+该调用的上一条：`message` 是此刻要展示的内容（自由文本，需要的话可以多行——给出
+整段输出尾部，而不是增量），`progress`、`total` 是可选的计数。Web UI 在调用卡片上
+显示最后一行，[自定义卡片](web-customizing.md)能拿到全部内容。
+
+- 这个函数可以带到工作实际发生的地方：另一个 task、线程（同步工具就在线程里跑）、
+  库的回调。它从不抛异常。
+- 间隔不到 0.25 秒的报告会合并成最新的一条；投递尽力而为——调用返回前一刻的报告
+  可能发不出去。
+- `message` 最多 16,384 个字符，超出时保留尾部。
+- 调用结束后，以及不在运行循环执行的调用里（直接调用工具函数、测试），这个函数
+  什么也不做。
+- 进度不会写进 transcript、checkpoint 或会话。
+
+MCP 工具会把服务器发来的进度通知报告出来（见 [MCP](mcp.md)）。
 
 ## 重试与超时
 

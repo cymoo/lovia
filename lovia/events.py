@@ -189,6 +189,29 @@ class ToolCallStarted(ToolEvent):
 
 
 @dataclass
+class ToolCallProgress(ToolEvent):
+    """How far a running tool call has got, as the tool reported it
+    (:func:`~lovia.tools.progress_reporter`; MCP tools report what their
+    server sends).
+
+    Latest wins: each one replaces the call's previous status — a UI shows
+    the newest, a reconnecting one needs only the newest. ``message`` is free
+    text and may span lines (at most 16,384 characters, keeping the tail);
+    ``progress`` and ``total`` are optional, finite counts.
+
+    Only between the call's :class:`ToolCallStarted` and its
+    :class:`ToolCallCompleted`, at most one per quarter second per call, and
+    best effort: a tool that reports and returns at once may send none.
+    Never written to the transcript, the checkpoint or the session.
+    """
+
+    call: ToolCall
+    message: str = ""
+    progress: float | None = None
+    total: float | None = None
+
+
+@dataclass
 class ToolCallCompleted(ToolEvent):
     """Emitted once a tool call reaches a terminal outcome.
 

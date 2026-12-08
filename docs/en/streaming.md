@@ -81,6 +81,7 @@ turns.
 | Event | Fields | When |
 | --- | --- | --- |
 | `ToolCallStarted` | `call` | just before a tool actually executes |
+| `ToolCallProgress` | `call`, `message`, `progress`, `total` | the running call [reported progress](tools.md#reporting-progress); replaces its previous one |
 | `ToolCallCompleted` | `call`, `result`, `is_error`, `output` | the call reached a terminal outcome |
 | `ToolCallFailed` | `error`, `call` | a non-terminal error scoped to one call (the run continues) |
 | `ApprovalRequired` | `call`, `.approve()` / `.reject()` | a gated tool is waiting for a decision |
@@ -93,6 +94,9 @@ The fine print that UIs get wrong:
 - `ToolCallCompleted.result` is the raw return value (for type-aware
   consumers); `.output` is the rendered string the model actually received.
 - Completions arrive in **completion order**, not request order.
+- `ToolCallProgress` is a state, not a delta: show the newest one per call
+  and drop it at that call's `ToolCallCompleted` (none follows it). At most
+  four a second per call; never stored.
 - `ToolCallFailed` carries the exception for observability; the model sees
   the paired `ToolCallCompleted(is_error=True)` string. Terminal run
   failures are `RunFailed`, never `ToolCallFailed`.

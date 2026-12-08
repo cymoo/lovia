@@ -138,7 +138,8 @@ lovia.registerToolCard('web_search', {
 
 - `tool` 是这次调用的冻结快照：`id`、`key`（这张卡片自己的编号，在页面内唯一——有的服务商会复用 `id`）、`name`、`args`（已解析；超过 256 KB 或无法解析时没有）、
   `status`（`running`、`awaiting` 等待用户、`done`、`error`）、`result`（结束后的输出文本）、
-  `isError`、`images`。它每次变化，卡片的函数都会重新调用。
+  `isError`、`images`，以及 `progress`（运行中调用最新[报告的进度](tools.md#报告进度)，
+  即 `{ message, progress, total }`，没有时为 `null`）。它每次变化，卡片的函数都会重新调用。
 - 工具名的专属卡片优先于 `'*'` 卡片，而且逐个字段回退：只有 `summary` 的卡片仍会用 `'*'` 卡片的
   `render`。
 - 结果本身是 [UI 组件](#ui-组件)的，仍按那个组件绘制；卡片的 `summary` 照样生效。

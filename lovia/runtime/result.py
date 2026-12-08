@@ -158,6 +158,14 @@ class RunHandle:
             raise
         else:
             self._done.set()
+        finally:
+            # Closing this iterator closes the run's stream at once, down to
+            # its running tools, rather than whenever it is collected. (A
+            # bare ``break`` leaves the iterator open until then: close it,
+            # e.g. with ``contextlib.aclosing``, to stop the run promptly.)
+            close = getattr(self._stream, "aclose", None)
+            if close is not None:
+                await close()
 
     async def result(self) -> RunResult:
         """Return the final :class:`RunResult`, driving the stream if needed."""

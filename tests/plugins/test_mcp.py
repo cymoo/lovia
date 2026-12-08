@@ -246,14 +246,18 @@ class FakeSession:
         self._error = error
         self.list_calls = 0
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.progress_callbacks: list[Any] = []
 
     async def list_tools(self, *, params: Any = None) -> SimpleNamespace:
         self.list_calls += 1
         idx = 0 if params is None else int(params.cursor)
         return self._pages[idx]
 
-    async def call_tool(self, name: str, args: dict[str, Any]) -> SimpleNamespace:
+    async def call_tool(
+        self, name: str, args: dict[str, Any], progress_callback: Any = None
+    ) -> SimpleNamespace:
         self.calls.append((name, args))
+        self.progress_callbacks.append(progress_callback)
         if self._error is not None:
             raise self._error
         out = self._results.get(name, _result([_text(f"{name}-ok")]))
@@ -987,6 +991,39 @@ async def test_a_run_outlives_a_stdio_server_that_dies_mid_call() -> None:
     assert outputs["c2"][1]
     # The server stays gone for the rest of the run.
     assert outputs["c3"][1] and "may or may not have taken effect" in outputs["c3"][0]
+
+
+async def test_a_servers_progress_notifications_become_progress_events() -> None:
+    from lovia import Agent, Runner, events
+    from lovia.testing import ScriptedProvider, call, text
+
+    script = Path(__file__).with_name("mcp_stub_server.py")
+    server = MCPServerStdio(command=sys.executable, args=[str(script)])
+    provider = ScriptedProvider(
+        [call("add", {"a": 2, "b": 3, "progress": True}, call_id="c1"), text("done")]
+    )
+    agent = Agent(name="a", model=provider, plugins=[MCP(server)])
+
+    async def run() -> list[events.Event]:
+        return [ev async for ev in Runner.stream(agent, "go")]
+
+    seen = await asyncio.wait_for(run(), timeout=30)
+
+    progress = [ev for ev in seen if isinstance(ev, events.ToolCallProgress)]
+    assert [(p.call.id, p.message, p.progress, p.total) for p in progress] == [
+        ("c1", "halfway", 1, 2)
+    ]
+    kinds = [type(ev).__name__ for ev in seen if isinstance(ev, events.ToolEvent)]
+    assert kinds == ["ToolCallStarted", "ToolCallProgress", "ToolCallCompleted"]
+
+
+async def test_no_progress_is_asked_for_outside_a_run() -> None:
+    session = FakeSession(pages=[_page([_tool("echo")], None)])
+    conn = await _loaded(session)
+    tool = conn.tools()[0]
+    await run_tool(tool, {}, _ctx())  # a tool call made by hand, not by a run
+    await conn.call("echo", {})
+    assert session.progress_callbacks == [None, None]
 
 
 async def test_a_stdio_server_starts_in_its_cwd() -> None:

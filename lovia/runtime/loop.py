@@ -24,9 +24,9 @@ import logging
 import time
 import uuid
 from collections import Counter
-from contextlib import AsyncExitStack, suppress
+from contextlib import AsyncExitStack, aclosing, suppress
 from dataclasses import asdict, dataclass, field
-from typing import Any, AsyncIterator, Awaitable, Callable
+from typing import Any, AsyncGenerator, AsyncIterator, Awaitable, Callable
 
 from .. import events
 from .checkpoint import CheckpointWriter
@@ -58,6 +58,7 @@ from ..guardrails import InputGuardrail, input_rejection, output_verdict
 from ..log_config import CURRENT_AGENT
 from ..hooks import dispatch
 from ..steering import Mailbox
+from ..tools.progress import ProgressSlot, _slot as _progress_slot
 from ..transcript import (
     AssistantTextEntry,
     InputEntry,
@@ -254,8 +255,11 @@ class RunLoop:
         token = CURRENT_AGENT.set(agent.name)
         try:
             with run_span(tracer, agent=agent.name, run_id=self.run_id) as span:
-                async for ev in self._stream_inner(tracer, span):
-                    yield ev
+                # Closed with this stream, down to the tool phase: a consumer
+                # closing it stops the tools then and there (see _tool_phase).
+                async with aclosing(self._stream_inner(tracer, span)) as inner:
+                    async for ev in inner:
+                        yield ev
         finally:
             # reset() raises if the generator is finalized from a different
             # task than the one that started it; the stale tag is cosmetic.
@@ -347,7 +351,7 @@ class RunLoop:
 
     async def _stream_inner(
         self, tracer: Tracer, span: Span
-    ) -> AsyncIterator[events.Event]:
+    ) -> AsyncGenerator[events.Event, None]:
         async with AsyncExitStack() as resources:
             completed = await self._resolve_resume()
             span.set_attribute(
@@ -426,8 +430,11 @@ class RunLoop:
 
                 output: object = _UNSET
                 if self.resume_from is not None:
-                    async for ev in self._drain_pending_calls(state, processor, tracer):
-                        yield ev
+                    async with aclosing(
+                        self._drain_pending_calls(state, processor, tracer)
+                    ) as drained:
+                        async for ev in drained:
+                            yield ev
                     if state.direct:
                         output = _direct_answer(state)
                 if state.candidate_start is not None:
@@ -570,10 +577,13 @@ class RunLoop:
                     await self.checkpoints.save_running(state)
 
                     if assistant.tool_calls:
-                        async for ev in self._tool_phase(
-                            state, processor, assistant.tool_calls, tracer
-                        ):
-                            yield ev
+                        async with aclosing(
+                            self._tool_phase(
+                                state, processor, assistant.tool_calls, tracer
+                            )
+                        ) as phase:
+                            async for ev in phase:
+                                yield ev
                         direct = _direct_answer(state)
                         if direct is not None:
                             async for ev in self._settle_direct(state, direct):
@@ -940,7 +950,7 @@ class RunLoop:
         state: RunState,
         processor: ToolCallProcessor,
         tracer: Tracer,
-    ) -> AsyncIterator[events.Event]:
+    ) -> AsyncGenerator[events.Event, None]:
         """Finish the turn a resumed snapshot was interrupted in.
 
         The interrupted turn already streamed its model output in the
@@ -969,8 +979,11 @@ class RunLoop:
             yield await self._emit(
                 state, events.TurnStarted(agent=state.agent, turn=state.turns)
             )
-            async for ev in self._tool_phase(state, processor, pending, tracer):
-                yield ev
+            async with aclosing(
+                self._tool_phase(state, processor, pending, tracer)
+            ) as phase:
+                async for ev in phase:
+                    yield ev
         answer = _direct_answer(state)
         if answer is not None:
             async for ev in self._settle_direct(state, answer):
@@ -1266,7 +1279,7 @@ class RunLoop:
         processor: ToolCallProcessor,
         calls: list[ToolCall],
         tracer: Tracer,
-    ) -> AsyncIterator[events.Event]:
+    ) -> AsyncGenerator[events.Event, None]:
         """Execute one turn's tool calls, concurrently where allowed.
 
         Two-phase per call: ``preflight`` (cancel/budget, lookup, argument
@@ -1333,22 +1346,39 @@ class RunLoop:
                         yield ev
                     if batch.suspended is not None:
                         break  # left pending with the call that put it off
-                    async for ev in processor.execute(
-                        call, tool, args, state=state, tracer=tracer, held=outcome.held
-                    ):
-                        yield await self._emit(state, ev)
-                    # Persist after each tool result so a crash mid
-                    # tool-execution can resume by draining the calls that
-                    # still have no matching result.
-                    await self.checkpoints.save_running(state)
-                else:
                     gen = processor.execute(
                         call, tool, args, state=state, tracer=tracer, held=outcome.held
                     )
-                    batch.active += 1
-                    # create_task copies the current context, so the
-                    # ContextVar-based tracer depth nests per task.
-                    batch.tasks.append(asyncio.create_task(_pump(gen, batch.queue)))
+                    # Its start goes out from here, as before (a stop during
+                    # the start hooks runs nothing); the call itself then runs
+                    # in a task like a parallel one, so its progress can reach
+                    # the consumer while it runs, and the drain below waits
+                    # for it alone. Its result keeps the barrier's cadence:
+                    # saved, with no cancel check after it.
+                    started = await anext(gen)
+                    try:
+                        yield await self._emit(state, started)
+                    except BaseException:
+                        await gen.aclose()
+                        raise
+                    _spawn(batch, gen, call)
+                    async for ev in self._drain_batch(
+                        state, batch, wait=True, cancel_check=False
+                    ):
+                        yield ev
+                else:
+                    _spawn(
+                        batch,
+                        processor.execute(
+                            call,
+                            tool,
+                            args,
+                            state=state,
+                            tracer=tracer,
+                            held=outcome.held,
+                        ),
+                        call,
+                    )
 
             async for ev in self._drain_batch(state, batch, wait=True):
                 yield ev
@@ -1393,14 +1423,26 @@ class RunLoop:
                         )
 
     async def _drain_batch(
-        self, state: RunState, batch: _ToolBatch, *, wait: bool
+        self,
+        state: RunState,
+        batch: _ToolBatch,
+        *,
+        wait: bool,
+        cancel_check: bool = True,
     ) -> AsyncIterator[events.Event]:
         """Surface queued events from the batch's in-flight tool tasks.
 
-        ``wait=False``: pop whatever is ready and return (the between-calls
-        sweep). ``wait=True``: block until every spawned pump has ended (the
-        barrier / end-of-batch drain) — when ``batch.active`` hits zero the
-        queue is exhausted, since nothing enqueues after the last marker.
+        ``wait=False``: pop what was ready when it began and return (the
+        between-calls sweep — bounded, so a call that keeps reporting
+        progress cannot hold off the next call's start). ``wait=True``: block
+        until every spawned pump has ended (the barrier / end-of-batch drain)
+        — when ``batch.active`` hits zero the queue is exhausted, since
+        nothing enqueues after the last marker (a progress slot is closed
+        before its call's result is queued). ``cancel_check=False`` keeps a
+        barrier call's cadence: no cancel check after its result.
+
+        A queued :class:`ProgressSlot` becomes a ``ToolCallProgress`` from its
+        latest report — neither a checkpoint save nor a cancel point.
 
         This is the batch's single serialization point: every event reaches
         hooks and the consumer here (``_emit`` + yield, in queue order), and
@@ -1411,7 +1453,12 @@ class RunLoop:
         teardown of the surviving tasks belongs to ``_tool_phase``'s
         ``finally``, so abandoning this generator mid-drain is safe.
         """
+        left = None if wait else batch.queue.qsize()
         while batch.active > 0 or not batch.queue.empty():
+            if left is not None:
+                if left <= 0:
+                    return
+                left -= 1
             if wait:
                 item = await batch.queue.get()
             else:
@@ -1419,6 +1466,10 @@ class RunLoop:
                     item = batch.queue.get_nowait()
                 except asyncio.QueueEmpty:
                     return
+            if isinstance(item, ProgressSlot):
+                if (progress := item.take()) is not None:
+                    yield await self._emit(state, progress)
+                continue
             if isinstance(item, _PumpEnded):
                 batch.active -= 1
                 if isinstance(item.error, RunSuspended):
@@ -1437,7 +1488,8 @@ class RunLoop:
                 # checked the token before each call; check after each
                 # completed result so a mid-batch cancel() stops the batch at
                 # the next result instead of the next turn.
-                self.cancel_token.check()
+                if cancel_check:
+                    self.cancel_token.check()
 
     async def _settle_answer(
         self,
@@ -2055,7 +2107,7 @@ class _PumpEnded:
 class _ToolBatch:
     """Drain state for one turn's tool batch (single consumer: the loop)."""
 
-    queue: "asyncio.Queue[events.Event | _PumpEnded]" = field(
+    queue: "asyncio.Queue[events.Event | _PumpEnded | ProgressSlot]" = field(
         default_factory=asyncio.Queue
     )
     tasks: list["asyncio.Task[None]"] = field(default_factory=list)
@@ -2068,9 +2120,26 @@ class _ToolBatch:
     suspended: RunSuspended | None = None
 
 
+def _spawn(
+    batch: _ToolBatch, gen: AsyncGenerator[events.Event, None], call: ToolCall
+) -> None:
+    """Run one execute() generator in a pump task, with the call's progress
+    slot bound: create_task copies the current context, so the tool finds
+    the slot (:func:`~lovia.tools.progress_reporter`) and the ContextVar-based
+    tracer depth nests per task."""
+    slot = ProgressSlot(call, batch.queue, asyncio.get_running_loop())
+    token = _progress_slot.set(slot)
+    try:
+        batch.tasks.append(asyncio.create_task(_pump(gen, batch.queue, slot)))
+    finally:
+        _progress_slot.reset(token)
+    batch.active += 1
+
+
 async def _pump(
-    gen: AsyncIterator[events.Event],
-    queue: "asyncio.Queue[events.Event | _PumpEnded]",
+    gen: AsyncGenerator[events.Event, None],
+    queue: "asyncio.Queue[events.Event | _PumpEnded | ProgressSlot]",
+    slot: ProgressSlot,
 ) -> None:
     """Drive one execute() generator, forwarding its events into ``queue``.
 
@@ -2081,13 +2150,19 @@ async def _pump(
     points are inside the generator (i.e. inside the tool) — a teardown
     ``cancel()`` can only land there, where execute()'s exception structure
     already leaves no bogus result entry behind.
+
+    The call's progress slot closes before its result is queued, so no
+    progress event follows the result.
     """
     error: BaseException | None = None
     try:
         async for ev in gen:
+            if isinstance(ev, events.ToolCallCompleted):
+                slot.close()
             queue.put_nowait(ev)
     except BaseException as exc:  # noqa: BLE001 — forwarded via the marker
         error = exc
+    slot.close()
     queue.put_nowait(_PumpEnded(error=error))
 
 

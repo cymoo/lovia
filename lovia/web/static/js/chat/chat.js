@@ -49,8 +49,10 @@ import {
   STALE_TOOLS,
   buildToolNode,
   findPendingToolNode,
+  clearToolProgress,
   findToolNode,
   refreshTool,
+  setToolProgress,
   setToolResult,
   setToolStatus,
   toolKey,
@@ -1808,6 +1810,15 @@ async function applyEvent({ event, data }, stream) {
       if (data.name === QUESTION_TOOL) appendQuestion(data);
       break;
 
+    case 'tool_progress':
+      // The latest replaces the one before; the result clears it.
+      setToolProgress(store.toolNodes.get(data.id), {
+        message: data.message,
+        progress: data.progress,
+        total: data.total,
+      });
+      break;
+
     case 'tool_result': {
       // A finished shell command — or a background process observed via a
       // poll/kill — may have created/edited files we can't see individually;
@@ -1887,6 +1898,7 @@ async function applyEvent({ event, data }, stream) {
       // The run stops at this call (a card or a question nobody answered in
       // time) and the stream ends with no `done`: neither a dropped
       // connection to recover nor a reply to follow up on (noteEvent).
+      setToolProgress(store.toolNodes.get(data.id), null); // waiting, not running
       if (!suspendApproval(data.id) && !suspendQuestion(data.id)) {
         noteToolWaiting(data.id);
       }
@@ -2328,6 +2340,10 @@ async function showStream(
  *   send's own text (runStream), restored when nothing persisted.
  */
 function settleStream(stream, how, { sessionId, message }) {
+  // Whatever ended the stream, nothing it showed is running any more; a
+  // reconnect replays the progress of calls that still are.
+  const transcript = document.getElementById('transcript');
+  if (transcript) clearToolProgress(transcript);
   if (store.body && store.rawText) {
     store.body.dataset.raw = store.rawText; // store raw markdown for copy
     flushRender(true);

@@ -366,6 +366,57 @@ async def test_reattach_replays_a_retry_only_while_it_is_current() -> None:
 
 
 @pytest.mark.asyncio
+async def test_reattach_replays_a_running_calls_latest_progress_only() -> None:
+    from lovia.tools import progress_reporter
+    from lovia.tools.progress import PROGRESS_INTERVAL
+
+    reported, release = asyncio.Event(), asyncio.Event()
+
+    @tool
+    async def build() -> str:
+        """Report twice, then wait for the test."""
+        report = progress_reporter()
+        report("step 1", 1, 2)
+        await asyncio.sleep(PROGRESS_INTERVAL + 0.1)
+        report("step 2\nlinking", 2, 2)
+        await asyncio.sleep(PROGRESS_INTERVAL + 0.1)
+        reported.set()
+        await release.wait()
+        return "built"
+
+    provider = ScriptedProvider([call("build", {}, call_id="c1"), text("done")])
+    async with _client(_app(Agent(name="bot", model=provider, tools=[build]))) as ac:
+        t0, live = _spawn(
+            ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"}
+        )
+        await asyncio.wait_for(reported.wait(), timeout=5)
+        t1, during = _spawn(ac, "/api/chat/reconnect", params={"session_id": "s1"})
+        await asyncio.sleep(0.1)
+        release.set()
+        await asyncio.wait_for(asyncio.gather(t0, t1), timeout=5)
+        t2, after = _spawn(ac, "/api/chat/reconnect", params={"session_id": "s1"})
+        await asyncio.wait_for(t2, timeout=5)
+    frames = _parse_sse("\n".join(live))
+    assert [d["message"] for e, d in frames if e == "tool_progress"] == [
+        "step 1",
+        "step 2\nlinking",
+    ]
+    replayed = _parse_sse("\n".join(during))
+    assert [d for e, d in replayed if e == "tool_progress"][0] == {
+        "id": "c1",
+        "message": "step 2\nlinking",
+        "progress": 2,
+        "total": 2,
+    }
+    kinds = [e for e, _ in replayed]
+    assert kinds.count("tool_progress") == 1
+    assert kinds.index("tool_call") < kinds.index("tool_progress")
+    assert kinds.index("tool_progress") < kinds.index("tool_result")
+    # Over: nothing of it is replayed.
+    assert "tool_progress" not in [e for e, _ in _parse_sse("\n".join(after))]
+
+
+@pytest.mark.asyncio
 async def test_detached_approval_blocks_then_resolves_on_reattach() -> None:
     @tool(permission="ask")
     async def sensitive() -> str:

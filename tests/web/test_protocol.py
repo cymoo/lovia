@@ -205,6 +205,7 @@ def _every_chat_event() -> list[events.Event | LegFrame]:
         events.UserMessageInjected(content="x", turn=1, token="t1"),
         events.InputRejected(token="t2", origin="user", reason="no", turn=1),
         events.ToolCallStarted(call=call),
+        events.ToolCallProgress(call=call, message="x", progress=1, total=2),
         events.ToolCallCompleted(call=call, result="ok", output="ok"),
         events.ToolCallCompleted(
             call=call,

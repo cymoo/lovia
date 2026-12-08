@@ -72,7 +72,9 @@ function makeGroup(open = false) {
     `<span class="lv-activity-icon">${icon('triangle-alert', { size: 14 })}</span>` +
     '<span class="lv-activity-label"></span>' +
     // The latest step, shown in the label's place while the run works.
-    '<span class="lv-activity-now"></span>';
+    '<span class="lv-activity-now"></span>' +
+    // That step's progress, if it reports any (render/tools.js).
+    '<span class="lv-activity-progress"></span>';
   const steps = document.createElement('div');
   steps.className = 'lv-activity-steps';
   group.append(summary, steps);
@@ -112,6 +114,8 @@ function relabel(group) {
   // to "Thinking…" every model turn. The spinner says the run still works.
   const latest = [...kids].reverse().find((n) => /** @type {HTMLElement} */ (n).dataset.tool) ?? kids[kids.length - 1];
   if (now && latest) now.textContent = stepLine(latest);
+  const progress = group.querySelector('.lv-activity-progress');
+  if (progress) progress.textContent = latest?.querySelector(':scope > summary > .lv-tool-progress')?.textContent ?? '';
 }
 
 /**

@@ -159,7 +159,9 @@ lovia.registerToolCard('web_search', {
   unique in the page — some providers reuse `id`s), `name`, `args` (parsed; absent
   when over 256 KB or unparsable), `status` (`running`, `awaiting` the user,
   `done`, `error`), `result` (the output text, once settled), `isError`,
-  `images`. A card's functions run again whenever it changes.
+  `images`, and `progress` (the latest [reported progress](tools.md#reporting-progress)
+  of a running call — `{ message, progress, total }` — else `null`). A card's
+  functions run again whenever it changes.
 - The card for a tool's name wins over the `'*'` card, field by field: a card
   with only `summary` still gets the `'*'` card's `render`.
 - A result that is itself a [UI component](#ui-components) keeps drawing as

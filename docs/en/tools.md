@@ -174,6 +174,47 @@ The details that matter in practice:
 - `parallel=` controls *execution*. The request-side twin — whether the
   model may *emit* several calls per turn — is
   `ModelSettings.parallel_tool_calls` ([Providers](providers.md#modelsettings)).
+- Every call, barrier or not, runs in a task of its own: a `ContextVar` a
+  tool sets stays with that call, and `asyncio.current_task()` inside a tool
+  is not the run's task.
+
+## Reporting progress
+
+A long call can say how far it has got while it runs.
+`lovia.tools.progress_reporter()`, called in the tool's body, returns a
+function bound to that call:
+
+```python
+from lovia.tools import progress_reporter
+
+@tool
+async def crawl(urls: list[str]) -> str:
+    """Fetch every page."""
+    report = progress_reporter()
+    for i, url in enumerate(urls):
+        report(f"fetching {url}", i, len(urls))
+        ...
+    return "done"
+```
+
+Each report becomes a [`ToolCallProgress`](streaming.md#tools-and-approval)
+event that **replaces** the call's previous one: `message` is what to show
+now (free text, several lines if need be — a whole tail of output, not a
+delta), `progress` and `total` are optional counts. The web UI shows the last
+line on the call's card, and a [custom card](web-customizing.md) gets all of
+it.
+
+- The function can go wherever the work is: another task, a thread (a sync
+  tool runs in one), a library's callback. It never raises.
+- Reports closer than a quarter second apart merge into the latest; delivery
+  is best effort — one made just before the call returns may never be sent.
+- `message` is held to 16,384 characters, keeping its tail.
+- After the call has ended, and outside a call the run loop executes (a tool
+  function called directly, a test), the function does nothing.
+- Progress is never written to the transcript, the checkpoint or the session.
+
+MCP tools report what their server sends as progress notifications
+([MCP](mcp.md)).
 
 ## Retries and timeouts
 

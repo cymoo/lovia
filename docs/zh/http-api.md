@@ -315,6 +315,7 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 | `user_injected` | `{content, turn, origin, token}`：`origin` 是[谁产生的](cancellation.md#输入是谁产生的)——`"user"`，或后台任务报告的 `"subagent"`、定时任务触发的 `"scheduler"`。`token` 是这条消息的 id：`/api/chat/inject` 返回的或由调用方给定的 `id` |
 | `input_rejected` | `{token, origin, reason, turn}`：[输入护栏](guardrails.md)拒绝了一条排队的消息。消息被丢弃，Run 继续；这个帧不带内容，`token` 说明是哪一条 |
 | `tool_call` | `{id, name, arguments}`：`arguments` 是原始 JSON 字符串 |
+| `tool_progress` | `{id, message, progress, total}`：运行中的调用 `id` 进行到哪了（[工具进度](tools.md#报告进度)）。每条取代该调用的上一条；`tool_result` 之后不会再来。`message` 是自由文本，可以多行（最多 16,384 个字符）；`progress`、`total` 为数字或 `null` |
 | `tool_result` | `{id, name, result, is_error, images?, arguments?, task?}`：`images` 列出 `{index, mime_type}`，图片本身通过 `GET /api/sessions/{id}/tool-images/{call_id}/{index}` 获取。出错时带上该调用的 `arguments`：没开始执行就被拒绝的调用（被规则拒绝、工具不存在、参数格式错误等）不会先发 `tool_call`。`task` 是这次调用启动或续跑的子任务的 `spawn_id`（`spawn_subagent`、`send_to_subagent`）；会话的 `tool` 消息里也有 |
 | `todo` | `{call_id, name, todos}`：结构化 todo 更新，替代该调用的 `tool_result` |
 | `approval_required` | `{id, name, arguments, reason, scopes, granted, expires_at}` → 通过 `POST /api/chat/approve` 回答。`reason` 是为什么要问（除了“不在允许清单上”之外没什么特别时为空）；`scopes` 是“总是允许”会放开的范围——全部列出、一起记住（`[]` = 不提供）；`granted` 为 true 表示已有授权替用户答了——显示一行提示而不是卡片；`expires_at`（epoch 秒，`null` = 不过期）是无人回答时不再在线等待的时刻：运行就此暂停 |
@@ -352,7 +353,7 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 
 聊天流不使用 Last-Event-Id。连接中断后，客户端重新 POST `/api/chat/reconnect`，会依次收到
 最新的 `snapshot`、当前 Turn 的事件回放和后续实时事件；尚未处理的 `approval_required`
-也会重放。如果客户端处理过慢导致连接关闭，恢复方式相同。以 `:` 开头的注释行是保活信号，
+也会重放，仍在运行的每个调用再补一条最新的 `tool_progress`。如果客户端处理过慢导致连接关闭，恢复方式相同。以 `:` 开头的注释行是保活信号，
 应直接忽略。
 
 何时重连：对话的 `GET /api/sessions/{id}` 带有非空的 `active_run_id` 时，说明有 run 在跑；

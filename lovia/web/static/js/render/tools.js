@@ -24,6 +24,7 @@ import { store } from '../core/store.js';
 import {
   TOOL_CARD_KIND,
   argEchoed,
+  progressLine,
   toolCardChain,
   toolCardField,
   toolInfo,
@@ -46,6 +47,8 @@ import { cloneTemplate, escapeHtml, highlightIn } from '../core/util.js';
  * @property {string | undefined} result Undefined until the call settles.
  * @property {boolean} isError
  * @property {any[] | undefined} images
+ * @property {LoviaToolProgress | null} progress The running call's latest
+ *   progress; null when it has reported none, or has ended.
  */
 
 // Tools whose `path` argument points into the agent's workspace — their cards
@@ -294,6 +297,7 @@ export function buildToolNode(call) {
     result: undefined,
     isError: false,
     images: undefined,
+    progress: null,
   });
   node.dataset.status = 'running';
   applySummary(node);
@@ -325,6 +329,55 @@ export function setToolStatus(node, status) {
   state.status = status;
   node.dataset.status = status;
   refreshTool(node, true);
+}
+
+/**
+ * Show how far a running call has got — the latest `tool_progress` replaces
+ * the one before — or, with null, that nothing is going on. A settled card
+ * takes none. Its registered card draws again with it (`tool.progress`).
+ * @param {HTMLElement | null | undefined} node
+ * @param {LoviaToolProgress | null} progress
+ */
+export function setToolProgress(node, progress) {
+  const state = node && states.get(node);
+  if (!node || !state || (progress && state.result !== undefined)) return;
+  if (!progress && !state.progress) return;
+  state.progress = progress;
+  drawProgress(node, progress);
+  refreshTool(node, true);
+}
+
+/**
+ * Clear the progress of every card under `root` still showing some: the
+ * stream that brought it has ended, and a reconnect replays what is current.
+ * @param {ParentNode} root
+ */
+export function clearToolProgress(root) {
+  for (const el of root.querySelectorAll('.lv-tool[data-progress]')) {
+    setToolProgress(/** @type {HTMLElement} */ (el), null);
+  }
+}
+
+/**
+ * @param {HTMLElement} node
+ * @param {LoviaToolProgress | null} progress
+ */
+function drawProgress(node, progress) {
+  if (progress) node.dataset.progress = '';
+  else delete node.dataset.progress;
+  const text = progressLine(progress);
+  const summary = node.querySelector('summary');
+  let row = summary?.querySelector(':scope > .lv-tool-progress');
+  if (!text) {
+    row?.remove();
+    return;
+  }
+  if (!row) {
+    row = document.createElement('span');
+    row.className = 'lv-tool-progress';
+    summary?.appendChild(row);
+  }
+  row.textContent = text;
 }
 
 /**
@@ -528,7 +581,11 @@ function syncToolUi(node, live) {
     delete node.dataset.ui;
     return;
   }
-  node.dataset.ui = comp.kind === TOOL_CARD_KIND ? 'card' : 'envelope';
+  const kind = comp.kind === TOOL_CARD_KIND ? 'card' : 'envelope';
+  // Opened as it first shows, not on every redraw (each progress report is
+  // one): a card the user folded stays folded.
+  const opening = !el || node.dataset.ui !== kind;
+  node.dataset.ui = kind;
   liftStep(node); // the component is the payload: out of a folded group, before it mounts
   if (!el) {
     el = document.createElement('div');
@@ -536,7 +593,7 @@ function syncToolUi(node, live) {
     box.before(el); // outside the box, clear of its hover actions
   }
   node.classList.add('lv-tool--ui');
-  node.open = true; // the component IS the payload, like the image strip
+  if (opening) node.open = true; // the component IS the payload, like the image strip
   if (!node.querySelector('.lv-tool-source')) {
     const src = toolActionBtn('code', t('tool.source'));
     src.classList.add('lv-tool-source');
@@ -636,7 +693,9 @@ export function setToolResult(node, result, isError, images, live = false, task)
     state.isError = isError;
     state.images = images;
     state.status = isError ? 'error' : 'done';
+    state.progress = null;
   }
+  drawProgress(node, null);
   node.dataset.status = isError ? 'error' : 'done';
   renderToolImages(node, images);
   refreshTool(node, live);

@@ -54,7 +54,8 @@ print(agent.run_sync("我的订单 A-1042 到哪了？").output)
 循环之上的能力，每一项都只需几行代码：
 
 - [**工具**](https://cymoo.github.io/lovia/zh/tools/)来自带类型的函数，并发执行，结果可以原样作为回答
-  （[`return_direct`](https://cymoo.github.io/lovia/zh/tools/#结果直接作为回答return_direct)）；
+  （[`return_direct`](https://cymoo.github.io/lovia/zh/tools/#结果直接作为回答return_direct)），
+  运行中还能[报告进度](https://cymoo.github.io/lovia/zh/tools/#报告进度)；
   [**结构化输出**](https://cymoo.github.io/lovia/zh/structured-output/)直接校验成 Pydantic 模型。
 - [**多 Agent**](https://cymoo.github.io/lovia/zh/multi-agent/)：agent-as-tool，
   或者在后台运行、稍后汇报、必要时中途给父 Agent 发消息、还能被追问的子 Agent——从零开始，或从当前对话 fork 出来，每个任务还可以另选模型。

@@ -138,6 +138,20 @@ interface LoviaToolInfo {
   readonly result: string | undefined;
   readonly isError: boolean;
   readonly images: any[] | undefined;
+  /**
+   * How far the running call has got, as its tool last reported; null before
+   * its first report and once the call has ended. Each report draws the card
+   * again (at most four a second).
+   */
+  readonly progress: LoviaToolProgress | null;
+}
+
+/** A running call's latest progress (the `tool_progress` frame). */
+interface LoviaToolProgress {
+  /** Free text, possibly several lines (at most 16,384 characters). */
+  readonly message: string;
+  readonly progress: number | null;
+  readonly total: number | null;
 }
 
 /** How a tool's card reads (`lovia.registerToolCard`): one field at least. */

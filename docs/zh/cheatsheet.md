@@ -83,6 +83,7 @@ result = await Runner.run(agent, [photo])
 `@tool` 根据函数签名、docstring、`Annotated` 和 Pydantic `Field` 生成 schema。
 同一轮的多个调用并发执行；`parallel=False` 让工具成为屏障；`return_direct=True`
 让单独一次调用的结果原样成为 run 的回答。`fence()` 把抓取来的文本标记为素材而不是指令。
+`progress_reporter()` 让运行中的工具报告进度（`ToolCallProgress`）。
 
 ```python
 from typing import Annotated

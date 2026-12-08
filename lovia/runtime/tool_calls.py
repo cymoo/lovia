@@ -30,7 +30,7 @@ import inspect
 import json
 import logging
 from dataclasses import dataclass, field, replace
-from typing import Any, AsyncIterator
+from typing import Any, AsyncGenerator, AsyncIterator
 
 from .. import events
 from ..approvals import (
@@ -398,7 +398,7 @@ class ToolCallProcessor:
         state: RunState,
         tracer: Tracer,
         held: bool = False,
-    ) -> AsyncIterator[events.Event]:
+    ) -> AsyncGenerator[events.Event, None]:
         """Run one preflighted call to its terminal outcome.
 
         ``ToolCallStarted``, the invocation inside a ``tool_call_span``,

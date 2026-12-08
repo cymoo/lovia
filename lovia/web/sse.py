@@ -99,6 +99,15 @@ class ToolCallData(TypedDict):
     arguments: str
 
 
+class ToolProgressData(TypedDict):
+    """A running call's latest progress: replaces the one before it."""
+
+    id: str
+    message: str  # free text, may span lines (≤ 16,384 characters)
+    progress: float | None
+    total: float | None
+
+
 class ApprovalRequiredData(TypedDict):
     id: str
     name: str
@@ -313,6 +322,7 @@ CHAT_EVENTS: dict[str, type] = {
     "user_injected": UserInjectedData,
     "input_rejected": InputRejectedData,
     "tool_call": ToolCallData,
+    "tool_progress": ToolProgressData,
     "tool_result": ToolResultData,
     "todo": TodoData,
     "approval_required": ApprovalRequiredData,
@@ -630,6 +640,16 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         return frame(
             "tool_call",
             ToolCallData(id=ev.call.id, name=ev.call.name, arguments=ev.call.arguments),
+        )
+    if isinstance(ev, events.ToolCallProgress):
+        return frame(
+            "tool_progress",
+            ToolProgressData(
+                id=ev.call.id,
+                message=ev.message,
+                progress=ev.progress,
+                total=ev.total,
+            ),
         )
     if isinstance(ev, events.ToolCallCompleted):
         # A todo-plugin result is a structured list[Todo]; surface it as a

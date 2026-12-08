@@ -457,6 +457,8 @@ class RunController:
         self._admitted = False
         self.current_turn_entries: list[TranscriptEntry] = []
         self.in_flight_buffer: list[events.Event | LegFrame] = []
+        # Calls whose progress may be in the buffer: the rest skip its scan.
+        self._reporting: set[str] = set()
         self.pending_approval: ApprovalAsked | None = None
         # The call id a mode switch settled (recheck_pending): its card says
         # the permission mode decided, not a person.
@@ -931,6 +933,15 @@ class RunController:
             self.turns = ev.turn
             self.in_flight_buffer = []
             self.current_turn_entries = []
+        # A call's progress is current only until the next one, its result,
+        # or the run's end: a re-attach replays the latest per running call.
+        if isinstance(ev, (events.ToolCallProgress, events.ToolCallCompleted)):
+            self._drop_progress(ev.call.id)
+        elif isinstance(ev, (events.RunCompleted, events.RunFailed)):
+            self._drop_progress()
+        if isinstance(ev, events.ToolCallProgress):
+            self.in_flight_buffer.append(ev)
+            self._reporting.add(ev.call.id)
         if isinstance(
             ev,
             (
@@ -984,6 +995,24 @@ class RunController:
                 if not isinstance(e, (events.TextDelta, events.ReasoningDelta))
             ]
 
+    def _drop_progress(self, call_id: str | None = None) -> None:
+        """Take a call's buffered progress out (every call's, without one).
+        A new list, never an edit in place: an attach holds a copy of it."""
+        if call_id is None:
+            if not self._reporting:
+                return
+            self._reporting.clear()
+        elif call_id in self._reporting:
+            self._reporting.discard(call_id)
+        else:
+            return
+        self.in_flight_buffer = [
+            e
+            for e in self.in_flight_buffer
+            if not isinstance(e, events.ToolCallProgress)
+            or (call_id is not None and e.call.id != call_id)
+        ]
+
     def open_call(self) -> ToolCall | None:
         """The tool call under way, the newest of several; None between calls."""
         started: list[ToolCall] = []
@@ -1008,6 +1037,8 @@ class RunController:
         self.hub.publish(ev)
 
     def _publish_frame(self, frame: LegFrame) -> None:
+        if isinstance(frame, Suspended):
+            self._drop_progress(frame.call_id)  # the call waits: not running
         # Buffered like the run's own events: a re-attach replays the card
         # and how it was settled, so it never shows a decided card as open.
         self.in_flight_buffer.append(frame)

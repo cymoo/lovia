@@ -2519,7 +2519,8 @@ body.lv-view-open #files-btn {
 }
 /* The chevron follows the words, not the far edge of the column. */
 .lv-activity-label,
-.lv-activity-now {
+.lv-activity-now,
+.lv-activity-progress {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -2527,15 +2528,20 @@ body.lv-view-open #files-btn {
   white-space: nowrap;
   font-size: 12.5px;
 }
-.lv-activity-now {
+.lv-activity-now,
+.lv-activity-progress {
   display: none;
+}
+.lv-activity-progress {
+  font-size: 12px;
+  opacity: 0.8;
 }
 /* While its run works — the reply streams and no text follows it yet — a
    folded group names its latest step in place of the digest (activity.js). */
 .lv-turn.lv-streaming .lv-bubble > .lv-activity:not([open], :has(~ .lv-body)) .lv-activity-label {
   display: none;
 }
-.lv-turn.lv-streaming .lv-bubble > .lv-activity:not([open], :has(~ .lv-body)) .lv-activity-now {
+.lv-turn.lv-streaming .lv-bubble > .lv-activity:not([open], :has(~ .lv-body)) :is(.lv-activity-now, .lv-activity-progress:not(:empty)) {
   display: block;
 }
 /* Still working: the reply is streaming and a step hasn't settled, or the
@@ -2829,6 +2835,19 @@ body.lv-view-open #files-btn {
   min-width: 0;
   font-family: var(--lv-mono);
   font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--lv-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A running call's latest progress: one muted row, its message's last line,
+   shown with the card closed; gone once the call ends. */
+.lv-tool summary .lv-tool-progress {
+  order: 12;
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--lv-muted);
   white-space: nowrap;

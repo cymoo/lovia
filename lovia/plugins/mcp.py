@@ -85,6 +85,7 @@ from ..tools.base import (
     tool,
     truncate_tool_output,
 )
+from ..tools.progress import _slot as _progress_slot, progress_reporter
 from .base import PluginInstance
 
 logger = logging.getLogger(__name__)
@@ -492,7 +493,22 @@ class MCPConnection:
 
     async def _invoke_once(self, tool_name: str, args: dict[str, Any]) -> MCPToolResult:
         session = self._require_session()
-        result = await session.call_tool(tool_name, args)
+        # Only in a run's tool call is anyone listening: elsewhere the server
+        # is not asked for progress at all. Bound here, in the call's own
+        # context — the SDK runs the callback from its receive loop.
+        if _progress_slot.get() is None:
+            result = await session.call_tool(tool_name, args)
+        else:
+            report = progress_reporter()
+
+            async def on_progress(
+                progress: float, total: float | None, message: str | None
+            ) -> None:
+                report(message or "", progress, total)
+
+            result = await session.call_tool(
+                tool_name, args, progress_callback=on_progress
+            )
         content = list(getattr(result, "content", None) or [])
         is_error = bool(_field(result, "is_error", "isError", False))
         return MCPToolResult(content=content, is_error=is_error)

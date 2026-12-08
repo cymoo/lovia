@@ -79,9 +79,17 @@ const card: LoviaToolCard = {
   render(el, tool, ctx) {
     el.textContent = `${tool.id} ${tool.key} ${tool.result ?? ''} ${tool.isError} ${ctx.live}`;
     void [tool.args, tool.images];
+    // A running call's whole progress: every line of its message.
+    const progress: LoviaToolProgress | null = tool.progress;
+    if (progress) {
+      const share = progress.total ? (progress.progress ?? 0) / progress.total : null;
+      el.textContent += `\n${progress.message}${share === null ? '' : ` ${share}`}`;
+    }
   },
   snapshot: (tool) => tool.name,
 };
+// @ts-expect-error — progress is read-only
+lovia.registerToolCard('ro', { summary: (t) => ((t.progress = null), null) });
 lovia.registerToolCard('*', card);
 // @ts-expect-error — a typo of `summary`
 lovia.registerToolCard('search', { summery: () => 'x' });

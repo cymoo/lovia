@@ -85,6 +85,7 @@ result = await Runner.run(agent, [photo])
 Pydantic `Field`. One turn's calls run concurrently; `parallel=False` makes a
 tool a barrier; `return_direct=True` makes a lone call's result the run's
 answer, verbatim. `fence()` marks fetched text as material, not instructions.
+`progress_reporter()` lets a running tool report progress (`ToolCallProgress`).
 
 ```python
 from typing import Annotated

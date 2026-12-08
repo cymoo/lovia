@@ -117,7 +117,7 @@ export function watchToolCards(fn) {
 /**
  * The frozen view of a call that a tool card gets.
  * @param {{ id: string, key: number, name: string, arguments?: string, status: LoviaToolInfo['status'],
- *   result?: string, isError: boolean, images?: any[] }} state
+ *   result?: string, isError: boolean, images?: any[], progress?: LoviaToolProgress | null }} state
  * @returns {LoviaToolInfo}
  */
 export function toolInfo(state) {
@@ -136,7 +136,30 @@ export function toolInfo(state) {
     result: state.result,
     isError: state.isError,
     images: state.images,
+    progress: state.progress ? Object.freeze({ ...state.progress }) : null,
   });
+}
+
+/**
+ * The row a card shows for a running call's progress: the message's last
+ * non-empty line, then `40%` for a count out of a positive total, or the bare
+ * count without one. Empty when there is nothing to say.
+ * @param {LoviaToolProgress | null | undefined} progress
+ * @returns {string}
+ */
+export function progressLine(progress) {
+  if (!progress) return '';
+  const lines = String(progress.message ?? '').split('\n');
+  let line = '';
+  for (let i = lines.length - 1; i >= 0 && !line; i--) line = lines[i].trim();
+  const { progress: done, total } = progress;
+  let count = '';
+  if (typeof done === 'number' && Number.isFinite(done)) {
+    count = typeof total === 'number' && Number.isFinite(total) && total > 0
+      ? `${Math.round((Math.min(done, total) / total) * 100)}%`
+      : String(done);
+  }
+  return line && count ? `${line} · ${count}` : line || count;
 }
 
 /**

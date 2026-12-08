@@ -2,13 +2,14 @@
 whichever mcp SDK major the client side runs. Tools span two pages so the
 client's pagination is exercised, and one result per kind lovia reads fields
 from (text, tool error, image). A call whose arguments say ``die`` kills
-the server."""
+the server; one that says ``progress`` reports progress first."""
 
 from __future__ import annotations
 
 import json
 import os
 import sys
+import time
 from typing import Any
 
 PAGES: dict[str | None, tuple[list[dict[str, Any]], str | None]] = {
@@ -36,9 +37,21 @@ PAGES: dict[str | None, tuple[list[dict[str, Any]], str | None]] = {
 }
 
 
-def call(name: str, args: dict[str, Any]) -> dict[str, Any]:
+def call(name: str, args: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
     if args.get("die"):
         os._exit(1)  # the server is gone mid-call, with no answer
+    if args.get("progress") and "progressToken" in meta:
+        # Asked to: say how far it got before answering, and give the client
+        # time to show it.
+        note = {"progressToken": meta["progressToken"], "progress": 1, "total": 2}
+        note["message"] = "halfway"
+        print(
+            json.dumps(
+                {"jsonrpc": "2.0", "method": "notifications/progress", "params": note}
+            ),
+            flush=True,
+        )
+        time.sleep(0.5)
     if name == "add":
         return {"content": [{"type": "text", "text": str(args["a"] + args["b"])}]}
     if name == "fail":
@@ -61,7 +74,8 @@ def handle(method: str, params: dict[str, Any]) -> dict[str, Any] | None:
         tools, cursor = PAGES[params.get("cursor")]
         return {"tools": tools, **({"nextCursor": cursor} if cursor else {})}
     if method == "tools/call":
-        return call(params["name"], params.get("arguments") or {})
+        meta = params.get("_meta") or {}
+        return call(params["name"], params.get("arguments") or {}, meta)
     return None
 
 

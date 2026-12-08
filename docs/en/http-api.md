@@ -352,6 +352,7 @@ of `event:` / `data:` pairs: the Runner's
 | `user_injected` | `{content, turn, origin, token}`: `origin` is [who produced it](cancellation.md#who-produced-an-input) — `"user"`, or `"subagent"` for a task's report, `"scheduler"` for a schedule's fire. `token` is the message's id: the `id` its `/api/chat/inject` gave or was given |
 | `input_rejected` | `{token, origin, reason, turn}`: an [input guardrail](guardrails.md) refused a queued message. It is dropped and the run goes on; the frame carries no content, `token` says which message it was |
 | `tool_call` | `{id, name, arguments}` — `arguments` is the raw JSON string |
+| `tool_progress` | `{id, message, progress, total}` — how far running call `id` has got ([tool progress](tools.md#reporting-progress)). Each replaces the call's previous one; none comes after its `tool_result`. `message` is free text, possibly several lines (at most 16,384 characters); `progress` and `total` are numbers or `null` |
 | `tool_result` | `{id, name, result, is_error, images?, arguments?, task?}` — `images` lists `{index, mime_type}` stubs served by `GET /api/sessions/{id}/tool-images/{call_id}/{index}`. An error carries the call's `arguments`: a call rejected before it started (denied by policy, unknown tool, malformed arguments, …) sends no `tool_call` first. `task` is the `spawn_id` of the subagent task the call started or continued (`spawn_subagent`, `send_to_subagent`); a session's `tool` messages carry it too |
 | `todo` | `{call_id, name, todos}` — a structured todo update, in place of that call's `tool_result` |
 | `approval_required` | `{id, name, arguments, reason, scopes, granted, expires_at}` → answer via `POST /api/chat/approve`. `reason` says why the call asks (empty when nothing stands out beyond "not pre-approved"); `scopes` is what "always allow" would cover — every entry, remembered together (`[]` = don't offer it); `granted` is true when remembered approvals already answered it — show a note, not a card; `expires_at` (epoch seconds, `null` = never) is when an unanswered request stops waiting live: the run suspends |
@@ -390,8 +391,8 @@ one:
 
 Chat streams do not use Last-Event-Id. After a disconnect, POST
 `/api/chat/reconnect` again to receive the latest `snapshot`, a replay of the
-in-flight Turn (including any pending `approval_required`), and then live
-events. The same recovery applies when the server disconnects a slow client.
+in-flight Turn (including any pending `approval_required`, and the latest
+`tool_progress` of each call still running), and then live events. The same recovery applies when the server disconnects a slow client.
 Comment lines (`:`) are keep-alives and should be ignored.
 
 When to reconnect: a chat whose `GET /api/sessions/{id}` carries a non-null

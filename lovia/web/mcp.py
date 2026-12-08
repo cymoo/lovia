@@ -130,9 +130,9 @@ def server_for(cfg: MCPServerConfig) -> MCPServer:
 
 @asynccontextmanager
 async def deadline(seconds: float) -> AsyncIterator[None]:
-    """``asyncio.timeout`` where there is one. Never ``wait_for``, which runs
-    the body in another task: the transport an open enters must be left by
-    the task that entered it, or anyio refuses to close it."""
+    """``asyncio.timeout`` where there is one; before 3.11 a timer that
+    cancels the body and raises the built-in ``TimeoutError``, which
+    ``wait_for`` does not raise there."""
     if sys.version_info >= (3, 11):
         async with asyncio.timeout(seconds):
             yield

@@ -290,6 +290,7 @@ export const ZH = {
   'ctx.cacheWrite': '缓存写入',
   // ---- tool cards
   'tool.copyResult': '复制结果',
+  'tool.stopped': '已停止',
   // ---- built-in tools' card lines and labels (builtin-views.js)
   'toolview.readFile': '读取文件',
   'toolview.writeFile': '写入文件',

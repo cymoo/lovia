@@ -789,7 +789,8 @@ serve(create_app(agent, question_channel=channel, suspend_after=60))
 ## 运行与连接的边界
 
 Run 由服务端托管，刷新或关闭页面不会取消它；重新连接后会从服务端状态继续。显式停止 Run 时，
-已经完成的 Turn 仍保留在 Session 中。
+已经完成的 Turn 仍保留在 Session 中。停止会立刻结束还在运行的 Tool 调用（命令的进程被杀掉），
+它的卡片显示"已停止"，Agent 会被告知这次调用的结果未知。
 
 服务优雅关闭时会保留主 Run 的 Checkpoint，重启后可以恢复；审批和 SSE 订阅等进程内状态不会恢复。
 Shell 后台进程和后台子 Agent 也不会随 Checkpoint 恢复。

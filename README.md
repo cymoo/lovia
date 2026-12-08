@@ -125,7 +125,7 @@ still running in the background: two tasks and two commands.*
   assistant to put it back.
 - **A complete chat.** Streaming, branching, steering a run while it works,
   attachments, scheduled runs, and long-term memory you can edit. A run keeps
-  going when you close the tab.
+  going when you close the tab; Stop ends a running command at once.
 
 It keeps everything in `~/.lovia` — those earlier versions of files too —
 never in your repository; the Agent's scratch files go in the system's temp

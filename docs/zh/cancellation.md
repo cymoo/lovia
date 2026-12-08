@@ -22,8 +22,11 @@ token.cancel("用户点击停止")
 # 已持有 handle 时等价于：handle.cancel("用户点击停止")
 ```
 
-Run 会在下一个安全点抛出 `RunCancelled`，事件流以 `RunFailed` 结束。如果在一批 Tool 调用
-中取消，仍在运行的异步并发调用也会被取消。
+Run 抛出 `RunCancelled`，事件流以 `RunFailed` 结束。仍在运行的异步 Tool 调用会被立即切断：
+它收到 `CancelledError`（shell 命令的整个进程组被杀掉），不留结果，恢复时按 `Tool.idempotent`
+结算——幂等的 Tool 重跑，其余的得到"Interrupted: … outcome is unknown"。其他部分在下一个
+安全点停下（见下）。如果 Tool 里有一步必须做完，就捕获 `CancelledError`、做完这一步、再重新
+抛出。
 
 即使调用方没有传入 Token，`ctx.cancel_token` 也始终存在，因此 Hook 和 Tool 可以停止自己
 所在的 Run。Agent-as-tool 子 Run 会继承父 Token，一次取消可以停止整棵调用树。

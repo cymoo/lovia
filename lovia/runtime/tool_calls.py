@@ -14,9 +14,10 @@ the slow part across calls:
 Between the two, every call that reaches a terminal outcome (missing tool,
 malformed arguments, denial, error, success) appends
 exactly one :class:`ToolResultEntry` — such calls never dangle. Calls
-interrupted by an abort are the deliberate exception: ``RunCancelled``, a
-checkpoint store failure, or the consumer abandoning the stream cancels the
-turn's in-flight tasks, and a canceled call leaves no entry — it stays
+interrupted by an abort are the deliberate exception: a cancelled token (at
+once), ``RunCancelled``, a checkpoint store failure, or the consumer
+abandoning the stream cancels the turn's in-flight tasks, and a canceled
+call leaves no entry — it stays
 pending (see ``pending_tool_calls``). A call that had started stays counted
 in ``RunState.in_doubt``, and a resume reruns it only if its tool is
 idempotent. Results append in completion order — safe, because everything

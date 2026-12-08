@@ -180,10 +180,10 @@ export const api = {
       body: JSON.stringify(body),
     }),
   // Rejects when the stop didn't land; a run that already ended (404
-  // run_not_found) has nothing left to stop, so it resolves.
+  // run_not_found) has nothing left to stop, so it resolves, with `ended`.
   cancel: (sessionId) =>
     request(`/api/chat/cancel${qs({ session_id: sessionId })}`, { method: 'POST' }).then(
-      (res) => (res.status === 404 ? { ok: true } : _json(res)),
+      (res) => (res.status === 404 ? { ok: true, ended: true } : _json(res)),
     ),
   // Queue a message into the active run. `body`: { session_id, message }.
   inject: (body) =>

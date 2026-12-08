@@ -1317,6 +1317,11 @@ class RunLoop:
         promptly; their calls dangle, counted in ``state.in_doubt``, and a
         resume reruns them only if their tool is idempotent. Calls not yet
         started dangle uncounted, and a resume runs them as usual.
+
+        A cancelled token cuts the batch at once, wherever this body waits
+        (a drain, a guardrail, a hook, the consumer): its callback cancels
+        the tasks and queues a :class:`_Cut`, which the next drain raises as
+        ``RunCancelled``.
         """
         batch = _ToolBatch()
         abort: BudgetExceeded | RunSuspended | None = None
@@ -1325,6 +1330,19 @@ class RunLoop:
         # quirk) therefore runs serially, or a result could be paired with
         # the wrong call and a resume rerun one that already ran.
         serial = len({call.id for call in calls}) < len(calls)
+        loop = asyncio.get_running_loop()
+
+        def cut() -> None:  # once per task, though it may be called twice
+            for task in batch.tasks[batch.cut :]:
+                task.cancel()
+            batch.cut = len(batch.tasks)
+            batch.queue.put_nowait(_Cut())
+
+        def on_cancel() -> None:  # any thread; may come after the batch ended
+            with suppress(RuntimeError):  # the loop has closed
+                loop.call_soon_threadsafe(cut)
+
+        unregister = self.cancel_token._on_cancel(on_cancel)
         try:
             for call in calls:
                 # Surface (and persist) finished work before the next gate —
@@ -1367,6 +1385,7 @@ class RunLoop:
                     started = await anext(gen)
                     try:
                         yield await self._emit(state, started)
+                        self.cancel_token.check()
                     except BaseException:
                         await gen.aclose()
                         raise
@@ -1376,6 +1395,7 @@ class RunLoop:
                     ):
                         yield ev
                 else:
+                    self.cancel_token.check()  # stopped while preflight yielded
                     _spawn(
                         batch,
                         processor.execute(
@@ -1406,7 +1426,10 @@ class RunLoop:
             # gather may be interrupted after cancel() was already delivered —
             # the tasks then die on their own (best-effort teardown, matching
             # the shield-only-the-terminal-save posture of the run loop).
-            for task in batch.tasks:
+            unregister()
+            # Not again those the cut cancelled: a tool finishing a step
+            # after its CancelledError must not lose it to a second one.
+            for task in batch.tasks[batch.cut :]:
                 task.cancel()
             if batch.tasks:
                 await asyncio.gather(*batch.tasks, return_exceptions=True)
@@ -1485,12 +1508,19 @@ class RunLoop:
                     item.sent()
                     yield ev
                 continue
+            if isinstance(item, _Cut):
+                self.cancel_token.check()
+                continue
             if isinstance(item, _PumpEnded):
                 batch.active -= 1
                 if isinstance(item.error, RunSuspended):
                     # Its siblings finish and persist first (_tool_phase).
                     batch.suspended = batch.suspended or item.error
                 elif item.error is not None:
+                    if isinstance(item.error, asyncio.CancelledError):
+                        # Cut by the token: leave as RunCancelled, not as a
+                        # cancellation of the consumer's own task.
+                        self.cancel_token.check()
                     raise item.error
                 continue
             yield await self._emit(state, item)
@@ -2118,11 +2148,18 @@ class _PumpEnded:
     error: BaseException | None = None
 
 
+class _Cut:
+    """Queued when the run's token is cancelled: the drain raises
+    ``RunCancelled``. Its tasks are already cancelled, and one cancelled
+    before it started queues no :class:`_PumpEnded`, so nothing waits for
+    the markers."""
+
+
 @dataclass
 class _ToolBatch:
     """Drain state for one turn's tool batch (single consumer: the loop)."""
 
-    queue: "asyncio.Queue[events.Event | _PumpEnded | ProgressSlot]" = field(
+    queue: "asyncio.Queue[events.Event | _PumpEnded | ProgressSlot | _Cut]" = field(
         default_factory=asyncio.Queue
     )
     tasks: list["asyncio.Task[None]"] = field(default_factory=list)
@@ -2133,6 +2170,8 @@ class _ToolBatch:
     # A parallel call that put its answer off (RunSuspended): held while the
     # rest of the batch finishes, like a preflight suspension, then raised.
     suspended: RunSuspended | None = None
+    # How many of ``tasks`` a cut already cancelled (a cancelled token).
+    cut: int = 0
 
 
 def _spawn(
@@ -2153,7 +2192,7 @@ def _spawn(
 
 async def _pump(
     gen: AsyncGenerator[events.Event, None],
-    queue: "asyncio.Queue[events.Event | _PumpEnded | ProgressSlot]",
+    queue: "asyncio.Queue[events.Event | _PumpEnded | ProgressSlot | _Cut]",
     slot: ProgressSlot,
 ) -> None:
     """Drive one execute() generator, forwarding its events into ``queue``.

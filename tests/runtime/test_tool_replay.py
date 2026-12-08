@@ -19,14 +19,17 @@ from lovia import (
     Agent,
     AgentHooks,
     Approval,
+    CancelToken,
     RunBudget,
+    RunCancelled,
+    RunContext,
     Runner,
     RunSuspended,
     events,
     tool,
 )
 from lovia.checkpointer import CheckpointOptions, RunHead, RunSnapshot
-from lovia.messages import Usage
+from lovia.messages import ToolCall, Usage
 from lovia.plugins.mcp import _idempotent
 from lovia.runtime.tool_calls import INTERRUPTED
 from lovia.stores import InMemoryCheckpointer
@@ -69,10 +72,12 @@ def _snapshot(
 
 
 class _Counting:
-    """Tools that count their runs; ``block`` makes one wait until released."""
+    """Tools that count their runs; ``block`` makes one wait until released.
+    ``cut`` lists the blocked ones that were cancelled."""
 
     def __init__(self) -> None:
         self.runs: list[str] = []
+        self.cut: list[str] = []
         self.started = asyncio.Event()
         self.release = asyncio.Event()
 
@@ -83,7 +88,11 @@ class _Counting:
             self.runs.append(name)
             if block:
                 self.started.set()
-                await self.release.wait()
+                try:
+                    await self.release.wait()
+                except asyncio.CancelledError:
+                    self.cut.append(name)
+                    raise
             return f"{name} done"
 
         return tool(body, name=name, idempotent=idempotent, **kw)
@@ -347,6 +356,296 @@ async def test_a_stop_in_a_barriers_start_hook_runs_nothing() -> None:
     result = await _resume(agent, cp)
     assert t.runs == ["deploy"]
     assert _results(result.entries)["c1"] == ["deploy done"]
+
+
+# --------------------------------------------------------------------------- #
+# A cancelled token cuts what is running (design: stop-cuts-running-tools.md)
+# --------------------------------------------------------------------------- #
+
+
+async def _stop(
+    agent: Agent[Any], cp: Any, started: asyncio.Event, *, resume: bool = False
+) -> None:
+    """Run (or resume) until ``started``, then cancel the token: the run must
+    end with RunCancelled although nothing releases the tool."""
+    token = CancelToken()
+    task = asyncio.create_task(
+        Runner.run(
+            agent,
+            [] if resume else "go",
+            cancel_token=token,
+            checkpoint=CheckpointOptions(cp, "r"),
+        )
+    )
+    await asyncio.wait_for(started.wait(), timeout=2)
+    token.cancel("stop")
+    with pytest.raises(RunCancelled):
+        await asyncio.wait_for(task, timeout=2)
+
+
+@pytest.mark.parametrize("parallel", [True, False])
+@pytest.mark.parametrize("idempotent", [False, True])
+async def test_a_cancel_cuts_a_call_running_alone(
+    parallel: bool, idempotent: bool
+) -> None:
+    t = _Counting()
+    cp = InMemoryCheckpointer()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([call("job", {}, call_id="c1"), text("ok")]),
+        tools=[t.make("job", block=True, idempotent=idempotent, parallel=parallel)],
+    )
+    await _stop(agent, cp, t.started)
+    assert t.cut == ["job"]
+    snap = await cp.load("r")
+    assert snap is not None and snap.status == "interrupted"
+    assert snap.in_flight == ["c1"]
+
+    t.release.set()
+    result = await _resume(agent, cp)
+    if idempotent:
+        assert t.runs == ["job", "job"]
+        assert _results(result.entries)["c1"] == ["job done"]
+    else:
+        assert t.runs == ["job"]
+        assert _results(result.entries)["c1"] == [INTERRUPTED]
+
+
+async def test_a_cancel_cuts_a_running_call_while_a_guardrail_judges_the_next():
+    # The loop is parked on the next call's guardrail, not on the batch's
+    # queue: the cut still reaches the running call at once.
+    t = _Counting()
+    judging, judged = asyncio.Event(), asyncio.Event()
+
+    async def slow_guard(c: ToolCall, args: dict[str, Any], ctx: Any) -> None:
+        if c.name == "second":
+            judging.set()
+            await judged.wait()
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider(
+            [batch(("first", {}, "c1"), ("second", {}, "c2")), text("ok")]
+        ),
+        tools=[t.make("first", block=True), t.make("second")],
+        tool_guardrails=[slow_guard],
+    )
+    token = CancelToken()
+    task = asyncio.create_task(Runner.run(agent, "go", cancel_token=token))
+    await asyncio.wait_for(judging.wait(), timeout=2)
+    await asyncio.wait_for(t.started.wait(), timeout=2)
+    token.cancel()
+    for _ in range(200):
+        if t.cut:
+            break
+        await asyncio.sleep(0.01)
+    assert t.cut == ["first"]  # before the guardrail answered
+    judged.set()
+    with pytest.raises(RunCancelled):
+        await asyncio.wait_for(task, timeout=2)
+    assert t.runs == ["first"]
+
+
+async def test_a_cut_tool_can_finish_a_step_before_it_goes() -> None:
+    # Cancelled once: the teardown after the cut must not cancel it again
+    # while it awaits its cleanup.
+    started = asyncio.Event()
+    cleaned: list[str] = []
+
+    @tool
+    async def migrate() -> str:
+        started.set()
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.05)  # the step that must finish
+            cleaned.append("rolled back")
+            raise
+        return "migrated"
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([call("migrate", {}, call_id="c1"), text("ok")]),
+        tools=[migrate],
+    )
+    await _stop(agent, InMemoryCheckpointer(), started)
+    assert cleaned == ["rolled back"]
+
+
+async def test_a_tool_that_stops_its_run_and_returns_keeps_its_result() -> None:
+    # The cut is bounded by the transcript append, not the cancel() call: a
+    # tool that returns right after it still lands its result.
+    @tool
+    async def wrap_up(ctx: RunContext[Any]) -> str:
+        ctx.cancel_token.cancel("finished early")
+        return "wrapped"
+
+    cp = InMemoryCheckpointer()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([call("wrap_up", {}, call_id="c1"), text("ok")]),
+        tools=[wrap_up],
+    )
+    with pytest.raises(RunCancelled):
+        await Runner.run(agent, "go", checkpoint=CheckpointOptions(cp, "r"))
+    snap = await cp.load("r")
+    assert snap is not None and snap.in_flight == []
+    assert _results(snap.entries) == {"c1": ["wrapped"]}
+
+
+async def test_a_cancel_from_a_tool_thread_cuts_its_sibling() -> None:
+    t = _Counting()
+    gate = threading.Event()
+
+    @tool
+    def stop_from_thread(ctx: RunContext[Any]) -> str:
+        ctx.cancel_token.cancel("from a thread")
+        gate.wait(5)  # still busy: only the callback can cut the sibling now
+        return "late"
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider(
+            [batch(("first", {}, "c1"), ("stop_from_thread", {}, "c2")), text("ok")]
+        ),
+        tools=[t.make("first", block=True), stop_from_thread],
+    )
+    try:
+        with pytest.raises(RunCancelled):
+            await asyncio.wait_for(Runner.run(agent, "go"), timeout=2)
+    finally:
+        gate.set()
+    assert t.cut == ["first"]
+
+
+@pytest.mark.parametrize("held", [False, True])
+async def test_a_cancel_in_a_barriers_start_hook_runs_nothing(held: bool) -> None:
+    # The hook is not cut; once it returns, the barrier is not spawned. A call
+    # a resume reran (held) keeps the mark it came in with.
+    t = _Counting()
+    hooked, unhook = asyncio.Event(), asyncio.Event()
+    hooks = AgentHooks()
+
+    @hooks.on(events.ToolCallStarted)
+    async def hold(ev: events.ToolCallStarted, ctx: Any) -> None:
+        hooked.set()
+        await unhook.wait()
+
+    cp = InMemoryCheckpointer()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([call("deploy", {}, call_id="c1"), text("ok")]),
+        tools=[t.make("deploy", parallel=False, idempotent=held)],
+        hooks=hooks,
+    )
+    if held:
+        crashed = _snapshot(("c1", "deploy"), in_flight=["c1"])
+        await cp.append("r", crashed.entries, crashed.head)
+    token = CancelToken()
+    task = asyncio.create_task(
+        Runner.run(
+            agent,
+            [] if held else "go",
+            cancel_token=token,
+            checkpoint=CheckpointOptions(cp, "r"),
+        )
+    )
+    await asyncio.wait_for(hooked.wait(), timeout=2)
+    token.cancel()
+    unhook.set()
+    with pytest.raises(RunCancelled):
+        await asyncio.wait_for(task, timeout=2)
+    assert t.runs == []
+    snap = await cp.load("r")
+    assert snap is not None and snap.in_flight == (["c1"] if held else [])
+
+
+async def test_a_cut_call_with_a_reused_id_keeps_results_in_request_order() -> None:
+    runs: list[int] = []
+    started = asyncio.Event()
+
+    @tool
+    async def job(n: int) -> str:
+        runs.append(n)
+        if n == 1 and len(runs) == 1:
+            started.set()
+            await asyncio.sleep(30)
+        return f"job {n} done"
+
+    cp = InMemoryCheckpointer()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider(
+            [batch(("job", {"n": 1}, "x"), ("job", {"n": 2}, "x")), text("ok")]
+        ),
+        tools=[job],
+    )
+    await _stop(agent, cp, started)
+    result = await _resume(agent, cp)
+    assert runs == [1, 2]
+    assert _results(result.entries)["x"] == [INTERRUPTED, "job 2 done"]
+
+
+async def test_a_cancel_cuts_a_call_inside_an_agent_tool() -> None:
+    t = _Counting()
+    child = Agent(
+        name="child",
+        model=ScriptedProvider([call("dig", {}, call_id="k1"), text("found")]),
+        tools=[t.make("dig", block=True)],
+    )
+    cp = InMemoryCheckpointer()
+    parent = Agent(
+        name="a",
+        model=ScriptedProvider([call("helper", {}, call_id="c1"), text("ok")]),
+        tools=[child.as_tool(name="helper", description="Ask the child.")],
+    )
+    await _stop(parent, cp, t.started)
+    assert t.cut == ["dig"]
+    snap = await cp.load("r")
+    assert snap is not None and snap.in_flight == ["c1"]
+
+
+async def test_a_cancel_ends_the_run_while_a_sync_tool_keeps_its_thread() -> None:
+    gate = threading.Event()
+    entered = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    @tool
+    def write_db() -> str:
+        loop.call_soon_threadsafe(entered.set)
+        gate.wait(5)
+        return "written"
+
+    cp = InMemoryCheckpointer()
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([call("write_db", {}, call_id="c1"), text("ok")]),
+        tools=[write_db],
+    )
+    try:
+        await _stop(agent, cp, entered)
+    finally:
+        gate.set()
+    snap = await cp.load("r")
+    assert snap is not None and snap.in_flight == ["c1"]
+
+
+def test_cancel_callbacks_fire_once_late_and_survive_failures() -> None:
+    token = CancelToken()
+    seen: list[str] = []
+
+    def broken() -> None:
+        raise RuntimeError("listener bug")
+
+    token._on_cancel(broken)
+    remove = token._on_cancel(lambda: seen.append("removed"))
+    token._on_cancel(lambda: seen.append("a"))
+    remove()
+    token.cancel("one")
+    token.cancel("two")  # notified once; the reason still updates
+    assert seen == ["a"] and token.reason == "two"
+    token._on_cancel(lambda: seen.append("late"))  # already cancelled: at once
+    assert seen == ["a", "late"]
 
 
 # --------------------------------------------------------------------------- #

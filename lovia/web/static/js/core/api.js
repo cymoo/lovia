@@ -570,7 +570,8 @@ export const api = {
       method: 'POST',
     }).then(_json),
   // Role assignment; sending { chat } switches the served model live.
-  /** @param {{ chat?: string, vision?: string | null, aux?: string | null }} body */
+  // aux false: no titles.
+  /** @param {{ chat?: string, vision?: string | null, aux?: string | false | null }} body */
   setRoles: (body) =>
     request('/api/config/roles', {
       method: 'PUT',

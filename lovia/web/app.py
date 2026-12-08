@@ -535,9 +535,10 @@ def create_app(
     model (``model=None``): every run is on a configured one — the chat's
     pick, else the default — and until one is configured the page shows the
     first-run setup. Settings shows Models only; the rest of your agent
-    stays as you built it. The configured aux model makes the titles, so
-    ``title_model`` can't go with it, and the directory may not lie inside an agent's local workspace, where
-    its tools could read the API keys.
+    stays as you built it. The configured aux model makes the titles (Off
+    there: none), so ``title_model`` can't go with it, and the directory may
+    not lie inside an agent's local workspace, where its tools could read the
+    API keys.
     """
     agents = _normalise(agent_or_agents)
     models = config_runtime.models if config_runtime is not None else None

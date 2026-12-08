@@ -451,7 +451,7 @@ def test_the_list_shows_each_model_with_its_id_host_and_marks(
     expect(vision.locator("option")).to_have_text(["Off", "Alpha", "Beta", "gamma-1"])
     expect(vision).to_have_value("")
     expect(aux.locator("option")).to_have_text(
-        ["Follow the chat model", "Alpha", "Beta", "gamma-1"]
+        ["Follow the chat model", "Alpha", "Beta", "gamma-1", "Off"]
     )
     expect(aux).to_have_value("")
     expect(pane(page).get_by_role("note")).to_have_count(0)  # writable: no notice
@@ -1063,6 +1063,14 @@ def test_the_role_pickers_save_as_picked(page: Any, url: str) -> None:
     open_models(page)
     expect(aux).to_have_value("beta")
     expect(vision).to_have_value("gamma")
+    # Titles off: no model makes them.
+    with page.expect_response("**/api/config/roles") as answer:
+        aux.select_option(label="Off")
+    assert answer.value.request.post_data_json == {"aux": False}
+    assert saved(page, url)["roles"]["aux"] is False
+    load(page, url)
+    open_models(page)
+    expect(aux.locator("option:checked")).to_have_text("Off")
     with page.expect_response("**/api/config/roles") as answer:
         aux.select_option(label="Follow the chat model")
     assert answer.value.request.post_data_json == {"aux": None}

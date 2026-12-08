@@ -99,18 +99,32 @@ export function rowView(config, p) {
   };
 }
 
+/** The picker's value for a role that is off (`false`): no model id looks so. */
+export const ROLE_OFF = ':off';
+
 /**
- * A role picker's choices: none (`empty` names it), then every model.
+ * A role picker's choices: none (`empty` names it), then every model, then
+ * — given `off` to name it — a role that is off, as `false`.
  * @param {any} config
  * @param {string} empty
+ * @param {string} [off]
  * @returns {{ value: string, label: string }[]}
  */
-export function roleOptions(config, empty) {
+export function roleOptions(config, empty, off) {
   return [
     { value: '', label: empty },
     ...config.models.map((/** @type {any} */ p) => ({ value: p.id, label: profileName(p) })),
+    ...(off ? [{ value: ROLE_OFF, label: off }] : []),
   ];
 }
+
+/**
+ * A role's picker value, and back: `null` is '', `false` is ROLE_OFF.
+ * @param {string | false | null | undefined} ref
+ */
+export const roleValue = (ref) => (ref === false ? ROLE_OFF : ref || '');
+/** @param {string} value @returns {string | false | null} */
+export const roleRef = (value) => (value === ROLE_OFF ? false : value || null);
 
 /**
  * The first-run setup's words: its body, and the line that names the config

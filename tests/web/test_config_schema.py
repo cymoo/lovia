@@ -165,6 +165,18 @@ def test_config_role_lookups() -> None:
     assert WebConfig().default_profile() is None
 
 
+def test_config_aux_role_may_be_off() -> None:
+    cfg = WebConfig.model_validate({"models": [_profile("a")], "roles": {"aux": False}})
+    assert cfg.roles.aux is False
+    assert cfg.aux_profile() is None
+    # Only titles can be off: the other roles name a model or none.
+    for role in ("chat", "vision"):
+        with pytest.raises(ValidationError):
+            WebConfig.model_validate(
+                {"models": [_profile("a")], "roles": {role: False}}
+            )
+
+
 def test_config_ignores_unknown_keys_for_forward_compat() -> None:
     cfg = WebConfig.model_validate(
         {"models": [dict(_profile("a"), future_field=1)], "future_section": {}}

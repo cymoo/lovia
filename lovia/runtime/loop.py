@@ -645,7 +645,10 @@ class RunLoop:
                     result.usage.output_tokens,
                 )
             except BaseException as exc:
-                if isinstance(exc, GeneratorExit) and asyncio.current_task() is not owner:
+                if (
+                    isinstance(exc, GeneratorExit)
+                    and asyncio.current_task() is not owner
+                ):
                     # Collected rather than closed: finalized from a task of
                     # its own, possibly after a newer leg of this run_id took
                     # over its checkpoint — write nothing (#804).

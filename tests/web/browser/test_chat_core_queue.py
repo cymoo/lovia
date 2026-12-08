@@ -1,6 +1,6 @@
-"""Messages sent while a run goes on (``chat/chat.js``): a steer (⌥/Alt+
-Enter) joins the run, a queued message (Enter) runs after it in order, a
-run the user stopped holds the queue, a steer whose answer was lost is
+"""Messages sent while a run goes on (``chat/chat.js``): a steer (Enter, or
+Send) joins the run, a queued message (⌥/Alt+Enter) runs after it in order,
+a run the user stopped holds the queue, a steer whose answer was lost is
 never sent again on its own, a message steered just as the run ended
 still runs, even when the refusal comes after the page saw the run end,
 and a steer a stopped or failed run never read goes back to the queue.
@@ -18,6 +18,7 @@ from typing import Any, Iterator
 import pytest
 
 from ._chat_core_site import (
+    HeldStream,
     Model,
     Step,
     busy,
@@ -53,6 +54,9 @@ QUEUED = re.compile(r"\blv-queued\b")
 STRIP = "#send-queue"
 ITEMS = "#send-queue .lv-send-queue-item .lv-send-queue-text"
 NOTE = "#send-queue .lv-send-queue-note"
+PAUSED = "The run didn’t complete — not sent yet"
+SEND = "Send"
+WITHDRAW = "Withdraw this steer"
 
 
 @pytest.fixture(scope="module")
@@ -68,6 +72,13 @@ def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (shadows the
 
 
 def steer(page: Any, text: str) -> None:
+    """Mid-run the send key steers."""
+    page.fill("#prompt", text)
+    page.keyboard.press("Enter")
+
+
+def queue(page: Any, text: str) -> None:
+    """⌥/Alt+Enter mid-run sends once the run is done."""
     page.fill("#prompt", text)
     page.keyboard.press("Alt+Enter")
 
@@ -109,12 +120,19 @@ def test_a_steer_joins_the_run_at_its_next_step(
     model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = running(page, site, model, "queue-1", Step(text="Steered answer."))
-    steer(page, "also this")
+    # What a message does now, said before and after there is one.
+    expect(page.locator("#prompt")).to_have_attribute("placeholder", "Steer…")
+    page.fill("#prompt", "also this")
+    expect(page.locator("#send")).to_have_attribute("aria-label", "Steer")
+    expect(page.locator("#send")).to_have_attribute(
+        "title", "Steer (Enter) · Send when done (⌥/Alt+Enter)"
+    )
+    page.keyboard.press("Enter")
     # Muted until the run reads it, and withdrawable meanwhile.
     turn = users(page).nth(1)
     expect(turn.locator(".lv-body")).to_have_text("also this")
     expect(turn).to_have_class(QUEUED)
-    expect(turn.get_by_role("button", name="Withdraw this steer")).to_have_count(1)
+    expect(turn.get_by_role("button", name=WITHDRAW)).to_have_count(1)
     expect(page.locator(STRIP)).to_be_hidden()  # a steer is not queued
     busy(page)
 
@@ -122,7 +140,7 @@ def test_a_steer_joins_the_run_at_its_next_step(
     expect(replies(page)).to_have_count(2)
     idle(page)
     expect(turn).not_to_have_class(QUEUED)
-    expect(turn.get_by_role("button", name="Withdraw this steer")).to_have_count(0)
+    expect(turn.get_by_role("button", name=WITHDRAW)).to_have_count(0)
     assert texts(page) == [
         ["user", "queue-1: begin"],
         ["assistant", "Working done."],
@@ -130,6 +148,42 @@ def test_a_steer_joins_the_run_at_its_next_step(
         ["assistant", "Steered answer."],
     ]
     assert asked(model, "queue-1", "also this") == 1
+
+
+def test_a_steer_stays_in_the_box_until_the_run_is_admitted(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    more = hold()
+    model.script(
+        "queue-10",
+        Step(parts=["Working ", more, "done."]),
+        Step(text="Steered answer."),
+    )
+    open_app(page, site.url)
+    held = HeldStream(page)
+    send(page, "queue-10: begin")
+    held.caught()
+    busy(page)
+    # No run to steer yet: sent now, it would only be refused.
+    steer(page, "also this")
+    expect(page.locator("#prompt")).to_have_value("also this")
+    expect(users(page)).to_have_count(1)
+
+    held.release()
+    expect(replies(page).first.locator(".lv-body")).to_have_text("Working")
+    page.keyboard.press("Enter")
+    expect(page.locator("#prompt")).to_have_value("")
+    more.set()
+    expect(replies(page)).to_have_count(2)
+    idle(page)
+    assert texts(page) == [
+        ["user", "queue-10: begin"],
+        ["assistant", "Working done."],
+        ["user", "also this"],
+        ["assistant", "Steered answer."],
+    ]
 
 
 def test_queued_messages_run_after_the_run_in_order(
@@ -145,8 +199,8 @@ def test_queued_messages_run_after_the_run_in_order(
         Step(text="First reply."),
         Step(text="Second reply."),
     )
-    send(page, "first queued")
-    send(page, "second queued")
+    queue(page, "first queued")
+    queue(page, "second queued")
     expect(page.locator(ITEMS)).to_have_text(["first queued", "second queued"])
     expect(users(page)).to_have_count(1)  # in the strip, not the transcript
 
@@ -172,19 +226,21 @@ def test_a_stopped_run_holds_the_queue_until_the_user_sends_it(
     model: Model,  # noqa: F811  (shadows the imported fixture)
 ) -> None:
     more = running(page, site, model, "queue-3", Step(text="Sent by hand."))
-    send(page, "after the stop")
+    queue(page, "after the stop")
     expect(page.locator(ITEMS)).to_have_text(["after the stop"])
     stop_button(page).click()
     nothing_spins(page)
+    # Paused once the stop lands, with the run still winding down.
+    expect(page.locator(NOTE)).to_contain_text(PAUSED)
     expect(page.locator(ITEMS)).to_have_text(["after the stop"])
-    # Nothing goes while the stopped run winds down, nor once it has.
+    # Nothing goes once it has, either.
     more.set()
     run_status(page, str(page.evaluate("() => window.lovia.state.sessionId")))
-    expect(page.locator(NOTE)).to_contain_text("The run didn’t complete — queue paused")
+    expect(page.locator(NOTE)).to_contain_text(PAUSED)
     expect(page.locator(ITEMS)).to_have_text(["after the stop"])
     expect(users(page)).to_have_count(1)
 
-    page.locator(NOTE).get_by_role("button", name="Send now").click()
+    page.locator(NOTE).get_by_role("button", name=SEND).click()
     expect(users(page)).to_have_count(2)
     expect(replies(page).nth(1).locator(".lv-body")).to_have_text("Sent by hand.")
     idle(page)
@@ -349,10 +405,6 @@ def test_a_steer_refused_after_the_page_saw_the_run_end_runs_on_its_own(
     assert asked(model, "queue-6", "late refusal") == 1
 
 
-PAUSED = "The run didn’t complete — queue paused"
-WITHDRAW = "Withdraw this steer"
-
-
 def test_a_steer_the_stopped_run_never_read_goes_back_to_the_queue(
     page: Any,
     site: Site,
@@ -367,12 +419,13 @@ def test_a_steer_the_stopped_run_never_read_goes_back_to_the_queue(
     # Out of the transcript, at the queue's head: the run never read it.
     expect(users(page)).to_have_count(1)
     expect(page.locator(ITEMS)).to_have_text(["too late"])
+    expect(page.locator(NOTE)).to_contain_text(PAUSED)
     more.set()
     run_status(page, chat_id)
     expect(page.locator(NOTE)).to_contain_text(PAUSED)
     expect(users(page)).to_have_count(1)
 
-    page.locator(NOTE).get_by_role("button", name="Send now").click()
+    page.locator(NOTE).get_by_role("button", name=SEND).click()
     expect(users(page)).to_have_count(2)
     expect(replies(page).nth(1).locator(".lv-body")).to_have_text("Sent by hand.")
     idle(page)
@@ -405,7 +458,7 @@ def test_a_steer_the_failed_run_never_read_goes_back_to_the_queue(
     expect(page.locator(ITEMS)).to_have_text(["while it fails"])
     expect(page.locator(NOTE)).to_contain_text(PAUSED)
 
-    page.locator(NOTE).get_by_role("button", name="Send now").click()
+    page.locator(NOTE).get_by_role("button", name=SEND).click()
     expect(users(page)).to_have_count(2)
     expect(replies(page).last.locator(".lv-body")).to_have_text("Read it.")
     idle(page)

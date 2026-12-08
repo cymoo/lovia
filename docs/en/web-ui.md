@@ -1178,25 +1178,27 @@ and is read with your next message. A scheduled fire into the chat is skipped
 
 A message sent while a Run is active does one of two things, decided per message:
 
-- **Queue** (Enter): the message waits above the composer and is sent as its own
-  Run once the active Run has *completed*. Several queued messages go one at a
-  time, each after the previous one's Run completes. A Run that fails or is
-  stopped pauses the queue; **Send now** or withdrawing the message moves on.
-  Queued messages are held by the browser tab: they go only while their chat
-  is open there, and a reload drops them.
-- **Steer** (⌥/Alt+Enter, or **Steer** on a queued message): the message joins
-  the Run at its next Turn. If the Run finishes first, one sent with
-  ⌥/Alt+Enter starts the next Run in order; a queued message steered too late
-  returns to the head of the queue. A steer that gets no answer (e.g. the
-  network dropped) may have landed, so it is never resent on its own: it waits
-  at the head of the queue, paused, for you to check the chat. A steer the Run
-  never read because you stopped it, or it failed, leaves the chat for the head
-  of the queue too, paused, to send, edit or withdraw.
+- **Steer** (the send key or button): the message joins the Run at its next
+  Turn — after the tool call under way, or once the reply being written ends.
+  It shows muted in the chat until the Run reads it, and can be withdrawn
+  until then. If the Run finishes first, it starts the next Run, in order. A
+  steer that gets no answer (e.g. the network dropped) may have landed, so it
+  is never resent on its own: it waits at the head of the queue, paused, for
+  you to check the chat. A steer the Run never read because you stopped it, or
+  it failed, leaves the chat for the head of the queue too, paused, to send,
+  edit or withdraw.
+- **Send when done** (⌥/Alt+Enter): the message waits above the composer and
+  is sent as its own Run once the active Run has *completed*. Several go one at
+  a time, each after the previous one's Run completes. A Run that fails or is
+  stopped holds them; **Send** or withdrawing the message moves on. **Steer**
+  on one sends it into the active Run instead; if the Run finishes first, it
+  returns to the head of the queue. These messages are held by the browser
+  tab: they go only while their chat is open there, and a reload drops them.
 
 Attachments can be added while a Run is active: they go with the message,
-queued or steered. Send waits for any upload still in progress. A queued
-message can also go back to the composer for editing — text and attachments,
-when the composer and its tray are empty — or be withdrawn.
+steered or sent when done. Send waits for any upload still in progress. A
+message waiting above the composer can also go back to it for editing — text
+and attachments, when the composer and its tray are empty — or be withdrawn.
 
 ## Scheduled runs
 

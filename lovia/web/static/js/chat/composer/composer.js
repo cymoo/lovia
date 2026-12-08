@@ -232,13 +232,13 @@ export function updateSendEnabled() {
   const waiting = uploading();
   if (store.streaming) {
     // Stop owns the slot; Send reappears only once there's something to
-    // queue — a greyed Send next to Stop reads as two competing controls.
+    // steer — a greyed Send next to Stop reads as two competing controls.
     // What Send does now, said on the button too: the placeholder that says
-    // it is gone once there is text. Queuing waits for the run to be named.
+    // it is gone once there is text.
     sendBtn.hidden = !(hasContent || waiting);
-    sendBtn.disabled = !hasContent || waiting || !hub.runId();
-    sendBtn.title = t(waiting ? 'composer.waitUploads' : 'composer.queueTip');
-    sendBtn.setAttribute('aria-label', t('composer.queueSend'));
+    sendBtn.disabled = !hasContent || waiting;
+    sendBtn.title = t(waiting ? 'composer.waitUploads' : 'composer.steerTip');
+    sendBtn.setAttribute('aria-label', t('composer.steerSend'));
   } else {
     sendBtn.hidden = false;
     sendBtn.disabled = !hasContent || waiting;
@@ -253,7 +253,7 @@ export function updateSendEnabled() {
 // (send-queue.js, made in chat.js); here it is drawn, and a message is taken
 // back out of it into the box.
 const queueEl = document.getElementById('send-queue');
-let _steerOnce = false;
+let _queueOnce = false; // ⌥/Alt+Enter mid-run: this send waits for the run's end
 
 /** Back into the empty composer — text and attachments — to edit and resend. */
 function editQueued(/** @type {string} */ sid, /** @type {number} */ id) {
@@ -409,9 +409,9 @@ export function bindComposer(chat) {
   });
 
   // While a run streams, Stop takes the Send circle's place; Send comes back —
-  // as a queue control — the moment there's text to queue (updateSendEnabled),
-  // and pressing Enter queues it for the next turn/run. The placeholder is what
-  // makes queuing discoverable.
+  // as a steer — the moment there's text (updateSendEnabled), and the send key
+  // steers it into the run's next step; ⌥/Alt+Enter queues it for the run's
+  // end instead. The placeholder says what a message does now.
   store.on('streaming-changed', (/** @type {boolean} */ streaming) => {
     syncAttachButton();
     if (streaming) {
@@ -419,7 +419,7 @@ export function bindComposer(chat) {
         stopBtn.style.display = '';
         stopBtn.title = t('composer.stopTip');
       }
-      if (promptEl) promptEl.placeholder = t('composer.queuePlaceholder');
+      if (promptEl) promptEl.placeholder = t('composer.steerPlaceholder');
       renderQueue(); // its Steer buttons need a live run
     } else {
       if (stopBtn) stopBtn.style.display = 'none';
@@ -459,11 +459,11 @@ export function initComposer() {
   restoreBootTray();
   promptEl?.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || coarsePointer) return;
-    // ⌥/Alt+Enter mid-run: steer this message instead of queuing it,
-    // whichever Enter preference is set.
+    // ⌥/Alt+Enter mid-run: send this message once the run is done instead of
+    // steering it, whichever Enter preference is set.
     if (e.altKey && store.streaming) {
       e.preventDefault();
-      _steerOnce = true;
+      _queueOnce = true;
       composer?.requestSubmit();
       return;
     }
@@ -514,7 +514,7 @@ export function initComposer() {
   composer?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (viewOnly() || [..._sendGates].some((gate) => gate())) {
-      _steerOnce = false;
+      _queueOnce = false;
       return;
     }
     let message = promptEl.value.trim();
@@ -523,7 +523,7 @@ export function initComposer() {
     // never sent. Attachments in the tray stay for the next message.
     const command = findCommand(message);
     if (command) {
-      _steerOnce = false;
+      _queueOnce = false;
       promptEl.value = '';
       autoresize();
       updateSendEnabled();
@@ -534,18 +534,19 @@ export function initComposer() {
 
     // An upload in flight holds the send (Send is disabled), whichever key.
     if (uploading()) {
-      _steerOnce = false;
+      _queueOnce = false;
       return;
     }
     let attachments = sendableAttachments();
 
     // An open question waits on the user: what they type answers it. As a
     // message it would only wait behind the question. Attachments make it a
-    // message; so does a question the server no longer holds.
-    if (message && !attachments.length) {
+    // message; so does a question the server no longer holds, and ⌥/Alt+Enter,
+    // which said to wait.
+    if (message && !attachments.length && !_queueOnce) {
       const outcome = await answerOpenQuestion(message);
       if (outcome === 'answered' || outcome === 'failed') {
-        _steerOnce = false;
+        _queueOnce = false;
         // Kept for a retry when it failed; never cleared over a new draft.
         if (outcome === 'answered' && promptEl.value.trim() === message) {
           promptEl.value = '';
@@ -558,12 +559,12 @@ export function initComposer() {
     }
 
     if (store.streaming) {
-      const queue = !_steerOnce;
-      _steerOnce = false;
+      const queue = _queueOnce;
+      _queueOnce = false;
       if (!message && !attachments.length) return;
-      // A message queues behind the run on screen, which its stream names
-      // as it is admitted: until then it stays put (Send is disabled).
-      if (queue && !(store.sessionId && hub.runId())) return;
+      // A message steers, or queues behind, the run on screen, which its
+      // stream names as it is admitted: until then it stays put.
+      if (!(store.sessionId && hub.runId())) return;
       promptEl.value = '';
       autoresize();
       setTray([]);
@@ -577,7 +578,7 @@ export function initComposer() {
       await hub.steer(message, attachments);
       return;
     }
-    _steerOnce = false;
+    _queueOnce = false;
 
     if (!message && !attachments.length) return;
     // A chat from before chats had a directory picks one first; backing out

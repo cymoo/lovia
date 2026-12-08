@@ -79,9 +79,7 @@ def test_a_reply_streams_into_its_own_bubble_and_settles(
     expect(reply.locator(".lv-body")).to_have_text("Hello")
     busy(page)
     expect(stop_button(page)).to_be_visible()
-    expect(page.locator("#prompt")).to_have_attribute(
-        "placeholder", "Send after this run…"
-    )
+    expect(page.locator("#prompt")).to_have_attribute("placeholder", "Steer…")
     expect(reply.locator(".lv-btn-copy")).to_have_count(0)
 
     more.set()

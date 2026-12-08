@@ -154,7 +154,12 @@ for metrics so instrumentation doesn't depend on who is iterating.
 - **An abandoned stream is not a completed run.** Breaking out of the loop
   stops driving the run; `handle.result()` then reports abandonment instead
   of a result. Iterate to the terminal event (or use `await handle`) when
-  you need the outcome.
+  you need the outcome. To stop the run there and then, running tools
+  included, close the iterator from the task that read it
+  (`async with contextlib.aclosing(aiter(handle)) as stream:`); after a bare
+  `break` the run stays open until the handle is collected. A checkpointed
+  run is saved as interrupted when it closes, so re-issuing its `run_id`
+  resumes it.
 - **Render deltas as provisional** until `MessageCompleted` — one
   `OutputDiscarded` and a naive UI shows the same paragraph twice.
 

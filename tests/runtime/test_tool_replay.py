@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from contextlib import aclosing
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ from lovia.plugins.mcp import _idempotent
 from lovia.runtime.tool_calls import INTERRUPTED
 from lovia.stores import InMemoryCheckpointer
 from lovia.stores.checkpointer import SQLiteCheckpointer
+from lovia.tools import progress_reporter
 from lovia.transcript import (
     InputEntry,
     ToolCallEntry,
@@ -163,6 +165,40 @@ async def test_calls_queued_behind_a_barrier_still_run() -> None:
     await _cut(agent, cp, t.started)
     snap = await cp.load("r")
     assert snap is not None and snap.in_flight == ["c1"]
+
+    result = await _resume(agent, cp)
+    assert t.runs == ["deploy", "notify"]
+    assert _results(result.entries) == {"c1": [INTERRUPTED], "c2": ["notify done"]}
+
+
+async def test_closing_the_stream_mid_call_saves_what_was_running() -> None:
+    # A consumer that stops reading mid-call (here, on the call's progress)
+    # stops the run as a cancel does: the save names the cut call, so the
+    # resume still runs the one queued behind it.
+    t = _Counting()
+    cp = InMemoryCheckpointer()
+
+    async def deploy() -> str:
+        t.runs.append("deploy")
+        progress_reporter()("deploying")
+        await asyncio.sleep(60)
+        return "deployed"
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider(
+            [batch(("deploy", {}, "c1"), ("notify", {}, "c2")), text("ok")]
+        ),
+        tools=[tool(deploy, parallel=False), t.make("notify")],
+    )
+    handle = Runner.stream(agent, "go", checkpoint=CheckpointOptions(cp, "r"))
+    async with aclosing(aiter(handle)) as stream:
+        async for ev in stream:
+            if isinstance(ev, events.ToolCallProgress):
+                break
+    snap = await cp.load("r")
+    assert snap is not None and snap.status == "interrupted"
+    assert snap.in_flight == ["c1"]
 
     result = await _resume(agent, cp)
     assert t.runs == ["deploy", "notify"]

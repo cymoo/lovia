@@ -642,9 +642,8 @@ class RunLoop:
                     result.usage.input_tokens,
                     result.usage.output_tokens,
                 )
-            except GeneratorExit:
-                # The consumer abandoned the stream; not a run failure.
-                raise
+            # A consumer abandoning the stream (GeneratorExit) stops the run
+            # too: it is saved as interrupted, with what it cut mid-call.
             except BaseException as exc:
                 if not run_completed:
                     if not turn_durable:

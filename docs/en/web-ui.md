@@ -1189,7 +1189,9 @@ A message sent while a Run is active does one of two things, decided per message
   ⌥/Alt+Enter starts the next Run in order; a queued message steered too late
   returns to the head of the queue. A steer that gets no answer (e.g. the
   network dropped) may have landed, so it is never resent on its own: it waits
-  at the head of the queue, paused, for you to check the chat.
+  at the head of the queue, paused, for you to check the chat. A steer the Run
+  never read because you stopped it, or it failed, leaves the chat for the head
+  of the queue too, paused, to send, edit or withdraw.
 
 Attachments can be added while a Run is active: they go with the message,
 queued or steered. Send waits for any upload still in progress. A queued

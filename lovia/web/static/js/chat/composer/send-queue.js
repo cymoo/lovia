@@ -186,10 +186,13 @@ export function createSendQueue(host) {
       return { item, after };
     },
     /**
-     * Put a message at the head — a steer no run took. An emptied queue waits
-     * on `after` (a withdrawn item's old run) again, so it goes only if that
-     * run completed, as it would have had it stayed. `unsure`: the steer got
-     * no answer and may have landed, so the queue pauses as `unknown` instead.
+     * Put a message at the head — a steer no run took, or one a stopped or
+     * failed run never read. An emptied queue waits on `after` (a withdrawn
+     * item's old run, the run that dropped the steer) again, so it goes only
+     * if that run completed, as it would have had it stayed. A send now was
+     * for the old head, so the new one waits for its verdict. `unsure`: the
+     * steer got no answer and may have landed, so the queue pauses as
+     * `unknown` instead.
      * @param {string} sid
      * @param {{ text: string, attachments: any[] }} message
      * @param {string | null} after
@@ -199,6 +202,7 @@ export function createSendQueue(host) {
       const q = queue(sid);
       if (!q.items.length) q.after = after;
       q.items.unshift({ id: ++seq, text, attachments });
+      q.force = false;
       if (unsure) q.paused = 'unknown';
       host.changed(sid);
       void pump(sid);

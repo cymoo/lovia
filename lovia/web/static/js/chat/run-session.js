@@ -95,12 +95,14 @@ export function requestStop(s) {
  *   `cancelled`: the user's stop aborted it. `readFailed`: reading the
  *   stream itself failed (the connection broke). `terminal`: a failure was
  *   already shown (or the stream was refused or aborted).
- * @returns {{ status: RunEndStatus, failed: boolean, dropped: boolean, answered: boolean }}
+ * @returns {{ status: RunEndStatus, failed: boolean, dropped: boolean, answered: boolean, readsNoMore: boolean }}
  *   `failed`: it ended right after an `error` event, so the failure was
  *   terminal (a recovered tool error is followed by more events) and the
  *   next message continues the run. `dropped`: a clean end with no `done`
  *   and nothing shown — the connection dropped mid-run and the reply may be
- *   missing its tail. `answered`: the run answered.
+ *   missing its tail. `answered`: the run answered. `readsNoMore`: the run
+ *   reads no further steer — the user stopped it, or the server ended the
+ *   stream on its failure — so one it hasn't read was dropped.
  */
 export function streamEnd(s, { cancelled, readFailed, terminal }) {
   const failed = s.lastEvent === 'error';
@@ -115,5 +117,7 @@ export function streamEnd(s, { cancelled, readFailed, terminal }) {
   else if (s.lastEvent === 'done') status = 'done';
   else status = 'detached'; // ended mid-run without a failure: dropped
   const dropped = !terminal && !failed && !s.sawDone && !s.sawSuspended;
-  return { status, failed, dropped, answered: s.sawDone && !failed };
+  // A broken read after a tool's `error` may leave a run still going.
+  const readsNoMore = cancelled || (failed && !readFailed && !terminal);
+  return { status, failed, dropped, answered: s.sawDone && !failed, readsNoMore };
 }

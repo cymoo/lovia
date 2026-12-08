@@ -116,6 +116,8 @@ async def test_finish_lets_the_work_end_before_a_cancellation() -> None:
     caller = asyncio.create_task(finish(work()))
     await asyncio.sleep(0)
     caller.cancel()
+    await asyncio.sleep(0)
+    caller.cancel()  # cancelled again while it waits
     await asyncio.sleep(0.01)
     assert not caller.done()  # still waiting for the work
     gate.set()

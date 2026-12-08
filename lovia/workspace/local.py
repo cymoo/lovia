@@ -2253,7 +2253,9 @@ async def _in_thread_to_end(fn: Callable[[], _T]) -> _T:
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
-        await asyncio.wait([task])
+        while not task.done():  # a second cancellation is absorbed too
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait([task])
         if not task.cancelled():
             task.exception()  # retrieved: the cancellation is what propagates
         raise

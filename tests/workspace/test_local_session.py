@@ -932,6 +932,8 @@ async def test_a_cancelled_write_finishes_before_the_next_one(
     first = asyncio.create_task(session.write_text("f.txt", "first"))
     await asyncio.to_thread(entered.wait, 10)
     first.cancel()
+    await asyncio.sleep(0)
+    first.cancel()  # a second cancellation (teardown) is held off too
     second = asyncio.create_task(session.write_text("f.txt", "second"))
     await asyncio.sleep(0.05)
     assert not first.done() and not second.done()  # both wait on the thread

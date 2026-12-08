@@ -18,6 +18,7 @@ import pytest
 from lovia import (
     Agent,
     AgentHooks,
+    BudgetExceeded,
     CancelToken,
     MaxTurnsExceeded,
     RunBudget,
@@ -314,6 +315,28 @@ async def test_a_tool_that_interrupts_and_returns_keeps_its_result() -> None:
     assert users == ["go", "look at the logs"]
 
 
+async def test_a_parallel_sibling_queued_behind_the_interrupt_never_starts() -> None:
+    # Both tasks are ready before either runs: the sibling's first step comes
+    # ahead of the waker, and must still not start the call.
+    t = _Tools()
+
+    @tool
+    async def nudge(ctx: RunContext[Any]) -> str:
+        ctx.mailbox.interrupt(ctx.mailbox.push("now"))
+        return "nudged"
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider(
+            [batch(("nudge", {}, "c1"), ("sibling", {}, "c2")), text("ok")]
+        ),
+        tools=[nudge, t.make("sibling")],
+    )
+    result = await _bounded(Runner.run(agent, "go"))
+    assert t.runs == []
+    assert _results(result.entries) == {"c1": ["nudged"], "c2": [NOT_RUN]}
+
+
 async def test_a_tool_cut_while_its_result_renders_is_in_doubt() -> None:
     async def slow_render(result: Any, ctx: Any) -> str:
         await asyncio.sleep(30)
@@ -509,6 +532,26 @@ async def test_every_call_counts_once_toward_the_budget(when: str) -> None:
         assert snap is not None
         # What a resume from the saved results would count.
         assert snap.tool_calls - len(pending_tool_calls(snap.entries)) == 3
+
+
+async def test_calls_not_run_are_checked_against_the_cap_as_preflight_would() -> None:
+    # The cap is hit while the unstarted calls are counted: BudgetExceeded,
+    # not the turn limit the next turn would have hit first.
+    t = _Tools()
+    model = _Held([batch(("a", {}, "c1"), ("b", {}, "c2"), ("c", {}, "c3"))])
+    agent = Agent(name="a", model=model, tools=[t.make(n) for n in "abc"])
+    mb = Mailbox()
+    task = asyncio.create_task(
+        Runner.run(
+            agent, "go", mailbox=mb, max_turns=1, budget=RunBudget(max_tool_calls=2)
+        )
+    )
+    await _bounded(model.writing.wait())
+    assert mb.interrupt(mb.push("now"))
+    model.go.set()
+    with pytest.raises(BudgetExceeded):
+        await _bounded(task)
+    assert t.runs == []
 
 
 # --------------------------------------------------------------------------- #

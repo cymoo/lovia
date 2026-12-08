@@ -1431,7 +1431,7 @@ class RunLoop:
                         except BaseException:
                             await gen.aclose()
                             raise
-                        _spawn(batch, gen, call)
+                        _spawn(batch, gen, call, interrupting)
                         async for ev in self._drain_batch(
                             state, batch, wait=True, cancel_check=False
                         ):
@@ -1451,6 +1451,7 @@ class RunLoop:
                                 held=outcome.held,
                             ),
                             call,
+                            interrupting,
                         )
 
                 async for ev in self._drain_batch(state, batch, wait=True):
@@ -1621,10 +1622,11 @@ class RunLoop:
         if decided is not None:
             raise decided
         if self.budget is not None:
-            # Counted as preflight would have: a resume counts every call
-            # with a result.
+            # Counted and checked as preflight would have: a resume counts
+            # every call with a result.
             for _ in calls[preflighted:]:
                 self.budget.record_tool_call()
+                self.budget.check(state.run_ctx.usage)
 
         # The run's only calls without a result are this batch's; of an id
         # used twice, the later ones (results pair by occurrence).
@@ -2324,7 +2326,10 @@ class _ToolBatch:
 
 
 def _spawn(
-    batch: _ToolBatch, gen: AsyncGenerator[events.Event, None], call: ToolCall
+    batch: _ToolBatch,
+    gen: AsyncGenerator[events.Event, None],
+    call: ToolCall,
+    interrupting: Callable[[], bool],
 ) -> None:
     """Run one execute() generator in a pump task, with the call's progress
     slot bound: create_task copies the current context, so the tool finds
@@ -2333,7 +2338,9 @@ def _spawn(
     slot = ProgressSlot(call, batch.queue, asyncio.get_running_loop())
     token = _progress_slot.set(slot)
     try:
-        batch.tasks.append(asyncio.create_task(_pump(gen, batch.queue, slot)))
+        batch.tasks.append(
+            asyncio.create_task(_pump(gen, batch.queue, slot, interrupting))
+        )
     finally:
         _progress_slot.reset(token)
     batch.active += 1
@@ -2343,6 +2350,7 @@ async def _pump(
     gen: AsyncGenerator[events.Event, None],
     queue: "asyncio.Queue[events.Event | _PumpEnded | ProgressSlot | _Cut]",
     slot: ProgressSlot,
+    interrupting: Callable[[], bool],
 ) -> None:
     """Drive one execute() generator, forwarding its events into ``queue``.
 
@@ -2356,9 +2364,16 @@ async def _pump(
 
     The call's progress slot closes before its result is queued, so no
     progress event follows the result.
+
+    A message that asked to be read (``interrupting``) before the task's
+    first step keeps the call from starting: a sibling's interrupt may run
+    ahead of the waker that would have cut this task.
     """
     error: BaseException | None = None
     try:
+        if interrupting():
+            await gen.aclose()
+            raise asyncio.CancelledError
         async for ev in gen:
             if isinstance(ev, events.ToolCallCompleted):
                 slot.close()

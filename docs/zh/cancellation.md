@@ -82,7 +82,8 @@ Runner 在每个 Turn 开始时逐条取出此刻已排队的消息，并把每�
 "Interrupted: a new message arrived before this tool returned; its outcome is unknown…"，
 没开始的得到 "Not run: …"，这些结果以 `ToolCallCompleted(interrupted=True)` 发出。模型正在写的
 回复会先写完，它要调的 Tool 不再执行。被切断的调用可能还在做的事（同步 Tool 的线程、远程进程），
-限制和停止时一样。
+限制和停止时一样。和停止一样，它不切断调用前的关卡：正在等护栏或批准的调用会等到有答复，
+然后不执行。批准由谁在等，就该由谁结掉（web 界面会这样做）。
 
 消息已不在队列里，或没有 Run 在读这个 Mailbox 时，它返回 `False`。返回 `True` 表示请求成立，
 直到消息被取走或撤回，或 Run 结束。Run 若不再有下一个 Turn 就结束了（最终回答、`return_direct`

@@ -259,7 +259,8 @@ await Runner.run(agent, "Analyze these logs.",
 
 Hooks observe every run event (the same types as the stream). A cancel token
 stops a run — and its sub-runs; a mailbox pushes a message into a live run,
-which the model sees next turn.
+which the model sees next turn — or at once, cutting the running tools, with
+`interrupt`.
 
 ```python
 from lovia import AgentHooks, CancelToken, Mailbox, RunContext, Runner, events
@@ -276,9 +277,10 @@ def last_call(ev, ctx: RunContext):
 token, mailbox = CancelToken(), Mailbox()
 handle = Runner.stream(agent.clone(hooks=hooks), "Analyze these logs.",
                        max_turns=10, cancel_token=token, mailbox=mailbox)
-mailbox.push("Focus on the 5xx spike around 14:00.")  # seen next turn
+steer = mailbox.push("Focus on the 5xx spike around 14:00.")  # seen next turn
 async for ev in handle:
     ...  # meanwhile, from a stop button: token.cancel("user clicked stop")
+    # or, not to wait for the running tools: mailbox.interrupt(steer)
 ```
 
 → [Observability](observability.md) · [Cancellation & steering](cancellation.md)

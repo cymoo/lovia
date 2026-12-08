@@ -98,7 +98,10 @@ message arrived before this tool returned; its outcome is unknown…"; one that
 never started gets "Not run: …". Those results arrive as
 `ToolCallCompleted(interrupted=True)`. A model reply being written is finished
 first, and its calls are not run. The same limits as a stop apply to what a
-cut call may still be doing (a sync tool's thread, a remote process).
+cut call may still be doing (a sync tool's thread, a remote process). Like a
+stop, it does not cut a call's gates: a call waiting on a guardrail or an
+approval waits until it is answered, then does not run — whoever holds the
+approval should settle it (the web UI does).
 
 It returns `False` when the message is no longer queued or no run is reading
 the mailbox. `True` means the request stands until the message is taken or

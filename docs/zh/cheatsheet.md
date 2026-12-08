@@ -252,7 +252,8 @@ await Runner.run(agent, "分析这些日志。",
 ### Hooks、取消与运行中引导
 
 Hooks 监听每个运行事件（类型与事件流一致）。取消令牌停止一次运行及其子运行；
-mailbox 往运行中的任务推一条消息，模型在下一轮看到。
+mailbox 往运行中的任务推一条消息，模型在下一轮看到；用 `interrupt` 则切断正在跑的工具，
+马上读到。
 
 ```python
 from lovia import AgentHooks, CancelToken, Mailbox, RunContext, Runner, events
@@ -269,9 +270,10 @@ def last_call(ev, ctx: RunContext):
 token, mailbox = CancelToken(), Mailbox()
 handle = Runner.stream(agent.clone(hooks=hooks), "分析这些日志。",
                        max_turns=10, cancel_token=token, mailbox=mailbox)
-mailbox.push("重点看 14:00 左右的 5xx 峰值。")  # 下一轮可见
+steer = mailbox.push("重点看 14:00 左右的 5xx 峰值。")  # 下一轮可见
 async for ev in handle:
     ...  # 期间可由停止按钮调用：token.cancel("用户点击停止")
+    # 或者不等正在跑的工具，马上读它：mailbox.interrupt(steer)
 ```
 
 → [可观测性](observability.md) · [取消与运行中引导](cancellation.md)

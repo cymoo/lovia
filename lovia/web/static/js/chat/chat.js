@@ -1,5 +1,5 @@
 // Chat streaming, SSE handling, message rendering.
-import { currentLang, t } from '../core/i18n.js';
+import { currentLang, formatDuration, t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { draftWorkspaceMode } from './composer/workspace-mode.js';
 import { sendModel } from './composer/model-chip.js';
@@ -16,7 +16,6 @@ import { bindAskLinks } from './ask-links.js';
 import { frameErrorCode, humanizeError, waitingErrorCode } from './run-errors.js';
 import {
   addMessageActions,
-  formatDuration,
   initMessageFooter,
   renderAllMessageActions,
   renderMessageActions,
@@ -55,6 +54,7 @@ import {
   setToolProgress,
   setToolResult,
   setToolStatus,
+  startToolClock,
   toolKey,
 } from '../render/tools.js';
 import {
@@ -1802,6 +1802,8 @@ async function applyEvent({ event, data }, stream) {
     case 'tool_call':
       finalizeReasoning();
       appendTool(data);
+      // Running from now, or (replayed on a reconnect) for `elapsed` already.
+      startToolClock(store.toolNodes.get(data.id), data.elapsed);
       {
         const items = parsePlan(data.arguments);
         if (items) maybePlanCalls.set(data.id, items);

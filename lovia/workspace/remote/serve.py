@@ -25,7 +25,7 @@ import tempfile
 import time
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ...exceptions import UserError
 from ..errors import WorkspaceClosedError
@@ -39,6 +39,12 @@ __all__ = ["main"]
 # Without a byte from the near side for this long, it is gone. It pings well
 # inside this; see ``host._PING_SECONDS``.
 IDLE_SECONDS = 120.0
+
+# A streamed run's output frames: at most one per interval, each at most the
+# newest this many characters — what the near side's progress report keeps
+# and sends anyway (``lovia.tools.progress``), so the link carries no more.
+_OUTPUT_INTERVAL = 0.25
+_OUTPUT_CAP = 16_384
 
 # What a request may call on a session — the WorkspaceSession protocol.
 _SESSION_METHODS = frozenset(
@@ -91,6 +97,7 @@ class _Server:
         # as its session.
         self._moved: dict[int, tuple[str, str]] = {}
         self._closing: set[asyncio.Future[None]] = set()  # kept from the GC
+        self._outgoing: set[asyncio.Future[None]] = set()  # output frames, likewise
         self._write_lock = asyncio.Lock()
 
     async def _send(self, message: dict[str, Any]) -> None:
@@ -175,15 +182,30 @@ class _Server:
                 self._closing.add(asyncio.ensure_future(session.close()))
 
     async def _answer(self, message: dict[str, Any]) -> None:
+        stream: _OutputStream | None = None
         try:
-            result = await self._call(
-                message["method"], message.get("sid"), decode(message.get("params"))
-            )
-            # Noted before anything is awaited: a cancel can land from the
-            # first await on.
-            if isinstance(result, CommandResult) and result.process_id:
-                self._moved[message["id"]] = (message["sid"], result.process_id)
-            reply: dict[str, Any] = {"id": message["id"], "result": encode(result)}
+            params = decode(message.get("params"))
+            if message["method"] == "run" and params and params.pop("stream", False):
+                stream = _OutputStream(partial(self._push, message["id"]))
+                params["on_output"] = stream
+            try:
+                result = await self._call(message["method"], message.get("sid"), params)
+            except Exception as exc:  # noqa: BLE001 — every failure goes back over the wire
+                reply: dict[str, Any] = {
+                    "id": message["id"],
+                    "error": encode_error(exc),
+                }
+            else:
+                # Noted before anything is awaited: a cancel can land from the
+                # first await on.
+                if isinstance(result, CommandResult) and result.process_id:
+                    self._moved[message["id"]] = (message["sid"], result.process_id)
+                reply = {"id": message["id"], "result": encode(result)}
+            finally:
+                if stream is not None:
+                    stream.close()
+            if stream is not None:
+                await stream.drained()  # no output after the reply
         except asyncio.CancelledError:
             # The reply to a cancelled request still goes out (_send shields).
             cancelled = {"type": "Cancelled", "message": "cancelled", "hint": None}
@@ -192,6 +214,18 @@ class _Server:
         except Exception as exc:  # noqa: BLE001 — every failure goes back over the wire
             reply = {"id": message["id"], "error": encode_error(exc)}
         await self._send(reply)
+
+    def _push(self, request_id: int, text: str) -> "asyncio.Future[None]":
+        """Send a streamed run's output, without waiting for it to go."""
+
+        async def send() -> None:
+            with contextlib.suppress(Exception):  # display only: a lost frame is fine
+                await self._send({"id": request_id, "output": text})
+
+        sending = asyncio.ensure_future(send())
+        self._outgoing.add(sending)
+        sending.add_done_callback(self._outgoing.discard)
+        return sending
 
     async def _call(self, method: str, sid: str | None, params: Any) -> Any:
         params = params or {}
@@ -235,6 +269,65 @@ class _Server:
             raise ValueError(f"unknown method {method!r}")
         result = getattr(session, method)(**params)
         return await result if asyncio.iscoroutine(result) else result
+
+
+class _OutputStream:
+    """A streamed run's ``on_output``: what the command writes, gathered and
+    handed to ``send`` at most once per :data:`_OUTPUT_INTERVAL`, as the
+    newest :data:`_OUTPUT_CAP` characters of what came since the last time,
+    and never while the frame before is still on its way — a flood of output,
+    or a slow link, queues no more than one frame ahead of the run's reply.
+    """
+
+    def __init__(self, send: Callable[[str], "asyncio.Future[None]"]) -> None:
+        self._send = send
+        self._loop = asyncio.get_running_loop()
+        self._text = ""
+        self._last = float("-inf")
+        self._timer: asyncio.TimerHandle | None = None
+        self._sending: asyncio.Future[None] | None = None
+        self._closed = False
+
+    def __call__(self, text: str) -> None:
+        if self._closed:
+            return
+        self._text = (self._text + text)[-_OUTPUT_CAP:]
+        self._schedule()
+
+    def _schedule(self) -> None:
+        if self._timer is None and self._sending is None and self._text:
+            due = max(self._loop.time(), self._last + _OUTPUT_INTERVAL)
+            self._timer = self._loop.call_at(due, self._flush)
+
+    def _flush(self) -> None:
+        self._timer = None
+        if self._closed or not self._text:
+            return
+        text, self._text = self._text, ""
+        self._last = self._loop.time()
+        self._sending = self._send(text)
+        self._sending.add_done_callback(self._sent)
+
+    def _sent(self, _sending: "asyncio.Future[None]") -> None:
+        self._sending = None
+        if not self._closed:
+            self._schedule()
+
+    def close(self) -> None:
+        """The run is over: what is still gathered is dropped — its result
+        carries the output."""
+        self._closed = True
+        self._text = ""
+        if self._timer is not None:
+            self._timer.cancel()
+
+    async def drained(self) -> None:
+        """Wait for the frame on its way, if any: its task may not have
+        reached the write lock yet, and the reply must not pass it. (Waited
+        on, not awaited: a cancel of the caller must not cancel the frame.)"""
+        if self._sending is not None:
+            await asyncio.wait([self._sending])
+            self._timer = None
 
 
 def _resolve_root(path: str) -> str:

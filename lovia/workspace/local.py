@@ -1631,6 +1631,7 @@ class LocalWorkspaceSession:
         timeout: float | None = None,
         env: Mapping[str, str] | None = None,
         on_timeout: Literal["kill", "background"] = "kill",
+        on_output: Callable[[str], None] | None = None,
     ) -> CommandResult:
         """Run ``command`` and wait for it, for ``timeout`` seconds at most
         (the session's ``shell_timeout`` when None).
@@ -1638,7 +1639,9 @@ class LocalWorkspaceSession:
         At the timeout the command is killed, or with
         ``on_timeout="background"`` goes on as a background process: the
         result then carries its ``process_id`` and the output so far, which
-        counts as read. A custom executor keeps its own timeout behaviour.
+        counts as read. ``on_output`` sees the output as it is read, until
+        then (:meth:`WorkspaceSession.run`). A custom executor keeps its own
+        timeout behaviour and doesn't stream.
         """
         self._check_open()
         run_cwd, merged_env = self._prepare_command(command, cwd, env)
@@ -1684,6 +1687,7 @@ class LocalWorkspaceSession:
             _OutputRing(self.limits.max_process_buffer_chars)
             if on_timeout == "background"
             else None,
+            on_output,
         )
         adopted = False
         try:
@@ -2045,11 +2049,15 @@ class _Capture:
 
     ``stdout`` and ``stderr`` are what the command's own result reports.
     ``ring``, when the command may be moved, holds the two together from the
-    start, in the order they were read.
+    start, in the order they were read. ``on_output`` sees them too, as they
+    come, until the command ends or is moved.
     """
 
     def __init__(
-        self, proc: "asyncio.subprocess.Process", ring: _OutputRing | None
+        self,
+        proc: "asyncio.subprocess.Process",
+        ring: _OutputRing | None,
+        on_output: Callable[[str], None] | None = None,
     ) -> None:
         assert proc.stdout is not None and proc.stderr is not None
         self.proc = proc
@@ -2057,6 +2065,7 @@ class _Capture:
         self.stdout: list[str] = []
         self.stderr: list[str] = []
         self._apart = True
+        self._on_output = on_output
         self.pumps = [
             asyncio.create_task(_pump(proc.stdout, partial(self._keep, self.stdout))),
             asyncio.create_task(_pump(proc.stderr, partial(self._keep, self.stderr))),
@@ -2065,13 +2074,20 @@ class _Capture:
     def _keep(self, parts: list[str], text: str) -> None:
         if self._apart:
             parts.append(text)
+        if self._on_output is not None and text:
+            # A display hook never breaks the capture. A CancelledError here is
+            # the hook's own: a sync call takes no cancel.
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                self._on_output(text)
         if self.ring is not None:
             self.ring.append(text)
 
     def merge(self) -> None:
         """Keep only ``ring`` from now on: a process that runs on has no
-        result for the two streams to go into."""
+        result for the two streams to go into, nor a call to show output to
+        (the readers outlive the call: let go of its hook)."""
         self._apart = False
+        self._on_output = None
         self.stdout.clear()
         self.stderr.clear()
 

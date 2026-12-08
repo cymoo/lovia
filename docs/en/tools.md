@@ -201,8 +201,9 @@ Each report becomes a [`ToolCallProgress`](streaming.md#tools-and-approval)
 event that **replaces** the call's previous one: `message` is what to show
 now (free text, several lines if need be — a whole tail of output, not a
 delta), `progress` and `total` are optional counts. The web UI shows the last
-line on the call's card, and a [custom card](web-customizing.md) gets all of
-it.
+line on the call's card — for a `shell` call, whose progress is its output,
+the last five lines — and a [custom card](web-customizing.md) gets all of it.
+Past two seconds, a running call's card also shows how long it has run.
 
 - The function can go wherever the work is: another task, a thread (a sync
   tool runs in one), a library's callback. It never raises.

@@ -6,7 +6,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { mergeMessages, resolveLang } from '../../../lovia/web/static/js/core/i18n.js';
+import './_english.mjs';
+import {
+  formatDuration,
+  mergeMessages,
+  resolveLang,
+} from '../../../lovia/web/static/js/core/i18n.js';
 
 const builtin = {
   en: { 'nav.chats': 'Chats', 'composer.stop': 'Stop' },
@@ -58,4 +63,11 @@ test('browser tags match exactly, then by primary subtag, case-insensitively', (
 
 test('a pick or default without strings is skipped', () => {
   assert.equal(resolveLang({ pref: 'ko', defaultLang: 'ja', browser: ['zh'], available }), 'zh');
+});
+
+test('a duration reads in seconds, then minutes, then hours', () => {
+  assert.deepEqual(
+    [0, 9.6, 59.4, 65, 3599, 3720].map(formatDuration),
+    ['0s', '10s', '59s', '1m 5s', '59m 59s', '1h 2m'],
+  );
 });

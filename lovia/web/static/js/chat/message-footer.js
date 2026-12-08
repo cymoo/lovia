@@ -3,7 +3,7 @@
 // last message the user wrote, regenerate on the last reply, and how long the
 // run took. A rewind (edit, regenerate) is chat.js's, handed over at
 // initMessageFooter; this imports nothing of chat.js.
-import { t } from '../core/i18n.js';
+import { formatDuration, t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { cloneTemplate } from '../core/util.js';
 import { forkChat } from '../sidebar/sessions.js';
@@ -441,14 +441,6 @@ export function renderAllMessageActions(from = null) {
 // ---- How long the run took -------------------------------------------------
 // Below this a run's duration is noise, not worth a footer whisper.
 const DURATION_MIN_S = 10;
-
-/** @param {number} sec */
-export function formatDuration(sec) {
-  const s = Math.max(0, Math.round(sec));
-  if (s < 60) return t('dur.s', { s });
-  if (s < 3600) return t('dur.ms', { m: Math.floor(s / 60), s: s % 60 });
-  return t('dur.hm', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
-}
 
 /**
  * Whisper how long the run took in its answer's footer, after the timestamp.

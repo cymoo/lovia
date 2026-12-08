@@ -22,7 +22,7 @@ import os
 import shlex
 import signal
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -71,6 +71,8 @@ class _Connection:
         self._written = 0  # bytes handed to the pipe …
         self._sent = 0  # … and how many of them had left at the last look
         self._pending: dict[int, asyncio.Future[Any]] = {}
+        # Where a streamed request's output frames go, until its reply.
+        self._streams: dict[int, Callable[[str], None]] = {}
         self._stderr: deque[str] = deque(maxlen=20)
         # What came out before "ready" that wasn't the protocol: a login
         # shell's chatter, or why the start failed (`docker exec` says that
@@ -168,6 +170,10 @@ class _Connection:
         try:
             async for line in read_lines(self._proc.stdout, quiet, self._sending):
                 message = unframe(line)
+                if "output" in message:
+                    self._output(message)
+                    continue
+                self._streams.pop(message.get("id"), None)  # nothing after the reply
                 future = self._pending.pop(message.get("id"), None)
                 if future is None or future.done():
                     continue  # a ping's reply, or one whose caller gave up
@@ -185,6 +191,18 @@ class _Connection:
             self._lose("it stopped answering")
         except Exception as exc:  # noqa: BLE001 — a broken stream is a lost connection
             self._lose(f"{type(exc).__name__}: {exc}")
+
+    def _output(self, message: dict[str, Any]) -> None:
+        """A streamed request's output, to its caller's hook — if it is still
+        waiting, and dropped otherwise: it is for display only."""
+        sink = self._streams.get(message.get("id"))  # type: ignore[arg-type]
+        text = message.get("output")
+        if sink is None or not isinstance(text, str):
+            return
+        # The hook must not end the link. A CancelledError here is the hook's
+        # own (a sync call takes no cancel), and would end the reader.
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            sink(text)
 
     def _sending(self) -> bool:
         """Whether a request is still on its way out, and moving.
@@ -216,6 +234,7 @@ class _Connection:
             if not future.done():
                 future.set_exception(error)
         self._pending.clear()
+        self._streams.clear()
         # Our end must go too: the far side cleans up on end of input, and a
         # transport that died does not close the pipe *we* hold.
         self._hang_up()
@@ -261,8 +280,15 @@ class _Connection:
         self._written += len(data)
 
     async def call(
-        self, method: str, sid: str | None = None, params: Any = None
+        self,
+        method: str,
+        sid: str | None = None,
+        params: Any = None,
+        *,
+        on_output: Callable[[str], None] | None = None,
     ) -> Any:
+        """Send a request and wait for its reply; ``on_output`` takes the
+        output frames a streamed ``run`` sends before it."""
         self._next += 1
         request_id = self._next
         future: asyncio.Future[Any] = self.loop.create_future()
@@ -270,6 +296,8 @@ class _Connection:
             {"id": request_id, "method": method, "sid": sid, "params": encode(params)}
         )
         self._pending[request_id] = future
+        if on_output is not None:
+            self._streams[request_id] = on_output
         try:
             return await future
         except asyncio.CancelledError:
@@ -280,6 +308,8 @@ class _Connection:
                 with contextlib.suppress(Exception):
                     self.notify("cancel", params={"id": request_id})
             raise
+        finally:
+            self._streams.pop(request_id, None)
 
     def notify(self, method: str, sid: str | None = None, params: Any = None) -> None:
         self._write({"method": method, "sid": sid, "params": encode(params)})
@@ -291,6 +321,7 @@ class _Connection:
             if not future.done():
                 future.set_exception(self._disconnected())
         self._pending.clear()
+        self._streams.clear()
         with contextlib.suppress(Exception):
             if self._proc.stdin is not None:
                 self._proc.stdin.close()

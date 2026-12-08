@@ -18,12 +18,13 @@ import {
   unmountComponent,
 } from './components.js';
 import { renderLineDiff } from './diff.js';
-import { t } from '../core/i18n.js';
+import { formatDuration, t } from '../core/i18n.js';
 import { icon } from '../ui/icons.js';
 import { store } from '../core/store.js';
 import {
   TOOL_CARD_KIND,
   argEchoed,
+  outputLines,
   progressLine,
   toolCardChain,
   toolCardField,
@@ -61,6 +62,13 @@ const PATH_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'restore_fil
 // writing while nobody watches — its start ('shell' again), each output
 // poll, and the kill.
 export const STALE_TOOLS = new Set(['shell', 'read_process_output', 'kill_process']);
+// Tools whose progress is their output: a running card shows its last lines
+// (and, opened, all of it) instead of one progress line.
+const OUTPUT_TOOLS = new Set(['shell']);
+const TAIL_LINES = 5;
+// How long a call runs before its card shows a timer and its output's tail:
+// a quick one never flickers.
+const LIVE_AFTER_MS = 2000;
 const RESULT_HL_MAX = 200_000; // chars — hljs over megabyte dumps janks the tab
 const ARGS_KEEP_MAX = 256 * 1024;
 
@@ -283,6 +291,11 @@ export function buildToolNode(call) {
     node.querySelector('summary')?.appendChild(sub);
   }
   fillParams(node.querySelector('.lv-tool-params'), call.arguments);
+  // Opened while its command runs, the card shows the newest output.
+  node.addEventListener('toggle', () => {
+    const pre = /** @type {HTMLElement | null} */ (node.querySelector('.lv-tool-result'));
+    if (isOpen(node) && pre && 'live' in pre.dataset) pre.scrollTop = pre.scrollHeight;
+  });
   node.dataset.tool = call.name;
   // Identity, so a card already on screen can be recognised rather than drawn
   // twice — see chat.js appendTool.
@@ -328,6 +341,7 @@ export function setToolStatus(node, status) {
   if (!state || state.result !== undefined || state.status === status) return;
   state.status = status;
   node.dataset.status = status;
+  drawLive(node); // no timer while it waits on the user
   refreshTool(node, true);
 }
 
@@ -343,19 +357,155 @@ export function setToolProgress(node, progress) {
   if (!node || !state || (progress && state.result !== undefined)) return;
   if (!progress && !state.progress) return;
   state.progress = progress;
-  drawProgress(node, progress);
+  if (OUTPUT_TOOLS.has(state.name)) {
+    // Its output, not a status: shown as lines, past the first moments.
+    if (progress) node.dataset.progress = '';
+    else delete node.dataset.progress;
+    drawOutput(node, progress);
+    drawLive(node);
+  } else {
+    drawProgress(node, progress);
+  }
   refreshTool(node, true);
 }
 
 /**
- * Clear the progress of every card under `root` still showing some: the
- * stream that brought it has ended, and a reconnect replays what is current.
+ * Clear the progress of every card under `root` still showing some, and stop
+ * their clocks: the stream that brought it has ended, and a reconnect replays
+ * what is current.
  * @param {ParentNode} root
  */
 export function clearToolProgress(root) {
   for (const el of root.querySelectorAll('.lv-tool[data-progress]')) {
     setToolProgress(/** @type {HTMLElement} */ (el), null);
   }
+  for (const node of [...clocks.keys()]) {
+    if (root.contains(node)) stopToolClock(node);
+  }
+}
+
+/** @param {HTMLElement} node A card: a `<details>`. */
+const isOpen = (node) => /** @type {HTMLDetailsElement} */ (node).open;
+
+// ---- A running call's clock --------------------------------------------------
+// Only a card the live stream started is timed — a reopened chat's unanswered
+// call is drawn as running too, but nothing tells how long it has been — and
+// only until the stream ends (clearToolProgress) or the call settles.
+
+/** When each timed card's call began, on `performance.now()`'s clock. */
+const clocks = /** @type {Map<HTMLElement, number>} */ (new Map());
+let ticker = 0;
+
+/**
+ * Time a card's call from now, or from `elapsed` seconds ago (a reconnect's
+ * replay of a call already running).
+ * @param {HTMLElement | null | undefined} node
+ * @param {number} [elapsed]
+ */
+export function startToolClock(node, elapsed = 0) {
+  const state = node && states.get(node);
+  if (!node || !state || state.result !== undefined) return;
+  clocks.set(node, performance.now() - Math.max(0, Number(elapsed) || 0) * 1000);
+  if (!ticker) ticker = window.setInterval(tick, 1000);
+  drawLive(node);
+  relabelStep(node);
+}
+
+/** @param {HTMLElement} node */
+function stopToolClock(node) {
+  if (!clocks.delete(node)) return;
+  drawLive(node);
+  relabelStep(node);
+}
+
+function tick() {
+  for (const node of [...clocks.keys()]) {
+    if (!node.isConnected) clocks.delete(node); // its transcript was redrawn
+    else {
+      drawLive(node);
+      relabelStep(node);
+    }
+  }
+  if (!clocks.size) {
+    window.clearInterval(ticker);
+    ticker = 0;
+  }
+}
+
+/**
+ * A timed card's summary parts: how long its call has run, and for an output
+ * tool the last lines it wrote — both from LIVE_AFTER_MS on, and the timer
+ * only while the call runs (not while it waits on the user).
+ * @param {HTMLElement} node
+ */
+function drawLive(node) {
+  const state = states.get(node);
+  const summary = node.querySelector('summary');
+  if (!state || !summary) return;
+  const began = clocks.get(node);
+  const ms = began === undefined ? 0 : performance.now() - began;
+  const shown = began !== undefined && ms >= LIVE_AFTER_MS && state.result === undefined;
+  const timer = shown && state.status === 'running' ? formatDuration(ms / 1000) : '';
+  let el = summary.querySelector(':scope > .lv-tool-timer');
+  if (!timer) el?.remove();
+  else {
+    if (!el) {
+      el = document.createElement('span');
+      el.className = 'lv-tool-timer';
+      const after = summary.querySelector(':scope > .lv-tool-summary') ?? summary.querySelector(':scope > .lv-tool-args');
+      if (after) after.after(el);
+      else summary.prepend(el);
+    }
+    el.textContent = timer;
+  }
+  if (!OUTPUT_TOOLS.has(state.name)) return;
+  const lines = shown && state.progress
+    ? outputLines(state.progress.message).filter((l) => l.trim()).slice(-TAIL_LINES)
+    : [];
+  let tail = summary.querySelector(':scope > .lv-tool-tail');
+  if (!lines.length) {
+    tail?.remove();
+    return;
+  }
+  if (!tail) {
+    tail = document.createElement('span');
+    tail.className = 'lv-tool-tail';
+    summary.appendChild(tail);
+  }
+  tail.classList.toggle('lv-tool-tail--cut', lines.length === TAIL_LINES);
+  tail.replaceChildren(
+    ...lines.map((line) => {
+      const row = document.createElement('span');
+      row.textContent = line;
+      return row;
+    }),
+  );
+}
+
+/**
+ * An output tool's running output in its result box, for when the card is
+ * opened: all of it, the view kept at the end. A reader who scrolled up keeps
+ * what they read — past its cap the output is a sliding window — until they
+ * are back at the end.
+ * With null, the box is emptied for the result.
+ * @param {HTMLElement} node
+ * @param {LoviaToolProgress | null} progress
+ */
+function drawOutput(node, progress) {
+  const pre = /** @type {HTMLElement | null} */ (node.querySelector('.lv-tool-result'));
+  if (!pre) return;
+  if (!progress?.message) {
+    if ('live' in pre.dataset) {
+      delete pre.dataset.live;
+      pre.textContent = '';
+    }
+    return;
+  }
+  const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 8;
+  if (!atEnd && isOpen(node) && 'live' in pre.dataset) return;
+  pre.dataset.live = '';
+  pre.textContent = outputLines(progress.message).join('\n');
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
 
 /**
@@ -695,6 +845,15 @@ export function setToolResult(node, result, isError, images, live = false, task)
     state.status = isError ? 'error' : 'done';
     state.progress = null;
   }
+  // A reader of the running output keeps their place in the result: its end
+  // if they followed it, else where they were. A closed card starts at the top.
+  const running = /** @type {HTMLElement | null} */ (node.querySelector('.lv-tool-result[data-live]'));
+  const reading = !!running && isOpen(node);
+  const followed = reading && running.scrollHeight - running.scrollTop - running.clientHeight < 8;
+  const top = reading ? running.scrollTop : 0;
+  clocks.delete(node);
+  drawLive(node);
+  drawOutput(node, null);
   drawProgress(node, null);
   node.dataset.status = isError ? 'error' : 'done';
   renderToolImages(node, images);
@@ -728,6 +887,7 @@ export function setToolResult(node, result, isError, images, live = false, task)
   } else {
     pre.innerHTML = linkifyText(text);
   }
+  if (running) pre.scrollTop = followed ? pre.scrollHeight : top;
   if (isError) node.classList.add('lv-error');
 
   const box = node.querySelector('.lv-tool-result-box');

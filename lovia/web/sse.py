@@ -93,10 +93,15 @@ class InputRejectedData(TypedDict):
     turn: int
 
 
-class ToolCallData(TypedDict):
+class _ToolCallRequired(TypedDict):
     id: str
     name: str
     arguments: str
+
+
+class ToolCallData(_ToolCallRequired, total=False):
+    # Seconds the call had run, on a re-attach's replay; a live one just began.
+    elapsed: float
 
 
 class ToolProgressData(TypedDict):
@@ -577,6 +582,17 @@ def _coerce(value: object) -> JsonValue:
     return str(value)
 
 
+def tool_call_frame(
+    ev: events.ToolCallStarted, elapsed: float | None = None
+) -> dict[str, str]:
+    """A call's ``tool_call`` frame; ``elapsed``, the seconds it has run,
+    when a re-attach replays it."""
+    data = ToolCallData(id=ev.call.id, name=ev.call.name, arguments=ev.call.arguments)
+    if elapsed is not None:
+        data["elapsed"] = round(max(0.0, elapsed), 3)
+    return frame("tool_call", data)
+
+
 def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
     """Return a ``{"event": ..., "data": json}`` dict, or ``None`` to skip."""
     if isinstance(ev, UserTurnRefs):
@@ -637,10 +653,7 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
             ),
         )
     if isinstance(ev, events.ToolCallStarted):
-        return frame(
-            "tool_call",
-            ToolCallData(id=ev.call.id, name=ev.call.name, arguments=ev.call.arguments),
-        )
+        return tool_call_frame(ev)
     if isinstance(ev, events.ToolCallProgress):
         return frame(
             "tool_progress",

@@ -212,6 +212,19 @@ export function t(key, params) {
   return s;
 }
 
+/**
+ * How long something took or has run, as the UI says it: `42s`, `3m 5s`,
+ * `1h 2m`.
+ * @param {number} sec
+ * @returns {string}
+ */
+export function formatDuration(sec) {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return t('dur.s', { s });
+  if (s < 3600) return t('dur.ms', { m: Math.floor(s / 60), s: s % 60 });
+  return t('dur.hm', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
+}
+
 // ---- Static markup -------------------------------------------------------
 // index.html (and a deployer's template) ships English text and marks what
 // to translate with data-i18n (text), data-i18n-title, data-i18n-aria and

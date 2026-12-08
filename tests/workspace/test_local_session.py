@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import time
+import weakref
 from dataclasses import replace
 from pathlib import Path
 
@@ -2734,3 +2735,79 @@ async def test_an_executor_keeps_its_own_timeout(tmp_path) -> None:
     )
     result = await session.run("echo hi", timeout=1, on_timeout="background")
     assert executor.calls == ["echo hi"] and result.process_id is None
+
+
+# ---------------------------------------------------------------------------
+# run(on_output=...): what a command writes, shown while it runs
+# ---------------------------------------------------------------------------
+
+
+@_posix
+async def test_output_is_handed_over_while_the_command_runs(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    seen: list[str] = []
+    task = asyncio.create_task(
+        session.run(
+            "echo one; sleep 0.3; echo two >&2; sleep 0.3; echo three",
+            on_output=seen.append,
+        )
+    )
+    await _until(lambda: "one" in "".join(seen))
+    assert not task.done()
+    result = await task
+    assert (result.stdout, result.stderr) == ("one\nthree\n", "two\n")
+    # Both streams, each in its own order, and nothing empty.
+    assert "".join(seen) == "one\ntwo\nthree\n" and all(seen)
+    await session.close()
+
+
+@_posix
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+async def test_a_failing_output_hook_leaves_the_result_whole(tmp_path, error) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+
+    def broken(text: str) -> None:
+        raise error("display failed")
+
+    result = await session.run("echo a; echo b >&2", on_output=broken)
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "a\n", "b\n")
+    await session.close()
+
+
+@_posix
+async def test_a_moved_command_lets_go_of_the_output_hook(tmp_path) -> None:
+    session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
+    seen: list[str] = []
+
+    class Hook:
+        def __call__(self, text: str) -> None:
+            seen.append(text)
+
+    hook = Hook()
+    alive = weakref.ref(hook)
+    result = await session.run(
+        "echo early; sleep 0.4; echo late; sleep 30",
+        timeout=0.2,
+        on_timeout="background",
+        on_output=hook,
+    )
+    assert result.process_id and "".join(seen) == "early\n"
+    del hook
+    gc.collect()
+    # The readers go on with the process; the call's hook does not.
+    assert alive() is None
+    await asyncio.sleep(0.5)
+    assert "".join(seen) == "early\n"
+    peek = await session.peek_process_output(result.process_id, limit=100)
+    assert peek.text == "early\nlate\n"
+    await session.close()
+
+
+async def test_an_executor_does_not_stream(tmp_path) -> None:
+    executor = _UppercaseExecutor()
+    session = LocalWorkspaceSession(
+        root=str(tmp_path), policy=WorkspacePolicy.trusted(), executor=executor
+    )
+    seen: list[str] = []
+    result = await session.run("echo hi", on_output=seen.append)
+    assert result.exit_code == 0 and seen == []

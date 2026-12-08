@@ -314,7 +314,7 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 | `message_completed` | `{message, usage}`：完整的模型回复；`usage` 是这次模型调用的用量，`last_input_tokens` 即它的提示长度；已知时 `context_window` 是为它做预算所依据的窗口（运行记录保留最后一个） |
 | `user_injected` | `{content, turn, origin, token}`：`origin` 是[谁产生的](cancellation.md#输入是谁产生的)——`"user"`，或后台任务报告的 `"subagent"`、定时任务触发的 `"scheduler"`。`token` 是这条消息的 id：`/api/chat/inject` 返回的或由调用方给定的 `id` |
 | `input_rejected` | `{token, origin, reason, turn}`：[输入护栏](guardrails.md)拒绝了一条排队的消息。消息被丢弃，Run 继续；这个帧不带内容，`token` 说明是哪一条 |
-| `tool_call` | `{id, name, arguments}`：`arguments` 是原始 JSON 字符串 |
+| `tool_call` | `{id, name, arguments, elapsed?}`：`arguments` 是原始 JSON 字符串。`elapsed` 是该调用已运行的秒数，只出现在 `/api/chat/reconnect` 重放的、仍在运行的调用上；实时帧没有这个字段，因为调用刚开始 |
 | `tool_progress` | `{id, message, progress, total}`：运行中的调用 `id` 进行到哪了（[工具进度](tools.md#报告进度)）。每条取代该调用的上一条；`tool_result` 之后不会再来。`message` 是自由文本，可以多行（最多 16,384 个字符）；`progress`、`total` 为数字或 `null` |
 | `tool_result` | `{id, name, result, is_error, images?, arguments?, task?}`：`images` 列出 `{index, mime_type}`，图片本身通过 `GET /api/sessions/{id}/tool-images/{call_id}/{index}` 获取。出错时带上该调用的 `arguments`：没开始执行就被拒绝的调用（被规则拒绝、工具不存在、参数格式错误等）不会先发 `tool_call`。`task` 是这次调用启动或续跑的子任务的 `spawn_id`（`spawn_subagent`、`send_to_subagent`）；会话的 `tool` 消息里也有 |
 | `todo` | `{call_id, name, todos}`：结构化 todo 更新，替代该调用的 `tool_result` |

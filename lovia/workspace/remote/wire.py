@@ -8,6 +8,10 @@ envelope fields nothing here reads::
     <- {"id": 7, "result": {...}}        or   {"id": 7, "error": {...}}
     -> {"method": "cancel", "params": {"id": 7}}
 
+A ``run`` sent with ``"stream": true`` among its params may be answered,
+before its result, by any number of ``{"id": 7, "output": "..."}``: the
+command's newest output, for display.
+
 A large message whose JSON compresses well (a 20,000-entry listing: ~3 MB
 down to ~0.3 MB) goes as ``z`` + base64 of its zlib stream instead, still
 one line (:func:`frame`, :func:`unframe`). JSON never starts with ``z``.

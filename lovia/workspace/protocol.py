@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Mapping, Protocol
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal, Mapping, Protocol
 
 from .policy import Verdict, WorkspacePolicy
 from .types import (
@@ -175,14 +175,24 @@ class WorkspaceSession(Protocol):
         cwd: str = ".",
         timeout: float | None = None,
         env: Mapping[str, str] | None = None,
+        on_timeout: Literal["kill", "background"] = "kill",
+        on_output: Callable[[str], None] | None = None,
     ) -> CommandResult:
         """Run a one-shot, non-interactive shell command.
 
-        A ``run`` may also take ``on_timeout="background"`` (the local and
-        remote sessions do): a command still running at the timeout then
-        goes on as a background process, as if ``spawn`` had started it, and
-        the result names it (``process_id``) with its output so far, counted
-        as read. The shell tool passes it only to a ``run`` that names it.
+        With ``on_timeout="background"``, a command still running at the
+        timeout goes on as a background process, as if ``spawn`` had started
+        it, and the result names it (``process_id``) with its output so far,
+        counted as read.
+
+        ``on_output``, for display only, is handed the command's output while
+        it runs: stdout and stderr together, in the order they were read, on
+        the event loop's thread, and never once ``run`` has returned or the
+        command was moved to the background. Best effort: a backend may
+        batch it, hand over only the newest 16,384 characters of a burst,
+        or drop what came last. It is no record of the output; the result
+        is, clipped as usual. It must not raise (an exception is dropped). A
+        custom executor doesn't stream.
         """
         ...
 

@@ -8225,6 +8225,43 @@ body > .lv-toast-container {
 .lv-files-group-toggle[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
+/* A message's heading over the chat's files it last changed: its words,
+   dimmed, and when it began — a row of the list, so the arrows reach it. */
+.lv-files-msg {
+  gap: 6px;
+  color: var(--lv-muted);
+}
+.lv-files-msg:hover {
+  color: var(--lv-ink-2);
+}
+.lv-files-msg svg {
+  flex-shrink: 0;
+  color: var(--lv-muted-2);
+  transition: transform var(--lv-t-fast) var(--lv-ease);
+}
+.lv-files-msg[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.lv-files-msg-words {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lv-files-msg-when {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--lv-muted-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* Its files, in under it. */
+.lv-file-row.lv-in-group {
+  padding-left: 26px;
+}
 .lv-file-change {
   flex-shrink: 0;
   display: inline-flex;

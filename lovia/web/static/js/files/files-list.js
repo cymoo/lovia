@@ -5,7 +5,7 @@
 // tab's count and the Files button's. No DOM: files-list-view.js and
 // files-head-view.js draw the result, files.js keeps the state and asks the
 // server; the unit tests call these.
-import { IMAGE_EXT } from '../core/util.js';
+import { IMAGE_EXT, toDate } from '../core/util.js';
 
 export const TREE_PAGE = 200; // rows a folder shows before "show more"
 const STICKY_DEPTH = 4; // open folders deeper than this scroll away instead of stacking
@@ -58,6 +58,15 @@ const DATA_EXT = new Set(['json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'xml'])
  * @property {boolean} task Listed because a task wrote it.
  * @property {Mark} mark
  * @property {string} icon
+ * @property {{ at: number, count: number } | null} [group] A message's heading
+ *   in the change list (`name` is its words; `open` whether its files show):
+ *   when it began and how many files it holds.
+ */
+
+/**
+ * The message a chat's file was last changed in (originals.js `lastTurns`):
+ * its run's ref, its words (a task's title), when it began.
+ * @typedef {{ key: string, label: string, at: number, task: boolean }} Turn
  */
 
 /**
@@ -67,7 +76,8 @@ const DATA_EXT = new Set(['json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'xml'])
  */
 
 /**
- * @typedef {{ kind: 'row', row: Row } | { kind: 'label' } | { kind: 'none' } | { kind: 'first' }
+ * @typedef {{ kind: 'row', row: Row } | { kind: 'group', row: Row } | { kind: 'day', at: number }
+ *   | { kind: 'label' } | { kind: 'none' } | { kind: 'first' }
  *   | { kind: 'noMatch' } | { kind: 'toggle', count: number, floor: boolean, open: boolean }
  *   | { kind: 'cut', n: number }} ChangesItem
  */
@@ -213,6 +223,42 @@ function makeRow(entry, { depth = -1, chain = null, open = null, head = entry.pa
 }
 
 /**
+ * The chat's files by the message that last changed each (`turnOf`), newest
+ * message first, keeping their order within it; a file no message names (an
+ * attachment, a version expired) stands alone, placed by its own time.
+ * @param {Entry[]} mine
+ * @param {(path: string) => Turn | null} turnOf
+ * @returns {({ at: number | null, turn: Turn, entries: Entry[] } | { at: number | null, entry: Entry })[]}
+ */
+export function messageBlocks(mine, turnOf) {
+  /** @type {Map<string, { at: number, turn: Turn, entries: Entry[] }>} */
+  const groups = new Map();
+  /** @type {({ at: number | null, turn: Turn, entries: Entry[] } | { at: number | null, entry: Entry })[]} */
+  const blocks = [];
+  for (const entry of mine) {
+    const turn = turnOf(entry.path);
+    if (!turn) {
+      blocks.push({ at: entry.mtime ?? null, entry });
+      continue;
+    }
+    let group = groups.get(turn.key);
+    if (!group) {
+      group = { at: turn.at, turn, entries: [] };
+      groups.set(turn.key, group);
+      blocks.push(group);
+    }
+    group.entries.push(entry);
+  }
+  return blocks.sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
+}
+
+/** The local day `at` falls on, as a key. @param {number} at */
+const dayOf = (at) => toDate(at).toDateString();
+
+/** A message heading's row `head` (and `groupOpen` key). @param {Turn} turn */
+export const groupHead = (turn) => `g:${turn.key}`;
+
+/**
  * The change list leads with what THIS chat produced — the panel's whole
  * reason to exist for most visits — then, folded, what else git sees. A filter
  * (lower case) looks inside the fold too: what it found is shown. The chat's
@@ -220,38 +266,104 @@ function makeRow(entry, { depth = -1, chain = null, open = null, head = entry.pa
  * -1 for a file it wrote no call for), then what only a kept version names,
  * by when that was kept (`keptAt`) — never by the file's time, so putting a
  * file back moves nothing.
+ *
+ * When kept versions say which message last changed them (`turnOf`), the
+ * chat's files list under that message instead, under the day it began:
+ * the newest message open, the rest folded unless `groupOpen` (by the
+ * heading's `head`) says otherwise or one holds the file on screen; a
+ * filter opens them all.
  * @param {Entry[]} entries
  * @param {{ needle: string, othersOpen: boolean, truncated: boolean, byTask: Set<string>,
  *   active: string | null, written?: (path: string) => number,
- *   keptAt?: (path: string) => number }} o
+ *   keptAt?: (path: string) => number, turnOf?: (path: string) => Turn | null,
+ *   groupOpen?: Map<string, boolean> }} o
  * @returns {{ items: ChangesItem[], rows: Row[] }}
  */
 export function changesList(
   entries,
-  { needle, othersOpen, truncated, byTask, active, written = () => -1, keptAt = () => 0 },
+  {
+    needle,
+    othersOpen,
+    truncated,
+    byTask,
+    active,
+    written = () => -1,
+    keptAt = () => 0,
+    turnOf = () => null,
+    groupOpen = new Map(),
+  },
 ) {
   const shown = needle ? entries.filter((e) => e.path.toLowerCase().includes(needle)) : entries;
   const later = (/** @type {Entry} */ a, /** @type {Entry} */ b) =>
     written(b.path) - written(a.path) || keptAt(b.path) - keptAt(a.path);
   const mine = shown.filter((e) => e.touched).sort(later);
   const others = shown.filter((e) => !e.touched);
+  const grouped = mine.some((e) => turnOf(e.path));
   /** @type {ChangesItem[]} */
   const items = [];
+  /** @type {Row[]} */
   const rows = [];
-  const add = (/** @type {Entry} */ e) => {
-    const row = makeRow(e, { active, task: !!e.touched && byTask.has(e.path) });
+  const add = (
+    /** @type {Entry} */ e,
+    /** @type {number | null} */ parent = null,
+    task = !!e.touched && byTask.has(e.path),
+  ) => {
+    const row = makeRow(e, { active, task });
+    row.parent = parent;
     rows.push(row);
     items.push({ kind: 'row', row });
   };
   if (!shown.length) items.push({ kind: needle ? 'noMatch' : 'first' });
   else if (!mine.length && !needle) items.push({ kind: 'label' }, { kind: 'none' }); // the group keeps its place
-  if (mine.length && others.length) items.push({ kind: 'label' });
-  mine.forEach(add);
+  if (mine.length && others.length && !grouped) items.push({ kind: 'label' });
+  if (!grouped) mine.forEach((e) => add(e));
+  /** @type {string | null} */
+  let day = null;
+  let newest = true;
+  for (const block of grouped ? messageBlocks(mine, turnOf) : []) {
+    if (block.at != null && dayOf(block.at) !== day) {
+      day = dayOf(block.at);
+      items.push({ kind: 'day', at: block.at });
+    }
+    if ('entry' in block) {
+      add(block.entry);
+      continue;
+    }
+    const { turn, entries: files } = block;
+    const head = groupHead(turn);
+    const open =
+      !!needle || (groupOpen.get(head) ?? (newest || files.some((e) => e.path === active)));
+    newest = false;
+    /** @type {Row} */
+    const row = {
+      head,
+      path: '',
+      entry: { path: '', is_dir: true },
+      chain: null,
+      depth: -1,
+      open,
+      parent: null,
+      name: turn.label,
+      dir: '',
+      sticky: false,
+      touched: false,
+      active: false,
+      task: turn.task,
+      mark: null,
+      icon: 'chevron-right',
+      group: { at: turn.at, count: files.length },
+    };
+    const at = rows.length;
+    rows.push(row);
+    items.push({ kind: 'group', row });
+    // A task's heading says so: its files need not each.
+    if (open) for (const e of files) add(e, at, !turn.task && !!e.touched && byTask.has(e.path));
+  }
   if (others.length) {
     // Git listed more than came back: the count is a floor.
     items.push({ kind: 'toggle', count: others.length, floor: truncated, open: othersOpen });
     if (othersOpen || needle) {
-      others.forEach(add);
+      others.forEach((e) => add(e));
       if (truncated && !needle) items.push({ kind: 'cut', n: others.length });
     }
   }

@@ -111,8 +111,9 @@ still running in the background: two tasks and two commands.*
   view-only, and its commands stop when its run ends. Editing or regenerating
   an earlier message stops the subagents and background commands the removed
   turns started. `/goal` holds it to a goal until that
-  is met. The Files panel shows the folder beside the chat; ⌘P (Ctrl+P) goes
-  to any file in it.
+  is met. The Files panel shows the folder beside the chat, and the files the
+  chat changed under the message that changed them; ⌘P (Ctrl+P) goes to any
+  file in it.
 - **Many projects at once.** Chats are grouped by workspace. Each has its own
   folder, model and permission mode — on this machine, an SSH host, or in a
   container.

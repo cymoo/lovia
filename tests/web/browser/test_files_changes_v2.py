@@ -144,6 +144,7 @@ COUNTS, BASE, BODY = (
     "#files-viewer-body",
 )
 STAT, ROWS = "#files-changes-stat", "#files-list .lv-file-row"
+HEADS = "#files-list .lv-files-msg"  # a message's heading over its files
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -236,11 +237,16 @@ def row(page: Any, path: str) -> Any:
     return page.locator(f'{ROWS}[data-path="{path}"]')
 
 
-def open_changes(page: Any, site: Site, chat: str) -> None:
+def open_changes(page: Any, site: Site, chat: str, *, unfold: bool = True) -> None:
     load(page, f"{site.url}?session={chat}")
     if page.get_attribute("#files-btn", "aria-expanded") != "true":
         page.click("#files-btn")
     expect(page.locator(ROWS).first).to_be_visible()
+    # The chat's files list under the message that last changed them, only
+    # the newest unfolded: a test about the files themselves wants them all.
+    folded = page.locator(f'{HEADS}[aria-expanded="false"]')
+    while unfold and folded.count():
+        folded.first.click()
 
 
 def open_row(page: Any, path: str) -> None:
@@ -287,6 +293,62 @@ def test_git_counts_from_the_same_baseline_not_head(page: Any, site: Site) -> No
     # Only a task wrote it: listed as this chat's, and in its total.
     expect(row(page, "task.md").locator(".lv-add")).to_have_text("+1")
     expect(page.locator(STAT)).to_have_text(counts("+4 −1"))
+
+
+def test_the_chats_files_list_under_the_message_that_last_changed_them(
+    page: Any, site: Site
+) -> None:
+    open_changes(page, site, REPO, unfold=False)
+    heads = page.locator(HEADS)
+    expect(heads).to_have_count(2)
+    expect(page.locator("#files-list .lv-files-group-label").first).to_have_text(
+        "Today"
+    )
+    # The newest message (the task's, kept last) open; the one before folded,
+    # saying how many files it holds and when it began.
+    task, edit = heads.nth(0), heads.nth(1)
+    expect(task).to_have_attribute("aria-expanded", "true")
+    expect(task).to_contain_text("Task “A task”")
+    expect(row(page, "task.md")).to_be_visible()
+    expect(edit).to_have_attribute("aria-expanded", "false")
+    expect(edit).to_contain_text(re.compile(r"“Edit them”\s*2 files · \d\d:\d\d"))
+    expect(row(page, "app.py")).to_have_count(0)
+    # No version names head.txt: it stands alone, not under either.
+    expect(row(page, "head.txt")).not_to_have_class(re.compile(r"\blv-in-group\b"))
+    edit.click()
+    expect(row(page, "app.py")).to_have_class(re.compile(r"\blv-in-group\b"))
+    # The arrows: left steps up from a file to its heading, then folds it.
+    row(page, "app.py").focus()
+    page.keyboard.press("ArrowLeft")
+    expect(edit).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    expect(row(page, "app.py")).to_have_count(0)
+    expect(edit).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(row(page, "app.py")).to_be_visible()
+
+
+def test_a_filter_leaves_folds_alone_and_a_viewed_files_group_stays_open(
+    page: Any, site: Site
+) -> None:
+    open_changes(page, site, REPO, unfold=False)
+    task = page.locator(HEADS, has_text="A task")
+    edit = page.locator(HEADS, has_text="Edit them")
+    # A filter opens every group; a heading's click then folds nothing, then
+    # or once the filter is cleared.
+    page.fill("#files-filter", "task")
+    task.click()
+    expect(task).to_have_attribute("aria-expanded", "true")
+    page.fill("#files-filter", "")
+    expect(task).to_have_attribute("aria-expanded", "true")
+    expect(edit).to_have_attribute("aria-expanded", "false")
+    # A file viewed from a folded group: back on the list, its row is there.
+    page.fill("#files-filter", "app")
+    open_row(page, "app.py")
+    page.click("#files-viewer-back")
+    page.fill("#files-filter", "")
+    expect(edit).to_have_attribute("aria-expanded", "true")
+    expect(row(page, "app.py")).to_be_visible()
 
 
 def test_past_the_byte_budget_rows_have_no_counts_and_the_tab_no_total(

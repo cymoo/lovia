@@ -262,6 +262,10 @@ the same file; a digest check on Undo (restore-first already keeps what it repla
   counts in the total. They list in the order the chat last wrote them, then the ones only a
   version names by that version's time (its newest `before_turn`; a restore's doesn't count) —
   never by mtime: Undo moves nothing. One back as it was before the chat says "No changes".
+  When versions name turns, each file lists under the message whose `before_turn` version of it
+  is newest (`originals.lastTurns`; timed by that turn's earliest version), messages newest
+  first under day lines; a file no turn names stands alone by its mtime. Client-side only:
+  the entries the list already loads carry turn, label and time.
 - **A file the chat deleted** lists when its baseline was kept, however the call spelled its
   path; `/api/originals/diff` answers it as every line removed. Undo's notice then says
   "Restored", with no Redo.

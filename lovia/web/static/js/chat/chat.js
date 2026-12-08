@@ -1160,7 +1160,9 @@ function settleApprovals() {
  */
 function takeQueued(token) {
   const i = token ? _queuedTurns.findIndex((n) => n.dataset.injectId === token) : -1;
-  return i >= 0 ? _queuedTurns.splice(i, 1)[0] : undefined;
+  const node = i >= 0 ? _queuedTurns.splice(i, 1)[0] : undefined;
+  placeSendNow();
+  return node;
 }
 
 /**
@@ -1219,6 +1221,61 @@ function addWithdrawButton(node, injectId) {
   btn.innerHTML = icon('x', { size: 13 });
   btn.addEventListener('click', () => withdrawQueued(node));
   bubble.appendChild(btn);
+  placeSendNow();
+}
+
+/** @type {{ btn: HTMLButtonElement, node: HTMLElement } | null} */
+let _sendNow = null;
+
+/**
+ * "Send now" sits under the last waiting steer the server took (the one
+ * with a withdraw ×): it has the run read all of them now, cutting its
+ * current tool calls. Placed again whenever that steer may change; one
+ * still sending stays until its steer is read, refused or withdrawn.
+ */
+function placeSendNow() {
+  const at = _sendNow;
+  if (at?.btn.disabled && at.node.isConnected && _queuedTurns.includes(at.node)) return;
+  let last = null;
+  for (const node of _queuedTurns) {
+    if (node.isConnected && node.querySelector('.lv-withdraw-btn')) last = node;
+  }
+  if (at && at.node === last && !at.btn.disabled) return;
+  at?.btn.remove();
+  _sendNow = null;
+  const bubble = last?.querySelector('.lv-bubble');
+  if (!last || !bubble) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'lv-send-now';
+  btn.textContent = t('composer.sendNow');
+  btn.title = t('composer.sendNowTitle');
+  const entry = { btn, node: last };
+  btn.addEventListener('click', () => void sendNow(entry));
+  bubble.appendChild(btn);
+  _sendNow = entry;
+}
+
+/** @param {{ btn: HTMLButtonElement, node: HTMLElement }} entry */
+async function sendNow(entry) {
+  const { btn, node } = entry;
+  const id = node.dataset.injectId;
+  const runId = shownRunId();
+  if (!id || !runId || !store.sessionId) return;
+  btn.disabled = true;
+  btn.textContent = t('composer.sendingNow');
+  let accepted = false;
+  try {
+    const res = await api.sendNow({ session_id: store.sessionId, run_id: runId, id });
+    accepted = Boolean(res?.accepted);
+  } catch {
+    /* it may not have reached the run: the button comes back */
+  }
+  // Placed anew meanwhile (its steer read, refused, withdrawn): nothing to do.
+  if (_sendNow !== entry || accepted) return;
+  btn.disabled = false;
+  btn.textContent = t('composer.sendNow');
+  placeSendNow();
 }
 
 // Withdraw a queued message: drop its bubble and ask the server to remove it
@@ -1228,6 +1285,7 @@ async function withdrawQueued(node) {
   if (i >= 0) _queuedTurns.splice(i, 1);
   const id = node.dataset.injectId;
   node.remove();
+  placeSendNow();
   if (id) {
     try {
       await api.uninject({ session_id: store.sessionId, id });
@@ -1252,6 +1310,7 @@ async function withdrawQueued(node) {
 function settleQueuedTurns(sid, runId, unread) {
   const left = _queuedTurns;
   _queuedTurns = [];
+  placeSendNow();
   if (!unread || !sid) {
     for (const node of left) confirmQueuedTurn(node);
     return;

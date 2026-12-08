@@ -478,6 +478,16 @@ class InjectCancelRequest(BaseModel):
     id: str = Field(max_length=64)
 
 
+class SendNowRequest(BaseModel):
+    """Have the run read its waiting messages now (``Mailbox.interrupt``)."""
+
+    session_id: str
+    # The run the page shows: a click meant for an earlier run does nothing.
+    run_id: str = Field(max_length=64)
+    # A waiting message of that run: the request lasts while it waits.
+    id: str = Field(max_length=64)
+
+
 class ChatResponse(BaseModel):
     output: Any
     # ``output`` is the run's last tool result, from a ``return_direct`` tool.

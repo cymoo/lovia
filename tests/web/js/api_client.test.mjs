@@ -64,3 +64,15 @@ test('a stop that fails rejects; one for a run already over resolves', async () 
   body = { detail: { code: 'run_not_found', message: 'no active stream' } };
   assert.deepEqual(await api.cancel('s1'), { ok: true, ended: true });
 });
+
+test('send now answers what the server said, and a 404 is no success', async () => {
+  status = 200;
+  body = { accepted: true };
+  const args = { session_id: 's1', run_id: 'r1', id: 'steer-1' };
+  assert.deepEqual(await api.sendNow(args), { accepted: true });
+  assert.equal(requested.at(-1), '/lovia/api/chat/send_now');
+  // Unlike a stop: a click that did not reach the run must say so.
+  status = 404;
+  body = { detail: { code: 'not_found', message: 'no' } };
+  await assert.rejects(api.sendNow(args), { status: 404 });
+});

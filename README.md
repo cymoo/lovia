@@ -123,8 +123,8 @@ still running in the background: two tasks and two commands.*
   held before each message: the Files panel shows that version, compares it
   with the file now, and restores it in one click, undoably — or ask the
   assistant to put it back.
-- **A complete chat.** Streaming, branching, steering a run while it works,
-  attachments, scheduled runs, and long-term memory you can edit. A run keeps
+- **A complete chat.** Streaming, branching, steering a run while it works
+  (or cutting its current step to read the steer now), attachments, scheduled runs, and long-term memory you can edit. A run keeps
   going when you close the tab; Stop ends a running command at once.
 
 It keeps everything in `~/.lovia` — those earlier versions of files too —

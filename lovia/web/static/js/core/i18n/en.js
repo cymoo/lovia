@@ -282,6 +282,7 @@ export const EN = {
   'ctx.cacheRead': 'Cache read',
   'ctx.cacheWrite': 'Cache write',
   'tool.copyResult': 'Copy result',
+  'tool.stopped': 'Stopped',
   'toolview.readFile': 'Read file',
   'toolview.writeFile': 'Write file',
   'toolview.editFile': 'Edit file',

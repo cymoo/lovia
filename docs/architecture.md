@@ -126,8 +126,9 @@ A guardrail decides and never rewrites.
 Each call is *preflighted* serially, in the order the model asked — lookup,
 arguments, permission, guardrails, approval. Calls that pass run concurrently.
 A tool marked `parallel=False` waits for the others and runs alone. Every call
-ends with exactly one result entry; one interrupted mid-run has none, and a
-resume runs it.
+ends with exactly one result entry; one interrupted mid-run (a cancel cuts
+running calls at once) has none, and a resume settles it by `Tool.idempotent`:
+reruns it, or answers that its outcome is unknown.
 
 A run has one agent from start to end. Another agent works through a tool
 (agent-as-tool, Subagents) and reports back; choosing which agent answers a

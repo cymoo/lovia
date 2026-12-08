@@ -2522,6 +2522,14 @@ async function cancelStream() {
     } catch {
       return;
     }
+    // The stop cut the calls still running, whose end this page no longer
+    // reads: settle their cards (a reload shows the result the stop saved).
+    if (store.sessionId === sid) {
+      const transcript = document.getElementById('transcript');
+      for (const el of transcript?.querySelectorAll('.lv-tool[data-status="running"]') ?? []) {
+        setToolResult(/** @type {HTMLElement} */ (el), t('tool.stopped'), true, undefined);
+      }
+    }
     // The run has let go of the chat: the queue pauses now, not when the
     // run's record does, after whatever tool call it was in.
     void sendQueue.pump(sid);

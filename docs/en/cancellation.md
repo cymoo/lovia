@@ -22,9 +22,13 @@ token.cancel("user clicked stop")
 # Equivalent when you have the handle: handle.cancel("user clicked stop")
 ```
 
-The run raises `RunCancelled` at the next safe point and its stream ends with
-`RunFailed`. A mid-batch cancellation also cancels asynchronous sibling tool
-calls that are still running.
+The run raises `RunCancelled` and its stream ends with `RunFailed`.
+Asynchronous tool calls still running are cut at once: each receives
+`CancelledError` (a shell command's process group is killed), leaves no
+result, and a resume settles it by `Tool.idempotent` — an idempotent tool runs
+again, any other gets "Interrupted: … outcome is unknown". Everything else
+stops at the next safe point (below). A tool with a step that must finish
+catches `CancelledError`, finishes the step, and raises it again.
 
 The token is always available as `ctx.cancel_token`, even when the caller did
 not supply one. Hooks and tools can therefore stop their own run. Agent-as-tool

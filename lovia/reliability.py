@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import random
 import time
 from dataclasses import dataclass, field
@@ -18,6 +19,8 @@ from .exceptions import BudgetExceeded, ProviderError, RunCancelled
 from .messages import Usage
 
 _T = TypeVar("_T")
+
+logger = logging.getLogger(__name__)
 
 # Every run's turn cap unless its caller sets one: Runner, as_tool, Subagents,
 # and the web server all default to this one number.
@@ -134,18 +137,24 @@ class RunBudget:
 
 @dataclass
 class CancelToken:
-    """A cooperative cancellation signal.
+    """A cancellation signal.
 
-    Pass one to :meth:`Runner.run` and call :meth:`cancel` from any task to
-    request termination. The runner checks the token between turns, before
-    each model call (once the context policy has returned), at each tool
-    call's preflight, and after each completed tool result — raising
-    :class:`RunCancelled` at the next safe point (a mid-batch cancel also
-    cancels the batch's still-running sibling calls).
+    Pass one to :meth:`Runner.run` and call :meth:`cancel` from any task or
+    thread to request termination. Asynchronous tool calls still running are
+    cut at once (no result; a resume settles them by ``Tool.idempotent``).
+    Everything else stops at the next safe point, where the runner checks
+    the token: between turns, before each model call (once the context
+    policy has returned), at each tool call's preflight, and after each
+    completed tool result — raising :class:`RunCancelled`.
     """
 
     _cancelled: bool = field(default=False, init=False)
     _reason: str | None = field(default=None, init=False)
+    # Told on the first cancel(). Each must be idempotent and safe to call
+    # from any thread.
+    _callbacks: list[Callable[[], None]] = field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
 
     @property
     def is_cancelled(self) -> bool:
@@ -157,8 +166,30 @@ class CancelToken:
         return self._reason
 
     def cancel(self, reason: str | None = None) -> None:
+        first = not self._cancelled
         self._cancelled = True
         self._reason = reason
+        if first:
+            for fn in list(self._callbacks):
+                try:
+                    fn()
+                except Exception:  # cancel() never fails because of a listener
+                    logger.exception("cancel_token: a cancel callback failed")
+
+    def _on_cancel(self, fn: Callable[[], None]) -> Callable[[], None]:
+        """Call ``fn`` on the first :meth:`cancel` (now, if that has been);
+        returns what unregisters it. Registered before the check, so a
+        cancel() racing in from another thread is never missed — ``fn`` may
+        then run twice."""
+        self._callbacks.append(fn)
+        if self._cancelled:
+            fn()
+
+        def remove() -> None:
+            with contextlib.suppress(ValueError):
+                self._callbacks.remove(fn)
+
+        return remove
 
     def check(self) -> None:
         if self._cancelled:

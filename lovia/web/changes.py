@@ -52,10 +52,11 @@ _MISSING = "No such file or directory: "
 
 # The chat's files as their kept versions count them: given the rows found
 # and the paths gone, the rows it counted (``base="version"``, a gone one as
-# ``deleted``) and whether a byte budget left some uncounted.
+# ``deleted``; None for one that is no change of the chat's, left out) and
+# whether a byte budget left some uncounted.
 CountFn = Callable[
     [WorkspaceSession, dict[str, ChangedFile], list[str]],
-    Awaitable[tuple[dict[str, ChangedFile], bool]],
+    Awaitable[tuple[dict[str, ChangedFile | None], bool]],
 ]
 
 
@@ -228,7 +229,11 @@ async def list_changes(
     from their kept versions; the rest fall back to ``HEAD`` (or nothing)."""
     touched, gone = await _stat_touched(session, touched_paths)
     counted, uncounted = await count(session, touched, gone) if count else ({}, False)
-    touched.update(counted)
+    for path, row in counted.items():
+        if row is None:
+            touched.pop(path, None)
+        else:
+            touched[path] = row
     prefix = await git_prefix(session)
     if prefix is None:
         files = sorted(touched.values(), key=lambda f: f.mtime or 0.0, reverse=True)

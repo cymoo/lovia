@@ -581,7 +581,11 @@ function syncToolUi(node, live) {
     delete node.dataset.ui;
     return;
   }
-  node.dataset.ui = comp.kind === TOOL_CARD_KIND ? 'card' : 'envelope';
+  const kind = comp.kind === TOOL_CARD_KIND ? 'card' : 'envelope';
+  // Opened as it first shows, not on every redraw (each progress report is
+  // one): a card the user folded stays folded.
+  const opening = !el || node.dataset.ui !== kind;
+  node.dataset.ui = kind;
   liftStep(node); // the component is the payload: out of a folded group, before it mounts
   if (!el) {
     el = document.createElement('div');
@@ -589,7 +593,7 @@ function syncToolUi(node, live) {
     box.before(el); // outside the box, clear of its hover actions
   }
   node.classList.add('lv-tool--ui');
-  node.open = true; // the component IS the payload, like the image strip
+  if (opening) node.open = true; // the component IS the payload, like the image strip
   if (!node.querySelector('.lv-tool-source')) {
     const src = toolActionBtn('code', t('tool.source'));
     src.classList.add('lv-tool-source');

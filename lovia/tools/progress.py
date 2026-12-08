@@ -117,15 +117,30 @@ class ProgressSlot:
             self._queue.put_nowait(self)
 
     def take(self) -> ToolCallProgress | None:
-        """The event for the latest report, or None for a closed slot. The
+        """The event for the latest report, or None: the slot is closed, or
+        the interval since the last event was sent hasn't passed (a report
+        came while that one's hooks ran), and a timer queues it again. The
         drain calls it as it dequeues the slot. Loop thread."""
+        if self.closed:
+            return None
+        now = self._loop.time()
+        if self._last is not None and now < self._last + PROGRESS_INTERVAL:
+            if self._timer is None:
+                due = self._last + PROGRESS_INTERVAL
+                self._timer = self._loop.call_at(due, self._enqueue)
+            return None
         with self._lock:
             self._pending = False
             value = self._value
-        if self.closed or value is None:
+        if value is None:
             return None
-        self._last = self._loop.time()
+        self._last = now
         return ToolCallProgress(self.call, *value)
+
+    def sent(self) -> None:
+        """The event from :meth:`take` went out, past its hooks: the
+        interval counts from now. Loop thread."""
+        self._last = self._loop.time()
 
     def close(self) -> None:
         """The call has ended: later reports do nothing, a queued wake is
@@ -156,15 +171,15 @@ def progress_reporter() -> ProgressReporter:
 
 
 def _capped(text: str) -> str:
-    """``text`` held to :data:`PROGRESS_CAP`, keeping its tail. The partial
-    line the cut leaves in front goes too, unless nothing would be left."""
-    if len(text) <= PROGRESS_CAP:
-        return text
-    tail = text[-PROGRESS_CAP:]
-    cut = tail.find("\n")
-    if 0 <= cut < len(tail) - 1:
-        return tail[cut + 1 :]
-    return tail
+    """``text`` held to :data:`PROGRESS_CAP`, keeping its tail, and valid
+    UTF-8 (a lone surrogate, from output decoded with ``surrogateescape``,
+    becomes ``?``). A line the cut splits goes too, unless nothing would be
+    left."""
+    if len(text) > PROGRESS_CAP:
+        tail = text[-PROGRESS_CAP:]
+        cut = -1 if text[-PROGRESS_CAP - 1] == "\n" else tail.find("\n")
+        text = tail[cut + 1 :] if 0 <= cut < len(tail) - 1 else tail
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 def _number(value: Any) -> float | None:
@@ -173,6 +188,6 @@ def _number(value: Any) -> float | None:
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None

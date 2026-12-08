@@ -73,6 +73,10 @@ def test_the_card_shows_the_latest_progress_until_the_result(
     page.evaluate(REGISTER)
     ui = card.locator(".lv-tool-ui")
     expect(ui).to_have_attribute("data-progress", "compiling 12 files\nlinking app")
+    # Folded by the user, it stays folded through the reports that follow.
+    card.evaluate("el => { el.open = false; }")
+    page.wait_for_timeout(800)
+    assert card.evaluate("el => el.open") is False
 
     # A reload re-attaches: the snapshot brings the latest progress back.
     open_app(page, url, wait_for_session(page))

@@ -1468,7 +1468,9 @@ class RunLoop:
                     return
             if isinstance(item, ProgressSlot):
                 if (progress := item.take()) is not None:
-                    yield await self._emit(state, progress)
+                    ev = await self._emit(state, progress)
+                    item.sent()
+                    yield ev
                 continue
             if isinstance(item, _PumpEnded):
                 batch.active -= 1

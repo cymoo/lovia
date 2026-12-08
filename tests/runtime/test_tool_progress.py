@@ -153,6 +153,43 @@ async def test_the_throttle_counts_from_when_an_event_was_sent() -> None:
     assert all(gap >= PROGRESS_INTERVAL - 0.02 for gap in gaps), sent
 
 
+async def test_the_throttle_counts_past_a_slow_hook() -> None:
+    # The first event's hook is slow; the next report is queued meanwhile.
+    # The consumer must still see the two a full interval apart.
+    hooks = AgentHooks()
+
+    @hooks.on(events.ToolCallProgress)
+    async def slow(ev: events.ToolCallProgress, ctx: RunContext[Any]) -> None:
+        if ev.message == "1":
+            await asyncio.sleep(0.4)
+
+    @tool
+    async def busy() -> str:
+        report = progress_reporter()
+        report("1")
+        await asyncio.sleep(0.1)
+        report("2")
+        await asyncio.sleep(1)
+        return "ok"
+
+    agent = Agent(
+        name="p",
+        model=ScriptedProvider([call("busy", {}), text("done")]),
+        tools=[busy],
+        hooks=hooks,
+    )
+    seen: list[tuple[float, str]] = []
+
+    async def run() -> None:
+        async for ev in Runner.stream(agent, "go"):
+            if isinstance(ev, events.ToolCallProgress):
+                seen.append((time.monotonic(), ev.message))
+
+    await asyncio.wait_for(run(), 5)
+    assert [m for _, m in seen] == ["1", "2"]
+    assert seen[1][0] - seen[0][0] >= PROGRESS_INTERVAL - 0.02, seen
+
+
 async def test_a_reporting_call_does_not_hold_off_the_next_call() -> None:
     # ``a`` reports steadily and can only end once ``b`` has run; a slow
     # progress hook keeps a report waiting at every look. The sweep between
@@ -346,11 +383,23 @@ def test_the_cap_keeps_the_tail_from_a_line_start() -> None:
     # A newline at the very end leaves nothing after it: no cut there.
     trailing = "y" * (PROGRESS_CAP * 2) + "\n"
     assert _capped(trailing) == trailing[-PROGRESS_CAP:]
+    # A cut right after a newline splits no line: the first one stays.
+    first = "a" * (PROGRESS_CAP - 10)
+    exact = "z" * 50 + "\n" + first + "\n" + "b" * 9
+    assert _capped(exact) == first + "\n" + "b" * 9
+
+
+def test_the_message_is_valid_utf8() -> None:
+    # Output decoded with surrogateescape: the SSE frame must still encode.
+    raw = b"built \xff ok".decode("utf-8", "surrogateescape")
+    assert _capped(raw) == "built ? ok"
+    _capped(raw).encode("utf-8")
 
 
 def test_counts_that_are_not_finite_numbers_are_dropped() -> None:
     assert _number(float("nan")) is None
     assert _number(float("inf")) is None
+    assert _number(10**400) is None
     assert _number(True) is None
     assert _number("3") == 3.0
     assert _number(2) == 2.0

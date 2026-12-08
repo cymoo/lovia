@@ -457,6 +457,8 @@ class RunController:
         self._admitted = False
         self.current_turn_entries: list[TranscriptEntry] = []
         self.in_flight_buffer: list[events.Event | LegFrame] = []
+        # Calls whose progress may be in the buffer: the rest skip its scan.
+        self._reporting: set[str] = set()
         self.pending_approval: ApprovalAsked | None = None
         # The call id a mode switch settled (recheck_pending): its card says
         # the permission mode decided, not a person.
@@ -939,6 +941,7 @@ class RunController:
             self._drop_progress()
         if isinstance(ev, events.ToolCallProgress):
             self.in_flight_buffer.append(ev)
+            self._reporting.add(ev.call.id)
         if isinstance(
             ev,
             (
@@ -995,6 +998,14 @@ class RunController:
     def _drop_progress(self, call_id: str | None = None) -> None:
         """Take a call's buffered progress out (every call's, without one).
         A new list, never an edit in place: an attach holds a copy of it."""
+        if call_id is None:
+            if not self._reporting:
+                return
+            self._reporting.clear()
+        elif call_id in self._reporting:
+            self._reporting.discard(call_id)
+        else:
+            return
         self.in_flight_buffer = [
             e
             for e in self.in_flight_buffer

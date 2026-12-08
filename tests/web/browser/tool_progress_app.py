@@ -1,5 +1,6 @@
 """The app ``test_tool_progress.py`` drives: a ``build`` tool that reports
-progress twice, then waits until the test creates ``ROOT/release``.
+progress, then keeps reporting the same until the test creates
+``ROOT/release``.
 
     python tool_progress_app.py PORT DB ROOT
 """
@@ -25,9 +26,10 @@ def main(port: str, db: str, root: str) -> None:
         report = progress_reporter()
         report("resolving", 1, 4)
         await asyncio.sleep(0.6)
-        report("compiling 12 files\nlinking app", 3, 4)
         while not release.exists():
-            await asyncio.sleep(0.05)
+            # The same report again and again: each one redraws the card.
+            report("compiling 12 files\nlinking app", 3, 4)
+            await asyncio.sleep(0.1)
         return "built"
 
     provider = ScriptedProvider([call("build", {}), text("Built.")])

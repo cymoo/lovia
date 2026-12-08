@@ -580,3 +580,28 @@ async def test_a_custom_backend_binds_a_session_across_runs(tmp_path) -> None:
         assert (await session.read_text("one.txt")).content == "one"
     finally:
         await session.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+async def test_a_running_command_reports_its_output_as_progress(tmp_path) -> None:
+    provider = ScriptedProvider(
+        [
+            call(
+                "shell",
+                {"command": "echo one; sleep 0.6; echo two; sleep 0.6"},
+                call_id="sh",
+            ),
+            call("shell", {"command": "sleep 0.5", "background": True}, call_id="bg"),
+            text("done"),
+        ]
+    )
+    agent = Agent(
+        name="coder",
+        model=provider,
+        plugins=[Workspace.local(str(tmp_path), mode="trusted")],
+    )
+    seen = [ev async for ev in Runner.stream(agent, "go")]
+    progress = [ev for ev in seen if isinstance(ev, events.ToolCallProgress)]
+    # The tail so far, growing, and only for the foreground command.
+    assert [ev.message for ev in progress] == ["one\n", "one\ntwo\n"]
+    assert {ev.call.id for ev in progress} == {"sh"}

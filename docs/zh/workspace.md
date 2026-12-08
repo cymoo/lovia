@@ -188,8 +188,13 @@ shell 执行细节：命令通过系统 shell 运行，默认使用**最小环�
 并连同后代进程一起终止：POSIX 下终止新建的整个 process group，Windows 下终止整棵进程树
 （`taskkill /T`）。`shell` 工具请求的是另一种结果 `run(..., on_timeout="background")`：
 超时时仍在运行的命令转为[后台进程](#后台进程)继续运行（同一个进程，输出完整保留），结果给出它的
-`process_id` 和到此为止的输出（stdout 与 stderr 合并，计为已读）。`run` 不接受 `on_timeout`
-的自定义 session 仍在超时时终止命令，自定义 `ShellExecutor` 也一样。前台命令在 shell 退出时也随之结束：如果它启动的进程（`server &`、守护进程）
+`process_id` 和到此为止的输出（stdout 与 stderr 合并，计为已读）。
+命令运行期间，`run(..., on_output=fn)` 会把陆续到达的输出交给 `fn`：stdout 与 stderr 合并、按读到的顺序、
+在事件循环上调用，直到 `run` 返回或命令转入后台为止。它只用于展示：会合批（远程主机最多每四分之一秒一次，
+一批只保留最新的 16,384 个字符），不保证送达每一段。`shell` 工具把最后 16,384 个字符作为这次调用的
+[进度](tools.md#报告进度)上报，Web UI 据此显示运行中命令的最后几行。自定义 session 要实现这两个参数
+（它们属于 `WorkspaceSession.run`）；自定义 `ShellExecutor` 仍在超时时终止命令，也不提供实时输出。
+前台命令在 shell 退出时也随之结束：如果它启动的进程（`server &`、守护进程）
 两秒后仍占着输出，调用会停止读取、终止命令剩下的进程，并在 `stderr` 中注明；长期运行的进程请用
 `background=true` 启动。重定向了输出的残留进程（`nohup x >log 2>&1 &`）不受跟踪，会继续运行，
 `close()` 之后也不例外。

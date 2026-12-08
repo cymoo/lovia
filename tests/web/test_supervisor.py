@@ -412,8 +412,14 @@ async def test_reattach_replays_a_running_calls_latest_progress_only() -> None:
     assert kinds.count("tool_progress") == 1
     assert kinds.index("tool_call") < kinds.index("tool_progress")
     assert kinds.index("tool_progress") < kinds.index("tool_result")
+    # The replayed card says how long the call has run; the live one began.
+    (again,) = [d for e, d in replayed if e == "tool_call"]
+    assert 2 * PROGRESS_INTERVAL < again["elapsed"] < 5
+    assert all("elapsed" not in d for e, d in frames if e == "tool_call")
     # Over: nothing of it is replayed.
-    assert "tool_progress" not in [e for e, _ in _parse_sse("\n".join(after))]
+    after_frames = _parse_sse("\n".join(after))
+    assert "tool_progress" not in [e for e, _ in after_frames]
+    assert all("elapsed" not in d for e, d in after_frames if e == "tool_call")
 
 
 @pytest.mark.asyncio

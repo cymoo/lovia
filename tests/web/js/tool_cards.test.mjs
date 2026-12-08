@@ -8,6 +8,7 @@ import { test } from 'node:test';
 
 import {
   argEchoed,
+  outputLines,
   progressLine,
   registerToolCard,
   toolCardField,
@@ -113,4 +114,15 @@ test('a lone argument that ends the summary as a word counts as echoed', () => {
 test('a value is echoed whatever else the call carries', () => {
   assert.ok(valueEchoed('src/a.py', 'Edit file src/a.py'));
   assert.ok(!valueEchoed('a.py', 'Edit file src/a.py'));
+});
+
+test('running output reads as a terminal shows it', () => {
+  // Colours, a title and a cursor move go; the text stays.
+  assert.deepEqual(outputLines('\x1b[32mok\x1b[0m \x1b]0;title\x07done\x1b[2K'), ['ok done']);
+  // A progress bar redrawn with \r shows its last state, even mid-redraw.
+  assert.deepEqual(outputLines('get  10%\rget  50%\rget 100%\nnext'), ['get 100%', 'next']);
+  assert.deepEqual(outputLines('get  10%\rget  50%\r'), ['get  50%']);
+  // \r\n is a line end; empty lines stay lines.
+  assert.deepEqual(outputLines('a\r\n\r\nb\r\n'), ['a', '', 'b', '']);
+  assert.deepEqual(outputLines(''), ['']);
 });

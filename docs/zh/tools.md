@@ -174,7 +174,8 @@ async def crawl(urls: list[str]) -> str:
 每次报告都会变成一个 [`ToolCallProgress`](streaming.md#工具与审批) 事件，并**取代**
 该调用的上一条：`message` 是此刻要展示的内容（自由文本，需要的话可以多行——给出
 整段输出尾部，而不是增量），`progress`、`total` 是可选的计数。Web UI 在调用卡片上
-显示最后一行，[自定义卡片](web-customizing.md)能拿到全部内容。
+显示最后一行（`shell` 调用的进度就是它的输出，显示最后五行），[自定义卡片](web-customizing.md)
+能拿到全部内容。调用运行超过两秒后，卡片上还会显示已运行的时长。
 
 - 这个函数可以带到工作实际发生的地方：另一个 task、线程（同步工具就在线程里跑）、
   库的回调。它从不抛异常。

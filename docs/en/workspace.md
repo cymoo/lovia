@@ -271,8 +271,16 @@ outcome, `run(..., on_timeout="background")`: a command still running at its
 timeout goes on as a [background process](#background-processes), the same
 process with all its output, and the result names it (`process_id`) and
 carries what it wrote so far (stdout and stderr together, counted as read).
-A custom session whose `run` takes no `on_timeout` keeps killing, and so does
-a custom `ShellExecutor`. A foreground command also ends
+While a command runs, `run(..., on_output=fn)` hands `fn` its output as it
+arrives — stdout and stderr together, in read order, on the event loop —
+until `run` returns or the command moves to the background. It is for
+display: batched (from a remote host at most every quarter second, the
+newest 16,384 characters of a burst) and best effort. The `shell` tool
+reports the last 16,384 characters as the call's
+[progress](tools.md#reporting-progress), which the web UI draws as the
+running command's last lines. A custom session implements both parameters
+(they are part of `WorkspaceSession.run`); a custom `ShellExecutor` keeps
+killing at the timeout and does not stream. A foreground command also ends
 when its shell exits: if something it started (`server &`, a daemon) still
 holds the output open two seconds later, the call stops reading, kills what
 is left of the command, and notes it in `stderr` — run long-lived processes

@@ -24,7 +24,7 @@ import time
 import uuid
 import weakref
 from collections.abc import AsyncIterator
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from .. import events
@@ -85,6 +85,7 @@ from .sse import (
     approval_data,
     event_to_sse,
     frame,
+    tool_call_frame,
     usage_dict,
 )
 from ..types import JsonObject
@@ -335,6 +336,9 @@ class _Attachment:
     buffered: list[events.Event | LegFrame]
     subscription: _Subscription
     status: LiveStatus
+    # When each running call began (``time.monotonic()``), so the replayed
+    # card can say how long it has run.
+    started: dict[str, float] = field(default_factory=dict)
 
 
 class RunController:
@@ -459,6 +463,9 @@ class RunController:
         self.in_flight_buffer: list[events.Event | LegFrame] = []
         # Calls whose progress may be in the buffer: the rest skip its scan.
         self._reporting: set[str] = set()
+        # When each call in the buffer began (``time.monotonic()``), until
+        # its result: a re-attach tells the card how long it has run.
+        self._call_started: dict[str, float] = {}
         self.pending_approval: ApprovalAsked | None = None
         # The call id a mode switch settled (recheck_pending): its card says
         # the permission mode decided, not a person.
@@ -550,7 +557,11 @@ class RunController:
         if self.pending_approval is not None and self.pending_approval not in buffered:
             buffered = [*buffered, self.pending_approval]
         return _Attachment(
-            snapshot=snapshot, buffered=buffered, subscription=sub, status=self.status
+            snapshot=snapshot,
+            buffered=buffered,
+            subscription=sub,
+            status=self.status,
+            started=dict(self._call_started),
         )
 
     def inject(
@@ -942,6 +953,22 @@ class RunController:
         if isinstance(ev, events.ToolCallProgress):
             self.in_flight_buffer.append(ev)
             self._reporting.add(ev.call.id)
+        # A call's start, kept as long as its card is current (to its result,
+        # which settles the card; a ToolCallFailed comes before that).
+        if isinstance(ev, events.ToolCallStarted):
+            self._call_started[ev.call.id] = time.monotonic()
+        elif isinstance(ev, events.ToolCallCompleted):
+            self._call_started.pop(ev.call.id, None)
+        elif isinstance(
+            ev,
+            (
+                events.TurnStarted,
+                events.TurnEnded,
+                events.RunCompleted,
+                events.RunFailed,
+            ),
+        ):
+            self._call_started.clear()
         if isinstance(
             ev,
             (
@@ -1183,6 +1210,7 @@ class RunController:
                 self._mirror_run_id = self.run_id
                 self.current_turn_entries = []
                 self.in_flight_buffer = []
+                self._call_started.clear()
                 budget = (
                     replace(own.budget)
                     if own.budget is not None
@@ -2364,7 +2392,12 @@ async def forward(
             ),
         )
         for ev in source.buffered:
-            payload = event_to_sse(ev)
+            if isinstance(ev, events.ToolCallStarted) and ev.call.id in source.started:
+                # Timed as it goes out, after the snapshot: that can take a while.
+                elapsed = time.monotonic() - source.started[ev.call.id]
+                payload: dict[str, str] | None = tool_call_frame(ev, elapsed)
+            else:
+                payload = event_to_sse(ev)
             if payload is not None:
                 yield payload
     else:

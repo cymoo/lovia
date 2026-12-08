@@ -140,6 +140,25 @@ export function toolInfo(state) {
   });
 }
 
+// Terminal escapes a command may write even without a TTY: CSI (colours,
+// cursor moves), OSC (titles, links; ended by BEL or ST), and the two-byte
+// ones.
+const TERMINAL_ESCAPE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-Z\\-_]/g;
+
+/**
+ * A running command's output as the lines a terminal would show: its escapes
+ * gone, and of a line redrawn with `\r` (a progress bar) only what it drew
+ * last. `\r\n` ends a line as `\n` does.
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function outputLines(text) {
+  return String(text ?? '')
+    .replace(TERMINAL_ESCAPE, '')
+    .split('\n')
+    .map((line) => line.split('\r').filter(Boolean).pop() ?? '');
+}
+
 /**
  * The row a card shows for a running call's progress: the message's last
  * non-empty line, then `40%` for a count out of a positive total, or the bare

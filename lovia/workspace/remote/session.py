@@ -13,7 +13,7 @@ runner cannot tell the difference, apart from the wait.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from ...approvals import Verdict
@@ -175,19 +175,25 @@ class RemoteWorkspaceSession:
         timeout: float | None = None,
         env: Mapping[str, str] | None = None,
         on_timeout: Literal["kill", "background"] = "kill",
+        on_output: Callable[[str], None] | None = None,
     ) -> CommandResult:
         # A command the far side moved to the background stays tied to this
         # request there: a cancel that lands before the reply is taken here
         # (``_Connection.call``) stops it, so no process is left that the
         # caller never heard of.
-        return await self._call(
-            "run",
-            command=command,
-            cwd=cwd,
-            timeout=timeout,
-            env=dict(env) if env is not None else None,
-            on_timeout=on_timeout,
-        )
+        if self._closed:
+            raise WorkspaceClosedError(f"Workspace session {self.id} is closed.")
+        params: dict[str, Any] = {
+            "command": command,
+            "cwd": cwd,
+            "timeout": timeout,
+            "env": dict(env) if env is not None else None,
+            "on_timeout": on_timeout,
+        }
+        if on_output is not None:
+            # The far side sends output frames, gathered (serve._OutputStream).
+            params["stream"] = True
+        return await self._conn.call("run", self.id, params, on_output=on_output)
 
     async def spawn(
         self,

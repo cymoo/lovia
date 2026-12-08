@@ -30,6 +30,7 @@ from ..exceptions import ToolError
 from ..parts import ContentPart, ImagePart, TextPart, image_mime, sniff_image_mime
 from ..run_context import RunContext
 from ..tools.base import PermissionFn, output_limit, tool
+from ..tools.progress import PROGRESS_CAP, ProgressReporter, progress_reporter
 from ..transcript import InputEntry, TranscriptEntry
 from .errors import FileTooLargeError, WorkspaceError
 from .protocol import WorkspaceSession
@@ -672,24 +673,27 @@ async def shell(
         return await session.spawn(command, cwd=cwd)
     # Returned as awaited, with nothing in between: a command moved to the
     # background is known by this result alone.
-    if _takes_on_timeout(session.run):
-        # Not part of the WorkspaceSession protocol, which custom sessions
-        # implement as it was: hence the check, and Any.
-        run: Any = session.run
-        moved: CommandResult = await run(
-            command, cwd=cwd, timeout=timeout, on_timeout="background"
-        )
-        return moved
-    return await session.run(command, cwd=cwd, timeout=timeout)
+    return await session.run(
+        command,
+        cwd=cwd,
+        timeout=timeout,
+        on_timeout="background",
+        on_output=_OutputTail(progress_reporter()),
+    )
 
 
-def _takes_on_timeout(run: Any) -> bool:
-    """Whether a session's ``run`` names ``on_timeout``: a custom backend
-    need not, and goes on killing at the timeout."""
-    try:
-        return "on_timeout" in inspect.signature(run).parameters
-    except (TypeError, ValueError):  # a callable that shows no signature
-        return False
+class _OutputTail:
+    """A running command's output as its call's progress: the newest
+    :data:`PROGRESS_CAP` characters, reported on every chunk — the reporter
+    keeps only the latest and sends a few a second."""
+
+    def __init__(self, report: ProgressReporter) -> None:
+        self._report = report
+        self._text = ""
+
+    def __call__(self, text: str) -> None:
+        self._text = (self._text + text)[-PROGRESS_CAP:]
+        self._report(self._text)
 
 
 # ---------------------------------------------------------------------------

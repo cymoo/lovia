@@ -539,26 +539,35 @@ def test_a_moved_commands_output_fits_its_room_newest_kept() -> None:
 
 
 @pytest.mark.asyncio
-async def test_shell_asks_to_move_only_a_session_that_can() -> None:
+async def test_shell_moves_and_streams_through_the_session_protocol() -> None:
     calls: list[dict] = []
 
-    class Plain:  # a custom backend from before on_timeout
-        async def run(self, command, *, cwd=".", timeout=None, env=None):
-            calls.append({"command": command, "timeout": timeout})
-            return CommandResult(exit_code=0, stdout="hi\n", stderr="")
-
-    class Able(Plain):
+    class Session:
         async def run(
-            self, command, *, cwd=".", timeout=None, env=None, on_timeout="kill"
+            self,
+            command,
+            *,
+            cwd=".",
+            timeout=None,
+            env=None,
+            on_timeout="kill",
+            on_output=None,
         ):
-            calls.append({"on_timeout": on_timeout})
+            calls.append({"on_timeout": on_timeout, "streams": on_output is not None})
+            on_output("hi\n")  # outside a run's tool call: reported to nobody
             return CommandResult(exit_code=0, stdout="hi\n", stderr="")
 
-    # The protocol custom sessions implement stays as it was.
-    assert "on_timeout" not in inspect.signature(WorkspaceSession.run).parameters
-    assert (await shell.invoke({"command": "x", "timeout": 5}, _ctx(Plain()))).ok
-    await shell.invoke({"command": "x"}, _ctx(Able()))
-    assert calls == [{"command": "x", "timeout": 5}, {"on_timeout": "background"}]
+    class Old:  # a custom backend from before on_timeout and on_output
+        async def run(self, command, *, cwd=".", timeout=None, env=None):
+            return CommandResult(exit_code=0, stdout="hi\n", stderr="")
+
+    params = inspect.signature(WorkspaceSession.run).parameters
+    assert {"on_timeout", "on_output"} <= set(params)
+    assert (await shell.invoke({"command": "x"}, _ctx(Session()))).ok
+    assert calls == [{"on_timeout": "background", "streams": True}]
+    # Pre-1.0, a session that lacks them fails the call, saying why.
+    with pytest.raises(TypeError, match="on_timeout|on_output"):
+        await shell.invoke({"command": "x"}, _ctx(Old()))
 
 
 # ---------------------------------------------------------------------------

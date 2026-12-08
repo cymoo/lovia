@@ -73,8 +73,11 @@ function makeGroup(open = false) {
     '<span class="lv-activity-label"></span>' +
     // The latest step, shown in the label's place while the run works.
     '<span class="lv-activity-now"></span>' +
-    // That step's progress, if it reports any (render/tools.js).
-    '<span class="lv-activity-progress"></span>';
+    // How long it has run, its progress if it reports any, and the last
+    // lines of its output (render/tools.js).
+    '<span class="lv-activity-timer"></span>' +
+    '<span class="lv-activity-progress"></span>' +
+    '<span class="lv-activity-tail"></span>';
   const steps = document.createElement('div');
   steps.className = 'lv-activity-steps';
   group.append(summary, steps);
@@ -110,12 +113,26 @@ function relabel(group) {
   // One tool call reads as itself, not as a digest of one.
   if (label) label.textContent = steps.length === 1 && steps[0].tool ? stepLine(kids[0]) : summarize(steps).join(' · ');
   const now = group.querySelector('.lv-activity-now');
-  // The latest tool call, not the thinking after it: the line would flip back
-  // to "Thinking…" every model turn. The spinner says the run still works.
-  const latest = [...kids].reverse().find((n) => /** @type {HTMLElement} */ (n).dataset.tool) ?? kids[kids.length - 1];
+  // The latest tool call still running, else the latest one — not the
+  // thinking after it: the line would flip back to "Thinking…" every model
+  // turn. The spinner says the run still works.
+  const calls = kids.filter((n) => /** @type {HTMLElement} */ (n).dataset.tool).reverse();
+  const latest =
+    calls.find((n) => ['running', 'awaiting'].includes(/** @type {HTMLElement} */ (n).dataset.status ?? '')) ??
+    calls[0] ??
+    kids[kids.length - 1];
   if (now && latest) now.textContent = stepLine(latest);
+  const own = (/** @type {string} */ part) => latest?.querySelector(`:scope > summary > .lv-tool-${part}`);
+  const timer = group.querySelector('.lv-activity-timer');
+  if (timer) timer.textContent = own('timer')?.textContent ?? '';
   const progress = group.querySelector('.lv-activity-progress');
-  if (progress) progress.textContent = latest?.querySelector(':scope > summary > .lv-tool-progress')?.textContent ?? '';
+  if (progress) progress.textContent = own('progress')?.textContent ?? '';
+  const tail = group.querySelector('.lv-activity-tail');
+  if (tail) {
+    const lines = own('tail');
+    tail.classList.toggle('lv-activity-tail--cut', !!lines?.classList.contains('lv-tool-tail--cut'));
+    tail.replaceChildren(...[...(lines?.children ?? [])].map((row) => row.cloneNode(true)));
+  }
 }
 
 /**

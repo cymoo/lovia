@@ -352,6 +352,7 @@ class RunLoop:
     async def _stream_inner(
         self, tracer: Tracer, span: Span
     ) -> AsyncGenerator[events.Event, None]:
+        owner = asyncio.current_task()
         async with AsyncExitStack() as resources:
             completed = await self._resolve_resume()
             span.set_attribute(
@@ -471,12 +472,13 @@ class RunLoop:
                     # Mirror the turn counter onto the public context so a tool
                     # or hook can tell which step of the loop it is running in.
                     state.run_ctx.turn = state.turns
+                    # Not counted until it leaves a trace: a stop at its start
+                    # event, or while a guardrail weighs a queued message, ends
+                    # the turn before it began.
+                    turn_durable = False
                     yield await self._emit(
                         state, events.TurnStarted(agent=state.agent, turn=state.turns)
                     )
-                    # A stop while a guardrail weighs a queued message ends
-                    # the turn before it began: it is not counted.
-                    turn_durable = False
                     # Fold in the messages injected since this turn's predecessor
                     # began, as ``user`` entries the model sees on this call.
                     taken = False
@@ -642,10 +644,17 @@ class RunLoop:
                     result.usage.input_tokens,
                     result.usage.output_tokens,
                 )
-            except GeneratorExit:
-                # The consumer abandoned the stream; not a run failure.
-                raise
             except BaseException as exc:
+                if (
+                    isinstance(exc, GeneratorExit)
+                    and asyncio.current_task() is not owner
+                ):
+                    # Collected rather than closed: finalized from a task of
+                    # its own, possibly after a newer leg of this run_id took
+                    # over its checkpoint — write nothing (#804).
+                    raise
+                # Closed by its consumer, the run stops as a cancel stops it:
+                # saved as interrupted, with what it cut mid-call.
                 if not run_completed:
                     if not turn_durable:
                         # The in-flight turn left nothing in the transcript.

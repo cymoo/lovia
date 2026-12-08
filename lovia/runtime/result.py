@@ -121,6 +121,7 @@ class RunHandle:
         if self._consumed:
             raise RuntimeError("RunHandle can only be iterated once")
         self._consumed = True
+        owner = asyncio.current_task()
         terminal_seen = False
         try:
             async for ev in self._stream:
@@ -160,11 +161,14 @@ class RunHandle:
             self._done.set()
         finally:
             # Closing this iterator closes the run's stream at once, down to
-            # its running tools, rather than whenever it is collected. (A
-            # bare ``break`` leaves the iterator open until then: close it,
-            # e.g. with ``contextlib.aclosing``, to stop the run promptly.)
+            # its running tools — but only from the task that iterated it: the
+            # run's resources (an MCP transport's task scope, a tracer's
+            # context) must be left by the task that entered them. A bare
+            # ``break`` has the iterator closed from a finalizer task, so the
+            # run stays open until the handle is collected: close it, e.g.
+            # with ``contextlib.aclosing``, to stop the run promptly.
             close = getattr(self._stream, "aclose", None)
-            if close is not None:
+            if close is not None and asyncio.current_task() is owner:
                 await close()
 
     async def result(self) -> RunResult:

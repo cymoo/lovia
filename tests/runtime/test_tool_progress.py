@@ -251,12 +251,17 @@ async def test_closing_a_retained_stream_stops_a_running_barrier_tool() -> None:
         model=ScriptedProvider([call("forever", {}, call_id="c1"), text("done")]),
         tools=[forever],
     )
-    handle = Runner.stream(agent, "go")
-    stream = aiter(handle)
-    async for ev in stream:
-        if isinstance(ev, events.ToolCallProgress):
-            break
-    await asyncio.wait_for(stream.aclose(), 2)
+
+    async def read_then_close() -> None:
+        # Closed by the task that read it (wait_for on Python < 3.12 would
+        # close it from a task of its own, which leaves the run open).
+        stream = aiter(Runner.stream(agent, "go"))
+        async for ev in stream:
+            if isinstance(ev, events.ToolCallProgress):
+                break
+        await stream.aclose()
+
+    await asyncio.wait_for(asyncio.create_task(read_then_close()), 2)
     assert ended.is_set()
 
 

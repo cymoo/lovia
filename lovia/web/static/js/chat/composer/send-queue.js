@@ -81,15 +81,17 @@ export function createSendQueue(host) {
     const live = await host.liveRuns();
     if (live.some((r) => r.session_id === sid)) return 'wait';
     if (runId === null) return 'go';
+    // Whatever its record ends up saying: a stop is cooperative, so one that
+    // lands in the final model call lets the run end `completed` (#322), and
+    // a tool call it was in may keep the record `running` for a while yet.
+    if (stopped.has(runId)) return 'stop';
     const rec = await host.runRecord(runId);
     // The record is written when the run starts, so none for a run that is no
     // longer live means it can't be vouched for: not a success.
     if (!rec) return 'stop';
     // Its stream may close before its outcome is written: run_finished follows.
     if (rec.status === 'running') return 'wait';
-    // A stop is cooperative: one that lands in the final model call lets it
-    // finish, and the run ends `completed`. The user still stopped it (#322).
-    return rec.status === 'completed' && !stopped.has(runId) ? 'go' : 'stop';
+    return rec.status === 'completed' ? 'go' : 'stop';
   }
 
   /** @param {string} sid */

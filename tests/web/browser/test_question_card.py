@@ -281,6 +281,32 @@ def test_the_composer_answers_a_question_asked_live(
     assert model.results() == ["Teal"]
 
 
+def test_send_when_done_queues_instead_of_answering(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    gate = asks(page, site, model, {"question": "Which color?", "options": COLORS})
+    ask = card(page)
+    expect(ask.locator(".lv-question-head")).to_have_text(WAITING)
+    sent = answers(page)
+    page.locator("#prompt").fill("Then a poem")
+    page.locator("#prompt").press("Alt+Enter")
+    # Said to wait: behind the run, the question still open.
+    expect(page.locator("#send-queue .lv-send-queue-text")).to_have_text(
+        ["Then a poem"]
+    )
+    expect(ask.locator(".lv-question-head")).to_have_text(WAITING)
+    assert sent == []
+
+    page.locator("#send-queue").get_by_role("button", name="Withdraw").click()
+    page.locator("#prompt").fill("Teal")
+    page.locator("#prompt").press("Enter")
+    expect(ask.locator(".lv-question-head")).to_have_text(ANSWERED)
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")
+
+
 def test_the_composer_answers_a_paused_question_and_resumes_the_run(
     page: Any,
     quick: Site,

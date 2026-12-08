@@ -149,9 +149,11 @@ store.on('detach-stream', detachStream);
 
 // ---- Keyboard shortcuts -------------------------------------------------
 function openShortcutHelp() {
-  const mod = /mac/i.test(navigator.platform) ? '⌘' : 'Ctrl';
+  const mac = /mac/i.test(navigator.platform);
+  const mod = mac ? '⌘' : 'Ctrl';
   const rows = [
     ['Enter', t('keys.send')],
+    [`${mac ? '⌥' : 'Alt'} + Enter`, t('keys.queue')],
     ['Shift + Enter', t('keys.newline')],
     [`${mod} + K`, t('keys.filter')],
     [`${mod} + Shift + O`, t('keys.newChat')],

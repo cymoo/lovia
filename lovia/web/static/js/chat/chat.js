@@ -2522,6 +2522,9 @@ async function cancelStream() {
     } catch {
       return;
     }
+    // The run has let go of the chat: the queue pauses now, not when the
+    // run's record does, after whatever tool call it was in.
+    void sendQueue.pump(sid);
     void offerToStopTasks(sid);
   }
 }
@@ -2554,7 +2557,8 @@ export async function sendText(message) {
 }
 
 /**
- * Steer `message` into the live run now — ⌥/Alt+Enter, or a send mid-run.
+ * Steer `message` into the live run now — the send key mid-run, or a send
+ * from code (sendText).
  * @param {string} message
  * @param {any[]} [attachments]
  */
@@ -2648,10 +2652,10 @@ async function steer(
 }
 
 // ---- Queued messages: sent once the run on screen completes (#308) -------
-// While a run streams, the composer queues a message to start a run of its
-// own after this one completes (send-queue.js), in the strip above the input.
-// Steering — the message joins the run's next turn (above) — is decided per
-// message: ⌥/Alt+Enter as it is sent, or the strip's Steer once queued.
+// While a run streams, a message steers it (above): it joins the run's next
+// turn. ⌥/Alt+Enter queues one instead, to start a run of its own after this
+// one completes (send-queue.js), in the strip above the input, where Steer
+// still sends it into the run.
 // The strip is the composer's to draw (composer.js), told by
 // 'send-queue-changed'.
 // The open chat is drawn, not mid-switch: a queued message may join it.

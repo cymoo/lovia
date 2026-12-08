@@ -115,10 +115,30 @@ def test_a_running_command_shows_its_time_and_output(
     after = seconds(page.locator(f"{CARD} .lv-tool-timer").text_content() or "")
     assert after >= before
 
+    # A reader scrolled up in the output keeps their place when it ends.
+    page.locator("#transcript .lv-activity > summary").click()
+    card = page.locator(CARD)
+    # Opened, and its toggle handled: that scrolls the box to its end.
+    card.evaluate(
+        """el => el.open || new Promise((done) => {
+          el.addEventListener('toggle', () => done(), { once: true });
+          el.open = true;
+        })"""
+    )
+    out = card.locator(".lv-tool-result")
+    page.wait_for_function(AT_END, arg=out.element_handle())
+    place = out.evaluate(
+        "el => (el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2))"
+    )
+    assert place > 0
+    # Held while they read: past its cap the output is a sliding window.
+    held = out.text_content()
+    page.wait_for_timeout(700)
+    assert out.text_content() == held
     (root / "release").touch()
     idle(page)
-    card = page.locator(CARD)
     expect(card).to_have_attribute("data-status", "done")
+    assert out.evaluate("el => el.scrollTop") == place
     expect(card.locator(".lv-tool-timer")).to_have_count(0)
     expect(card.locator(".lv-tool-tail")).to_have_count(0)
     expect(page.locator("#transcript .lv-activity-timer:not(:empty)")).to_have_count(0)

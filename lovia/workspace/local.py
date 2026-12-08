@@ -2075,10 +2075,10 @@ class _Capture:
         if self._apart:
             parts.append(text)
         if self._on_output is not None and text:
-            try:
+            # A display hook never breaks the capture. A CancelledError here is
+            # the hook's own: a sync call takes no cancel.
+            with contextlib.suppress(Exception, asyncio.CancelledError):
                 self._on_output(text)
-            except Exception:  # noqa: BLE001 — a display hook never breaks the capture
-                pass
         if self.ring is not None:
             self.ring.append(text)
 

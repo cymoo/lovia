@@ -2762,11 +2762,12 @@ async def test_output_is_handed_over_while_the_command_runs(tmp_path) -> None:
 
 
 @_posix
-async def test_a_failing_output_hook_leaves_the_result_whole(tmp_path) -> None:
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+async def test_a_failing_output_hook_leaves_the_result_whole(tmp_path, error) -> None:
     session = await _session(tmp_path, policy=WorkspacePolicy.trusted())
 
     def broken(text: str) -> None:
-        raise RuntimeError("display failed")
+        raise error("display failed")
 
     result = await session.run("echo a; echo b >&2", on_output=broken)
     assert (result.exit_code, result.stdout, result.stderr) == (0, "a\n", "b\n")

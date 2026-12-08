@@ -508,6 +508,20 @@ async def test_a_command_shows_its_output_from_over_there(host, tmp_path) -> Non
     assert (await session.run("echo quiet")).stdout == "quiet\n"
 
 
+async def test_a_failing_output_hook_leaves_the_link_whole(host, tmp_path) -> None:
+    session = await host.open(str(tmp_path), policy=WorkspacePolicy.trusted())
+
+    def broken(text: str) -> None:
+        raise asyncio.CancelledError  # the hook's own, not a cancel of the run
+
+    # Bounded: a reader the hook ended would leave every request waiting.
+    run = session.run("echo a; sleep 0.4; echo b", on_output=broken)
+    assert (await asyncio.wait_for(run, timeout=10)).stdout == "a\nb\n"
+    # The link still answers.
+    after = await asyncio.wait_for(session.run("echo after"), timeout=10)
+    assert after.stdout == "after\n"
+
+
 async def test_a_flood_of_output_crosses_as_a_few_tails(host, tmp_path) -> None:
     session = await host.open(str(tmp_path), policy=WorkspacePolicy.trusted())
     seen: list[str] = []
@@ -554,6 +568,32 @@ async def test_output_frames_never_queue_behind_a_slow_link(monkeypatch) -> None
     links[1].set_result(None)
     await asyncio.sleep(0.05)
     assert sent == ["a", "bc"]
+
+
+async def test_a_run_s_reply_never_overtakes_its_output(monkeypatch) -> None:
+    from lovia.workspace.remote import serve
+    from lovia.workspace.remote.wire import unframe
+
+    loop = asyncio.get_running_loop()
+    read_end, write_end = os.pipe()
+    server = serve._Server(-1, write_end)
+
+    async def call(method: str, sid: str, params: dict) -> None:
+        params["on_output"]("last line")  # due at once
+        done = loop.create_future()
+        # The run ends in the turn of the loop its output is flushed in:
+        # the reply is ready before the frame's task reaches the write lock.
+        loop.call_soon(done.set_result, None)
+        await done
+
+    monkeypatch.setattr(server, "_call", call)
+    params = encode({"command": "x", "stream": True})
+    await server._answer({"id": 1, "method": "run", "sid": "s", "params": params})
+    await asyncio.sleep(0.05)
+    os.close(write_end)
+    with os.fdopen(read_end, "rb") as wire:
+        sent = [unframe(line) for line in wire.read().splitlines()]
+    assert sent == [{"id": 1, "output": "last line"}, {"id": 1, "result": None}]
 
 
 async def test_a_lost_connection_fails_calls_and_cleans_up(host, tmp_path) -> None:

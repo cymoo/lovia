@@ -190,14 +190,22 @@ class _Server:
                 params["on_output"] = stream
             try:
                 result = await self._call(message["method"], message.get("sid"), params)
+            except Exception as exc:  # noqa: BLE001 — every failure goes back over the wire
+                reply: dict[str, Any] = {
+                    "id": message["id"],
+                    "error": encode_error(exc),
+                }
+            else:
+                # Noted before anything is awaited: a cancel can land from the
+                # first await on.
+                if isinstance(result, CommandResult) and result.process_id:
+                    self._moved[message["id"]] = (message["sid"], result.process_id)
+                reply = {"id": message["id"], "result": encode(result)}
             finally:
                 if stream is not None:
                     stream.close()
-            # Noted before anything is awaited: a cancel can land from the
-            # first await on.
-            if isinstance(result, CommandResult) and result.process_id:
-                self._moved[message["id"]] = (message["sid"], result.process_id)
-            reply: dict[str, Any] = {"id": message["id"], "result": encode(result)}
+            if stream is not None:
+                await stream.drained()  # no output after the reply
         except asyncio.CancelledError:
             # The reply to a cancelled request still goes out (_send shields).
             cancelled = {"type": "Cancelled", "message": "cancelled", "hint": None}
@@ -307,11 +315,18 @@ class _OutputStream:
 
     def close(self) -> None:
         """The run is over: what is still gathered is dropped — its result
-        carries all of it."""
+        carries the output."""
         self._closed = True
         self._text = ""
         if self._timer is not None:
             self._timer.cancel()
+
+    async def drained(self) -> None:
+        """Wait for the frame on its way, if any: its task may not have
+        reached the write lock yet, and the reply must not pass it. (Waited
+        on, not awaited: a cancel of the caller must not cancel the frame.)"""
+        if self._sending is not None:
+            await asyncio.wait([self._sending])
             self._timer = None
 
 

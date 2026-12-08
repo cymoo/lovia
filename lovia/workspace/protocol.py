@@ -190,8 +190,9 @@ class WorkspaceSession(Protocol):
         the event loop's thread, and never once ``run`` has returned or the
         command was moved to the background. Best effort: a backend may
         batch it, hand over only the newest 16,384 characters of a burst,
-        or drop what came last (the result has it all). It must not raise
-        (an exception is dropped). A custom executor doesn't stream.
+        or drop what came last. It is no record of the output; the result
+        is, clipped as usual. It must not raise (an exception is dropped). A
+        custom executor doesn't stream.
         """
         ...
 

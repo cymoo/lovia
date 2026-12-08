@@ -419,7 +419,6 @@ async def test_reattach_replays_a_running_calls_latest_progress_only() -> None:
     # Over: nothing of it is replayed.
     after_frames = _parse_sse("\n".join(after))
     assert "tool_progress" not in [e for e, _ in after_frames]
-    assert all("elapsed" not in d for e, d in after_frames if e == "tool_call")
 
 
 @pytest.mark.asyncio

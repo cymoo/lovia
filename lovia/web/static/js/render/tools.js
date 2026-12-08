@@ -484,7 +484,9 @@ function drawLive(node) {
 
 /**
  * An output tool's running output in its result box, for when the card is
- * opened: all of it, the view kept at the end unless the reader scrolled up.
+ * opened: all of it, the view kept at the end. A reader who scrolled up keeps
+ * what they read — past its cap the output is a sliding window — until they
+ * are back at the end.
  * With null, the box is emptied for the result.
  * @param {HTMLElement} node
  * @param {LoviaToolProgress | null} progress
@@ -500,6 +502,7 @@ function drawOutput(node, progress) {
     return;
   }
   const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 8;
+  if (!atEnd && isOpen(node) && 'live' in pre.dataset) return;
   pre.dataset.live = '';
   pre.textContent = outputLines(progress.message).join('\n');
   if (atEnd) pre.scrollTop = pre.scrollHeight;
@@ -842,10 +845,12 @@ export function setToolResult(node, result, isError, images, live = false, task)
     state.status = isError ? 'error' : 'done';
     state.progress = null;
   }
-  // A reader following the running output stays at its end.
+  // A reader of the running output keeps their place in the result: its end
+  // if they followed it, else where they were. A closed card starts at the top.
   const running = /** @type {HTMLElement | null} */ (node.querySelector('.lv-tool-result[data-live]'));
-  const followed =
-    !!running && isOpen(node) && running.scrollHeight - running.scrollTop - running.clientHeight < 8;
+  const reading = !!running && isOpen(node);
+  const followed = reading && running.scrollHeight - running.scrollTop - running.clientHeight < 8;
+  const top = reading ? running.scrollTop : 0;
   clocks.delete(node);
   drawLive(node);
   drawOutput(node, null);
@@ -882,7 +887,7 @@ export function setToolResult(node, result, isError, images, live = false, task)
   } else {
     pre.innerHTML = linkifyText(text);
   }
-  if (running) pre.scrollTop = followed ? pre.scrollHeight : 0;
+  if (running) pre.scrollTop = followed ? pre.scrollHeight : top;
   if (isError) node.classList.add('lv-error');
 
   const box = node.querySelector('.lv-tool-result-box');

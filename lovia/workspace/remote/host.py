@@ -199,7 +199,9 @@ class _Connection:
         text = message.get("output")
         if sink is None or not isinstance(text, str):
             return
-        with contextlib.suppress(Exception):  # the hook must not end the link
+        # The hook must not end the link. A CancelledError here is the hook's
+        # own (a sync call takes no cancel), and would end the reader.
+        with contextlib.suppress(Exception, asyncio.CancelledError):
             sink(text)
 
     def _sending(self) -> bool:

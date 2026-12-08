@@ -147,6 +147,48 @@ def test_line_counts_match_the_viewers_diff() -> None:
     assert originals_module.line_counts(b"\xff", b"x") is None
     big = b"x\n" * (originals_module.MAX_DIFF_LINES + 1)
     assert originals_module.line_counts(big, b"") is None
+    # The same bytes are no change, whatever they hold.
+    assert originals_module.line_counts(b"\xff", b"\xff") == (0, 0)
+    assert originals_module.line_counts(big, big) == (0, 0)
+
+
+def test_a_file_only_commands_named_lists_once_it_changed(served: Any) -> None:
+    s = served()
+    exe = b"MZ\x90\x00\xff"
+    # A program a command ran, its copy never judged (the command was stopped).
+    s.keep("python.exe", exe, source="shell")
+    (s.ws / "python.exe").write_bytes(exe)
+    s.keep("read.txt", b"same\n", source="shell")
+    (s.ws / "read.txt").write_text("same\n")
+    s.keep("out.txt", b"a\n", source="shell")
+    (s.ws / "out.txt").write_text("a\nb\n")
+    # A file tool's write lists even back as it was: the chat did write it.
+    s.keep("tool.bin", exe)
+    (s.ws / "tool.bin").write_bytes(exe)
+    body = _changes(s, ["python.exe", "read.txt", "out.txt", "tool.bin"])
+    assert _rows(body) == {
+        "out.txt": ("modified", 1, 0, "version"),
+        "tool.bin": (None, None, None, "version"),
+    }
+
+
+@needs_git
+def test_in_git_a_program_a_command_ran_leaves_its_folder_folded(
+    served: Any,
+) -> None:
+    s = served()
+    _git(s.ws, "init", "-q")
+    _git(s.ws, "commit", "-q", "--allow-empty", "-m", "first")
+    scripts = s.ws / ".venv" / "Scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "python.exe").write_bytes(b"MZ\x00")
+    (scripts / "pip.exe").write_bytes(b"MZ\x01")
+    s.keep(".venv/Scripts/python.exe", b"MZ\x00", source="shell")
+    body = _changes(s, [".venv/Scripts/python.exe"])
+    # Git's own view of it, folded: not the chat's, nor every file inside.
+    rows = [(f["path"], f["is_dir"], f["touched"]) for f in body["files"]]
+    assert [r for r in rows if r[0].startswith(".venv")] == [(".venv", True, False)]
+    assert not any(touched for *_, touched in rows)
 
 
 def test_a_file_past_the_diffs_limit_costs_no_budget(

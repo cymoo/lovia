@@ -13,6 +13,7 @@ import { icon } from '../../ui/icons.js';
 import { promptEl } from '../chat-dom.js';
 import { resumeAutoScroll } from '../chat-scroll.js';
 import { draftAdopted, draftId } from '../chat-view-state.js';
+import { answerOpenQuestion } from '../question-card.js';
 import { viewOnly } from '../read-only.js';
 import { queuedAttachments } from './chat-attachments.js';
 import { findCommand, runCommand } from './commands.js';
@@ -537,6 +538,24 @@ export function initComposer() {
       return;
     }
     let attachments = sendableAttachments();
+
+    // An open question waits on the user: what they type answers it. As a
+    // message it would only wait behind the question. Attachments make it a
+    // message; so does a question the server no longer holds.
+    if (message && !attachments.length) {
+      const outcome = await answerOpenQuestion(message);
+      if (outcome === 'answered' || outcome === 'failed') {
+        _steerOnce = false;
+        // Kept for a retry when it failed; never cleared over a new draft.
+        if (outcome === 'answered' && promptEl.value.trim() === message) {
+          promptEl.value = '';
+          autoresize();
+          updateSendEnabled();
+          clearDraft();
+        }
+        return;
+      }
+    }
 
     if (store.streaming) {
       const queue = !_steerOnce;

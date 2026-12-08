@@ -15,6 +15,7 @@ import {
   changesList,
   isTouched,
   keyMove,
+  messageBlocks,
   revealPages,
   shownDirs,
   staleListings,
@@ -185,6 +186,92 @@ test('the filter looks at the whole path, inside the fold too, and says when not
     'toggle',
     'README.md',
   ]);
+});
+
+// ---- The chat's files by message ----------------------------------------------
+
+const at = (day, h, m = 0) => new Date(2026, 11, day, h, m).getTime() / 1000;
+const TURNS = {
+  'a.md': { key: 'r2:0', label: 'Dark login page', at: at(9, 14, 2), task: false },
+  'b.md': { key: 'r2:0', label: 'Dark login page', at: at(9, 14, 2), task: false },
+  'c.md': { key: 'r1:0', label: 'Tidy the README', at: at(8, 18, 20), task: false },
+};
+const BY_MESSAGE = [
+  file('a.md', { touched: true }),
+  file('b.md', { touched: true }),
+  file('c.md', { touched: true }),
+  file('up.csv', { touched: true, mtime: at(9, 9) }), // an attachment: no message kept it
+  file('README.md', { status: 'modified' }),
+];
+const grouped = (over = {}) =>
+  changes(BY_MESSAGE, {
+    written: (p) => ['b.md', 'a.md'].indexOf(p),
+    turnOf: (p) => TURNS[p] ?? null,
+    ...over,
+  });
+/** "day", "+g:…" (open) / "-g:…" (folded), "  a.md" (in a group), "a.md". */
+const shape = (items) =>
+  items.map((i) =>
+    i.kind === 'group'
+      ? `${i.row.open ? '+' : '-'}${i.row.head}`
+      : i.kind === 'row'
+        ? `${i.row.parent === null ? '' : '  '}${i.row.head}`
+        : i.kind,
+  );
+
+test("the chat's files group under the message that last changed them, newest first", () => {
+  const { items, rows } = grouped();
+  assert.deepEqual(shape(items), [
+    'day',
+    '+g:r2:0',
+    '  a.md', // written after b.md
+    '  b.md',
+    'up.csv', // by its own time, under its day
+    'day',
+    '-g:r1:0',
+    'toggle',
+  ]);
+  assert.equal(items[0].at, at(9, 14, 2));
+  const head = rows[0];
+  assert.equal(head.name, 'Dark login page');
+  assert.deepEqual(head.group, { at: at(9, 14, 2), count: 2 });
+  assert.deepEqual(rows[4].group, { at: at(8, 18, 20), count: 1 });
+  // Its files hang under it, for the arrows; the attachment under nothing.
+  assert.deepEqual(rows.map((r) => r.parent), [null, 0, 0, null, null]);
+});
+
+test('a message group opens as asked, on the open file, and for a filter', () => {
+  const asked = grouped({ groupOpen: new Map([['g:r2:0', false], ['g:r1:0', true]]) });
+  assert.deepEqual(shape(asked.items), ['day', '-g:r2:0', 'up.csv', 'day', '+g:r1:0', '  c.md', 'toggle']);
+  assert.deepEqual(shape(grouped({ active: 'c.md' }).items).slice(5, 8), ['day', '+g:r1:0', '  c.md']);
+  assert.deepEqual(shape(grouped({ needle: 'c.md' }).items), ['day', '+g:r1:0', '  c.md']);
+});
+
+test('the arrows reach a message heading: right opens it or steps in, left closes it or steps up', () => {
+  const { rows } = grouped();
+  assert.deepEqual(keyMove(rows, 0, 'ArrowRight'), { focus: 1 });
+  assert.deepEqual(keyMove(rows, 0, 'ArrowLeft'), { toggle: 0 });
+  assert.deepEqual(keyMove(rows, 2, 'ArrowLeft'), { focus: 0 });
+  assert.deepEqual(keyMove(rows, 4, 'ArrowRight'), { toggle: 4 });
+  assert.equal(tabStop(rows, {}), 'g:r2:0');
+});
+
+test("a task's heading says it is one; its files need not", () => {
+  const task = { key: 't:0', label: 'Draft', at: at(9, 15), task: true };
+  const entries = [file('d.md', { touched: true }), file('e.md', { touched: true })];
+  const { rows } = changes(entries, {
+    byTask: new Set(['d.md', 'e.md']),
+    turnOf: (p) => (p === 'd.md' ? task : null),
+  });
+  assert.deepEqual(
+    rows.map((r) => [r.head, r.task]),
+    [['g:t:0', true], ['d.md', false], ['e.md', true]],
+  );
+});
+
+test('without a message for any of them, the flat list as before', () => {
+  assert.deepEqual(kinds(changes(BY_MESSAGE).items), ['label', 'a.md', 'b.md', 'c.md', 'up.csv', 'toggle']);
+  assert.deepEqual(messageBlocks([], () => null), []);
 });
 
 test('a change-list row marks the open file, a task\'s write and a deleted file', () => {

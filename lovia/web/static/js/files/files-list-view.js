@@ -6,9 +6,9 @@
 import { render } from '../../vendor/preact.js';
 import { cls } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
-import { t } from '../core/i18n.js';
+import { currentLang, t } from '../core/i18n.js';
 import { html } from '../ui/preact-html.js';
-import { formatBytes, formatTimeSmart } from '../core/util.js';
+import { dateBucket, formatBytes, formatDateTime, formatTimeSmart, toDate } from '../core/util.js';
 import { goFoot } from './go-to-file.js';
 
 /** @typedef {import('./files-list.js').Row} Row */
@@ -74,6 +74,7 @@ function fileRow(row, stop, on) {
       type="button"
       class=${cls(
         'lv-file-row',
+        !tree && row.parent !== null && 'lv-in-group',
         row.touched && 'lv-touched',
         row.entry.status === 'deleted' && 'lv-deleted',
         row.active && 'lv-active',
@@ -116,12 +117,77 @@ function fileRow(row, stop, on) {
   `;
 }
 
+/** "Today", "Yesterday", else the date ("Dec 7"; with the year when not this one). @param {number} at */
+function dayName(at) {
+  const bucket = dateBucket(at);
+  if (bucket === 'today') return t('files.today');
+  if (bucket === 'yesterday') return t('files.yesterday');
+  const d = toDate(at);
+  /** @type {Intl.DateTimeFormatOptions} */
+  const parts = { month: 'short', day: 'numeric' };
+  if (d.getFullYear() !== new Date().getFullYear()) parts.year = 'numeric';
+  return d.toLocaleDateString(currentLang(), parts);
+}
+
+/** "14:02". @param {number} at */
+function clock(at) {
+  const d = toDate(at);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * A message's heading over the files it last changed: its words, and when
+ * it began — with how many files, while they are folded away. A click (or
+ * Enter, → and ←) folds or unfolds them.
+ * @param {Row} row
+ * @param {string | null} stop
+ * @param {ListActions} on
+ */
+function messageHead(row, stop, on) {
+  const group = /** @type {{ at: number, count: number }} */ (row.group);
+  const words = row.name
+    ? t(row.task ? 'files.msgTask' : 'files.msgTitle', { label: row.name })
+    : t('files.msgUntitled');
+  const when = clock(group.at);
+  return html`
+    <button
+      key=${`r:${row.head}`}
+      type="button"
+      class="lv-file-row lv-files-msg"
+      tabindex=${row.head === stop ? 0 : -1}
+      data-head=${row.head}
+      aria-expanded=${String(row.open)}
+      title=${`${words}\n${formatDateTime(group.at)}`}
+      onClick=${() => on.open(row)}
+    >
+      ${glyph('chevron-right', 12)}
+      <span class="lv-files-msg-words">${words}</span>
+      <span class="lv-files-msg-when">
+        ${row.open
+          ? when
+          : t(group.count === 1 ? 'files.msgFoldedOne' : 'files.msgFolded', {
+              n: group.count,
+              time: when,
+            })}
+      </span>
+    </button>
+  `;
+}
+
 /** @param {{ view: Extract<ListView, { kind: 'changes' }>, on: ListActions }} props */
 function Changes({ view, on }) {
   return view.items.map((item) => {
     switch (item.kind) {
       case 'row':
         return fileRow(item.row, view.stop, on);
+      case 'group':
+        return messageHead(item.row, view.stop, on);
+      case 'day':
+        return html`
+          <div key=${`day:${toDate(item.at).toDateString()}`} class="lv-files-group-label">
+            ${dayName(item.at)}
+          </div>
+        `;
       case 'label':
         return html`<div key="label" class="lv-files-group-label">${t('files.thisChat')}</div>`;
       case 'none':

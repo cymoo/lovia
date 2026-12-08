@@ -24,7 +24,7 @@ const context = {
   isRemote: (root) => /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || ''),
 };
 runInNewContext(
-  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, keptPaths, originalState, menuVersions, versionName, undoTarget, canCompare, fetched };`,
+  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, keptPaths, lastTurns, originalState, menuVersions, versionName, undoTarget, canCompare, fetched };`,
   context,
 );
 const {
@@ -35,6 +35,7 @@ const {
   findEntry,
   taskPaths,
   keptPaths,
+  lastTurns,
   originalState,
   menuVersions,
   versionName,
@@ -286,4 +287,28 @@ test("the change list adds every file of the folder a version was kept of, by wh
   ];
   // A restore's own version is not the chat setting out to change it.
   assert.deepEqual(plain([...keptPaths(kept, '/w/b')]), [['x', 5], ['y', 7]]);
+});
+
+test('each file is grouped under the message that last changed it, timed by its start', () => {
+  const kept = [
+    {
+      key: 'e',
+      workspace: '/w/b',
+      path: 'x',
+      versions: [
+        ver({ turn: 'r1:0', at: 10, label: 'first' }),
+        ver({ turn: 'r2:0', at: 30, label: 'second' }),
+        ver({ turn: null, at: 40, kind: 'before_restore' }), // a restore: no message
+      ],
+    },
+    { key: 'f', workspace: '/w/b', path: 'y', versions: [ver({ turn: 'r2:0', at: 25, label: 'second' })] },
+    { key: 'g', workspace: '/w/b', path: 'z', versions: [ver({ turn: 't:0', at: 50, label: 'Draft', task: true })] },
+    { key: 'h', workspace: '/w/a', path: 'w', versions: [ver({ turn: 'r3:0', at: 60 })] },
+  ];
+  assert.deepEqual(plain([...lastTurns(kept, '/w/b')]), [
+    // r2's first version (y's, at 25) times both of its files.
+    ['x', { key: 'r2:0', label: 'second', at: 25, task: false }],
+    ['y', { key: 'r2:0', label: 'second', at: 25, task: false }],
+    ['z', { key: 't:0', label: 'Draft', at: 50, task: true }],
+  ]);
 });

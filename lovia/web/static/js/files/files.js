@@ -59,6 +59,7 @@ import {
   changesList,
   dirname,
   ext,
+  groupHead,
   keyMove,
   revealPages,
   shownDirs,
@@ -95,6 +96,11 @@ const state = {
   // Listed because only a version says the chat changed them (a task's, a
   // command's), with when it last set out to.
   kept: /** @type {Map<string, number>} */ (new Map()),
+  // The message each of the chat's files was last changed in: its group.
+  turns: /** @type {Map<string, import('./files-list.js').Turn>} */ (new Map()),
+  // Message groups the user folded or unfolded, by heading (the rest: the
+  // newest open). The chat's own: another chat starts afresh.
+  groupOpen: /** @type {Map<string, boolean>} */ (new Map()),
   // Per-path edit counter — busts the browser's in-page image cache only when
   // the agent actually touched the file. First opens use the bare URL, so the
   // HTTP cache (revalidated via the server's ETag/no-cache) does its job.
@@ -541,6 +547,8 @@ async function fetchChanges() {
   let paths = [...state.touched].slice(-MAX_TOUCHED);
   let kept = [];
   let byTask = [];
+  /** @type {[string, import('./files-list.js').Turn][]} */
+  let turns = [];
   if (originals.originalsOn()) {
     // What a task or a shell command changed is the chat's too: listed like
     // what its file tools wrote (a task's marked). Asked anew, as neither
@@ -553,16 +561,18 @@ async function fetchChanges() {
       state.touched.has(touchKey(p)) || (!!root && state.touched.has(`${root}/${p}`));
     kept = [...originals.keptPaths(entries, root)].filter(([p]) => !own(p));
     byTask = originals.taskPaths(entries, root).filter((p) => !own(p));
+    turns = [...originals.lastTurns(entries, root)];
     paths = [...kept.map(([p]) => p), ...paths].slice(-MAX_TOUCHED);
   }
   const changes = await api.workspaceChanges({ agent: store.agent, paths });
-  return { ...changes, kept, byTask };
+  return { ...changes, kept, byTask, turns };
 }
 
 /** Take a change list as what the viewer knows of diffs. */
 function applyChangeMap(changes) {
   state.kept = new Map(changes.kept);
   state.byTask = new Set(changes.byTask);
+  state.turns = new Map(changes.turns);
   state.git = changes.git;
   state.uncounted = !!changes.uncounted;
   state.head = !!changes.head;
@@ -617,6 +627,7 @@ function clearList() {
   state.changes = new Map();
   state.byTask = new Set();
   state.kept = new Map();
+  state.turns = new Map();
   state.git = false;
   state.uncounted = false;
   state.head = false;
@@ -1022,6 +1033,8 @@ function listView(pinned, focused) {
     active,
     written: (p) => Math.max(rank.get(touchKey(p)) ?? -1, rank.get(`${root}/${p}`) ?? -1),
     keptAt: (p) => state.kept.get(p) ?? 0,
+    turnOf: (p) => state.turns.get(p) ?? null,
+    groupOpen: state.groupOpen,
   });
   return { kind: 'changes', ...list, stop: tabStop(list.rows, { pinned, focused }) };
 }
@@ -1029,7 +1042,12 @@ function listView(pinned, focused) {
 /** A row's click, and Enter. @param {import('./files-list.js').Row} row */
 function activate(row) {
   const { entry } = row;
-  if (!entry.is_dir) {
+  if (row.group) {
+    // A filter shows every group: a fold now would only show once it's cleared.
+    if (state.filter) return;
+    state.groupOpen.set(row.head, !row.open);
+    drawList();
+  } else if (!entry.is_dir) {
     // From the change list a file opens on what changed; browsing, on itself.
     void openFile(entry.path, { view: row.depth < 0 ? 'diff' : 'file' });
     // Narrow, the file covers the list and the row the keyboard was on: the
@@ -1290,6 +1308,9 @@ function leaveViewer() {
   // A file still looking up its versions is named by its open, not yet viewed.
   const path = fileViewing()?.path ?? state.opening?.path;
   const guest = viewedGuest()?.key;
+  // Back on the list, the file's message group is open: its row is there.
+  const turn = path ? state.turns.get(path) : null;
+  if (turn) state.groupOpen.set(groupHead(turn), true);
   closeViewer();
   if (!focusGone()) return;
   if (guest) {
@@ -2190,6 +2211,8 @@ export function initFiles() {
     state.touched.clear();
     state.byTask = new Set();
     state.kept = new Map();
+    state.turns = new Map();
+    state.groupOpen = new Map();
     state.revs.clear();
     clearUnseen();
     state.entries = state.entries.filter((e) => !e.touched);

@@ -605,7 +605,10 @@ chat's change, as Changes does, and there is no Undo.
 
 **Changes** lists the files this chat wrote (with its file tools, or a shell
 command or a task whose change was kept, below), plus the Workspace files
-attached to its messages, the last written first. In a
+attached to its messages, the last written first. Each sits under the
+message that last changed it — its words, and when its changes began —
+newest first, with a line for each day; the newest message is open, older
+ones fold to "3 files · 14:20" until clicked, and a filter opens them all. In a
 git work tree a folded second group lists the other uncommitted changes
 `git status` sees under the folder. A row carries its line counts (`+12 −3`),
 a *new* mark, *no changes*, or — deleted — its name struck through: for a file this chat

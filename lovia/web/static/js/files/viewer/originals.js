@@ -136,6 +136,37 @@ export function keptPaths(entries, root) {
 }
 
 /**
+ * The message each file of the folder `root` was last changed in — its newest
+ * `before_turn`'s, a task's too — for the change list's groups. A message is
+ * named by its own words (a task by its title) and timed by when it first
+ * kept a version of any file, so its files share one heading.
+ * @param {Entry[]} entries
+ * @param {string | null | undefined} root
+ * @returns {Map<string, import('../files-list.js').Turn>}
+ */
+export function lastTurns(entries, root) {
+  /** @type {Map<string, number>} */
+  const start = new Map();
+  /** @type {Map<string, Version>} */
+  const last = new Map();
+  for (const e of entries) {
+    if (root != null && e.workspace !== root) continue;
+    for (const v of e.versions) {
+      if (v.kind !== 'before_turn' || !v.turn) continue;
+      start.set(v.turn, Math.min(start.get(v.turn) ?? v.at, v.at));
+      const prev = last.get(e.path);
+      if (!prev || v.at >= prev.at) last.set(e.path, v);
+    }
+  }
+  return new Map(
+    [...last].map(([path, v]) => {
+      const key = /** @type {string} */ (v.turn);
+      return [path, { key, label: v.label, at: start.get(key) ?? v.at, task: v.task }];
+    }),
+  );
+}
+
+/**
  * What the viewer keeps for `entry`: the version `prev` (the same file's
  * last) had picked, if it is still there, else "Now".
  * @param {Entry} entry

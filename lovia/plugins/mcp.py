@@ -388,9 +388,10 @@ class MCPConnection:
 
     # -- lifecycle ----------------------------------------------------------- #
     async def close(self) -> None:
-        """Close the connection; safe from any task."""
+        """Close the connection; safe from any task, and every caller waits
+        for the same teardown."""
+        self._session = None
         holder, release = self._holder, self._release
-        self._holder = self._release = self._session = None
         if holder is None or release is None:
             return
         release.set()
@@ -417,13 +418,22 @@ class MCPConnection:
         # them, so the connection can be closed from any task (a run's
         # teardown, a timeout's, a finalizer's).
         async def hold() -> None:
-            async with AsyncExitStack() as stack:
+            stack = AsyncExitStack()
+            try:
                 transport = await stack.enter_async_context(self.transport())
                 read, write = transport[0], transport[1]
                 session = await stack.enter_async_context(ClientSession(read, write))
                 await session.initialize()
+            except BaseException:
+                # Unwound without the error, which then reaches the opener
+                # as raised rather than grouped by the SDK's task groups.
+                await stack.aclose()
+                raise
+            try:
                 opened.set_result(session)
                 await release.wait()
+            finally:
+                await stack.aclose()
 
         def failed_opening(task: "asyncio.Task[None]") -> None:
             if opened.done():

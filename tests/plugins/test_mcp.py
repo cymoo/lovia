@@ -1045,6 +1045,36 @@ async def test_a_connection_closes_from_any_task() -> None:
     await asyncio.sleep(0.2)  # a cancel aimed at this task would land here
     with pytest.raises(MCPError, match="closed"):
         await conn.call("add", {"a": 1, "b": 2})
+    await conn.close()  # again: waits on the same, finished teardown
+
+
+async def test_a_close_cut_short_still_lets_the_next_one_wait() -> None:
+    script = Path(__file__).with_name("mcp_stub_server.py")
+    conn = await MCPServerStdio(command=sys.executable, args=[str(script)]).open()
+    first = asyncio.create_task(conn.close())
+    await asyncio.sleep(0)
+    first.cancel()  # its caller gives up; the teardown goes on
+    await asyncio.gather(first, return_exceptions=True)
+    await asyncio.wait_for(conn.close(), timeout=10)
+    assert conn._holder is not None and conn._holder.done()
+
+
+async def test_a_failed_handshake_reaches_the_opener_as_raised() -> None:
+    # Unwound without it: not wrapped by the SDK's task groups on the way out.
+    class Refused(Exception):
+        pass
+
+    from mcp import ClientSession
+
+    async def refuse(self: Any) -> Any:
+        raise Refused("handshake refused")
+
+    script = Path(__file__).with_name("mcp_stub_server.py")
+    server = MCPServerStdio(command=sys.executable, args=[str(script)])
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ClientSession, "initialize", refuse)
+        with pytest.raises(Refused):
+            await server.open()
 
 
 async def test_a_run_dropped_mid_call_leaves_its_caller_running() -> None:
@@ -1095,6 +1125,10 @@ async def test_a_run_dropped_mid_call_leaves_its_caller_running() -> None:
                 break
             await asyncio.sleep(0.05)
         await asyncio.sleep(0.2)  # a cancel aimed at this task would land here
+        left = [
+            t.get_name() for t in asyncio.all_tasks() if t is not asyncio.current_task()
+        ]
     finally:
         loop.set_exception_handler(None)
+    assert left == []  # the server's holder too: the connection was closed
     assert errors == []

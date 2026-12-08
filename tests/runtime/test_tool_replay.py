@@ -8,6 +8,7 @@ result each call got — not just that the transcript stays pair-valid.
 from __future__ import annotations
 
 import asyncio
+import gc
 import threading
 from contextlib import aclosing
 from typing import Any
@@ -203,6 +204,59 @@ async def test_closing_the_stream_mid_call_saves_what_was_running() -> None:
     result = await _resume(agent, cp)
     assert t.runs == ["deploy", "notify"]
     assert _results(result.entries) == {"c1": [INTERRUPTED], "c2": ["notify done"]}
+
+
+async def test_closing_the_stream_at_a_turn_start_does_not_spend_the_turn() -> None:
+    cp = InMemoryCheckpointer()
+    agent = Agent(name="a", model=ScriptedProvider([text("ok")]))
+    opts = CheckpointOptions(cp, "r")
+    async with aclosing(
+        aiter(Runner.stream(agent, "go", max_turns=1, checkpoint=opts))
+    ) as stream:
+        async for ev in stream:
+            if isinstance(ev, events.TurnStarted):
+                break
+    snap = await cp.load("r")
+    assert snap is not None and snap.status == "interrupted" and snap.turns == 0
+
+    result = await asyncio.wait_for(
+        Runner.run(agent, [], max_turns=1, checkpoint=opts), timeout=5
+    )
+    assert result.output == "ok"
+
+
+async def test_a_stream_collected_mid_call_writes_nothing() -> None:
+    # A bare break leaves the run open; collecting it finalizes it from a task
+    # of its own, which must not write over the checkpoint: a newer leg of
+    # the run_id may own it by then.
+    cp = InMemoryCheckpointer()
+    stopped = asyncio.Event()
+
+    async def deploy() -> str:
+        progress_reporter()("deploying")
+        try:
+            await asyncio.sleep(60)
+        finally:
+            stopped.set()
+        return "deployed"
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([call("deploy", {}, call_id="c1"), text("ok")]),
+        tools=[tool(deploy, parallel=False)],
+    )
+    handle = Runner.stream(agent, "go", checkpoint=CheckpointOptions(cp, "r"))
+    async for ev in handle:
+        if isinstance(ev, events.ToolCallProgress):
+            break
+    del handle
+    gc.collect()
+    await asyncio.wait_for(stopped.wait(), timeout=2)  # torn down all the same
+    # Past the rest of the teardown, where a terminal save would land.
+    while len(asyncio.all_tasks()) > 1:
+        await asyncio.sleep(0.01)
+    snap = await cp.load("r")
+    assert snap is not None and snap.status == "running"
 
 
 async def test_parallel_calls_settle_by_their_own_tool() -> None:

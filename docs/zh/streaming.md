@@ -142,8 +142,8 @@ async for ev in handle:
   `handle.result()` 会报告被放弃，而不是返回结果。需要结果时，请迭代到终止事件，
   或直接 `await handle`。想让 run 当场停下（连同正在跑的工具），请在读取事件的那个 task
   里关闭迭代器（`async with contextlib.aclosing(aiter(handle)) as stream:`）；直接
-  `break` 的话，run 要等 handle 被回收才关闭。带 checkpoint 的 run 关闭时存为
-  interrupted，用同一个 `run_id` 再调用一次就能接着跑。
+  `break` 的话，run 要等 handle 被回收才关闭。带 checkpoint 的 run 在第一个回合开始后
+  这样关闭，会存为 interrupted，用同一个 `run_id` 再调用一次就能接着跑。
 - **在 `MessageCompleted` 前把 delta 当临时内容渲染。** 一次 `OutputDiscarded`
   就能让处理不严谨的 UI 把同一段话显示两遍。
 

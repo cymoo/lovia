@@ -157,9 +157,9 @@ for metrics so instrumentation doesn't depend on who is iterating.
   you need the outcome. To stop the run there and then, running tools
   included, close the iterator from the task that read it
   (`async with contextlib.aclosing(aiter(handle)) as stream:`); after a bare
-  `break` the run stays open until the handle is collected. A checkpointed
-  run is saved as interrupted when it closes, so re-issuing its `run_id`
-  resumes it.
+  `break` the run stays open until the handle is collected. Closed this way
+  once its first turn has begun, a checkpointed run is saved as interrupted,
+  so re-issuing its `run_id` resumes it.
 - **Render deltas as provisional** until `MessageCompleted` — one
   `OutputDiscarded` and a naive UI shows the same paragraph twice.
 

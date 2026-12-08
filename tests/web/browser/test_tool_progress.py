@@ -47,7 +47,7 @@ def url(root: Path) -> Iterator[str]:
 
 
 @pytest.fixture
-def page(browser: Any, url: str) -> Iterator[Any]:  # noqa: F811
+def page(browser: Any, url: str) -> Iterator[Any]:  # noqa: F811  (the fixture)
     with new_page(browser) as fresh:
         open_app(fresh, url)
         yield fresh

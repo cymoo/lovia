@@ -1432,9 +1432,10 @@ class RunLoop:
     ) -> AsyncIterator[events.Event]:
         """Surface queued events from the batch's in-flight tool tasks.
 
-        ``wait=False``: pop what was ready when it began and return (the
-        between-calls sweep — bounded, so a call that keeps reporting
-        progress cannot hold off the next call's start). ``wait=True``: block
+        ``wait=False``: pop what is ready and return (the between-calls
+        sweep — with progress wakes bounded to as many as were queued when
+        it began, so a call that keeps reporting cannot hold off the next
+        call's start). ``wait=True``: block
         until every spawned pump has ended (the barrier / end-of-batch drain)
         — when ``batch.active`` hits zero the queue is exhausted, since
         nothing enqueues after the last marker (a progress slot is closed
@@ -1453,12 +1454,10 @@ class RunLoop:
         teardown of the surviving tasks belongs to ``_tool_phase``'s
         ``finally``, so abandoning this generator mid-drain is safe.
         """
+        # The sweep's budget of progress wakes; every other item is finite
+        # per call, so it drains them all, a sibling's suspension included.
         left = None if wait else batch.queue.qsize()
         while batch.active > 0 or not batch.queue.empty():
-            if left is not None:
-                if left <= 0:
-                    return
-                left -= 1
             if wait:
                 item = await batch.queue.get()
             else:
@@ -1467,6 +1466,11 @@ class RunLoop:
                 except asyncio.QueueEmpty:
                     return
             if isinstance(item, ProgressSlot):
+                if left is not None:
+                    if left <= 0:
+                        batch.queue.put_nowait(item)  # still pending: a later drain's
+                        return
+                    left -= 1
                 if (progress := item.take()) is not None:
                     ev = await self._emit(state, progress)
                     item.sent()

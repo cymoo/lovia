@@ -588,12 +588,13 @@ class RunController:
         if not self.mailbox.interrupt(token):
             return False
         asked = self.pending_approval
-        if asked is not None:
+        # Marked only when this denied it: a second click before the waiter
+        # wakes denies nothing and must not unmark the first. (The waiter
+        # reads the mark on a later loop turn: deny_pending resolves, never runs.)
+        if asked is not None and self.deps.approvals.deny_pending(
+            self.session_id, reason=NOT_APPROVED_FOR_MESSAGE
+        ):
             self._interrupt_settled = asked.request.call.id
-            if not self.deps.approvals.deny_pending(
-                self.session_id, reason=NOT_APPROVED_FOR_MESSAGE
-            ):
-                self._interrupt_settled = None
         return True
 
     def cancel_run(self, *, user: bool, reason: str | None = None) -> None:

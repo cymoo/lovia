@@ -125,13 +125,16 @@ async def test_a_card_nobody_answered_goes_as_a_stops_does() -> None:
     provider = ScriptedProvider([call("deploy", {}, call_id="c1"), text("ok")])
     store = ChatStore.in_memory()
     agent = Agent(name="bot", model=provider, tools=[deploy])
-    async with _client(_app(agent, store=store)) as ac:
+    app = _app(agent, store=store)
+    async with _client(app) as ac:
         task, lines = _spawn(
             ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"}
         )
-        run = await _wait_run(ac, "s1", status="blocked_on_approval")
+        await _wait_run(ac, "s1", status="blocked_on_approval")
         await _steer(ac, "wait, not prod", "steer-1")
-        assert await _send_now(ac, run["run_id"], "steer-1") == {"accepted": True}
+        # Twice before the run wakes (another tab, say): still the first's.
+        ctrl = app.state.deps.supervisor.get("s1")
+        assert ctrl.send_now("steer-1") and ctrl.send_now("steer-1")
         await asyncio.wait_for(task, timeout=5)
         await _wait_run(ac, "s1", gone=True)
 

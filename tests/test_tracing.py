@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import logging
 
 import pytest
@@ -91,3 +92,16 @@ async def test_tool_span_records_exception() -> None:
     tool_span = next(s for s in tracer.spans if s.name == "tool_call")
     assert tool_span.exception is not None
     assert "kaboom" in str(tool_span.exception)
+
+
+def test_a_console_span_left_from_another_context_still_closes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A run collected mid-way is torn down from a task of its own: its run
+    # span is left from a context other than the one it was entered in.
+    tracer = ConsoleTracer()
+    span = tracer.span("run")
+    span.__enter__()
+    with caplog.at_level(logging.INFO, logger="lovia.trace"):
+        contextvars.copy_context().run(span.__exit__, None, None, None)
+    assert any(r.getMessage().startswith("run (") for r in caplog.records)

@@ -34,8 +34,6 @@ Caveats:
   again: the server may have done the work before the answer could come back.
   The tool error says so. A per-run connection is opened afresh by the next
   run; a persistent one (``server.session()``) is the caller's to reopen.
-* Close a connection from the task that opened it: the SDK's transports
-  cancel the task that entered them when another one leaves them.
 
 Deliberate non-goals (keep the surface small): MCP prompts, resource browsing,
 sampling, OAuth, heartbeats/subscriptions, and hosted MCP.
@@ -359,7 +357,9 @@ class MCPConnection:
     close_after_run: bool = False
     defer: bool = False
     _session: Any = field(default=None, repr=False)
-    _exit_stack: Any = field(default=None, repr=False)
+    # The task the transport was entered in, and the event that lets it leave.
+    _holder: "asyncio.Task[None] | None" = field(default=None, repr=False)
+    _release: asyncio.Event | None = field(default=None, repr=False)
     _tools: list[Tool] | None = field(default=None, repr=False)
 
     # -- MCPServerLike adapter: a live connection "opens" to itself ---------- #
@@ -388,11 +388,19 @@ class MCPConnection:
 
     # -- lifecycle ----------------------------------------------------------- #
     async def close(self) -> None:
-        stack = self._exit_stack
-        self._exit_stack = None
+        """Close the connection; safe from any task, and every caller waits
+        for the same teardown."""
         self._session = None
-        if stack is not None:
-            await stack.aclose()
+        holder, release = self._holder, self._release
+        if holder is None or release is None:
+            return
+        release.set()
+        # Not ``await holder``: a cancel of this task must not cut the
+        # transport's exit short, and the holder's own end (a server gone
+        # mid-connection) is not this task's cancellation.
+        await asyncio.wait([holder])
+        if not holder.cancelled() and (exc := holder.exception()) is not None:
+            raise exc
 
     async def _open_session(self) -> None:
         try:
@@ -402,17 +410,53 @@ class MCPConnection:
                 "MCP support requires the optional 'mcp' package.",
                 hint=_MCP_INSTALL_HINT,
             ) from exc
-        stack = AsyncExitStack()
+        opened: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        release = asyncio.Event()
+
+        # The SDK's task scopes must be left by the task that entered them,
+        # or anyio cancels that task: a task of their own enters and leaves
+        # them, so the connection can be closed from any task (a run's
+        # teardown, a timeout's, a finalizer's).
+        async def hold() -> None:
+            stack = AsyncExitStack()
+            try:
+                transport = await stack.enter_async_context(self.transport())
+                read, write = transport[0], transport[1]
+                session = await stack.enter_async_context(ClientSession(read, write))
+                await session.initialize()
+            except BaseException:
+                # Unwound without the error, which then reaches the opener
+                # as raised rather than grouped by the SDK's task groups.
+                await stack.aclose()
+                raise
+            try:
+                opened.set_result(session)
+                await release.wait()
+            finally:
+                await stack.aclose()
+
+        def failed_opening(task: "asyncio.Task[None]") -> None:
+            if opened.done():
+                return
+            if task.cancelled():
+                opened.cancel()
+            else:
+                opened.set_exception(
+                    task.exception() or MCPError("MCP connection ended while opening.")
+                )
+
+        holder = asyncio.create_task(hold(), name=f"mcp:{self.prefix or 'server'}")
+        holder.add_done_callback(failed_opening)
         try:
-            transport = await stack.enter_async_context(self.transport())
-            read, write = transport[0], transport[1]
-            session = await stack.enter_async_context(ClientSession(read, write))
-            await session.initialize()
+            session = await asyncio.shield(opened)
         except BaseException:
-            await stack.aclose()
+            opened.cancel()
+            holder.cancel()
+            await asyncio.wait([holder])
+            if not holder.cancelled():
+                holder.exception()  # retrieved: the opener's own error propagates
             raise
-        self._exit_stack = stack
-        self._session = session
+        self._session, self._holder, self._release = session, holder, release
 
     def _require_session(self) -> Any:
         if self._session is None:
@@ -521,10 +565,8 @@ class MCPConnection:
         except Exception as exc:  # noqa: BLE001 - normalised into MCPError below
             if _is_connection_error(exc):
                 # Lost mid-call: the server may have finished the work before
-                # the answer could come back. Not reopened here: that would
-                # close the transport from a tool's task, which cancels the
-                # task that opened it (the run), and sending the call again
-                # could do its work twice.
+                # the answer could come back. Not reopened and sent again:
+                # that could do its work twice.
                 raise MCPError(
                     f"MCP tool {tool_name!r} lost its connection to the server; "
                     "the call may or may not have taken effect",

@@ -21,7 +21,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import ContextManager, Iterator, Protocol
@@ -136,7 +136,10 @@ class ConsoleTracer:
             span.record_exception(exc)
             raise
         finally:
-            _depth.reset(token)
+            # Left from another context (a run collected mid-way is torn down
+            # from a task of its own), there is no depth of ours to restore.
+            with suppress(ValueError):
+                _depth.reset(token)
             elapsed_ms = (time.perf_counter() - start) * 1000
             if elapsed_ms < self.min_duration_ms and span.exception is None:
                 pass

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -187,6 +188,38 @@ async def test_remember_normalizes_and_dedups(tmp_path, monkeypatch) -> None:
     assert _bare(facts) == ["I prefer tabs.", "My name is Alice"]
     # Everything written got stamped with the (frozen) current month.
     assert all(f.startswith("[2026-01] ") for f in facts)
+
+
+async def test_a_cancelled_save_finishes_before_the_next_remember(
+    tmp_path, monkeypatch
+) -> None:
+    # A save cancelled mid-thread keeps the tier's lock until the thread
+    # ends: the next remember reads what it wrote, and both notes survive.
+    mem = Memory(tmp_path / "mem", index=None)
+    entered, gate = threading.Event(), threading.Event()
+    real = FileNotesStore._write
+    calls = 0
+
+    def slow_first(self, body):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            entered.set()
+            gate.wait(10)
+        real(self, body)
+
+    monkeypatch.setattr(FileNotesStore, "_write", slow_first)
+    first = asyncio.create_task(mem.remember("likes jazz"))
+    await asyncio.to_thread(entered.wait, 10)
+    first.cancel()
+    second = asyncio.create_task(mem.remember("drinks tea"))
+    await asyncio.sleep(0.05)
+    assert not first.done() and not second.done()
+    gate.set()
+    assert await second is True
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert _bare(await mem._user.notes.load()) == ["likes jazz", "drinks tea"]
 
 
 async def test_remember_stamps_and_dedups_across_months(tmp_path) -> None:

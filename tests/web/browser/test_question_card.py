@@ -258,6 +258,45 @@ def test_a_draft_in_the_composer_keeps_the_keyboard(
     gate.set()
 
 
+def test_the_composer_answers_a_question_asked_live(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    gate = asks(page, site, model, {"question": "Which color?", "options": COLORS})
+    ask = card(page)
+    expect(ask).to_have_count(1)
+    sent = answers(page)
+    page.locator("#prompt").fill("Teal")
+    page.locator("#prompt").press("Enter")
+    # The question's answer, not a message queued behind it.
+    expect(ask.locator(".lv-question-head")).to_have_text(ANSWERED)
+    expect(ask.locator(".lv-question-answer")).to_have_text("Teal")
+    expect(page.locator("#prompt")).to_have_value("")
+    expect(page.locator("#send-queue")).to_be_hidden()
+    expect(page.locator("#transcript .lv-turn.lv-user")).to_have_count(1)
+    assert [b["answer"] for b in sent] == ["Teal"]
+    gate.set()
+    expect(reply(page)).to_have_text("Made.")
+    assert model.results() == ["Teal"]
+
+
+def test_the_composer_answers_a_paused_question_and_resumes_the_run(
+    page: Any,
+    quick: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    gate = asks(page, quick, model, {"question": "What is your name?"})
+    expect(card(page).locator(".lv-question-head")).to_have_text(PAUSED)
+    idle(page)
+    sent = answers(page)
+    page.locator("#prompt").fill("Neo")
+    page.locator("#prompt").press("Enter")
+    resumes_with(page, model, gate, "Neo")
+    assert [b["answer"] for b in sent] == ["Neo"]
+    expect(page.locator("#transcript .lv-turn.lv-user")).to_have_count(1)
+
+
 def test_a_reload_finds_the_question_once_and_it_still_answers(
     page: Any,
     site: Site,

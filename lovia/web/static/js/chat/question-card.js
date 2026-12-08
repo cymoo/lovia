@@ -64,6 +64,25 @@ export function settleQuestion(node, answer) {
   }
 }
 
+/** @typedef {'answered' | 'gone' | 'failed'} AnswerOutcome */
+
+/** Each card's answer: what its options and box send, and the composer too. */
+const submitters = new WeakMap();
+
+/**
+ * The open question on screen answers `text`, as its own box would: the
+ * composer sends here while a question waits on the user, since a message
+ * would only queue behind it. `none` when no question is open; `gone` when
+ * the server had none pending (the card then shows as expired).
+ * @param {string} text
+ * @returns {Promise<AnswerOutcome | 'none'>}
+ */
+export async function answerOpenQuestion(text) {
+  const open = document.querySelectorAll('#transcript .lv-question:not(.lv-resolved)');
+  const submit = open.length ? submitters.get(open[open.length - 1]) : undefined;
+  return submit ? submit(text) : 'none';
+}
+
 /**
  * Build the interactive card for a parked ask_human call, or null when the
  * arguments don't parse as a question. Shared by the live event path
@@ -90,8 +109,9 @@ export function buildQuestionCard(call) {
     : t('question.placeholder');
   input.setAttribute('aria-label', t('question.answerLabel'));
 
+  /** @returns {Promise<AnswerOutcome>} */
   const submit = async (answer) => {
-    if (node.classList.contains('lv-resolved')) return;
+    if (node.classList.contains('lv-resolved')) return 'gone';
     try {
       const sessionId = store.sessionId;
       const res = await api.answer({ session_id: sessionId, answer });
@@ -102,21 +122,25 @@ export function buildQuestionCard(call) {
         if (body?.resumed && store.sessionId === sessionId) {
           store.emit('reconnect', sessionId);
         }
-      } else if (res.status === 404) {
+        return 'answered';
+      }
+      if (res.status === 404) {
         // Nothing pending anymore (timed out / cancelled / answered from
         // another tab): freeze as expired; the stream's tool result tells
         // the story.
         settleQuestion(node, null);
-      } else {
-        throw new Error(String(res.status));
+        return 'gone';
       }
+      throw new Error(String(res.status));
     } catch (err) {
       // Transient failure (network, 5xx): the question is still parked
       // server-side, so keep the card interactive for a retry.
       console.error(err);
       toast(t('question.sendFailed'), { type: 'error' });
+      return 'failed';
     }
   };
+  submitters.set(node, submit);
 
   const optionRow = (opt, el) => {
     const text = document.createElement('span');

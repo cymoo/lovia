@@ -123,7 +123,7 @@ class RolesIn(BaseModel):
 
     chat: str | None = None
     vision: str | None = None
-    aux: str | None = None
+    aux: str | Literal[False] | None = None  # False: no titles
 
 
 class SearchIn(BaseModel):

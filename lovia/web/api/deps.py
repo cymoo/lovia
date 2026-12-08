@@ -802,7 +802,10 @@ class RouterDeps:
         self, session_id: str, user_msg: str, output: Any, agent_name: str
     ) -> None:
         """Generate a chat title in the background; failures never propagate."""
-        if not self.titles:
+        # Settings → Models can turn them off too: the aux role's Off.
+        if not self.titles or (
+            self.models is not None and self.models.config.roles.aux is False
+        ):
             return
         # The provisional title the session was inserted with. The generated
         # title is only applied if this is still in place — see _run_title.

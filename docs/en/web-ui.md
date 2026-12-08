@@ -67,8 +67,10 @@ search server can be added in Settings → MCP (and this one set to Off).
 
 Default features can make model calls outside the main Run. Titles use a
 separate call, and so does a `recall` into past conversations (Memory calls a
-model nowhere else). Turn memory off in **Settings → Assistant**, or assign
-auxiliary work to a cheaper model. See [Memory](memory.md#sharp-edges) for the full cost boundary.
+model nowhere else). Turn memory off in **Settings → Assistant**, and assign
+auxiliary work to a cheaper model or turn it **Off** in **Settings → Models**
+(a chat then keeps its first message as its title). See
+[Memory](memory.md#sharp-edges) for the full cost boundary.
 
 !!! danger "Local use by default"
 

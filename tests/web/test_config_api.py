@@ -349,6 +349,29 @@ def test_roles_reject_unknown_ref_and_cleared_chat(served) -> None:
     assert _config_roles(client)["aux"] is None
 
 
+async def test_aux_role_off_makes_no_titles(
+    served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _runtime, app = served
+    deps = app.state.deps
+    deps.titles = True  # the fixture's app makes none of its own accord
+    asked: list[str] = []
+
+    async def run_title(session_id: str, *_args: Any) -> None:
+        asked.append(session_id)
+
+    monkeypatch.setattr(deps, "_run_title", run_title)
+    _add_model(client, id="a")
+    assert client.put("/api/config/roles", json={"aux": False}).status_code == 200
+    assert _config_roles(client)["aux"] is False
+    deps.schedule_title("off", "hi", None, "lovia")
+    client.put("/api/config/roles", json={"aux": None})
+    deps.schedule_title("on", "hi", None, "lovia")
+    for task in list(deps._bg_tasks):
+        await task
+    assert asked == ["on"]
+
+
 def _config_roles(client: TestClient) -> dict:
     return client.get("/api/config").json()["roles"]
 

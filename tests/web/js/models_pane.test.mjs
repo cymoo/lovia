@@ -20,7 +20,10 @@ import {
   probeResult,
   proxyHint,
   requestBody,
+  ROLE_OFF,
   roleOptions,
+  roleRef,
+  roleValue,
   rowView,
   setupWords,
   withPreset,
@@ -115,6 +118,17 @@ test('a role picker offers none, then every model', () => {
     { value: 'beta', label: 'beta-1' },
   ]);
   assert.deepEqual(roleOptions({ ...config, models: [] }, 'Off'), [{ value: '', label: 'Off' }]);
+  // A role that can be off ends with that choice.
+  assert.deepEqual(roleOptions({ ...config, models: [] }, 'Follow', 'Off'), [
+    { value: '', label: 'Follow' },
+    { value: ROLE_OFF, label: 'Off' },
+  ]);
+});
+
+test('a role is its picker value and back: none, a model, off', () => {
+  for (const ref of [null, 'alpha', false]) assert.equal(roleRef(roleValue(ref)), ref);
+  assert.equal(roleValue(undefined), '');
+  assert.equal(roleValue(false), ROLE_OFF);
 });
 
 test('a stored model becomes a draft of its values; a new one starts empty', () => {

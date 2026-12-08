@@ -164,7 +164,9 @@ class Roles(BaseModel):
 
     chat: str | None = None  # None -> the first profile
     vision: str | None = None  # None -> no describe_image delegation
-    aux: str | None = None  # titles; None -> the chat model
+    # Titles; None -> the chat model, False -> none: a chat keeps the title
+    # its first message gave it.
+    aux: str | Literal[False] | None = None
 
 
 class SearchConfig(BaseModel):
@@ -483,7 +485,7 @@ class WebConfig(BaseModel):
             self.roles.__dict__["chat"] = ids[0]
         for role in ("chat", "vision", "aux"):
             ref = getattr(self.roles, role)
-            if ref is not None and ref not in known:
+            if isinstance(ref, str) and ref not in known:
                 raise ValueError(f"roles.{role} references unknown model id {ref!r}")
         names = [s.name for s in self.mcp]
         dupes = sorted({n for n in names if names.count(n) > 1})
@@ -503,7 +505,7 @@ class WebConfig(BaseModel):
         return self.profile(self.roles.vision)
 
     def aux_profile(self) -> ModelProfile | None:
-        return self.profile(self.roles.aux)
+        return self.profile(self.roles.aux or None)
 
     def voice_problem(self) -> VoiceProblem | None:
         """Why voice input is set up and still off, for Settings to say.

@@ -39,6 +39,8 @@ import {
   proxyHint,
   requestBody,
   roleOptions,
+  roleRef,
+  roleValue,
   rowView,
   withPreset,
 } from './models-pane.js';
@@ -170,9 +172,11 @@ function ModelRow({ row, index, off, onOpen, onDuplicated, focusOn }) {
  * Saved as picked. The newest pick shows until its own answer: the config
  * says the same once it is saved; refused, the saved pick shows again. A
  * config redraw meanwhile must not put the old pick back on screen.
- * @param {{ config: any, role: 'vision' | 'aux', label: string, hint: string, empty: string }} props
+ * `off` names the choice that turns the role off, where it can be.
+ * @param {{ config: any, role: 'vision' | 'aux', label: string, hint: string,
+ *   empty: string, off?: string }} props
  */
-function RoleRow({ config, role, label, hint, empty }) {
+function RoleRow({ config, role, label, hint, empty, off }) {
   const [picked, setPicked] = useState(/** @type {string | null} */ (null));
   const picks = useRef(0);
   const onChange = async (/** @type {Event} */ e) => {
@@ -180,7 +184,7 @@ function RoleRow({ config, role, label, hint, empty }) {
     const mine = ++picks.current;
     setPicked(value);
     try {
-      await api.setRoles({ [role]: value || null });
+      await api.setRoles({ [role]: roleRef(value) });
       await loadConfig();
     } catch (err) {
       toast(message(err), { type: 'error' });
@@ -198,10 +202,10 @@ function RoleRow({ config, role, label, hint, empty }) {
       <select
         class="lv-dialog-input lv-settings-select lv-cfg-role-select"
         disabled=${!config.writable}
-        value=${picked ?? (config.roles[role] || '')}
+        value=${picked ?? roleValue(config.roles[role])}
         onChange=${onChange}
       >
-        ${roleOptions(config, empty).map(
+        ${roleOptions(config, empty, off).map(
           (o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`,
         )}
       </select>
@@ -257,6 +261,7 @@ function ModelList({ config, onOpen, onDuplicated, focusOn }) {
               label=${t('cfg.roleAux')}
               hint=${t('cfg.roleAuxHint')}
               empty=${t('cfg.roleFollow')}
+              off=${t('cfg.roleNone')}
             />
           </div>
         </div>

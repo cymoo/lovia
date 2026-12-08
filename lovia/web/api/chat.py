@@ -36,6 +36,7 @@ from ..schemas import (
     ChatRequest,
     ChatResponse,
     InjectCancelRequest,
+    SendNowRequest,
     InjectRequest,
 )
 from ..sse import SessionCreatedData, SessionUpdatedData, _coerce, usage_dict
@@ -524,6 +525,21 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
         """
         ctrl = deps.supervisor.get(req.session_id)
         return {"removed": bool(ctrl is not None and ctrl.uninject(req.id))}
+
+    @router.post("/api/chat/send_now")
+    async def chat_send_now(req: SendNowRequest) -> dict[str, bool]:
+        """Have the run read its waiting messages now, without waiting for
+        its current tool calls: they are cut, and the run goes on to read
+        the messages (``Mailbox.interrupt``). ``id`` names one of them.
+
+        ``{"accepted": false}`` and nothing done when ``run_id`` is not the
+        live run (it ended, or another took its place), the chat is a task's,
+        or the message is no longer waiting. ``true``: asked, again harmless.
+        """
+        ctrl = deps.supervisor.get(req.session_id)
+        if ctrl is None or ctrl.is_task or ctrl.record_id != req.run_id:
+            return {"accepted": False}
+        return {"accepted": ctrl.send_now(req.id)}
 
     @router.post("/api/chat/approve", response_model=ApprovalResponse)
     async def approve(req: ApprovalRequest, request: Request) -> ApprovalResponse:

@@ -199,6 +199,15 @@ export const api = {
       headers: JSON_HEADERS,
       body: JSON.stringify(body),
     }).then(_json),
+  // Have the run read its waiting messages now, cutting its current tool
+  // calls. `body`: { session_id, run_id, id } → { accepted }. A failure
+  // throws, as for inject: the click may not have reached the run.
+  sendNow: (body) =>
+    request('/api/chat/send_now', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }).then(_json),
 
   // ---- sessions ----
   // `per_workspace`: page by folder — that many chats of each, plus every

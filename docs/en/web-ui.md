@@ -1188,7 +1188,10 @@ A message sent while a Run is active does one of two things, decided per message
 - **Steer** (the send key or button): the message joins the Run at its next
   Turn — after the tool call under way, or once the reply being written ends.
   It shows muted in the chat until the Run reads it, and can be withdrawn
-  until then. If the Run finishes first, it starts the next Run, in order. A
+  until then. **Send now**, under the last steer still waiting, has the Run
+  read them at once: the tool calls under way are cut — a command is stopped,
+  and its card says so, since part of it may have run — and one waiting for
+  approval is not run. If the Run finishes first, it starts the next Run, in order. A
   steer that gets no answer (e.g. the network dropped) may have landed, so it
   is never resent on its own: it waits at the head of the queue, paused, for
   you to check the chat. A steer the Run never read because you stopped it, or

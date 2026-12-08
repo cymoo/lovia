@@ -1903,6 +1903,28 @@ body.lv-view-open #files-btn {
   color: var(--lv-danger);
   border-color: var(--lv-border-strong);
 }
+/* Under the last waiting steer: have the run read the steers now. In the
+   room the turn keeps below its bubble for the action row. */
+.lv-send-now {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 2px;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--lv-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--lv-t-fast);
+}
+.lv-send-now:hover:not(:disabled) {
+  color: var(--lv-ink);
+}
+.lv-send-now:disabled {
+  cursor: default;
+}
 /* A queued message an input guardrail refused: still muted, with why. */
 .lv-rejected-note {
   margin-top: 6px;

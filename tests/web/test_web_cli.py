@@ -706,9 +706,7 @@ def test_main_prints_the_banner_once_bound_and_keeps_uvicorn_quiet(
 
     assert cli.main([*argv, "appmod_quiet:app"]) == 0
     out, err = capsys.readouterr()
-    assert out == (
-        f"  ◆ lovia  http://127.0.0.1:{port}\n    {__version__} · Ctrl+C to stop\n"
-    )
+    assert out == f"  ◆ lovia {__version__} is running at http://127.0.0.1:{port}\n"
     # The default level: no start/stop lines, no line per request.
     assert err == ""
     assert not access.isEnabledFor(logging.INFO)
@@ -1217,8 +1215,7 @@ def test_main_missing_model_serves_the_setup_ui(
     runtime = captured["config_runtime"]
     assert runtime is not None and not runtime.configured  # type: ignore[union-attr]
     assert captured["banner"] == (
-        "  ◆ lovia  http://127.0.0.1:5683\n"
-        f"    {__version__} · Ctrl+C to stop\n"
+        f"  ◆ lovia {__version__} is running at http://127.0.0.1:5683\n"
         "    no model yet — connect one on the page"
     )
     assert capsys.readouterr().out == ""  # printed by _listen, once bound
@@ -1544,7 +1541,7 @@ def test_main_configured_run_prints_the_short_banner_and_skips_wizard(
     assert cli.main([]) == 0
     # The model, workspace and home are on the page's Settings, not here.
     assert served["banner"] == (
-        f"  ◆ lovia  http://127.0.0.1:5683\n    {__version__} · Ctrl+C to stop"
+        f"  ◆ lovia {__version__} is running at http://127.0.0.1:5683"
     )
     assert served["log_level"] == "warning"
 
@@ -1571,7 +1568,7 @@ def test_main_summary_prints_a_browsable_url(
     write_config()
     served = _capture_banner(monkeypatch)
     assert cli.main(["--host", host, "--port", "9000"]) == 0
-    assert f"lovia  {expected}" in cast(str, served["banner"])
+    assert f"is running at {expected}" in cast(str, served["banner"])
 
 
 def test_main_off_loopback_links_the_generated_token_once(
@@ -1584,9 +1581,11 @@ def test_main_off_loopback_links_the_generated_token_once(
     write_config()
     served = _capture_banner(monkeypatch)
     assert cli.main(["--host", "0.0.0.0", "--port", "9000"]) == 0
-    first, _, note = cast(str, served["banner"]).splitlines()
+    first, note = cast(str, served["banner"]).splitlines()
     token = first.split("?token=", 1)[1]
-    assert first == f"  ◆ lovia  http://127.0.0.1:9000/?token={token}"
+    assert first == (
+        f"  ◆ lovia {__version__} is running at http://127.0.0.1:9000/?token={token}"
+    )
     assert note == (
         "    token generated for this run — set LOVIA_WEB_TOKEN to keep one"
     )
@@ -1595,8 +1594,7 @@ def test_main_off_loopback_links_the_generated_token_once(
     monkeypatch.setenv("LOVIA_WEB_TOKEN", "mine")
     assert cli.main(["--host", "0.0.0.0", "--port", "9000"]) == 0
     assert served["banner"] == (
-        "  ◆ lovia  http://127.0.0.1:9000/?token=mine\n"
-        f"    {__version__} · Ctrl+C to stop"
+        f"  ◆ lovia {__version__} is running at http://127.0.0.1:9000/?token=mine"
     )
 
 
@@ -1632,7 +1630,7 @@ def test_main_app_prints_the_same_banner(
     served = _capture_banner(monkeypatch)
     assert cli.main(["--app", "agentmod_sum:agent"]) == 0
     assert served["banner"] == (
-        f"  ◆ lovia  http://127.0.0.1:5683\n    {__version__} · Ctrl+C to stop"
+        f"  ◆ lovia {__version__} is running at http://127.0.0.1:5683"
     )
 
 
@@ -2026,8 +2024,12 @@ def test_the_banner_falls_back_to_ascii_where_stdout_cannot_encode_it(
     raw = io.BytesIO()
     out = io.TextIOWrapper(raw, encoding="cp1252")
     monkeypatch.setattr(sys, "stdout", out)
-    cli._print_banner("  ◆ lovia  http://127.0.0.1:5683\n    1.0 · Ctrl+C to stop")
+    cli._print_banner(
+        "  ◆ lovia 1.0 is running at http://127.0.0.1:5683\n"
+        "    no model yet — connect one on the page"
+    )
     out.flush()
     assert raw.getvalue().decode("cp1252") == (
-        "  * lovia  http://127.0.0.1:5683\n    1.0 - Ctrl+C to stop\n"
+        "  * lovia 1.0 is running at http://127.0.0.1:5683\n"
+        "    no model yet - connect one on the page\n"
     )

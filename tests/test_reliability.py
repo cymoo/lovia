@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Any, AsyncIterator
 
@@ -224,6 +225,33 @@ async def test_retry_gives_up_after_max_attempts() -> None:
     with pytest.raises(ProviderError):
         await Runner.run(agent, "hi", retry=retry)
     assert provider.attempts == 2
+
+
+@pytest.mark.asyncio
+async def test_retries_log_quietly_and_a_failure_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    retry = RetryPolicy(
+        max_attempts=3, backoff_base=0.0, sleep=lambda _d: asyncio.sleep(0)
+    )
+
+    def loud() -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
+    with caplog.at_level(logging.INFO, logger="lovia"):
+        # Recovered: the retries are expected, so INFO.
+        recovers = Agent(name="a", model=_FailingProvider(2, text("ok")))
+        await Runner.run(recovers, "hi", retry=retry)
+        retries = [r for r in caplog.records if "run.retry" in r.getMessage()]
+        assert [r.levelno for r in retries] == [logging.INFO, logging.INFO]
+        assert loud() == []
+        caplog.clear()
+        # Given up: said once, by the run's end.
+        fails = Agent(name="a", model=_FailingProvider(99, text("never")))
+        with pytest.raises(ProviderError):
+            await Runner.run(fails, "hi", retry=retry)
+    (line,) = loud()
+    assert "run.interrupted" in line and "boom #3" in line
 
 
 @pytest.mark.asyncio

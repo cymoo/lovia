@@ -1411,7 +1411,11 @@ class RunController:
             # A terminal failure (MaxTurnsExceeded, provider error, …) that the
             # loop didn't already surface as an `error` event: synthesize one so
             # subscribers see a clear notice, mirroring the old drive_stream.
-            log.warning("supervised run %s ended: %s", sid, exc)
+            # Said once: a run that surfaced it (RunFailed) logged it too, as
+            # ``run.<status>`` — one that failed before it ran did not.
+            (log.debug if error_seen else log.warning)(
+                "supervised run %s ended: %s", sid, exc
+            )
             final_error = str(exc) or exc.__class__.__name__
             self.final_exception = exc
             if not error_seen:

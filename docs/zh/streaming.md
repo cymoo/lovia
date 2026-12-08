@@ -78,7 +78,7 @@ transcript 不受影响；它只由已完成轮次组装出来。
 | --- | --- | --- |
 | `ToolCallStarted` | `call` | 工具真正执行前 |
 | `ToolCallProgress` | `call`, `message`, `progress`, `total` | 运行中的调用[报告了进度](tools.md#报告进度)；取代它的上一条 |
-| `ToolCallCompleted` | `call`, `result`, `is_error`, `output` | 调用结束 |
+| `ToolCallCompleted` | `call`, `result`, `is_error`, `output`, `interrupted` | 调用结束 |
 | `ToolCallFailed` | `error`, `call` | 某个调用范围内的非终止错误（运行继续） |
 | `ApprovalRequired` | `call`, `.approve()` / `.reject()` | 一个带门禁的工具正在等待决策 |
 
@@ -89,6 +89,9 @@ UI 最容易写错的地方：
 - `ToolCallCompleted.result` 是原始返回值，方便类型感知的消费者使用；`.output` 是模型
   实际收到的渲染字符串。
 - 完成事件按**完成顺序**到达，不按请求顺序。
+- `ToolCallCompleted(interrupted=True)` 是 [`Mailbox.interrupt`](cancellation.md#在运行中追加指令)
+  提前结束这批调用时，Run 自己写的错误结果：调用跑到一半被切断（结果未知），或根本没开始；
+  `.output` 说明是哪种。
 - `ToolCallProgress` 是状态而不是增量：每个调用只显示最新一条，并在该调用的
   `ToolCallCompleted` 时丢掉（之后不会再来）。每个调用每秒最多四条；从不存储。
 - `ToolCallFailed` 携带异常，供观测使用；模型看到的是配套的

@@ -56,7 +56,7 @@ result = await handle
 
 Runner 在每个 Turn 开始时逐条取出此刻已排队的消息，并把每条作为普通用户消息持久化；如果
 [输入护栏](guardrails.md)拒绝了某一条，这条消息会被丢弃，Run 继续。`push()` 不会打断当前
-正在进行的模型请求或 Tool 阶段。
+正在进行的模型请求或 Tool 阶段；要提前结束 Tool 阶段，用下面的 `interrupt`。
 
 | 操作 | 效果 |
 | --- | --- |
@@ -64,6 +64,7 @@ Runner 在每个 Turn 开始时逐条取出此刻已排队的消息，并把每�
 | `mailbox.push(content, origin="...")` | 同上，并说明是谁产生的（见下） |
 | `mailbox.push(content, token="...")` | 同上，用你自己给的 token：要唯一，这样 push 之前就知道它 |
 | `mailbox.remove(token)` | 撤回尚未被取走的内容 |
+| `mailbox.interrupt(token)` | 让 Run 不等手上的 Tool，马上读排队的消息 |
 | `mailbox.pending()` | 查看队列里的内容，不取走：每项带 `content`、`origin`、`token` |
 | `mailbox.drain()` | 取出队列里的全部内容（同样的条目） |
 | `ctx.mailbox.push(content)` | 从 Tool 或 Hook 内追加指令 |
@@ -74,6 +75,19 @@ Runner 在每个 Turn 开始时逐条取出此刻已排队的消息，并把每�
 
 调用方提供的 Mailbox 在 Run 结束后仍可交给下一次 Run；Runner 自动创建的默认 Mailbox 则无法
 再次访问。Agent-as-tool 子 Run 会获得自己的 Mailbox。
+
+`interrupt(token)` 点名一条还在排队的消息，请 Run 马上读。Run 像停止时那样结束 Tool 阶段：
+正在跑的调用被切断，还没开始的不再执行；但 Run 不结束，而是给这些调用各写一个错误结果，
+然后进入下一个 Turn，照常取走所有排队的消息。跑到一半被切断的调用得到
+"Interrupted: a new message arrived before this tool returned; its outcome is unknown…"，
+没开始的得到 "Not run: …"，这些结果以 `ToolCallCompleted(interrupted=True)` 发出。模型正在写的
+回复会先写完，它要调的 Tool 不再执行。被切断的调用可能还在做的事（同步 Tool 的线程、远程进程），
+限制和停止时一样。和停止一样，它不切断调用前的关卡：正在等护栏或批准的调用会等到有答复，
+然后不执行。批准由谁在等，就该由谁结掉（web 界面会这样做）。
+
+消息已不在队列里，或没有 Run 在读这个 Mailbox 时，它返回 `False`。返回 `True` 表示请求成立，
+直到消息被取走或撤回，或 Run 结束。Run 若不再有下一个 Turn 就结束了（最终回答、`return_direct`
+Tool、`max_turns`），消息照常留在队列里。
 
 ### 输入是谁产生的
 

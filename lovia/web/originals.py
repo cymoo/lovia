@@ -466,12 +466,18 @@ class FileOriginals:
         facts: list[RunFacts | None] = []
         # A shell call's versions, by call id, until the command has ended.
         commands: dict[str, tuple[WorkspaceSession, RunFacts, list[_Kept]]] = {}
+        # Commands cut by an interrupt, which may still write (a remote one
+        # is not waited for): judged when the run ends, like a stopped one.
+        cut: list[tuple[WorkspaceSession, RunFacts, list[_Kept]]] = []
 
         @hooks.on(ToolCallCompleted)
         async def after_command(ev: ToolCallCompleted, ctx: RunContext[Any]) -> None:
             pending = commands.pop(ev.call.id, None)
             if pending is not None:
-                await self._prune(*pending)
+                if ev.interrupted:
+                    cut.append(pending)
+                else:
+                    await self._prune(*pending)
 
         async def aclose() -> None:
             # A call stopped mid-command never completes: its copies are
@@ -479,6 +485,8 @@ class FileOriginals:
             # workspace plugin is set up first).
             while commands:
                 await self._prune(*commands.popitem()[1])
+            while cut:
+                await self._prune(*cut.pop())
 
         async def run_facts(ctx: RunContext[Any]) -> RunFacts | None:
             if not facts:

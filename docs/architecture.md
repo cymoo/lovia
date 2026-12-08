@@ -35,7 +35,9 @@ Each layer imports only the ones below it. Core never imports `workspace/` or
     2. Build this call's *view* of the transcript (compaction, injected
        reminders) and call the provider.
     3. Run the tool calls the model asked for — or, with none, settle the
-       answer.
+       answer. A stop cuts the running calls and ends the run;
+       `Mailbox.interrupt()` cuts them too, gives every call left an error
+       result, and goes on to the next turn.
 4. **Settle the answer.** Parse it (repair once if it must be structured),
    then ask the output guardrails: accept, reject, or send it back.
 5. **Finish.** Mark the checkpoint completed, *then* append the run to the

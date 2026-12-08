@@ -20,7 +20,9 @@ abandoning the stream cancels the turn's in-flight tasks, and a canceled
 call leaves no entry — it stays
 pending (see ``pending_tool_calls``). A call that had started stays counted
 in ``RunState.in_doubt``, and a resume reruns it only if its tool is
-idempotent. Results append in completion order — safe, because everything
+idempotent. A batch ``Mailbox.interrupt()`` cut short is no abort: the loop
+writes the result of each call left (``CUT_FOR_MESSAGE``,
+``NOT_RUN_FOR_MESSAGE``). Results append in completion order — safe, because everything
 downstream pairs calls to results by ``call_id``, never by position (and a
 batch that reuses an id runs serially, so its results pair as requested).
 """
@@ -120,6 +122,14 @@ INTERRUPTED = (
     "Interrupted: the run stopped before this tool returned; its outcome is "
     "unknown. Check its effect before calling it again."
 )
+
+# The results Mailbox.interrupt() leaves the calls of the batch it cut short:
+# one that may have acted (in doubt), and one that never started.
+CUT_FOR_MESSAGE = (
+    "Interrupted: a new message arrived before this tool returned; its outcome "
+    "is unknown. Check its effect before calling it again."
+)
+NOT_RUN_FOR_MESSAGE = "Not run: a new message arrived before this call started."
 
 
 def _landed(state: RunState, call_id: str) -> None:

@@ -25,7 +25,7 @@ import time
 import uuid
 from collections import Counter
 from contextlib import AsyncExitStack, aclosing, suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, AsyncGenerator, AsyncIterator, Awaitable, Callable
 
 from .. import events
@@ -39,7 +39,14 @@ from .utils import (
     supports_json_schema,
     truncate_repr,
 )
-from .tool_calls import PreflightResult, ToolCallProcessor
+from .tool_calls import (
+    CUT_FOR_MESSAGE,
+    NOT_RUN_FOR_MESSAGE,
+    PreflightResult,
+    ToolCallProcessor,
+    _landed,
+    wire_safe_arguments,
+)
 from ..agent import Agent
 from ..approvals import ApprovalChannel
 from ..checkpointer import CheckpointOptions, RunSnapshot
@@ -253,6 +260,8 @@ class RunLoop:
 
         # Log-attribution tag for the run.
         token = CURRENT_AGENT.set(agent.name)
+        # Until it ends, Mailbox.interrupt() requests are this run's.
+        done_reading = self.mailbox._read()
         try:
             with run_span(tracer, agent=agent.name, run_id=self.run_id) as span:
                 # Closed with this stream, down to the tool phase: a consumer
@@ -261,6 +270,7 @@ class RunLoop:
                     async for ev in inner:
                         yield ev
         finally:
+            done_reading()
             # reset() raises if the generator is finalized from a different
             # task than the one that started it; the stale tag is cosmetic.
             with suppress(ValueError):
@@ -1321,7 +1331,9 @@ class RunLoop:
         A cancelled token cuts the batch at once, wherever this body waits
         (a drain, a guardrail, a hook, the consumer): its callback cancels
         the tasks and queues a :class:`_Cut`, which the next drain raises as
-        ``RunCancelled``.
+        ``RunCancelled``. :meth:`Mailbox.interrupt` cuts it the same way, but
+        the run goes on (:meth:`_settle_interrupt`); the body checks for it
+        wherever it would start a call.
         """
         batch = _ToolBatch()
         abort: BudgetExceeded | RunSuspended | None = None
@@ -1331,6 +1343,7 @@ class RunLoop:
         # the wrong call and a resume rerun one that already ran.
         serial = len({call.id for call in calls}) < len(calls)
         loop = asyncio.get_running_loop()
+        preflighted = 0  # calls preflight counted toward the budget
 
         def cut() -> None:  # once per task, though it may be called twice
             for task in batch.tasks[batch.cut :]:
@@ -1338,79 +1351,119 @@ class RunLoop:
             batch.cut = len(batch.tasks)
             batch.queue.put_nowait(_Cut())
 
+        def interrupting() -> bool:
+            """Whether a queued message asked to be read now: if so the
+            batch starts nothing more, and its running calls are cut."""
+            # Asks the mailbox itself, not only the waker: a request made
+            # before the batch began, or whose waker has yet to run, counts.
+            if not batch.interrupted and self.mailbox._interrupting():
+                batch.interrupted = True
+                cut()
+            return batch.interrupted
+
         def on_cancel() -> None:  # any thread; may come after the batch ended
             with suppress(RuntimeError):  # the loop has closed
                 loop.call_soon_threadsafe(cut)
 
+        def on_interrupt() -> None:  # likewise
+            with suppress(RuntimeError):
+                loop.call_soon_threadsafe(interrupting)
+
         unregister = self.cancel_token._on_cancel(on_cancel)
+        unwake = self.mailbox._on_interrupt(on_interrupt)
+        interrupted = False
         try:
-            for call in calls:
-                # Surface (and persist) finished work before the next gate —
-                # latency only; correctness never depends on this sweep.
-                async for ev in self._drain_batch(state, batch, wait=False):
-                    yield ev
-                if batch.suspended is not None:
-                    break  # a call already put its answer off: spawn no more
-
-                outcome = PreflightResult()
-                try:
-                    async for ev in processor.preflight(call, outcome, state=state):
-                        yield await self._emit(state, ev)
-                        if isinstance(ev, events.ToolCallCompleted):
-                            # Preflight rejections append their error entry
-                            # too — keep the per-result save cadence for them.
-                            await self.checkpoints.save_running(state)
-                except (BudgetExceeded, RunSuspended) as exc:
-                    abort = exc
-                    break
-                if outcome.ready is None:
-                    continue  # rejected: entry + ToolCallCompleted already out
-                tool, args = outcome.ready
-
-                if serial or not tool.parallel:
-                    # Execution barrier.
-                    async for ev in self._drain_batch(state, batch, wait=True):
+            try:
+                for call in calls:
+                    # Surface (and persist) finished work before the next gate —
+                    # latency only; correctness never depends on this sweep.
+                    async for ev in self._drain_batch(state, batch, wait=False):
                         yield ev
                     if batch.suspended is not None:
-                        break  # left pending with the call that put it off
-                    gen = processor.execute(
-                        call, tool, args, state=state, tracer=tracer, held=outcome.held
-                    )
-                    # Its start goes out from here, as before (a stop during
-                    # the start hooks runs nothing); the call itself then runs
-                    # in a task like a parallel one, so its progress can reach
-                    # the consumer while it runs, and the drain below waits
-                    # for it alone. Its result keeps the barrier's cadence:
-                    # saved, with no cancel check after it.
-                    started = await anext(gen)
+                        break  # a call already put its answer off: spawn no more
+                    if interrupting():
+                        raise _Interrupt
+
+                    outcome = PreflightResult()
+                    preflighted += 1
                     try:
-                        yield await self._emit(state, started)
-                        self.cancel_token.check()
-                    except BaseException:
-                        await gen.aclose()
-                        raise
-                    _spawn(batch, gen, call)
-                    async for ev in self._drain_batch(
-                        state, batch, wait=True, cancel_check=False
-                    ):
-                        yield ev
-                else:
-                    self.cancel_token.check()  # stopped while preflight yielded
-                    _spawn(
-                        batch,
-                        processor.execute(
+                        async for ev in processor.preflight(call, outcome, state=state):
+                            yield await self._emit(state, ev)
+                            if isinstance(ev, events.ToolCallCompleted):
+                                # Preflight rejections append their error entry
+                                # too — keep the per-result save cadence for them.
+                                await self.checkpoints.save_running(state)
+                    except (BudgetExceeded, RunSuspended) as exc:
+                        abort = exc
+                        break
+                    if interrupting():  # while a guardrail or a human decided
+                        raise _Interrupt
+                    if outcome.ready is None:
+                        continue  # rejected: entry + ToolCallCompleted already out
+                    tool, args = outcome.ready
+
+                    if serial or not tool.parallel:
+                        # Execution barrier.
+                        async for ev in self._drain_batch(state, batch, wait=True):
+                            yield ev
+                        if batch.suspended is not None:
+                            break  # left pending with the call that put it off
+                        gen = processor.execute(
                             call,
                             tool,
                             args,
                             state=state,
                             tracer=tracer,
                             held=outcome.held,
-                        ),
-                        call,
-                    )
+                        )
+                        # Its start goes out from here, as before (a stop during
+                        # the start hooks runs nothing); the call itself then runs
+                        # in a task like a parallel one, so its progress can reach
+                        # the consumer while it runs, and the drain below waits
+                        # for it alone. Its result keeps the barrier's cadence:
+                        # saved, with no cancel check after it.
+                        started = await anext(gen)
+                        try:
+                            yield await self._emit(state, started)
+                            self.cancel_token.check()
+                            if interrupting():
+                                raise _Interrupt
+                        except BaseException:
+                            await gen.aclose()
+                            raise
+                        _spawn(batch, gen, call, interrupting)
+                        async for ev in self._drain_batch(
+                            state, batch, wait=True, cancel_check=False
+                        ):
+                            yield ev
+                    else:
+                        self.cancel_token.check()  # stopped while preflight yielded
+                        if interrupting():
+                            raise _Interrupt
+                        _spawn(
+                            batch,
+                            processor.execute(
+                                call,
+                                tool,
+                                args,
+                                state=state,
+                                tracer=tracer,
+                                held=outcome.held,
+                            ),
+                            call,
+                            interrupting,
+                        )
 
-            async for ev in self._drain_batch(state, batch, wait=True):
-                yield ev
+                async for ev in self._drain_batch(state, batch, wait=True):
+                    yield ev
+            except _Interrupt:
+                interrupted = True
+            if interrupted:
+                async for ev in self._settle_interrupt(
+                    state, batch, calls, preflighted, abort
+                ):
+                    yield ev
+                return
             abort = abort or batch.suspended
             if abort is not None:
                 # Raised only after the drain: in-flight results are saved,
@@ -1426,6 +1479,7 @@ class RunLoop:
             # gather may be interrupted after cancel() was already delivered —
             # the tasks then die on their own (best-effort teardown, matching
             # the shield-only-the-terminal-save posture of the run loop).
+            unwake()
             unregister()
             # Not again those the cut cancelled: a tool finishing a step
             # after its CancelledError must not lose it to a second one.
@@ -1510,6 +1564,8 @@ class RunLoop:
                 continue
             if isinstance(item, _Cut):
                 self.cancel_token.check()
+                if not batch.settling:
+                    raise _Interrupt  # Mailbox.interrupt(): see _tool_phase
                 continue
             if isinstance(item, _PumpEnded):
                 batch.active -= 1
@@ -1521,6 +1577,8 @@ class RunLoop:
                         # Cut by the token: leave as RunCancelled, not as a
                         # cancellation of the consumer's own task.
                         self.cancel_token.check()
+                        if batch.interrupted:
+                            continue  # cut for a message: it is settled after
                     raise item.error
                 continue
             yield await self._emit(state, item)
@@ -1535,6 +1593,88 @@ class RunLoop:
                 # the next result instead of the next turn.
                 if cancel_check:
                     self.cancel_token.check()
+
+    async def _settle_interrupt(
+        self,
+        state: RunState,
+        batch: _ToolBatch,
+        calls: list[ToolCall],
+        preflighted: int,
+        abort: BudgetExceeded | RunSuspended | None,
+    ) -> AsyncGenerator[events.Event, None]:
+        """End a batch :meth:`Mailbox.interrupt` cut short; the run goes on.
+
+        Its cut calls end first, and what they finished lands as usual. Then
+        each call of the batch still without a result gets one, saved before
+        it is announced (``ToolCallCompleted(interrupted=True)``): a call in
+        doubt — it started, here or before a resume — may have acted; the
+        rest never started. A stop, a tool's failure, or a suspension or
+        budget abort decided before keeps its own path.
+        """
+        # Not by markers: a task cancelled before its first step leaves none.
+        if batch.tasks:
+            await asyncio.gather(*batch.tasks, return_exceptions=True)
+        batch.settling = True
+        async for ev in self._drain_batch(state, batch, wait=False):
+            yield ev
+        self.cancel_token.check()
+        decided = abort or batch.suspended
+        if decided is not None:
+            raise decided
+        if self.budget is not None:
+            # Counted and checked as preflight would have: a resume counts
+            # every call with a result.
+            for _ in calls[preflighted:]:
+                self.budget.record_tool_call()
+                self.budget.check(state.run_ctx.usage)
+
+        # The run's only calls without a result are this batch's; of an id
+        # used twice, the later ones (results pair by occurrence).
+        unanswered = unanswered_tool_calls(state.run_entries)
+        left = Counter(entry.call_id for entry in unanswered)
+        todo: list[ToolCall] = []
+        for call in reversed(calls):
+            if left[call.id] > 0:
+                left[call.id] -= 1
+                todo.append(call)
+        todo.reverse()
+        # Their arguments go back to the provider: wire-safe, as a rejected
+        # call's are, each occurrence its own (not by id).
+        mended = {id(entry) for entry in unanswered}
+        for i in range(state.run_start, len(state.transcript)):
+            entry = state.transcript[i]
+            if id(entry) in mended and isinstance(entry, ToolCallEntry):
+                normalized = wire_safe_arguments(entry.arguments)
+                if normalized is not None:
+                    state.transcript[i] = replace(entry, arguments=normalized)
+
+        settled: list[tuple[ToolCall, str]] = []
+        for call in todo:
+            if state.in_doubt[call.id] > 0:
+                _landed(state, call.id)
+                text = CUT_FOR_MESSAGE
+            else:
+                text = NOT_RUN_FOR_MESSAGE
+            state.transcript.append(
+                ToolResultEntry(call_id=call.id, output=text, is_error=True)
+            )
+            settled.append((call, text))
+        if not settled:
+            return
+        logger.info(
+            "tool.interrupted: %d call(s) settled for a new message (%d cut)",
+            len(settled),
+            sum(text == CUT_FOR_MESSAGE for _, text in settled),
+        )
+        await self.checkpoints.save_running(state)
+        for call, text in settled:
+            yield await self._emit(
+                state,
+                events.ToolCallCompleted(
+                    call=call, result=text, is_error=True, output=text, interrupted=True
+                ),
+            )
+            self.cancel_token.check()
 
     async def _settle_answer(
         self,
@@ -2152,7 +2292,13 @@ class _Cut:
     """Queued when the run's token is cancelled: the drain raises
     ``RunCancelled``. Its tasks are already cancelled, and one cancelled
     before it started queues no :class:`_PumpEnded`, so nothing waits for
-    the markers."""
+    the markers. Queued too by :meth:`Mailbox.interrupt`, which the drain
+    raises as :class:`_Interrupt`."""
+
+
+class _Interrupt(Exception):
+    """A queued message asked to be read now (:meth:`Mailbox.interrupt`):
+    raised inside ``_tool_phase`` only, which settles its batch."""
 
 
 @dataclass
@@ -2170,12 +2316,20 @@ class _ToolBatch:
     # A parallel call that put its answer off (RunSuspended): held while the
     # rest of the batch finishes, like a preflight suspension, then raised.
     suspended: RunSuspended | None = None
-    # How many of ``tasks`` a cut already cancelled (a cancelled token).
+    # How many of ``tasks`` a cut already cancelled (a cancelled token, an
+    # interrupt).
     cut: int = 0
+    # Mailbox.interrupt() cut this batch; ``settling`` once its cut tasks
+    # have ended, and _settle_interrupt drains what they left.
+    interrupted: bool = False
+    settling: bool = False
 
 
 def _spawn(
-    batch: _ToolBatch, gen: AsyncGenerator[events.Event, None], call: ToolCall
+    batch: _ToolBatch,
+    gen: AsyncGenerator[events.Event, None],
+    call: ToolCall,
+    interrupting: Callable[[], bool],
 ) -> None:
     """Run one execute() generator in a pump task, with the call's progress
     slot bound: create_task copies the current context, so the tool finds
@@ -2184,7 +2338,9 @@ def _spawn(
     slot = ProgressSlot(call, batch.queue, asyncio.get_running_loop())
     token = _progress_slot.set(slot)
     try:
-        batch.tasks.append(asyncio.create_task(_pump(gen, batch.queue, slot)))
+        batch.tasks.append(
+            asyncio.create_task(_pump(gen, batch.queue, slot, interrupting))
+        )
     finally:
         _progress_slot.reset(token)
     batch.active += 1
@@ -2194,6 +2350,7 @@ async def _pump(
     gen: AsyncGenerator[events.Event, None],
     queue: "asyncio.Queue[events.Event | _PumpEnded | ProgressSlot | _Cut]",
     slot: ProgressSlot,
+    interrupting: Callable[[], bool],
 ) -> None:
     """Drive one execute() generator, forwarding its events into ``queue``.
 
@@ -2207,9 +2364,16 @@ async def _pump(
 
     The call's progress slot closes before its result is queued, so no
     progress event follows the result.
+
+    A message that asked to be read (``interrupting``) before the task's
+    first step keeps the call from starting: a sibling's interrupt may run
+    ahead of the waker that would have cut this task.
     """
     error: BaseException | None = None
     try:
+        if interrupting():
+            await gen.aclose()
+            raise asyncio.CancelledError
         async for ev in gen:
             if isinstance(ev, events.ToolCallCompleted):
                 slot.close()

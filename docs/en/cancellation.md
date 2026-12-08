@@ -66,7 +66,7 @@ At the start of each turn the runner takes the messages queued by then, one at
 a time, and persists each as a normal user message — unless an
 [input guardrail](guardrails.md) refuses it, in which case that message is
 dropped and the run goes on. A push never interrupts the current model or tool
-phase.
+phase; `interrupt` (below) cuts the tool phase short.
 
 | Operation | Effect |
 | --- | --- |
@@ -74,6 +74,7 @@ phase.
 | `mailbox.push(content, origin="...")` | The same, naming who produced it (below) |
 | `mailbox.push(content, token="...")` | The same, under a token of your own — unique, and known before the push |
 | `mailbox.remove(token)` | Withdraw content that has not been taken |
+| `mailbox.interrupt(token)` | Have the run read the queued messages now, without waiting for its tools |
 | `mailbox.pending()` | What is queued, left in place: items with `content`, `origin`, `token` |
 | `mailbox.drain()` | Take everything queued (the same items) |
 | `ctx.mailbox.push(content)` | Steer from a Tool or Hook |
@@ -87,6 +88,26 @@ Each message is settled by one event carrying its token:
 Messages left in a caller-supplied mailbox remain available for a later run.
 Messages left in the runner-created default mailbox are unreachable. An
 Agent-as-tool sub-run deliberately gets its own mailbox.
+
+`interrupt(token)` names a message still queued and asks the run to read it
+now. The run stops its tool phase the way a stop does — calls still running
+are cut, calls not started are not run — but instead of ending, it gives each
+of those calls an error result and goes on to its next turn, which takes every
+queued message as usual. A call cut while running gets "Interrupted: a new
+message arrived before this tool returned; its outcome is unknown…"; one that
+never started gets "Not run: …". Those results arrive as
+`ToolCallCompleted(interrupted=True)`. A model reply being written is finished
+first, and its calls are not run. The same limits as a stop apply to what a
+cut call may still be doing (a sync tool's thread, a remote process). Like a
+stop, it does not cut a call's gates: a call waiting on a guardrail or an
+approval waits until it is answered, then does not run — whoever holds the
+approval should settle it (the web UI does).
+
+It returns `False` when the message is no longer queued or no run is reading
+the mailbox. `True` means the request stands until the message is taken or
+withdrawn, or the run ends. A run that ends without another turn — a final
+answer, a `return_direct` tool, `max_turns` — leaves the message queued, as any
+leftover push.
 
 ### Who produced an input
 

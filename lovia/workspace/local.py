@@ -41,6 +41,7 @@ from typing import (
     Literal,
     Mapping,
     Sequence,
+    TypeVar,
 )
 
 from ..exceptions import UserError
@@ -1199,7 +1200,7 @@ class LocalWorkspaceSession:
                     bytes_written=len(data),
                 )
 
-            return await asyncio.to_thread(_write)
+            return await _in_thread_to_end(_write)
 
     async def edit_text(
         self, path: str, old: str, new: str, *, replace_all: bool = False
@@ -1294,7 +1295,7 @@ class LocalWorkspaceSession:
                     ok=True, path=rp.display(), replacements=count, changed=True
                 )
 
-            return await asyncio.to_thread(_edit)
+            return await _in_thread_to_end(_edit)
 
     # ------------------------------------------------------------------ #
     # Listing & search
@@ -2233,4 +2234,28 @@ def _atomic_write(p: Path, data: bytes) -> os.stat_result:
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
+        raise
+
+
+_T = TypeVar("_T")
+
+
+async def _in_thread_to_end(fn: Callable[[], _T]) -> _T:
+    """``fn`` in a thread; a cancelled caller waits for it to end, then the
+    cancellation propagates.
+
+    Callers hold the path's lock: letting go while the thread still writes
+    would let the next write land first, then be overwritten by this one.
+    The engine's copy of ``lovia.reliability.finish`` (it imports nothing
+    from the rest of lovia).
+    """
+    task = asyncio.ensure_future(asyncio.to_thread(fn))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():  # a second cancellation is absorbed too
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait([task])
+        if not task.cancelled():
+            task.exception()  # retrieved: the cancellation is what propagates
         raise

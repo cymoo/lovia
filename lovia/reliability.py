@@ -8,13 +8,16 @@ provider stream). They are independent: each can be used without the others.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import random
 import time
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, TypeVar
 
 from .exceptions import BudgetExceeded, ProviderError, RunCancelled
 from .messages import Usage
+
+_T = TypeVar("_T")
 
 # Every run's turn cap unless its caller sets one: Runner, as_tool, Subagents,
 # and the web server all default to this one number.
@@ -228,3 +231,23 @@ class RetryPolicy:
         """Jittered exponential delay before retrying after ``attempt`` failures."""
         delay = min(self.backoff_max, self.backoff_base * (2 ** (attempt - 1)))
         return float(delay * (0.5 + random.random()))
+
+
+async def finish(aw: Awaitable[_T]) -> _T:
+    """Await ``aw``; a cancelled caller first waits for it to end, then the
+    cancellation propagates.
+
+    For a write handed to a thread, often under a lock: the thread can't be
+    stopped, so walking away would release the lock while it still writes.
+    Cancellations that arrive during that wait are absorbed by it.
+    """
+    task = asyncio.ensure_future(aw)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait([task])
+        if not task.cancelled():
+            task.exception()  # retrieved: the cancellation is what propagates
+        raise

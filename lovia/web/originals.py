@@ -51,6 +51,7 @@ from ..exceptions import ToolError
 from ..hooks import AgentHooks
 from ..parts import text_of
 from ..plugins.base import PluginInstance
+from ..reliability import finish
 from ..run_context import RunContext
 from ..tools import tool
 from ..transcript import InputEntry, TranscriptEntry
@@ -232,16 +233,20 @@ class Originals:
             version.reason = None
             blob = await asyncio.to_thread(gzip.compress, data)
         key = file_key(workspace, path)
+        # Under the lock, every thread is seen through (finish): a cancelled
+        # caller that let go while it still wrote would race the next one.
         async with self._lock(chat):
-            added = await asyncio.to_thread(
-                self._add,
-                d,
-                key,
-                Entry(workspace=workspace, path=path),
-                version,
-                blob,
-                limits,
-                spare,
+            added = await finish(
+                asyncio.to_thread(
+                    self._add,
+                    d,
+                    key,
+                    Entry(workspace=workspace, path=path),
+                    version,
+                    blob,
+                    limits,
+                    spare,
+                )
             )
         return version if added else None
 
@@ -285,7 +290,7 @@ class Originals:
         if d is None:
             return
         async with self._lock(chat):
-            await asyncio.to_thread(self._limit, d, key, keep)
+            await finish(asyncio.to_thread(self._limit, d, key, keep))
 
     def _limit(self, d: Path, key: str, keep: str | None) -> None:
         entry = _read_entry(d, key)
@@ -300,7 +305,7 @@ class Originals:
         if d is None:
             return
         async with self._lock(chat):
-            await asyncio.to_thread(self._drop, d, key, vid)
+            await finish(asyncio.to_thread(self._drop, d, key, vid))
 
     def _drop(self, d: Path, key: str, vid: str) -> None:
         entry = _read_entry(d, key)
@@ -336,7 +341,7 @@ class Originals:
                     at = max(at, d.stat().st_mtime)
             if at is None or now - at > EXPIRE_AFTER:
                 async with self._lock(chat):
-                    await asyncio.to_thread(shutil.rmtree, d, True)
+                    await finish(asyncio.to_thread(shutil.rmtree, d, True))
 
 
 def _cut(entry: Entry) -> bool:

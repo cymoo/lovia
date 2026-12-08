@@ -22,6 +22,7 @@ from ..exceptions import (
     RunCancelled,
     RunSuspended,
 )
+from ..reliability import finish
 from ..transcript import to_json_safe
 from .run_state import RunState
 
@@ -205,14 +206,7 @@ class CheckpointWriter:
         # store's thread keeps writing regardless, so the terminal save that
         # follows would append the same delta again (duplicates, or a seq
         # clash with the still-running write). Let it land, then cancel.
-        task = asyncio.ensure_future(write())
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            await asyncio.wait([task])
-            if not task.cancelled():
-                task.exception()  # retrieved: the cancellation is what propagates
-            raise
+        await finish(write())
 
 
 def error_payload(exc: BaseException) -> JsonObject:

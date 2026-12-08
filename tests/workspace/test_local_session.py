@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import weakref
 from dataclasses import replace
@@ -906,6 +907,41 @@ async def test_concurrent_read_during_writes_is_never_torn(tmp_path) -> None:
             assert (await session.read_text("f.txt")).content in valid
 
     await asyncio.gather(writer(), reader(), reader())
+
+
+async def test_a_cancelled_write_finishes_before_the_next_one(
+    tmp_path, monkeypatch
+) -> None:
+    # The thread can't be stopped: a write cancelled mid-thread must hold the
+    # path's lock until it ends, or a later write lands first and is then
+    # overwritten by the stale one.
+    session = await _session(tmp_path)
+    entered, gate = threading.Event(), threading.Event()
+    real = local_module._atomic_write
+    calls = 0
+
+    def slow_first(p, data):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            entered.set()
+            gate.wait(10)
+        return real(p, data)
+
+    monkeypatch.setattr(local_module, "_atomic_write", slow_first)
+    first = asyncio.create_task(session.write_text("f.txt", "first"))
+    await asyncio.to_thread(entered.wait, 10)
+    first.cancel()
+    await asyncio.sleep(0)
+    first.cancel()  # a second cancellation (teardown) is held off too
+    second = asyncio.create_task(session.write_text("f.txt", "second"))
+    await asyncio.sleep(0.05)
+    assert not first.done() and not second.done()  # both wait on the thread
+    gate.set()
+    await second
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert (tmp_path / "f.txt").read_text() == "second"
 
 
 async def test_lock_map_evicts_after_use(tmp_path) -> None:

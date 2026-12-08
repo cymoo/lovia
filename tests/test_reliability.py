@@ -31,6 +31,7 @@ from lovia.transcript import (
 )
 from lovia.messages import AssistantTurn, Usage
 from lovia.reliability import RunBudget as _RunBudget  # noqa: F401  (re-export sanity)
+from lovia.reliability import finish
 
 from .scripted_provider import ScriptedProvider, call, text
 
@@ -100,6 +101,30 @@ async def test_cancel_token_aborts_before_next_turn() -> None:
 
     with pytest.raises(RunCancelled):
         await Runner.run(agent, "go", cancel_token=token)
+
+
+async def test_finish_lets_the_work_end_before_a_cancellation() -> None:
+    gate = asyncio.Event()
+    ended = False
+
+    async def work() -> str:
+        nonlocal ended
+        await gate.wait()
+        ended = True
+        raise ValueError("retrieved, not logged")
+
+    caller = asyncio.create_task(finish(work()))
+    await asyncio.sleep(0)
+    caller.cancel()
+    await asyncio.sleep(0)
+    caller.cancel()  # cancelled again while it waits
+    await asyncio.sleep(0.01)
+    assert not caller.done()  # still waiting for the work
+    gate.set()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    assert ended
+    assert await finish(asyncio.sleep(0, "ok")) == "ok"
 
 
 def test_cancel_token_double_cancel_is_idempotent() -> None:

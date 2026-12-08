@@ -79,6 +79,7 @@ from ...events import RunCompleted
 from ...exceptions import UserError
 from ...hooks import AgentHooks
 from ...parts import text_of
+from ...reliability import finish
 from ...run_context import RunContext
 from ...tools import Tool, tool
 from ...transcript import TranscriptEntry, entries_to_messages
@@ -288,7 +289,10 @@ class FileNotesStore:
         return _parse_facts(await asyncio.to_thread(self._read))
 
     async def save(self, facts: list[str]) -> None:
-        await asyncio.to_thread(self._write, _format_facts(facts))
+        # Callers hold the tier's lock: a cancelled save that let go of it
+        # while the thread still wrote would race the next save on the same
+        # temp file, and could leave Notes corrupt.
+        await finish(asyncio.to_thread(self._write, _format_facts(facts)))
 
 
 # ---------------------------------------------------------------------------
@@ -996,7 +1000,7 @@ class Memory:
         async with tier.lock:
             try:
                 with contextlib.suppress(FileNotFoundError):
-                    await asyncio.to_thread(shutil.rmtree, tier.root)
+                    await finish(asyncio.to_thread(shutil.rmtree, tier.root))
             finally:
                 # Reopen even after a partial delete: the old index objects
                 # cache schema state for files that may no longer exist.

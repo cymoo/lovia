@@ -469,6 +469,10 @@ class FileOriginals:
 
         @hooks.on(ToolCallCompleted)
         async def after_command(ev: ToolCallCompleted, ctx: RunContext[Any]) -> None:
+            if ev.interrupted:
+                # Cut mid-command, which may still write (a remote one is
+                # not waited for): judged when the run ends, like a stopped one.
+                return
             pending = commands.pop(ev.call.id, None)
             if pending is not None:
                 await self._prune(*pending)

@@ -234,6 +234,12 @@ class ToolCallCompleted(ToolEvent):
     """The rendered result string the model received — the live twin of
     ``ToolResultEntry.output``."""
 
+    interrupted: bool = False
+    """The run wrote this error result itself when
+    :meth:`~lovia.steering.Mailbox.interrupt` cut the batch short: the call
+    was cut while running, its outcome unknown (it may still act, e.g. on a
+    remote host), or never started. ``output`` says which."""
+
 
 @dataclass
 class ApprovalRequired(ToolEvent):

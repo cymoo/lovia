@@ -9,6 +9,7 @@ without ``RunCompleted``), and ``cancel()`` delegation.
 from __future__ import annotations
 
 import asyncio
+from contextlib import aclosing
 from typing import AsyncIterator
 
 import pytest
@@ -134,6 +135,40 @@ async def test_result_reports_abandonment_after_consumer_breaks_out() -> None:
         assert isinstance(ev, events.TextDelta)
         break  # consumer bails -> GeneratorExit into _iter
     # The break must surface as abandonment, not re-raise GeneratorExit.
+    with pytest.raises(RuntimeError, match="abandoned before completion"):
+        await handle.result()
+
+
+def _closing_records(closed_in: list[object]) -> AsyncIterator[events.Event]:
+    async def stream() -> AsyncIterator[events.Event]:
+        try:
+            yield events.TextDelta(delta="a")
+            yield events.TextDelta(delta="b")
+        finally:
+            closed_in.append(asyncio.current_task())
+
+    return stream()
+
+
+async def test_closing_the_iterator_closes_the_run_in_the_same_task() -> None:
+    closed_in: list[object] = []
+    handle = _handle(_closing_records(closed_in))
+    async with aclosing(aiter(handle)) as events_:
+        async for _ in events_:
+            break
+    assert closed_in == [asyncio.current_task()]
+
+
+async def test_a_bare_break_leaves_the_run_to_the_task_that_ran_it() -> None:
+    # The broken-out iterator is collected and closed from a finalizer task;
+    # the run's resources (an MCP transport's task scope, a tracer's context)
+    # must not be left from there, or they cancel the consumer's own task.
+    closed_in: list[object] = []
+    handle = _handle(_closing_records(closed_in))
+    async for _ in handle:
+        break
+    await asyncio.sleep(0.05)
+    assert closed_in == []
     with pytest.raises(RuntimeError, match="abandoned before completion"):
         await handle.result()
 

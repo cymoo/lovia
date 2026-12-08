@@ -1096,6 +1096,9 @@ function stampRefs(refs) {
 // ---- Mid-run injection: queued user turns awaiting confirmation ----------
 let _queuedTurns = [];   // FIFO of muted user-turn nodes (one per pending inject)
 const _drained = new WeakSet(); // the ones a run's user_injected confirmed
+const _takenBack = new WeakSet(); // the ones a stopped or failed run left unread
+/** @type {WeakMap<HTMLElement, { text: string, attachments: any[] }>} */
+const _steered = new WeakMap(); // what each says, to put back in the queue
 let _pendingResend = []; // { message, attachments, node } that raced a run's end (see runStream)
 
 // True when an assistant turn carries no rendered content yet (just opened, or
@@ -1234,11 +1237,32 @@ async function withdrawQueued(node) {
   }
 }
 
-// Un-mute every still-queued bubble (e.g. an errored run dropped them) so they
-// read as sent rather than stuck pending.
-function flushQueuedTurns() {
-  for (const node of _queuedTurns) confirmQueuedTurn(node);
+/**
+ * The steers still muted when the stream ends. A run the user stopped, or one
+ * that failed, never reads them, and the server drops them (no guardrail saw
+ * them): they leave the transcript for the head of the queue, in order, where
+ * that run's end holds them for the user to send, edit or withdraw. After any
+ * other end the server still has them — a run waiting on a card reads them
+ * when it resumes, a dropped connection's run may read them yet — so they
+ * read as sent.
+ * @param {string | null} sid
+ * @param {string | null} runId The run the stream showed.
+ * @param {boolean} unread Its run ended without reading them.
+ */
+function settleQueuedTurns(sid, runId, unread) {
+  const left = _queuedTurns;
   _queuedTurns = [];
+  if (!unread || !sid) {
+    for (const node of left) confirmQueuedTurn(node);
+    return;
+  }
+  for (const node of left.reverse()) {
+    _takenBack.add(node); // its send, still unanswered, has nothing left to do
+    node.remove();
+    const message = _steered.get(node);
+    // Not named, no run's end to hold it: paused as in doubt instead.
+    if (message) sendQueue.putBack(sid, message, runId, runId === null);
+  }
 }
 
 // Re-inject messages that raced the previous run's end into the now-live run —
@@ -2360,9 +2384,7 @@ function settleStream(stream, how, { sessionId, message }) {
     announce(t('a11y.runFailed'), { assertive: true });
   }
   finalizeCurrentAssistantTurn();
-  // Un-mute any queued bubbles the server dropped (an errored/cancelled run
-  // doesn't auto-chain) so they read as sent — the user can resend.
-  flushQueuedTurns();
+  settleQueuedTurns(sessionId ?? store.sessionId, stream.runId, end.readsNoMore);
   exitStreamingUI(end.status);
   _streamAbortController = null;
   // A new chat's title is generated server-side just after the first turn —
@@ -2576,7 +2598,8 @@ function parkUnsure(sid, node, message, after) {
  * cancel affordance) shows it until the run confirms it or the user withdraws
  * it. Unless `accepted`, the caller owns the bubble: `refused` — no run took
  * it; `unknown` — no answer (network, or a 5xx a proxy may have sent after
- * the server took it), so the run may hold it.
+ * the server took it), so the run may hold it. A stopped or failed run's end
+ * settles it too, whatever the answer: the queue took it back.
  * @param {string} message
  * @param {any[]} [attachments] Uploaded ones; they join the run with the text.
  * @param {HTMLElement | null} [node] Its muted bubble, if already drawn.
@@ -2591,6 +2614,7 @@ async function steer(
   const id = mintChatId();
   if (node) {
     node.dataset.injectId = id;
+    _steered.set(node, { text: message, attachments });
     _queuedTurns.push(node); // before the await: its drain may beat the answer
   }
   /** @type {'accepted' | 'refused' | 'unknown'} */
@@ -2604,15 +2628,20 @@ async function steer(
     });
     if (res?.accepted) {
       // The run may have settled it already: nothing left to withdraw.
-      if (node && !_drained.has(node)) addWithdrawButton(node, res.id);
+      if (node && !_drained.has(node) && !_takenBack.has(node)) {
+        addWithdrawButton(node, res.id);
+      }
       return { node, outcome: 'accepted' };
     }
   } catch (err) {
     const status = /** @type {{ status?: number }} */ (err).status;
     if (!(status && status < 500)) outcome = 'unknown';
   }
-  // The run drew it before the answer came back: that is the answer.
-  if (node && _drained.has(node)) return { node, outcome: 'accepted' };
+  // The run drew it before the answer came back, or its end gave it back to
+  // the queue: that is the answer.
+  if (node && (_drained.has(node) || _takenBack.has(node))) {
+    return { node, outcome: 'accepted' };
+  }
   const i = _queuedTurns.indexOf(node);
   if (i >= 0) _queuedTurns.splice(i, 1);
   return { node, outcome };

@@ -331,6 +331,29 @@ test('put back into an emptied queue still honours a run that failed', async () 
   assert.equal(q.view('c').paused, 'failed');
 });
 
+test('a steer put back ahead of a forced head waits, and does not take its send now', async () => {
+  const { s, q } = fixture();
+  s.records.R = 'cancelled';
+  q.enqueue('c', 'A', 'R');
+  await settled();
+  assert.equal(q.view('c').paused, 'failed');
+  s.live = [{ session_id: 'c', run_id: 'X' }]; // another run has the chat
+  q.sendNow('c');
+  await settled();
+  assert.deepEqual(s.sent, []);
+  // X fails with a steer it never read: it goes back ahead of A.
+  s.live = [];
+  s.records.X = 'failed';
+  q.putBack('c', { text: 'S', attachments: [] }, 'X');
+  await settled();
+  assert.deepEqual(s.sent, []);
+  assert.equal(q.view('c').paused, 'failed');
+  assert.deepEqual(
+    q.view('c').items.map((i) => i.text),
+    ['S', 'A'],
+  );
+});
+
 test('a steer with no answer goes back paused as unknown, never resent alone', async () => {
   const { s, q } = fixture();
   s.live = [{ session_id: 'c', run_id: 'R' }];

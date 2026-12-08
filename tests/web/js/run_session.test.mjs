@@ -69,6 +69,7 @@ test('an answered run ends done', () => {
     failed: false,
     dropped: false,
     answered: true,
+    readsNoMore: false,
   });
 });
 
@@ -76,6 +77,7 @@ test('a stop wins over an earlier leg\'s done', () => {
   const end = streamEnd(seen(['done', 'turn_started']), { ...CLEAN, cancelled: true, terminal: true });
   assert.equal(end.status, 'cancelled');
   assert.equal(end.dropped, false);
+  assert.equal(end.readsNoMore, true, 'a stopped run reads no further steer');
 });
 
 test('a broken connection is a detach: the run may go on', () => {
@@ -86,7 +88,19 @@ test('a broken connection is a detach: the run may go on', () => {
 
 test('a run that ends on an error failed for good', () => {
   const end = streamEnd(seen(['session', 'done', 'error']), CLEAN);
-  assert.deepEqual(end, { status: 'error', failed: true, dropped: false, answered: false });
+  assert.deepEqual(end, {
+    status: 'error',
+    failed: true,
+    dropped: false,
+    answered: false,
+    readsNoMore: true,
+  });
+});
+
+test('a connection broken right after a tool error may leave the run reading', () => {
+  const end = streamEnd(seen(['session', 'error']), { ...CLEAN, readFailed: true });
+  assert.equal(end.status, 'detached');
+  assert.equal(end.readsNoMore, false);
 });
 
 test('a recovered tool error is not a failure', () => {
@@ -103,7 +117,13 @@ test('a failure already shown ends as an error', () => {
 
 test('a suspended run waits on its card: neither dropped nor answered', () => {
   const end = streamEnd(seen(['session', 'approval_required', 'suspended']), CLEAN);
-  assert.deepEqual(end, { status: 'waiting', failed: false, dropped: false, answered: false });
+  assert.deepEqual(end, {
+    status: 'waiting',
+    failed: false,
+    dropped: false,
+    answered: false,
+    readsNoMore: false,
+  });
 });
 
 test('a clean end with no done is a dropped connection', () => {

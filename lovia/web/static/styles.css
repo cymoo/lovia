@@ -1914,13 +1914,13 @@ body.lv-view-open #files-btn {
   background: none;
   font: inherit;
   font-size: 12px;
-  color: var(--lv-muted-2);
+  color: var(--lv-muted);
   white-space: nowrap;
   cursor: pointer;
   transition: color var(--lv-t-fast);
 }
 .lv-send-now:hover:not(:disabled) {
-  color: var(--lv-muted);
+  color: var(--lv-ink);
 }
 .lv-send-now:disabled {
   cursor: default;

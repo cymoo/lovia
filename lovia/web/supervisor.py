@@ -115,10 +115,9 @@ log = logging.getLogger(__name__)
 USER_STOP = "user requested stop"
 
 # Why a call waiting for approval did not run: send now (Mailbox.interrupt)
-# had the run read its waiting messages first.
-NOT_APPROVED_FOR_MESSAGE = (
-    "Not run: a new message arrived before this call was approved"
-)
+# had the run read its waiting messages first. The model reads it after
+# "Tool <name> was not approved: ".
+NOT_APPROVED_FOR_MESSAGE = "a new message arrived before anyone answered"
 
 
 @dataclass(frozen=True)

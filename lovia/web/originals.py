@@ -1211,12 +1211,15 @@ class Baselines:
                     self._cache[key] = got
                     if len(self._cache) > COUNT_CACHE:
                         self._cache.popitem(last=False)
-                if got == (None, None, None) and all(
-                    v.source == "shell" for v in entry.versions
+                if (
+                    got == (None, None, None)
+                    and all(v.source == "shell" for v in entry.versions)
+                    and (f.mtime or 0.0) <= max(v.at for v in entry.versions)
                 ):
-                    # Only commands named it, and it holds what it did before
-                    # them: a program run, a file read (a copy its command's
-                    # end never judged — a stop, a restart). No change.
+                    # Only commands named it, it holds what it did before
+                    # them, and nothing wrote it since: a program run, a file
+                    # read (a copy its command's end never judged — a stop,
+                    # a restart). No change. One undone since stays listed.
                     out[f.path] = None
                 elif got is not None:
                     out[f.path] = f.model_copy(

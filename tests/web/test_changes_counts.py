@@ -155,19 +155,27 @@ def test_line_counts_match_the_viewers_diff() -> None:
 def test_a_file_only_commands_named_lists_once_it_changed(served: Any) -> None:
     s = served()
     exe = b"MZ\x90\x00\xff"
+    old = 1_700_000_000
     # A program a command ran, its copy never judged (the command was stopped).
-    s.keep("python.exe", exe, source="shell")
     (s.ws / "python.exe").write_bytes(exe)
-    s.keep("read.txt", b"same\n", source="shell")
     (s.ws / "read.txt").write_text("same\n")
+    for name in ("python.exe", "read.txt"):
+        os.utime(s.ws / name, (old, old))  # untouched since before the command
+    s.keep("python.exe", exe, source="shell")
+    s.keep("read.txt", b"same\n", source="shell")
     s.keep("out.txt", b"a\n", source="shell")
     (s.ws / "out.txt").write_text("a\nb\n")
+    # A command deleted it, then the user undid that: back as it was, listed.
+    s.keep("undone.md", b"s\n", source="shell", at=old)
+    (s.ws / "undone.md").write_text("s\n")
     # A file tool's write lists even back as it was: the chat did write it.
     s.keep("tool.bin", exe)
     (s.ws / "tool.bin").write_bytes(exe)
-    body = _changes(s, ["python.exe", "read.txt", "out.txt", "tool.bin"])
+    paths = ["python.exe", "read.txt", "out.txt", "undone.md", "tool.bin"]
+    body = _changes(s, paths)
     assert _rows(body) == {
         "out.txt": ("modified", 1, 0, "version"),
+        "undone.md": (None, None, None, "version"),
         "tool.bin": (None, None, None, "version"),
     }
 

@@ -328,8 +328,10 @@ async def stream_with_retries(
         except (asyncio.CancelledError, ContextOverflowError):
             raise
         except Exception as exc:
+            # Retries are INFO: expected, and the run may still succeed. One
+            # that fails anyway says so once, as the run's own end (loop.py).
             if produced_any and not restart_on_partial:
-                logger.warning(
+                logger.info(
                     "run.retry_skipped: mid-stream error after partial output,"
                     " not retrying provider=%s error=%s(%s)",
                     getattr(provider, "name", repr(provider)),
@@ -346,7 +348,7 @@ async def stream_with_retries(
                 _hint_images(exc, input_entries)
                 raise
             delay = _retry_delay(retry, attempt, exc)
-            logger.warning(
+            logger.info(
                 "run.retry: provider=%s attempt=%d/%d delay=%.2fs error=%s(%s)",
                 getattr(provider, "name", repr(provider)),
                 attempt,

@@ -604,7 +604,7 @@ def _print_banner(banner: str) -> None:
     try:
         print(banner, flush=True)
     except UnicodeEncodeError:
-        plain = banner.replace("◆", "*").replace("·", "-").replace("—", "-")
+        plain = banner.replace("◆", "*").replace("—", "-")
         print(plain.encode("ascii", "replace").decode("ascii"), flush=True)
 
 

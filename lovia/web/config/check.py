@@ -118,7 +118,7 @@ def run_check(
 def format_banner(
     url: str, *, version: str, notes: Sequence[str] = (), color: bool = False
 ) -> str:
-    """The startup banner: the page to open, then only what needs doing.
+    """The startup banner: that it runs and where, then only what needs doing.
 
     Everything else (model, workspace, home) is on the page's Settings;
     ``--check`` prints the connection.
@@ -127,9 +127,6 @@ def format_banner(
     def paint(sgr: str, text: str) -> str:
         return f"\033[{sgr}m{text}\033[0m" if color else text
 
-    lines = [
-        f"  {paint('36', '◆')} lovia  {paint('1', url)}",
-        f"    {paint('2', f'{version} · Ctrl+C to stop')}",
-    ]
+    lines = [f"  {paint('36', '◆')} lovia {version} is running at {paint('1', url)}"]
     lines += [f"    {note}" for note in notes]
     return "\n".join(lines)

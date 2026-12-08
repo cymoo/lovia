@@ -3,6 +3,7 @@ from its run record: a chat opened afterwards says what the live page said."""
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from lovia.runtime.model_turn import _IMAGES_HINT  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
 from ..scripted_provider import text  # noqa: E402
-from .test_interrupted_runs import _Flaky, _stream  # noqa: E402
+from .test_interrupted_runs import _Flaky, _gateway_down, _stream  # noqa: E402
 from .test_supervisor import _client, _wait_run  # noqa: E402
 from .test_web import _app  # noqa: E402
 
@@ -35,6 +36,26 @@ async def _fail(ac) -> None:
     )
     await _wait_run(ac, "s1", gone=True)
     assert [d["code"] for e, d in evs if e == "error"] == ["provider_auth"]
+
+
+async def test_a_failed_run_says_so_once_in_the_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    agent = Agent(name="bot", model=_Flaky([_gateway_down(), _gateway_down()]))
+    retry = RetryPolicy(max_attempts=2, backoff_base=0.0)
+    app = _app(agent, store=ChatStore.in_memory(), retry=retry)
+    with caplog.at_level(logging.INFO, logger="lovia"):
+        async with _client(app) as ac:
+            evs = await _stream(
+                ac, "/api/chat/stream", json={"message": "hello", "session_id": "s1"}
+            )
+            await _wait_run(ac, "s1", gone=True)
+    assert "error" in [e for e, _ in evs]
+    said = [r for r in caplog.records if "upstream gateway" in r.getMessage()]
+    assert any("run.retry" in r.getMessage() for r in said)  # quietly, at INFO
+    # The failure said once, by the run's own end — not by the supervisor too.
+    (loud,) = [r for r in said if r.levelno >= logging.WARNING]
+    assert "run.interrupted" in loud.getMessage()
 
 
 async def test_a_reopened_chat_says_why_its_last_run_failed() -> None:

@@ -147,19 +147,20 @@ def test_check_names_the_env_key_fallback(
 
 def test_banner_plain() -> None:
     text = format_banner("http://127.0.0.1:8000", version="0.9.0")
-    assert text == "  ◆ lovia  http://127.0.0.1:8000\n    0.9.0 · Ctrl+C to stop"
+    assert text == "  ◆ lovia 0.9.0 is running at http://127.0.0.1:8000"
     assert "\033" not in text
 
 
-def test_banner_notes_follow_the_version_line() -> None:
+def test_banner_notes_follow_the_running_line() -> None:
     text = format_banner("http://x:1", version="0.9.0", notes=["no model yet"])
-    assert text.splitlines()[2] == "    no model yet"
+    assert text.splitlines()[1] == "    no model yet"
 
 
 def test_banner_colored_keeps_the_same_characters() -> None:
     text = format_banner("http://127.0.0.1:8000", version="0.9.0", color=True)
-    first, second = text.splitlines()
-    assert first == "  \033[36m◆\033[0m lovia  \033[1mhttp://127.0.0.1:8000\033[0m"
-    assert second == "    \033[2m0.9.0 · Ctrl+C to stop\033[0m"
+    (line,) = text.splitlines()
+    assert line == (
+        "  \033[36m◆\033[0m lovia 0.9.0 is running at \033[1mhttp://127.0.0.1:8000\033[0m"
+    )
     plain = format_banner("http://127.0.0.1:8000", version="0.9.0")
     assert re.sub(r"\033\[\d+m", "", text) == plain

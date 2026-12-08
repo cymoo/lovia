@@ -116,15 +116,17 @@ def test_a_running_command_shows_its_time_and_output(
     assert after >= before
 
     # A reader scrolled up in the output keeps their place when it ends.
-    page.locator("#transcript .lv-activity > summary").click()
     card = page.locator(CARD)
-    # Opened, and its toggle handled: that scrolls the box to its end.
+    # The line opens its lone card, and the card's toggle, dispatched later,
+    # scrolls the box to its end: wait for it, or it can land after the
+    # scroll below. The box being at its end proves nothing — folded, it
+    # already is.
     card.evaluate(
-        """el => el.open || new Promise((done) => {
-          el.addEventListener('toggle', () => done(), { once: true });
-          el.open = true;
-        })"""
+        """el => { el._toggled = new Promise((done) =>
+          el.addEventListener('toggle', () => done(), { once: true })); }"""
     )
+    page.locator("#transcript .lv-activity > summary").click()
+    card.evaluate("el => el._toggled")
     out = card.locator(".lv-tool-result")
     page.wait_for_function(AT_END, arg=out.element_handle())
     place = out.evaluate(

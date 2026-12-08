@@ -9,6 +9,7 @@ Skipped without ``playwright``.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from typing import Any, Iterator
@@ -54,11 +55,20 @@ def _running(site: Site, chat: str) -> None:
         time.sleep(0.05)
 
 
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def test_stop_cuts_the_running_command_and_settles_its_card(
     page: Any, site: Site
 ) -> None:
     chat, gate, word = new_chat(), token(), f"cut-{token()}"
-    command = f"{wait_for(gate)}; touch .ran-{gate}"
+    pid_file = site.ws / f".pid-{gate}"
+    command = f"echo $$ > .pid-{gate}; {wait_for(gate)}; touch .ran-{gate}"
     site.model.scripts[word] = [
         Step(call=("shell", {"command": command, "timeout": 120})),
         Step(text="Never asked."),
@@ -71,6 +81,11 @@ def test_stop_cuts_the_running_command_and_settles_its_card(
     )
     thread.start()
     _running(site, chat)
+    deadline = time.monotonic() + 10
+    while not pid_file.exists() or not pid_file.read_text().strip():
+        assert time.monotonic() < deadline, "the command never started"
+        time.sleep(0.05)  # setup: the command is up before the stop
+    pid = int(pid_file.read_text())
     open_chat(page, site, chat)
     card = page.locator(CARD)
     expect(card).to_have_attribute("data-status", "running")
@@ -83,4 +98,9 @@ def test_stop_cuts_the_running_command_and_settles_its_card(
     assert not thread.is_alive(), "the run waited for the command"
     (last, *_) = site.get(f"api/runs/history?session_id={chat}")
     assert last["status"] == "cancelled"
+    # The command itself is gone, not only the run's wait for it.
+    deadline = time.monotonic() + 5
+    while _alive(pid):
+        assert time.monotonic() < deadline, "the command outlived the stop"
+        time.sleep(0.05)
     assert not (site.ws / f".ran-{gate}").exists()

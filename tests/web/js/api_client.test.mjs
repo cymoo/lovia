@@ -62,5 +62,5 @@ test('a stop that fails rejects; one for a run already over resolves', async () 
   await assert.rejects(api.cancel('s1'), { status: 500 });
   status = 404;
   body = { detail: { code: 'run_not_found', message: 'no active stream' } };
-  assert.deepEqual(await api.cancel('s1'), { ok: true });
+  assert.deepEqual(await api.cancel('s1'), { ok: true, ended: true });
 });

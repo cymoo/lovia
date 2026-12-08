@@ -446,6 +446,32 @@ async def test_a_cancel_cuts_a_running_call_while_a_guardrail_judges_the_next():
     assert t.runs == ["first"]
 
 
+async def test_a_cut_tool_can_finish_a_step_before_it_goes() -> None:
+    # Cancelled once: the teardown after the cut must not cancel it again
+    # while it awaits its cleanup.
+    started = asyncio.Event()
+    cleaned: list[str] = []
+
+    @tool
+    async def migrate() -> str:
+        started.set()
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.05)  # the step that must finish
+            cleaned.append("rolled back")
+            raise
+        return "migrated"
+
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([call("migrate", {}, call_id="c1"), text("ok")]),
+        tools=[migrate],
+    )
+    await _stop(agent, InMemoryCheckpointer(), started)
+    assert cleaned == ["rolled back"]
+
+
 async def test_a_tool_that_stops_its_run_and_returns_keeps_its_result() -> None:
     # The cut is bounded by the transcript append, not the cancel() call: a
     # tool that returns right after it still lands its result.

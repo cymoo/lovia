@@ -48,6 +48,30 @@ def _blocking_tool(release: asyncio.Event):
     return block
 
 
+async def _finish_through_a_stop(release: asyncio.Event) -> None:
+    """Wait for ``release`` even through a cut, then let the cut go on: a
+    tool with a step it must finish. A stop cuts running tools at once, so
+    this is what keeps a stopped run winding down until the test says so."""
+    cut = False
+    while not release.is_set():
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            cut = True
+    if cut:
+        raise asyncio.CancelledError
+
+
+def _finishing_tool(release: asyncio.Event):
+    @tool
+    async def block() -> str:
+        """Block until the test releases it, even through a stop."""
+        await _finish_through_a_stop(release)
+        return "unblocked"
+
+    return block
+
+
 def _spawn(ac, path, *, params=None, json=None):
     """Consume an SSE endpoint in a task; returns (task, lines)."""
     lines: list[str] = []
@@ -894,6 +918,35 @@ class _GatedMidAnswer:
 
 
 @pytest.mark.asyncio
+async def test_stop_cuts_the_tool_the_run_is_parked_in() -> None:
+    """The run winds down without its tool returning: the record says
+    cancelled, the session keeps the frozen turn, the checkpoint is gone."""
+    release = asyncio.Event()
+    provider = ScriptedProvider([call("block", {}, call_id="c1"), text("end")])
+    agent = Agent(name="bot", model=provider, tools=[_blocking_tool(release)])
+    store = ChatStore.in_memory()
+    app = _app(agent, store=store)
+    sup = app.state.deps.supervisor
+    async with _client(app) as ac:
+        task, _ = _spawn(
+            ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"}
+        )
+        await _wait_calls(provider, 1)
+        run = await _wait_run(ac, "s1")
+        await ac.post("/api/chat/cancel", params={"session_id": "s1"})
+        assert await sup.drain("s1", timeout=5)
+        assert not sup.stopping("s1") and not release.is_set()
+        history = (
+            await ac.get("/api/runs/history", params={"session_id": "s1"})
+        ).json()
+        await _kill(task)
+    assert history[0]["status"] == "cancelled"
+    assert await store.checkpointer.load(run["run_id"]) is None
+    stopped = (await store.session.load("s1"))[-1]
+    assert isinstance(stopped, ToolResultEntry) and stopped.is_error
+
+
+@pytest.mark.asyncio
 async def test_stop_is_saved_before_the_stopped_tool_returns() -> None:
     """A reload right after a stop shows the chat as it was on screen — without
     waiting for the tool the run was parked in, which may take minutes. The
@@ -1373,14 +1426,14 @@ async def test_rewind_waits_out_a_cancelled_run_still_winding_down() -> None:
     screen. The stop now saves that turn at once, but the rewind still waits
     the run out: a run that finished in the background would otherwise append
     itself back once the cut removed the segment that made its write a no-op.
-    The tool here never returns until the test says so, so the rewind can only
-    pass by waiting.
+    The tool here never returns until the test says so (a stop cuts it, but it
+    finishes its step first), so the rewind can only pass by waiting.
     """
     release = asyncio.Event()
     provider = ScriptedProvider(
         [text("a1"), call("block", {}, call_id="c1"), text("a2")]
     )
-    agent = Agent(name="bot", model=provider, tools=[_blocking_tool(release)])
+    agent = Agent(name="bot", model=provider, tools=[_finishing_tool(release)])
     store = ChatStore.in_memory()
     app = _app(agent, store=store)
     async with _client(app) as ac:
@@ -1429,13 +1482,13 @@ async def test_rewind_waits_out_every_run_still_winding_down() -> None:
     @tool
     async def block_a() -> str:
         """Block until the test releases it."""
-        await release_a.wait()
+        await _finish_through_a_stop(release_a)
         return "a"
 
     @tool
     async def block_b() -> str:
         """Block until the test releases it."""
-        await release_b.wait()
+        await _finish_through_a_stop(release_b)
         return "b"
 
     provider = ScriptedProvider(
@@ -1486,13 +1539,13 @@ async def test_rewind_waits_out_a_run_stopped_while_it_was_waiting() -> None:
     @tool
     async def block_a() -> str:
         """Block until the test releases it."""
-        await release_a.wait()
+        await _finish_through_a_stop(release_a)
         return "a"
 
     @tool
     async def block_b() -> str:
         """Block until the test releases it."""
-        await release_b.wait()
+        await _finish_through_a_stop(release_b)
         return "b"
 
     provider = ScriptedProvider(
@@ -1548,7 +1601,7 @@ async def test_rewind_refuses_when_the_wind_down_outlasts_the_drain() -> None:
     async def block() -> str:
         """Block until the test releases it."""
         started.set()
-        await release.wait()
+        await _finish_through_a_stop(release)
         return "unblocked"
 
     provider = ScriptedProvider([call("block", {}, call_id="c1"), text("end")])

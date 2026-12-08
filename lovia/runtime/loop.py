@@ -1332,9 +1332,10 @@ class RunLoop:
         serial = len({call.id for call in calls}) < len(calls)
         loop = asyncio.get_running_loop()
 
-        def cut() -> None:
-            for task in batch.tasks:
+        def cut() -> None:  # once per task, though it may be called twice
+            for task in batch.tasks[batch.cut :]:
                 task.cancel()
+            batch.cut = len(batch.tasks)
             batch.queue.put_nowait(_Cut())
 
         def on_cancel() -> None:  # any thread; may come after the batch ended
@@ -1426,7 +1427,9 @@ class RunLoop:
             # the tasks then die on their own (best-effort teardown, matching
             # the shield-only-the-terminal-save posture of the run loop).
             unregister()
-            for task in batch.tasks:
+            # Not again those the cut cancelled: a tool finishing a step
+            # after its CancelledError must not lose it to a second one.
+            for task in batch.tasks[batch.cut :]:
                 task.cancel()
             if batch.tasks:
                 await asyncio.gather(*batch.tasks, return_exceptions=True)
@@ -2167,6 +2170,8 @@ class _ToolBatch:
     # A parallel call that put its answer off (RunSuspended): held while the
     # rest of the batch finishes, like a preflight suspension, then raised.
     suspended: RunSuspended | None = None
+    # How many of ``tasks`` a cut already cancelled (a cancelled token).
+    cut: int = 0
 
 
 def _spawn(

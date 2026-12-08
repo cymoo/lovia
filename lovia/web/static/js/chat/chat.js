@@ -2517,17 +2517,25 @@ async function cancelStream() {
   if (_streamAbortController) _streamAbortController.abort();
   const sid = store.sessionId;
   if (sid) {
+    // The stopped run's calls still running: the stop cuts them, and this
+    // page no longer reads their end.
+    const running = [
+      ...(document.getElementById('transcript')?.querySelectorAll('.lv-tool[data-status="running"]') ?? []),
+    ];
+    let res;
     try {
-      await api.cancel(sid);
+      res = await api.cancel(sid);
     } catch {
       return;
     }
-    // The stop cut the calls still running, whose end this page no longer
-    // reads: settle their cards (a reload shows the result the stop saved).
-    if (store.sessionId === sid) {
-      const transcript = document.getElementById('transcript');
-      for (const el of transcript?.querySelectorAll('.lv-tool[data-status="running"]') ?? []) {
-        setToolResult(/** @type {HTMLElement} */ (el), t('tool.stopped'), true, undefined);
+    // Settled as stopped (a reload shows the result the stop saved). A run
+    // that had already ended stopped nothing: its cards wait for a reload.
+    if (!res?.ended) {
+      for (const el of running) {
+        const node = /** @type {HTMLElement} */ (el);
+        if (node.isConnected && node.dataset.status === 'running') {
+          setToolResult(node, t('tool.stopped'), true, undefined);
+        }
       }
     }
     // The run has let go of the chat: the queue pauses now, not when the

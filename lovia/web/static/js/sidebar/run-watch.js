@@ -193,9 +193,14 @@ export function initEventStream() {
   if (typeof EventSource === 'undefined') return; // keep polling instead
   const refresh = () => _list.reload();
   const es = new EventSource(api.eventsUrl());
+  let opened = false;
   es.onopen = () => {
     _eventsLive = true;
     clearTimeout(_pollTimer);
+    // A chat the assistant started in a new folder while the stream was
+    // down: its `session_created` was missed, and with it the folder.
+    if (opened && workspacesOn()) void reloadWorkspaces();
+    opened = true;
     // What changed while the stream was down told no one: the open chat
     // too, which the list drawn next may not carry.
     _checkOpen = true;

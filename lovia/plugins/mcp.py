@@ -516,7 +516,9 @@ class MCPConnection:
                     idempotent=_idempotent(entry),
                 )
             )
-        self._tools = tools
+        # The tool list is part of the cached prompt prefix: a server that
+        # lists in another order next run must not change it.
+        self._tools = sorted(tools, key=lambda t: t.name)
 
     # -- invocation ---------------------------------------------------------- #
     def _make_invoke(

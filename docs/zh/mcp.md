@@ -35,6 +35,9 @@ MCPServerStdio(command="uvx", args=["mcp-server-fetch"], env=None, cwd=None, nam
 MCPServerStreamableHTTP(url="https://mcp.example.com/mcp", headers=None, trust_env=None, name="api")
 ```
 
+旧的 HTTP+SSE 传输已被 MCP 规范弃用，这里不提供：把 `MCPServerStreamableHTTP` 指向
+服务器的 Streamable HTTP 端点（通常是 `/mcp`，不是 `/sse`）。
+
 HTTP 服务器的客户端使用 lovia 的[代理和 TLS 设置](providers.md#网络超时代理tls)：默认经本机代理，
 并遵守它的绕过列表（`LOVIA_HTTP_TRUST_ENV=0` 关闭）；`trust_env=True` / `False` 可以单独决定
 某一个服务器。比如一个公司代理访问不到、而绕过列表里又没写的内网服务器。
@@ -152,6 +155,8 @@ async with server.session() as conn:      # 只打开一次
 - 工具 schema 会规范化成普通 lovia `Tool`（`normalize_schema` 会修补松散 schema）；
   它们会像原生工具一样校验、渲染、截断，并出现在[流式事件](streaming.md)中。服务器上的
   自定义 `result_renderer` 接收原始 `MCPToolResult`；默认渲染是 `render_mcp_content`。
+- **工具按名称排序。** 每个服务器的工具按名称排列，不管服务器发来的顺序如何，所以工具
+  列表——缓存的提示词前缀的一部分——每次 run 都一样。
 - **失败分两类。** 协议层工具失败（服务器返回 `isError`）会以 `[tool error] ...` 渲染给模型，
   让它自我修正，不会抛出。传输/连接失败会抛 `MCPError`（携带 `tool_name`），像普通工具
   异常一样结束该调用。
@@ -170,8 +175,8 @@ async with server.session() as conn:      # 只打开一次
 - **恢复 run 时，被打断的调用只有在服务器给工具标了 `readOnlyHint` 或 `idempotentHint`
   时才会重跑**。两者默认都是 false，和 [`idempotent=`](tools.md#被打断的调用与-idempotent)
   一致。经 `call_mcp_tool` 调用的延迟加载工具不会重跑。
-- **支持范围仅限工具。** MCP 提示词、资源浏览、采样、OAuth 和订阅不在支持范围内；
-  这个插件只做一件事。
+- **支持范围仅限工具。** MCP 提示词、资源浏览、采样、roots、日志、OAuth 和订阅不在
+  支持范围内；这个插件只做一件事。（规范的 2026-07-28 修订已弃用采样、roots 和日志。）
 
 ## 延迟加载大型服务器
 

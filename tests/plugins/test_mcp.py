@@ -290,6 +290,12 @@ async def test_pagination_and_prefix() -> None:
     assert session.list_calls == 2
 
 
+async def test_tools_come_out_in_name_order_whatever_the_server_order() -> None:
+    session = FakeSession(pages=[_page([_tool("c"), _tool("a"), _tool("b")], None)])
+    conn = await _loaded(session)
+    assert [t.name for t in conn.tools()] == ["a", "b", "c"]
+
+
 async def test_include_exclude_filter_on_raw_names() -> None:
     pages = [_page([_tool("a"), _tool("b"), _tool("c")], None)]
     inc = await _loaded(FakeSession(pages=pages), include_tools={"a", "c"})

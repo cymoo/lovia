@@ -37,6 +37,10 @@ MCPServerStdio(command="uvx", args=["mcp-server-fetch"], env=None, cwd=None, nam
 MCPServerStreamableHTTP(url="https://mcp.example.com/mcp", headers=None, trust_env=None, name="api")
 ```
 
+The older HTTP+SSE transport is deprecated by the MCP spec and not offered:
+point `MCPServerStreamableHTTP` at the server's Streamable HTTP endpoint
+(often `/mcp`, not `/sse`).
+
 An HTTP server's client takes lovia's [proxy and TLS settings](providers.md#networking-timeouts-proxies-tls):
 through the machine's proxy, its bypass list kept (`LOVIA_HTTP_TRUST_ENV=0`
 turns it off), and `trust_env=True` / `False` decides for one server — say,
@@ -171,6 +175,9 @@ single MCP session are unsupported; give each concurrent worker its own.
   truncate, and appear in [streaming events](streaming.md) exactly like
   native tools. A custom `result_renderer` on the server receives the raw
   `MCPToolResult`; the default rendering is `render_mcp_content`.
+- **Tools are listed in name order** within each server, whatever order the
+  server sends, so the tool list — part of the cached prompt prefix — stays
+  the same from run to run.
 - **Failures split in two.** A protocol-level tool failure (the server
   answered with `isError`) is rendered back to the model as
   `[tool error] ...` so it can self-correct — not raised. A
@@ -197,8 +204,9 @@ single MCP session are unsupported; give each concurrent worker its own.
   false, as [`idempotent=`](tools.md#interrupted-calls-and-idempotent)
   does. A deferred tool reached through `call_mcp_tool` is never rerun.
 - **Scope is deliberately tools-only.** MCP prompts, resource browsing,
-  sampling, OAuth, and subscriptions are non-goals; the plugin does one
-  thing.
+  sampling, roots, logging, OAuth, and subscriptions are non-goals; the
+  plugin does one thing. (The spec's 2026-07-28 revision deprecates
+  sampling, roots, and logging.)
 
 ## Deferring large servers
 

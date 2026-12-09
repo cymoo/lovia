@@ -500,6 +500,7 @@ def test_list_agents_single() -> None:
             "memory": False,
             "memory_projects": False,
             "goal": False,
+            "start_session": False,
             "context_window": None,
             "model": None,
         }
@@ -1511,6 +1512,7 @@ def test_get_agent_by_name() -> None:
         "memory": False,
         "memory_projects": False,
         "goal": False,
+        "start_session": False,
         "context_window": None,
         "model": None,
     }
@@ -1787,6 +1789,7 @@ def test_build_api_router_is_embeddable() -> None:
             "memory": False,
             "memory_projects": False,
             "goal": False,
+            "start_session": False,
             "context_window": None,
             "model": None,
         }

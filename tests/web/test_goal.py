@@ -189,3 +189,8 @@ def test_lovia_web_serves_it_with_rounds_to_spare(
     assert agent.output_continue_limit == GOAL_ROUNDS == 15
     assert agent_info("lovia", agent).goal
     assert not agent_info("bot", Agent(name="bot", model=ScriptedProvider([]))).goal
+    # Likewise the Scheduling plugin's start_session, which `/worktree` needs.
+    assert agent_info("lovia", agent).start_session
+    assert not agent_info(
+        "bot", Agent(name="bot", model=ScriptedProvider([]))
+    ).start_session

@@ -220,11 +220,39 @@ permission mode) has no command.
 | `/review` | Asks the assistant to review staged and unstaged changes and relevant untracked files, report prioritized findings, and leave files untouched |
 | `/branch` | Branches a new chat off this one |
 | `/goal <goal>` | Sets a goal the assistant keeps working on until it is met. `/goal clear` drops it; `/goal` alone asks where it stands |
+| `/worktree <task>` | Has the assistant make a git worktree of the repository and start a new chat on the task there, so it and this chat don't edit the same files |
 
 A command shows only where it applies (`/review` when the assistant has a
-workspace, `/branch` in a chat that can be branched). Picking one runs it.
+workspace, `/branch` in a chat that can be branched, `/worktree` in a folder
+on this machine where chats may open other folders). Picking one runs it.
 A command wins over a skill of the same name. Your own page can
 [add commands](web-extensions.md#commands).
+
+#### Worktrees
+
+Two chats in one folder edit the same files. `/worktree fix the login
+redirect` gives the task a checkout of its own: the assistant runs
+`git worktree add` — a new branch `lovia/<name>` from the current `HEAD`, in
+`<repository>.worktrees/<name>` beside the repository — and starts a new chat
+there. The folder joins the sidebar like any other: open more chats in it,
+point a scheduled run at it.
+
+- **You approve what it does.** The git command asks like any shell command,
+  and starting a chat in another folder asks once ("always allow in this
+  chat" is offered). In Full access neither asks.
+- **Only committed files come along.** Uncommitted changes, ignored files
+  such as `.env`, and installed dependencies stay in the original folder; the
+  new chat is told so. Ask it to copy or install what it needs.
+- **Getting the work back, and cleaning up, is git.** Ask the assistant to
+  merge the branch or open a pull request, and to remove the worktree when
+  you are done (`git worktree remove`) — lovia keeps no record of worktrees
+  and deletes none. "Remove" on the sidebar folder only takes it off the list.
+- Memory, approvals and project MCP switches are kept per folder, so a
+  worktree starts with none of the original folder's.
+
+The command is a prompt, so the assistant can also be asked in your own
+words, and a remote folder or a read-only chat gets an explanation instead of
+a worktree.
 
 #### Goals
 

@@ -122,6 +122,12 @@ test('a frame settles the request by who decided', () => {
   assert.equal(approvalOutcome({ approved: true, cause: 'user' }), 'approve');
   assert.equal(approvalOutcome({ approved: false, cause: 'user' }), 'deny');
   assert.equal(approvalOutcome({ approved: false, cause: 'cancel' }), 'cancel');
+  // Send now: no stop, the call was left for a newer message.
+  assert.equal(
+    approvalOutcome({ approved: false, cause: 'cancel', superseded: true }),
+    'superseded',
+  );
+  assert.equal(outcomeText('superseded'), 'Not run: a new message came first');
   // The chat's mode, switched while it waited, decides like a person.
   assert.equal(approvalOutcome({ approved: true, cause: 'policy' }), 'approve');
   assert.equal(approvalOutcome({ approved: false, cause: 'policy' }), 'deny');
@@ -131,10 +137,13 @@ test('a frame settles the request by who decided', () => {
 test('the badge names the outcome; only a call that ran gets its own row', () => {
   assert.equal(badgeText('approve'), 'Approved');
   assert.equal(badgeText('auto'), 'Auto-approved');
+  assert.equal(badgeText('superseded'), 'Not run');
   assert.deepEqual(
-    ['approve', 'auto', 'deny', 'cancel'].map(ranAfter),
-    [true, true, false, false],
+    ['approve', 'auto', 'deny', 'cancel', 'superseded'].map(ranAfter),
+    [true, true, false, false, false],
   );
+  // One a newer server sends that this build does not know: a refusal.
+  assert.equal(badgeText(/** @type {any} */ ('later')), 'Denied');
 });
 
 test('a kept outcome reads as the badge the live page drew', () => {
@@ -148,6 +157,10 @@ test('a kept outcome reads as the badge the live page drew', () => {
   assert.equal(rec('deny', { cause: 'user' }).title, '✕ Denied');
   assert.equal(rec('deny', { cause: 'user', reason: 'use a PR' }).title, 'Reason: use a PR');
   assert.equal(rec('cancel', { cause: 'cancel' }).title, 'The run was stopped');
+  assert.equal(
+    rec('superseded', { cause: 'cancel' }).title,
+    'Not run: a new message came first',
+  );
   assert.match(rec('deny', { cause: 'policy' }).title, /permission mode/);
   assert.match(rec('auto', { scopes: ['shell:git push'] }).title, /git push.*allowed/);
   assert.match(rec('auto').title, /^shell is allowed/);

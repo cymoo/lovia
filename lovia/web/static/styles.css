@@ -3250,7 +3250,8 @@ body.lv-view-open #files-btn {
   background: color-mix(in srgb, var(--lv-ok) 10%, transparent);
 }
 .lv-tool-approval.lv-deny,
-.lv-tool-approval.lv-cancel {
+.lv-tool-approval.lv-cancel,
+.lv-tool-approval.lv-superseded {
   color: var(--lv-danger);
   background: color-mix(in srgb, var(--lv-danger) 9%, transparent);
 }

@@ -209,20 +209,22 @@ export function scopeList(scopes) {
 }
 
 /**
- * How a call's approval went: decided by someone (`approve` … `cancel`), or
- * answered by remembered approvals before anyone saw it (`auto`).
- * @typedef {'approve' | 'deny' | 'cancel' | 'auto'} ApprovalOutcome
+ * How a call's approval went: decided by someone (`approve` … `cancel` by a
+ * stop, `superseded` by send now: a new message came first), or answered by
+ * remembered approvals before anyone saw it (`auto`).
+ * @typedef {'approve' | 'deny' | 'cancel' | 'superseded' | 'auto'} ApprovalOutcome
  */
 
 /**
  * How an `approval_resolved` frame settles a request. The chat's permission
  * mode (`policy`: switched while it waited) approves or denies like a person.
  * (One nobody answers in time is not settled: its run suspends on it.)
- * @param {{ approved: boolean, cause: 'user' | 'cancel' | 'policy' }} data
+ * @param {{ approved: boolean, cause: 'user' | 'cancel' | 'policy', superseded?: boolean }} data
  * @returns {ApprovalOutcome}
  */
 export function approvalOutcome(data) {
   if (data.approved) return 'approve';
+  if (data.superseded) return 'superseded';
   return data.cause === 'cancel' ? 'cancel' : 'deny';
 }
 
@@ -231,14 +233,20 @@ const OUTCOME_TEXT = {
   approve: ['approval.badgeApprove', 'approval.approved'],
   deny: ['approval.badgeDeny', 'approval.denied'],
   cancel: ['approval.badgeCancel', 'approval.cancelled'],
+  superseded: ['approval.badgeSuperseded', 'approval.superseded'],
   auto: ['approval.badgeAuto', 'approval.badgeAuto'],
 };
 
+// An outcome this build does not know (a newer server's): read as a denial,
+// which every refusal is, rather than throw while drawing the chat.
+/** @param {ApprovalOutcome} outcome */
+const outcomeKeys = (outcome) => OUTCOME_TEXT[outcome] ?? OUTCOME_TEXT.deny;
+
 /** The badge's word on the tool row ("Approved", "Stopped"). @param {ApprovalOutcome} outcome */
-export const badgeText = (outcome) => t(OUTCOME_TEXT[outcome][0]);
+export const badgeText = (outcome) => t(outcomeKeys(outcome)[0]);
 
 /** The outcome as a sentence, for its tooltip and announcement. @param {ApprovalOutcome} outcome */
-export const outcomeText = (outcome) => t(OUTCOME_TEXT[outcome][1]);
+export const outcomeText = (outcome) => t(outcomeKeys(outcome)[1]);
 
 /** Whether the call ran (so its own tool row appears) or was refused. @param {ApprovalOutcome} outcome */
 export const ranAfter = (outcome) => outcome === 'approve' || outcome === 'auto';

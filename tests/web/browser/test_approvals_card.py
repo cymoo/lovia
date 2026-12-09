@@ -29,6 +29,7 @@ from ._approvals_site import (
     listen,
     model,  # noqa: F401  (a fixture)
     rows,
+    said,
     serving_site,
     shell,
 )
@@ -643,6 +644,35 @@ def test_a_stop_leaves_the_waiting_calls_row_as_stopped(
     expect(badge(rows(page).first)).to_have_text("Stopped")
     expect(rows(page).first.locator(".lv-tool-result")).to_have_text(
         "The run was stopped"
+    )
+
+
+def test_send_now_leaves_the_waiting_call_not_run_not_stopped(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    # The reply to the steer is held, so the announcement is still the card's
+    # when it is read.
+    gate = threading.Event()
+    asked(page, site, model, shell("touch sn.txt"), Turn(text="Read it.", gate=gate))
+    page.fill("#prompt", "wait, not that")
+    page.keyboard.press("Enter")
+    page.locator("#transcript .lv-send-now").click()
+    expect(card(page)).to_have_count(0)
+    hears(page, "Not run: a new message came first")
+    expect(rows(page)).to_have_count(1)
+    expect(badge(rows(page).first)).to_have_text("Not run")
+    gate.set()
+    expect(reply(page)).to_have_text("Read it.")
+    idle(page)
+    assert "The run was stopped" not in said(page)
+    expect(rows(page).first).to_contain_text("a new message arrived")
+    # A reload draws the same badge, from what the server kept.
+    open_app(page, site.url, wait_for_session(page))
+    expect(badge(rows(page).first)).to_have_text("Not run")
+    expect(badge(rows(page).first)).to_have_attribute(
+        "title", "Not run: a new message came first"
     )
 
 

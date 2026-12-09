@@ -650,8 +650,9 @@ class ApprovalOut(BaseModel):
     # keep): a provider may reuse a call id for another call.
     name: str
     arguments: str | None = None
-    # ``auto``: answered by remembered approvals before anyone saw it.
-    outcome: Literal["approve", "deny", "cancel", "auto"]
+    # ``auto``: answered by remembered approvals before anyone saw it;
+    # ``superseded``: denied by send now (cause ``cancel``), the run went on.
+    outcome: Literal["approve", "deny", "cancel", "superseded", "auto"]
     # The frame's ``cause``; null for ``auto``.
     cause: Literal["user", "cancel", "policy"] | None = None
     # A person's reason for a denial; empty otherwise.

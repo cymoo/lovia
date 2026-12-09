@@ -45,7 +45,9 @@ function nameParts(name) {
  * @param {ChromeActions} on
  */
 function headRow(c, on) {
-  // lv-files-overflow: inline on a wide panel, else in the "⋯" menu (files.js).
+  // lv-files-overflow: never drawn in the header — its item in the "⋯" menu
+  // (files.js) stands for it; lv-files-fold-late: inline unless the panel is
+  // narrower than it opens.
   const fold = (/** @type {boolean} */ shown, /** @type {string | false} */ extra = false) =>
     cls('lv-btn-icon', !shown && 'lv-hidden', 'lv-files-overflow', extra);
   const back = markupLabel('files.backToList', 'Back to list');
@@ -97,7 +99,7 @@ function headRow(c, on) {
         html`
           <button
             id="files-diff-toggle"
-            class="lv-btn-icon"
+            class="lv-btn-icon lv-files-overflow"
             aria-pressed=${String(c.toggle.pressed)}
             title=${c.toggle.pressed ? t('files.showWhole') : changes}
             aria-label=${changes}
@@ -165,7 +167,7 @@ function headRow(c, on) {
         </button>
         <button
           id="files-copy"
-          class=${fold(c.copy, 'lv-files-fold-late')}
+          class=${fold(c.copy)}
           title=${t('files.copyContent')}
           aria-label=${markupLabel('files.copyContent', 'Copy file content')}
           type="button"
@@ -230,15 +232,6 @@ function versionBar(bar, on) {
       <span class="lv-files-version-text" title=${bar.text}>${bar.text}</span>
       ${bar.download &&
       html`
-        <a
-          class="lv-btn-icon"
-          href=${bar.download}
-          download=""
-          title=${t('files.download')}
-          aria-label=${t('files.download')}
-        >
-          ${glyph('download', 14)}
-        </a>
         <button class="lv-btn lv-btn-ghost lv-btn-sm" type="button" onClick=${on.restore}>
           ${t('originals.restore')}
         </button>

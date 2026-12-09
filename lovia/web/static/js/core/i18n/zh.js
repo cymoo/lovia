@@ -368,6 +368,7 @@ export const ZH = {
   'files.noMatch': '没有匹配的文件。',
   'files.binary': '二进制文件——无预览。',
   'files.download': '下载',
+  'files.downloadVersion': '下载此版本',
   'files.loadMore': '加载更多',
   'files.showingLines': '显示第 1–{end} 行，共 {total} 行。',
   'files.copyPath': '复制路径',

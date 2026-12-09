@@ -442,6 +442,13 @@ body.lv-sidebar-collapsed .lv-sidebar-nav .lv-nav-glyph {
   font-weight: 650;
   letter-spacing: -0.015em;
   color: var(--lv-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* lovia's own mark; a deployer's favicon or logo takes it away. */
+.lv-sidebar-mark {
+  flex-shrink: 0;
 }
 /* ChatUI(logo=...): sized to the title's line, whatever the file's size. */
 .lv-sidebar-logo {
@@ -6774,9 +6781,9 @@ body.lv-files-resizing {
   width: 28px;
   height: 28px;
 }
-/* Source / line wrap / attach / download (and, narrower still, copy and
-   expand) live in the "⋯" menu until the panel has room for them beside the
-   file's name; then they come back inline. "⋯" always stays (the file's place).
+/* The change / whole file switch, source, line wrap, attach, copy and
+   download live in the "⋯" menu: the header keeps the file's name, its
+   versions and expand. "⋯" always stays (the file's place).
    The header is the container, not the viewer: as the panel turns from flex to
    grid or back around the viewer, Chromium 145 leaves a container's children
    not laid out — a blank file. */
@@ -6786,12 +6793,7 @@ body.lv-files-resizing {
 .lv-files-viewer-actions .lv-files-overflow {
   display: none;
 }
-@container (min-width: 456px) { /* inside the header's padding */
-  .lv-files-viewer-actions .lv-files-overflow:not(.lv-hidden) {
-    display: inline-flex;
-  }
-}
-/* Copy and expand fold only when the panel is narrower than it opens. */
+/* Versions and expand fold only when the panel is narrower than it opens. */
 @container (min-width: 380px) {
   .lv-files-viewer-actions .lv-files-overflow.lv-files-fold-late:not(.lv-hidden) {
     display: inline-flex;
@@ -8239,12 +8241,6 @@ body > .lv-toast-container {
 }
 #files-wrap-toggle.lv-active {
   color: var(--lv-accent);
-}
-/* Pressed reads as pressed, not as a hover: a stronger neutral fill and a hairline. */
-#files-diff-toggle[aria-pressed="true"] {
-  background: var(--lv-surface-3);
-  box-shadow: inset 0 0 0 1px var(--lv-border-strong);
-  color: var(--lv-ink);
 }
 .lv-files-viewer-body.lv-nowrap pre {
   white-space: pre;

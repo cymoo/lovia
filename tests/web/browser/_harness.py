@@ -99,6 +99,13 @@ def new_page(browser: Any) -> Iterator[Any]:
         context.close()
 
 
+def more_action(page: Any, item: str) -> None:
+    """Pick ``item`` in the open file's "⋯" menu: where the viewer keeps the
+    change / whole file switch, line wrap, attach, copy and download."""
+    page.click("#files-more")
+    page.locator(".lv-popup-menu [role^=menuitem]").filter(has_text=item).click()
+
+
 def load(page: Any, url: str) -> None:
     """Open ``url`` and wait for the app's start to be over."""
     page.goto(url, wait_until="domcontentloaded")  # never networkidle: SSE stays open

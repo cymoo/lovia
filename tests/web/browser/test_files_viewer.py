@@ -64,6 +64,7 @@ from ._harness import (  # noqa: E402
     expect,
     held,
     load,
+    more_action,
     new_page,
     server_python,
     serving,
@@ -221,17 +222,18 @@ def test_a_file_git_sees_changed_has_a_diff_toggle_and_others_none(
 ) -> None:
     open_chat(page, site, REPO_CHAT)
     open_file(page, "app.py")  # from the tree: the file, its diff one press away
-    expect(page.locator(TOGGLE)).to_be_visible()
+    expect(page.locator(TOGGLE)).to_have_count(1)  # the switch: in "⋯"
+    expect(page.locator(TOGGLE)).to_be_hidden()
     expect(page.locator(".lv-files-viewer-base")).to_be_visible()
     expect(page.locator("#files-viewer-body")).to_contain_text("x = 2")
     expect(page.locator("#files-viewer-body")).not_to_contain_text("x = 1")
-    page.click(TOGGLE)
+    more_action(page, "Show changes")
     expect(page.locator("#files-viewer-body")).to_contain_text("x = 1")  # removed
     expect(page.locator(TOGGLE)).to_have_attribute("aria-pressed", "true")
     expect(page.locator(UNDO)).to_be_hidden()  # git's file: no versions kept
     open_file(page, "other.txt")
     expect(page.locator("#files-viewer-body")).to_contain_text("the other file")
-    expect(page.locator(TOGGLE)).to_be_hidden()
+    expect(page.locator(TOGGLE)).to_have_count(0)
 
 
 def test_a_late_diff_is_not_drawn_over_the_next_file(page: Any, site: Site) -> None:
@@ -239,7 +241,7 @@ def test_a_late_diff_is_not_drawn_over_the_next_file(page: Any, site: Site) -> N
     release = held(page, "**/api/workspace/diff*")
     open_file(page, "app.py")
     with page.expect_request("**/api/workspace/diff*"):  # asked, and now held
-        page.click(TOGGLE)
+        more_action(page, "Show changes")
     open_file(page, "other.txt")
     expect(page.locator("#files-viewer-body")).to_contain_text("the other file")
     release()
@@ -334,7 +336,7 @@ def test_a_file_git_sees_deleted_has_only_its_diff(page: Any, site: Site) -> Non
     page.click('#files-list .lv-file-row[data-path="gone.txt"]')
     expect(page.locator("#files-viewer-name")).to_have_text("gone.txt")
     expect(page.locator("#files-viewer-body")).to_contain_text("was here")
-    expect(page.locator(TOGGLE)).to_be_hidden()  # only the change: no whole file
+    expect(page.locator(TOGGLE)).to_have_count(0)  # only the change: no whole file
     expect(page.locator("#files-attach")).to_have_class(re.compile(r"\blv-hidden\b"))
     page.click("#files-viewer-back")
     page.click('#files-list .lv-file-row[data-path="app.py"]')
@@ -346,6 +348,6 @@ def test_a_file_git_sees_deleted_has_only_its_diff(page: Any, site: Site) -> Non
     expect(page.locator("#files-attach")).not_to_have_class(
         re.compile(r"\blv-hidden\b")
     )
-    page.click(TOGGLE)
+    more_action(page, "Show the whole file")
     expect(body).to_contain_text("x = 2")
     expect(body).not_to_contain_text("x = 1")

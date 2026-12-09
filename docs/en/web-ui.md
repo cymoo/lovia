@@ -646,8 +646,9 @@ git work tree a folded second group lists the other uncommitted changes
 a *new* mark, *no changes*, or — deleted — its name struck through: for a file this chat
 changed, against what it held before the chat first changed it (below), in
 git or not; else, in git, against the last commit. From Changes a changed file
-opens on its change, with its counts beside its name and a toggle in the
-header to the whole file; from Files it opens whole. A change against the
+opens on its change, with its counts beside its name; **Show the whole
+file** in the header's "⋯" menu switches (the menu also holds line wrap,
+attach, copy and download); from Files it opens whole. A change against the
 last commit says so beside its counts. A new file opens as itself; a deleted
 one has only its change. Git runs on the
 host that holds the files, limited to `git rev-parse`, `git status` and
@@ -666,8 +667,9 @@ tab, go without counts. The clock icon in the viewer's header is the **version
 history**: the original version, the file before each message, before the
 last restore, and in git the **last commit** (its diff, to look at only). Pick
 a version and a bar under the header names it: it shows as the file itself
-would show, or, toggled, its diff against the file now, and the bar offers a
-download, **Restore** (undoable from its notice) and × to go back to now.
+would show, or, switched in "⋯", its diff against the file now; the bar offers
+**Restore** (undoable from its notice) and × to go back to now, and "⋯" its
+download.
 Only a file kept for another folder of the chat asks before it
 is written back. A file only a task wrote is listed under Changes with a
 *Task* mark. A shell command keeps, before it runs, the existing files

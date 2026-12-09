@@ -358,6 +358,7 @@ export const EN = {
   'files.noMatch': 'No files match the filter.',
   'files.binary': 'Binary file — no preview.',
   'files.download': 'Download',
+  'files.downloadVersion': 'Download this version',
   'files.loadMore': 'Load more',
   'files.showingLines': 'Showing lines 1–{end} of {total}.',
   'files.copyPath': 'Copy path',

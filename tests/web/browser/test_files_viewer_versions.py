@@ -36,6 +36,7 @@ from ._harness import (
     browser,  # noqa: F401  (a fixture)
     expect,
     held,
+    more_action,
 )
 
 pytestmark = pytest.mark.browser
@@ -117,8 +118,8 @@ def test_a_late_diff_is_not_drawn_once_the_whole_file_is_back(
     expect(page.locator(BODY)).to_contain_text("x = 2")
     release = held(page, "**/api/workspace/diff*")
     with page.expect_request("**/api/workspace/diff*"):
-        page.click("#files-diff-toggle")
-    page.click("#files-diff-toggle")  # back before it came
+        more_action(page, "Show changes")
+    more_action(page, "Show the whole file")  # back before it came
     expect(page.locator("#files-diff-toggle")).to_have_attribute(
         "aria-pressed", "false"
     )
@@ -163,9 +164,10 @@ def test_the_version_bar_is_a_status_naming_the_version(page: Any, site: Site) -
     bar = page.locator(BAR)
     expect(bar).to_have_attribute("role", "status")
     expect(bar).to_contain_text("Original version")
-    expect(bar.get_by_role("link", name="Download")).to_have_attribute(
-        "href", re.compile(r"/api/originals/content\?.*download=1")
-    )
+    expect(bar.get_by_role("link")).to_have_count(0)  # its download: in "⋯"
+    with page.expect_download() as got:
+        more_action(page, "Download this version")
+    assert re.search(r"/api/originals/content\?.*download=1", got.value.url)
     expect(page.locator(HISTORY)).to_have_attribute("aria-haspopup", "menu")
     bar.get_by_role("button", name="Back to now").click()
     expect(bar).to_have_count(0)

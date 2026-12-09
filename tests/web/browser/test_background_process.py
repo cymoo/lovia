@@ -41,6 +41,7 @@ from ._harness import (
     expect,
     held,
     load,
+    more_action,
     new_page,
 )
 
@@ -205,7 +206,7 @@ def test_copy_command_copy_log_and_download(page: Any, site: Site) -> None:
     page.locator(INFO).get_by_role("button", name="Copy command").click()
     expect(page.locator(".lv-toast")).to_contain_text("Content copied")
     expect_clipboard(page, command)
-    page.click("#files-copy")  # the viewer's own Copy: the log
+    more_action(page, "Copy content")  # the viewer's own Copy: the log
     expect_clipboard(page, "alpha\nbeta\n")
     href = page.get_attribute("#files-download", "href") or ""
     assert href.endswith(f"/api/sessions/{chat}/processes/{proc['process_id']}/log")

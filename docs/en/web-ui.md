@@ -622,7 +622,7 @@ narrow for it), the Background tab how many things run.
 
 A reply that wrote files ends with a card naming them — what its
 `write_file` and `edit_file` calls changed, in order (a change made by a shell
-command isn't counted). Each row carries the lines this reply changed in the
+command isn't counted, nor a file outside the project, like a scratch file). Each row carries the lines this reply changed in the
 file (up to the next reply that changed it, if one did; a binary or too-large
 file has none) and opens the file here, on its change from before this reply;
 **View changes** opens the Changes tab, with the card's sum. **Undo** in the

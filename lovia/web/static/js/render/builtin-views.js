@@ -29,6 +29,7 @@ const TOOLS = {
   // A listing (list_versions) restores nothing: the default line.
   restore_file: ['toolview.restoreFile', (a) => (a.list_versions ? null : str(a.path))],
   view_image: ['toolview.viewImage', (a) => str(a.path)],
+  describe_image: ['toolview.describeImage', (a) => str(a.path)],
   // `.` is the workspace root, as an omitted path is: the bare label for both.
   list_files: ['toolview.listFiles', (a) => str(a.path)?.replace(/^\.\/?$/, '') ?? ''],
   grep_files: ['toolview.grepFiles', (a) => quoted(a.pattern)],

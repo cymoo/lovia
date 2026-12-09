@@ -306,6 +306,7 @@ export const ZH = {
   'toolview.editFile': '编辑文件',
   'toolview.restoreFile': '还原文件',
   'toolview.viewImage': '查看图片',
+  'toolview.describeImage': '描述图片',
   'toolview.listFiles': '列出文件',
   'toolview.grepFiles': '搜索文件',
   'toolview.shell': '运行命令',

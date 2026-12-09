@@ -297,6 +297,7 @@ export const EN = {
   'toolview.editFile': 'Edit file',
   'toolview.restoreFile': 'Restore file',
   'toolview.viewImage': 'View image',
+  'toolview.describeImage': 'Describe image',
   'toolview.listFiles': 'List files',
   'toolview.grepFiles': 'Search files',
   'toolview.shell': 'Run command',

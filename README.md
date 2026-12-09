@@ -102,19 +102,12 @@ the directory you started from; `lovia web ~/code/app` picks another.
 *A profile charted in the chat, the fix it wrote, and on the right what is
 still running in the background: two tasks and two commands.*
 
-- **It works in your folders.** It reads and edits files, runs commands (one
-  that outlives its timeout carries on in the background), searches the web, keeps a plan, and hands independent work to background
-  subagents. When a subagent reports or messages mid-run, or a background
-  command exits, the chat
-  picks the work up again on its own (one stopped at its turn or budget limit
-  waits for your message, and reads them with it). A subagent's own chat is
-  view-only, and its commands stop when its run ends. Editing or regenerating
-  an earlier message stops the subagents and background commands the removed
-  turns started. `/goal` holds it to a goal until that
-  is met; `/worktree` starts a task in a git worktree of its own, so two
-  chats don't edit the same files. The Files panel shows the folder beside the chat, and the files the
-  chat changed under the message that changed them; ⌘P (Ctrl+P) goes to any
-  file in it.
+- **It works in your folders.** It reads and edits files, runs commands,
+  searches the web, keeps a plan, and hands independent work to background
+  subagents — when one reports, or a background command exits, the chat picks
+  the work up again on its own. `/goal` holds it to a goal until that is met;
+  `/worktree` starts a task in a git worktree of its own. The Files panel
+  shows the folder beside the chat, and the files each message changed.
 - **Many projects at once.** Chats are grouped by workspace. Each has its own
   folder, model and permission mode — on this machine, an SSH host, or in a
   container.

@@ -143,14 +143,18 @@ async def _chat_root(deps: RouterDeps, ctx: RunContext[Any]) -> str | None:
     idempotent=True,
     description=(
         "List the user's chats, most recent first (pinned ones lead): id, "
-        "title, workspace and last activity. Filter by text in the title, "
-        "by workspace, or look among the archived chats. Use an id with "
-        "read_chat to see what was said."
+        "title, workspace and last activity. Filter by text: chats whose "
+        "title has it come first, then those where the user or the assistant "
+        "said it, each with a piece of what was said. Filter by workspace, "
+        "or look among the archived chats. Use an id with read_chat to see "
+        "what was said."
     ),
 )
 async def list_chats(
     ctx: RunContext[Any],
-    query: Annotated[str, "Text the title contains; empty lists every chat."] = "",
+    query: Annotated[
+        str, "Text in the title or what was said; empty lists every chat."
+    ] = "",
     workspace: Annotated[
         str | None,
         "Only chats of this workspace: its root or name, as list_workspaces shows it.",
@@ -197,7 +201,8 @@ def _chat_line(meta: ChatMeta, names: dict[str, str], current: str | None) -> st
         facts.append("archived")
     if meta.id == current:
         facts.append("this chat")
-    return f"- {meta.id}: {meta.title or '(untitled)'} ({'; '.join(facts)})"
+    line = f"- {meta.id}: {meta.title or '(untitled)'} ({'; '.join(facts)})"
+    return f"{line}\n  said: {meta.snippet}" if meta.snippet else line
 
 
 @tool(

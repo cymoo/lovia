@@ -91,7 +91,7 @@ function Row({ row, on }) {
       onContextMenu=${contextMenu(menu, s.id)}
     >
       <button
-        class="lv-session-main"
+        class=${row.snippet ? 'lv-session-main lv-said' : 'lv-session-main'}
         type="button"
         title=${rowTip(s, row.waiting, t)}
         onClick=${() => on.open(s.id)}
@@ -105,6 +105,12 @@ function Row({ row, on }) {
         `}
         ${row.agent && html`<span class="lv-session-agent">${row.agent}</span>`}
         <${RowEnd} row=${row} />
+        ${row.snippet &&
+        html`
+          <span class="lv-session-snippet">
+            ${row.snippet.map((p) => (p.hit ? html`<mark>${p.text}</mark>` : p.text))}
+          </span>
+        `}
       </button>
       <button
         class="lv-session-more"

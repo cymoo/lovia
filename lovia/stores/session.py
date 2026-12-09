@@ -26,6 +26,9 @@ append-only:
   truncated, kept tool-consistent, and loses its per-run ``meta`` (carried
   context state computed after content that no longer exists must not leak
   back in).
+
+Both can also ``search_text`` — find the sessions whose user or assistant text
+contains a query (read-only, also outside the protocol).
 """
 
 from __future__ import annotations
@@ -33,9 +36,13 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import re
 import time
 from collections import defaultdict
+from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from ..session import Segment, Session
@@ -146,6 +153,71 @@ def _rewind_split(
     return kept, boundary, total - kept_total
 
 
+@dataclass(frozen=True)
+class TextMatch:
+    """A session whose user or assistant text contains a search query (see
+    ``search_text``), with a short piece of that text around the match."""
+
+    session_id: str
+    snippet: str
+
+
+# A snippet starts this many characters before the match and runs this long:
+# a narrow sidebar row still shows the match, even in CJK text.
+_SNIPPET_BEFORE = 12
+_SNIPPET_WIDTH = 96
+# Markdown that reads as noise on one plain line: code ticks, emphasis
+# stars, table pipes. Dropped around the match, never from the match itself.
+_MARKUP = re.compile(r"[`*|]+")
+
+
+def _said(entry: Any) -> str:
+    """What a person or the model said in a stored entry: a user input's text
+    parts or an assistant's text. Everything else — system prompts,
+    reasoning, tool calls and results, image data — is "" and never matches."""
+    if not isinstance(entry, dict):
+        return ""
+    kind, content = entry.get("type"), entry.get("content")
+    if kind == "assistant_text" or (kind == "input" and entry.get("role") == "user"):
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "\n".join(
+                p["text"]
+                for p in content
+                if isinstance(p, dict)
+                and p.get("type") == "text"
+                and isinstance(p.get("text"), str)
+            )
+    return ""
+
+
+def _snippet_in(entries: list[Any], pattern: re.Pattern[str]) -> str | None:
+    """A snippet around the match in the latest entry whose text has one."""
+    for entry in reversed(entries):
+        text = _said(entry)
+        if (m := pattern.search(text)) is None:
+            continue
+        lo = max(0, m.start() - _SNIPPET_BEFORE)
+        if lo <= 4:
+            lo = 0
+        elif gap := re.search(r"\s", text[lo : m.start()]):
+            lo += gap.end()  # start on a word, not inside one
+        hi = max(m.end(), lo + _SNIPPET_WIDTH)
+        around = (
+            _MARKUP.sub(" ", text[lo : m.start()]),
+            _MARKUP.sub(" ", text[m.end() : hi]),
+        )
+        piece = " ".join(f"{around[0]}{m.group()}{around[1]}".split())
+        return ("…" if lo else "") + piece + ("…" if hi < len(text) else "")
+    return None
+
+
+def _validate_search_args(limit: int) -> None:
+    if limit < 0:
+        raise ValueError("limit must be >= 0")
+
+
 class InMemorySession(Session):
     """A :class:`~lovia.session.Session` that keeps per-run segments in a dict."""
 
@@ -234,6 +306,36 @@ class InMemorySession(Session):
             else:
                 self._segments.pop(session_id, None)
             return removed
+
+    async def search_text(
+        self,
+        query: str,
+        *,
+        session_ids: Collection[str] | None = None,
+        limit: int = 50,
+    ) -> list[TextMatch]:
+        """Sessions whose user or assistant text contains ``query``, ignoring
+        case: at most ``limit``, the most recently started session first, and
+        only among ``session_ids`` if given. Same contract as
+        :meth:`SQLiteSession.search_text`."""
+        _validate_search_args(limit)
+        if not query.strip() or not limit:
+            return []
+        pattern = re.compile(re.escape(query), re.IGNORECASE)
+        wanted = set(session_ids) if session_ids is not None else None
+        async with self._lock:
+            found: list[TextMatch] = []
+            for sid in reversed(self._segments):
+                if wanted is not None and sid not in wanted:
+                    continue
+                for seg in reversed(self._segments[sid]):
+                    entries = [entry_to_dict(e) for e in seg.entries]
+                    if (snippet := _snippet_in(entries, pattern)) is not None:
+                        found.append(TextMatch(sid, snippet))
+                        break
+                if len(found) >= limit:
+                    break
+            return found
 
 
 _SESSION_SCHEMA = """
@@ -408,5 +510,61 @@ class SQLiteSession(SQLiteStore, Session):
                 for row in rows[next_row:]:
                     conn.execute("DELETE FROM session_runs WHERE id = ?", (row[0],))
                 return removed
+
+        return await self._run(_impl)
+
+    async def search_text(
+        self,
+        query: str,
+        *,
+        session_ids: Collection[str] | None = None,
+        limit: int = 50,
+    ) -> list[TextMatch]:
+        """Sessions whose user or assistant text contains ``query``, ignoring
+        case: at most ``limit``, the one with the latest matching run first,
+        and only among ``session_ids`` if given.
+
+        Each match carries a snippet around the match in its latest such
+        entry. Tool calls and results, reasoning, system prompts and image
+        data are not searched. No index: runs are scanned newest first and
+        the scan stops at ``limit`` sessions.
+        """
+        _validate_search_args(limit)
+        wanted = set(session_ids) if session_ids is not None else None
+        if not query.strip() or not limit or wanted == set():
+            return []
+        pattern = re.compile(re.escape(query), re.IGNORECASE)
+        # A cheap first cut in SQL: the text sits in the column as json.dumps
+        # wrote it, so look for the query in that same form. LIKE folds case
+        # for ASCII only, and a line break may join two text parts that the
+        # column holds apart: such a query skips the cut rather than miss.
+        where, params = "", tuple[str, ...]()
+        if "\n" not in query and not any(
+            not c.isascii() and c.lower() != c.upper() for c in query
+        ):
+            encoded = json.dumps(query, ensure_ascii=False)[1:-1]
+            like = "%" + re.sub(r"([\\%_])", r"\\\1", encoded) + "%"
+            where, params = "WHERE entries_json LIKE ? ESCAPE '\\' ", (like,)
+
+        def _impl() -> list[TextMatch]:
+            found: list[TextMatch] = []
+            seen: set[str] = set()
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT session_id, entries_json FROM session_runs "
+                    f"{where}ORDER BY id DESC",
+                    params,
+                )
+                for sid, entries_json in rows:
+                    if sid in seen or (wanted is not None and sid not in wanted):
+                        continue
+                    snippet = _snippet_in(json.loads(entries_json), pattern)
+                    if snippet is None:
+                        continue
+                    seen.add(sid)
+                    found.append(TextMatch(sid, snippet))
+                    if len(found) >= limit:
+                        break
+            return found
 
         return await self._run(_impl)

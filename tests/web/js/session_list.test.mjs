@@ -13,6 +13,7 @@ import {
   firstLoaded,
   focusAfter,
   groupView,
+  hitRuns,
   labelView,
   listBody,
   listed,
@@ -30,6 +31,7 @@ function input(over = {}) {
     chats: [],
     groups: null,
     searching: false,
+    query: '',
     archived: false,
     view: 'groups',
     canAdd: true,
@@ -68,6 +70,8 @@ test('the draw key: an equal snapshot draws the same; what a row or a group show
     { hasMore: true },
     { agents: true },
     { now: new Date(2026, 5, 16, 0, 0) },
+    { chats: [chat('a', { snippet: 'said here' })] },
+    { query: 'said' },
   ];
   for (const over of changes) {
     assert.notEqual(drawKey({ ...base(), ...over }), drawKey(base()), JSON.stringify(Object.keys(over)));
@@ -154,6 +158,43 @@ test('one list: Pinned, then dates; a lone date has no heading', () => {
   assert.deepEqual(rowIds(listBody(input({ chats: [chat('a', { pinned: true })] }))), [
     '# nav.group.pinned', 'a',
   ]);
+});
+
+test('a search: title matches by date, then the chats it was said in under their own heading', () => {
+  const chats = [
+    chat('titled'),
+    chat('said', { snippet: '…the Port is 5432', updated_at: ago(1) }),
+    chat('said too', { snippet: 'port', pinned: true }),
+  ];
+  const body = listBody(input({ chats, searching: true, query: 'port' }));
+  assert.deepEqual(rowIds(body), [
+    '# nav.group.today', 'titled',
+    '# nav.group.said', 'said', 'said too',
+  ]);
+  assert.equal(body.items[1].snippet, null);
+  assert.deepEqual(body.items[3].snippet, [
+    { text: '…the ', hit: false },
+    { text: 'Port', hit: true },
+    { text: ' is 5432', hit: false },
+  ]);
+  // Only matches in what was said: they still have their heading.
+  assert.deepEqual(rowIds(listBody(input({ chats: chats.slice(1, 2), searching: true }))), [
+    '# nav.group.said', 'said',
+  ]);
+});
+
+test('hit runs: every match in any case, the query taken literally', () => {
+  assert.deepEqual(hitRuns('a.b A.B', 'a.b'), [
+    { text: 'a.b', hit: true },
+    { text: ' ', hit: false },
+    { text: 'A.B', hit: true },
+  ]);
+  assert.deepEqual(hitRuns('axb', 'a.b'), [{ text: 'axb', hit: false }]);
+  assert.deepEqual(hitRuns('端口 5432', '端口'), [
+    { text: '端口', hit: true },
+    { text: ' 5432', hit: false },
+  ]);
+  assert.deepEqual(hitRuns('text', ''), [{ text: 'text', hit: false }]);
 });
 
 test('one list names folders only where chats work in folders; Load more follows the window', () => {

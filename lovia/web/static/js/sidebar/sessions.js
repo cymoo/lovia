@@ -98,6 +98,7 @@ export async function loadSessions(query = sessionSearch?.value.trim() ?? '') {
       api.listRuns().catch(() => null),
     ]);
     if (seq !== _loadSeq) return;
+    _listQuery = grouped ? '' : query;
     _hasMore = !grouped && sessions.length > _flatLimit;
     store.sessions = grouped ? sessions : sessions.slice(0, _flatLimit);
     // The live runs the dots draw from, and the notices for the ones that
@@ -133,6 +134,9 @@ function scheduleMidnightRender() {
 let _label = /** @type {HTMLElement | null | undefined} */ (undefined);
 // What the list was last drawn from (drawKey).
 let _drawn = '';
+// The search the listed chats answer: their snippets mark it, not what the
+// box says while the next load is on its way.
+let _listQuery = '';
 
 /** The listed rows' chat ids, in the order drawn. @returns {string[]} */
 function rowIds() {
@@ -297,6 +301,7 @@ function renderSessions() {
     chats,
     groups: sidebarGroups(chats),
     searching: !!sessionSearch?.value.trim(),
+    query: _listQuery,
     archived: _showArchived,
     view: sidebarView(),
     canAdd: canAddWorkspace(),

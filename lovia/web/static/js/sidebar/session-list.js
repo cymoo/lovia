@@ -20,6 +20,7 @@ export const GROUP_STEP = 10;
  * @property {SidebarGroup[] | null} groups `chats` by folder (sidebarGroups); null where
  *   chats don't work in folders of their own.
  * @property {boolean} searching A filter is on.
+ * @property {string} query The search `chats` answer ('' for none): their snippets mark it.
  * @property {boolean} archived The view menu shows the archive.
  * @property {'groups' | 'flat'} view Where chats work in folders: a group per folder, or one list.
  * @property {boolean} canAdd More folders may be opened.
@@ -43,7 +44,11 @@ export const GROUP_STEP = 10;
  * @property {'fork' | 'schedule' | null} mark
  * @property {string | null} agent
  * @property {'age' | 'archived' | 'folder' | null} end
+ * @property {HitRun[] | null} snippet What was said where a search found it in
+ *   the chat's messages, not its title.
  */
+
+/** @typedef {{ text: string, hit: boolean }} HitRun */
 
 /**
  * @typedef {object} GroupView
@@ -81,8 +86,9 @@ export function drawKey(input) {
     input.now.toDateString(), // the date groups move at midnight
     input.chats.map((s) => [
       s.id, s.title ?? '', s.updated_at, !!s.pinned, s.agent ?? '', s.origin_kind ?? '',
-      s.workspace_root ?? '', !!s.archived, s.processes_running ?? 0,
+      s.workspace_root ?? '', !!s.archived, s.processes_running ?? 0, s.snippet ?? '',
     ]),
+    input.query,
     input.groups?.map((g) => [g.key, g.label, g.kind, g.collapsed, g.workspace?.id ?? null, g.chats.length]),
     input.searching, input.archived, input.view, input.canAdd, input.hasMore,
     [...input.shown], input.openId, [...input.running].sort(),
@@ -154,7 +160,29 @@ export function rowView(s, input, { age = false, folder = false } = {}) {
         : folder && s.workspace_root
           ? 'folder'
           : null,
+    snippet: s.snippet ? hitRuns(s.snippet, input.query) : null,
   };
+}
+
+/**
+ * `text` in runs, each occurrence of `query` (any case, as the server
+ * matched it) a hit.
+ * @param {string} text @param {string} query @returns {HitRun[]}
+ */
+export function hitRuns(text, query) {
+  if (!query) return [{ text, hit: false }];
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+  /** @type {HitRun[]} */
+  const runs = [];
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    const start = m.index ?? 0;
+    if (start > at) runs.push({ text: text.slice(at, start), hit: false });
+    runs.push({ text: m[0], hit: true });
+    at = start + m[0].length;
+  }
+  if (at < text.length) runs.push({ text: text.slice(at), hit: false });
+  return runs;
 }
 
 /**
@@ -237,9 +265,11 @@ export function listBody(input) {
       text: input.searching ? 'nav.noMatches' : input.archived ? 'nav.noArchived' : 'nav.noChats',
     };
   }
-  // The server sorts pinned first, then by recency: each heading is one run of rows.
-  const groupOf = (/** @type {any} */ s) => (s.pinned ? 'pinned' : dateBucket(s.updated_at, input.now));
-  const headed = new Set(chats.map(groupOf)).size > 1 || chats.some((s) => s.pinned);
+  // The server sorts pinned first, then by recency: each heading is one run of
+  // rows. A search's matches in what was said follow its title matches.
+  const groupOf = (/** @type {any} */ s) =>
+    s.snippet ? 'said' : s.pinned ? 'pinned' : dateBucket(s.updated_at, input.now);
+  const headed = new Set(chats.map(groupOf)).size > 1 || chats.some((s) => s.pinned || s.snippet);
   /** @type {(RowView | { heading: string })[]} */
   const items = [];
   let prev = null;

@@ -63,6 +63,9 @@ async def test_workspaces_and_chats(tmp_path: Path, dirs: tuple[Path, Path]) -> 
     await store.rename_workspace(other_root, "Tides")
     await store.upsert("a", agent="bot", title="tide tables", workspace_root=other_root)
     await store.upsert("b", agent="bot", title="moon phases", workspace_root=other_root)
+    await store.session.append(
+        "b", [AssistantTextEntry(content="A spring tide comes at full moon.")]
+    )
     await store.upsert("c", agent="bot", title="old tides", workspace_root=other_root)
     await store.set_archived("c", True)
     await store.upsert("t", agent="bot", title="a task", parent_id="a")
@@ -87,8 +90,12 @@ async def test_workspaces_and_chats(tmp_path: Path, dirs: tuple[Path, Path]) -> 
     assert [line.split(":")[0] for line in by_name.splitlines()] == ["- b", "- a"]
     assert archived.splitlines()[0].startswith("- c: old tides (")
     assert "archived" in archived
-    # A title search leaves the archived ones out unless asked.
-    assert [line.split(":")[0] for line in searched.splitlines()] == ["- a"]
+    # A search leaves the archived ones out unless asked: the title match
+    # first, then the chat it was said in, with what was said.
+    titled, said, snippet = searched.splitlines()
+    assert titled.startswith("- a: tide tables (")
+    assert said.startswith("- b: moon phases (")
+    assert snippet == "  said: A spring tide comes at full moon."
 
 
 async def test_read_chat_shows_text_only(

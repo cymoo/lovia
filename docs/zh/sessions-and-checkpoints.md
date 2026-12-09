@@ -48,7 +48,7 @@ Runner 写入每个 segment 时都会记录用时：`meta["timing"]` 为 `{"star
 ### 维护
 
 除 `Session` protocol 已定义的 `clear()` 外，内置存储还允许在两种维护场景下修改已有数据。
-下面两项能力不属于 protocol，自定义存储无需实现。
+下面几项能力（包括只读的 `search_text`）不属于 protocol，自定义存储无需实现。
 
 长期使用的 session 可能积累大量旧工具输出。可用 `trim_tool_results` 回收空间：
 
@@ -74,6 +74,19 @@ removed = await session.rewind("u1", keep_entries=12)
 回退后的 transcript 不一致。`keep_entries=0` 会清空 session；切点位于末尾或超过末尾时
 不做任何操作。若被回退的运行仍留有 checkpoint，也应一并删除，否则后续恢复会重新写入
 已经撤销的尾部内容。
+
+`search_text` 找出用户或助手的文字中含有某个查询词（不区分大小写）的 session。它只读，
+是 [Web UI](web-ui.md) 搜索对话的底层操作：
+
+```python
+matches = await session.search_text("port 5432", limit=50)
+# [TextMatch(session_id="u1", snippet="…listens on port 5432"), …]
+```
+
+`SQLiteSession` 中，最近一次命中的运行越新，session 越靠前（`InMemorySession` 按 session
+开始的先后，新的在前）；`session_ids` 把搜索限定在这些 session 里。
+system prompt、推理、工具调用和结果都不参与搜索。它不建索引，而是从最新的运行往回扫，
+凑够 `limit` 个 session 就停。自定义 `Session` 同样可以不实现它，没有时 Web UI 只搜对话标题。
 
 自定义 `Session` 可以选择实现 `rewind`。只要按上述语义实现
 `async rewind(session_id, *, keep_entries) -> int`，[Web UI](web-ui.md) 就会提供“编辑后重发”和

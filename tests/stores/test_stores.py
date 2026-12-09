@@ -9,9 +9,11 @@ from typing import Callable
 
 import pytest
 
+from lovia.parts import ImagePart, TextPart
 from lovia.transcript import (
     AssistantTextEntry,
     InputEntry,
+    ReasoningEntry,
     ToolCallEntry,
     ToolResultEntry,
 )
@@ -276,6 +278,122 @@ async def test_trim_validates_arguments(trim_session) -> None:
         await trim_session.trim_tool_results("u1", keep_chars=-1)
     with pytest.raises(ValueError, match="keep_runs"):
         await trim_session.trim_tool_results("u1", keep_runs=-1)
+
+
+async def test_search_text_finds_what_was_said_and_nothing_else(trim_session) -> None:
+    s = trim_session
+    await s.append(
+        "said",
+        [
+            InputEntry(role="system", content="Hidden prompt about zebras"),
+            InputEntry(
+                role="user",
+                content=[
+                    TextPart("Where is the Zebra crossing?"),
+                    ImagePart(data="ZEBRAzebra", mime_type="image/png"),
+                ],
+            ),
+            ReasoningEntry(content="thinking about zebras"),
+            ToolCallEntry(
+                call_id="c1", name="zebra_lookup", arguments='{"q": "zebra"}'
+            ),
+            ToolResultEntry(call_id="c1", output="zebra results"),
+            AssistantTextEntry(content="Near the station."),
+        ],
+        run_id="r0",
+    )
+    await s.append(
+        "tools",
+        [
+            InputEntry(role="user", content="look it up"),
+            ToolCallEntry(call_id="c1", name="zebra_lookup", arguments="{}"),
+            ToolResultEntry(call_id="c1", output="zebra results"),
+            AssistantTextEntry(content="done"),
+        ],
+        run_id="r0",
+    )
+
+    (hit,) = await s.search_text("zebra")
+    assert hit.session_id == "said"
+    assert hit.snippet == "Where is the Zebra crossing?"
+    # What the system, reasoning, tools and image data say never matches.
+    assert await s.search_text("hidden prompt") == []
+    assert await s.search_text("thinking") == []
+    assert await s.search_text("results") == []
+    assert await s.search_text("ZEBRAzebra") == []
+    assert [m.session_id for m in await s.search_text("STATION")] == ["said"]
+
+
+async def test_search_text_snippet_cuts_around_the_match(trim_session) -> None:
+    s = trim_session
+    text = "x" * 50 + " the\n\nneedle " + "y" * 200
+    await s.append("a", [AssistantTextEntry(content=text)], run_id="r0")
+    (hit,) = await s.search_text("needle")
+    assert hit.snippet.startswith("…")
+    assert hit.snippet.endswith("…")
+    # Whitespace runs fold to one space; the match is near the front.
+    assert "the needle" in hit.snippet
+    assert hit.snippet.index("needle") < 20
+
+
+async def test_search_text_snippet_drops_markdown_around_the_match(
+    trim_session,
+) -> None:
+    s = trim_session
+    table = "| tool | what |\n|---|---|\n| `shell` | **port** and `a|b` |"
+    await s.append("a", [AssistantTextEntry(content=table)], run_id="r0")
+    (hit,) = await s.search_text("port")
+    assert hit.snippet == "…port and a b"
+    (hit,) = await s.search_text("`a|b`")
+    assert "`a|b`" in hit.snippet
+
+
+async def test_search_text_latest_first_within_limit_and_ids(trim_session) -> None:
+    s = trim_session
+    for sid in ("a", "b", "c"):
+        await s.append(
+            sid, [InputEntry(role="user", content=f"note {sid}")], run_id="r0"
+        )
+    # A later run of "a" mentions it again: "a" is now the latest match.
+    await s.append("a", [AssistantTextEntry(content="another note")], run_id="r1")
+
+    matches = await s.search_text("note")
+    if isinstance(s, SQLiteSession):
+        assert [m.session_id for m in matches] == ["a", "c", "b"]
+        assert matches[0].snippet == "another note"
+    assert {m.session_id for m in matches} == {"a", "b", "c"}
+    assert len(await s.search_text("note", limit=2)) == 2
+    assert [m.session_id for m in await s.search_text("note", session_ids={"b"})] == [
+        "b"
+    ]
+    assert await s.search_text("note", session_ids=()) == []
+    assert await s.search_text("note", limit=0) == []
+    assert await s.search_text("  ") == []
+    with pytest.raises(ValueError, match="limit"):
+        await s.search_text("note", limit=-1)
+
+
+@pytest.mark.parametrize(
+    "said", ['say "hi"', "back\\slash", "100% sure", "snake_case", "two\nlines"]
+)
+async def test_search_text_takes_the_query_literally(trim_session, said: str) -> None:
+    s = trim_session
+    await s.append("a", [InputEntry(role="user", content=f"I {said} now")], run_id="r0")
+    await s.append(
+        "b", [InputEntry(role="user", content="nothing like it")], run_id="r0"
+    )
+    assert [m.session_id for m in await s.search_text(said)] == ["a"]
+
+
+async def test_search_text_ignores_case_beyond_ascii_and_spans_text_parts(
+    trim_session,
+) -> None:
+    s = trim_session
+    await s.append("a", [AssistantTextEntry(content="À l'École du soir")], run_id="r0")
+    parts = [TextPart("first line"), TextPart("second line")]
+    await s.append("b", [InputEntry(role="user", content=parts)], run_id="r0")
+    assert [m.session_id for m in await s.search_text("école")] == ["a"]
+    assert [m.session_id for m in await s.search_text("line\nsecond")] == ["b"]
 
 
 async def test_sqlite_trim_rolls_back_partial_writes_on_error() -> None:

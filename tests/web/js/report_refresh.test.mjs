@@ -19,8 +19,11 @@ function fixture() {
   const fetched = [];
   const listeners = new Map();
   const handlers = {};
+  const streams = [];
+  const folders = { reloads: 0 };
   class FakeEventSource {
     static CLOSED = 2;
+    constructor() { streams.push(this); }
     addEventListener(name, fn) { (handlers[name] ??= []).push(fn); }
   }
   const emitted = [];
@@ -38,6 +41,8 @@ function fixture() {
     icon: () => '',
     currentView: () => null,
     canAddWorkspace: () => false,
+    workspacesOn: () => true,
+    reloadWorkspaces: async () => { folders.reloads += 1; },
     renderOrigin: () => {},
     t: (key) => key,
     toast: () => {},
@@ -58,8 +63,16 @@ function fixture() {
     for (const fn of handlers.session_appended) fn({ data: JSON.stringify({ session_id: id }) });
   };
   const runEnd = (sessionId) => listeners.get('run-end')({ sessionId });
-  return { store, fetched, appended, runEnd, handlers, emitted };
+  return { store, fetched, appended, runEnd, handlers, emitted, stream: streams[0], folders };
 }
+
+test('a reconnect reloads the folders: a chat started in a new one was missed', () => {
+  const f = fixture();
+  f.stream.onopen();
+  assert.equal(f.folders.reloads, 0); // the first open: the page just loaded them
+  f.stream.onopen();
+  assert.equal(f.folders.reloads, 1);
+});
 
 test('every lifecycle event is handed on to window.lovia, after the page handled it', () => {
   const f = fixture();

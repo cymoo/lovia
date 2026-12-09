@@ -76,6 +76,32 @@ def test_a_late_change_list_is_not_drawn_over_the_next_chat_in_its_folder(
         expect(page.locator(STAT)).to_have_text("+2")
 
 
+def test_a_late_change_map_a_cards_diff_asked_for_is_not_kept_in_the_next_chat(
+    page: Any, site: Site
+) -> None:
+    load(page, f"{site.url}?session={CHAT}")
+    if page.get_attribute("#files-btn", "aria-expanded") == "true":
+        page.click("#files-btn")
+    mine = f"**/api/workspace/changes?*session_id={CHAT}*"
+    asked: list[Any] = []
+    page.on("request", lambda r: "/workspace/changes" in r.url and asked.append(r))
+    release = held(page, mine)
+    # From a closed panel: the panel's list, and the change map the diff waits on.
+    page.locator("#transcript .lv-changed .lv-changed-path").filter(
+        has_text="report.md"
+    ).click()
+    for _ in range(500):  # both asked with CHAT's files before the switch
+        if len(asked) >= 2:
+            break
+        page.wait_for_timeout(10)
+    assert len(asked) >= 2, "the card's diff asked for no change map"
+    switch_chat(page, OTHER)  # the same folder
+    expect(page.locator(STAT)).to_have_text("+2")  # its own map
+    with nothing_newer(page, f"**/api/workspace/changes?*session_id={OTHER}*"):
+        release()  # CHAT's map, which nothing asked after it would put right
+        expect(page.locator(STAT)).to_have_text("+2")
+
+
 def test_the_next_chats_list_says_loading_not_that_it_changed_nothing(
     page: Any, site: Site
 ) -> None:

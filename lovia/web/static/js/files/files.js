@@ -595,6 +595,9 @@ function updateStat() {
 let _mapSeq = 0;
 let _mapBusy = false; // an ask is out: what wants another waits for it
 let _mapAgain = false;
+// Whose change map an answer is: the chat's too, as a change list is one chat's
+// files (`viewingScope` leaves the chat out on purpose).
+const mapScope = () => `${store.sessionId}|${viewingScope()}`;
 async function refreshChangeMap() {
   if (_mapBusy) {
     _mapAgain = true;
@@ -605,15 +608,15 @@ async function refreshChangeMap() {
     do {
       _mapAgain = false;
       const seq = ++_mapSeq;
-      const scope = viewingScope();
+      const scope = mapScope();
       let changes;
       try {
         changes = await fetchChanges();
       } catch {
         continue; // the map stays as it was: at worst a tab missing, as before
       }
-      // A newer ask, another agent or folder, or the Changes tab took over.
-      if (seq !== _mapSeq || scope !== viewingScope() || state.mode === 'changes') continue;
+      // A newer ask, another chat, agent or folder, or the Changes tab took over.
+      if (seq !== _mapSeq || scope !== mapScope() || state.mode === 'changes') continue;
       applyChangeMap(changes);
     } while (_mapAgain);
   } finally {
@@ -2290,10 +2293,10 @@ export function initFiles() {
     // The change map decides whether there is a diff to open on: a panel
     // that was closed may not have it yet.
     if (view === 'diff' && !state.changes.has(path)) {
-      const scope = viewingScope();
+      const scope = mapScope();
       try {
         const changes = await fetchChanges();
-        if (scope === viewingScope()) applyChangeMap(changes);
+        if (scope === mapScope()) applyChangeMap(changes);
       } catch {
         /* opens on what is known */
       }

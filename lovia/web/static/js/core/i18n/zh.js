@@ -88,7 +88,6 @@ export const ZH = {
   'composer.skills': '技能',
   'composer.commands': '命令',
   'composer.slash': '命令和技能',
-  'command.review': '审查未提交的改动，不修改文件',
   'command.branch': '从这个对话分出一个新对话',
   'command.goal': '定一个目标，助手会一直做到达成为止',
   'command.goalArgument': '目标，或 clear',

@@ -83,7 +83,6 @@ export const EN = {
   'composer.skills': 'Skills',
   'composer.commands': 'Commands',
   'composer.slash': 'Commands and skills',
-  'command.review': 'Review uncommitted changes without editing files',
   'command.branch': 'Branch a new chat off this one',
   'command.goal': 'Set a goal the assistant works on until it is met',
   'command.goalArgument': 'The goal, or clear',

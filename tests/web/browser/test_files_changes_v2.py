@@ -387,10 +387,15 @@ def test_the_switch_is_in_the_more_menu_and_says_what_it_does(
     toggle = page.locator(TOGGLE)
     expect(page.locator(f"{BODY} .lv-diff-line").first).to_be_visible()
     expect(toggle).to_be_hidden()  # not in the header
-    more_action(page, "Show the whole file")
+    more = page.locator("#files-more")
+    more.focus()
+    page.keyboard.press("Enter")
+    item = page.locator(".lv-popup-menu [role^=menuitem]")
+    item.filter(has_text="Show the whole file").press("Enter")
     expect(toggle).to_have_attribute("aria-pressed", "false")
     expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)
     expect(page.locator(BODY)).to_contain_text("B")
+    expect(more).to_be_focused()  # the keyboard stays, to switch back from
     more_action(page, "Show changes")
     expect(toggle).to_have_attribute("aria-pressed", "true")
     expect(page.locator(f"{BODY} .lv-diff-line").first).to_be_visible()

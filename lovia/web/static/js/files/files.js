@@ -1881,7 +1881,11 @@ function openMore(anchor) {
     items.push({
       label: t(diff ? 'files.showWhole' : 'files.showChanges'),
       icon: icon(diff ? 'file-text' : 'file-diff', { size: 15 }),
-      onSelect: chromeActions.toggleDiff,
+      // The item went with the menu: "⋯" takes the keyboard, to switch back from.
+      onSelect: () => {
+        chromeActions.toggleDiff();
+        if (focusGone()) anchor.focus();
+      },
     });
   }
   if (f && folded('files-md-toggle')) {

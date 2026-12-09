@@ -81,7 +81,9 @@ Skills("./skills", filter=lambda meta: "internal" not in meta.extra.get("tags", 
 - **`usage_rules`** replaces the default usage block appended after the
   index; pass `""` to omit rules entirely. The default block includes the
   [`/name`](#calling-a-skill-by-name) rule, so a custom one drops it unless
-  it says the same.
+  it says the same. To add a rule rather than replace them, extend
+  `DEFAULT_USAGE_RULES` (`from lovia.plugins.skills import DEFAULT_USAGE_RULES`):
+  `usage_rules=DEFAULT_USAGE_RULES + "\n- Load at most one skill per reply."`.
 - **`filter`** (any `SkillFilter` — a predicate) receives each skill's
   `SkillMetadata` (`name`, `description`, `extra`) and returns `True` to
   keep it. It is a real boundary, not cosmetics: a filtered-out skill is

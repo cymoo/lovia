@@ -56,12 +56,13 @@ grant the skill directory via ``Workspace.local(readable=...)`` so running
 them doesn't trip outside-root approval.
 """
 
-from .catalog import SkillCatalog, SkillFilter
+from .catalog import DEFAULT_USAGE_RULES, SkillCatalog, SkillFilter
 from .model import Skill, SkillMetadata, SkillNotFoundError, SkillsError
 from .plugin import Skills
 from .source import DirectorySkillSource, SkillSource
 
 __all__ = [
+    "DEFAULT_USAGE_RULES",
     "DirectorySkillSource",
     "Skill",
     "SkillCatalog",

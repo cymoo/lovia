@@ -188,6 +188,11 @@ Skills load from two places; each skill is a subdirectory with a `SKILL.md`
   would name a different directory in every chat (an old `.agents/skills`
   entry in a saved file is dropped: it loads anyway).
 
+A chat on a remote workspace loads the global skills from the server's disk,
+while its tools run on the host, so a skill's files are out of their reach:
+the chat's skill rules tell the model to read them with `read_skill_file`, and
+to copy a bundled script onto the host before running it (#824).
+
 The pane lists only the global directories, with what each contributes —
 discovered skills, parse problems, shadowed duplicates — and a directory that
 does not exist is simply skipped, so a stale entry never prevents the server

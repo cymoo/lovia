@@ -75,6 +75,8 @@ Skills("./skills", filter=lambda meta: "internal" not in meta.extra.get("tags", 
   会记录日志并跳过。
 - **`usage_rules`** 会替换索引后的默认使用规则；传 `""` 可以完全省略规则。默认规则里包含
   [`/名字`](#按名字调用-skill) 这一条，自定义规则如果没有写同样的意思，就不再有这条约定。
+  只想加一条、保留默认规则时，在 `DEFAULT_USAGE_RULES`（`from lovia.plugins.skills import DEFAULT_USAGE_RULES`）
+  后面追加：`usage_rules=DEFAULT_USAGE_RULES + "\n- 每次回复最多加载一个 Skill。"`。
 - **`filter`**（任意 `SkillFilter` 谓词）接收每个 Skill 的 `SkillMetadata`
   （`name`、`description`、`extra`），返回 `True` 表示保留。它会切实限制可见范围，而非仅作展示：
   被过滤掉的 Skill 不会出现在索引中，也无法通过工具加载。

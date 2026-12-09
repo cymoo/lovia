@@ -18,6 +18,7 @@ from typing import Any, Literal, cast, get_args
 from ..agent import Agent, InstructionsFn
 from ..exceptions import UserError
 from ..plugins import Memory, Plugin, Skills, Subagents, Todo
+from ..plugins.skills import DEFAULT_USAGE_RULES
 from ..providers import Provider, provider_from_string, supports_vision
 from ..reliability import RetryPolicy
 from ..run_context import RunContext
@@ -388,14 +389,26 @@ def project_agent(
     )
 
 
-def _with_skills(agent: Agent[Any], dirs: list[Path]) -> list[Plugin]:
+def _with_skills(
+    agent: Agent[Any], dirs: list[Path], usage_rules: str | None = None
+) -> list[Plugin]:
     """``agent``'s plugins with its skills read from ``dirs`` instead: ahead
     of the others, after the workspace (which stays first)."""
     plugins: list[Plugin] = [p for p in agent.plugins if not isinstance(p, Skills)]
     if dirs:
         first = bool(plugins) and plugins[0] is workspace_of(agent)
-        plugins.insert(1 if first else 0, Skills(*dirs))
+        plugins.insert(1 if first else 0, Skills(*dirs, usage_rules=usage_rules))
     return plugins
+
+
+REMOTE_SKILL_RULES = (
+    DEFAULT_USAGE_RULES
+    + "\n- Skills are stored on the machine lovia runs on, not on the host"
+    " your tools run on: a skill's `path` is not reachable from your tools."
+    " Read skill files with `read_skill_file`. To run a bundled script, copy"
+    " it and the files it uses onto the host with your file tools first; a"
+    " script that needs programs the host lacks will not run there."
+)
 
 
 def remote_agent(agent: Agent[Any], config: WebConfig) -> Agent[Any]:
@@ -403,12 +416,14 @@ def remote_agent(agent: Agent[Any], config: WebConfig) -> Agent[Any]:
     for the CLI. The served agent was built for the launch directory; a
     project on another machine gets neither that directory's ``AGENTS.md``
     nor its skills. It gets the configured prompt with its own ``AGENTS.md``
-    files (:func:`remote_instructions`), and the global skill directories —
-    the skills plugin reads this machine's disk, so the project's own stay
-    unloaded (#405)."""
+    files (:func:`remote_instructions`), and the global skill directories,
+    with :data:`REMOTE_SKILL_RULES`: the skills plugin reads this machine's
+    disk, so the host's tools can't reach a skill's files, and the project's
+    own skills stay unloaded (#824)."""
+    dirs = resolve_skills_dirs(config.skills, quiet=True)
     return agent.clone(
         instructions=remote_instructions(config.assistant.instructions),
-        plugins=_with_skills(agent, resolve_skills_dirs(config.skills, quiet=True)),
+        plugins=_with_skills(agent, dirs, REMOTE_SKILL_RULES),
     )
 
 

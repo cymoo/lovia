@@ -401,10 +401,16 @@ class RunStatusData(TypedDict):
     status: LiveStatus
 
 
-class SessionCreatedData(TypedDict):
+class _SessionCreatedRequired(TypedDict):
     session_id: str
     agent: str | None
     title: str | None
+
+
+class SessionCreatedData(_SessionCreatedRequired, total=False):
+    # Set when the chat was started in a directory that may be new to the
+    # folder list (``start_session(workspace=)``): the page reloads the list.
+    workspace_root: str
 
 
 class SessionRetitledData(TypedDict):

@@ -273,7 +273,7 @@ every server and have no flag.
 | `run_started` | `{session_id, run_id, agent, source}` |
 | `run_finished` | `{session_id, run_id, status, error, source}` — `error` is a [run error](#run-errors), `null` for a run that completed or suspended |
 | `run_status` | `{session_id, run_id, status}` — a live run started (`blocked_on_approval`) or stopped (`running`) waiting on an approval, or started or stopped waiting on an `ask_human` question (`status` stays `running`); `GET /api/runs` carries the request and `waits_on` |
-| `session_created` | `{session_id, agent, title}` |
+| `session_created` | `{session_id, agent, title, workspace_root?}` — `workspace_root` is there when the agent started the chat in another directory (`start_session(workspace=)`), which may be new to the folder list |
 | `session_retitled` | `{session_id, title}` — `title` is `null` once it was cleared |
 | `session_updated` | `{session_id, pinned, archived}` — the chat was pinned, unpinned, archived or brought back |
 | `session_deleted` | `{session_ids, all}` — chats were deleted: one with its tasks (`session_ids`), or every chat (`all: true`, `session_ids` empty) |

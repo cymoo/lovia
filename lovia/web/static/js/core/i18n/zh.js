@@ -245,6 +245,7 @@ export const ZH = {
   'approval.remembered': '已记住 {scopes}',
   'approval.scopeRead': '读取 {path}',
   'approval.scopeWrite': '写入 {path}',
+  'approval.scopeStartElsewhere': '在其他文件夹开始对话',
   'approval.badgeApprove': '已允许',
   'approval.badgeDeny': '已拒绝',
   'approval.badgeCancel': '已停止',

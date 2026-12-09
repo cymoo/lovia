@@ -909,7 +909,7 @@ function noteRemembered(id, text) {
   if (row) setApprovalBadge(row, entry);
 }
 
-/** @param {{ id: string, approved: boolean, cause: 'user' | 'cancel' | 'policy' }} data */
+/** @param {{ id: string, approved: boolean, cause: 'user' | 'cancel' | 'policy', superseded?: boolean }} data */
 function resolveApproval(data) {
   // The server's word: a click's failed send (its response lost after the
   // server acted) must not offer this request again.

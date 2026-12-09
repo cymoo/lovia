@@ -621,9 +621,10 @@ class GrantRow:
 
 
 #: How a call's approval was settled, as its tool row's badge says it:
-#: decided (``approve``, ``deny``, ``cancel`` by a stop) or answered by
-#: remembered approvals before anyone saw it (``auto``).
-ApprovalOutcome = Literal["approve", "deny", "cancel", "auto"]
+#: decided (``approve``, ``deny``, ``cancel`` by a stop, ``superseded`` by send
+#: now: a new message came first) or answered by remembered approvals before
+#: anyone saw it (``auto``).
+ApprovalOutcome = Literal["approve", "deny", "cancel", "superseded", "auto"]
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 from lovia import Agent, tool  # noqa: E402
+from lovia.approvals import Approval  # noqa: E402
 from lovia.runtime.tool_calls import CUT_FOR_MESSAGE  # noqa: E402
 from lovia.tools import HumanChannel, ask_human  # noqa: E402
 from lovia.transcript import InputEntry, ToolResultEntry  # noqa: E402
@@ -115,16 +116,23 @@ async def test_send_now_is_refused_where_it_cannot_act() -> None:
         await asyncio.wait_for(task, timeout=5)
 
 
-@pytest.mark.asyncio
-async def test_a_card_nobody_answered_goes_as_a_stops_does() -> None:
+def _deploy() -> Any:
     @tool(permission="ask")
     async def deploy() -> str:
         """Deploy."""
         return "deployed"
 
+    return deploy
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("then_stop", [False, True])
+async def test_a_card_nobody_answered_is_superseded_not_stopped(
+    then_stop: bool,
+) -> None:
     provider = ScriptedProvider([call("deploy", {}, call_id="c1"), text("ok")])
     store = ChatStore.in_memory()
-    agent = Agent(name="bot", model=provider, tools=[deploy])
+    agent = Agent(name="bot", model=provider, tools=[_deploy()])
     app = _app(agent, store=store)
     async with _client(app) as ac:
         task, lines = _spawn(
@@ -135,18 +143,68 @@ async def test_a_card_nobody_answered_goes_as_a_stops_does() -> None:
         # Twice before the run wakes (another tab, say): still the first's.
         ctrl = app.state.deps.supervisor.get("s1")
         assert ctrl.send_now("steer-1") and ctrl.send_now("steer-1")
+        if then_stop:
+            # A stop after send now settled the card: the card stays send
+            # now's (a new message did come first), the run stops.
+            ctrl.cancel_run(user=True)
         await asyncio.wait_for(task, timeout=5)
         await _wait_run(ac, "s1", gone=True)
+        history = (await ac.get("/api/sessions/s1")).json()
 
     frames = _parse_sse("\n".join(lines))
     (settled,) = [d for e, d in frames if e == "approval_resolved"]
-    assert settled == {"id": "c1", "approved": False, "cause": "cancel"}
+    assert settled == {
+        "id": "c1",
+        "approved": False,
+        "cause": "cancel",
+        "superseded": True,
+    }
     (row,) = await store.list_approvals("s1")
-    assert row.outcome == "cancel"
-    entries = await store.session.load("s1")
-    (result,) = [e for e in entries if isinstance(e, ToolResultEntry)]
-    assert NOT_APPROVED_FOR_MESSAGE in str(result.output)
-    assert "wait, not prod" in str(provider.calls[1])
+    assert (row.outcome, row.cause) == ("superseded", "cancel")
+    assert history["approvals"]["c1"]["outcome"] == "superseded"
+    if not then_stop:
+        entries = await store.session.load("s1")
+        (result,) = [e for e in entries if isinstance(e, ToolResultEntry)]
+        assert NOT_APPROVED_FOR_MESSAGE in str(result.output)
+        assert "wait, not prod" in str(provider.calls[1])
+
+
+@pytest.mark.asyncio
+async def test_a_stop_on_a_card_still_reads_stopped_and_a_claim_stays_a_persons() -> (
+    None
+):
+    """A stop's own card is ``cancel``; a card a person already denied keeps
+    their denial and reason when a stop lands before the run wakes."""
+    for claimed in (False, True):
+        provider = ScriptedProvider([call("deploy", {}, call_id="c1"), text("ok")])
+        store = ChatStore.in_memory()
+        agent = Agent(name="bot", model=provider, tools=[_deploy()])
+        app = _app(agent, store=store)
+        async with _client(app) as ac:
+            task, lines = _spawn(
+                ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"}
+            )
+            await _wait_run(ac, "s1", status="blocked_on_approval")
+            deps = app.state.deps
+            ctrl = deps.supervisor.get("s1")
+            if claimed:
+                # The person's answer and the stop in one loop turn: the
+                # waiter wakes only after both.
+                assert deps.approvals.claim("s1", "c1")
+                await deps.approvals.resolve("s1", "c1", Approval(False, "not today"))
+            ctrl.cancel_run(user=True)
+            await asyncio.wait_for(task, timeout=5)
+            await _wait_run(ac, "s1", gone=True)
+
+        frames = _parse_sse("\n".join(lines))
+        (settled,) = [d for e, d in frames if e == "approval_resolved"]
+        cause = "user" if claimed else "cancel"
+        assert settled == {"id": "c1", "approved": False, "cause": cause}
+        (row,) = await store.list_approvals("s1")
+        assert (row.outcome, row.cause) == (
+            ("deny", "user") if claimed else ("cancel", "cancel")
+        )
+        assert row.reason == ("not today" if claimed else "")
 
 
 @pytest.mark.asyncio

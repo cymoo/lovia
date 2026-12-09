@@ -587,6 +587,55 @@ async def test_cancel_during_the_grant_lookup_does_not_park_the_run(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("then_stop", [False, True])
+@pytest.mark.parametrize("hit", [False, True])
+async def test_send_now_during_the_grant_lookup_supersedes_the_call(
+    tmp_path: Path, then_stop: bool, hit: bool
+) -> None:
+    # Send now before the card: nobody is asked, and the call reads "not run:
+    # a new message came first" — unless a stop came too, which wins. Granted
+    # or not: the call does not run, so it is not "auto-approved" either.
+    store = ChatStore.in_memory()
+    agent = _agent(tmp_path, call("push", {}, call_id="c1"), text("ok"))
+    app = _app(agent, store=store)
+    looking = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_has(*args, **kwargs):
+        looking.set()
+        await release.wait()
+        return hit
+
+    store.has_grants = slow_has  # type: ignore[method-assign]
+    async with _client(app) as ac:
+        task, lines = _spawn(
+            ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"}
+        )
+        await asyncio.wait_for(looking.wait(), timeout=5)
+        await ac.post(
+            "/api/chat/inject",
+            json={"session_id": "s1", "message": "not yet", "id": "steer-1"},
+        )
+        ctrl = app.state.deps.supervisor.get("s1")
+        assert ctrl.send_now("steer-1")
+        if then_stop:
+            ctrl.cancel_run(user=True)
+        release.set()
+        await asyncio.wait_for(task, timeout=5)
+        await _wait_run(ac, "s1", gone=True)
+    assert _frames(lines, "approval_required") == []
+    settled = _frames(lines, "approval_resolved")
+    rows = await store.list_approvals("s1")
+    if then_stop:
+        assert settled == [] and rows == []
+    else:
+        assert settled == [
+            {"id": "c1", "approved": False, "cause": "cancel", "superseded": True}
+        ]
+        assert [(r.outcome, r.cause) for r in rows] == [("superseded", "cancel")]
+
+
+@pytest.mark.asyncio
 async def test_cancel_during_a_claimed_approval_keeps_the_grant(tmp_path: Path) -> None:
     # The claim is the moment the user's decision is accepted: a cancel that
     # lands while the grant is being written still stops the run, but the

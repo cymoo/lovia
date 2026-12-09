@@ -26,6 +26,8 @@ test('built-ins offer review in a workspace and branch in a branchable chat', as
   const sent = [];
   const branches = [];
   let chat = null;
+  const folders = { canAdd: true, root: '/repo' };
+  const toasts = [];
   const commands = evaluate(
     ['core/registry.js', 'chat/composer/commands.js', 'chat/composer/builtin-commands.js'],
     ['initBuiltinCommands', 'listCommands', 'runCommand'],
@@ -35,6 +37,10 @@ test('built-ins offer review in a workspace and branch in a branchable chat', as
       openChat: () => chat,
       sendText: async (message) => { sent.push(message); },
       forkChat: async (id) => { branches.push(id); },
+      toast: (text) => { toasts.push(text); },
+      canAddWorkspace: () => folders.canAdd,
+      composerRoot: () => folders.root,
+      isRemote: (root) => root.includes('://'),
     },
   );
   const offered = () => Array.from(commands.listCommands(), (command) => command.name);
@@ -68,6 +74,27 @@ test('built-ins offer review in a workspace and branch in a branchable chat', as
   assert.match(sent[0], /^Goal: every test passes\n\nRecord this goal with update_goal/);
   assert.match(sent[1], /mark it cancelled with update_goal/);
   assert.match(sent[2], /^Read the current goal with get_goal/);
+
+  // `/worktree` where the assistant can start chats, chats may open other
+  // folders, and this one's is on this machine.
+  store.agents[1].start_session = true;
+  assert.deepEqual(offered(), ['review', 'branch', 'goal', 'worktree']);
+  folders.canAdd = false;
+  assert.deepEqual(offered(), ['review', 'branch', 'goal']);
+  folders.canAdd = true;
+  folders.root = 'ssh://box/srv/app';
+  assert.deepEqual(offered(), ['review', 'branch', 'goal']);
+  folders.root = '/repo';
+  sent.length = 0;
+  await commands.runCommand('worktree', 'fix the login redirect', chat.id);
+  assert.match(sent[0], /^Do not start on the task below yourself/);
+  assert.match(sent[0], /git worktree add -b lovia\/<name> "<top>\.worktrees\/<name>" HEAD/);
+  assert.match(sent[0], /Never reuse a name/);
+  assert.match(sent[0], /\n\nTask: fix the login redirect$/);
+  // No task: nothing is sent, and the reason is a toast.
+  await commands.runCommand('worktree', '', chat.id);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(toasts, ['command.worktreeNeedsTask']);
 });
 
 test('a name is typed after a slash: lower-case, digits and dashes', () => {

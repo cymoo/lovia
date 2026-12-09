@@ -56,6 +56,9 @@ class AgentInfo(BaseModel):
     memory_projects: bool = False
     # True when the agent carries a Goal plugin (the page offers ``/goal``).
     goal: bool = False
+    # True when the agent can start chats of its own — it carries the
+    # Scheduling plugin's ``start_session`` (the page offers ``/worktree``).
+    start_session: bool = False
     # The model's context window in tokens (server override > agent policy >
     # provider-advertised), or None when unknown — the UI's context ring
     # shows itself only when this is set.

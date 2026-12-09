@@ -42,6 +42,7 @@ elsewhere would be a way around "outside the workspace asks".
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from dataclasses import dataclass
@@ -62,6 +63,8 @@ from .sse import SessionCreatedData
 from .store import ChatStore, ScheduleRow
 from .titles import provisional_title
 from .workspaces import ChatBinding, WorkspaceRef, own_root
+
+log = logging.getLogger(__name__)
 
 _DESCRIPTION = (
     "Schedule a run to execute later, after a delay, or on a recurring basis: "
@@ -409,20 +412,25 @@ def _local_dir(workspace: str | None) -> Path | None:
 def _start_permission(args: dict[str, Any], ctx: RunContext[Any]) -> Verdict:
     """Ask before a chat starts in a directory other than this run's.
 
-    Not asked: no ``workspace``, the run's own, one the tool refuses anyway —
-    and any, where the run's shell is not asked either (it reaches that
-    directory already, so a prompt here would protect nothing). The grant
-    covers every directory, for the chat: the prompt names the one at hand.
+    Not asked: no ``workspace``, the run's own, one the tool refuses anyway
+    (so nobody is asked about a start that cannot happen) — and any, where
+    the run's shell is not asked either: it reaches that directory already,
+    so a prompt here would protect nothing. That holds only for a run on this
+    machine; a shell on another host or in a container reaches nothing here,
+    however freely it runs. The grant covers every directory, for the chat:
+    the prompt names the one at hand.
     """
     where = _local_dir(args.get("workspace"))
-    if where is None:
-        return Verdict("allow")
-    ws = ctx.workspace
-    if ws is not None and ws.policy.shell_default == "allow":
-        return Verdict("allow")
     deps = RUN_SERVER.get()
-    here = deps.run_snapshot(ctx.session_id) if deps is not None else None
+    if where is None or deps is None or deps.workspace_switch is None:
+        return Verdict("allow")
+    here = deps.run_snapshot(ctx.session_id)
     if here is not None and here.root == where.as_posix():
+        return Verdict("allow")
+    root = here.root if here is not None else None
+    local = root is not None and not WorkspaceRef.parse(root).remote
+    ws = ctx.workspace
+    if local and ws is not None and ws.policy.shell_default == "allow":
         return Verdict("allow")
     return Verdict(
         "ask",
@@ -569,7 +577,12 @@ def _make_start_tool() -> Tool:
         created = SessionCreatedData(session_id=sid, agent=agent_key, title=shown)
         if elsewhere is not None and binding.root is not None:
             # Listed like a directory a person's new chat is the first to use.
-            await deps.store.touch_workspace(binding.root)
+            # The chat runs by now: a failed write here must not read as a
+            # failed start, which the model would try again.
+            try:
+                await deps.store.touch_workspace(binding.root)
+            except Exception:  # noqa: BLE001 — bookkeeping after the start
+                log.warning("couldn't list %s as a folder", binding.root, exc_info=True)
             created["workspace_root"] = binding.root
         deps.emit("session_created", created)
         return {"session_id": sid, "title": shown, "status": "started"}

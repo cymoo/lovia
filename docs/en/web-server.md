@@ -615,8 +615,9 @@ mode: a git worktree the agent just made, another project. It takes
 that allows; a remote location, a relative path, or a call from a task's chat
 is refused. This one asks first, with "always allow in this chat" on offer,
 because a chat's file tools write its own directory without asking — except
-in a mode whose shell runs unasked (Full access), which reaches that
-directory anyway.
+in a mode whose shell runs unasked (Full access) on this machine, which
+reaches that directory anyway. A chat on another host or in a container is
+always asked.
 
 ## Introspection
 

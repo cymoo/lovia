@@ -891,9 +891,12 @@ def test_start_permission_asks_only_for_another_directory(tmp_path) -> None:
     from lovia.workspace import WorkspacePolicy
 
     here = tmp_path.resolve().as_posix()
-    server = SimpleNamespace(run_snapshot=lambda sid: ChatBinding(here, None))
 
-    def verdict(workspace, policy=None):
+    def verdict(workspace, policy=None, *, root=here, switch=True):
+        server = SimpleNamespace(
+            run_snapshot=lambda sid: ChatBinding(root, None),
+            workspace_switch=object() if switch else None,
+        )
         ctx = _ctx()
         ctx.workspace = SimpleNamespace(policy=policy or WorkspacePolicy.coding())
         token = RUN_SERVER.set(server)
@@ -911,4 +914,12 @@ def test_start_permission_asks_only_for_another_directory(tmp_path) -> None:
     # One grant for the chat; the prompt named the directory.
     assert asked.scopes == ("start_session:elsewhere",)
     # A shell that already goes anywhere unasked: a prompt would protect nothing.
-    assert verdict(str(tmp_path / "other"), WorkspacePolicy.trusted()).action == "allow"
+    other = str(tmp_path / "other")
+    assert verdict(other, WorkspacePolicy.trusted()).action == "allow"
+    # ...which a shell on another host does not: however freely it runs
+    # there, it reaches nothing on this machine.
+    remote = verdict(other, WorkspacePolicy.trusted(), root="ssh://box/srv/app")
+    assert remote.action == "ask"
+    # Where chats can't move the tool refuses: nobody is asked about a start
+    # that cannot happen.
+    assert verdict(other, switch=False).action == "allow"

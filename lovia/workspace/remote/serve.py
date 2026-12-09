@@ -244,6 +244,8 @@ class _Server:
                 params["name"],
                 params["data"],
                 params["mtime"],
+                temp=params["temp"],
+                last=params["last"],
             )
         if method == "open":
             opened = LocalWorkspaceSession(**params)
@@ -368,7 +370,8 @@ def _attachments_folder(chat: str) -> Path:
 
 # A put in progress writes here first. No attachment name starts with a dot.
 _PUTTING = ".put-"
-# A put's temp file older than this was left by one that never finished.
+# A put's temp file untouched this long was left by one that never finished:
+# each piece of a put in progress writes to it.
 _ABANDONED = 3600.0
 
 
@@ -414,26 +417,56 @@ def _real(folder: Path) -> str:
     return folder.resolve().as_posix()
 
 
-def attachments_put(chat: str, name: str, data: bytes, mtime: float) -> None:
-    """Write one copy into ``chat``'s folder here, replacing a stale one
-    whole (a temp file renamed over it — a reader never sees half), stamped
-    with the original's ``mtime``."""
+def _plain_name(name: str) -> str:
     if name in ("", ".", "..") or "/" in name or "\\" in name or "\0" in name:
         raise ValueError(f"not a file name: {name!r}")
+    return name
+
+
+def attachments_put(
+    chat: str,
+    name: str,
+    data: bytes,
+    mtime: float,
+    *,
+    temp: str | None = None,
+    last: bool = True,
+) -> str | None:
+    """Write one copy into ``chat``'s folder here, replacing a stale one
+    whole (a temp file renamed over it — a reader never sees half), stamped
+    with the original's ``mtime``.
+
+    A large copy comes in pieces, so that other requests on the connection
+    go through between them: each piece but the ``last`` returns the temp
+    file's name, which the next passes as ``temp`` to append to. A put that
+    never finishes leaves its temp file to :func:`attachments_list`."""
+    _plain_name(name)
     folder = _attachments_folder(chat)
-    folder.mkdir(mode=0o700, exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=folder, prefix=_PUTTING)
+    if temp is None:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        fd, path = tempfile.mkstemp(dir=folder, prefix=_PUTTING)
+    else:
+        if not _plain_name(temp).startswith(_PUTTING):
+            raise ValueError(f"not a put in progress: {temp!r}")
+        path = str(folder / temp)
+        # No O_CREAT: a temp file cleaned away meanwhile must fail the put,
+        # not restart it from this piece and land a copy missing its head.
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
     try:
         with os.fdopen(fd, "wb") as out:
             out.write(data)
-        os.replace(temp, folder / name)
+        if last:
+            os.replace(path, folder / name)
     except BaseException:
         with contextlib.suppress(OSError):
-            os.unlink(temp)
+            os.unlink(path)
         raise
+    if not last:
+        return os.path.basename(path)
     # Stamped once in place: a temp file dated back to the original's mtime
     # would look abandoned to a listing that runs meanwhile, which removes it.
     os.utime(folder / name, (mtime, mtime))
+    return None
 
 
 def main() -> None:

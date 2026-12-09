@@ -450,6 +450,33 @@ def test_a_host_that_lost_its_copies_gets_them_back(remote_chat, host_tmp) -> No
     assert (folder / "a.txt").read_bytes() == b"original"
 
 
+def test_a_large_attachment_goes_to_the_host_in_pieces(
+    remote_chat, host_tmp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One message per piece, so the host's connection carries other requests
+    # between them — not one line holding the whole file (#403).
+    from lovia.workspace.remote import host
+
+    monkeypatch.setattr(host, "_PUT_PIECE", 1000)
+    sent: list[tuple[str, int]] = []
+    write = host._Connection._write
+
+    def spy(self, message):
+        if message.get("method") == "attachments_put":
+            params = message["params"]["$dict"]
+            sent.append((params["temp"] is None, params["last"]))
+        write(self, message)
+
+    monkeypatch.setattr(host._Connection, "_write", spy)
+    c, sid, _there = remote_chat
+    blob = b"".join(b"%d,%d\n" % (i, i * i) for i in range(250))[:2500]
+    assert _send_upload(c, sid, "a.csv", blob).status_code == 200
+    assert sent == [(True, False), (False, False), (False, True)]
+    folder = _host_copies(host_tmp, sid)
+    assert (folder / "a.csv").read_bytes() == blob
+    assert [p.name for p in folder.iterdir()] == ["a.csv"]
+
+
 async def test_an_original_unreadable_here_is_not_the_hosts_fault(
     places, host_tmp, monkeypatch: pytest.MonkeyPatch
 ) -> None:

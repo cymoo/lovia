@@ -59,6 +59,52 @@ def test_a_puts_leftover_is_no_copy(host_tmp: Path) -> None:
     assert sorted(p.name for p in folder.iterdir()) == [".put-now", "a.txt"]
 
 
+def test_a_copy_put_in_pieces_appears_whole_at_the_last(host_tmp: Path) -> None:
+    serve.attachments_put(CHAT, "a.txt", b"old", 1)
+    temp = serve.attachments_put(CHAT, "a.txt", b"one ", 2, last=False)
+    assert temp is not None and temp.startswith(".put-")
+    temp = serve.attachments_put(CHAT, "a.txt", b"two ", 2, temp=temp, last=False)
+    # Meanwhile the stale copy stands, and the put is no copy.
+    assert serve.attachments_list(CHAT)["files"] == {"a.txt": [3, 1]}
+    assert serve.attachments_put(CHAT, "a.txt", b"three", 2, temp=temp) is None
+    folder = _account(host_tmp) / "attachments" / CHAT
+    assert (folder / "a.txt").read_bytes() == b"one two three"
+    assert [p.name for p in folder.iterdir()] == ["a.txt"]
+    assert serve.attachments_list(CHAT)["files"] == {"a.txt": [13, 2]}
+
+
+def test_a_put_whose_temp_file_is_gone_fails(host_tmp: Path) -> None:
+    # Cleaned away between two pieces: the rest alone must not become the copy.
+    temp = serve.attachments_put(CHAT, "a.txt", b"head ", 0, last=False)
+    assert temp is not None
+    os.unlink(_account(host_tmp) / "attachments" / CHAT / temp)
+    with pytest.raises(FileNotFoundError):
+        serve.attachments_put(CHAT, "a.txt", b"tail", 0, temp=temp)
+    assert serve.attachments_list(CHAT)["files"] == {}
+
+
+def test_a_failed_piece_takes_its_temp_file_with_it(
+    host_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    temp = serve.attachments_put(CHAT, "a.txt", b"head ", 0, last=False)
+
+    def full(src, dst):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", full)
+    with pytest.raises(OSError):
+        serve.attachments_put(CHAT, "a.txt", b"tail", 0, temp=temp)
+    assert list((_account(host_tmp) / "attachments" / CHAT).iterdir()) == []
+
+
+@pytest.mark.parametrize("temp", ["a.txt", "../.put-x", ".put-x/y", ""])
+def test_only_a_put_in_progress_is_appended_to(host_tmp: Path, temp: str) -> None:
+    serve.attachments_put(CHAT, "a.txt", b"x", 0)
+    with pytest.raises(ValueError):
+        serve.attachments_put(CHAT, "b.txt", b"y", 0, temp=temp)
+    assert (_account(host_tmp) / "attachments" / CHAT / "a.txt").read_bytes() == b"x"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
 def test_the_account_folder_is_private(host_tmp: Path) -> None:
     serve.attachments_put(CHAT, "a.txt", b"x", 0)

@@ -55,6 +55,12 @@ _PING_TIMEOUT = 20.0
 _READY_SECONDS = 30.0
 _EXIT_SECONDS = 5.0
 
+# An attachment copy larger than this goes in pieces of it, and between two
+# pieces other requests on the connection go through: on a slow link a tool
+# call waits behind one piece (~1.4 MB with base64), not a whole 25 MB file.
+# Each piece costs a round trip, which this size keeps small next to sending it.
+_PUT_PIECE = 1 << 20
+
 # Connections being closed with nobody waiting on them, kept from the GC.
 _reaping: "set[asyncio.Future[None]]" = set()
 
@@ -516,12 +522,17 @@ class RemoteHost:
         self, chat: str, name: str, data: bytes, mtime: float
     ) -> None:
         """Copy one attachment into chat ``chat``'s folder on this host,
-        replacing a stale copy whole, stamped with the original's ``mtime``."""
+        replacing a stale copy whole, stamped with the original's ``mtime``.
+        Sent in pieces of :data:`_PUT_PIECE`, one after another."""
         conn = await self._connection()
-        await conn.call(
-            "attachments_put",
-            params={"id": chat, "name": name, "data": data, "mtime": mtime},
-        )
+        temp: str | None = None
+        for start in range(0, max(len(data), 1), _PUT_PIECE):
+            end = start + _PUT_PIECE
+            piece = {"data": data[start:end], "temp": temp, "last": end >= len(data)}
+            temp = await conn.call(
+                "attachments_put",
+                params={"id": chat, "name": name, "mtime": mtime, **piece},
+            )
 
     def facts(self, root: str) -> RootFacts | None:
         """What the last session opened at ``root`` reported about it."""

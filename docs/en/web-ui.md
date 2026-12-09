@@ -217,14 +217,13 @@ permission mode) has no command.
 
 | Command | Does |
 | --- | --- |
-| `/review` | Asks the assistant to review staged and unstaged changes and relevant untracked files, report prioritized findings, and leave files untouched |
 | `/branch` | Branches a new chat off this one |
 | `/goal <goal>` | Sets a goal the assistant keeps working on until it is met. `/goal clear` drops it; `/goal` alone asks where it stands |
 | `/worktree <task>` | Has the assistant make a git worktree of the repository and start a new chat on the task there, so it and this chat don't edit the same files |
 
-A command shows only where it applies (`/review` when the assistant has a
-workspace, `/branch` in a chat that can be branched, `/worktree` in a folder
-on this machine where chats may open other folders). Picking one runs it.
+A command shows only where it applies (`/branch` in a chat that can be
+branched, `/worktree` in a folder on this machine where chats may open other
+folders). Picking one runs it.
 A command wins over a skill of the same name. Your own page can
 [add commands](web-extensions.md#commands).
 

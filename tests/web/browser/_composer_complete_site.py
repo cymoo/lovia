@@ -29,12 +29,12 @@ FILES = (
 OTHER_FILES = ("other-notes.md",)
 
 # The project's skills, in the order the catalog lists them (by name).
-# `review` is hidden by the built-in command of that name.
+# `goal` is hidden by the built-in command of that name.
 SKILLS = (
     ("code-deploy", "Deploy from a branch"),
     ("debug-log", "Read the server logs"),
     ("deploy", "Ship the build"),
-    ("review", "A skill the command hides"),
+    ("goal", "A skill the command hides"),
     ("summarize", "Sum up a document"),
 )
 
@@ -80,6 +80,18 @@ def options(menu: Any) -> Any:
 def labels(menu: Any) -> Any:
     """The options' names (a command's argument placeholder included)."""
     return menu.locator(".lv-popup-menu-label")
+
+
+RECAP = "Sum up this chat in three lines."
+
+
+def add_recap(page: Any) -> None:
+    """Give the page `/recap`: a command taking nothing, that sends ``RECAP``."""
+    page.evaluate(
+        "text => void window.lovia.registerCommand('recap', {"
+        " description: 'Sum up this chat', run: () => void window.lovia.send(text) })",
+        RECAP,
+    )
 
 
 def no_menu(page: Any) -> None:

@@ -385,6 +385,17 @@ async def test_search_text_takes_the_query_literally(trim_session, said: str) ->
     assert [m.session_id for m in await s.search_text(said)] == ["a"]
 
 
+async def test_search_text_ignores_case_beyond_ascii_and_spans_text_parts(
+    trim_session,
+) -> None:
+    s = trim_session
+    await s.append("a", [AssistantTextEntry(content="À l'École du soir")], run_id="r0")
+    parts = [TextPart("first line"), TextPart("second line")]
+    await s.append("b", [InputEntry(role="user", content=parts)], run_id="r0")
+    assert [m.session_id for m in await s.search_text("école")] == ["a"]
+    assert [m.session_id for m in await s.search_text("line\nsecond")] == ["b"]
+
+
 async def test_sqlite_trim_rolls_back_partial_writes_on_error() -> None:
     # The ":memory:" connection is shared and outlives the call: without a
     # rollback, an update left uncommitted by a mid-trim failure would be

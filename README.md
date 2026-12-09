@@ -124,7 +124,8 @@ still running in the background: two tasks and two commands.*
   with the file now, and restores it in one click, undoably — or ask the
   assistant to put it back.
 - **A complete chat.** Streaming, branching, steering a run while it works
-  (or cutting its current step to read the steer now), attachments, scheduled runs, and long-term memory you can edit. A run keeps
+  (or cutting its current step to read the steer now), attachments, scheduled runs, long-term memory you can edit, and a
+  search that finds a chat by what was said in it. A run keeps
   going when you close the tab; Stop ends a running command at once.
 
 It keeps everything in `~/.lovia` — those earlier versions of files too —

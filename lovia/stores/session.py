@@ -530,14 +530,21 @@ class SQLiteSession(SQLiteStore, Session):
         the scan stops at ``limit`` sessions.
         """
         _validate_search_args(limit)
-        if not query.strip() or not limit:
+        wanted = set(session_ids) if session_ids is not None else None
+        if not query.strip() or not limit or wanted == set():
             return []
         pattern = re.compile(re.escape(query), re.IGNORECASE)
         # A cheap first cut in SQL: the text sits in the column as json.dumps
-        # wrote it, so look for the query in that same form.
-        encoded = json.dumps(query, ensure_ascii=False)[1:-1]
-        like = "%" + re.sub(r"([\\%_])", r"\\\1", encoded) + "%"
-        wanted = set(session_ids) if session_ids is not None else None
+        # wrote it, so look for the query in that same form. LIKE folds case
+        # for ASCII only, and a line break may join two text parts that the
+        # column holds apart: such a query skips the cut rather than miss.
+        where, params = "", tuple[str, ...]()
+        if "\n" not in query and not any(
+            not c.isascii() and c.lower() != c.upper() for c in query
+        ):
+            encoded = json.dumps(query, ensure_ascii=False)[1:-1]
+            like = "%" + re.sub(r"([\\%_])", r"\\\1", encoded) + "%"
+            where, params = "WHERE entries_json LIKE ? ESCAPE '\\' ", (like,)
 
         def _impl() -> list[TextMatch]:
             found: list[TextMatch] = []
@@ -545,8 +552,8 @@ class SQLiteSession(SQLiteStore, Session):
             with self._conn() as conn:
                 rows = conn.execute(
                     "SELECT session_id, entries_json FROM session_runs "
-                    "WHERE entries_json LIKE ? ESCAPE '\\' ORDER BY id DESC",
-                    (like,),
+                    f"{where}ORDER BY id DESC",
+                    params,
                 )
                 for sid, entries_json in rows:
                     if sid in seen or (wanted is not None and sid not in wanted):

@@ -96,8 +96,9 @@ matches = await session.search_text("port 5432", limit=50)
 # [TextMatch(session_id="u1", snippet="…listens on port 5432"), …]
 ```
 
-The session with the latest matching run comes first; `session_ids` limits
-the search to those. System prompts, reasoning, tool calls and results are
+In `SQLiteSession` the session with the latest matching run comes first
+(`InMemorySession` lists the most recently started first); `session_ids`
+limits the search to those. System prompts, reasoning, tool calls and results are
 not searched. There is no index: runs are scanned newest first until `limit`
 sessions match. It is optional for a custom `Session` too — without it the
 web UI searches chat titles only.

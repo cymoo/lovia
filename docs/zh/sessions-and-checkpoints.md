@@ -83,7 +83,8 @@ matches = await session.search_text("port 5432", limit=50)
 # [TextMatch(session_id="u1", snippet="…listens on port 5432"), …]
 ```
 
-最近一次命中的运行越新，session 越靠前；`session_ids` 把搜索限定在这些 session 里。
+`SQLiteSession` 中，最近一次命中的运行越新，session 越靠前（`InMemorySession` 按 session
+开始的先后，新的在前）；`session_ids` 把搜索限定在这些 session 里。
 system prompt、推理、工具调用和结果都不参与搜索。它不建索引，而是从最新的运行往回扫，
 凑够 `limit` 个 session 就停。自定义 `Session` 同样可以不实现它，没有时 Web UI 只搜对话标题。
 

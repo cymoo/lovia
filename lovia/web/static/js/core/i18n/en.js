@@ -238,6 +238,7 @@ export const EN = {
   'approval.remembered': 'Remembering {scopes}',
   'approval.scopeRead': 'read {path}',
   'approval.scopeWrite': 'write {path}',
+  'approval.scopeStartElsewhere': 'start chats in other folders',
   'approval.badgeApprove': 'Approved',
   'approval.badgeDeny': 'Denied',
   'approval.badgeCancel': 'Stopped',

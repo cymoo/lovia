@@ -1252,7 +1252,9 @@ branch point stay as they are now.
 
 Ask the agent to do something "in a new chat" and it can start one itself
 (`start_session`). Its card opens the new chat, which starts with none of
-this conversation and links back to the chat that started it.
+this conversation and links back to the chat that started it. Ask for it "in
+`~/projects/api`" and the new chat works in that folder, which joins the
+sidebar; outside Full access you approve that once.
 
 The assistant can also answer questions about the app itself — which
 workspaces you have, what an earlier chat settled, which model or mode this

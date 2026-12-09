@@ -32,14 +32,22 @@ subagent's task chat) and starts this agent on it at once, reporting nothing
 back. No approval either: the chat is visible right away, and the
 supervisor's concurrency cap bounds it. It needs the serving app, not just the
 store, and reads it off the run (``RUN_SERVER``).
+
+Its ``workspace`` puts the new chat in another directory of this machine —
+what a git worktree made a moment ago is. That one asks first, unless the
+run's shell already goes anywhere unasked (:func:`_start_permission`): a
+chat's file tools write its own directory freely, so an unasked start
+elsewhere would be a way around "outside the workspace asks".
 """
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from ..approvals import Verdict
@@ -54,7 +62,9 @@ from .scheduler import initial_next_fire, validate_trigger
 from .sse import SessionCreatedData
 from .store import ChatStore, ScheduleRow
 from .titles import provisional_title
-from .workspaces import ChatBinding
+from .workspaces import ChatBinding, WorkspaceRef, own_root
+
+log = logging.getLogger(__name__)
 
 _DESCRIPTION = (
     "Schedule a run to execute later, after a delay, or on a recurring basis: "
@@ -389,9 +399,54 @@ _START_DESCRIPTION = (
 )
 
 
+def _local_dir(workspace: str | None) -> Path | None:
+    """``workspace`` as a directory of this machine, resolved, or None: not
+    given, not absolute, or a remote location's key."""
+    given = (workspace or "").strip()
+    if not given or WorkspaceRef.parse(given).remote:
+        return None
+    path = Path(given).expanduser()
+    return path.resolve() if path.is_absolute() else None
+
+
+def _start_permission(args: dict[str, Any], ctx: RunContext[Any]) -> Verdict:
+    """Ask before a chat starts in a directory other than this run's.
+
+    Not asked: no ``workspace``, the run's own, one the tool refuses anyway
+    (so nobody is asked about a start that cannot happen) — and any, where
+    the run's shell is not asked either: it reaches that directory already,
+    so a prompt here would protect nothing. That holds only for a run on this
+    machine; a shell on another host or in a container reaches nothing here,
+    however freely it runs. The grant covers every directory, for the chat:
+    the prompt names the one at hand.
+    """
+    where = _local_dir(args.get("workspace"))
+    deps = RUN_SERVER.get()
+    if where is None or deps is None or deps.workspace_switch is None:
+        return Verdict("allow")
+    here = deps.run_snapshot(ctx.session_id)
+    if here is not None and here.root == where.as_posix():
+        return Verdict("allow")
+    root = here.root if here is not None else None
+    local = root is not None and not WorkspaceRef.parse(root).remote
+    ws = ctx.workspace
+    if local and ws is not None and ws.policy.shell_default == "allow":
+        return Verdict("allow")
+    return Verdict(
+        "ask",
+        f"Starts a chat that works in {where}.",
+        scopes=("start_session:elsewhere",),
+    )
+
+
 def _make_start_tool() -> Tool:
     # retries=0: a start is not idempotent — a retry could open a second chat.
-    @tool(name="start_session", description=_START_DESCRIPTION, retries=0)
+    @tool(
+        name="start_session",
+        description=_START_DESCRIPTION,
+        retries=0,
+        permission=_start_permission,
+    )
     async def start_session(
         ctx: RunContext[Any],
         instruction: Annotated[
@@ -403,10 +458,23 @@ def _make_start_tool() -> Tool:
             str | None,
             "A short title for the new chat; omit it to have one generated.",
         ] = None,
+        workspace: Annotated[
+            str | None,
+            "The absolute path of an existing directory on this machine for "
+            "the new chat to work in, e.g. a git worktree just created. Omit "
+            "it to work in this chat's directory.",
+        ] = None,
     ) -> dict[str, str]:
         text = instruction.strip()
         if not text:
             raise ToolError("Nothing started: the instruction was empty.")
+        given = (workspace or "").strip()
+        where = _local_dir(given)
+        if given and where is None:
+            raise ToolError(
+                f"Nothing started: {given!r} is not an absolute path on this machine.",
+                hint="give the directory's full path, or leave `workspace` out",
+            )
         deps, origin = RUN_SERVER.get(), ctx.session_id
         if deps is None or origin is None:
             raise ToolError("start_session only works in a chat of the web app.")
@@ -423,8 +491,31 @@ def _make_start_tool() -> Tool:
         # so a read-only chat can't start a writer — checked before the hook
         # sees where it works.
         inherited = deps.inherited(started_by, row)
+        # This chat's own directory, spelled out, is no change of directory.
+        elsewhere = (
+            where.as_posix()
+            if where is not None and where.as_posix() != inherited.root
+            else None
+        )
+        if elsewhere is not None:
+            # A task's chat has nobody at its approvals; and where chats
+            # can't pick a directory, new_chat_binding hands back the agent's
+            # own without a word — the task would then run in this checkout.
+            if row is not None and row.parent_id:
+                raise ToolError(
+                    "Nothing started: a task can't start a chat in another directory.",
+                    hint="leave `workspace` out, or have the main chat start it",
+                )
+            if deps.workspace_switch is None or own_root(agent) is None:
+                raise ToolError(
+                    "Nothing started: chats on this server can't work in "
+                    "another directory.",
+                    hint="leave `workspace` out",
+                )
         try:
-            binding = deps.new_chat_binding(agent, inherited.mode, inherited.root)
+            binding = deps.new_chat_binding(
+                agent, inherited.mode, elsewhere or inherited.root
+            )
         except WebError as exc:
             raise ToolError(f"Couldn't start a chat: {exc}") from exc
 
@@ -483,10 +574,17 @@ def _make_start_tool() -> Tool:
                         hint="wait for other runs to finish, then try again",
                     ) from exc
                 raise
-        deps.emit(
-            "session_created",
-            SessionCreatedData(session_id=sid, agent=agent_key, title=shown),
-        )
+        created = SessionCreatedData(session_id=sid, agent=agent_key, title=shown)
+        if elsewhere is not None and binding.root is not None:
+            # Listed like a directory a person's new chat is the first to use.
+            # The chat runs by now: a failed write here must not read as a
+            # failed start, which the model would try again.
+            try:
+                await deps.store.touch_workspace(binding.root)
+            except Exception:  # noqa: BLE001 — bookkeeping after the start
+                log.warning("couldn't list %s as a folder", binding.root, exc_info=True)
+            created["workspace_root"] = binding.root
+        deps.emit("session_created", created)
         return {"session_id": sid, "title": shown, "status": "started"}
 
     return start_session

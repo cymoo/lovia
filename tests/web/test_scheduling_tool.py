@@ -720,3 +720,206 @@ async def test_start_session_cancelled_mid_start_leaves_no_chat() -> None:
     result = next(e for e in parent["entries"] if e["role"] == "tool")
     assert result["is_error"] is True
     assert not app.state.deps.supervisor.get(closed[0])
+
+
+# --------------------------------------------------------------------------- #
+# start_session(workspace=): the new chat in another directory
+# --------------------------------------------------------------------------- #
+
+
+def _elsewhere_app(
+    store: ChatStore, root, workspace: str, *, mode: str = "trusted", switch=True
+):
+    from lovia.web import WorkspaceSwitch
+    from lovia.workspace import Workspace
+
+    provider = ScriptedProvider(
+        [
+            call(
+                "start_session",
+                {"instruction": "tidy up", "workspace": workspace},
+                call_id="c1",
+            ),
+            text("done"),
+            text("done"),
+        ]
+    )
+    agent = Agent(
+        name="bot",
+        model=provider,
+        plugins=[Workspace.local(str(root), mode=mode), Scheduling(store)],
+    )
+    return create_app(
+        agent,
+        store=store,
+        titles=False,
+        workspaces=WorkspaceSwitch() if switch else None,
+    )
+
+
+def _tool_result(detail: dict) -> dict:
+    return next(e for e in detail["entries"] if e["role"] == "tool")
+
+
+@pytest.mark.asyncio
+async def test_start_session_in_another_directory(tmp_path) -> None:
+    here, there = tmp_path / "here", tmp_path / "there"
+    here.mkdir()
+    there.mkdir()
+    store = ChatStore.in_memory()
+    app = _elsewhere_app(store, here, str(there))
+    seen: list[dict] = []
+    emit = app.state.deps.emit
+    app.state.deps.emit = lambda kind, data: (
+        seen.append({kind: data}),
+        emit(kind, data),
+    )[1]
+    async with _client(app) as ac:
+        res = await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        assert res.status_code == 200
+        await _drain_runs(app.state.deps)
+        listed = (await ac.get("/api/sessions")).json()
+        folders = (await ac.get("/api/workspaces")).json()["workspaces"]
+    (new,) = [s for s in listed if s["id"] != "s1"]
+    where = there.resolve().as_posix()
+    # The new chat works there; the one that started it stays where it was.
+    assert new["workspace_root"] == where
+    assert next(s for s in listed if s["id"] == "s1")["workspace_root"] != where
+    # The folder is listed, and the event says which, so an open page shows it.
+    assert where in [f["root"] for f in folders]
+    created = {
+        e["session_created"]["session_id"]: e["session_created"]
+        for e in seen
+        if "session_created" in e
+    }
+    assert created[new["id"]]["workspace_root"] == where
+    assert "workspace_root" not in created["s1"]
+
+
+@pytest.mark.asyncio
+async def test_start_session_in_its_own_directory_needs_no_switch(tmp_path) -> None:
+    store = ChatStore.in_memory()
+    # Spelled out, the chat's own directory is no change: nothing is asked of
+    # the server, and the event carries no folder to look up.
+    app = _elsewhere_app(store, tmp_path, str(tmp_path), switch=False)
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        await _drain_runs(app.state.deps)
+        listed = (await ac.get("/api/sessions")).json()
+    assert len(listed) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("named", ["notes", "ssh://box/srv/app"])
+async def test_start_session_takes_only_a_local_absolute_path(
+    tmp_path, named: str
+) -> None:
+    store = ChatStore.in_memory()
+    app = _elsewhere_app(store, tmp_path, named)
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        listed = (await ac.get("/api/sessions")).json()
+        parent = (await ac.get("/api/sessions/s1")).json()
+    assert [s["id"] for s in listed] == ["s1"]
+    assert "not an absolute path" in _tool_result(parent)["content"]
+
+
+@pytest.mark.asyncio
+async def test_start_session_elsewhere_is_refused_where_chats_cant_move(
+    tmp_path,
+) -> None:
+    here, there = tmp_path / "here", tmp_path / "there"
+    here.mkdir()
+    there.mkdir()
+    store = ChatStore.in_memory()
+    # Without a switch the binding would quietly be the agent's own
+    # directory: the task must not start there instead.
+    app = _elsewhere_app(store, here, str(there), switch=False)
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        listed = (await ac.get("/api/sessions")).json()
+        parent = (await ac.get("/api/sessions/s1")).json()
+    assert [s["id"] for s in listed] == ["s1"]
+    result = _tool_result(parent)
+    assert result["is_error"] is True
+    assert "can't work in another directory" in result["content"]
+
+
+@pytest.mark.asyncio
+async def test_start_session_elsewhere_must_be_a_directory_the_server_allows(
+    tmp_path,
+) -> None:
+    store = ChatStore.in_memory()
+    app = _elsewhere_app(store, tmp_path, str(tmp_path / "missing"))
+    async with _client(app) as ac:
+        await ac.post("/api/chat", json={"message": "go", "session_id": "s1"})
+        listed = (await ac.get("/api/sessions")).json()
+        parent = (await ac.get("/api/sessions/s1")).json()
+    assert [s["id"] for s in listed] == ["s1"]
+    assert "Couldn't start a chat" in _tool_result(parent)["content"]
+
+
+@pytest.mark.asyncio
+async def test_start_session_elsewhere_asks_once_in_coding_mode(tmp_path) -> None:
+    here, there = tmp_path / "here", tmp_path / "there"
+    here.mkdir()
+    there.mkdir()
+    store = ChatStore.in_memory()
+    app = _elsewhere_app(store, here, str(there), mode="coding")
+    async with _client(app) as ac:
+        task, _ = _spawn(
+            ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"}
+        )
+        await _wait_run(ac, "s1", status="blocked_on_approval")
+        # Nothing started while the question stands.
+        assert [s["id"] for s in (await ac.get("/api/sessions")).json()] == ["s1"]
+        await ac.post(
+            "/api/chat/approve",
+            json={"session_id": "s1", "call_id": "c1", "decision": "approve"},
+        )
+        await asyncio.wait_for(task, timeout=5)
+        await _drain_runs(app.state.deps)
+        listed = (await ac.get("/api/sessions")).json()
+    (new,) = [s for s in listed if s["id"] != "s1"]
+    assert new["workspace_root"] == there.resolve().as_posix()
+
+
+def test_start_permission_asks_only_for_another_directory(tmp_path) -> None:
+    from lovia.web.run_deps import RUN_SERVER
+    from lovia.web.scheduling import _start_permission
+    from lovia.web.workspaces import ChatBinding
+    from lovia.workspace import WorkspacePolicy
+
+    here = tmp_path.resolve().as_posix()
+
+    def verdict(workspace, policy=None, *, root=here, switch=True):
+        server = SimpleNamespace(
+            run_snapshot=lambda sid: ChatBinding(root, None),
+            workspace_switch=object() if switch else None,
+        )
+        ctx = _ctx()
+        ctx.workspace = SimpleNamespace(policy=policy or WorkspacePolicy.coding())
+        token = RUN_SERVER.set(server)
+        try:
+            return _start_permission({"workspace": workspace}, ctx)
+        finally:
+            RUN_SERVER.reset(token)
+
+    assert verdict(None).action == "allow"
+    assert verdict(here).action == "allow"  # its own, spelled out
+    assert verdict("relative/dir").action == "allow"  # the tool refuses it
+    asked = verdict(str(tmp_path / "other"))
+    assert asked.action == "ask"
+    assert str(tmp_path.resolve() / "other") in asked.reason
+    # One grant for the chat; the prompt named the directory.
+    assert asked.scopes == ("start_session:elsewhere",)
+    # A shell that already goes anywhere unasked: a prompt would protect nothing.
+    other = str(tmp_path / "other")
+    assert verdict(other, WorkspacePolicy.trusted()).action == "allow"
+    # ...which a shell on another host does not: however freely it runs
+    # there, it reaches nothing on this machine.
+    remote = verdict(other, WorkspacePolicy.trusted(), root="ssh://box/srv/app")
+    assert remote.action == "ask"
+    # Where chats can't move the tool refuses: nobody is asked about a start
+    # that cannot happen.
+    assert verdict(other, switch=False).action == "allow"

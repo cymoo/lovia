@@ -246,7 +246,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `run_started` | `{session_id, run_id, agent, source}` |
 | `run_finished` | `{session_id, run_id, status, error, source}`：`error` 是一个[运行错误](#运行错误)，Run 正常完成或暂停等待时为 `null` |
 | `run_status` | `{session_id, run_id, status}`：运行开始（`blocked_on_approval`）或结束（`running`）等待审批，或者开始、结束等待 `ask_human` 的问题（此时 `status` 仍是 `running`）；请求本身和 `waits_on` 见 `GET /api/runs` |
-| `session_created` | `{session_id, agent, title}` |
+| `session_created` | `{session_id, agent, title, workspace_root?}`——agent 把对话开在另一个目录时（`start_session(workspace=)`）带 `workspace_root`，这个目录可能还不在文件夹列表里 |
 | `session_retitled` | `{session_id, title}`：标题被清空后 `title` 为 `null` |
 | `session_updated` | `{session_id, pinned, archived}`：对话被置顶、取消置顶、归档或取消归档 |
 | `session_deleted` | `{session_ids, all}`：对话被删除：一个对话连同它的后台任务（`session_ids`），或全部对话（`all: true`，`session_ids` 为空） |

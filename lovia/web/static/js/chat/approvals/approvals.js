@@ -44,6 +44,7 @@ export function scopeLabel(scope) {
     if (kind === 'shell' || kind === 'mcp') return what;
     if (kind === 'read') return t('approval.scopeRead', { path: what });
     if (kind === 'write') return t('approval.scopeWrite', { path: what });
+    if (scope === 'start_session:elsewhere') return t('approval.scopeStartElsewhere');
   }
   return scope;
 }

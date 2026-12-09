@@ -599,7 +599,7 @@ and self-cancel must work inside a clientless scheduled run, where an
 approval request would only suspend the run until someone answers it.
 
 For work that should start now but in its own chat, the plugin also
-contributes `start_session(instruction, title=None)`. It opens a new top-level
+contributes `start_session(instruction, title=None, workspace=None)`. It opens a new top-level
 chat that runs the current chat's agent on `instruction` at once, in the
 context of the run that called it, and returns `{session_id, title, status}`.
 The new chat links back to the one that started it (`origin.kind == "spawn"`)
@@ -607,6 +607,17 @@ but belongs to no one: deleting either chat leaves the other, and its answer
 is not reported back. It needs no approval, since the chat is visible right
 away and `max_background_runs` bounds it; at that limit the call fails and
 leaves no chat behind.
+
+`workspace` — the absolute path of a directory on this machine — puts the new
+chat there instead of in the current chat's directory, in the same permission
+mode: a git worktree the agent just made, another project. It takes
+[`workspaces=`](#per-chat-directories-and-permission-modes) and a directory
+that allows; a remote location, a relative path, or a call from a task's chat
+is refused. This one asks first, with "always allow in this chat" on offer,
+because a chat's file tools write its own directory without asking — except
+in a mode whose shell runs unasked (Full access) on this machine, which
+reaches that directory anyway. A chat on another host or in a container is
+always asked.
 
 ## Introspection
 

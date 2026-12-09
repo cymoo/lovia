@@ -5,6 +5,7 @@
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { api } from '../core/api.js';
+import { reloadWorkspaces, workspaceList, workspacesOn } from '../core/workspaces.js';
 import { toast } from '../ui/toast.js';
 import { createRunNotices } from './run-notices.js';
 import { createAttention } from './attention.js';
@@ -260,7 +261,18 @@ export function initEventStream() {
   // A live run started or stopped waiting on an approval: the tasks' badges
   // and the task tray read it from the runs snapshot — only that changed.
   es.addEventListener('run_status', () => void refreshRuns());
-  es.addEventListener('session_created', refresh);
+  es.addEventListener('session_created', (e) => {
+    // A chat the agent started in a folder the list doesn't hold yet: the
+    // sidebar groups by that list, so the chat would stay out of it. The
+    // reload redraws the chats itself.
+    let root;
+    try {
+      root = JSON.parse(e.data).workspace_root;
+    } catch { /* malformed payload — the refresh below still resyncs */ }
+    const known = workspaceList()?.workspaces.some((w) => w.root === root);
+    if (root && workspacesOn() && !known) void reloadWorkspaces();
+    refresh();
+  });
   es.addEventListener('session_retitled', (e) => {
     try {
       const d = JSON.parse(e.data);

@@ -1029,6 +1029,7 @@ async def test_lovia_web_keeps_this_machines_project_out_of_a_remote_chat(
     from lovia.plugins import Skills
     from lovia.web.builder import (
         GENERIC_INSTRUCTIONS,
+        REMOTE_SKILL_RULES,
         project_agent,
         remote_agent,
     )
@@ -1051,14 +1052,28 @@ async def test_lovia_web_keeps_this_machines_project_out_of_a_remote_chat(
     remote = remote_agent(served, config)
     assert await remote.render_system_prompt(nowhere) == GENERIC_INSTRUCTIONS
     assert not any(isinstance(p, Skills) for p in remote.plugins)
-    # The global skill directories are this server's own: they still load.
+    # The global skill directories are this server's own: they still load,
+    # saying that their files are out of the host's tools' reach.
     shared = tmp_path / "shared-skills"
-    shared.mkdir()
+    (shared / "pdf").mkdir(parents=True)
+    (shared / "pdf" / "SKILL.md").write_text(
+        "---\nname: pdf\ndescription: read pdfs\n---\nrun scripts/x.py",
+        encoding="utf-8",
+    )
     everywhere = WebConfig.model_validate({"skills": {"dirs": [str(shared)]}})
     (skills,) = [
         p for p in remote_agent(served, everywhere).plugins if isinstance(p, Skills)
     ]
-    assert skills is not None
+    index = await skills.catalog.instructions()
+    assert "`pdf` — read pdfs" in index
+    assert index.endswith(REMOTE_SKILL_RULES)
+    assert "`/name` does not match" in index  # the default rules stay
+    (local,) = [
+        p
+        for p in project_agent(served, launch, everywhere).plugins
+        if isinstance(p, Skills)
+    ]
+    assert "not reachable" not in await local.catalog.instructions()
     # The custom instructions still apply everywhere.
     custom = WebConfig.model_validate(
         {"skills": {"dirs": []}, "assistant": {"instructions": "be terse"}}

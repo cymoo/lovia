@@ -23,7 +23,8 @@ from .source import DirectorySkillSource, SkillSource
 # System prompt fragment
 # ---------------------------------------------------------------------------
 
-_DEFAULT_USAGE_RULES = """\
+# Public so a caller can extend the rules rather than retype them.
+DEFAULT_USAGE_RULES = """\
 ## Using skills
 - Load a skill with `load_skill` only when its description fits the task:
   each one consumes context.
@@ -170,7 +171,7 @@ class SkillCatalog:
 
         rules = self._usage_rules
         if rules is None:
-            rules = _DEFAULT_USAGE_RULES
+            rules = DEFAULT_USAGE_RULES
         if rules:
             lines.append("")
             lines.append(rules)

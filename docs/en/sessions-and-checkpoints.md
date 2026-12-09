@@ -88,6 +88,20 @@ leak back into the next run. `keep_entries=0` empties the session; a count at
 or past the end is a no-op. If the rewound run has a live checkpoint, delete
 it too — a later resume would replay the undone tail.
 
+`search_text` finds the sessions whose user or assistant text contains a
+query, ignoring case — read-only, the [web UI](web-ui.md)'s chat search:
+
+```python
+matches = await session.search_text("port 5432", limit=50)
+# [TextMatch(session_id="u1", snippet="…listens on port 5432"), …]
+```
+
+The session with the latest matching run comes first; `session_ids` limits
+the search to those. System prompts, reasoning, tool calls and results are
+not searched. There is no index: runs are scanned newest first until `limit`
+sessions match. It is optional for a custom `Session` too — without it the
+web UI searches chat titles only.
+
 `rewind` is optional for a custom `Session`. Implement
 `async rewind(session_id, *, keep_entries) -> int` with the semantics above
 and the [web UI](web-ui.md) offers edit-and-resend and regenerate on it; the

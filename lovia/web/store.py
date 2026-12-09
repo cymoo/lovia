@@ -27,7 +27,7 @@ import uuid
 import weakref
 import zlib
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar, cast
 
@@ -547,6 +547,9 @@ class ChatMeta:
     """Clear finished: the marks of the chat's ended tasks and commands the
     Background tab hides (the page's to make and read). Hidden only —
     nothing is deleted."""
+    snippet: str | None = None
+    """Not stored: set on a :meth:`ChatStore.search` result found by what
+    was said in the chat rather than by its title — a piece of that text."""
 
     @classmethod
     def from_row(cls, row: Any) -> "ChatMeta":
@@ -1790,28 +1793,51 @@ class ChatStore:
         workspace: str | None = None,
         archived: bool | None = None,
     ) -> Sequence[ChatMeta]:
-        """Search sessions whose title or id contains ``query`` (literally —
-        LIKE wildcards in the query are escaped, so "100%" matches "100%"),
-        in ``workspace`` only if given; archived ones too unless ``archived``
-        says which."""
-        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        pattern = f"%{escaped}%"
-        where = (
-            "parent_id IS NULL AND (title LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')"
-        )
-        params: list[Any] = [pattern, pattern]
+        """Search chats (no tasks) for ``query``, in ``workspace`` only if
+        given; archived ones too unless ``archived`` says which.
+
+        Chats whose title or id contains ``query`` (literally — LIKE
+        wildcards in it are escaped, so "100%" matches "100%") come first,
+        pinned then most recent. The chats whose user or assistant text
+        contains it follow, each with its :attr:`ChatMeta.snippet` — where
+        the session store can search text (both built-in ones can; a
+        ``Session`` of the caller's own may not, and then only titles match).
+        ``limit`` and ``offset`` page through the two as one list.
+        """
+        where = "parent_id IS NULL"
+        params: list[Any] = []
         if workspace is not None:
             where += " AND workspace_root = ?"
             params.append(workspace)
         if archived is not None:
             where += " AND archived = ?"
             params.append(archived)
-        return await self._read_all(
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        titled = await self._read_all(
             f"SELECT {_META_COLS} FROM chat_sessions WHERE {where} "
-            "ORDER BY pinned DESC, updated_at DESC LIMIT ? OFFSET ?",
-            (*params, limit, offset),
+            "AND (title LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\') "
+            "ORDER BY pinned DESC, updated_at DESC LIMIT ?",
+            (*params, pattern, pattern, offset + limit),
             ChatMeta.from_row,
         )
+        wanted = offset + limit - len(titled)
+        search_text = getattr(self.session, "search_text", None)
+        if wanted <= 0 or search_text is None:
+            return titled[offset:]
+        others = {
+            m.id: m
+            for m in await self._read_all(
+                f"SELECT {_META_COLS} FROM chat_sessions WHERE {where}",
+                tuple(params),
+                ChatMeta.from_row,
+            )
+        }
+        for m in titled:
+            others.pop(m.id, None)
+        matches = await search_text(query, session_ids=others, limit=wanted)
+        said = [replace(others[m.session_id], snippet=m.snippet) for m in matches]
+        return (titled + said)[offset : offset + limit]
 
     async def chat_counts(self) -> dict[str, int]:
         """How many chats each directory holds, as the sidebar counts them:

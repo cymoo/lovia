@@ -575,6 +575,52 @@ async def test_search_treats_like_wildcards_literally() -> None:
     assert await store.search("\\") == []
 
 
+async def _said(store: ChatStore, sid: str, text: str, **meta) -> None:
+    await store.upsert(sid, **meta)
+    await store.session.append(sid, [AssistantTextEntry(content=text)], run_id="r0")
+
+
+@pytest.mark.parametrize("make", [ChatStore.in_memory, None])
+async def test_search_finds_titles_first_then_what_was_said(make, tmp_path) -> None:
+    store = make() if make else ChatStore.sqlite(tmp_path / "chat.db")
+    await _said(store, "titled", "nothing here", title="Port numbers")
+    await _said(store, "both", "the port again", title="port, and said")
+    await _said(store, "said", "Postgres listens on port 5432", title="Databases")
+    await _said(store, "task", "a task's port", title="t", parent_id="said")
+    await _said(store, "old", "an archived port", title="Old")
+    await store.set_archived("old", True)
+    await _said(store, "elsewhere", "a port", title="Other", workspace_root="/other")
+
+    found = await store.search("port")
+    # Title matches come first, as before, with no snippet; a chat whose title
+    # matched is not listed again for what was said; tasks are left out.
+    assert [(m.id, m.snippet) for m in found[:2]] == [("both", None), ("titled", None)]
+    said = {m.id: m.snippet for m in found[2:]}
+    assert set(said) == {"said", "old", "elsewhere"}
+    assert said["said"] == "…listens on port 5432"
+
+    # The filters hold for both kinds of match.
+    assert [m.id for m in await store.search("port", archived=True)] == ["old"]
+    assert [m.id for m in await store.search("port", workspace="/other")] == [
+        "elsewhere"
+    ]
+    # limit and offset page through the two as one list.
+    ids = [m.id for m in found]
+    assert [m.id for m in await store.search("port", limit=2)] == ids[:2]
+    assert [m.id for m in await store.search("port", limit=2, offset=1)] == ids[1:3]
+    assert [m.id for m in await store.search("port", offset=3)] == ids[3:]
+
+
+async def test_search_by_titles_only_where_the_session_cannot_search_text() -> None:
+    class Plain(InMemorySession):
+        search_text = None  # type: ignore[assignment]  # a store without it
+
+    store = ChatStore(Plain(), meta_path=":memory:")
+    await _said(store, "a", "the port", title="Databases")
+    await _said(store, "b", "x", title="port list")
+    assert [m.id for m in await store.search("port")] == ["b"]
+
+
 # --------------------------------------------------------------------------- #
 # run records
 # --------------------------------------------------------------------------- #

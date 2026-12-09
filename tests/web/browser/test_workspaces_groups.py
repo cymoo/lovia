@@ -380,7 +380,7 @@ def test_remove_takes_the_folder_and_its_chats_out_of_the_sidebar(
     expect(menu(page).get_by_role("menuitemradio")).to_have_text(["ws", "Chats"])
     page.keyboard.press("Escape")
     # The chat is still there: the filter finds it.
-    search = page.get_by_role("searchbox", name="Filter chats")
+    search = page.get_by_role("searchbox", name="Search chats")
     search.fill("In other")
     search.press("Enter")
     titles(page.locator(LIST)).to_have_text(["In other"])

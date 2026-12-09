@@ -490,7 +490,7 @@ def test_the_filter_lists_matches_flat_with_their_folders(
         chat("Holiday", where="ws", age=5),
     )
     open_app(page, site)
-    search = page.get_by_role("searchbox", name="Filter chats")
+    search = page.get_by_role("searchbox", name="Search chats")
     search.fill("report")
     search.press("Enter")
     expect(page.locator(f"{LIST} .lv-ws-group")).to_have_count(0)
@@ -513,7 +513,7 @@ def test_the_filter_lists_matches_flat_with_their_folders(
 def test_the_filter_applies_while_typing(page: Any, site: Site) -> None:
     site.chats(chat("Apples"), chat("Pears"))
     open_app(page, site)
-    page.get_by_role("searchbox", name="Filter chats").press_sequentially("pear")
+    page.get_by_role("searchbox", name="Search chats").press_sequentially("pear")
     titles(page.locator(LIST)).to_have_text(["Pears"])
 
 
@@ -521,13 +521,13 @@ def test_ctrl_k_focuses_the_filter(page: Any, site: Site) -> None:
     site.chats(chat("Anything"))
     open_app(page, site)
     page.keyboard.press("Control+k")
-    expect(page.get_by_role("searchbox", name="Filter chats")).to_be_focused()
+    expect(page.get_by_role("searchbox", name="Search chats")).to_be_focused()
 
 
 def test_a_late_answer_to_an_older_query_is_not_drawn(page: Any, site: Site) -> None:
     site.chats(chat("Alpha one"), chat("Beta two"))
     open_app(page, site)
-    search = page.get_by_role("searchbox", name="Filter chats")
+    search = page.get_by_role("searchbox", name="Search chats")
     release = held(page, "**/api/sessions?q=alpha*")
     with page.expect_request("**/api/sessions?q=alpha*"):
         search.fill("alpha")

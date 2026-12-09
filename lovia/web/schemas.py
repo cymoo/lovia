@@ -746,6 +746,9 @@ class ChatSessionInfo(BaseModel):
     model: str | None = None
     # Background commands running in the chat's workspace session.
     processes_running: int = 0
+    # A search result only: set when what was said in the chat matched, not
+    # its title — a piece of that text around the match.
+    snippet: str | None = None
 
 
 class WaitsOn(BaseModel):

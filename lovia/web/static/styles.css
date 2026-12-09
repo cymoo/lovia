@@ -839,6 +839,31 @@ body.lv-sidebar-resizing {
   font-size: 11px;
   color: var(--lv-muted-2);
 }
+/* A search found the chat in what was said: that text, one line under the
+   title, the query marked as the go-to-file list marks it. */
+.lv-session-main.lv-said {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.lv-said > .lv-session-title {
+  flex: 1 1 0;
+}
+.lv-session-snippet {
+  order: 3;
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--lv-muted);
+}
+.lv-session-snippet mark {
+  background: none;
+  color: var(--lv-ink);
+  font-weight: 500;
+}
 /* Date group heading (Pinned / Today / …). Sticky, so a long group keeps its
    label while it scrolls; opaque, so rows slide under it. */
 .lv-session-group {

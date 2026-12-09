@@ -65,6 +65,7 @@ def session_info(
         workspace_root=meta.workspace_root,
         model=meta.model,
         processes_running=processes_running,
+        snippet=meta.snippet,
     )
 
 

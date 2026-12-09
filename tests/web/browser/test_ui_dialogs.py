@@ -171,7 +171,7 @@ def test_question_mark_opens_the_keyboard_shortcuts(page: Any, site: Site) -> No
             "Send message (steers a running chat)",
             "Send when the run is done",
             "New line",
-            "Filter chats",
+            "Search chats",
             "New chat",
             "Collapse / show the sidebar",
             "Go to file",

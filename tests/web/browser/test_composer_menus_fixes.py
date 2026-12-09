@@ -185,7 +185,7 @@ def test_a_tall_composer_keeps_the_menu_in_the_window(page: Any, site: Site) -> 
     prompt.evaluate("p => p.setSelectionRange(0, 0)")
     page.keyboard.type("/")
     menu = slash_menu(page)
-    expect(options(menu)).to_have_count(6)
+    expect(options(menu)).to_have_count(7)
     # Its opening animation over: measured at its size, not scaled.
     menu.evaluate(
         "m => Promise.all(m.getAnimations().map(a => a.finished)).then(() => 0)"
@@ -206,7 +206,7 @@ def test_a_tall_composer_keeps_the_menu_in_the_window(page: Any, site: Site) -> 
     # Cut to that room, it scrolls: the last option can be reached and seen.
     assert menu.evaluate("m => m.scrollHeight > m.clientHeight")
     page.keyboard.press("ArrowUp")
-    active(page, "lv-skill-menu", 5)
+    active(page, "lv-skill-menu", 6)
     last = options(menu).last.bounding_box()
     assert (
         last["y"] >= m["y"] and last["y"] + last["height"] <= m["y"] + m["height"] + 1
@@ -226,9 +226,9 @@ def test_a_resize_keeps_the_active_option_of_a_cut_menu_in_view(
     prompt.evaluate("p => p.setSelectionRange(0, 0)")
     page.keyboard.type("/")
     menu = slash_menu(page)
-    expect(options(menu)).to_have_count(6)
+    expect(options(menu)).to_have_count(7)
     page.keyboard.press("ArrowUp")  # the last, scrolled to
-    active(page, "lv-skill-menu", 5)
+    active(page, "lv-skill-menu", 6)
     assert menu.evaluate("m => m.scrollTop > 0")
     # Placed anew, the menu is measured uncut: its scroll must come back.
     page.set_viewport_size({"width": 1500, "height": 790})

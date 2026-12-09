@@ -51,6 +51,7 @@ pytestmark = pytest.mark.browser
 ALL = [
     "/review",
     "/goal The goal, or clear",
+    "/worktree The task",
     "/code-deploy",
     "/debug-log",
     "/deploy",
@@ -101,6 +102,7 @@ def test_a_slash_opening_the_message_lists_commands_then_skills(
         [
             "Review uncommitted changes without editing files",
             "Set a goal the assistant works on until it is met",
+            "Start a chat on a task in a new git worktree",
             "Deploy from a branch",
             "Read the server logs",
             "Ship the build",
@@ -144,7 +146,13 @@ def test_typing_filters_names_starting_with_it_first(page: Any, site: Site) -> N
     for _ in range(3):
         page.keyboard.press("Backspace")
     page.keyboard.type("o")
-    contain_o = ["/goal The goal, or clear", "/code-deploy", "/debug-log", "/deploy"]
+    contain_o = [
+        "/goal The goal, or clear",
+        "/worktree The task",
+        "/code-deploy",
+        "/debug-log",
+        "/deploy",
+    ]
     expect(labels(menu)).to_have_text(contain_o)
     expect(menu.locator(".lv-popup-menu-heading")).to_have_text(["Commands", "Skills"])
     # Nothing matching: no menu; matching again: back, from the same list.
@@ -161,10 +169,10 @@ def test_arrows_move_the_active_option_and_wrap(page: Any, site: Site) -> None:
     prompt = page.locator(PROMPT)
     type_in(page, "/")
     menu = slash_menu(page)
-    expect(options(menu)).to_have_count(6)
+    expect(options(menu)).to_have_count(len(ALL))
     page.keyboard.press("ArrowUp")  # from the first: the last
-    expect(prompt).to_have_attribute("aria-activedescendant", "lv-skill-menu-5")
-    expect(options(menu).nth(5)).to_have_attribute("aria-selected", "true")
+    expect(prompt).to_have_attribute("aria-activedescendant", "lv-skill-menu-6")
+    expect(options(menu).nth(6)).to_have_attribute("aria-selected", "true")
     expect(options(menu).first).to_have_attribute("aria-selected", "false")
     page.keyboard.press("ArrowDown")  # from the last: the first
     expect(prompt).to_have_attribute("aria-activedescendant", "lv-skill-menu-0")
@@ -325,6 +333,7 @@ def test_an_open_chat_offers_branch_and_asks_for_its_own_skills(
             "/review",
             "/branch",
             "/goal The goal, or clear",
+            "/worktree The task",
             "/code-deploy",
             "/debug-log",
             "/deploy",
@@ -342,7 +351,9 @@ def test_commands_are_offered_when_the_skills_cannot_be_listed(
     page.route("**/api/skills?*", lambda route: route.fulfill(status=500, body="{}"))
     type_in(page, "/")
     menu = slash_menu(page)
-    expect(labels(menu)).to_have_text(["/review", "/goal The goal, or clear"])
+    expect(labels(menu)).to_have_text(
+        ["/review", "/goal The goal, or clear", "/worktree The task"]
+    )
     expect(menu.locator(".lv-popup-menu-heading")).to_have_text(["Commands"])
 
 
@@ -414,7 +425,7 @@ def test_a_late_list_of_the_chat_left_is_dropped(page: Any, site: Site) -> None:
     with page.expect_request(lambda r: skills_of(chat=True)(r.url)):
         type_in(page, "/")  # the open chat's, held too
     new()
-    commands = ["/review", "/branch", "/goal The goal, or clear"]
+    commands = ["/review", "/branch", "/goal The goal, or clear", "/worktree The task"]
     expect(labels(slash_menu(page))).to_have_text(commands)
     old()  # the draft's, last: not this opening's
     expect(labels(slash_menu(page))).to_have_text(commands)

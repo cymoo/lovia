@@ -17,6 +17,8 @@ from typing import Any, Iterator
 
 import pytest
 
+from lovia.workspace.local import scratch_dir
+
 from ._background_site import NAME, Site, Step, serving_site, token
 from ._harness import (
     browser,  # noqa: F401  (a fixture)
@@ -114,6 +116,25 @@ def test_a_reply_lists_each_file_it_changed_once_in_first_touch_order(
     load(page, page.url)  # drawn again from the history
     expect(page.locator(NAMES)).to_have_text(["a.md", "b.txt"])
     expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Edited 2 files")
+
+
+def test_a_scratch_file_outside_the_workspace_is_not_listed(
+    page: Any, site: Site
+) -> None:
+    # The Files panel can't show it, so the card and its count leave it out.
+    d = token()
+    scratch = scratch_dir(site.ws.resolve())
+    assert scratch is not None
+    ask(
+        page,
+        site,
+        write(f"{scratch.as_posix()}/{d}-check.mjs"),
+        write(f"{d}/a.txt"),
+    )
+    done(page)
+    assert (scratch / f"{d}-check.mjs").exists()  # the write itself went through
+    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Edited 1 file")
+    expect(page.locator(NAMES)).to_have_text(["a.txt"])
 
 
 def test_past_six_paths_the_rest_fold_until_asked(page: Any, site: Site) -> None:

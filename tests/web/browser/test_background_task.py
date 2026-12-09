@@ -41,6 +41,7 @@ from ._harness import (
     browser,  # noqa: F401  (a fixture)
     expect,
     held,
+    more_action,
     new_page,
 )
 
@@ -101,7 +102,7 @@ def test_a_running_tasks_page_follows_it_to_its_report(page: Any, site: Site) ->
     # Drawn as Markdown, as a reply is.
     expect(page.locator(ANSWER)).to_have_text("All good: nothing to fix.")
     expect(page.locator(f"{ANSWER} strong")).to_have_text("good")
-    page.click("#files-copy")  # the viewer's Copy: the report
+    more_action(page, "Copy content")  # the viewer's Copy: the report
     expect(page.locator(".lv-toast")).to_contain_text("Content copied")
     expect_clipboard(page, report)
 

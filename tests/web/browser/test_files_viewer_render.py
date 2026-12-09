@@ -407,7 +407,7 @@ def test_copy_copies_what_is_on_screen(page: Any, site: Site) -> None:
     expect_clipboard_holding(
         page, ["@@ -1,3 +1,3 @@", "-old line\n+new line"]
     )  # the diff's text
-    page.click("#files-diff-toggle")  # the whole file
+    header_action(page, "#files-diff-toggle", "Show the whole file")
     expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)
     header_action(page, "#files-copy", "Copy content")
     expect_clipboard(page, NEW)

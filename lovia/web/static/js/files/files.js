@@ -1495,6 +1495,8 @@ function syncViewerViews() {
 const chromeEl = (id) =>
   /** @type {HTMLElement} */ (els.viewerChrome.querySelector(`#${CSS.escape(id)}`));
 const downloadLink = () => /** @type {HTMLAnchorElement} */ (chromeEl('files-download'));
+/** The chrome as last drawn: the "⋯" menu reads the picked version's download. @type {import('./viewer/viewer-chrome.js').Chrome | null} */
+let _chrome = null;
 
 /**
  * Draw the viewer's header and version bar from the state: all of it, every
@@ -1504,7 +1506,7 @@ const downloadLink = () => /** @type {HTMLAnchorElement} */ (chromeEl('files-dow
 function renderChrome() {
   const v = fileViewing();
   originals.syncOriginals(v);
-  const chrome = viewerChrome({
+  const chrome = (_chrome = viewerChrome({
     viewing: state.viewing,
     path: state.opening?.path ?? null,
     change: v ? (state.changes.get(v.path) ?? null) : null,
@@ -1513,7 +1515,7 @@ function renderChrome() {
     table: state.table,
     rawUrl: (path) => api.workspaceRawUrl({ agent: store.agent, path, download: true }),
     versionUrl: originals.versionUrl,
-  });
+  }));
   drawViewerChrome(els.viewerChrome, chrome, chromeActions);
 }
 
@@ -1857,9 +1859,10 @@ function maybeReloadViewing(touchedPath) {
 }
 
 /**
- * "⋯": what the header has no room for — a narrow panel folds the source
- * toggle, line wrap, attach, download, copy and expand into it (CSS decides when) — then
- * the file's place: show it in the tree, copy its path.
+ * "⋯": what the header doesn't draw — the change / whole file switch, the
+ * source toggle, line wrap, attach, download and copy, and on a narrow panel
+ * expand and the versions too (CSS decides when) — then the file's place:
+ * show it in the tree, copy its path.
  * @param {HTMLElement} anchor
  */
 function openMore(anchor) {
@@ -1868,11 +1871,19 @@ function openMore(anchor) {
   // Folded away by the container query — not merely off for this file.
   const folded = (/** @type {string} */ id) => {
     const b = chromeEl(id);
-    return !b.classList.contains('lv-hidden') && !b.getClientRects().length;
+    return !!b && !b.classList.contains('lv-hidden') && !b.getClientRects().length;
   };
   const f = fileViewing();
   /** @type {(import('../ui/menu.js').MenuItem | null)[]} */
   const items = [];
+  if (f && folded('files-diff-toggle')) {
+    const diff = f.view === 'diff';
+    items.push({
+      label: t(diff ? 'files.showWhole' : 'files.showChanges'),
+      icon: icon(diff ? 'file-text' : 'file-diff', { size: 15 }),
+      onSelect: chromeActions.toggleDiff,
+    });
+  }
   if (f && folded('files-md-toggle')) {
     items.push({
       label: t(f.raw ? 'files.rendered' : 'files.raw'),
@@ -1893,6 +1904,15 @@ function openMore(anchor) {
   }
   if (folded('files-download')) {
     items.push({ label: t('files.download'), icon: icon('download', { size: 15 }), onSelect: () => downloadLink().click() });
+  }
+  // The picked version's own download, when it kept content.
+  const version = _chrome?.bar?.download;
+  if (version) {
+    items.push({
+      label: t('files.downloadVersion'),
+      icon: icon('download', { size: 15 }),
+      onSelect: () => Object.assign(document.createElement('a'), { href: version, download: '' }).click(),
+    });
   }
   if (folded('files-copy')) {
     items.push({ label: t('files.copyContent'), icon: icon('copy', { size: 15 }), onSelect: chromeActions.copy });

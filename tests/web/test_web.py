@@ -270,6 +270,16 @@ def test_styles_logo_and_favicon_resolve_like_scripts(tmp_path) -> None:
         '<img class="lv-sidebar-logo" src="/lovia/ui/logo.svg" alt="lovia" />' in html
     )
     assert 'class="lv-sidebar-title"' not in html
+    assert "lv-sidebar-mark" not in html
+
+
+def test_the_sidebar_title_carries_lovias_mark_unless_a_favicon_is_set() -> None:
+    plain = TestClient(_app(_make_agent([text("hi")]))).get("/").text
+    assert re.search(r'class="lv-sidebar-mark" src="/static/\S*favicon\.svg"', plain)
+    own = ChatUI(favicon="/brand/icon.png")
+    branded = TestClient(_app(_make_agent([text("hi")]), ui=own)).get("/").text
+    assert 'class="lv-sidebar-title"' in branded
+    assert "lv-sidebar-mark" not in branded
 
 
 def test_app_config_carries_the_version() -> None:

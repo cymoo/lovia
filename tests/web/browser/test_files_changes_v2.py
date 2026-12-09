@@ -130,6 +130,7 @@ from ._harness import (  # noqa: E402
     browser,  # noqa: F401  (a fixture)
     expect,
     load,
+    more_action,
     new_page,
     server_python,
     serving,
@@ -378,23 +379,19 @@ def test_from_changes_the_change_shows_with_its_counts(page: Any, site: Site) ->
     expect(page.locator("#files-viewer-views")).to_have_count(0)  # no second strip
 
 
-def test_the_toggle_answers_the_keyboard(page: Any, site: Site) -> None:
+def test_the_switch_is_in_the_more_menu_and_says_what_it_does(
+    page: Any, site: Site
+) -> None:
     open_changes(page, site, PLAIN)
     open_row(page, "notes.md")
     toggle = page.locator(TOGGLE)
     expect(page.locator(f"{BODY} .lv-diff-line").first).to_be_visible()
-    expect(toggle).to_have_attribute(
-        "title", "Show the whole file"
-    )  # what a press does
-    toggle.focus()
-    page.keyboard.press("Enter")
+    expect(toggle).to_be_hidden()  # not in the header
+    more_action(page, "Show the whole file")
     expect(toggle).to_have_attribute("aria-pressed", "false")
-    expect(toggle).to_have_attribute("title", "Show changes")
-    expect(toggle).to_have_attribute("aria-label", "Show changes")  # its name stays
     expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)
     expect(page.locator(BODY)).to_contain_text("B")
-    expect(toggle).to_be_focused()  # drawn again, the same button
-    page.keyboard.press("Space")
+    more_action(page, "Show changes")
     expect(toggle).to_have_attribute("aria-pressed", "true")
     expect(page.locator(f"{BODY} .lv-diff-line").first).to_be_visible()
 
@@ -618,7 +615,7 @@ def test_narrow_a_head_diff_without_counts_still_says_its_baseline(
         open_changes(page, site, REPO)
         page.click("#files-tab-browse")
         page.click('#files-list [role=treeitem][data-path="pic.bin"]')
-        expect(page.locator(TOGGLE)).to_be_visible()  # git's binary change
+        expect(page.locator(TOGGLE)).to_have_count(1)  # git's binary change
         expect(page.locator(COUNTS)).to_have_count(0)
         expect(page.locator(BASE)).to_be_hidden()  # no room at this width
         expect(page.locator("#files-viewer-name")).to_have_attribute(

@@ -1,6 +1,6 @@
 // The "edited files" card at the end of a reply (#362): the paths its
-// write_file / edit_file / restore_file calls changed, in first-touch order, each opening in
-// the Files panel. Derived from the reply's own calls — the live stream and a
+// write_file / edit_file / restore_file calls changed in the workspace, in
+// first-touch order, each opening in the Files panel. Derived from the reply's own calls — the live stream and a
 // reloaded history both have them — so nothing new is stored. A change made
 // by a shell command isn't seen: the card says what the reply wrote. The card
 // is a Preact root of its own, drawn whole on every new path; which paths it
@@ -99,6 +99,17 @@ export function changedFile(name, result) {
 }
 
 /**
+ * Whether a changed path (as `changedFile` gives it) is in the workspace:
+ * the workspace names its own files relative to its root, and one outside
+ * (a scratch file in the system's temp directory) by its absolute path. The
+ * Files panel shows none of those, so the card lists none.
+ * @param {string} path
+ */
+export function inWorkspace(path) {
+  return !/^(?:[\\/]|[A-Za-z]:[\\/])/.test(path);
+}
+
+/**
  * Put the file the call `name` changed (`result`, its result text) on the
  * card of the reply in `bubble` — the card appears with the first and grows
  * as the reply works.
@@ -108,7 +119,7 @@ export function changedFile(name, result) {
  */
 export function noteChanged(bubble, name, result) {
   const path = changedFile(name, result);
-  if (!bubble || !path) return;
+  if (!bubble || !path || !inWorkspace(path)) return;
   const paths = _changed.get(bubble) ?? [];
   if (paths.includes(path)) return;
   paths.push(path);

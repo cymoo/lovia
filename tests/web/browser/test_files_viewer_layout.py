@@ -31,6 +31,7 @@ from ._harness import (
     browser,  # noqa: F401  (a fixture)
     expect,
     load,
+    more_action,
 )
 
 pytestmark = pytest.mark.browser
@@ -203,7 +204,7 @@ def test_each_tab_keeps_its_file_as_it_was_shown(page: Any, site: Site) -> None:
     open_panel(page, site, CHAT)
     row(page, "report.md").click()  # from Changes: its diff
     expect(page.locator(PRESSED)).to_have_attribute("aria-pressed", "true")
-    page.click(PRESSED)  # the whole file instead
+    more_action(page, "Show the whole file")
     expect(page.locator(PRESSED)).to_have_attribute("aria-pressed", "false")
     page.click(BROWSE)
     row(page, "README.md").click()

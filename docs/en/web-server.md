@@ -227,7 +227,7 @@ app = create_app(agent, lifespan=lifespan)
 | `assets` | `None` | Your UI directory: an `index.html` override, stylesheets, images, scripts (see [Customizing the page](web-customizing.md)) |
 | `scripts` | `()` | JS modules the page imports before it starts, e.g. component renderers (see [Extension scripts](web-extensions.md#extension-scripts)) |
 | `styles` | `()` | Stylesheets loaded after the bundled one |
-| `logo` / `favicon` | `None` | An image replacing the sidebar's title / the tab icon |
+| `logo` / `favicon` | `None` | An image replacing the sidebar's title / the tab icon (with a `favicon`, lovia's mark beside the title goes too) |
 | `messages` | `{}` | UI strings per language: overrides, extra languages, and keys for your own template (see [Wording and languages](web-customizing.md#wording-and-languages)) |
 | `default_lang` | `None` | The language for a user who hasn't picked one in Settings; `None` follows the browser |
 

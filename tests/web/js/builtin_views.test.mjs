@@ -22,6 +22,7 @@ import {
 test('a call reads as what it did and to what', () => {
   assert.equal(builtinSummary('read_file', { path: 'src/a.py' }), 'Read file src/a.py');
   assert.equal(builtinSummary('restore_file', { path: 'a.md' }), 'Restore file a.md');
+  assert.equal(builtinSummary('describe_image', { path: 'shot.png' }), 'Describe image shot.png');
   // A listing restores nothing: the default line.
   assert.equal(builtinSummary('restore_file', { path: 'a.md', list_versions: true }), null);
   assert.equal(builtinSummary('shell', { command: 'ls -la\n  | wc -l' }), '$ ls -la | wc -l');

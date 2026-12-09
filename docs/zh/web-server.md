@@ -188,7 +188,7 @@ app = create_app(agent, lifespan=lifespan)
 | `assets` | `None` | 你的 UI 目录：`index.html` 覆盖模板、样式表、图片、脚本（见[定制页面](web-customizing.md)） |
 | `scripts` | `()` | 页面启动前导入的 JS 模块，例如组件渲染器（见[扩展脚本](web-extensions.md#扩展脚本)） |
 | `styles` | `()` | 在内置样式表之后加载的样式表 |
-| `logo` / `favicon` | `None` | 替换侧栏标题的图片 / 标签页图标 |
+| `logo` / `favicon` | `None` | 替换侧栏标题的图片 / 标签页图标（设了 `favicon`，标题旁 lovia 的图标也不再显示） |
 | `messages` | `{}` | 按语言提供的界面文案：覆盖内置文案、新增语言、给自己模板里的元素用（见[文案与语言](web-customizing.md#文案与语言)） |
 | `default_lang` | `None` | 用户还没在设置里选过语言时使用的语言；`None` 表示跟随浏览器 |
 

@@ -1298,15 +1298,18 @@ class RunController:
                             )
                             continue
                         granted = await self._granted(ev)
-                        if (
-                            self.mailbox._interrupting()
-                            and not self.cancel.is_cancelled
-                        ):
+                        if self.cancel.is_cancelled:
+                            # A stop landed during the grant lookup, before the
+                            # approval was registered for ``deny_pending`` to
+                            # find: answer it here or the run parks forever.
+                            # First: a stopped call is neither remembered nor
+                            # left for a newer message.
+                            ev.reject("the run was cancelled")
+                            continue
+                        if self.mailbox._interrupting():
                             # Send now came before the card or during the
                             # lookup: the call will not run, granted or not,
-                            # so nobody is asked about it. After a stop, the
-                            # stop's handling below wins: the card is no
-                            # "new message" one.
+                            # so nobody is asked about it.
                             ev.reject(NOT_APPROVED_FOR_MESSAGE)
                             await self._settled(
                                 ev,
@@ -1325,12 +1328,6 @@ class RunController:
                             # with a scope is an ask by construction.
                             ev.approve()
                             await self._settled(ev, ApprovalAsked(ev, granted=True))
-                            continue
-                        if self.cancel.is_cancelled:
-                            # A stop landed during the grant lookup, before the
-                            # approval was registered for ``deny_pending`` to
-                            # find: answer it here or the run parks forever.
-                            ev.reject("the run was cancelled")
                             continue
                         # The loop gates on the consumer: do not advance the
                         # iterator until the decision lands. The awaiter is

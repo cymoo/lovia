@@ -141,7 +141,8 @@ class _ApprovalResolvedRequired(TypedDict):
 
 class ApprovalResolvedData(_ApprovalResolvedRequired, total=False):
     # Present (true) when send now settled it: the call did not run because
-    # a new message came first, and the run went on — not a stop.
+    # a new message came first — not a stop. (``user_injected`` says when
+    # the run reads that message.)
     superseded: Literal[True]
 
 
@@ -283,7 +284,7 @@ class ApprovalResolved:
     # The decision's reason: kept with the outcome (a person's, for a
     # denial's badge), not sent.
     reason: str = ""
-    # Send now denied it (cause ``cancel``): the run went on, it did not stop.
+    # Send now denied it (cause ``cancel``): a new message came first.
     superseded: bool = False
 
 

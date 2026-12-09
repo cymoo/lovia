@@ -588,22 +588,23 @@ async def test_cancel_during_the_grant_lookup_does_not_park_the_run(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("then_stop", [False, True])
+@pytest.mark.parametrize("hit", [False, True])
 async def test_send_now_during_the_grant_lookup_supersedes_the_call(
-    tmp_path: Path, then_stop: bool
+    tmp_path: Path, then_stop: bool, hit: bool
 ) -> None:
     # Send now before the card: nobody is asked, and the call reads "not run:
-    # a new message came first" — unless a stop came too, which wins.
+    # a new message came first" — unless a stop came too, which wins. Granted
+    # or not: the call does not run, so it is not "auto-approved" either.
     store = ChatStore.in_memory()
     agent = _agent(tmp_path, call("push", {}, call_id="c1"), text("ok"))
     app = _app(agent, store=store)
     looking = asyncio.Event()
     release = asyncio.Event()
-    orig_has = store.has_grants
 
     async def slow_has(*args, **kwargs):
         looking.set()
         await release.wait()
-        return await orig_has(*args, **kwargs)
+        return hit
 
     store.has_grants = slow_has  # type: ignore[method-assign]
     async with _client(app) as ac:

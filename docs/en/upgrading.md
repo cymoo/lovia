@@ -7,6 +7,33 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+From v0.9.385 to v0.9.438, only the releases below changed the covered surface.
+
+## v0.9.426
+
+| Before | Now |
+| --- | --- |
+| The `/review` command and its `command.review` message key | Gone. Ask for a review in your own words, or add a `review` [skill](skills.md) |
+
+## v0.9.409
+
+| Before | Now |
+| --- | --- |
+| Message keys `composer.queuePlaceholder`, `composer.queueSend`, `composer.queueTip` | Gone: Enter steers a running chat instead of queueing. Drop your overrides of them ([Wording and languages](web-customizing.md#wording-and-languages)) |
+
+## v0.9.401
+
+| Before | Now |
+| --- | --- |
+| `lovia web` listened on port `8000` by default | `5683`. Pass `--port 8000` or set `LOVIA_PORT=8000` to keep the old address ([CLI options](web-ui.md#cli-options)) |
+| `--log-level` / `LOVIA_LOG_LEVEL` defaulted to `info` | `warning`. Pass `--log-level info` to see each run's steps and every HTTP request again |
+
+## v0.9.395
+
+| Before | Now |
+| --- | --- |
+| `lovia.workspace.SCRATCH_DIR` (`"tmp"`): the agent's scratch folder inside the root | Gone. Scratch files go in a folder of the root's own under the host's temp directory ([Workspace](workspace.md#background-processes)) |
+
 ## v0.9.384
 
 Follow-up suggestions are written by the chat's own model, as

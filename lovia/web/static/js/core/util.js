@@ -295,6 +295,14 @@ function fragmentFromHtml(html, opts) {
 const _hljsCache = new Map();
 
 /**
+ * Whether a `<code>` names its language (a fence's ```lang, a file's extension).
+ * @param {Element} el
+ */
+export function hasLanguage(el) {
+  return /(?:^|\s)language-\S/.test(el.className);
+}
+
+/**
  * Cached syntax-highlight pass over every `<pre><code>` in `container` (no
  * chrome — callers add their own copy buttons etc.; mermaid blocks are skipped).
  * @param {Element} container
@@ -307,9 +315,9 @@ export function highlightIn(container, { skip = null } = {}) {
     if (el.classList.contains('language-mermaid')) return; // rendered as a diagram instead
     if (el.dataset.highlighted) return;
     if (skip && skip.contains(el)) return;
-    // A fence that named no language: hljs writes its guess into the class,
-    // so mark it here, before that (the code-block label skips guesses).
-    if (!/(?:^|\s)language-/.test(el.className)) el.setAttribute('data-lang-guessed', '');
+    // No language named: plain text. hljs's guess is often wrong (a log read
+    // as C#), and wrong colours mislead where none would not.
+    if (!hasLanguage(el)) return;
     const key = `${el.className}\u0000${el.textContent}`;
     const hit = _hljsCache.get(key);
     if (hit) {

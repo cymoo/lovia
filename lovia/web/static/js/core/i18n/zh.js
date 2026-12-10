@@ -65,8 +65,8 @@ export const ZH = {
   'sched.chatCount': '{n} 个定时任务',
   'sched.chatCountTitle': '在这个对话里运行的定时任务',
   // ---- welcome (ChatUI's welcome_* override these)
-  'welcome.title': '从哪里开始？',
-  'welcome.description': '问对了问题，答案就有了一半。',
+  'welcome.title': '今天我们做点什么？',
+  'welcome.description': '写代码、查资料、找灵感，都可以交给我。',
   // ---- dialogs
   'dialog.cancel': '取消',
   'dialog.ok': '确定',

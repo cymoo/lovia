@@ -143,12 +143,12 @@
       <div class="lv-empty-state" id="empty-state" data-part="welcome">
         {% block welcome %}
         {% if welcome_title is none %}
-        <h2 data-i18n="welcome.title">Where shall we begin?</h2>
+        <h2 data-i18n="welcome.title">What are we working on today?</h2>
         {% else %}
         <h2>{{ welcome_title }}</h2>
         {% endif %}
         {% if welcome_description is none %}
-        <p data-i18n="welcome.description">A good question is already half the answer.</p>
+        <p data-i18n="welcome.description">Write code, research a topic, find inspiration — hand any of it to me.</p>
         {% elif welcome_description is string %}
         <p>{{ welcome_description }}</p>
         {% else %}

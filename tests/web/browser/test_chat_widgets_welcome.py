@@ -68,9 +68,9 @@ def page(browser: Any) -> Iterator[Any]:  # noqa: F811
 def test_a_new_chat_is_welcomed(page: Any, site: Site) -> None:
     open_app(page, site.url)
     welcome = page.locator(WELCOME)
-    expect(welcome.locator("h2")).to_have_text("Where shall we begin?")
+    expect(welcome.locator("h2")).to_have_text("What are we working on today?")
     expect(welcome.locator("p")).to_have_text(
-        "A good question is already half the answer."
+        "Write code, research a topic, find inspiration — hand any of it to me."
     )
     expect(welcome.locator(".lv-empty-example")).to_have_count(0)
     expect(page.locator(".lv-setup-hero")).to_have_count(0)
@@ -96,7 +96,7 @@ def test_the_welcome_comes_back_with_a_new_chat(page: Any, site: Site) -> None:
     expect(page.locator("#transcript")).to_contain_text("Answer on Old talk.")
     page.evaluate("() => window.lovia.newChat()")
     welcome = page.locator(WELCOME)
-    expect(welcome.locator("h2")).to_have_text("Where shall we begin?")
+    expect(welcome.locator("h2")).to_have_text("What are we working on today?")
     expect(page.locator("#transcript")).not_to_contain_text("Old talk")
     expect(page.locator("#empty-state")).to_have_count(1)
 
@@ -110,7 +110,9 @@ def test_a_late_history_does_not_replace_the_welcome_shown_since(
     page.evaluate("id => { window.lovia.openChat(id); }", ids["Slow to load"])
     page.evaluate("() => window.lovia.newChat()")
     release()
-    expect(page.locator(WELCOME).locator("h2")).to_have_text("Where shall we begin?")
+    expect(page.locator(WELCOME).locator("h2")).to_have_text(
+        "What are we working on today?"
+    )
     expect(page.locator("#transcript")).not_to_contain_text("Slow to load")
     expect(page.locator("#chat-title")).to_have_text("New chat")
 

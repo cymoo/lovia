@@ -1772,6 +1772,11 @@ body.lv-view-open #files-btn {
   .lv-chat-main:has(#empty-state:not(.lv-setup-hero)) .lv-empty-state {
     margin-top: 0;
   }
+  /* Nothing scrolls under the pill yet, and its fade is taller than the room
+     left above it: it would dim the welcome's last line. */
+  .lv-chat-main:has(#empty-state:not(.lv-setup-hero)) .lv-composer::before {
+    display: none;
+  }
 }
 .lv-empty-state h2 {
   margin: 0 0 10px;
@@ -2189,19 +2194,16 @@ body.lv-view-open #files-btn {
   z-index: 1;
 }
 
-/* code copy button */
+/* code copy button — an icon, centred on the language label's line */
 .lv-btn-copy-code {
   position: absolute;
   top: 7px;
   right: 7px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
+  justify-content: center;
+  padding: 5px;
   border-radius: var(--lv-radius-xs);
-  font-size: 12px;
-  font-weight: 500;
-  font-family: var(--lv-sans);
   color: var(--lv-muted);
   background: transparent;
   border: 0;

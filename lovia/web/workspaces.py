@@ -179,15 +179,16 @@ async def open_view(
     the connection its chats share. The caller closes it.
     """
     base = cfg.policy
-    policy = WorkspacePolicy.readonly(denied_paths=base.denied_paths)
+    readonly = WorkspacePolicy.readonly(denied_paths=base.denied_paths)
+    policy = replace(
+        readonly,
+        path_rules=tuple(r for r in base.path_rules if r.action != "allow"),
+        baseline=tuple(
+            dict.fromkeys((*(readonly.baseline or ()), *(base.baseline or ())))
+        ),
+    )
     if outside and base.read_outside == "allow":
-        own = tuple(base.baseline or ())
-        policy = replace(
-            policy,
-            read_outside="allow",
-            path_rules=tuple(r for r in base.path_rules if r.action != "allow"),
-            baseline=tuple(dict.fromkeys((*(policy.baseline or ()), *own))),
-        )
+        policy = replace(policy, read_outside="allow")
     if git:
         policy = replace(policy, allow_shell=True, command_rules=_GIT_READS)
         limits = replace(cfg.limits, max_shell_output_chars=_GIT_OUTPUT_CHARS)

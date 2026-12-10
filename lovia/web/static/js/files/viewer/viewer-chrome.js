@@ -6,6 +6,7 @@
 // in the result.
 import { diffCounts } from '../../render/diff.js';
 import { t } from '../../core/i18n.js';
+import { isAbsolutePath } from '../../core/util.js';
 import { LAST_COMMIT, diffAgainst, pickedVersion, tooBigToShow, undoTarget, versionNote } from './originals.js';
 
 /**
@@ -186,7 +187,7 @@ function header({ viewing: v, path, rawUrl }) {
   }
   if (!path) return { name: null, title: '', download: null };
   const download = rawUrl(path);
-  if (path.startsWith('/')) return { name: { abs: path }, title: path, download };
+  if (isAbsolutePath(path)) return { name: { abs: path }, title: path, download };
   const name = path.split('/').pop() || path;
   const dot = name.lastIndexOf('.');
   // A short tail after the last dot reads as an extension; anything else stays one piece.

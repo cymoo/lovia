@@ -152,7 +152,7 @@ models=(), current_model=None)`:
   run that would complete; one that is suspended or interrupted still tears
   its children down. With a callback (*detached*), every report goes through it
   instead and children may outlive the run — that is the serving-layer mode
-  ([web delivery](web-ui.md)). The callback (`DeliverFn`) is called with a
+  ([web delivery](web-ui.md)). The callback is called with a
   `SubagentReport` for each finished child and a `SubagentMessage` (`id`,
   `agent`, `session_id`, `text`) for each `send_to_parent`; route both to the
   parent's conversation by their `.text`, and raise when a message cannot be
@@ -214,8 +214,9 @@ models=(), current_model=None)`:
   name not on offer marks none. With a context policy that fixes
   `context_window`, list no model with a smaller window: a fork keeps the
   parent's policy.
-- `run_child` (advanced) swaps *how* a child executes: an override receives a
-  `ChildSpec` and returns the child's `RunResult` — this is the seam the web
+- `run_child` (advanced; experimental: may change in any release) swaps *how*
+  a child executes: an override receives a
+  `ChildSpec` (in `lovia.plugins.subagents`) and returns the child's `RunResult` — this is the seam the web
   layer uses to route children through its run supervisor. Start the child on
   `user(spec.prompt, origin="agent")`: the parent model wrote the prompt, and
   a bare string is recorded as [the user's input](cancellation.md#who-produced-an-input). Pair it with

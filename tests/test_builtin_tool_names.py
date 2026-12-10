@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from lovia import Agent, FileResultStore
+from lovia import Agent
+from lovia.context import FileResultStore
 from lovia.plugins import Memory, Plugin, Skills, Subagents, Todo
 from lovia.run_context import RunContext
 from lovia.testing import ScriptedProvider, text

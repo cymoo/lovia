@@ -388,13 +388,13 @@ class _EveryCallPolicy:
     """Reports a compaction before every model call."""
 
     async def compact(self, req: Any) -> Any:
-        from lovia.context import ContextResult
+        from lovia.context.policy import ContextResult
 
         return ContextResult(entries=req.entries, compacted=True, reason="r")
 
 
 async def test_a_resumed_run_keeps_the_compactions_from_before_it_suspended() -> None:
-    from lovia import InMemorySession
+    from lovia.stores import InMemorySession
     from lovia.session import NOTICE_META_KEY
 
     answers: dict[str, Approval] = {}

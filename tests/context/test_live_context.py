@@ -22,7 +22,6 @@ from lovia import (
     Agent,
     ContextOverflowError,
     Compaction,
-    InMemorySession,
     ModelSettings,
     Runner,
     events,
@@ -31,16 +30,15 @@ from lovia.providers import provider_from_string
 
 from ..live_model import live_model
 from lovia.transcript import AssistantTextEntry, InputEntry
-from lovia.context import (
-    REQUIRED_SECTIONS,
+from lovia.context import FileResultStore, LLMSummarizer, NoopContextPolicy
+from lovia.context.policy import CompactionRequest
+from lovia.context.prompts import REQUIRED_SECTIONS
+from lovia.context.stages import (
     ClearToolResults,
-    CompactionRequest,
-    FileResultStore,
-    LLMSummarizer,
-    NoopContextPolicy,
     OffloadToolResults,
     SummarizeHistory,
 )
+from lovia.stores import InMemorySession
 from lovia.context.state import result_digest
 from lovia.tools import tool
 from lovia.transcript import ToolCallEntry, ToolResultEntry
@@ -284,7 +282,7 @@ async def test_live_plain_chat_calibrates_across_runs():
     """One call per run (#507): each run carries its final call's real count
     to the next, so the ratio leaves 1.0 and the calibrated estimate of the
     last view lands close to the endpoint's real count."""
-    from lovia.context import CompactionState
+    from lovia.context.state import CompactionState
     from lovia.session import CALIBRATION_META_KEY, STATE_META_KEY
 
     model = _live_model()
@@ -337,7 +335,7 @@ async def test_live_summarizer_learns_a_smaller_folding_window():
             self.refusals = 0
 
         async def stream(self, entries, **kw):
-            from lovia.context import TokenCounter
+            from lovia.context.tokens import TokenCounter
 
             if TokenCounter().count(entries) > limit:
                 self.refusals += 1
@@ -632,7 +630,7 @@ async def test_live_estimator_accuracy_across_content_types():
     model = _live_model()
     import httpx
 
-    from lovia.context import TokenCounter
+    from lovia.context.tokens import TokenCounter
 
     samples = {
         "en": (
@@ -698,7 +696,7 @@ async def test_live_padded_tool_output_stays_within_the_pre_send_margin():
     model = _live_model()
     import httpx
 
-    from lovia.context import TokenCounter
+    from lovia.context.tokens import TokenCounter
     from lovia.context.compaction import _CERTAINLY_OVER
 
     rows = range(400)

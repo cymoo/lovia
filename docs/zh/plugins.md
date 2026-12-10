@@ -52,7 +52,7 @@ Session 并设置 `ctx.workspace`。请把它放在第一位——在自己的 `
 
 ## 视图注入器：为每轮添加临时内容
 
-这是一个比较特殊的扩展点。`ViewInjector` 每轮都会接收当前 `RunContext`，并返回要追加到**本轮模型
+这是一个比较特殊的扩展点。view injector 每轮都会接收当前 `RunContext`，并返回要追加到**本轮模型
 View** 的 `TranscriptEntry`：
 
 ```python

@@ -21,7 +21,7 @@ from ..exceptions import UserError
 from ..reliability import RunBudget
 from ..tools import HumanChannel
 from ..tracing import Tracer
-from ..workspace import WorkspaceMode
+from ..workspace.types import WorkspaceMode
 from . import awake
 from . import config as webconfig
 from .app import Lifespan, _around, create_app

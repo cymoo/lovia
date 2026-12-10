@@ -23,7 +23,6 @@ import logging
 import time
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import ContextManager, Iterator, Protocol
 
 # Per-task indent depth, used by ConsoleTracer to render nesting. A contextvar
@@ -31,25 +30,6 @@ from typing import ContextManager, Iterator, Protocol
 _depth: contextvars.ContextVar[int] = contextvars.ContextVar(
     "lovia_trace_depth", default=0
 )
-
-
-class SpanName(str, Enum):
-    """Stable names for the spans lovia emits.
-
-    Using these constants (rather than bare strings) at call sites gives
-    type-checking, IDE completion, and a single place to see what lovia
-    considers part of its observable contract.
-    """
-
-    RUN = "run"
-    MODEL_CALL = "model_call"
-    TOOL_CALL = "tool_call"
-
-    def __str__(self) -> str:
-        return self.value
-
-    def __format__(self, format_spec: str) -> str:
-        return self.value.__format__(format_spec)
 
 
 class Span(Protocol):
@@ -198,25 +178,25 @@ class InMemoryTracer:
 # ---------------------------------------------------------------------------
 # Typed span helpers — how the runtime emits the span contract
 #
-# The contract a backend sees is the span names (SpanName) and their
-# attributes, as documented in observability.md. These helpers are the
-# runtime's way of emitting it: each encodes the required attributes in its
-# signature, so a call site can't drop one. They are internal, not exported.
+# The contract a backend sees is the three span names and their attributes,
+# as documented in observability.md. These helpers are the only place that
+# emits it: each encodes the required attributes in its signature, so a call
+# site can't drop one. They are internal, not exported.
 # ---------------------------------------------------------------------------
 
 
 def run_span(tracer: Tracer, *, agent: str, run_id: str) -> ContextManager[Span]:
-    return tracer.span(SpanName.RUN, agent=agent, run_id=run_id)
+    return tracer.span("run", agent=agent, run_id=run_id)
 
 
 def model_call_span(
     tracer: Tracer, *, model: str | None, turn: int
 ) -> ContextManager[Span]:
-    return tracer.span(SpanName.MODEL_CALL, model=model, turn=turn)
+    return tracer.span("model_call", model=model, turn=turn)
 
 
 def tool_call_span(tracer: Tracer, *, name: str, call_id: str) -> ContextManager[Span]:
-    return tracer.span(SpanName.TOOL_CALL, name=name, call_id=call_id)
+    return tracer.span("tool_call", name=name, call_id=call_id)
 
 
 def record_run_end(span: Span, *, turns: int, total_tokens: int) -> None:
@@ -228,9 +208,7 @@ def record_run_end(span: Span, *, turns: int, total_tokens: int) -> None:
 __all__ = [
     "ConsoleTracer",
     "InMemoryTracer",
-    "NoopTracer",
     "RecordedSpan",
     "Span",
-    "SpanName",
     "Tracer",
 ]

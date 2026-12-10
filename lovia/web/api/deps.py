@@ -20,13 +20,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from ...agent import Agent
-from ...context import ContextPolicy
+from ...context.policy import ContextPolicy
 from ...providers import Provider
 from ...reliability import DEFAULT_MAX_TURNS, RetryPolicy, RunBudget
 from ...session import Session
 from ...tracing import Tracer
 from ...exceptions import UserError
-from ...workspace import WorkspaceError, WorkspaceMode
+from ...workspace import WorkspaceError
+from ...workspace.types import WorkspaceMode
 from ...workspace.workspace import with_workspace
 from ..approvals import ApprovalRegistry
 from ..errors import WebError

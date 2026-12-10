@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from lovia import Agent, SkillNotFoundError, SkillsError, UserError, Skills
-from lovia.plugins import DirectorySkillSource, SkillCatalog
+from lovia import Agent, UserError, Skills
+from lovia.plugins import SkillNotFoundError, SkillsError
+from lovia.plugins.skills import DirectorySkillSource, SkillCatalog
 from lovia.run_context import RunContext
 from lovia.plugins.skills import Skill, SkillMetadata, SkillSource
 from lovia.plugins.skills.catalog import (

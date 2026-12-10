@@ -12,18 +12,14 @@ from lovia import (
     Agent,
     ContextOverflowError,
     Compaction,
-    InMemorySession,
     RunCancelled,
     Runner,
 )
 from lovia.transcript import AssistantTextEntry, InputEntry
-from lovia.context import (
-    CompactionState,
-    ContextResult,
-    NoopContextPolicy,
-    OffloadRecord,
-    SummaryState,
-)
+from lovia.context import NoopContextPolicy
+from lovia.context.policy import ContextResult
+from lovia.context.state import CompactionState, OffloadRecord, SummaryState
+from lovia.stores import InMemorySession
 from lovia.context.stages import TRUNCATION_NOTE
 from lovia.context.state import fingerprint
 from lovia.events import (
@@ -34,7 +30,7 @@ from lovia.events import (
 )
 from lovia.transcript import ToolCallEntry, ToolResultEntry, entry_to_dict
 
-from lovia.context import TokenCounter
+from lovia.context.tokens import TokenCounter
 
 from ..scripted_provider import ScriptedProvider, text
 from .helpers import (
@@ -623,7 +619,7 @@ async def test_protected_tail_measured_on_rendered_view():
     """A cleared result near the tail costs marker-size in the actual prompt,
     so it must not eat the tail budget at its raw size — that would leave the
     model less verbatim recency than ``keep_recent_tokens`` promises."""
-    from lovia.context import SummarizeHistory
+    from lovia.context.stages import SummarizeHistory
 
     summarizer = FakeSummarizer()
     pipeline = _pipeline(
@@ -653,7 +649,7 @@ async def test_summary_survives_stored_output_trim():
     """An operator trimming stored tool outputs (``Session.trim_tool_results``)
     keeps entry structure and call ids; the result-length-blind fingerprint
     therefore matches and the carried summary is NOT reset."""
-    from lovia.context import SummarizeHistory
+    from lovia.context.stages import SummarizeHistory
 
     summarizer = FakeSummarizer()
     pipeline = _pipeline(
@@ -1875,7 +1871,7 @@ async def test_a_segment_without_policy_state_does_not_reset_it():
     """A segment appended without carried state (a message saved outside a
     run, a stop saved before its first checkpoint) is skipped: the next run
     inherits the newest state any segment carries."""
-    from lovia.context import CompactionRequest, ContextResult
+    from lovia.context.policy import CompactionRequest, ContextResult
 
     seen: list[int] = []
 

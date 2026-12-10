@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from lovia.context import (
+from lovia.context.policy import CompactionRequest
+from lovia.context.stages import (
     ClearToolResults,
-    CompactionRequest,
-    CompactionState,
     OffloadToolResults,
     StageContext,
     SummarizeHistory,
-    SummaryState,
-    TokenBudget,
-    TokenCounter,
     TruncateHistory,
 )
+from lovia.context.state import CompactionState, SummaryState
+from lovia.context.tokens import TokenBudget, TokenCounter
 from lovia.context.render import pair_safe_cuts
 from lovia.context.stages import TRUNCATION_NOTE
 from lovia.context.state import fingerprint, result_digest
@@ -423,7 +421,7 @@ class _RefusingSummarizer(FakeSummarizer):
 
     async def summarize(self, entries, *, req, prior_summary=None):
         from lovia import ContextOverflowError
-        from lovia.context import TokenCounter
+        from lovia.context.tokens import TokenCounter
 
         if TokenCounter().count(entries) > self.limit:
             self.refused += 1
@@ -508,7 +506,7 @@ async def test_a_custom_summarizer_without_the_provider_hook_learns_nothing():
 
         async def summarize(self, entries, *, req, prior_summary=None):
             from lovia import ContextOverflowError
-            from lovia.context import TokenCounter
+            from lovia.context.tokens import TokenCounter
 
             if TokenCounter().count(entries) > 1_000:
                 self.refused += 1

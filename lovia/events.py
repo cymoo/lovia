@@ -4,6 +4,12 @@ Streaming and observability share the same event types. Events are pure
 data — control plumbing (approvals, cancellation) lives elsewhere. See
 :mod:`lovia.approvals` for the back-channel used by
 :class:`ApprovalRequired`.
+
+Each event has one category base, chosen by what it is about — the run, a
+turn, a streamed delta, a message, a tool call, the context window. Failure is
+not a category: :class:`ToolCallFailed` is a :class:`ToolEvent`,
+:class:`ModelRetrying` a :class:`TurnEvent`, :class:`RunFailed` a
+:class:`RunEvent`.
 """
 
 from __future__ import annotations
@@ -23,6 +29,36 @@ if TYPE_CHECKING:
     from .parts import ContentPart
     from .runtime.result import RunResult
 
+__all__ = [
+    "ApprovalRequired",
+    "CompactionNotice",
+    "ContextCompacted",
+    "ContextCompacting",
+    "ContextEvent",
+    "DeltaEvent",
+    "Event",
+    "InputRejected",
+    "MessageCompleted",
+    "MessageEvent",
+    "ModelRetrying",
+    "OutputDiscarded",
+    "ReasoningDelta",
+    "RunCompleted",
+    "RunEvent",
+    "RunFailed",
+    "RunStarted",
+    "TextDelta",
+    "ToolCallCompleted",
+    "ToolCallFailed",
+    "ToolCallProgress",
+    "ToolCallStarted",
+    "ToolEvent",
+    "TurnEnded",
+    "TurnEvent",
+    "TurnStarted",
+    "UserMessageInjected",
+]
+
 
 @dataclass
 class Event:
@@ -36,7 +72,7 @@ class RunEvent(Event):
 
 @dataclass
 class TurnEvent(Event):
-    """Base class for per-turn lifecycle events."""
+    """Base class for per-turn events: its lifecycle and its model call's retries."""
 
 
 @dataclass
@@ -51,12 +87,7 @@ class MessageEvent(Event):
 
 @dataclass
 class ToolEvent(Event):
-    """Base class for tool-call and approval events."""
-
-
-@dataclass
-class ErrorEvent(Event):
-    """Base class for error events."""
+    """Base class for tool-call events: start, progress, approval, failure, result."""
 
 
 @dataclass
@@ -127,7 +158,7 @@ class MessageCompleted(MessageEvent):
     with :class:`RunCompleted`); its ``input_tokens`` is the prompt the call
     sent — how full the context is right now. ``context_window`` is the window
     the context policy budgeted that prompt against
-    (:attr:`~lovia.context.ContextResult.window`), or ``None`` when none is
+    (:attr:`~lovia.context.policy.ContextResult.window`), or ``None`` when none is
     known.
     """
 
@@ -328,7 +359,7 @@ class ApprovalRequired(ToolEvent):
 
 
 @dataclass
-class ToolCallFailed(ErrorEvent):
+class ToolCallFailed(ToolEvent):
     """A non-terminal error scoped to one tool call.
 
     Emitted for tool failures, render failures, and approval predicate/handler
@@ -348,7 +379,7 @@ class ToolCallFailed(ErrorEvent):
 
 
 @dataclass
-class ModelRetrying(ErrorEvent):
+class ModelRetrying(TurnEvent):
     """A model call failed transiently and will be tried again.
 
     Emitted per :class:`~lovia.RetryPolicy`, just before the backoff sleep, so
@@ -356,6 +387,12 @@ class ModelRetrying(ErrorEvent):
     attempt follows ``delay`` seconds later. A give-up emits no
     ``ModelRetrying``: the error surfaces as :class:`RunFailed`.
     """
+
+    agent: "Agent[Any]"
+    """The agent whose model call is retried."""
+
+    turn: int
+    """The turn the call belongs to, as in :class:`TurnStarted`."""
 
     error: BaseException
     """The exception the failed attempt raised."""
@@ -394,7 +431,7 @@ class RunFailed(RunEvent):
 class CompactionNotice:
     """A JSON-safe record of one context compaction — what it did, for display.
 
-    Built once by the loop from a :class:`~lovia.context.ContextResult` and the
+    Built once by the loop from a :class:`~lovia.context.policy.ContextResult` and the
     reactive flag, then reused three ways: embedded in :class:`ContextCompacted`
     for the live stream, held on ``RunState.context_notices``, and stowed with
     the run's others in its finished segment's ``meta`` for the web UI to
@@ -420,7 +457,7 @@ class ContextCompacting(ContextEvent):
     """The context policy is doing slow compaction work before the model call.
 
     Emitted when a policy calls
-    :attr:`~lovia.context.CompactionRequest.announce_compacting` (the default
+    :attr:`~lovia.context.policy.CompactionRequest.announce_compacting` (the default
     pipeline: before its first summary call) and is still working, so a UI can
     say "compacting" instead of looking stalled. Always paired: ``active=True``
     is followed by ``active=False`` once the policy returns or raises, before
@@ -433,7 +470,7 @@ class ContextCompacting(ContextEvent):
 
 @dataclass
 class ContextCompacted(ContextEvent):
-    """Emitted when :class:`~lovia.ContextPolicy` produced a compacted view.
+    """Emitted when the context policy produced a compacted view.
 
     ``entries_after`` is the view the runner sent to the provider for this turn
     only — it is not written back to the Session; the full transcript, still

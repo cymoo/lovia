@@ -23,7 +23,7 @@ from lovia.exceptions import (
     UserError,
 )
 from lovia.stores import InMemoryCheckpointer, InMemorySession
-from lovia.tracing import InMemoryTracer, SpanName
+from lovia.tracing import InMemoryTracer
 
 from .scripted_provider import ScriptedProvider, call, text
 
@@ -248,7 +248,7 @@ async def test_a_run_without_checkpoint_has_one_id_everywhere() -> None:
 
     assert ids[0] != ids[1]
     assert [seg.run_id for seg in await session.segments("s")] == ids
-    run_spans = [s for s in tracer.spans if s.name == SpanName.RUN]
+    run_spans = [s for s in tracer.spans if s.name == "run"]
     assert [s.attrs["run_id"] for s in run_spans] == ids
 
 

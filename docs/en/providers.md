@@ -84,8 +84,8 @@ provider are replayed.
 **Images**: `supports_vision=` declares whether the model accepts image
 inputs. Models see unless told otherwise — neither the host nor the model's
 name says which don't — so pass `False` for one that takes none. lovia reads
-the flag through `lovia.providers.supports_vision(provider)` (true for a
-provider without one). For a model that takes no images the runner sends
+the provider's `supports_vision` attribute, and takes a provider without one
+to see. For a model that takes no images the runner sends
 `[image not shown: this model takes no image input]` in each image's place,
 in user messages and tool results alike; the transcript keeps the images, so
 a later model that sees gets them. A request that carried images and was
@@ -185,6 +185,8 @@ Adapters read their own key(s) — `"openai"` then `"openai-chat"`, or
 The same raw fields can be bound to the *provider* instead of the agent:
 
 ```python
+from lovia.providers import OpenAIChatProvider
+
 provider = OpenAIChatProvider(
     "qwen3.8-flash-next",
     base_url="http://l40:8000/v1",
@@ -328,7 +330,8 @@ Two consequences worth knowing:
 
 ## Custom providers
 
-A provider is a `Protocol` — four members, no base class:
+A provider is a `Protocol` (`lovia.providers.Provider`) — four members, no
+base class:
 
 ```python
 class Provider(Protocol):

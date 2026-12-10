@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from lovia.context import CompactionState, OffloadRecord, SummaryState
+from lovia.context.state import CompactionState, OffloadRecord, SummaryState
 from lovia.context.state import fingerprint, unique_result_ids, window_key
 from .helpers import call, out, user
 

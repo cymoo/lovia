@@ -1,8 +1,9 @@
 """Context-window management for long-running agent conversations.
 
-Compaction is a per-call view transform: a :class:`ContextPolicy` shapes only
-what is sent to the provider for one model call and never mutates the
-transcript or the Session. The default :class:`Compaction` is *sticky*:
+Compaction is a per-call view transform: a
+:class:`~lovia.context.policy.ContextPolicy` shapes only what is sent to the
+provider for one model call and never mutates the transcript or the Session.
+The default :class:`Compaction` is *sticky*:
 its decisions (cleared and offloaded tool results, the running summary)
 are recorded in per-run scratch state and replayed verbatim on later calls,
 so the rendered prompt prefix stays byte-stable across turns — prompt-cache
@@ -17,56 +18,21 @@ Layers, bottom up:
   summarize) that record decisions cheap-first.
 * :mod:`~lovia.context.compaction` — the default policy orchestrating stages
   under trigger/target hysteresis.
+
+What this package exports is the covered surface. The policy and summarizer
+protocols, the stage API and the state types are importable from the
+submodules above and may change in any release.
 """
 
 from .compaction import Compaction
-from .policy import (
-    CompactionRequest,
-    ContextPolicy,
-    ContextResult,
-    NoopContextPolicy,
-)
-from .prompts import (
-    REQUIRED_SECTIONS,
-    SUMMARY_SYSTEM_PROMPT,
-    SUMMARY_WRAPPER,
-)
-from .state import CompactionState, OffloadRecord, SummaryState
-from .stages import (
-    ClearToolResults,
-    OffloadToolResults,
-    Stage,
-    StageContext,
-    SummarizeHistory,
-    TruncateHistory,
-)
+from .policy import NoopContextPolicy
 from .store import FileResultStore, ResultStore
-from .summarizer import LLMSummarizer, Summarizer, transcript_to_text
-from .tokens import TokenBudget, TokenCounter
+from .summarizer import LLMSummarizer
 
 __all__ = [
-    "ClearToolResults",
-    "CompactionRequest",
-    "CompactionState",
     "Compaction",
-    "ContextPolicy",
-    "ContextResult",
     "FileResultStore",
     "LLMSummarizer",
     "NoopContextPolicy",
-    "OffloadRecord",
-    "OffloadToolResults",
-    "REQUIRED_SECTIONS",
     "ResultStore",
-    "SUMMARY_SYSTEM_PROMPT",
-    "SUMMARY_WRAPPER",
-    "Stage",
-    "StageContext",
-    "SummarizeHistory",
-    "Summarizer",
-    "SummaryState",
-    "TokenBudget",
-    "TokenCounter",
-    "TruncateHistory",
-    "transcript_to_text",
 ]

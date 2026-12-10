@@ -27,7 +27,8 @@ from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import WorkspaceSwitch, create_app  # noqa: E402
 from lovia.web.store import ChatStore, ScheduleRow  # noqa: E402
 from lovia.web.workspaces import ChatBinding  # noqa: E402
-from lovia.workspace import Workspace, with_workspace, workspace_of  # noqa: E402
+from lovia.workspace import Workspace, workspace_of  # noqa: E402
+from lovia.workspace.workspace import with_workspace  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
 

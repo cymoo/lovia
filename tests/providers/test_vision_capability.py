@@ -6,7 +6,8 @@ is guessed: a provider sees unless it was built with ``supports_vision=False``.
 
 from __future__ import annotations
 
-from lovia.providers import provider_from_string, supports_vision
+from lovia.providers import provider_from_string
+from lovia.providers.base import supports_vision
 from lovia.providers.anthropic import AnthropicProvider
 from lovia.providers.openai_chat import OpenAIChatProvider
 

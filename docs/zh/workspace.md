@@ -30,7 +30,7 @@ agent = Agent(
 因此不会向模型承诺当前 Session 无法完成的操作。自定义工具还可以通过 `ctx.workspace` 访问当前的工作区会话。
 请把它放在 `plugins` 的第一位：插件按列表顺序初始化，在自己的 `setup` 里读取 `ctx.workspace` 的插件，
 只有排在工作区之后才读得到。一个 Agent 只能有一个工作区，放两个会抛 `UserError`。
-`mode` 接受 `WorkspaceMode`（`"readonly"` / `"coding"` / `"trusted"`）；拒绝操作会抛
+`mode` 接受 `"readonly"`、`"coding"` 或 `"trusted"`；拒绝操作会抛
 `PermissionDeniedError`，关闭 session 后使用会抛 `WorkspaceClosedError`（两者都是
 `WorkspaceError`，而它本身是 `ToolError`，所以模型会看到并调整）。
 
@@ -48,24 +48,23 @@ agent = Agent(
 凭据库禁止读写（`~/.ssh`、`~/.aws`、`*.pem`、lovia 自己的 `~/.lovia/config.*`、`/proc/*/environ` 等），写 `.git`、`.github/workflows`、`.vscode`、`.husky`、
 `.lovia` 每次都问，`.env*` 文件不论在工作区内外，读取前都会问。所有*保护*都在底线里——它只会加严，用户层的
 任何规则都不会无意间撤掉一条；底线内部也是集合而非顺序表，命中的每条规则都算、最严者胜，所以
-规则包怎么拼都不会互相遮蔽——去掉某一条就是不带它重新拼底线：
-`baseline=DANGEROUS_COMMANDS + CREDENTIAL_PATHS + PROTECTED_CONFIG` 就让 agent 可以读 `.env`。
+规则包怎么拼都不会互相遮蔽。
 
 可以用 `readable=` / `writable=`（授权）、`denied_paths=`（硬阻断）、完整的 `path_rules=` /
 `command_rules=`（你的规则排在预设规则前面）、`shell_default=`（`coding` 下传 `"allow"` 就是
-“只拦危险的”姿态）、`baseline=`（用下面的规则包自己拼，或 `()` 关掉）细化预设；也可以用
+“只拦危险的”姿态）、`baseline=`（`DEFAULT_BASELINE`，或 `()` 关掉）细化预设；也可以用
 `policy=WorkspacePolicy(...)` 完全替换（与简写配置项互斥）。
 
 `coding` 自己**不为任何命令担保**：路径守卫是词法的，审计不了程序的选项，所以哪些命令免问是一个选择——
 部署方启用规则包（`lovia web` 默认启用 `READ_ONLY` + `DEV_TOOLS`，在设置 → 助手里调整），或用户在审批卡片上按对话决定（“本对话中总是允许 `ls`”；没有规则命中的命令，卡片
-提供的范围就是它的命令词，串起来的命令每个命令各一个）。规则包在 `lovia.workspace.rules`：`READ_ONLY`（`ls`、`du`、`stat`、`tree`、
+提供的范围就是它的命令词，串起来的命令每个命令各一个）。规则包从 `lovia.workspace` 导入：`READ_ONLY`（`ls`、`du`、`stat`、`tree`、
 `git status`、`git log` 等；Windows 上是 `dir`、`where` 等——只收录**不打印文件内容**的检查命令：每个
 内容读取器都有自己不点名就读到文件的办法，`grep -r`、`sort --files0-from`、`git diff --no-index`、通配符，
 所以 `cat` 之类留在灰区，逐文件判定的 `read_file` / `grep_files` 才是读取器；git 自己的命令打印的是*已跟踪*
 内容，提交进仓库的密钥是仓库卫生问题，不归底线管——例外是 `git diff`，在非仓库目录里它会像写了
 `--no-index` 一样比较任意两个路径，所以同样留在灰区）、`DEV_TOOLS`（`pytest`、`ruff`、`mypy`、`npm test`、
 `cargo test` 等）、`IRREVERSIBLE`（`git push`、`git reset --hard`、`rm -r`、`sudo`、`docker` 等——要问），
-以及底线的 `DANGEROUS_COMMANDS`、`CREDENTIAL_PATHS`、`PROTECTED_CONFIG`、`ENV_FILES`。放行 `DEV_TOOLS`
+以及 `DEFAULT_BASELINE`，也就是上面的底线。每个规则包里列出的内容可能随版本增加。放行 `DEV_TOOLS`
 就是信任项目自己的代码在宿主上执行——这是 coding agent 的前提；这类工具的写入不经路径判定，底线管的
 是模型亲手写的命令，不是沙箱。
 
@@ -251,11 +250,11 @@ process id —— 这是运行 dev server、watcher、长构建/长测试的方�
 `LocalWorkspace.bind(session)`（或 `.session()` 上下文管理器）绑定一个自管的 session 来拉长作用域：
 `lovia web` 给每个**聊天**绑定一个 session（自定义后端也一样），所以某一轮启动的 dev server 在下一条消息到来时仍然活着，
 直到聊天被删除或服务停止（Ctrl+C 会收割全部进程；`kill -9` 跳过清理，进程会成为孤儿）。
-自定义后端的 session 用同样的方式绑定：`WorkspaceSessionBinding(config, session)`。
+自定义后端的 session 用同样的方式绑定：`WorkspaceSessionBinding(config, session)`（在 `lovia.workspace.workspace` 中）。
 两次运行之间可以用 `session.set_policy(policy)` 改变一个已持有 session 的权限，而不必关闭它。
 
-自定义后端（`WorkspaceLike`）和内置后端一样是插件：给它 `name = "workspace"`，再写一个返回
-`await setup_workspace(self, ctx)`（`lovia.workspace.setup_workspace`）的 `setup`，它会打开 session、
+自定义后端（`lovia.workspace.protocol` 里的 `WorkspaceLike`；实验性：可能在任何版本中变化）和内置后端一样是插件：给它 `name = "workspace"`，再写一个返回
+`await setup_workspace(self, ctx)`（`lovia.workspace.workspace.setup_workspace`）的 `setup`，它会打开 session、
 设置 `ctx.workspace`，并提供该后端的工具、指令和提醒。`workspace_of(agent)` 返回 Agent 的工作区，
 没有则返回 `None`。
 
@@ -281,7 +280,7 @@ lovia 不删除它，交给系统清理临时目录（Windows 只在开了"存�
 
 这个门禁是**启发式的，而且只会收紧权限**：它看不到 `python -c` 里的代码或 `$(...)` 命令替换，
 漏掉的路径会退回到静态规则。它只能增加限制，不能放宽。本地 shell 仍然以宿主用户身份运行。
-真正的强隔离请接入 `ShellExecutor` 这个扩展点，它正是为 OS sandbox 准备的：
+真正的强隔离请接入 `ShellExecutor` 这个扩展点（在 `lovia.workspace.protocol` 中；实验性：可能在任何版本中变化），它正是为 OS sandbox 准备的：
 
 ```python
 class ShellExecutor(Protocol):
@@ -312,10 +311,9 @@ async with Workspace.local("./project", mode="trusted").session() as ws:
 `decide_path(path, write=...)` 和 `decide_command(command)`，供工具在行动前检查。两者都返回
 `Verdict`（`action`、`reason`、`scopes`）；文件和命令方法遇到 `deny` 会抛异常，你自己的
 `permission` 谓词可以把判定原样返回。
-（`Workspace.local(...)` 返回 `LocalWorkspace`，其 `open()` 产出 `LocalWorkspaceSession`；
-调用返回类型化结果（普通的 frozen dataclass）：`FileContent`、`FileChange`、`EditResult`、`DirEntry`、`GrepMatch`、
-`CommandResult`、`ProcessStart`、`ProcessOutput`；`PathRule.ops` 接受 `FileOp` 值
-`"read"`/`"write"`。）
+（`Workspace.local(...)` 返回 `LocalWorkspace`，其 `open()` 产出 session；
+调用返回类型化结果，是 `lovia.workspace.types` 里普通的 frozen dataclass：读取它们的字段即可，类名可能变化；
+`PathRule.ops` 接受 `"read"`/`"write"`。）
 
 默认每次运行都会打开一个新 session，并在运行结束时关闭；上面的 `.session()` context manager 可以把一个
 session 跨运行保持打开（`close_after_run=False`），适合启动成本重要的场景；把它产出的对象

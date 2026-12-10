@@ -23,9 +23,9 @@ import pytest
 from lovia.approvals import Verdict
 from lovia.exceptions import UserError
 from lovia.workspace import local as local_module
+from lovia.workspace.local import LocalWorkspaceSession
 from lovia.workspace import (
     CommandRule,
-    LocalWorkspaceSession,
     PathRule,
     PermissionDeniedError,
     Workspace,
@@ -1151,7 +1151,7 @@ async def test_workspace_local_mode_presets_and_overrides(tmp_path) -> None:
 
 
 async def test_read_bytes_roundtrip_and_cap(tmp_path) -> None:
-    from lovia.workspace import FileTooLargeError
+    from lovia.workspace.errors import FileTooLargeError
 
     (tmp_path / "blob.bin").write_bytes(b"\x00\x01hello")
     session = await _session(tmp_path)
@@ -1343,7 +1343,11 @@ async def test_workspace_instructions_follow_the_effective_rules(tmp_path) -> No
 
     # Protections are baseline; a baseline composed without one drops its
     # sentence. (User path rules are not described: they are the user's.)
-    from lovia.workspace import CREDENTIAL_PATHS, DANGEROUS_COMMANDS, PROTECTED_CONFIG
+    from lovia.workspace.rules import (
+        CREDENTIAL_PATHS,
+        DANGEROUS_COMMANDS,
+        PROTECTED_CONFIG,
+    )
 
     text = Workspace.local(
         str(tmp_path),

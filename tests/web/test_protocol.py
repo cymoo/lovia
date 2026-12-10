@@ -221,7 +221,12 @@ def _every_chat_event() -> list[events.Event | LegFrame]:
         Suspended(call_id="c1"),
         events.TurnStarted(agent=agent, turn=1),
         events.ModelRetrying(
-            error=ProviderError("x"), attempt=1, max_attempts=3, delay=1.0
+            agent=agent,
+            turn=1,
+            error=ProviderError("x"),
+            attempt=1,
+            max_attempts=3,
+            delay=1.0,
         ),
         events.ContextCompacting(active=True),
         events.ContextCompacted(

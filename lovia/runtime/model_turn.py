@@ -67,6 +67,20 @@ class _StreamReset:
     visible: bool = False
 
 
+@dataclass
+class _Retrying:
+    """Internal signal: the attempt failed and another follows after ``delay``.
+
+    :func:`stream_model_turn` turns it into a
+    :class:`~lovia.events.ModelRetrying`, adding the agent and turn it knows.
+    """
+
+    error: BaseException
+    attempt: int
+    max_attempts: int
+    delay: float
+
+
 async def stream_model_turn(
     *,
     agent: Agent[Any],
@@ -123,8 +137,15 @@ async def stream_model_turn(
                 if delta.visible:
                     yield events.OutputDiscarded()
                 continue
-            if isinstance(delta, events.ModelRetrying):
-                yield delta
+            if isinstance(delta, _Retrying):
+                yield events.ModelRetrying(
+                    agent=agent,
+                    turn=turn,
+                    error=delta.error,
+                    attempt=delta.attempt,
+                    max_attempts=delta.max_attempts,
+                    delay=delta.delay,
+                )
             elif isinstance(delta, TextDelta):
                 text_buf.append(delta.text)
                 yield events.TextDelta(delta=delta.text)
@@ -277,12 +298,12 @@ async def stream_with_retries(
     settings: ModelSettings | None,
     retry: RetryPolicy | None,
     cancel_token: CancelToken | None = None,
-) -> AsyncIterator[ModelDelta | _StreamReset | events.ModelRetrying]:
+) -> AsyncIterator[ModelDelta | _StreamReset | _Retrying]:
     """Stream one model call, retrying transient failures per ``retry``.
 
     ``max_attempts`` counts attempts, so ``retry=None`` means a single one.
-    Each retry first yields a :class:`~lovia.events.ModelRetrying`, which the
-    caller passes on as is.
+    Each retry first yields a :class:`_Retrying`, which the caller turns into
+    a :class:`~lovia.events.ModelRetrying`.
     When ``retry.restart_on_partial`` is set (the default), a failure *after*
     output has been forwarded is also recovered: a :class:`_StreamReset` is
     yielded so the caller discards the partial output, and the turn is
@@ -363,7 +384,7 @@ async def stream_with_retries(
             # than paying for one more full attempt.
             if cancel_token is not None:
                 cancel_token.check()
-            yield events.ModelRetrying(
+            yield _Retrying(
                 error=exc, attempt=attempt, max_attempts=max_attempts, delay=delay
             )
             await retry.sleep(delay)

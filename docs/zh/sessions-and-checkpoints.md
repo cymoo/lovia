@@ -24,7 +24,7 @@ result = await Runner.run(agent, "我的项目叫什么？", session=session, se
 `session_id` 由调用方指定，可以按用户、线程、工单或产品中的其他“对话”实体来划分。
 Runner 在运行开始时加载历史记录；运行**完成**后，将本次运行产生的 entries 作为一个
 `Segment` 追加进去，其中包含 run id、entries 和不透明的单次运行 `meta`。内置两个实现：
-`SQLiteSession(path, *, wal=False)` 和 `InMemorySession()`。
+`SQLiteSession(path, *, wal=False)` 和 `InMemorySession()`（在 `lovia.stores` 中）。
 
 ### 契约
 
@@ -115,6 +115,11 @@ result = await Runner.run(
 usage、轮次计数、状态（`running` / `interrupted` / `completed` / `failed`）和上下文策略
 携带的状态。你的 `deps` 对象**不会**被 snapshot；恢复时需要重新传入。
 
+!!! note "实验性"
+
+    自己实现 checkpointer（`lovia.checkpointer` 里的 `Checkpointer` 协议、`RunSnapshot` 和
+    `RunHead`）可能在任何版本中变化。
+
 ### `run_id` 是幂等键
 
 `run_id` 是 checkpoint 的**唯一、全局**键；和 session 不同，它没有作用域。所以它必须在一个
@@ -191,7 +196,7 @@ session append 是幂等的。
 - **跨 session 的 `run_id` 碰撞不会破坏数据，但会让语义混乱。** checkpointer 是全局的；
   两个“运行”共用 id，对它来说就是同一个运行。请生成 id，不要从用户输入拼。
 - **`InMemory*` 存储无法跨进程存活。** 它们用于测试和临时聊天；把
-  `InMemoryCheckpointer` 和“崩溃恢复”配在一起就不合适。
+  `lovia.stores.InMemoryCheckpointer` 和“崩溃恢复”配在一起就不合适。
 
 ## 延伸阅读
 

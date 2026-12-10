@@ -7,7 +7,8 @@ from typing import Any, AsyncIterator
 
 import pytest
 
-from lovia import Agent, InMemorySession, RunContext, Runner, Subagents
+from lovia import Agent, RunContext, Runner, Subagents
+from lovia.stores import InMemorySession
 from lovia.exceptions import UserError
 from lovia.plugins.subagents import SubagentReport
 from lovia.reliability import DEFAULT_MAX_TURNS

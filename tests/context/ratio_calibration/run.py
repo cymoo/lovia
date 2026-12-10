@@ -76,7 +76,10 @@ except ImportError:
         sys.path.insert(0, str(_HERE))
     from samples import SCENARIOS, Scenario  # noqa: E402
 
-from lovia.context import CompactionRequest, Compaction, CompactionState, TokenCounter  # noqa: E402
+from lovia.context import Compaction  # noqa: E402
+from lovia.context.policy import CompactionRequest  # noqa: E402
+from lovia.context.state import CompactionState  # noqa: E402
+from lovia.context.tokens import TokenCounter  # noqa: E402
 from lovia.context.tokens import usable_tokens  # noqa: E402
 from lovia.providers.openai_chat import entries_to_openai_messages  # noqa: E402
 from lovia.transcript import AssistantTextEntry, InputEntry, TranscriptEntry  # noqa: E402

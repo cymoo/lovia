@@ -50,7 +50,8 @@ from .tool_calls import (
 from ..agent import Agent
 from ..approvals import ApprovalChannel
 from ..checkpointer import CheckpointOptions, RunSnapshot
-from ..context import CompactionRequest, Compaction, ContextPolicy, ContextResult
+from ..context import Compaction
+from ..context.policy import CompactionRequest, ContextPolicy, ContextResult
 from ..exceptions import (
     BudgetExceeded,
     ContextOverflowError,

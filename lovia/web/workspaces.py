@@ -37,11 +37,11 @@ from ..workspace import (
     RemoteHost,
     RemoteWorkspace,
     Workspace,
-    WorkspaceMode,
     WorkspacePolicy,
     workspace_of,
 )
 from ..workspace.protocol import WorkspaceLike, WorkspaceSession
+from ..workspace.types import WorkspaceMode
 from ..workspace.workspace import WorkspaceSessionBinding, with_workspace
 
 log = logging.getLogger(__name__)

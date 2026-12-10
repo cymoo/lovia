@@ -158,7 +158,7 @@ class SkillMetadata:
 class Skill:
     """Level 2 — the full skill, loaded on demand.
 
-    Created by a :class:`~lovia.plugins.SkillSource` when the model calls
+    Created by a :class:`~lovia.plugins.skills.SkillSource` when the model calls
     the ``load_skill`` tool.
     """
 

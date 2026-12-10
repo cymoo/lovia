@@ -135,7 +135,7 @@ agent = Agent(name="coder", model="<model>", plugins=[MCP(browser)])
 运行结束时关闭。这种方式无状态、稳健，代价是每次运行都要付出子进程/握手成本。
 
 **持久连接。** 如果很多运行都会访问同一服务器，可以自己打开 session，再把已打开的连接
-传进去。`MCPServerLike` 同时支持配置和连接：
+传进去。`MCP(...)` 既接受配置，也接受连接：
 
 ```python
 server = MCPServerStdio(name="web", command="uvx", args=["mcp-server-fetch"])
@@ -152,13 +152,13 @@ async with server.session() as conn:      # 只打开一次
 
 ## MCP 工具的运行方式
 
-- 工具 schema 会规范化成普通 lovia `Tool`（`normalize_schema` 会修补松散 schema）；
+- 工具 schema 会规范化成普通 lovia `Tool`（松散的 schema 会被修补）；
   它们会像原生工具一样校验、渲染、截断，并出现在[流式事件](streaming.md)中。服务器上的
-  自定义 `result_renderer` 接收原始 `MCPToolResult`；默认渲染是 `render_mcp_content`。
+  自定义 `result_renderer` 接收原始 `MCPToolResult`；默认渲染把其中的内容块拼成文本。
 - **工具按名称排序。** 每个服务器的工具按名称排列，不管服务器发来的顺序如何，所以工具
   列表——缓存的提示词前缀的一部分——每次 run 都一样。
 - **失败分两类。** 协议层工具失败（服务器返回 `isError`）会以 `[tool error] ...` 渲染给模型，
-  让它自我修正，不会抛出。传输/连接失败会抛 `MCPError`（携带 `tool_name`），像普通工具
+  让它自我修正，不会抛出。传输/连接失败会抛 `lovia.plugins.mcp.MCPError`（携带 `tool_name`），像普通工具
   异常一样结束该调用。
 - 工具**结果**可以携带资源：文本内联；音频和二进制资源变成带大小的 placeholder（不会放原始
   base64）；资源链接变成 `[resource link: uri]` 行。
@@ -206,7 +206,7 @@ plugins=[MCP(
 - **MCP 工具默认并发运行**，和所有工具一样。如果服务器工具会修改共享状态，它们没有天然屏障；
   可以用 `include_tools` 拆成两个服务器条目，或用 `permission="ask"` 给危险工具加门禁。
 - **`permission` 是按服务器，不是按工具。** “读工具自由，写工具门禁”的惯用做法，是把同一
-  服务器拆成两个 `MCPServer` 条目（同 command，不同 `include_tools`）。
+  服务器拆成两个服务器条目（同 command，不同 `include_tools`）。
 - **stdio 服务器默认继承你的进程环境**，除非传 `env=`；默认在当前目录启动，
   除非传 `cwd=`。
 

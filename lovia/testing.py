@@ -1,6 +1,6 @@
 """Deterministic test doubles for agents, tests, and evals.
 
-:class:`ScriptedProvider` behaves like a real :class:`~lovia.Provider` but
+:class:`ScriptedProvider` behaves like a real :class:`~lovia.providers.Provider` but
 replays pre-canned responses from a queue, so agent behavior can be exercised
 offline, free, and reproducibly::
 

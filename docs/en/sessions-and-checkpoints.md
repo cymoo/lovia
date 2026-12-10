@@ -26,7 +26,8 @@ You control `session_id` — key it by user, thread, ticket, whatever your
 product calls a conversation. The runner loads prior history at run start
 and, when the run **completes**, appends the run's own entries as one
 `Segment` (run id + entries + opaque per-run `meta`). Two implementations
-ship: `SQLiteSession(path, *, wal=False)` and `InMemorySession()`.
+ship: `SQLiteSession(path, *, wal=False)` and `InMemorySession()` (in
+`lovia.stores`).
 
 ### The contract
 
@@ -134,6 +135,11 @@ count, status (`running` / `interrupted` / `completed` / `failed`), and the
 context policy's carried state. Your `deps` object is *not* snapshotted —
 you re-supply it when resuming.
 
+!!! note "Experimental"
+
+    A checkpointer of your own — the `Checkpointer` protocol, `RunSnapshot`
+    and `RunHead` in `lovia.checkpointer` — may change in any release.
+
 ### `run_id` is an idempotency key
 
 `run_id` is the checkpoint's **sole, global** key — unlike a session it is
@@ -238,7 +244,7 @@ unknown entry `type` is an error.
   everything** — the checkpointer is global; two "runs" sharing an id are
   one run to it. Generate ids, don't compose them from user input.
 - **`InMemory*` stores don't survive the process** — they exist for tests
-  and ephemeral chat; pairing `InMemoryCheckpointer` with "crash recovery"
+  and ephemeral chat; pairing `lovia.stores.InMemoryCheckpointer` with "crash recovery"
   is a category error.
 
 ## See also

@@ -46,7 +46,7 @@ try:
     from .goal import Goal
     from .html import show_html
     from .introspection import Introspection
-    from .run_deps import RunDepsFn, RunTrigger, chat_project
+    from .run_deps import RunTrigger, chat_project
     from .scheduling import Scheduling
     from .store import ChatMeta, ChatStore
     from .tables import show_table
@@ -63,7 +63,6 @@ __all__ = [
     "ChatUI",
     "Goal",
     "Introspection",
-    "RunDepsFn",
     "RunTrigger",
     "SURFACE_NOTE",
     "Scheduling",

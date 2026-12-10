@@ -10,13 +10,8 @@ import pytest
 from lovia import Agent, Runner, events, tool
 from lovia.exceptions import UserError
 from lovia.plugins import PluginInstance
-from lovia.workspace import (
-    CommandRule,
-    Workspace,
-    WorkspacePolicy,
-    WorkspaceSessionBinding,
-    setup_workspace,
-)
+from lovia.workspace import CommandRule, Workspace, WorkspacePolicy
+from lovia.workspace.workspace import WorkspaceSessionBinding, setup_workspace
 from tests.scripted_provider import ScriptedProvider, call, text
 
 

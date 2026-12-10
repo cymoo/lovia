@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-from lovia.context import (
-    CompactionState,
-    OffloadRecord,
-    SummaryState,
-    TokenCounter,
-)
+from lovia.context.state import CompactionState, OffloadRecord, SummaryState
+from lovia.context.tokens import TokenCounter
 from lovia.context.render import pair_safe_cuts, protected_tail_start, render_view
 from lovia.context.state import fingerprint
 from lovia.transcript import (

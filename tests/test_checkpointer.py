@@ -14,7 +14,6 @@ from lovia import (
     BudgetExceeded,
     CheckpointOptions,
     ImagePart,
-    InMemoryCheckpointer,
     MaxTurnsExceeded,
     ProviderError,
     RetryPolicy,
@@ -27,6 +26,7 @@ from lovia import (
 )
 from lovia.checkpointer import RunHead, RunSnapshot
 from lovia.exceptions import UserError
+from lovia.stores import InMemoryCheckpointer
 from lovia.transcript import (
     FinishDelta,
     InputEntry,

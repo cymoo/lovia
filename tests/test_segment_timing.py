@@ -6,7 +6,8 @@ import asyncio
 import time
 from typing import Any
 
-from lovia import Agent, CheckpointOptions, InMemoryCheckpointer, Runner
+from lovia import Agent, CheckpointOptions, Runner
+from lovia.stores import InMemoryCheckpointer
 from lovia.checkpointer import RunHead, RunSnapshot
 from lovia.plugins.base import PluginInstance
 from lovia.messages import Usage

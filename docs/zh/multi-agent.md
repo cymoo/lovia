@@ -119,7 +119,7 @@ models=(), current_model=None)`：
   执意收尾的模型仍会丢掉那部分工作，和以前一样）。这只管本来会正常完成的 Run；被挂起或中断的
   Run 仍会清理它的子任务。传入 `deliver` 回调后，报告全部交给
   回调处理，子 Agent 也可以在父 Run 结束后继续运行。这种方式主要供 Web 服务等
-  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。回调（`DeliverFn`）对每个结束的子 Agent 收到一个
+  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。回调对每个结束的子 Agent 收到一个
   `SubagentReport`，对每次 `send_to_parent` 收到一个 `SubagentMessage`（`id`、`agent`、`session_id`、
   `text`）；两者都按 `.text` 送进父对话。消息送不到时回调应抛出异常：子 Agent 会被告知，可以写进报告。这种模式的内置提示告诉模型：子任务还在跑时
   可以结束回复——没有别的事可做时就结束，并说明启动了什么；只有本次回复的后续步骤需要结果时才调用
@@ -157,8 +157,8 @@ models=(), current_model=None)`：
   Agent 的模型本身就是列表里的名字时，可以传 `lambda ctx: ctx.agent.model`。调用抛错或返回不在列表里的名字时，
   什么都不标。上下文策略
   写死了 `context_window` 时，不要往列表里放窗口更小的模型：fork 沿用父运行的策略。
-- `run_child` 是面向服务层的高级扩展点，用来接管子 Agent 的执行过程。它接收
-  `ChildSpec` 并返回子运行的 `RunResult`；Web 层借此把任务交给自己的运行管理器。
+- `run_child` 是面向服务层的高级扩展点（实验性：可能在任何版本中变化），用来接管子 Agent 的执行过程。它接收
+  `ChildSpec`（在 `lovia.plugins.subagents` 中）并返回子运行的 `RunResult`；Web 层借此把任务交给自己的运行管理器。
   启动子运行时传 `user(spec.prompt, origin="agent")`：这段提示是父模型写的，直接传字符串会被记成
   [用户的输入](cancellation.md#输入是谁产生的)。
   应将它与 `deliver` 配套设置。若只替换 `run_child`，当前 Run 结束时，

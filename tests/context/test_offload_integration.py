@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from lovia import Agent, InMemorySession, Runner
-from lovia.context import Compaction, FileResultStore, OffloadToolResults
+from lovia import Agent, Runner
+from lovia.context import Compaction, FileResultStore
+from lovia.context.stages import OffloadToolResults
+from lovia.stores import InMemorySession
 from lovia.context.state import result_digest
 from lovia.events import ContextCompacted
 from lovia.run_context import RunContext

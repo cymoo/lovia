@@ -52,7 +52,8 @@ from ..transcript import (
     entry_to_dict,
     input_to_entries,
 )
-from ..workspace import CommandResult, ProcessOutput, ProcessStart, workspace_of
+from ..workspace import workspace_of
+from ..workspace.types import CommandResult, ProcessOutput, ProcessStart
 from .attachments import attachments_for_run
 from .api.serialization import (
     Run,

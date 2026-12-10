@@ -17,7 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from lovia import Agent, InMemorySession, ModelSettings, Runner, tool
+from lovia import Agent, ModelSettings, Runner, tool
+from lovia.stores import InMemorySession
 from lovia.exceptions import UserError
 from lovia.tools import Tool
 from lovia.plugins.memory import plugin as plugin_mod

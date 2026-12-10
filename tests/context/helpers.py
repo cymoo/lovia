@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from lovia.context import CompactionRequest
+from lovia.context.policy import CompactionRequest
 from lovia.transcript import InputEntry, ToolCallEntry, ToolResultEntry
 
 

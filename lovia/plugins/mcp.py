@@ -1097,11 +1097,7 @@ __all__ = [
     "MCP",
     "MCPConnection",
     "MCPError",
-    "MCPServer",
-    "MCPServerLike",
     "MCPServerStdio",
     "MCPServerStreamableHTTP",
     "MCPToolResult",
-    "normalize_schema",
-    "render_mcp_content",
 ]

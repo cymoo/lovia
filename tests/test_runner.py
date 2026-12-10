@@ -246,6 +246,30 @@ async def test_event_category_bases() -> None:
     ]
 
 
+def test_event_bases_sort_by_subject_not_outcome() -> None:
+    assert issubclass(events.ToolCallFailed, events.ToolEvent)
+    assert issubclass(events.ModelRetrying, events.TurnEvent)
+    assert issubclass(events.RunFailed, events.RunEvent)
+    assert not hasattr(events, "ErrorEvent")
+    bases = {
+        events.RunEvent,
+        events.TurnEvent,
+        events.DeltaEvent,
+        events.MessageEvent,
+        events.ToolEvent,
+        events.ContextEvent,
+    }
+    concrete = [
+        cls
+        for name in events.__all__
+        if isinstance(cls := getattr(events, name), type)
+        and issubclass(cls, events.Event)
+        and cls not in bases | {events.Event}
+    ]
+    assert len(concrete) == 19
+    assert all(len(bases & set(cls.__mro__)) == 1 for cls in concrete)
+
+
 # --------------------------------------------------------------------- B1 ----
 
 

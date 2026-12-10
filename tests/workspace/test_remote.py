@@ -19,8 +19,8 @@ import pytest
 
 from lovia import Agent, Runner
 from lovia.exceptions import UserError
+from lovia.workspace.errors import FileTooLargeError
 from lovia.workspace import (
-    FileTooLargeError,
     PermissionDeniedError,
     RemoteHost,
     RemoteWorkspace,

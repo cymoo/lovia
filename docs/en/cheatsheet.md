@@ -9,7 +9,10 @@ run inside async code; `agent` is any Agent from above.
 | --- | --- |
 | `lovia` | `Agent`, `Runner`, `tool`, `events`, sessions, checkpoints, policies, built-in plugins |
 | `lovia.tools` | Built-in tools: `web_fetch`, `web_search`, `ask_human`, `fence`, … |
-| `lovia.workspace` | `Workspace`, `RemoteHost`, `CommandRule`; rule bundles in `lovia.workspace.rules` |
+| `lovia.providers` | `OpenAIChatProvider`, `AnthropicProvider`, the `Provider` protocol |
+| `lovia.stores` | `InMemorySession`, `InMemoryCheckpointer` |
+| `lovia.plugins` | What the built-in plugins take: `OpenAIEmbedder`, `SkillsError`, … |
+| `lovia.workspace` | `Workspace`, `RemoteHost`, `CommandRule`, rule bundles (`DEV_TOOLS`, `READ_ONLY`, …) |
 | `lovia.plugins.mcp` | `MCP`, `MCPServerStdio`, `MCPServerStreamableHTTP` (`lovia[mcp]`) |
 | `lovia.web` | `create_app`, `default_app`, `serve`, `ChatUI`, `ui_result` (`lovia[web]`) |
 | `lovia.testing` | `ScriptedProvider` |
@@ -292,8 +295,7 @@ File and shell tools scoped to a root, governed by one `allow` / `ask` /
 
 ```python
 from lovia import Agent
-from lovia.workspace import CommandRule, RemoteHost, Workspace
-from lovia.workspace.rules import DEV_TOOLS, READ_ONLY
+from lovia.workspace import DEV_TOOLS, READ_ONLY, CommandRule, RemoteHost, Workspace
 
 agent = Agent(
     name="coder",
@@ -378,7 +380,8 @@ agent is the notes' only writer: a note that supersedes another replaces
 it, and a full list makes room before it grows.
 
 ```python
-from lovia import Agent, Memory, OpenAIEmbedder
+from lovia import Agent, Memory
+from lovia.plugins import OpenAIEmbedder
 
 agent = Agent(name="assistant", model="<model>", plugins=[Memory("./memory")])
 

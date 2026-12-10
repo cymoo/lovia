@@ -535,8 +535,12 @@ stays that tool's error.
 
 ## Tool policies
 
+!!! note "Experimental"
+
+    `policies=` may change in any release.
+
 For cross-cutting behavior around a *single attempt* — caching, redaction,
-rate limiting, custom auth — compose `ToolPolicy` callables instead of
+rate limiting, custom auth — compose policy callables instead of
 wrapping functions by hand:
 
 ```python

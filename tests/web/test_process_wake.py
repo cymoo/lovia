@@ -18,7 +18,8 @@ from lovia.transcript import InputEntry  # noqa: E402
 from lovia.web import create_app, processes  # noqa: E402
 from lovia.web.processes import exit_notice  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
-from lovia.workspace import ProcessStatus, Workspace  # noqa: E402
+from lovia.workspace import Workspace  # noqa: E402
+from lovia.workspace.types import ProcessStatus  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, text  # noqa: E402
 from .test_processes import CHAT, _until, _world  # noqa: E402

@@ -151,8 +151,8 @@ connection in plugin `setup()` and closes it at run end — stateless and
 robust, at the cost of a subprocess/handshake per run.
 
 **Persistent.** For many runs against one server, open a session yourself
-and pass the live connection — `MCPServerLike` is satisfied by both configs
-and connections:
+and pass the live connection — `MCP(...)` takes configs and connections
+alike:
 
 ```python
 server = MCPServerStdio(name="web", command="uvx", args=["mcp-server-fetch"])
@@ -171,17 +171,17 @@ single MCP session are unsupported; give each concurrent worker its own.
 ## How MCP tools behave
 
 - Tool schemas are normalized into ordinary lovia `Tool`s
-  (`normalize_schema` repairs loose ones) — they validate, render,
+  (loose ones are repaired) — they validate, render,
   truncate, and appear in [streaming events](streaming.md) exactly like
   native tools. A custom `result_renderer` on the server receives the raw
-  `MCPToolResult`; the default rendering is `render_mcp_content`.
+  `MCPToolResult`; the default flattens its content blocks into text.
 - **Tools are listed in name order** within each server, whatever order the
   server sends, so the tool list — part of the cached prompt prefix — stays
   the same from run to run.
 - **Failures split in two.** A protocol-level tool failure (the server
   answered with `isError`) is rendered back to the model as
   `[tool error] ...` so it can self-correct — not raised. A
-  transport/connection failure raises `MCPError` (carrying `tool_name`),
+  transport/connection failure raises `lovia.plugins.mcp.MCPError` (carrying `tool_name`),
   which ends the call like any tool exception.
 - Tool *results* may carry resources: text is inlined; audio and binary
   resources become size-stamped placeholders (never raw base64); resource
@@ -244,7 +244,7 @@ plugin raises `UserError` at setup (give servers a `name=` prefix).
   risky ones via `include_tools` split across two server entries, or gate
   them with `permission="ask"`.
 - **`permission` is per *server*, not per tool.** Splitting one server
-  into two `MCPServer` entries (same command, different
+  into two server entries (same command, different
   `include_tools`) is the idiom for "read tools free, write tools gated".
 - **stdio servers inherit your process environment** unless you pass
   `env=`, and start in the current directory unless you pass `cwd=`.

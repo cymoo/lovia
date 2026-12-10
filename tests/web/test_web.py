@@ -81,8 +81,8 @@ def test_healthz_and_index() -> None:
     assert res.status_code == 200
     assert "<html" in res.text.lower()
     # lovia's own welcome copy is translatable; a deployer's is shown verbatim.
-    assert 'data-i18n="welcome.title">Where shall we begin?' in res.text
-    assert 'data-i18n="welcome.description">A good question' in res.text
+    assert 'data-i18n="welcome.title">What are we working on today?' in res.text
+    assert 'data-i18n="welcome.description">Write code, research a topic' in res.text
 
 
 def test_index_accepts_custom_welcome() -> None:

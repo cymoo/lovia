@@ -307,6 +307,9 @@ export function highlightIn(container, { skip = null } = {}) {
     if (el.classList.contains('language-mermaid')) return; // rendered as a diagram instead
     if (el.dataset.highlighted) return;
     if (skip && skip.contains(el)) return;
+    // A fence that named no language: hljs writes its guess into the class,
+    // so mark it here, before that (the code-block label skips guesses).
+    if (!/(?:^|\s)language-/.test(el.className)) el.setAttribute('data-lang-guessed', '');
     const key = `${el.className}\u0000${el.textContent}`;
     const hit = _hljsCache.get(key);
     if (hit) {

@@ -36,9 +36,11 @@ export function addCodeBlockControls(container) {
   container.querySelectorAll('pre').forEach((pre) => {
     if (pre.querySelector('code.language-mermaid')) return;
     if (pre.querySelector('.lv-btn-copy-code')) return; // already added
-    const lang = /(?:^|\s)language-(\S+)/.exec(pre.querySelector('code')?.className || '')?.[1];
-    // highlight.js marks a block it couldn't place `language-undefined`.
-    if (lang && lang !== 'undefined') {
+    const code = pre.querySelector('code');
+    const lang = /(?:^|\s)language-(\S+)/.exec(code?.className || '')?.[1];
+    // Only a language the reply named: one highlight.js guessed (highlightIn
+    // marks it) is often wrong — a log read as C#.
+    if (lang && !code?.hasAttribute('data-lang-guessed')) {
       const label = document.createElement('span');
       label.className = 'lv-code-lang';
       label.textContent = lang;
@@ -47,8 +49,7 @@ export function addCodeBlockControls(container) {
     const btn = document.createElement('button');
     btn.className = 'lv-btn-copy-code';
     btn.type = 'button';
-    btn.title = t('chat.copyCode');
-    btn.innerHTML = `${icon('copy', { size: 12 })} ${t('chat.copyCode')}`;
+    setCopyState(btn, false);
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       void copyCodeBlock(btn);
@@ -74,10 +75,19 @@ export async function copyCodeBlock(btn) {
     text = clone.textContent || '';
   }
   if (!(await copyToClipboard(text.trimEnd()))) return;
-  btn.innerHTML = `${icon('check', { size: 12 })} ${t('chat.copied')}`;
-  btn.classList.add('lv-copied');
-  setTimeout(() => {
-    btn.innerHTML = `${icon('copy', { size: 12 })} ${t('chat.copyCode')}`;
-    btn.classList.remove('lv-copied');
-  }, 2000);
+  setCopyState(btn, true);
+  setTimeout(() => setCopyState(btn, false), 2000);
+}
+
+/**
+ * The button is an icon; its words live in the tooltip and accessible name.
+ * @param {Element} btn
+ * @param {boolean} copied
+ */
+function setCopyState(btn, copied) {
+  const label = t(copied ? 'chat.copied' : 'chat.copyCode');
+  btn.innerHTML = icon(copied ? 'check' : 'copy', { size: 14 });
+  btn.setAttribute('title', label);
+  btn.setAttribute('aria-label', label);
+  btn.classList.toggle('lv-copied', copied);
 }

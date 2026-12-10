@@ -714,11 +714,12 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 所有模式、目录和远程工作区都可用；部署方用上面三个参数收紧。0.9.179 之前，监听非本机地址时
 模式最高只到 `coding`、对话只能在 `DIR` 里，除非加 `--allow-workspace-switch`；这个参数已删除。
 
-0.9.146 起移到设置页的选项（`--trusted`、`--auto-allow`、`--max-turns`、`--max-retries`、
-`--max-tokens`、`--no-followups`、`--no-memory`、`--no-subagents`、
-`--instructions`、`--instructions-file` 及对应的 `LOVIA_*` 环境变量）会让 CLI 报错退出，并说明
-改到了哪个设置；`--memory-dir` 会指向 `--home`。自定义的 `--app` Agent 使用 CLI 默认值，要调整上限请在代码里用
+自定义的 `--app` Agent 使用 CLI 默认值，要调整上限请在代码里用
 `create_app(max_turns=…, retry=…, followups=…)`。完整列表以 `lovia web --help` 为准。
+
+表中的参数和环境变量在 1.0 的[承诺范围](stability.md#承诺范围)内，`--reload` / `--reload-dir` 和
+`--check` 输出的文字除外。上传和进程日志的限制（`LOVIA_MAX_UPLOAD_MB`、`LOVIA_UPLOAD_ALLOWED_EXT`、
+`LOVIA_MAX_PROCESS_LOGS_MB`）也不在承诺范围内。
 
 ## 审批
 

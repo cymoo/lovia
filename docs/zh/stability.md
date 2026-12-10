@@ -15,7 +15,8 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| `lovia` | 包括 `lovia.events`：流式输出产生的事件类 |
+| `lovia` | |
+| `lovia.events` | 流式输出产生的事件类，以及它们的分类基类 |
 | `lovia.tools` | |
 | `lovia.plugins` 和 `lovia.plugins.mcp` | |
 | `lovia.workspace` | |
@@ -24,18 +25,36 @@
 | `lovia.stores` | |
 | `lovia.tracing` | |
 | `lovia.testing` | |
-| `lovia.context` | Stage API 除外（见下文） |
+| `lovia.context` | |
 | `lovia.web` | 仅 Python API |
 
-**HTTP API**：[HTTP API](http-api.md) 中列出的路由、请求与响应结构、错误码和 SSE 帧，
-`/api/config`、`/api/config/*` 与 `/api/originals*` 除外。
+承诺一个类，指的是文档里写到的构造参数、方法和字段；它的其他公开成员不在承诺范围内。给 dataclass、
+HTTP 响应或 SSE 帧新增字段不算破坏性改动。有三个类的成员远多于承诺的部分：
 
-**Web 页面**：[定制页面](web-customizing.md)中列出的公开接口，即模板 block、设计变量、
-`data-part` 属性、`data-i18n` key 和 `window.lovia`。
-`lovia web contract` 从已安装的页面读出它们的名字，以 JSON 输出：版本、`blocks`、`tokens`、
-`parts`、`messages`（i18n key）和 `api`（`window.lovia` 的成员和事件）。这些名字一旦改了，
-旧名字会悄无声息地失效——把输出存成快照放进你的测试，升级时比对差异。页面写进
-`localStorage` 和 `sessionStorage` 的 key 都以 `lovia-` 开头；具体的 key 名是内部实现。
+- `ChatStore`：`sqlite()`、`in_memory()`、构造函数、`get`、`list`、`search`、`delete`、
+  `upsert`、`list_schedules` 和 `get_ui_data`。
+- `ChatMeta`：`id`、`title`、`agent`、`created_at`、`updated_at`、`pinned`、`archived` 和
+  `parent_id`。
+- `ctx.workspace`：`read_text`、`write_text`、`edit_text`、`list_files`、`grep`、`run`、
+  `decide_path`、`decide_command`，以及文档里写到的结果字段。进程相关的方法和结果类的类名不在承诺范围内。
+
+**HTTP API**：[HTTP API](http-api.md) 中列出的路由、请求与响应结构、错误码和 SSE 帧，
+标为 **UI 内部接口**的路由除外（[见下文](#不作承诺)）。
+
+**Web 页面**：[定制页面](web-customizing.md)中的这些接口：
+
+- 模板 block、`--lv-` 设计变量和整个 `window.lovia`。
+- 结构性的 `data-part` 名字：`sidebar`、`sidebar-header`、`sidebar-nav`、`topbar`、
+  `topbar-actions`、`transcript`、`turn`、`tool`、`composer`、`welcome`、`view`、`sessions`、
+  `new-chat` 和 `language`。页面的其他 part 可能变化。
+- 替换文案的机制：`ChatUI(messages=)`，`data-i18n`、`data-i18n-title`、`data-i18n-aria` 和
+  `data-i18n-placeholder` 属性，`lovia.t`，以及缺失时回退到英文的规则。页面自己的 key 名可能变化。
+
+`lovia web contract` 从已安装的页面读出这些名字，以 JSON 输出：版本、`blocks`、`tokens`、
+`parts`、`messages`（i18n key）和 `api`（`window.lovia` 的成员和事件）——所有 part 和 key 都在，
+包括可能变化的那些。这些名字一旦改了，旧名字会悄无声息地失效——把输出存成快照放进你的测试，
+升级时比对差异。页面写进 `localStorage` 和 `sessionStorage` 的 key 都以 `lovia-` 开头；具体的
+key 名是内部实现。
 
 **内置工具名**：`read_file`、`shell`、`todo_write`、`recall_tool_result` 等。工具名会写进每条调用过它的
 transcript，工具卡片、审批规则和评测也按名字匹配，所以给内置工具改名属于破坏性改动。
@@ -43,24 +62,42 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
 **命令与环境变量**：`lovia` 和 `lovia web` 命令及其子命令和参数（见 `lovia web --help`），以及文档中
 列出的环境变量：CLI 的见[CLI 选项](web-ui.md#cli-选项)，Provider 的见
 [模型字符串](providers.md#模型字符串)和[网络](providers.md#网络超时代理tls)，另有
-`LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY`。
+`LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY`。例外[见下文](#不作承诺)。
 
 ## 不作承诺
 
 以下内容在任何版本中都可能变化：
 
 - `lovia.runtime`。
-- `lovia.context` 的 Stage API：`Stage`、`StageContext`、各 stage 类（`OffloadToolResults`、
-  `ClearToolResults`、`SummarizeHistory`）和 `Compaction(stages=...)`，以及提示词常量
-  （`SUMMARY_SYSTEM_PROMPT`、`SUMMARY_WRAPPER`、`REQUIRED_SECTIONS`）。
+- 只能从子模块导入、不能从上表中的模块导入的名字。
+- 实验性的扩展点，不论它们的名字从哪个模块导出：
+    - 自定义 `ContextPolicy` 或 `Summarizer`，以及 Stage API（`Stage`、各 stage 类、
+      `Compaction(stages=...)`、摘要提示词常量）；
+    - Memory 的 `index=` 和 `notes=`；
+    - Skills 的来源（`SkillSource`、`SkillCatalog`）；
+    - Subagents 的 `run_child` 和 `ChildSpec`；
+    - 工具的 `policies=`；
+    - 自定义 `Checkpointer`（`RunHead`、`RunSnapshot`）；
+    - 自定义工作区后端，以及 `ShellExecutor` 扩展点。
+- 规则包 `READ_ONLY`、`DEV_TOOLS`、`IRREVERSIBLE`、`DEFAULT_BASELINE` 的内容：名字在承诺范围内，
+  里面的命令和路径不在。
 - `lovia.web` 的子模块：`lovia.web.api`、`lovia.web.config`（CLI 的模型配置）、
   `lovia.web.builder` 等。只有 `lovia.web` 本身导出的名字在承诺范围内。
 - 以 `_` 开头的名字。
 - 页面的 DOM 结构、CSS 类名、元素 id 和 JavaScript 模块（包括 `api.js`）。
-- `/api/config`、`/api/config/*` 与 `/api/originals*` 路由：它们服务于 CLI 内置的设置界面和文件面板。
+- 结构性集合之外的 `data-part` 名字，以及页面的 i18n key 名。
+- 只服务于内置页面的路由（[HTTP API](http-api.md) 中标为 **UI 内部接口**）：`/api/config*`、
+  `/api/originals*`、`/api/workspace*`、`/api/workspaces*`、`/api/sessions/associate`、
+  `/api/sessions/{id}/processes*`、`/api/sessions/{id}/summary`、`/api/sessions/{id}/grants*`、
+  `/api/skills`、`/api/memory`、`/api/schedules/preview`、`/api/chat/send_now` 和
+  `/api/chat/uninject`；`GET /api/sessions` 的 `per_workspace=` 参数；`PATCH /api/sessions/{id}`
+  的 `background_cleared` 字段。
 - 仍在实验阶段的语音输入：`POST /api/transcribe`、`create_app(transcribe=)` 和
   `lovia.web.transcribe`。
-- 写给模型或人看的文字：内置提示词、工具描述、压缩标记和日志消息。
+- CLI 的这几项：`--reload` 和 `--reload-dir`、`--check` 输出的文字、`lovia web init` 生成的文件，
+  以及环境变量 `LOVIA_MAX_UPLOAD_MB`、`LOVIA_UPLOAD_ALLOWED_EXT` 和 `LOVIA_MAX_PROCESS_LOGS_MB`。
+- 写给模型或人看的文字：内置提示词、工具描述、压缩标记、日志消息，以及 `SURFACE_NOTE` 和
+  `FENCE_NOTE` 的文本。
 
 ## 已存数据
 

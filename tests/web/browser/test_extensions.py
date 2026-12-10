@@ -50,7 +50,11 @@ def test_a_view_drawn_by_the_script_covers_the_chat_and_gives_it_back(
     page: Any,
 ) -> None:
     page.evaluate(
-        "() => { window.seen = []; lovia.on('view', (e) => seen.push(e.view)); }"
+        """() => {
+            window.seen = [];
+            let last = lovia.state.view;
+            lovia.on('state', (s) => { if (s.view !== last) seen.push((last = s.view)); });
+        }"""
     )
     page.click('[data-part="sidebar-nav"] a[href="?view=docs"]')
     view = page.locator('[data-part="view"]')
@@ -60,6 +64,8 @@ def test_a_view_drawn_by_the_script_covers_the_chat_and_gives_it_back(
     assert page.evaluate("() => window.lovia.state.view") == "docs"
     view.locator('a[href^="?view=docs/"]').first.click()  # a link inside the view
     expect(page).to_have_url(re.compile(r"view=docs(/|%2F)keys-rotate"))
+    # `state` comes a task after the change: let it land before the next one.
+    page.wait_for_function("() => window.seen.length === 2")
     page.evaluate("() => window.lovia.closeView()")
     expect(view).to_be_hidden()
     expect(transcript).to_be_visible()

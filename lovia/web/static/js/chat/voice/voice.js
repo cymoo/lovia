@@ -433,7 +433,7 @@ export function enable(seconds) {
         forget(take);
       }
     }),
-    lovia.on('view', leave),
+    store.on('view-changed', leave),
   );
   render();
 }

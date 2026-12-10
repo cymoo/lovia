@@ -145,6 +145,13 @@ def test_init_refuses_to_overwrite(
     assert [p.name for p in tmp_path.rglob("*")] == ["ui", "theme.css"]
 
 
+_COVERED_PARTS = {
+    "sidebar", "sidebar-header", "sidebar-nav", "topbar", "topbar-actions",
+    "transcript", "turn", "tool", "composer", "welcome", "view", "sessions",
+    "new-chat", "language",
+}  # fmt: skip
+
+
 def _doc_names(page: str, heading: str, table_head: str, column: int) -> set[str]:
     """The backticked names in one column of a table in docs/en/``page``."""
     doc = (_ROOT / "docs" / "en" / page).read_text()
@@ -174,9 +181,14 @@ def test_the_contract_holds_what_the_docs_document(
     members = _doc_names(ext, "## Extension scripts", "| `window.lovia` |", 0)
     assert members == set(data["api"]["members"])
     assert {"chat", "run-start", "run-end"} <= set(data["api"]["events"])
-    # Every part and token the page has is public, so each is documented.
-    parts = _doc_names(page, "## Styling", "| Region |", 1)
-    assert parts == set(data["parts"])
+    assert "agent" not in data["api"]["events"]  # removed: `state` carries it
+    # Every part and token the page has is documented; stability.md covers
+    # the structural parts, the rest may change.
+    covered = _doc_names(page, "## Styling", "| Region |", 1)
+    assert covered == _COVERED_PARTS
+    may_change = _doc_names(page, "## Styling", "| Region |", 2)
+    assert not covered & may_change
+    assert covered | may_change == set(data["parts"])
     tokens = _doc_names(page, "## Styling", "| Tokens |", 0)
     assert tokens == set(data["tokens"])
     assert {"nav.newChat", "composer.placeholder"} <= set(data["messages"])

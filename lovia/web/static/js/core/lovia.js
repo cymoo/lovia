@@ -17,7 +17,7 @@ import { closeView, openView, registerView } from './views.js';
 
 /** The events `lovia.on` accepts. */
 export const EVENTS = Object.freeze([
-  'chat', 'agent', 'run-start', 'run-end', 'theme', 'view', 'state', 'lifecycle',
+  'chat', 'run-start', 'run-end', 'theme', 'state', 'lifecycle',
 ]);
 
 /** @type {Map<string, Set<(payload: any) => void>>} */

@@ -90,37 +90,6 @@ configuration:
   deployment needs — the same on every --host.
 """
 
-# Options that moved into config.json (Settings) in 0.9.146. Each still
-# answers with where it went instead of argparse's bare "unrecognized
-# arguments" — kept through the 0.9 series, dropped at 0.10.
-_SETTINGS = "Settings → {pane} (config.json {key})"
-REMOVED_OPTIONS: dict[str, str] = {
-    "--trusted": _SETTINGS.format(pane="Assistant", key="assistant.mode"),
-    "--auto-allow": _SETTINGS.format(pane="Assistant", key="assistant.auto_allow"),
-    "--max-turns": "config.json assistant.max_turns",
-    "--max-retries": "config.json assistant.max_retries",
-    "--no-followups": _SETTINGS.format(pane="Assistant", key="assistant.followups"),
-    "--memory-dir": "--home DIR (memory lives in <home>/memory)",
-    "--no-memory": _SETTINGS.format(pane="Assistant", key="assistant.memory"),
-    "--no-subagents": _SETTINGS.format(pane="Assistant", key="assistant.subagents"),
-    "--instructions": _SETTINGS.format(pane="Assistant", key="assistant.instructions"),
-    "--instructions-file": _SETTINGS.format(
-        pane="Assistant", key="assistant.instructions"
-    ),
-    "--max-tokens": _SETTINGS.format(pane="Models", key="models[].max_tokens"),
-}
-REMOVED_ENV: dict[str, str] = {
-    "LOVIA_WORKSPACE_MODE": "--readonly to lock read-only; otherwise "
-    + REMOVED_OPTIONS["--trusted"],
-    "LOVIA_AUTO_ALLOW": REMOVED_OPTIONS["--auto-allow"],
-    "LOVIA_MAX_TURNS": REMOVED_OPTIONS["--max-turns"],
-    "LOVIA_MAX_RETRIES": REMOVED_OPTIONS["--max-retries"],
-    "LOVIA_FOLLOWUPS": REMOVED_OPTIONS["--no-followups"],
-    "LOVIA_MEMORY_DIR": REMOVED_OPTIONS["--memory-dir"],
-    "LOVIA_INSTRUCTIONS_FILE": REMOVED_OPTIONS["--instructions-file"],
-    "LOVIA_MAX_TOKENS": REMOVED_OPTIONS["--max-tokens"],
-}
-
 
 class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
     """Verbatim description/epilog, aligned option column, capped line width."""
@@ -151,34 +120,6 @@ def _first(*values: str | None) -> str | None:
         if value:
             return value
     return None
-
-
-def check_removed_options(
-    argv: list[str], env: Mapping[str, str] | None = None
-) -> None:
-    """Refuse options and variables that moved into Settings, saying where.
-
-    Silently ignoring them would leave a deployment running on settings it
-    no longer has; argparse's own "unrecognized arguments" would not say
-    what replaced them. Every hit is reported at once.
-    """
-    env = os.environ if env is None else env
-    hits: list[str] = []
-    for arg in argv:
-        if arg == "--":
-            break
-        name = arg.split("=", 1)[0]
-        if name in REMOVED_OPTIONS:
-            hits.append(f"{name} → {REMOVED_OPTIONS[name]}")
-    for name, where in REMOVED_ENV.items():
-        if name in env:
-            hits.append(f"{name} → {where}")
-    if hits:
-        raise CliError(
-            "these options are no longer read:\n  " + "\n  ".join(hits),
-            hint="remove them; a custom --app sets its run limits in code "
-            "(create_app(max_turns=..., retry=..., followups=...))",
-        )
 
 
 def _env_int(name: str, default: int) -> int:
@@ -737,13 +678,6 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         from .scaffold import contract_main
 
         return contract_main(argv[1:], prog=f"{prog or 'python -m lovia.web'} contract")
-    try:
-        # Before parsing: argparse would reject a moved option without
-        # saying where it went.
-        check_removed_options(argv)
-    except CliError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
     args = build_parser(prog).parse_args(argv)
     try:
         app_target = _first(args.app, os.getenv("LOVIA_APP"))

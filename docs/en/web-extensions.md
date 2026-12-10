@@ -94,12 +94,10 @@ reports. A listener that throws is logged and doesn't stop the others.
 | Event | Payload | When |
 | --- | --- | --- |
 | `chat` | `{ sessionId }` | Another chat is on screen (`null`: a new one); also when a new chat gets saved |
-| `agent` | `{ agent }` | The user picked another agent |
 | `run-start` | `{ sessionId }` | A run began streaming into the chat: sent, or reattached after a reload |
 | `run-end` | `{ sessionId, status, usage }` | The chat stopped streaming it. `status`: `done` (answered), `error`, `cancelled` (stopped by the user), `detached` (the user switched chats or the connection dropped; the run may go on server-side), or `waiting` (the run suspended on an approval card; answering the card resumes it). `usage` is the answered run's token usage, else `null` |
 | `theme` | `{ theme }` | Light or dark took effect |
-| `view` | `{ view }` | A [view](#views) opened (`'exec/perf'`), or the chat came back (`null`) |
-| `state` | the new `lovia.state` | A field of `lovia.state` changed. Changes made together give one event, sent once the page's task is over — after the events above that the change raised |
+| `state` | the new `lovia.state` | A field of `lovia.state` changed — the agent or the open [view](#views) among them, which have no event of their own. Changes made together give one event, sent once the page's task is over — after the events above that the change raised |
 | `lifecycle` | `{ event, data }` | An event of the server's [lifecycle stream](http-api.md#lifecycle-events), after the page's own handling: `event` is its name (`run_finished`, `session_created`, …; ignore one you don't know), `data` its payload. `event: 'open'` (`data: null`): the stream (re)connected, and what happened while it was down was not sent — refetch what you show. None come while the stream is down, nor where the page polls instead (no `EventSource`, or the browser gave up on the stream) |
 
 ```js

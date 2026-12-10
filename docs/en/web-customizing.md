@@ -55,7 +55,8 @@ with its own job:
 
 Everything else — class names, element ids, the JavaScript modules — is
 internal and may change between releases. `lovia web contract` prints these
-surfaces' names as JSON (see [Stability](stability.md#covered)).
+surfaces' names as JSON; [Stability](stability.md#covered) says which of them
+1.0 keeps.
 
 Two runnable examples put these together: `examples/32_web_branding.py` brands
 the page (logo, tokens, blocks, wording, an added language), and
@@ -154,7 +155,7 @@ only when it needs to differ:
 To target a region, select its `data-part`:
 
 ```css
-[data-part="chat-menu"] { display: none; }                                /* no "⋯" chat menu in the top bar */
+[data-part="welcome"] { display: none; }                                  /* no welcome screen in a new chat */
 [data-part="tool"][data-tool="read_process_output"] { display: none; }   /* hide one tool's cards */
 [data-part="turn"][data-role="user"] .lv-bubble { border-radius: 4px; }
 ```
@@ -164,14 +165,19 @@ a utility framework in your extension (Tailwind's `.table` or `--radius-sm`,
 say) can't restyle the page by accident. The class names themselves stay
 internal; select regions by `data-part`.
 
-| Region | `data-part` |
-| --- | --- |
-| Sidebar | `sidebar`, `sidebar-header`, `sidebar-toggle`, `sidebar-nav`, `new-chat`, `schedules`, `settings`, `sessions-label`, `sessions-search`, `sessions` |
-| Top bar | `topbar`, `chat-title`, `topbar-actions`, `origin` (on a branch: back to the chat it was branched from), `chat-schedules` (the schedules that continue this chat; shown when it has any), `parent` (in a subagent task's chat: back to the main chat), `chat-menu` (the open chat's pin / rename / branch / export / delete), `files-toggle` |
-| Views | `view` (the container an open [view](web-extensions.md#views) draws in) |
-| Conversation | `transcript`, `welcome`, `turn` (with `data-role="user"` or `"assistant"`), `tool` (with `data-tool="<tool name>"` and `data-status`: `running`, `awaiting` the user — a question — then `done` or `error`), `activity` (a run of consecutive reasoning / tool steps folded under one summary line, which names the latest tool call while the run works; it stays folded unless the user opens it), `message-actions` (a message's [actions](web-extensions.md#message-actions); each button has `data-action="<id>"`), `files-changed` (the card at the end of a reply: the files its calls wrote) |
-| Composer | `composer`, `todo-panel` (the plan line above the input: the agent's current step, opening to its [todo list](todo.md)), `task-approvals` (the approvals this chat's subagent tasks wait on, answered here), `mcp-pending` (the project's own MCP servers still to be turned on or off), `background-strip` (the line of text over the composer: how the chat's background work stands; it opens the Background tab), `read-only-note` (in a subagent task's chat: the line that stands where the message box does), `composer-tools` (the bar's left end: `attach` and the `composer_actions` block), `attach`, `agent-chip` (which agent a new chat uses; shown with more than one), `composer-end` (the bar's right end: the context ring, Stop and Send), `context-ring` |
-| Elsewhere | `files-panel`, `background-list` (the panel's Background tab: the chat's tasks and commands); in Settings, `language` (the language row) |
+The structural parts are [covered](stability.md#covered) by the 1.0 contract.
+The finer ones follow the page's features and may be renamed or removed in
+any release: `lovia web contract` lists them all, so a diff on upgrade shows
+which.
+
+| Region | Covered | May change |
+| --- | --- | --- |
+| Sidebar | `sidebar`, `sidebar-header`, `sidebar-nav`, `new-chat`, `sessions` | `sidebar-toggle`, `schedules`, `settings`, `sessions-label`, `sessions-search` |
+| Top bar | `topbar`, `topbar-actions` | `chat-title`, `origin` (on a branch: back to the chat it was branched from), `chat-schedules` (the schedules that continue this chat; shown when it has any), `parent` (in a subagent task's chat: back to the main chat), `chat-menu` (the open chat's pin / rename / branch / export / delete), `files-toggle` |
+| Views | `view` (the container an open [view](web-extensions.md#views) draws in) | — |
+| Conversation | `transcript`, `welcome`, `turn` (with `data-role="user"` or `"assistant"`), `tool` (with `data-tool="<tool name>"` and `data-status`: `running`, `awaiting` the user — a question — then `done` or `error`) | `activity` (a run of consecutive reasoning / tool steps folded under one summary line, which names the latest tool call while the run works; it stays folded unless the user opens it), `message-actions` (a message's [actions](web-extensions.md#message-actions); each button has `data-action="<id>"`), `files-changed` (the card at the end of a reply: the files its calls wrote) |
+| Composer | `composer` | `todo-panel` (the plan line above the input: the agent's current step, opening to its [todo list](todo.md)), `task-approvals` (the approvals this chat's subagent tasks wait on, answered here), `mcp-pending` (the project's own MCP servers still to be turned on or off), `background-strip` (the line of text over the composer: how the chat's background work stands; it opens the Background tab), `read-only-note` (in a subagent task's chat: the line that stands where the message box does), `composer-tools` (the bar's left end: `attach` and the `composer_actions` block), `attach`, `agent-chip` (which agent a new chat uses; shown with more than one), `composer-end` (the bar's right end: the context ring, Stop and Send), `context-ring` |
+| Elsewhere | In Settings, `language` (the language row) | `files-panel`, `background-list` (the panel's Background tab: the chat's tasks and commands) |
 
 Hiding a tool's cards never hides an approval request: those render apart from
 the card.
@@ -195,7 +201,9 @@ ui = ChatUI(
 - Keys are the ones in `lovia/web/static/js/core/i18n/en.js` (`nav.newChat`,
   `composer.placeholder`, …). A key you set under one of the UI's own prefixes
   that the UI doesn't have — a typo, or a string a release renamed — is logged
-  as a warning in the browser console.
+  as a warning in the browser console. The UI's own key names are not part of
+  the [1.0 contract](stability.md#covered): a release may rename one, and
+  `lovia web contract` lists them so a diff on upgrade shows it.
 - A language the UI doesn't ship (`ja` above) becomes selectable in Settings;
   a string it lacks falls back to English.
 - Keys under a prefix of your own (`acme.help`) label your template's elements

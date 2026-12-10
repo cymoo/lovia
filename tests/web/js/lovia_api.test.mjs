@@ -47,8 +47,9 @@ test('the API surface is exactly the documented one', () => {
     'version',
   ]);
   assert.deepEqual([...EVENTS], [
-    'chat', 'agent', 'run-start', 'run-end', 'theme', 'view', 'state', 'lifecycle',
+    'chat', 'run-start', 'run-end', 'theme', 'state', 'lifecycle',
   ]);
+  assert.throws(() => lovia.on('agent', () => {})); // `state` carries it
   assert.ok(Object.isFrozen(lovia));
 });
 
@@ -232,18 +233,18 @@ test('state: the same snapshot until a field changes, then one event for a batch
   const seen = [];
   const off = lovia.on('state', (s) => seen.push(s));
   const order = [];
-  const offs = ['chat', 'agent', 'state'].map((e) => lovia.on(e, () => order.push(e)));
+  const offs = ['chat', 'theme', 'state'].map((e) => lovia.on(e, () => order.push(e)));
 
   checkState(); // nothing changed: no event
   await settled();
   assert.deepEqual(seen, []);
 
   // One task changes two fields, and its events go out: one `state`, after them.
-  page = { ...page, sessionId: 's1', agent: 'b' };
+  page = { ...page, sessionId: 's1', theme: 'dark' };
   emitLovia('chat', { sessionId: 's1' });
-  emitLovia('agent', { agent: 'b' });
+  emitLovia('theme', { theme: 'dark' });
   await settled();
-  assert.deepEqual(order, ['chat', 'agent', 'state']);
+  assert.deepEqual(order, ['chat', 'theme', 'state']);
   assert.equal(seen.length, 1);
   assert.equal(seen[0], lovia.state); // the event's snapshot is what state reads
   assert.notEqual(seen[0], first);

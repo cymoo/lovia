@@ -1061,14 +1061,15 @@ three flags above. Before 0.9.179 a non-loopback `--host` capped modes at
 `coding` and kept chats in `DIR` unless `--allow-workspace-switch` was given;
 that flag is gone.
 
-The options that moved into Settings in 0.9.146 (`--trusted`,
-`--auto-allow`, `--max-turns`, `--max-retries`, `--max-tokens`,
-`--no-followups`, `--no-memory`, `--no-subagents`, `--instructions`,
-`--instructions-file`, and their `LOVIA_*` variables) stop the CLI with a
-message naming the setting that replaced them; `--memory-dir` names
-`--home`. A custom `--app`
+A custom `--app`
 Agent runs with the CLI defaults; set its limits with `create_app(max_turns=…,
 retry=…, followups=…)` in code. Use `lovia web --help` for the complete list.
+
+The flags and variables in this table are [covered](stability.md#covered) by
+the 1.0 contract, except `--reload` / `--reload-dir` and the text `--check`
+prints. The upload and process-log limits (`LOVIA_MAX_UPLOAD_MB`,
+`LOVIA_UPLOAD_ALLOWED_EXT`, `LOVIA_MAX_PROCESS_LOGS_MB`) are not covered
+either.
 
 ## Approvals
 

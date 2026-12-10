@@ -47,6 +47,19 @@ def test_pseudo_devices_are_not_claims() -> None:
     assert extract_path_claims("cat /dev/disk0") == [("read", "/dev/disk0")]
 
 
+def test_cmd_streams_are_claims_only_off_windows() -> None:
+    # cmd.exe's `2>nul` is `2>/dev/null`; anywhere else `nul` is a file.
+    claims = [extract_path_claims(c) for c in ("dir 2>nul", "echo x >NUL:", "type con")]
+    if os.name == "nt":
+        assert claims == [[("read", "2")], [("read", "x")], []]
+    else:
+        assert claims == [
+            [("read", "2"), ("write", "nul")],
+            [("read", "x"), ("write", "NUL:")],
+            [("read", "con")],
+        ]
+
+
 def test_write_arguments_are_recorded_as_reads_by_design() -> None:
     # Only shell *redirection* is classified as a write; an argument a program
     # treats as an output path is indistinguishable from a read argument

@@ -19,6 +19,8 @@ interface MarkedToken {
 interface MarkedStatic {
   parse(src: string): string;
   setOptions(opts: { gfm?: boolean; breaks?: boolean }): void;
+  /** A tokenizer that returns false hands over to marked's own. */
+  use(ext: { tokenizer: Record<string, (src: string) => false | undefined> }): void;
   defaults: object;
   /** Block + inline lex; the result carries the `links` a Parser needs. */
   lexer(src: string): MarkedToken[];

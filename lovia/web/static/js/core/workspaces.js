@@ -42,15 +42,19 @@ export function isRemote(root) {
  * Where a remote location is, short, for beside its name: the host
  * ("box"), the container ("api"), a container and its Docker's host
  * ("api · box"), or a declared host's name. Users are left out (the name
- * is to tell places apart); '' for a local path.
+ * is to tell places apart), and so is a part that only repeats `name`, the
+ * folder's own beside it (a container called as its folder); '' for a local
+ * path.
  * @param {string | null | undefined} root
+ * @param {string} [name]
  */
-export function hostLabel(root) {
+export function hostLabel(root, name = '') {
   const m = /^(ssh|docker|docker\+ssh|remote):\/\/([^/]*)(?:\/([^/]*))?/.exec(root || '');
   if (!m) return '';
   const [, scheme, host, next = ''] = m;
   const bare = (/** @type {string} */ s) => s.slice(s.lastIndexOf('@') + 1);
-  return scheme === 'docker+ssh' ? `${bare(next)} · ${bare(host)}` : bare(host);
+  const parts = scheme === 'docker+ssh' ? [bare(next), bare(host)] : [bare(host)];
+  return parts.filter((p) => p && p !== name).join(' · ');
 }
 
 /**

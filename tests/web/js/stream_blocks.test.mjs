@@ -38,6 +38,14 @@ globalThis.marked = createRequire(import.meta.url)(join(STATIC, 'vendor', 'marke
 // give different HTML strings for the same DOM. Rendering is unaffected; this
 // comparison is on strings.
 marked.setOptions({ gfm: true, breaks: false, mangle: false });
+const { doubleTildeOnly } = await import(join(STATIC, 'js', 'core', 'util.js'));
+marked.use(doubleTildeOnly);
+
+test('only ~~two~~ tildes strike through: "~7h … ~2h" stays plain', () => {
+  const html = marked.parse('takes ~7h now, ~2h after; ~~dropped~~');
+  assert.equal(html, '<p>takes ~7h now, ~2h after; <del>dropped</del></p>\n');
+  assert.equal(marked.parse('~one~'), '<p>~one~</p>\n');
+});
 
 const { BlockStream, normalize } = await import(join(STATIC, 'js', 'chat', 'stream-blocks.js'));
 

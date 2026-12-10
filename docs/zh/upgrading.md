@@ -52,7 +52,7 @@
 | --- | --- |
 | `events.ErrorEvent` | 已移除。直接订阅 `ToolCallFailed` 和 `ModelRetrying` |
 | `ToolCallFailed` 是 `ErrorEvent` | 改为 `ToolEvent`：订阅 `events.ToolEvent` 的 handler 和对它的 `isinstance` 判断现在也会收到它 |
-| `ModelRetrying` 是 `ErrorEvent` | 改为 `TurnEvent`：订阅 `events.TurnEvent` 的 handler 和对它的 `isinstance` 判断现在也会收到它 |
+| `ModelRetrying` 是 `ErrorEvent` | 改为 `TurnEvent`：订阅 `events.TurnEvent` 的 handler 和对它的 `isinstance` 判断现在也会收到它。它和 `TurnStarted` 一样带 `agent` 和 `turn`，手动构造时要传这两个字段 |
 | `lovia.events` 没有 `__all__` | 现在列出 `Event`、六个基类、19 个事件和 `CompactionNotice`。`from lovia.events import *` 不再带出 `ToolCall`、`Usage`、`TranscriptEntry` |
 
 v0.9.385 到 v0.9.438 之间，只有下面几个版本改动了承诺范围。

@@ -54,7 +54,7 @@ Event base classes now sort by one thing, what the event is about:
 | --- | --- |
 | `events.ErrorEvent` | Removed. Subscribe to `ToolCallFailed` and `ModelRetrying` themselves |
 | `ToolCallFailed` was an `ErrorEvent` | A `ToolEvent`: a handler or `isinstance` check on `events.ToolEvent` now sees it too |
-| `ModelRetrying` was an `ErrorEvent` | A `TurnEvent`: a handler or `isinstance` check on `events.TurnEvent` now sees it too |
+| `ModelRetrying` was an `ErrorEvent` | A `TurnEvent`: a handler or `isinstance` check on `events.TurnEvent` now sees it too. Like `TurnStarted`, it carries the `agent` and `turn`; constructing one by hand needs them |
 | `lovia.events` had no `__all__` | It lists `Event`, the six bases, the 19 events and `CompactionNotice`. `from lovia.events import *` no longer brings `ToolCall`, `Usage` or `TranscriptEntry` |
 
 From v0.9.385 to v0.9.438, only the releases below changed the covered surface.

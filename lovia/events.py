@@ -388,6 +388,12 @@ class ModelRetrying(TurnEvent):
     ``ModelRetrying``: the error surfaces as :class:`RunFailed`.
     """
 
+    agent: "Agent[Any]"
+    """The agent whose model call is retried."""
+
+    turn: int
+    """The turn the call belongs to, as in :class:`TurnStarted`."""
+
     error: BaseException
     """The exception the failed attempt raised."""
 

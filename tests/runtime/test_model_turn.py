@@ -215,8 +215,8 @@ async def test_cancel_token_stops_retry_backoff() -> None:
 
 
 async def test_each_retry_announces_itself_and_a_give_up_does_not() -> None:
-    from lovia.events import ModelRetrying
     from lovia.exceptions import ProviderError
+    from lovia.runtime.model_turn import _Retrying
     from lovia.reliability import RetryPolicy
 
     class _Down:
@@ -247,7 +247,7 @@ async def test_each_retry_announces_itself_and_a_give_up_does_not() -> None:
     # Attempts 1 and 2 are retried; the third failure gives up silently.
     assert [(d.attempt, d.max_attempts) for d in seen] == [(1, 3), (2, 3)]
     assert [d.delay for d in seen] == slept
-    assert all(isinstance(d, ModelRetrying) and str(d.error) for d in seen)
+    assert all(isinstance(d, _Retrying) and str(d.error) for d in seen)
 
 
 async def test_non_retryable_after_partial_raises_without_orphan_reset() -> None:

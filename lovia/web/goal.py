@@ -3,7 +3,8 @@
 The user states a goal; the model records it with ``update_goal``. From then
 on an answer given while the goal is ``active`` is sent back
 (:class:`~lovia.Continue`) until the model settles it — ``complete``,
-``blocked`` or ``cancelled`` — or the run has no round left.
+``blocked`` or ``cancelled`` — or the run has no round left. ``waiting``
+lets an answer stand while background work that wakes the chat runs.
 
 The goal is kept nowhere but the transcript: it is the newest ``update_goal``
 call that succeeded. So it lasts as long as the chat does — the next message,
@@ -16,6 +17,7 @@ goal is met").
 
 from __future__ import annotations
 
+import inspect
 import json
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
@@ -25,11 +27,12 @@ from pydantic import BaseModel
 from ..exceptions import ToolError
 from ..guardrails import Continue
 from ..plugins.base import PluginInstance
+from ..plugins.subagents import Subagents
 from ..run_context import RunContext
 from ..tools import tool
 from ..transcript import InputEntry, ToolCallEntry, ToolResultEntry, TranscriptEntry
 
-GoalStatus = Literal["active", "complete", "blocked", "cancelled"]
+GoalStatus = Literal["active", "waiting", "complete", "blocked", "cancelled"]
 
 GOAL_ROUNDS = 15
 """The ``Agent.output_continue_limit`` ``lovia web`` gives its assistant: how
@@ -53,7 +56,11 @@ _INSTRUCTIONS = (
     "evidence you have seen in this conversation (the passing run, the "
     "output), and say what it is; `blocked` when only the user can get you "
     "further, and say what you need; `cancelled` when the user withdraws it. "
-    "A blocked goal the user unblocks is `active` again. `get_goal` reads "
+    "A blocked goal the user unblocks is `active` again. To stop and wait "
+    "for a background command or task that wakes this chat when it ends, "
+    "mark the goal `waiting`: your answer then stands while that work runs, "
+    "and the next message or notice makes the goal active again. "
+    "`get_goal` reads "
     "the goal back when you no longer have it in view. The goal goes with "
     "the user's own messages: on a task another agent or a schedule gave "
     "you, a goal in the conversation is background — do the task, and "
@@ -79,7 +86,8 @@ async def update_goal(
     objective: Annotated[str, "What must be true for the goal to be met, checkable."],
     status: Annotated[
         GoalStatus,
-        "active while working; complete, blocked or cancelled to settle it.",
+        "active while working; waiting to stop until background work that "
+        "wakes this chat ends; complete, blocked or cancelled to settle it.",
     ] = "active",
 ) -> str:
     if not objective.strip():
@@ -112,11 +120,18 @@ def goal_from_entries(entries: list[TranscriptEntry]) -> GoalState | None:
     A call with no result yet does not count — the goal is what the tool
     accepted, not what the model asked for.
     """
+    found = _newest_goal(entries)
+    return None if found is None else found[0]
+
+
+def _newest_goal(entries: list[TranscriptEntry]) -> tuple[GoalState, int] | None:
+    """:func:`goal_from_entries`, and the index of the call that wrote it."""
     # Scanning backward, the results not yet matched to a call, by id. A
     # provider may reuse an id, even within one turn (calls, then results, in
     # the same order): a call takes the latest unmatched result of its id.
     unmatched: dict[str, list[bool]] = {}
-    for entry in reversed(entries):
+    for at in range(len(entries) - 1, -1, -1):
+        entry = entries[at]
         if isinstance(entry, ToolResultEntry):
             unmatched.setdefault(entry.call_id, []).append(entry.is_error)
             continue
@@ -130,26 +145,73 @@ def goal_from_entries(entries: list[TranscriptEntry]) -> GoalState | None:
             except ValueError:  # bad JSON, or not a goal
                 continue
             if goal.objective.strip():
-                return goal
+                return goal, at
     return None
 
 
-def _goal_settled(_: object, ctx: RunContext[Any]) -> Continue | None:
-    """The output guardrail: send the answer back while the goal is active."""
-    goal = goal_from_entries(ctx.entries)
-    if goal is None or goal.status != "active":
+async def _goal_settled(_: object, ctx: RunContext[Any]) -> Continue | None:
+    """The output guardrail: send the answer back while the goal is active
+    — or waiting with nothing left to wait for."""
+    found = _newest_goal(ctx.entries)
+    if found is None:
+        return None
+    goal, at = found
+    if goal.status not in ("active", "waiting"):
         return None
     if not _user_directed(ctx.entries):
         return None
+    if goal.status == "waiting":
+        if not _arrived(ctx.entries[at + 1 :]) and await _work_running(ctx):
+            return None
+        # Said apart, or a model that marked it waiting would mark it again.
+        wait = (
+            "The wait is over: a message or notice has come since you marked "
+            "the goal waiting, or nothing that wakes this chat is running."
+        )
+    else:
+        wait = (
+            "To wait for a background command or task that wakes this chat, "
+            "mark it waiting."
+        )
     return Continue(
         f"The goal is still active: {goal.objective}\n"
         "Keep working toward it. To stop, settle it with update_goal: "
         "complete (say what shows it is met), blocked (say what you need "
-        "from the user), or cancelled if the user has withdrawn it.",
+        "from the user), or cancelled if the user has withdrawn it. " + wait,
         # Never what fails a run: out of rounds, the answer stands and the
         # goal waits for the next message.
         required=False,
     )
+
+
+def _arrived(entries: list[TranscriptEntry]) -> bool:
+    """Whether a message or notice is among ``entries``: one ends a wait,
+    so a ``waiting`` goal written before it is active again. The runtime's
+    own (this guardrail's sending back among them) are not news."""
+    return any(
+        isinstance(e, InputEntry) and e.role == "user" and e.origin != "runtime"
+        for e in entries
+    )
+
+
+async def _work_running(ctx: RunContext[Any]) -> bool:
+    """Whether the chat has a background command or a detached subagent
+    still running: each wakes the chat when it ends."""
+    if ctx.session_id is not None and any(
+        isinstance(p, Subagents) and p.running(ctx.session_id)
+        for p in ctx.agent.plugins
+    ):
+        return True
+    lister = getattr(ctx.workspace, "background_processes", None)
+    if lister is None:  # no workspace, or one without background commands
+        return False
+    try:
+        listed = lister()
+        if inspect.isawaitable(listed):  # a remote session asks its host
+            listed = await listed
+    except Exception:  # noqa: BLE001 — a guardrail that raises fails the run; send back instead
+        return False
+    return any(p.status == "running" for p in listed)
 
 
 def _user_directed(entries: list[TranscriptEntry]) -> bool:

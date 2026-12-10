@@ -164,7 +164,8 @@ models=(), current_model=None)`:
   through the same `Subagents` instance sees the children an earlier one
   spawned that are still running: the status
   reminder lists them, `send_to_subagent`, `cancel_subagent` and
-  `wait_subagents` reach them, and `max_concurrent` counts them, per session.
+  `wait_subagents` reach them, and `max_concurrent` counts them, per session;
+  `running(session_id)` says how many are still executing.
   Detached children on the built-in runner keep
   using the parent's very `deps` object after the parent run has ended, so
   keep anything closed at run end (a database session, a request-scoped

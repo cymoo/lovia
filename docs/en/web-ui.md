@@ -266,6 +266,11 @@ chat — until it marks the goal **complete** (saying on what evidence),
 - **The goal belongs to the chat.** It holds across your later messages, a
   run you continue after a stop or a limit, a restart, and a branch of the
   chat. A side question gets its answer, then the work goes on.
+- **It waits for background work.** To wait for a background command or task
+  that wakes the chat when it ends, the assistant marks the goal **waiting**:
+  its answer then stands instead of being sent back again and again. When the
+  work ends, or you write, the goal is active again. A waiting goal with
+  nothing running in the background is sent back like an active one.
 - **It is bounded.** An answer is sent back at most 15 times a run; after
   that it stands and the goal waits for your next message. The turn limit
   ([`assistant.max_turns`](#the-assistant)) and your Stop button apply as ever.

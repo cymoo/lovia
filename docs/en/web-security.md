@@ -159,6 +159,10 @@ way.
   other people `ask` means `allow`: make access outside the workspace a
   `deny` and keep secrets off the file system the agent can reach (see
   [Workspace](workspace.md#modes)).
+- The Files panel reads what the chat's mode reads without asking: in
+  `coding` and `trusted` that includes files outside the root (the baseline's
+  credential stores and `denied_paths` aside), so anyone with the page can
+  open them there, as they could by asking the agent.
 - With [`create_app(settings_dir=)`](web-server.md#models-from-settings),
   that directory's `config.json` holds the API keys in plain text, and
   anyone who can use the page can change the models. Only a `settings_dir`

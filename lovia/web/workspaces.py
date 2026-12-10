@@ -156,23 +156,39 @@ _GIT_OUTPUT_CHARS = 2_000_000
 
 
 async def open_view(
-    cfg: LocalWorkspace | RemoteWorkspace, *, git: bool = False
+    cfg: LocalWorkspace | RemoteWorkspace, *, git: bool = False, outside: bool = False
 ) -> WorkspaceSession:
     """A session on ``cfg``'s files for the page itself, not for a run.
 
     Readonly, whatever the chat's mode: a web request has no approval flow,
-    and under this preset everything outside the root — and everything the
-    agent's ``denied_paths`` hide — is a plain ``deny``. Only ``denied_paths``
-    carry over from the agent's policy, never its ``path_rules``, which
-    could *widen* access. The page never writes a workspace: an upload is
+    so what would ask is a plain ``deny``, as is everything the agent's
+    ``denied_paths`` hide. The page never writes a workspace: an upload is
     the chat's (:mod:`lovia.web.attachments`). ``git`` lets it run
     ``git rev-parse`` / ``status`` / ``diff`` and nothing else, with the path
     guard still judging every argument.
 
+    Outside the root is ``deny`` too, unless ``outside`` and ``cfg``'s policy
+    reads there unasked (``read_outside="allow"``: the coding and trusted
+    presets) — then the view does as well, so a file the chat wrote there
+    (``~/.bashrc``, a scratch file) can be shown. It never reads more than
+    ``cfg`` would unasked: of ``cfg``'s ``path_rules`` only those that don't
+    allow carry over (one that allows could *widen* access; dropping it only
+    narrows), and its baseline joins the default one, which only tightens.
+
     Opened where the files are — on the host, for a remote workspace, over
     the connection its chats share. The caller closes it.
     """
-    policy = WorkspacePolicy.readonly(denied_paths=cfg.policy.denied_paths)
+    base = cfg.policy
+    readonly = WorkspacePolicy.readonly(denied_paths=base.denied_paths)
+    policy = replace(
+        readonly,
+        path_rules=tuple(r for r in base.path_rules if r.action != "allow"),
+        baseline=tuple(
+            dict.fromkeys((*(readonly.baseline or ()), *(base.baseline or ())))
+        ),
+    )
+    if outside and base.read_outside == "allow":
+        policy = replace(policy, read_outside="allow")
     if git:
         policy = replace(policy, allow_shell=True, command_rules=_GIT_READS)
         limits = replace(cfg.limits, max_shell_output_chars=_GIT_OUTPUT_CHARS)

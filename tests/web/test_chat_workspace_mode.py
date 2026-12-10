@@ -161,6 +161,33 @@ def test_a_mode_outside_the_offer_is_refused(tmp_path: Path) -> None:
         assert res.status_code == 400
 
 
+def test_the_files_panel_reads_outside_the_root_as_the_chats_mode_does(
+    tmp_path: Path,
+) -> None:
+    """A file the chat wrote outside its directory (``~/.bashrc``) lists and
+    opens where the chat's mode reads there unasked — coding, not readonly."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    outside = tmp_path / "bashrc"
+    outside.write_text("alias ll='ls -l'\n")
+    agent = _agent(root, [text("a"), text("b")])
+    with _client(agent, WorkspaceSwitch()) as c:
+        for mode, readable in (("coding", True), ("readonly", False)):
+            sid = c.post(
+                "/api/chat", json={"message": "go", "workspace_mode": mode}
+            ).json()["session_id"]
+            at = {"session_id": sid, "path": str(outside)}
+            page = c.get("/api/workspace/file", params=at)
+            assert page.status_code == (200 if readable else 403), mode
+            listed = c.post(
+                "/api/workspace/changes",
+                params={"session_id": sid},
+                json={"paths": [str(outside)]},
+            ).json()["files"]
+            want = [outside.resolve().as_posix()] if readable else []
+            assert [f["path"] for f in listed] == want, mode
+
+
 def test_without_a_switch_the_mode_cannot_be_set(tmp_path: Path) -> None:
     with _client(_agent(tmp_path, [text("x")]), None) as c:
         res = c.post("/api/chat", json={"message": "a", "workspace_mode": "readonly"})

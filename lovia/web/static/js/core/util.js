@@ -55,6 +55,15 @@ function renderMarkdown(text) {
 // or a bundled asset).
 const EXTERNAL_REF = /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/(?:api|static)\/)/i;
 
+/**
+ * Whether a path the workspace gave is absolute — a file outside the root
+ * (`/home/me/.bashrc`, `C:/Users/me/.bashrc`) — rather than root-relative.
+ * @param {string} path
+ */
+export function isAbsolutePath(path) {
+  return /^(?:[\\/]|[A-Za-z]:[\\/])/.test(path);
+}
+
 /** Collapse `.` / `..` / empty segments into a plain relative path. */
 export function normalizeRel(path) {
   const parts = [];

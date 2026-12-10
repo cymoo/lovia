@@ -118,23 +118,27 @@ def test_a_reply_lists_each_file_it_changed_once_in_first_touch_order(
     expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Edited 2 files")
 
 
-def test_a_scratch_file_outside_the_workspace_is_not_listed(
+def test_a_file_outside_the_workspace_lists_and_opens_like_any_other(
     page: Any, site: Site
 ) -> None:
-    # The Files panel can't show it, so the card and its count leave it out.
+    # The chat's mode (coding) reads outside the root unasked, so the Files
+    # panel does too: the card, the badge and the Changes tab agree on it.
     d = token()
     scratch = scratch_dir(site.ws.resolve())
     assert scratch is not None
-    ask(
-        page,
-        site,
-        write(f"{scratch.as_posix()}/{d}-check.mjs"),
-        write(f"{d}/a.txt"),
-    )
+    outside = f"{scratch.as_posix()}/{d}-check.mjs"
+    ask(page, site, write(outside, "console.log(1)\n"), write(f"{d}/a.txt"))
     done(page)
-    assert (scratch / f"{d}-check.mjs").exists()  # the write itself went through
-    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Edited 1 file")
-    expect(page.locator(NAMES)).to_have_text(["a.txt"])
+    expect(page.locator(f"{CARD} .lv-changed-title")).to_have_text("Edited 2 files")
+    expect(page.locator(NAMES)).to_have_text([f"{d}-check.mjs", "a.txt"])
+    page.click("#files-btn")
+    page.click("#files-tab-changes")
+    rows = page.locator("#files-list .lv-file-row .lv-file-row-name")
+    expect(rows).to_have_text(["a.txt", f"{d}-check.mjs"])  # newest first
+    page.locator(PATHS).first.click()
+    # An absolute path is named whole (its end in view), as the viewer does.
+    expect(page.locator(NAME)).to_have_text(re.compile(rf"/{d}-check\.mjs$"))
+    expect(page.locator("#files-viewer-body")).to_contain_text("console.log(1)")
 
 
 def test_past_six_paths_the_rest_fold_until_asked(page: Any, site: Site) -> None:

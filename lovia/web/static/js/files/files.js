@@ -73,7 +73,7 @@ import { drawFilesButton, drawFilter, drawPanelHead } from './files-head-view.js
 import { drawFilesList } from './files-list-view.js';
 import { goKey, goView, isGoShortcut, step } from './go-to-file.js';
 import { focusLost } from '../ui/form-view.js';
-import { IMAGE_EXT, normalizeRel, workspaceImageUrl } from '../core/util.js';
+import { IMAGE_EXT, isAbsolutePath, normalizeRel, workspaceImageUrl } from '../core/util.js';
 
 const els = {};
 const state = {
@@ -1941,7 +1941,7 @@ function openMore(anchor) {
     openMenu(anchor, items);
     return;
   }
-  if (!f.path.startsWith('/')) {
+  if (!isAbsolutePath(f.path)) {
     items.push({
       label: t('files.revealInTree'),
       icon: icon('folder-open', { size: 15 }),

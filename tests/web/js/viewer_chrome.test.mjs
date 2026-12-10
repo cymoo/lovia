@@ -9,14 +9,21 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 import { diffCounts } from '../../../lovia/web/static/js/render/diff.js';
-import { normalizeRel } from '../../../lovia/web/static/js/core/util.js';
+import { isAbsolutePath, normalizeRel } from '../../../lovia/web/static/js/core/util.js';
 
 const read = (name) =>
   readFileSync(new URL(`../../../lovia/web/static/js/${name}`, import.meta.url), 'utf8')
     .replace(/^import .*;$/gm, '')
     .replace(/^export /gm, '');
 
-const context = { t: (key) => key, store: {}, normalizeRel, isRemote: () => false, diffCounts };
+const context = {
+  t: (key) => key,
+  store: {},
+  normalizeRel,
+  isAbsolutePath,
+  isRemote: () => false,
+  diffCounts,
+};
 runInNewContext(
   `${read('files/viewer/originals.js')}\n${read('files/viewer/viewer-chrome.js')}\nglobalThis.exported = { viewerChrome, collapseVersions };`,
   context,
@@ -87,6 +94,9 @@ test('a name gives way in its middle; a long tail or an absolute path stays one 
   assert.deepEqual(chrome(null, { path: 'Makefile' }).name, { stem: 'Makefile', ext: '' });
   assert.deepEqual(chrome(null, { path: 'a.verylongtail' }).name, { stem: 'a.verylongtail', ext: '' });
   assert.deepEqual(chrome(null, { path: '/tmp/out.txt' }).name, { abs: '/tmp/out.txt' });
+  // A file outside a Windows root comes back with its drive.
+  const win = 'C:/Users/me/.bashrc';
+  assert.deepEqual(chrome(null, { path: win }).name, { abs: win });
 });
 
 test('text: wrap and Copy once its content is there, not while it loads', () => {

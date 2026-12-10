@@ -1398,6 +1398,12 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
             raise WebError(404, "session_not_found", "session not found")
         return await deps.grant_owner(session)
 
+    async def mode_of(chat: str) -> str | None:
+        """The mode ``chat`` runs in: what its versions' diffs and counts may
+        read of the file now, as its Files panel does."""
+        meta = await deps.store.get(chat)
+        return deps.effective_mode(meta.workspace_mode if meta is not None else None)
+
     async def version_of(chat: str, key: str, vid: str) -> tuple[Entry, Version]:
         entry = await store.entry(chat, key)
         found = [v for v in entry.versions if v.id == vid] if entry else []
@@ -1499,7 +1505,7 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         chat, agent_key = await top(session_id)
         entry, v = await version_of(chat, key, version)
         old = await content(chat, v)
-        cfg = workspace(agent_key, entry.workspace, None)
+        cfg = workspace(agent_key, entry.workspace, await mode_of(chat))
         async with _view(cfg) as files:
             await _must_read(files, entry.path)
             try:
@@ -1528,6 +1534,7 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         card shows for it — reading up to :data:`COUNT_BUDGET`."""
         chat, agent_key = await top(body.session_id)
         entries = await store.entries(chat)
+        mode = await mode_of(chat)
         budget = COUNT_BUDGET
         out: list[SpanCount | None] = []
         cut = False
@@ -1537,7 +1544,7 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
             async def view(where: str) -> Any:
                 if where not in views:
                     try:
-                        cfg = workspace(agent_key, where, None)
+                        cfg = workspace(agent_key, where, mode)
                         views[where] = await stack.enter_async_context(_view(cfg))
                     except (WebError, WorkspaceError, OSError):
                         views[where] = None

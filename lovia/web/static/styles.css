@@ -2167,6 +2167,16 @@ body.lv-view-open #files-btn {
 [data-theme="dark"] .lv-turn .lv-body pre {
   background: color-mix(in srgb, var(--lv-surface) 60%, var(--lv-bg));
 }
+/* No language label, no header row: the code starts at the top and keeps
+   clear of the Copy icon on its right instead. */
+.lv-turn .lv-body pre:not(:has(> .lv-code-lang)) {
+  padding-top: 14px;
+  padding-right: 44px;
+}
+/* …and the icon sits on the first line, not on the header row it lost. */
+.lv-turn .lv-body pre:not(:has(> .lv-code-lang)) > .lv-btn-copy-code {
+  top: 12px;
+}
 .lv-turn .lv-body pre:hover {
   border-color: var(--lv-border-strong);
 }

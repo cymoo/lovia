@@ -104,6 +104,16 @@ def test_a_code_block_names_its_language_and_copies_its_code(
     expect(plain.locator("code")).not_to_have_class(re.compile(r"\b(hljs|language-)"))
     expect(plain.locator("code [class^='hljs-']")).to_have_count(0)
     expect(plain.locator(".lv-code-lang")).to_have_count(0)
+    # With no label there is no header row: the code starts by the Copy icon,
+    # beside it, never under it.
+    gap = plain.evaluate(
+        """pre => {
+          const code = pre.querySelector('code').getBoundingClientRect();
+          const icon = pre.querySelector('.lv-btn-copy-code').getBoundingClientRect();
+          return { above: code.top - icon.top, clear: icon.left - code.right };
+        }"""
+    )
+    assert gap["above"] < 8 and gap["clear"] >= 0, gap
     # A mermaid source is a diagram (here one that does not parse, so its
     # source stays on the page): no language, no Copy.
     expect(mermaid).to_contain_text("this is not a diagram at all")

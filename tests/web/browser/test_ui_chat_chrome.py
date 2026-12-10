@@ -48,7 +48,7 @@ DOT = base64.b64decode(
 )
 PICTURE = {"name": "dot.png", "mimeType": "image/png", "buffer": DOT}
 CODE = "def hello():\n    return 'hi'"
-# No language named: highlight.js guesses one, which the label must not show.
+# No language named, though highlight.js would guess one: stays plain.
 GUESSED = "function add(a, b) {\n  return a + b;\n}"
 ANSWER = (
     "Here:\n\n"
@@ -98,10 +98,11 @@ def test_a_code_block_names_its_language_and_copies_its_code(
     expect(copy).to_have_attribute("title", "Copy")
     expect(copy).to_have_text("")
     expect(plain.get_by_role("button", name="Copy")).to_have_count(1)
-    # highlight.js did guess a language for it; the label stays off.
-    expect(plain.locator("code")).to_have_class(
-        re.compile(r"\blanguage-(?!undefined)\w+")
-    )
+    # Named, it is highlighted; unnamed, it stays plain text, unlabelled —
+    # highlight.js would guess a language for it (JavaScript), often wrongly.
+    expect(python.locator(".hljs-keyword").first).to_have_text("def")
+    expect(plain.locator("code")).not_to_have_class(re.compile(r"\b(hljs|language-)"))
+    expect(plain.locator("code [class^='hljs-']")).to_have_count(0)
     expect(plain.locator(".lv-code-lang")).to_have_count(0)
     # A mermaid source is a diagram (here one that does not parse, so its
     # source stays on the page): no language, no Copy.

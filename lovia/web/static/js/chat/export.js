@@ -11,7 +11,7 @@ import { t } from '../core/i18n.js';
 import { parseEnvelope, snapshotComponent } from '../render/components.js';
 import { TOOL_CARD_KIND, toolCardField, toolInfo } from '../render/tool-cards.js';
 import { toast } from '../ui/toast.js';
-import { escapeHtml } from '../core/util.js';
+import { escapeHtml, hasLanguage } from '../core/util.js';
 
 /**
  * Turn a session title into a safe download filename — replaces filesystem-
@@ -176,12 +176,13 @@ export async function buildExportDoc(data, theme = 'light') {
   const body = messages.map((m) => renderMessage(m, toolNames, snapshots)).join('\n');
 
   // Highlight code in a detached node, exactly like the live view (skip mermaid
-  // blocks — the export has no mermaid runtime, so they stay as plain code).
+  // blocks — the export has no mermaid runtime, so they stay as plain code —
+  // and blocks that name no language, plain text there too).
   const frag = document.createElement('div');
   frag.innerHTML = body;
   if (typeof hljs !== 'undefined') {
     frag.querySelectorAll('pre code').forEach((el) => {
-      if (el.classList.contains('language-mermaid')) return;
+      if (el.classList.contains('language-mermaid') || !hasLanguage(el)) return;
       try {
         hljs.highlightElement(el);
       } catch {
@@ -315,7 +316,7 @@ pre {
   background:var(--lv-surface-2); border:1px solid var(--lv-border); border-radius:10px;
   padding:14px 16px; overflow-x:auto; margin:0 0 14px; line-height:1.6;
 }
-pre code { background:none; border:none; padding:0; font-size:13px; }
+pre code { background:none; border:none; padding:0; font-size:13px; color:var(--lv-ink-2); }
 /* highlight.js — mirrors static/styles.css */
 .hljs { color:var(--lv-ink-2); background:transparent; }
 .hljs-keyword,.hljs-selector-tag,.hljs-type { color:#7b3fa3; }

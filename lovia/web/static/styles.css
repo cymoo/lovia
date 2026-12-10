@@ -2171,10 +2171,12 @@ body.lv-view-open #files-btn {
   border-color: var(--lv-border-strong);
 }
 /* The code scrolls, not the <pre>: the label and Copy button are the pre's
-   absolute children, which would scroll away with its content. */
+   absolute children, which would scroll away with its content. The ink is
+   .hljs's, so a block left plain (no language named) reads the same. */
 .lv-turn .lv-body pre code {
   display: block;
   overflow-x: auto;
+  color: var(--lv-ink-2);
   font-family: var(--lv-mono);
   font-size: 0.88em;
   line-height: 1.62;

@@ -36,11 +36,8 @@ export function addCodeBlockControls(container) {
   container.querySelectorAll('pre').forEach((pre) => {
     if (pre.querySelector('code.language-mermaid')) return;
     if (pre.querySelector('.lv-btn-copy-code')) return; // already added
-    const code = pre.querySelector('code');
-    const lang = /(?:^|\s)language-(\S+)/.exec(code?.className || '')?.[1];
-    // Only a language the reply named: one highlight.js guessed (highlightIn
-    // marks it) is often wrong — a log read as C#.
-    if (lang && !code?.hasAttribute('data-lang-guessed')) {
+    const lang = /(?:^|\s)language-(\S+)/.exec(pre.querySelector('code')?.className || '')?.[1];
+    if (lang) {
       const label = document.createElement('span');
       label.className = 'lv-code-lang';
       label.textContent = lang;

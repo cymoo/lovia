@@ -70,7 +70,7 @@ log = logging.getLogger(__name__)
 
 
 def subagent_deliver(deps: "RouterDeps") -> DeliverFn:
-    """Build the inject-or-start :data:`~lovia.plugins.DeliverFn` for ``deps``."""
+    """Build the inject-or-start :data:`~lovia.plugins.subagents.DeliverFn` for ``deps``."""
 
     async def deliver(item: SubagentReport | SubagentMessage) -> None:
         sid = item.session_id
@@ -204,7 +204,7 @@ def as_fork(agent: "Agent[Any]") -> "Agent[Any]":
 
 
 def subagent_runner(deps: "RouterDeps") -> RunChildFn:
-    """Build the supervised :data:`~lovia.plugins.RunChildFn` for ``deps``.
+    """Build the supervised :data:`~lovia.plugins.subagents.RunChildFn` for ``deps``.
 
     Each spawn becomes a **clientless supervised run in its own task
     session** (``parent_id`` = the spawning chat), so the child streams over

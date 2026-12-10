@@ -8,7 +8,10 @@
 | --- | --- |
 | `lovia` | `Agent`、`Runner`、`tool`、`events`、Session、Checkpoint、各类策略、内置插件 |
 | `lovia.tools` | 内置工具：`web_fetch`、`web_search`、`ask_human`、`fence` 等 |
-| `lovia.workspace` | `Workspace`、`RemoteHost`、`CommandRule`；规则包在 `lovia.workspace.rules` |
+| `lovia.providers` | `OpenAIChatProvider`、`AnthropicProvider`、`Provider` 协议 |
+| `lovia.stores` | `InMemorySession`、`InMemoryCheckpointer` |
+| `lovia.plugins` | 内置插件用到的类型：`OpenAIEmbedder`、`SkillsError` 等 |
+| `lovia.workspace` | `Workspace`、`RemoteHost`、`CommandRule`、规则包（`DEV_TOOLS`、`READ_ONLY` 等） |
 | `lovia.plugins.mcp` | `MCP`、`MCPServerStdio`、`MCPServerStreamableHTTP`（`lovia[mcp]`） |
 | `lovia.web` | `create_app`、`default_app`、`serve`、`ChatUI`、`ui_result`（`lovia[web]`） |
 | `lovia.testing` | `ScriptedProvider` |
@@ -285,8 +288,7 @@ async for ev in handle:
 
 ```python
 from lovia import Agent
-from lovia.workspace import CommandRule, RemoteHost, Workspace
-from lovia.workspace.rules import DEV_TOOLS, READ_ONLY
+from lovia.workspace import DEV_TOOLS, READ_ONLY, CommandRule, RemoteHost, Workspace
 
 agent = Agent(
     name="coder",
@@ -363,7 +365,8 @@ agent = Agent(
 **Archive**。Notes 只由 Agent 自己写入：新事实会替换它取代的旧记录，写满后要先腾出位置才能新增。
 
 ```python
-from lovia import Agent, Memory, OpenAIEmbedder
+from lovia import Agent, Memory
+from lovia.plugins import OpenAIEmbedder
 
 agent = Agent(name="assistant", model="<model>", plugins=[Memory("./memory")])
 

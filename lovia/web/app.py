@@ -29,7 +29,7 @@ from pydantic import TypeAdapter
 from .. import __version__
 from ..agent import Agent
 from ..exceptions import UserError
-from ..context import ContextPolicy
+from ..context.policy import ContextPolicy
 from ..providers import Provider
 from ..reliability import DEFAULT_MAX_TURNS, RetryPolicy, RunBudget
 from ..session import Session

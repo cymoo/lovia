@@ -157,17 +157,17 @@ Every framework exception inherits `LoviaError` and may expose `.hint`.
 | `ProviderError` | Provider request or response failure; may include `vendor`, `model`, `status_code`, `retryable` |
 | `ContextOverflowError` | Prompt exceeds the endpoint window after recovery; may include `reported_window` |
 | `ToolError` | Structured Tool failure intended for the model or caller |
-| `InvalidToolArguments` | Tool arguments failed Schema validation |
 | `OutputValidationError` | Final answer could not become `output_type`; includes `raw`, `output_type_name` when available |
 | `MaxTurnsExceeded` | Run exhausted `max_turns` without a final answer |
 | `BudgetExceeded` | A `RunBudget` limit was exceeded |
 | `RunCancelled` | The Run's `CancelToken` was triggered |
 | `RunSuspended` | An approval was suspended to be answered later; includes `call`, `reason`. Resumable from its checkpoint |
 | `GuardrailTripped` | An input or output guardrail rejected the value |
-| `MCPError` | MCP connection or protocol call failed |
+| `MCPError` | MCP connection or protocol call failed; import it from `lovia.plugins.mcp` |
 
 Catch `LoviaError` for the whole framework, or a concrete subclass when the
-application has a specific recovery path.
+application has a specific recovery path. Tool arguments that fail Schema
+validation become an error result for the model, not an exception you catch.
 
 ## Common imports
 
@@ -188,6 +188,22 @@ from lovia import (
 )
 ```
 
-Integration-specific types remain in focused modules, such as
-`lovia.workspace` and `lovia.web`. [Stability](stability.md)
-lists the modules whose names 1.0 keeps stable.
+The rest live in focused modules:
+
+| Import from | Names |
+| --- | --- |
+| `lovia.events` | `Event`, the six category bases (`RunEvent`, `TurnEvent`, `DeltaEvent`, `MessageEvent`, `ToolEvent`, `ContextEvent`), every concrete event, `CompactionNotice` |
+| `lovia.providers` | `Provider`, `OpenAIChatProvider`, `AnthropicProvider`, `provider_from_string`, `register_provider` |
+| `lovia.stores` | `InMemorySession`, `InMemoryCheckpointer`, `TextMatch` |
+| `lovia.context` | `NoopContextPolicy`, `ResultStore`, `FileResultStore`, `LLMSummarizer` |
+| `lovia.plugins` | `OpenAIEmbedder`, `Embedder`, `SkillsError`, `SkillNotFoundError`, `SkillMetadata`, `SubagentReport`, `SubagentMessage`, `TodoItem`, `todos_from_entries` |
+| `lovia.plugins.mcp` | `MCPServerStdio`, `MCPServerStreamableHTTP`, `MCPConnection`, `MCPToolResult`, `MCPError` |
+| `lovia.transcript` | The entry and delta types, `entry_to_dict`, `entry_from_dict`, `entries_to_messages`, `drop_dangling_tool_calls` |
+| `lovia.tools` | The built-in tools and their types |
+| `lovia.tracing` | `Tracer`, `Span`, `ConsoleTracer`, `InMemoryTracer`, `RecordedSpan` |
+| `lovia.workspace`, `lovia.web`, `lovia.testing` | The workspace, the web layer, test helpers |
+
+What a package exports is what [Stability](stability.md) covers. A name you
+can only import from a submodule (`lovia.context.policy.ContextPolicy`,
+`lovia.checkpointer.Checkpointer`, `lovia.plugins.memory.Index`, …) is
+experimental: it may change in any release.

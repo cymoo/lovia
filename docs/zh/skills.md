@@ -77,7 +77,7 @@ Skills("./skills", filter=lambda meta: "internal" not in meta.extra.get("tags", 
   [`/名字`](#按名字调用-skill) 这一条，自定义规则如果没有写同样的意思，就不再有这条约定。
   只想加一条、保留默认规则时，在 `DEFAULT_USAGE_RULES`（`from lovia.plugins.skills import DEFAULT_USAGE_RULES`）
   后面追加：`usage_rules=DEFAULT_USAGE_RULES + "\n- 每次回复最多加载一个 Skill。"`。
-- **`filter`**（任意 `SkillFilter` 谓词）接收每个 Skill 的 `SkillMetadata`
+- **`filter`**（一个谓词）接收每个 Skill 的 `SkillMetadata`
   （`name`、`description`、`extra`），返回 `True` 表示保留。它会切实限制可见范围，而非仅作展示：
   被过滤掉的 Skill 不会出现在索引中，也无法通过工具加载。
 
@@ -113,12 +113,16 @@ the conventions a newcomer would get wrong. Keep it under one screen.
 之后在消息里写 `/review`，或 `/init 补上发布步骤`，就会用上它们。
 
 Skill 相关错误会抛出 `SkillsError`，并附带 `skill_name`、`path` 和 `hint`。名称不存在时，
-会抛出子类 `SkillNotFoundError`，其中还会列出当前可见的 Skill。模型通过工具加载内容时，
+会抛出子类 `SkillNotFoundError`，其中还会列出当前可见的 Skill（两者都从 `lovia.plugins` 导入）。模型通过工具加载内容时，
 这些异常会被捕获，并转成普通错误文本返回。
 
 ## 自定义后端
 
-目录只是一种来源；底层接口是公开的：
+!!! note "实验性"
+
+    Skill 来源和 catalog 可能在任何版本中变化。相关名字从 `lovia.plugins.skills` 导入。
+
+目录只是一种来源；底层接口是开放的：
 
 - **`SkillSource`**：Skill 存储接口（Protocol），包含两个异步方法：`async list_skills() ->
   list[SkillMetadata]` 和 `async load_skill(name) -> Skill`；名称不存在时，后者应抛出
@@ -132,7 +136,8 @@ Skill 相关错误会抛出 `SkillsError`，并附带 `skill_name`、`path` 和 
   （使用 `SkillCatalog.from_dir(...)`，或传入自定义的 `SkillSource`）：
 
 ```python
-from lovia.plugins import SkillCatalog, Skills
+from lovia import Skills
+from lovia.plugins.skills import SkillCatalog
 
 catalog = SkillCatalog(MyDbSkillSource(), usage_rules="…")
 agent = Agent(..., plugins=[Skills(catalog)])

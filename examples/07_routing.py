@@ -17,7 +17,8 @@ from typing import Literal
 from dotenv import load_dotenv
 from pydantic import BaseModel
 
-from lovia import Agent, InMemorySession, Runner, model_from_env
+from lovia import Agent, Runner, model_from_env
+from lovia.stores import InMemorySession
 
 load_dotenv()
 MODEL = model_from_env()  # LOVIA_MODEL etc.; raises with a hint if unset

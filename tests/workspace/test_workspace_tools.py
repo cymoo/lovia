@@ -11,7 +11,9 @@ import pytest
 from lovia.exceptions import ToolError
 from lovia.run_context import RunContext
 from lovia.tools.base import _output_limit, render_tool_result
-from lovia.workspace import LocalWorkspaceSession, WorkspaceLimits, WorkspaceSession
+from lovia.workspace import WorkspaceLimits
+from lovia.workspace.local import LocalWorkspaceSession
+from lovia.workspace.protocol import WorkspaceSession
 from lovia.workspace.types import (
     CommandResult,
     DirEntry,

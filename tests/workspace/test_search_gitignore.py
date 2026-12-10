@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from lovia.workspace import LocalWorkspaceSession
+from lovia.workspace.local import LocalWorkspaceSession
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

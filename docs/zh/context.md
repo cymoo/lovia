@@ -141,10 +141,18 @@ checkpoint，并在运行结束时写入 session segment 的 `meta`。所以下�
 
 ## 自定义上下文策略
 
+!!! note "实验性"
+
+    `stages=`、自定义 `Summarizer` 和自定义 `ContextPolicy` 可能在任何版本中变化。
+    相关名字从 `lovia.context` 的子模块导入。
+
 扩展有两层深度。**`stages=`** 选择、排序并配置内置阶段，Compaction 的水位、尾部、状态和
 marker 机制保持不变：
 
 ```python
+from lovia.context import Compaction
+from lovia.context.stages import ClearToolResults, SummarizeHistory
+
 policy = Compaction(
     stages=[ClearToolResults(keep_last=2), SummarizeHistory()]
 )
@@ -154,10 +162,12 @@ policy = Compaction(
 摘要一段前缀。新的决策种类（比如丢弃旧图片）不是 stage 能表达的——状态和渲染只认识这三种，
 这种需求请写自定义 `ContextPolicy`（见下）。要定制 summary，请配置
 `LLMSummarizer(prompt=..., required_sections=...)`，不要 fork 这段实现；
-`REQUIRED_SECTIONS`、`SUMMARY_SYSTEM_PROMPT`、`SUMMARY_WRAPPER` 作为起点导出。
+`lovia.context.prompts` 里的 `REQUIRED_SECTIONS`、`SUMMARY_SYSTEM_PROMPT`、`SUMMARY_WRAPPER`
+可以作为起点。
 
 **自定义 `ContextPolicy`** 则替换全部机制：一个方法
-`async compact(req: CompactionRequest) -> ContextResult`。request 携带只读 entries、provider、
+`async compact(req: CompactionRequest) -> ContextResult`（三个名字都在
+`lovia.context.policy` 里）。request 携带只读 entries、provider、
 `last_input_tokens`、`overflow` flag、`reported_window`（端点拒绝上一个 prompt 时点名的上限——
 请记住它，它的优先级压过所有其他窗口来源）、runner 会帮你在 checkpoint 中往返保存的
 `scratch` dict，以及一个 `usage` 累加器：策略自己发起的模型调用把开销加进去，runner 会并入

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..messages import Role
 from ..plugins.todo import TodoStatus
-from ..workspace import WorkspaceMode
+from ..workspace.types import WorkspaceMode
 from .run_deps import MAX_CLIENT_CONTEXT_BYTES, client_context_size
 
 #: How a run's record reads (``GET /api/runs/history``): ``skipped`` is a
@@ -110,7 +110,7 @@ class WorkspaceInfo(BaseModel):
 
 
 class WorkspaceEntry(BaseModel):
-    """One file/directory in a listing (mirrors ``lovia.workspace.DirEntry``)."""
+    """One file/directory in a listing (mirrors ``lovia.workspace.types.DirEntry``)."""
 
     path: str
     is_dir: bool

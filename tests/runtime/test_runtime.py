@@ -14,7 +14,7 @@ from lovia.exceptions import BudgetExceeded, ContextOverflowError
 from lovia.messages import AssistantTurn, ToolCall, Usage
 from lovia.reliability import RunBudget
 from lovia.stores import InMemoryCheckpointer, InMemorySession
-from lovia.context import CompactionRequest, ContextResult
+from lovia.context.policy import CompactionRequest, ContextResult
 from lovia.transcript import (
     AssistantTextEntry,
     FinishDelta,
@@ -435,7 +435,8 @@ async def test_a_final_call_without_a_count_carries_none() -> None:
 async def test_single_call_runs_move_the_default_policys_ratio() -> None:
     """End to end with the real ``Compaction``: chat turns that over-count
     (real 30 tokens per call, far under bytes/4) pull the ratio below 1.0."""
-    from lovia.context import Compaction, CompactionState
+    from lovia.context import Compaction
+    from lovia.context.state import CompactionState
 
     session = InMemorySession()
     agent = Agent(
@@ -475,7 +476,8 @@ async def test_a_policy_switch_between_runs_never_mis_calibrates(wrap: bool) -> 
     other policy's view, not the one Compaction's carried estimate describes.
     The id tells them apart — also through a wrapper whose class never
     changes while its delegate does."""
-    from lovia.context import Compaction, CompactionState
+    from lovia.context import Compaction
+    from lovia.context.state import CompactionState
 
     def policy(inner: Any) -> Any:
         return _Traced(inner) if wrap else inner
@@ -922,7 +924,7 @@ async def test_resume_normalizes_malformed_args_persisted_before_rejection() -> 
 
 async def test_plugin_setup_sees_the_run_agent_and_session() -> None:
     """setup(ctx) gets the live run context: the run's agent and session."""
-    from lovia import InMemorySession
+    from lovia.stores import InMemorySession
     from lovia.plugins import PluginInstance
 
     seen: list[tuple[str, str | None]] = []

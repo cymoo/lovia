@@ -14,7 +14,7 @@ from typing import Any, TypeVar
 
 from .agent import Agent
 from .checkpointer import CheckpointOptions
-from .context import ContextPolicy
+from .context.policy import ContextPolicy
 from .exceptions import UserError
 from .messages import Message, Usage
 from .reliability import DEFAULT_MAX_TURNS, CancelToken, RetryPolicy, RunBudget

@@ -17,7 +17,8 @@ import pytest
 from pydantic import BaseModel
 
 from lovia import Agent, RunContext, Runner, UserError, tool
-from lovia.tools import output_limit, result_to_text
+from lovia.tools import output_limit
+from lovia.tools.base import result_to_text
 from lovia.tools.base import render_tool_result, run_tool, truncate_tool_output
 
 from ..scripted_provider import ScriptedProvider, batch, call, text

@@ -16,13 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from lovia import (
-    Agent,
-    CheckpointOptions,
-    InMemoryCheckpointer,
-    InMemorySession,
-    Runner,
-)
+from lovia import Agent, CheckpointOptions, Runner
+from lovia.stores import InMemoryCheckpointer, InMemorySession
 from lovia.checkpointer import RunHead
 from lovia.events import RunCompleted
 from lovia.hooks import AgentHooks

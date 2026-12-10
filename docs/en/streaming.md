@@ -28,9 +28,11 @@ result = await handle.result()
 ```
 
 Events are plain dataclasses in `lovia.events`. Filter with `isinstance` or
-`match` — every event derives from a small base-class family
-(`RunEvent`, `TurnEvent`, `DeltaEvent`, `MessageEvent`, `ToolEvent`,
-`ErrorEvent`, `ContextEvent`) when you want a whole category.
+`match` — every event derives from one of six base classes (`RunEvent`,
+`TurnEvent`, `DeltaEvent`, `MessageEvent`, `ToolEvent`, `ContextEvent`) when
+you want a whole category. The base says what the event is about, not how it
+went: `ToolCallFailed` is a `ToolEvent`, `ModelRetrying` a `TurnEvent`,
+`RunFailed` a `RunEvent`.
 
 ## The contract
 

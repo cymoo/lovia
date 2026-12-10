@@ -453,8 +453,12 @@ result = await Runner.run(agent, text, checkpoint=checkpoint)  # 续跑
 
 ## 工具策略
 
+!!! note "实验性"
+
+    `policies=` 可能在任何版本中变化。
+
 如果要围绕**单次尝试**组合横切行为，如缓存、脱敏、限流、自定义鉴权，可以使用
-`ToolPolicy` callable，而不是手写包装函数：
+策略 callable，而不是手写包装函数：
 
 ```python
 async def cache_policy(invoke, args, ctx):

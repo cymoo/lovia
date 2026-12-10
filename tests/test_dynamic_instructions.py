@@ -134,7 +134,7 @@ async def test_compaction_reuses_stored_system_entry() -> None:
     """When compaction drops the system head, the view re-prepends the stored
     entry (rendered once at turn 0) instead of re-running fragments at a later
     turn — so every turn's provider input carries the same system text."""
-    from lovia.context import CompactionRequest, ContextResult
+    from lovia.context.policy import CompactionRequest, ContextResult
     from lovia.transcript import InputEntry
 
     class DropSystem:

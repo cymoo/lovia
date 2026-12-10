@@ -25,7 +25,8 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ...exceptions import UserError
-from ...providers import provider_from_string, supports_vision
+from ...providers import provider_from_string
+from ...providers.base import supports_vision
 from ..config.probe import (
     known_context_window,
     unlisted_model_note,

@@ -11,7 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from lovia.workspace import LocalWorkspaceSession, Workspace
+from lovia.workspace import Workspace
+from lovia.workspace.local import LocalWorkspaceSession
 from lovia.workspace import local as local_module
 
 

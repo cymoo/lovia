@@ -9,10 +9,10 @@ latency low, and :class:`EntryCompletedDelta` lets adapters hand the runner a
 final provider-native transcript entry when ids or metadata must be preserved.
 
 Providers MAY additionally implement three optional methods used by
-:class:`~lovia.ContextPolicy`:
+:class:`~lovia.context.policy.ContextPolicy`:
 
 * ``estimate_tokens(entries) -> int`` — approximate prompt size; without it
-  the context layer's :class:`~lovia.context.TokenCounter` falls back to its
+  the context layer's :class:`~lovia.context.tokens.TokenCounter` falls back to its
   chars/4 heuristic.
 * ``context_window() -> int | None`` — the maximum prompt+output tokens this
   provider's model accepts; ``None`` (or absent method) means "unknown". Purely

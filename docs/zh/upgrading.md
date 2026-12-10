@@ -6,6 +6,55 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.439
+
+1.0 之前收窄公开的 Python 接口：一个包导出的名字，就是[稳定性](stability.md)承诺的范围。从包里
+移出的名字仍然可以从子模块导入，但不在承诺范围内，可能在任何版本中变化。没有任何名字被改名，
+下表每一行都只是导入路径的变化。
+
+| 以前 | 现在 |
+| --- | --- |
+| `from lovia import AnthropicProvider, OpenAIChatProvider, Provider` | `from lovia.providers import ...` |
+| `from lovia import InMemorySession, InMemoryCheckpointer` | `from lovia.stores import ...` |
+| `from lovia import ResultStore, FileResultStore` | `from lovia.context import ...` |
+| `from lovia import OpenAIEmbedder, SkillsError, SkillNotFoundError` | `from lovia.plugins import ...` |
+| `from lovia import MCPError` | `from lovia.plugins.mcp import MCPError` |
+| `lovia.ContextPolicy` | `lovia.context.policy.ContextPolicy`（不作承诺） |
+| `lovia.Checkpointer`、`RunHead`、`RunSnapshot` | `lovia.checkpointer`（不作承诺） |
+| `lovia.InvalidToolArguments` | `lovia.exceptions.InvalidToolArguments`（不作承诺）；`except ToolError` 可以捕获它 |
+| `lovia.providers.supports_vision` | `lovia.providers.base.supports_vision`（不作承诺） |
+| `lovia.transcript`：`messages_to_entries`、`input_to_entries`、`split_system`、`leading_system_count`、`unanswered_tool_calls`、`has_images`、`without_images`、`to_json_safe` | 导入路径不变，但不再列入 `__all__`：不作承诺 |
+| `lovia.tracing.SpanName` | 已移除。直接用字符串比较 span 名：`"run"`、`"model_call"`、`"tool_call"` |
+| `lovia.tracing.NoopTracer` | 导入路径不变，但不再列入 `__all__`：不作承诺。不传 `tracer=` 即可 |
+| `lovia.tools`：`Permission`、`PermissionFn`、`ToolPolicy`、`ToolInvoker`、`ToolResultRenderer`、`result_to_text` | `lovia.tools.base`（不作承诺） |
+| `lovia.tools`：`HumanQuestion`、`QuestionOption`；`ProgressReporter`；`html_to_markdown` | `lovia.tools.human`；`lovia.tools.progress`；`lovia.tools.page`（不作承诺） |
+| `lovia.plugins`：`Index`、`Doc`、`Hit`、`Fusable`、`HybridIndex`、`KeywordIndex`、`VectorIndex`、`NotesStore`、`FileNotesStore` | `lovia.plugins.memory`（不作承诺） |
+| `lovia.plugins`：`SkillSource`、`SkillCatalog`、`DirectorySkillSource`、`Skill`、`SkillFilter` | `lovia.plugins.skills`（不作承诺） |
+| `lovia.plugins`：`ChildSpec`、`RunChildFn`、`ForkSeed`、`DeliverFn` | `lovia.plugins.subagents`（不作承诺） |
+| `lovia.plugins`：`TodoList`、`TodoStatus`、`render_todos`；`ViewInjector` | `lovia.plugins.todo`；`lovia.plugins.base`（不作承诺） |
+| `lovia.plugins.mcp`：`MCPServer`、`MCPServerLike`、`normalize_schema`、`render_mcp_content` | 导入路径不变，但不再列入 `__all__`：不作承诺 |
+| `lovia.context`：`ContextPolicy`、`CompactionRequest`、`ContextResult` | `lovia.context.policy`（不作承诺） |
+| `lovia.context`：`Summarizer`、`transcript_to_text`；`REQUIRED_SECTIONS`、`SUMMARY_SYSTEM_PROMPT`、`SUMMARY_WRAPPER` | `lovia.context.summarizer`；`lovia.context.prompts`（不作承诺） |
+| `lovia.context`：`Stage`、`StageContext`、`ClearToolResults`、`OffloadToolResults`、`SummarizeHistory`、`TruncateHistory` | `lovia.context.stages`（不作承诺） |
+| `lovia.context`：`CompactionState`、`OffloadRecord`、`SummaryState`；`TokenBudget`、`TokenCounter` | `lovia.context.state`；`lovia.context.tokens`（不作承诺） |
+| `lovia.workspace`：`CommandResult`、`DirEntry`、`EditResult`、`FileBytes`、`FileChange`、`FileContent`、`GrepMatch`、`ProcessChunk`、`ProcessOutput`、`ProcessStart`、`ProcessStatus`、`WorkspaceMode` | `lovia.workspace.types`（不作承诺） |
+| `lovia.workspace`：`LocalWorkspaceSession`；`FileTooLargeError`；`FileOp` | `lovia.workspace.local`；`lovia.workspace.errors`；`lovia.workspace.policy`（不作承诺） |
+| `lovia.workspace.Verdict` | `lovia.Verdict` |
+| `lovia.workspace`：`Decision`、`merge_verdicts` | `lovia.approvals`（不作承诺） |
+| `lovia.workspace`：`DANGEROUS_COMMANDS`、`CREDENTIAL_PATHS`、`PROTECTED_CONFIG` | `lovia.workspace.rules`（不作承诺）。`DEFAULT_BASELINE` 保留，`from lovia.workspace import READ_ONLY, DEV_TOOLS, IRREVERSIBLE` 也照旧 |
+| `lovia.workspace`：`WorkspaceLike`、`WorkspaceSession`、`ShellExecutor`（以前可以导入，但从未列入 `__all__`） | `lovia.workspace.protocol`（不作承诺） |
+| `lovia.workspace`：`WorkspaceSessionBinding`、`setup_workspace`、`with_workspace`（以前可以导入，但从未列入 `__all__`） | `lovia.workspace.workspace`（不作承诺） |
+| `lovia.web.RunDepsFn` | `lovia.web.run_deps.RunDepsFn`（不作承诺） |
+
+事件基类现在只按一个标准划分，即事件关于什么：
+
+| 以前 | 现在 |
+| --- | --- |
+| `events.ErrorEvent` | 已移除。直接订阅 `ToolCallFailed` 和 `ModelRetrying` |
+| `ToolCallFailed` 是 `ErrorEvent` | 改为 `ToolEvent`：订阅 `events.ToolEvent` 的 handler 和对它的 `isinstance` 判断现在也会收到它 |
+| `ModelRetrying` 是 `ErrorEvent` | 改为 `TurnEvent`：订阅 `events.TurnEvent` 的 handler 和对它的 `isinstance` 判断现在也会收到它 |
+| `lovia.events` 没有 `__all__` | 现在列出 `Event`、六个基类、19 个事件和 `CompactionNotice`。`from lovia.events import *` 不再带出 `ToolCall`、`Usage`、`TranscriptEntry` |
+
 v0.9.385 到 v0.9.438 之间，只有下面几个版本改动了承诺范围。
 
 ## v0.9.426

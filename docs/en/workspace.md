@@ -34,8 +34,8 @@ the prompt never promises more than the session enforces), and exposes its
 live session to custom tools as `ctx.workspace`. List it first in
 `plugins`: plugins are set up in order, and one that reads `ctx.workspace`
 in its own `setup` finds it only when the workspace comes before it. An
-agent has one workspace; a second is a `UserError`. `mode` takes a
-`WorkspaceMode` (`"readonly"` / `"coding"` / `"trusted"`); denials raise
+agent has one workspace; a second is a `UserError`. `mode` takes
+`"readonly"`, `"coding"` or `"trusted"`; denials raise
 `PermissionDeniedError` and closed-session use raises
 `WorkspaceClosedError` (both `WorkspaceError`, itself a `ToolError` — the
 model sees them and adapts).
@@ -58,15 +58,12 @@ Under every mode the **baseline** holds: dangerous commands are denied
 workspace or out, ask before being read. Every *protection* is baseline — it only
 ever tightens, so nothing in the user layer can undo one by accident; inside
 it every matching rule counts and the strictest wins, so bundles compose in
-any order without shadowing each other — and
-dropping one is composing the baseline without it: `baseline=
-DANGEROUS_COMMANDS + CREDENTIAL_PATHS + PROTECTED_CONFIG` lets the agent read
-`.env` files.
+any order without shadowing each other.
 
 Refine any preset with `readable=` / `writable=` (grants), `denied_paths=`
 (hard blocks), full `path_rules=` / `command_rules=` (yours come before the
 preset's), `shell_default=` (`"allow"` on `coding` is the "only the dangerous
-is stopped" posture), `baseline=` (compose from the bundles below, or `()`),
+is stopped" posture), `baseline=` (`DEFAULT_BASELINE`, or `()` for none),
 or replace the whole thing with `policy=WorkspacePolicy(...)` (mutually
 exclusive with the shorthand knobs).
 
@@ -75,7 +72,7 @@ cannot audit a program's options, so which commands run unprompted is a
 choice — the deployer's, by opting in a bundle (`lovia web` opts into
 `READ_ONLY` + `DEV_TOOLS`; Settings → Assistant changes that), or the user's, per chat, on
 the approval card ("always allow `ls`"; the scope offered for an unlisted
-command is its command word, and a chained command offers one per command). The bundles live in `lovia.workspace.rules`:
+command is its command word, and a chained command offers one per command). The bundles import from `lovia.workspace`:
 `READ_ONLY` (`ls`, `du`, `stat`, `tree`, `git status`,
 `git log`, … ; `dir`, `where`, … on Windows — inspection that prints **no
 file contents**: every content reader has its own way to reach a file it
@@ -86,8 +83,8 @@ and a secret committed to the repository is repository hygiene, not the
 baseline's hand — except `git diff`, which outside a repository diffs any two
 paths as if `--no-index` were spelled, so it is gray too), `DEV_TOOLS` (`pytest`, `ruff`, `mypy`, `npm test`,
 `cargo test`, …), `IRREVERSIBLE` (`git push`, `git reset --hard`, `rm -r`,
-`sudo`, `docker`, … — asked), and the baseline's `DANGEROUS_COMMANDS`,
-`CREDENTIAL_PATHS`, `PROTECTED_CONFIG`, `ENV_FILES`. Allowing `DEV_TOOLS` is
+`sudo`, `docker`, … — asked), and `DEFAULT_BASELINE`, the baseline above. What
+each bundle lists may grow between releases. Allowing `DEV_TOOLS` is
 trusting the project's own code to run on the host — the premise of a coding
 agent; such tools write wherever their job takes them, and the baseline is
 about the model's own hand, not a sandbox.
@@ -366,13 +363,15 @@ so a dev server started in one turn is still up when the next message
 arrives, and dies when the chat is deleted or the server shuts down
 (Ctrl+C; a hard `kill -9` skips teardown and orphans processes). A custom
 backend's session binds the same way:
-`WorkspaceSessionBinding(config, session)`. Between runs,
+`WorkspaceSessionBinding(config, session)` (in
+`lovia.workspace.workspace`). Between runs,
 `session.set_policy(policy)` changes what a held session allows without
 closing it.
 
-A custom backend (a `WorkspaceLike`) is a plugin like the built-in ones:
+A custom backend (a `WorkspaceLike` from `lovia.workspace.protocol`;
+experimental: may change in any release) is a plugin like the built-in ones:
 give it `name = "workspace"` and a `setup` that returns
-`await setup_workspace(self, ctx)` (`lovia.workspace.setup_workspace`), which
+`await setup_workspace(self, ctx)` (`lovia.workspace.workspace.setup_workspace`), which
 opens the session, sets `ctx.workspace` and contributes the backend's tools,
 instructions and reminders. `workspace_of(agent)` returns an agent's
 workspace, or `None`.
@@ -414,6 +413,7 @@ The guard is **advisory and one-sided**: it cannot see `python -c` payloads
 or `$(...)` substitutions, and a missed path falls back to the static
 rules — it can add restrictions, never loosen them. The local shell still
 runs as the host user. For *hard* isolation, the `ShellExecutor` seam
+(`lovia.workspace.protocol`; experimental: may change in any release)
 exists precisely to plug in an OS sandbox:
 
 ```python
@@ -448,10 +448,10 @@ same gate: `read_text` / `read_bytes` (whole, or a piece with `offset=` /
 Both return a `Verdict` (`action`, `reason`, `scopes`); the file and shell
 methods raise on `deny`, and your tool's own `permission` predicate can
 return the verdict as is. (`Workspace.local(...)` returns a `LocalWorkspace`
-whose `open()` yields a `LocalWorkspaceSession`; the calls return typed
-results, plain frozen dataclasses — `FileContent`, `FileChange`, `EditResult`, `DirEntry`,
-`GrepMatch`, `CommandResult`, `ProcessStart`, `ProcessOutput` — and
-`PathRule.ops` takes `FileOp` values, `"read"`/`"write"`.)
+whose `open()` yields the session; the calls return typed
+results, plain frozen dataclasses from `lovia.workspace.types` — read their
+fields, their class names may change — and
+`PathRule.ops` takes `"read"`/`"write"`.)
 
 By default each run opens a fresh session and closes it at run end; the
 `.session()` context manager above holds one open across runs

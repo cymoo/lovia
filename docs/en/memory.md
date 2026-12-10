@@ -231,7 +231,8 @@ raw query / raw hits.
 
 **`embedder=`** upgrades the default index to a keyword | vector hybrid
 fused by Reciprocal Rank Fusion — semantic and cross-lingual recall with no
-new services (vectors live in SQLite). `OpenAIEmbedder` speaks any
+new services (vectors live in SQLite). `OpenAIEmbedder` (from
+`lovia.plugins`) speaks any
 OpenAI-compatible `/embeddings` endpoint:
 
 ```python
@@ -243,6 +244,11 @@ Chat and embeddings often live on different hosts, so the embedder reads
 back to the chat endpoint's `OPENAI_BASE_URL` / `OPENAI_API_KEY`. Changing
 embedders is safe: vectors are a recall cache keyed by embedder id — a
 mismatch wipes and re-accumulates rather than mixing spaces.
+
+!!! note "Experimental"
+
+    A custom `index=` or `notes=` may change in any release. Their types
+    import from `lovia.plugins.memory`.
 
 **`index=`** replaces retrieval outright. An `Index` is three methods over
 plain docs — `add` / `remove` / `search`, upsert by `Doc.id` — implement it

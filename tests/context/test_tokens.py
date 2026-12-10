@@ -8,7 +8,7 @@ import weakref
 import pytest
 
 from lovia.parts import ImagePart, TextPart
-from lovia.context import TokenBudget, TokenCounter
+from lovia.context.tokens import TokenBudget, TokenCounter
 from lovia.context.tokens import usable_tokens
 from lovia.transcript import (
     AssistantTextEntry,

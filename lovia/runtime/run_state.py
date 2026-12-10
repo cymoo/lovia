@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from ..events import CompactionNotice
     from ..guardrails import InputGuardrail, OutputGuardrail, ToolGuardrail
     from ..hooks import AgentHooks
-    from ..plugins import ViewInjector
+    from ..plugins.base import ViewInjector
 
 
 @dataclass

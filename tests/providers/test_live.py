@@ -542,7 +542,8 @@ async def test_openai_chat_live_tool_result_image_degrades_on_text_endpoint() ->
     """A text-only endpoint (DeepSeek et al.) receives the textual projection
     and no synthetic image message — the run must complete and the model must
     have seen the projection's file name."""
-    from lovia.providers import OpenAIChatProvider, supports_vision
+    from lovia.providers import OpenAIChatProvider
+    from lovia.providers.base import supports_vision
 
     model_name = _openai_chat_model()
     provider = OpenAIChatProvider(model=model_name)
@@ -572,7 +573,8 @@ async def test_anthropic_live_tool_result_image_degrades_on_text_endpoint() -> N
     """A text-only Anthropic-flavor endpoint (DeepSeek /anthropic) receives
     the textual projection instead of image blocks — the run must complete
     and the model must have seen the projection's file name."""
-    from lovia.providers import AnthropicProvider, supports_vision
+    from lovia.providers import AnthropicProvider
+    from lovia.providers.base import supports_vision
 
     model_name = _anthropic_model()
     provider = AnthropicProvider(model=model_name)

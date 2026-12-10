@@ -22,7 +22,7 @@ from lovia.checkpointer import RunHead  # noqa: E402
 from lovia.exceptions import ProviderError  # noqa: E402
 from lovia.messages import AssistantTurn, ToolCall, Usage  # noqa: E402
 from lovia.reliability import RetryPolicy, RunBudget  # noqa: E402
-from lovia.context import CompactionRequest, ContextResult  # noqa: E402
+from lovia.context.policy import CompactionRequest, ContextResult  # noqa: E402
 from lovia.session import NOTICE_META_KEY, STATE_META_KEY, TIMING_META_KEY  # noqa: E402
 from lovia.transcript import InputEntry, TextDelta, ToolResultEntry  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402

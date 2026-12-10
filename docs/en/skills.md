@@ -84,7 +84,7 @@ Skills("./skills", filter=lambda meta: "internal" not in meta.extra.get("tags", 
   it says the same. To add a rule rather than replace them, extend
   `DEFAULT_USAGE_RULES` (`from lovia.plugins.skills import DEFAULT_USAGE_RULES`):
   `usage_rules=DEFAULT_USAGE_RULES + "\n- Load at most one skill per reply."`.
-- **`filter`** (any `SkillFilter` — a predicate) receives each skill's
+- **`filter`** (a predicate) receives each skill's
   `SkillMetadata` (`name`, `description`, `extra`) and returns `True` to
   keep it. It is a real boundary, not cosmetics: a filtered-out skill is
   invisible in the index *and* unloadable by the tools.
@@ -125,12 +125,17 @@ Then `/review` or `/init add the release steps` in a message runs them.
 
 Skill-layer failures raise `SkillsError` (with `skill_name`/`path`/`hint`);
 unknown names raise its `SkillNotFoundError` subclass, which carries the
-visible names. Inside the tools both are caught and returned to the model
+visible names (both import from `lovia.plugins`). Inside the tools both are caught and returned to the model
 as plain error strings instead.
 
 ## Custom backends
 
-Directories are one source; the seams underneath are public:
+!!! note "Experimental"
+
+    Skill sources and catalogs may change in any release. Their names import
+    from `lovia.plugins.skills`.
+
+Directories are one source; the seams underneath are open:
 
 - **`SkillSource`** — the storage protocol: `async list_skills() ->
   list[SkillMetadata]` plus `async load_skill(name) -> Skill` (raising
@@ -147,7 +152,8 @@ Directories are one source; the seams underneath are public:
   want that access or to share a configured catalog:
 
 ```python
-from lovia.plugins import SkillCatalog, Skills
+from lovia import Skills
+from lovia.plugins.skills import SkillCatalog
 
 catalog = SkillCatalog(MyDbSkillSource(), usage_rules="…")
 agent = Agent(..., plugins=[Skills(catalog)])

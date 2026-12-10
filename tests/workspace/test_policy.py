@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from lovia.workspace import CommandRule, PathRule, Verdict, WorkspacePolicy
+from lovia import Verdict
+from lovia.workspace import CommandRule, PathRule, WorkspacePolicy
 from lovia.workspace.policy import _path_matches, merge_verdicts
 
 
@@ -794,7 +795,11 @@ def test_coding_preset_vouches_for_no_command_and_takes_bundles_opt_in() -> None
     ).action == ("allow")
     # .env* asks from the baseline: a user path rule cannot lift it (it only
     # tightens), composing the baseline without ENV_FILES does.
-    from lovia.workspace import CREDENTIAL_PATHS, DANGEROUS_COMMANDS, PROTECTED_CONFIG
+    from lovia.workspace.rules import (
+        CREDENTIAL_PATHS,
+        DANGEROUS_COMMANDS,
+        PROTECTED_CONFIG,
+    )
 
     assert policy.decide_path(rel=".env", abs_posix="/ws/.env", op="read").scopes == (
         "read:.env*",

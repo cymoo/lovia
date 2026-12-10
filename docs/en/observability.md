@@ -49,7 +49,8 @@ The contract:
   (`session_id`, active agent, cumulative usage, transcript, cancel token,
   mailbox). Handlers may be sync or async.
 - Registration is by concrete type with `isinstance` matching, so
-  subscribing to a base class (`events.ToolEvent`) catches the family;
+  subscribing to a base class (`events.ToolEvent`) catches the family —
+  every event about a tool call, `ToolCallFailed` included;
   multiple handlers per type run in registration order, catch-alls first.
 - **Fail-open**: a raising handler is logged (warning, with traceback) and
   skipped — broken metrics must not abort the run they watch.
@@ -83,8 +84,8 @@ from lovia.tracing import ConsoleTracer
 result = await Runner.run(agent, "...", tracer=ConsoleTracer(min_duration_ms=5))
 ```
 
-Three implementations ship: `NoopTracer` (the default — instrumentation
-stays free), `ConsoleTracer` (indented tree via `logging`, for local
+With no `tracer=`, spans cost nothing. Two implementations ship:
+`ConsoleTracer` (indented tree via `logging`, for local
 debugging), and `InMemoryTracer` (records `RecordedSpan`s for test
 assertions). For production, adapt your backend — OpenTelemetry, Logfire —
 by implementing the two-method protocol (`span()` returning something with

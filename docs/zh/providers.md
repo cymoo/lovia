@@ -68,8 +68,8 @@ supports_vision=None, extra_body=None, max_tokens=None)`
 `replay_reasoning=` 可以强制指定行为。只会回放由这个 provider 产出的 entry。
 
 **图片**：`supports_vision=` 声明模型是否接受图片输入。默认当作接受——从端点和模型名都判断不出
-哪些模型不收图——所以不收图的模型传 `False`。lovia 通过
-`lovia.providers.supports_vision(provider)` 读取这个标志（没有这个标志的 provider 视为接受）。
+哪些模型不收图——所以不收图的模型传 `False`。lovia 读取 provider 的
+`supports_vision` 属性，没有这个属性的 provider 视为接受。
 对不收图的模型，runner 在每张图片的位置发送
 `[image not shown: this model takes no image input]`，用户消息和工具结果都一样；对话记录里的
 图片保持不变，之后换成能看图的模型就能看到。带图片的请求被拒（HTTP 400、413 或 422）时，
@@ -157,6 +157,8 @@ ModelSettings(provider_options={
 同样的原始字段也可以绑在 *provider* 上而不是 agent 上：
 
 ```python
+from lovia.providers import OpenAIChatProvider
+
 provider = OpenAIChatProvider(
     "qwen3.8-flash-next",
     base_url="http://l40:8000/v1",
@@ -271,7 +273,7 @@ Lovia 不内置「模型名→窗口」表。这种表每次模型发布都会�
 
 ## 自定义 Provider
 
-Provider 是一个 `Protocol`，四个成员，没有基类：
+Provider 是一个 `Protocol`（`lovia.providers.Provider`），四个成员，没有基类：
 
 ```python
 class Provider(Protocol):

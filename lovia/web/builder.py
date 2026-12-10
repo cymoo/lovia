@@ -19,7 +19,8 @@ from ..agent import Agent, InstructionsFn
 from ..exceptions import UserError
 from ..plugins import Memory, Plugin, Skills, Subagents, Todo
 from ..plugins.skills import DEFAULT_USAGE_RULES
-from ..providers import Provider, provider_from_string, supports_vision
+from ..providers import Provider, provider_from_string
+from ..providers.base import supports_vision
 from ..reliability import RetryPolicy
 from ..run_context import RunContext
 from ..tools import (
@@ -36,11 +37,11 @@ from ..workspace import (
     LocalWorkspace,
     Workspace,
     WorkspaceError,
-    WorkspaceMode,
     workspace_of,
 )
 from ..workspace.local import LocalWorkspaceSession, instruction_files
 from ..workspace.policy import CommandRule, WorkspacePolicy
+from ..workspace.types import WorkspaceMode
 from ..workspace.protocol import WorkspaceSession
 from ..workspace.remote.session import RemoteWorkspaceSession
 from ..workspace.types import InstructionFile

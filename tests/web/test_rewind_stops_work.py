@@ -31,7 +31,8 @@ from lovia.transcript import (  # noqa: E402
 from lovia.messages import Usage  # noqa: E402
 from lovia.web.store import RunRow  # noqa: E402
 from lovia.web.api.sessions import _COMMAND_STARTED  # noqa: E402
-from lovia.workspace import CommandResult, Workspace  # noqa: E402
+from lovia.workspace import Workspace  # noqa: E402
+from lovia.workspace.types import CommandResult  # noqa: E402
 from lovia.workspace.tools import (  # noqa: E402
     _process_reminder,
     _render_command_result,

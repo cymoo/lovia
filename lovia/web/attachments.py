@@ -41,7 +41,7 @@ from ..agent import Agent
 from ..exceptions import UserError
 from ..messages import Message, user
 from ..parts import ContentPart, ImagePart, TextPart, sniff_image_mime
-from ..providers import supports_vision
+from ..providers.base import supports_vision
 from ..workspace import (
     RemoteWorkspace,
     WorkspaceDisconnectedError,

@@ -22,7 +22,8 @@ import os
 
 from dotenv import load_dotenv
 
-from lovia import Agent, ModelSettings, OpenAIChatProvider, Runner, model_from_env
+from lovia import Agent, ModelSettings, Runner, model_from_env
+from lovia.providers import OpenAIChatProvider
 
 load_dotenv()
 MODEL = model_from_env()  # LOVIA_MODEL etc.; raises with a hint if unset

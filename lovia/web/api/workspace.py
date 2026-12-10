@@ -50,7 +50,6 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
 from ...exceptions import UserError
 from ...workspace import (
-    FileTooLargeError,
     LocalWorkspace,
     PermissionDeniedError,
     RemoteWorkspace,
@@ -58,6 +57,7 @@ from ...workspace import (
     WorkspaceError,
     WorkspacePolicy,
 )
+from ...workspace.errors import FileTooLargeError
 from ...workspace.paths import resolve_path
 from ...workspace.protocol import WorkspaceSession
 from .. import changes, desktop

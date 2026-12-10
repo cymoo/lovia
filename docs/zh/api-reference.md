@@ -153,16 +153,16 @@ Schema 推导、执行、审批和错误语义见[工具](tools.md)。
 | `ProviderError` | Provider 请求或响应失败；可能包含 `vendor`、`model`、`status_code`、`retryable` |
 | `ContextOverflowError` | 恢复后提示词仍超出端点窗口；可能包含 `reported_window` |
 | `ToolError` | 有意提供给模型或调用方的结构化 Tool 失败 |
-| `InvalidToolArguments` | Tool 参数未通过 Schema 校验 |
 | `OutputValidationError` | 最终答案无法转换为 `output_type`；可能包含 `raw`、`output_type_name` |
 | `MaxTurnsExceeded` | Run 用完 `max_turns` 仍未得到最终答案 |
 | `BudgetExceeded` | 超出某项 `RunBudget` 限制 |
 | `RunCancelled` | Run 的 `CancelToken` 被触发 |
 | `RunSuspended` | 一次审批被暂停，留待稍后回答；包含 `call`、`reason`。可以从 checkpoint 续跑 |
 | `GuardrailTripped` | 输入或输出护栏拒绝了值 |
-| `MCPError` | MCP 连接或协议调用失败 |
+| `MCPError` | MCP 连接或协议调用失败；从 `lovia.plugins.mcp` 导入 |
 
 如果要捕获整个框架的错误，可以使用 `LoviaError`；如果应用有明确恢复路径，应捕获具体子类。
+Tool 参数未通过 Schema 校验时，模型会收到一条错误结果，不会有异常抛给你。
 
 ## 常用导入
 
@@ -183,5 +183,21 @@ from lovia import (
 )
 ```
 
-集成相关类型保留在专门模块中，例如 `lovia.workspace` 和 `lovia.web`。
-1.0 承诺保持稳定的模块见[稳定性](stability.md)。
+其余类型在各自的模块里：
+
+| 从哪里导入 | 名字 |
+| --- | --- |
+| `lovia.events` | `Event`、六个类别基类（`RunEvent`、`TurnEvent`、`DeltaEvent`、`MessageEvent`、`ToolEvent`、`ContextEvent`）、所有具体事件、`CompactionNotice` |
+| `lovia.providers` | `Provider`、`OpenAIChatProvider`、`AnthropicProvider`、`provider_from_string`、`register_provider` |
+| `lovia.stores` | `InMemorySession`、`InMemoryCheckpointer`、`TextMatch` |
+| `lovia.context` | `NoopContextPolicy`、`ResultStore`、`FileResultStore`、`LLMSummarizer` |
+| `lovia.plugins` | `OpenAIEmbedder`、`Embedder`、`SkillsError`、`SkillNotFoundError`、`SkillMetadata`、`SubagentReport`、`SubagentMessage`、`TodoItem`、`todos_from_entries` |
+| `lovia.plugins.mcp` | `MCPServerStdio`、`MCPServerStreamableHTTP`、`MCPConnection`、`MCPToolResult`、`MCPError` |
+| `lovia.transcript` | entry 和 delta 类型、`entry_to_dict`、`entry_from_dict`、`entries_to_messages`、`drop_dangling_tool_calls` |
+| `lovia.tools` | 内置工具及其类型 |
+| `lovia.tracing` | `Tracer`、`Span`、`ConsoleTracer`、`InMemoryTracer`、`RecordedSpan` |
+| `lovia.workspace`、`lovia.web`、`lovia.testing` | 工作区、Web 层、测试辅助 |
+
+一个包导出的名字就是[稳定性](stability.md)承诺的范围。只能从子模块导入的名字
+（`lovia.context.policy.ContextPolicy`、`lovia.checkpointer.Checkpointer`、
+`lovia.plugins.memory.Index` 等）是实验性的，可能在任何版本中变化。

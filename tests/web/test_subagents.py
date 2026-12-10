@@ -1493,7 +1493,8 @@ async def test_a_follow_up_after_a_rebuild_runs_on_the_new_child() -> None:
     """A run that saw t1 running across a rebuild continues it once it ends:
     on the child the current configuration has, not the one it was spawned
     on (old tools, a provider retired with the old agents)."""
-    from lovia import InMemorySession, Runner
+    from lovia import Runner
+    from lovia.stores import InMemorySession
     from lovia.messages import Usage
     from lovia.plugins.subagents import ChildSpec
     from lovia.runtime.result import RunResult

@@ -189,7 +189,7 @@ Memory("./memory", index=my_index)             # 带上自己的检索引擎
 仍会搜索原始问题，归纳失败时则直接返回原始命中，不会让整个 `recall` 调用失败。
 
 **`embedder=`** 会把默认索引升级为关键词与向量混合检索，并用 Reciprocal Rank Fusion（RRF）
-合并两路结果。向量仍存放在 SQLite 中，无须另建服务；`OpenAIEmbedder` 可以连接任意兼容
+合并两路结果。向量仍存放在 SQLite 中，无须另建服务；`OpenAIEmbedder`（从 `lovia.plugins` 导入）可以连接任意兼容
 OpenAI `/embeddings` 接口的端点：
 
 ```python
@@ -200,6 +200,10 @@ OpenAIEmbedder(model="text-embedding-3-small", dimensions=None, batch_size=32)
 `LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY`，未设置时再回退到聊天端点的
 `OPENAI_BASE_URL` / `OPENAI_API_KEY`。不同 Embedder 生成的向量会按 ID 分区存储；
 ID 改变后，旧缓存会清空并重新建立，不会混用不同的向量空间。
+
+!!! note "实验性"
+
+    自定义 `index=` 或 `notes=` 可能在任何版本中变化。相关类型从 `lovia.plugins.memory` 导入。
 
 **`index=`** 完全替换检索层。`Index` 围绕普通文档提供三个方法：`add` / `remove` /
 `search`，相同 `Doc.id` 会更新原文档。你可以基于 Elasticsearch、pgvector 或其他检索系统实现：

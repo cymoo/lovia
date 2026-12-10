@@ -1163,7 +1163,7 @@ class ChatStore:
         and so does ``spawned_from``, the chat whose agent started this one
         (``origin_kind = "spawn"``), and ``scheduled_by``, the schedule whose
         fire created it (``origin_kind = "schedule"``), and a task's
-        ``spawn_id`` (:class:`~lovia.plugins.ChildSpec`). The workspace binding
+        ``spawn_id`` (:class:`~lovia.plugins.subagents.ChildSpec`). The workspace binding
         too is set on insert only — :meth:`set_workspace_mode` is the one way
         to change it — and so is ``model`` (:meth:`set_model`), and the
         attachment folder: the chat's own, a task's parent's. ``max_turns``

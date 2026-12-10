@@ -45,7 +45,8 @@ agent = Agent(..., hooks=hooks)
 - 每个处理函数都以 `handler(event, ctx)` 调用，也就是事件加本次运行的实时
   [`RunContext`](concepts.md#runcontext访问运行状态)（`session_id`、活跃 Agent、累计用量、
   transcript、cancel token、mailbox）。处理函数可以同步或异步。
-- 按具体类型注册，但用 `isinstance` 匹配；订阅基类（如 `events.ToolEvent`）会捕获整个家族。
+- 按具体类型注册，但用 `isinstance` 匹配；订阅基类（如 `events.ToolEvent`）会捕获整个家族，
+  也就是所有关于工具调用的事件，包括 `ToolCallFailed`。
   同一类型可有多个 handler，按注册顺序执行；catch-all 最先执行。
 - **失败时放行**：处理函数抛出的异常会记录为带 traceback 的 warning 日志，然后跳过。
   观测代码失败不应中止被观察的运行。
@@ -75,7 +76,7 @@ from lovia.tracing import ConsoleTracer
 result = await Runner.run(agent, "...", tracer=ConsoleTracer(min_duration_ms=5))
 ```
 
-内置三个实现：`NoopTracer`（默认，让观测几乎没有成本）、`ConsoleTracer`
+不传 `tracer=` 时，span 没有成本。内置两个实现：`ConsoleTracer`
 （通过 `logging` 输出缩进树，适合本地调试）、`InMemoryTracer`（记录 `RecordedSpan`，供测试断言）。
 生产中请接入自己的后端，如 OpenTelemetry、Logfire：实现这个小 protocol 即可
 （`span()` 返回有 `set_attribute` / `record_exception` 的对象）。

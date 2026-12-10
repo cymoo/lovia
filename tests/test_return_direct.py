@@ -20,8 +20,6 @@ from lovia import (
     CheckpointOptions,
     Continue,
     GuardrailTripped,
-    InMemoryCheckpointer,
-    InMemorySession,
     MaxTurnsExceeded,
     RunCancelled,
     RunBudget,
@@ -36,6 +34,7 @@ from lovia.checkpointer import RunSnapshot
 from lovia.exceptions import UserError
 from lovia.messages import Usage
 from lovia.session import DIRECT_META_KEY
+from lovia.stores import InMemoryCheckpointer, InMemorySession
 from lovia.transcript import (
     AssistantTextEntry,
     InputEntry,

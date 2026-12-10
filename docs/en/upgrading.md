@@ -7,6 +7,56 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.439
+
+The public Python surface shrinks before 1.0: what a package exports is what
+[Stability](stability.md) covers. A name dropped from a package still imports
+from its submodule, where it is not covered and may change in any release.
+Nothing was renamed, so each row is a change of import path.
+
+| Before | Now |
+| --- | --- |
+| `from lovia import AnthropicProvider, OpenAIChatProvider, Provider` | `from lovia.providers import ...` |
+| `from lovia import InMemorySession, InMemoryCheckpointer` | `from lovia.stores import ...` |
+| `from lovia import ResultStore, FileResultStore` | `from lovia.context import ...` |
+| `from lovia import OpenAIEmbedder, SkillsError, SkillNotFoundError` | `from lovia.plugins import ...` |
+| `from lovia import MCPError` | `from lovia.plugins.mcp import MCPError` |
+| `lovia.ContextPolicy` | `lovia.context.policy.ContextPolicy` (not covered) |
+| `lovia.Checkpointer`, `RunHead`, `RunSnapshot` | `lovia.checkpointer` (not covered) |
+| `lovia.InvalidToolArguments` | `lovia.exceptions.InvalidToolArguments` (not covered); `except ToolError` catches it |
+| `lovia.providers.supports_vision` | `lovia.providers.base.supports_vision` (not covered) |
+| `lovia.transcript`: `messages_to_entries`, `input_to_entries`, `split_system`, `leading_system_count`, `unanswered_tool_calls`, `has_images`, `without_images`, `to_json_safe` | Same import, no longer in `__all__`: not covered |
+| `lovia.tracing.SpanName` | Removed. Compare a span's name with the string: `"run"`, `"model_call"`, `"tool_call"` |
+| `lovia.tracing.NoopTracer` | Same import, no longer in `__all__`: not covered. Pass no `tracer=` instead |
+| `lovia.tools`: `Permission`, `PermissionFn`, `ToolPolicy`, `ToolInvoker`, `ToolResultRenderer`, `result_to_text` | `lovia.tools.base` (not covered) |
+| `lovia.tools`: `HumanQuestion`, `QuestionOption`; `ProgressReporter`; `html_to_markdown` | `lovia.tools.human`; `lovia.tools.progress`; `lovia.tools.page` (not covered) |
+| `lovia.plugins`: `Index`, `Doc`, `Hit`, `Fusable`, `HybridIndex`, `KeywordIndex`, `VectorIndex`, `NotesStore`, `FileNotesStore` | `lovia.plugins.memory` (not covered) |
+| `lovia.plugins`: `SkillSource`, `SkillCatalog`, `DirectorySkillSource`, `Skill`, `SkillFilter` | `lovia.plugins.skills` (not covered) |
+| `lovia.plugins`: `ChildSpec`, `RunChildFn`, `ForkSeed`, `DeliverFn` | `lovia.plugins.subagents` (not covered) |
+| `lovia.plugins`: `TodoList`, `TodoStatus`, `render_todos`; `ViewInjector` | `lovia.plugins.todo`; `lovia.plugins.base` (not covered) |
+| `lovia.plugins.mcp`: `MCPServer`, `MCPServerLike`, `normalize_schema`, `render_mcp_content` | Same import, no longer in `__all__`: not covered |
+| `lovia.context`: `ContextPolicy`, `CompactionRequest`, `ContextResult` | `lovia.context.policy` (not covered) |
+| `lovia.context`: `Summarizer`, `transcript_to_text`; `REQUIRED_SECTIONS`, `SUMMARY_SYSTEM_PROMPT`, `SUMMARY_WRAPPER` | `lovia.context.summarizer`; `lovia.context.prompts` (not covered) |
+| `lovia.context`: `Stage`, `StageContext`, `ClearToolResults`, `OffloadToolResults`, `SummarizeHistory`, `TruncateHistory` | `lovia.context.stages` (not covered) |
+| `lovia.context`: `CompactionState`, `OffloadRecord`, `SummaryState`; `TokenBudget`, `TokenCounter` | `lovia.context.state`; `lovia.context.tokens` (not covered) |
+| `lovia.workspace`: `CommandResult`, `DirEntry`, `EditResult`, `FileBytes`, `FileChange`, `FileContent`, `GrepMatch`, `ProcessChunk`, `ProcessOutput`, `ProcessStart`, `ProcessStatus`, `WorkspaceMode` | `lovia.workspace.types` (not covered) |
+| `lovia.workspace`: `LocalWorkspaceSession`; `FileTooLargeError`; `FileOp` | `lovia.workspace.local`; `lovia.workspace.errors`; `lovia.workspace.policy` (not covered) |
+| `lovia.workspace.Verdict` | `lovia.Verdict` |
+| `lovia.workspace`: `Decision`, `merge_verdicts` | `lovia.approvals` (not covered) |
+| `lovia.workspace`: `DANGEROUS_COMMANDS`, `CREDENTIAL_PATHS`, `PROTECTED_CONFIG` | `lovia.workspace.rules` (not covered). `DEFAULT_BASELINE` stays, so does `from lovia.workspace import READ_ONLY, DEV_TOOLS, IRREVERSIBLE` |
+| `lovia.workspace`: `WorkspaceLike`, `WorkspaceSession`, `ShellExecutor` (importable, never in `__all__`) | `lovia.workspace.protocol` (not covered) |
+| `lovia.workspace`: `WorkspaceSessionBinding`, `setup_workspace`, `with_workspace` (importable, never in `__all__`) | `lovia.workspace.workspace` (not covered) |
+| `lovia.web.RunDepsFn` | `lovia.web.run_deps.RunDepsFn` (not covered) |
+
+Event base classes now sort by one thing, what the event is about:
+
+| Before | Now |
+| --- | --- |
+| `events.ErrorEvent` | Removed. Subscribe to `ToolCallFailed` and `ModelRetrying` themselves |
+| `ToolCallFailed` was an `ErrorEvent` | A `ToolEvent`: a handler or `isinstance` check on `events.ToolEvent` now sees it too |
+| `ModelRetrying` was an `ErrorEvent` | A `TurnEvent`: a handler or `isinstance` check on `events.TurnEvent` now sees it too |
+| `lovia.events` had no `__all__` | It lists `Event`, the six bases, the 19 events and `CompactionNotice`. `from lovia.events import *` no longer brings `ToolCall`, `Usage` or `TranscriptEntry` |
+
 From v0.9.385 to v0.9.438, only the releases below changed the covered surface.
 
 ## v0.9.426

@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from .output import OutputRepairStrategy
     from .plugins import Plugin
     from .runtime.result import RunHandle, RunResult
-    from .tools import ToolResultRenderer
+    from .tools.base import ToolResultRenderer
 
 
 TDeps = TypeVar("TDeps")

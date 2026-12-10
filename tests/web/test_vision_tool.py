@@ -18,12 +18,8 @@ from lovia.run_context import RunContext
 from lovia.web.builder import resolve_vision_tool
 from lovia.web.config import ModelProfile
 from lovia.web.vision import make_describe_image_tool
-from lovia.workspace import (
-    LocalWorkspaceSession,
-    PermissionDeniedError,
-    Workspace,
-    WorkspacePolicy,
-)
+from lovia.workspace import PermissionDeniedError, Workspace, WorkspacePolicy
+from lovia.workspace.local import LocalWorkspaceSession
 
 from ..scripted_provider import ScriptedProvider, text
 

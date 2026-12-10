@@ -24,7 +24,7 @@ from typing import Callable, cast
 
 from ..exceptions import UserError
 from ..types import JsonObject
-from .base import ModelSettings, Provider, supports_vision
+from .base import ModelSettings, Provider
 from .anthropic import AnthropicProvider
 from .openai_chat import OpenAIChatProvider
 
@@ -38,7 +38,6 @@ __all__ = [
     "model_from_env",
     "provider_from_string",
     "register_provider",
-    "supports_vision",
 ]
 
 

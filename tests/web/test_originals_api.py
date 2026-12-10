@@ -37,9 +37,9 @@ from lovia.workspace import (  # noqa: E402
     PathRule,
     PermissionDeniedError,
     Workspace,
-    with_workspace,
     workspace_of,
 )
+from lovia.workspace.workspace import with_workspace  # noqa: E402
 
 from .test_auth import TOKEN, _statuses_unread  # noqa: E402
 from .test_subagent_fork import _Model  # noqa: E402

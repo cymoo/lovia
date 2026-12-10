@@ -13,7 +13,8 @@ from typing import Any, AsyncIterator
 import pytest
 
 from lovia import Agent, ProviderError, RetryPolicy, Runner
-from lovia.context import Compaction, ContextPolicy
+from lovia.context import Compaction
+from lovia.context.policy import ContextPolicy
 from lovia.context.policy import CompactionRequest, ContextResult
 from lovia.providers.base import ModelSettings
 from lovia.testing import ScriptedProvider, text

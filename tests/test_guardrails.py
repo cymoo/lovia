@@ -14,7 +14,6 @@ from lovia import (
     CheckpointOptions,
     Continue,
     GuardrailTripped,
-    InMemoryCheckpointer,
     Mailbox,
     RunBudget,
     RunCancelled,
@@ -23,7 +22,7 @@ from lovia import (
     tool,
 )
 from lovia.messages import Message, user
-from lovia.stores import InMemorySession
+from lovia.stores import InMemoryCheckpointer, InMemorySession
 
 from .scripted_provider import ScriptedProvider, call, text
 

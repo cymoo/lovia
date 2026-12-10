@@ -23,7 +23,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..workspace import ProcessChunk, ProcessStatus, WorkspaceError
+from ..workspace import WorkspaceError
+from ..workspace.types import ProcessChunk, ProcessStatus
 from ..workspace.protocol import WorkspaceSession
 from ..workspace.remote.session import RemoteWorkspaceSession
 from .process_logs import (

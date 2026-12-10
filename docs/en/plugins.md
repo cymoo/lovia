@@ -62,7 +62,7 @@ guardrail.
 
 ## View injectors: the per-turn seam
 
-The novel slot. A `ViewInjector` is called with the live `RunContext` each
+The novel slot. A view injector is called with the live `RunContext` each
 turn and returns transcript entries to append to **that turn's model
 view**:
 

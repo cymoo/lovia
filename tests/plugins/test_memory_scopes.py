@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from lovia import Agent, InMemorySession, Runner, tool
+from lovia import Agent, Runner, tool
+from lovia.stores import InMemorySession
 from lovia.exceptions import UserError
 from lovia.plugins.memory.index import KeywordIndex
 from lovia.plugins.memory.plugin import (

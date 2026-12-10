@@ -30,7 +30,7 @@ from .transcript import InputEntry, TranscriptEntry, entries_to_messages
 
 if TYPE_CHECKING:
     from .agent import Agent
-    from .context import ContextPolicy
+    from .context.policy import ContextPolicy
     from .workspace.protocol import WorkspaceSession
 
 

@@ -5,95 +5,38 @@ injectors, event observers (hooks), and input/output guardrails to a run. The
 runner activates each once per run via the async :meth:`Plugin.setup`, and tears down any resources via
 :attr:`PluginInstance.aclose` when the run ends.
 
-Built-in plugins live in this package.
+Built-in plugins live in this package. What it exports is the covered surface;
+each plugin's extension seams (Memory's index and notes store, Skills' sources,
+Subagents' ``run_child``) are importable from its own submodule and may change
+in any release.
 """
 
 from __future__ import annotations
 
-from .base import Plugin, PluginInstance, ViewInjector
+from .base import Plugin, PluginInstance
 from .mcp import MCP, MCPServerStdio, MCPServerStreamableHTTP
-from .memory import (
-    Doc,
-    Embedder,
-    FileNotesStore,
-    Fusable,
-    Hit,
-    HybridIndex,
-    Index,
-    KeywordIndex,
-    Memory,
-    NotesStore,
-    OpenAIEmbedder,
-    VectorIndex,
-)
-from .skills import (
-    DirectorySkillSource,
-    Skill,
-    SkillCatalog,
-    SkillFilter,
-    SkillMetadata,
-    SkillNotFoundError,
-    SkillSource,
-    Skills,
-    SkillsError,
-)
-from .subagents import (
-    ChildSpec,
-    DeliverFn,
-    ForkSeed,
-    RunChildFn,
-    SubagentMessage,
-    SubagentReport,
-    Subagents,
-)
-from .todo import (
-    Todo,
-    TodoItem,
-    TodoList,
-    TodoStatus,
-    render_todos,
-    todos_from_entries,
-)
+from .memory import Embedder, Memory, OpenAIEmbedder
+from .skills import SkillMetadata, SkillNotFoundError, Skills, SkillsError
+from .subagents import SubagentMessage, SubagentReport, Subagents
+from .todo import Todo, TodoItem, todos_from_entries
 
 __all__ = [
     "Plugin",
     "PluginInstance",
-    "ViewInjector",
     "MCP",
     "MCPServerStdio",
     "MCPServerStreamableHTTP",
-    "Doc",
     "Embedder",
-    "FileNotesStore",
-    "Fusable",
-    "Hit",
-    "HybridIndex",
-    "Index",
-    "KeywordIndex",
     "Memory",
-    "NotesStore",
     "OpenAIEmbedder",
-    "VectorIndex",
-    "DirectorySkillSource",
-    "Skill",
-    "SkillCatalog",
-    "SkillFilter",
     "SkillMetadata",
     "SkillNotFoundError",
-    "SkillSource",
     "Skills",
     "SkillsError",
-    "ChildSpec",
-    "DeliverFn",
-    "ForkSeed",
-    "RunChildFn",
     "SubagentMessage",
     "SubagentReport",
     "Subagents",
     "Todo",
     "TodoItem",
-    "TodoList",
-    "TodoStatus",
-    "render_todos",
     "todos_from_entries",
 ]

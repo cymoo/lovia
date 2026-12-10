@@ -7,9 +7,11 @@ from typing import Any, AsyncIterator
 
 import pytest
 
-from lovia import Agent, InMemorySession, RunContext, Runner, Subagents
+from lovia import Agent, RunContext, Runner, Subagents
+from lovia.stores import InMemorySession
 from lovia.checkpointer import CheckpointOptions
-from lovia.context import ClearToolResults, Compaction
+from lovia.context import Compaction
+from lovia.context.stages import ClearToolResults
 from lovia.exceptions import RunCancelled
 from lovia.messages import ToolCall, assistant, system, user
 from lovia.plugins.subagents import _FORK_HEAD, ChildSpec

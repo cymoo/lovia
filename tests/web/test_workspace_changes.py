@@ -13,10 +13,9 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from lovia import Agent  # noqa: E402
+from lovia import Agent, Verdict  # noqa: E402
 from lovia.workspace import (  # noqa: E402
     PermissionDeniedError,
-    Verdict,
     Workspace,
     WorkspaceError,
     WorkspaceLimits,

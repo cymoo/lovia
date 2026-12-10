@@ -184,11 +184,19 @@ keeping the id-keyed decisions.
 
 ## Custom policies and stages
 
+!!! note "Experimental"
+
+    `stages=`, a custom `Summarizer` and a custom `ContextPolicy` may change
+    in any release. Their names import from the submodules of `lovia.context`.
+
 Two extension depths. **`stages=`** picks, orders and configures the
 built-in stages; it keeps Compaction's machinery (watermarks, tail, state,
 markers):
 
 ```python
+from lovia.context import Compaction
+from lovia.context.stages import ClearToolResults, SummarizeHistory
+
 policy = Compaction(
     stages=[ClearToolResults(keep_last=2), SummarizeHistory()]
 )
@@ -200,11 +208,12 @@ decision (dropping old images, say) is not a stage — the state and the
 renderer know only those three — so it takes a custom `ContextPolicy`
 (below). To change the summary, configure `LLMSummarizer(prompt=...,
 required_sections=...)` rather than forking it; `REQUIRED_SECTIONS`,
-`SUMMARY_SYSTEM_PROMPT` and `SUMMARY_WRAPPER` are exported as starting
-points.
+`SUMMARY_SYSTEM_PROMPT` and `SUMMARY_WRAPPER` in `lovia.context.prompts` are
+starting points.
 
 **A custom `ContextPolicy`** replaces everything: one method,
-`async compact(req: CompactionRequest) -> ContextResult`. The request
+`async compact(req: CompactionRequest) -> ContextResult` (all three names are
+in `lovia.context.policy`). The request
 carries the entries (read-only), the provider, `last_input_tokens`, the
 `overflow` flag, `reported_window` (the limit the endpoint named while
 rejecting the last prompt — remember it, it outranks every other window

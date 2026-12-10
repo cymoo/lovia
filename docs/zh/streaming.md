@@ -27,9 +27,10 @@ result = await handle.result()
 ```
 
 事件是 `lovia.events` 中的普通数据类，可以使用 `isinstance` 或 `match` 进行筛选。
-如果你想订阅一整个类别，每个事件都派生自一组小的基类：
-`RunEvent`、`TurnEvent`、`DeltaEvent`、`MessageEvent`、`ToolEvent`、
-`ErrorEvent`、`ContextEvent`。
+如果你想订阅一整个类别，每个事件都派生自六个基类之一：
+`RunEvent`、`TurnEvent`、`DeltaEvent`、`MessageEvent`、`ToolEvent`、`ContextEvent`。
+基类表示事件关于什么，而不是结果如何：`ToolCallFailed` 是 `ToolEvent`，`ModelRetrying` 是
+`TurnEvent`，`RunFailed` 是 `RunEvent`。
 
 ## 事件流约定
 

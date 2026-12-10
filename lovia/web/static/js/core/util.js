@@ -27,6 +27,22 @@ export function cloneTemplate(id) {
 
 // ---- Markdown ------------------------------------------------------------
 /**
+ * A marked extension: only `~~two~~` tildes strike text through. GFM takes a
+ * single `~one~` too, and a reply writing "~7h … ~2h" for "about" had half a
+ * line struck out.
+ */
+export const doubleTildeOnly = {
+  tokenizer: {
+    /**
+     * `false` hands `~~…~~` to marked's own; nothing else is a strike.
+     * @param {string} src
+     * @returns {false | undefined}
+     */
+    del: (src) => (src.startsWith('~~') ? false : undefined),
+  },
+};
+
+/**
  * Render markdown to sanitized HTML. Degrades to escaped plain text when
  * marked/DOMPurify aren't loaded (offline, blocked CDN, SRI failure).
  * Callers go through `renderMarkdownInto`, which also fixes up workspace refs.

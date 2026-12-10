@@ -124,6 +124,11 @@ test('hostLabel: where a remote folder is, short, without users', () => {
   assert.equal(hostLabel('docker+ssh://me@box/dev@api/app'), 'api · box');
   assert.equal(hostLabel('remote://far/~/app'), 'far');
   for (const local of ['/srv/app', '~/app', '', null]) assert.equal(hostLabel(local), '');
+  // A part that only repeats the folder's name beside it is left out.
+  const named = 'docker+ssh://me@box/dev@cloud-playground/';
+  assert.equal(hostLabel(named, 'cloud-playground'), 'box');
+  assert.equal(hostLabel('docker://cloud-playground/', 'cloud-playground'), '');
+  assert.equal(hostLabel('docker://api/app', 'app'), 'api');
 });
 
 test('remoteKey: a host and a typed path make the key the server stores', () => {

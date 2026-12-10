@@ -998,6 +998,11 @@ body.lv-sidebar-resizing {
   flex-shrink: 0;
   max-width: 65%;
 }
+/* Smaller type than the name's: one baseline, or the host rides high. */
+.lv-ws-group-name:has(+ .lv-ws-group-host),
+.lv-ws-group-host {
+  align-self: baseline;
+}
 .lv-ws-group-host {
   flex: 0 1 auto;
   min-width: 0;
@@ -6325,10 +6330,15 @@ body.lv-files-resizing {
   padding: 10px 14px;
   border-bottom: 1px solid var(--lv-border);
 }
+/* The command sits on a tinted block behind a prompt, so it reads apart from
+   the output below, which is set in the same mono type. */
 .lv-proc-info-cmd {
   display: flex;
   align-items: flex-start;
   gap: 6px;
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--lv-radius-sm);
+  background: var(--lv-surface-2);
 }
 .lv-proc-info-cmd code {
   flex: 1;
@@ -6338,8 +6348,14 @@ body.lv-files-resizing {
   font-family: var(--lv-mono);
   font-size: 12px;
   line-height: 1.6;
+  color: var(--lv-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.lv-proc-info-cmd code::before {
+  content: "$ ";
+  color: var(--lv-muted-2);
+  user-select: none;
 }
 .lv-proc-info-cmd .lv-btn-icon {
   flex-shrink: 0;

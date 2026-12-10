@@ -137,7 +137,7 @@ function GroupHead({ view, on }) {
   const g = view.group;
   const folder = g.kind !== 'pinned' && g.kind !== 'unlinked';
   const menu = () => on.groupMenu(g);
-  const where = hostLabel(g.root);
+  const where = hostLabel(g.root, g.label);
   const title =
     g.kind === 'unlinked'
       ? t('ws.unassociatedTitle')

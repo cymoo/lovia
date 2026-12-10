@@ -1,14 +1,23 @@
 // What chat.js shares with the modules split out of it: highlighting, a
 // turn and its bubble, screen-reader announcements, the composer's input.
 import { addCodeBlockControls } from '../ui/copy.js';
-import { cloneTemplate, formatDateTime, formatTimeSmart, highlightIn } from '../core/util.js';
+import {
+  cloneTemplate,
+  doubleTildeOnly,
+  formatDateTime,
+  formatTimeSmart,
+  highlightIn,
+} from '../core/util.js';
 import { isStep, placeStep } from './activity.js';
 
 // ---- Markdown & Highlighting -------------------------------------------
 // marked / DOMPurify / hljs / mermaid arrive from CDN <script> tags and may
 // be absent (offline, blocked CDN, SRI failure). Rendering helpers live in
 // util.js (shared with the Files panel) and degrade to escaped text.
-if (typeof marked !== 'undefined') marked.setOptions({ gfm: true, breaks: false });
+if (typeof marked !== 'undefined') {
+  marked.setOptions({ gfm: true, breaks: false });
+  marked.use(doubleTildeOnly);
+}
 
 // Exported for scripts/bench_stream_render.py, which times the real flush.
 export function highlightCode(container, opts = {}) {

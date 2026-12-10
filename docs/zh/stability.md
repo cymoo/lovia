@@ -69,7 +69,7 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
 以下内容在任何版本中都可能变化：
 
 - `lovia.runtime`。
-- 只能从子模块导入、不能从上表中的模块导入的名字。
+- 不在上表各模块 `__all__` 里的名字，比如只能从子模块导入的名字。
 - 实验性的扩展点，不论它们的名字从哪个模块导出：
     - 自定义 `ContextPolicy` 或 `Summarizer`，以及 Stage API（`Stage`、各 stage 类、
       `Compaction(stages=...)`、摘要提示词常量）；

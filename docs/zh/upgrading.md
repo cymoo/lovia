@@ -18,7 +18,7 @@ i18n 承诺机制，不承诺页面自己的 key 名；只服务于内置页面�
 | `lovia.on('agent', ({ agent }) => …)` | 改用 `lovia.on('state', (s) => …)` 读 `s.agent`：任何字段变化都会触发 `state`，所以要和上次看到的值比较 |
 | `lovia.on('view', ({ view }) => …)` | 同上，读 `s.view`。`state` 在页面当前任务结束后发出，不是在变化的当时。用这两个已移除的名字调用 `lovia.on` 会抛错 |
 | `lovia web --trusted`、`--auto-allow`、`--max-turns`、`--max-retries`、`--max-tokens`、`--no-followups`、`--no-memory`、`--no-subagents`、`--instructions`、`--instructions-file`、`--memory-dir`（0.9.146 已移除）会报错退出，并说明各自改到了哪个设置 | argparse 的 "unrecognized arguments"。这些设置在 `config.json` 里（见[设置](web-ui.md#助手)） |
-| `LOVIA_WORKSPACE_MODE`、`LOVIA_AUTO_ALLOW`、`LOVIA_MAX_TURNS`、`LOVIA_MAX_RETRIES`、`LOVIA_FOLLOWUPS`、`LOVIA_MEMORY_DIR`、`LOVIA_INSTRUCTIONS_FILE`、`LOVIA_MAX_TOKENS` 同样会让 CLI 报错退出 | 被忽略 |
+| `LOVIA_WORKSPACE_MODE`、`LOVIA_AUTO_ALLOW`、`LOVIA_MAX_TURNS`、`LOVIA_MAX_RETRIES`、`LOVIA_FOLLOWUPS`、`LOVIA_MEMORY_DIR`、`LOVIA_INSTRUCTIONS_FILE`、`LOVIA_MAX_TOKENS` 同样会让 CLI 报错退出 | 被忽略。原来靠 `LOVIA_WORKSPACE_MODE=readonly` 保持只读的服务，现在要传 `--readonly` |
 
 ## v0.9.439
 

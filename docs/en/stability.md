@@ -88,8 +88,8 @@ environment variables the docs name: the CLI's in
 These may change in any release:
 
 - `lovia.runtime`.
-- A name you can import only from a submodule, not from one of the modules
-  in the table.
+- A name outside the `__all__` of the modules in the table, such as one you
+  can import only from a submodule.
 - The experimental seams, whichever module exports their names:
     - a custom `ContextPolicy` or `Summarizer`, and the Stage API (`Stage`,
       the stage classes, `Compaction(stages=...)`, the summary prompt

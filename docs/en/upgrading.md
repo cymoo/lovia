@@ -21,7 +21,7 @@ for what may change later.
 | `lovia.on('agent', ({ agent }) => …)` | `lovia.on('state', (s) => …)` and read `s.agent`: compare it with the last one you saw, since `state` comes for any field |
 | `lovia.on('view', ({ view }) => …)` | The same, with `s.view`. `state` comes once the page's task is over, not during the change. `lovia.on` throws for the two removed names |
 | `lovia web --trusted`, `--auto-allow`, `--max-turns`, `--max-retries`, `--max-tokens`, `--no-followups`, `--no-memory`, `--no-subagents`, `--instructions`, `--instructions-file`, `--memory-dir` (removed in 0.9.146) stopped with a message naming the setting that replaced each | argparse's "unrecognized arguments". The settings live in `config.json` ([Settings](web-ui.md#the-assistant)) |
-| `LOVIA_WORKSPACE_MODE`, `LOVIA_AUTO_ALLOW`, `LOVIA_MAX_TURNS`, `LOVIA_MAX_RETRIES`, `LOVIA_FOLLOWUPS`, `LOVIA_MEMORY_DIR`, `LOVIA_INSTRUCTIONS_FILE`, `LOVIA_MAX_TOKENS` stopped the CLI the same way | Ignored |
+| `LOVIA_WORKSPACE_MODE`, `LOVIA_AUTO_ALLOW`, `LOVIA_MAX_TURNS`, `LOVIA_MAX_RETRIES`, `LOVIA_FOLLOWUPS`, `LOVIA_MEMORY_DIR`, `LOVIA_INSTRUCTIONS_FILE`, `LOVIA_MAX_TOKENS` stopped the CLI the same way | Ignored. A server you kept read-only with `LOVIA_WORKSPACE_MODE=readonly` now needs `--readonly` |
 
 ## v0.9.439
 

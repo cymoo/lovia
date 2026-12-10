@@ -42,12 +42,17 @@ _PSEUDO_DEVICES = frozenset(
         "/dev/urandom",
     }
 )
+# cmd.exe's `2>nul` / `>CON`, in any case, with or without the colon. Only on
+# Windows: elsewhere `nul` is an ordinary file name.
+_WINDOWS_STREAMS = frozenset({"nul", "con"})
 
 
 def is_pseudo_device(path: str) -> bool:
     """Whether ``path``, as spelled, is a stream rather than a file. Spelled
     plainly only: ``/dev/fd/../../x`` is ``/x``."""
     if path in _PSEUDO_DEVICES:
+        return True
+    if os.name == "nt" and path.lower().removesuffix(":") in _WINDOWS_STREAMS:
         return True
     fd = path.removeprefix("/dev/fd/")
     return fd != path and fd.isdigit()

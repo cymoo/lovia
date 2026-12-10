@@ -842,6 +842,12 @@ class Subagents:
             catalog[agent.name] = agent
         self._catalog = catalog
 
+    def running(self, session_id: str) -> int:
+        """How many detached children of conversation ``session_id`` are
+        still executing — each delivers its report when it ends. Always
+        ``0`` in bounded mode: those children end with their run."""
+        return len(self._running.get(session_id, ()))
+
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         bounded = self.deliver is None
         registry = (

@@ -511,7 +511,9 @@ lovia 的数据库：
 页面上的 [`/goal`](web-ui.md#目标) 靠的是 `Goal()`：一个 `update_goal(objective, status)` 工具，
 一个把目标读回来的 `get_goal()`，加一个[输出护栏](guardrails.md#把-run-送回去)。记下的目标还是
 `active` 时，护栏把答案送回去
-（`complete`、`blocked`、`cancelled` 都算了结）。
+（`complete`、`blocked`、`cancelled` 都算了结）。`waiting` 表示在等后台工作：对话的工作区里有后台命令
+在跑，或有 detached 模式的 [`Subagents`](multi-agent.md) 子 Agent 在跑（它们结束时都会唤醒对话），
+答案就算数，直到下一条消息或通知到来；两者都没有在跑时，按 `active` 处理。
 
 ```python
 from lovia.web import Goal

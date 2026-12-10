@@ -642,7 +642,11 @@ the app's store holds: add it only where those chats all belong to one person.
 `update_goal(objective, status)` tool, a `get_goal()` that reads the goal
 back, and an [output guardrail](guardrails.md#send-the-run-back) that sends
 an answer back while the goal recorded is `active` (`complete`, `blocked`
-and `cancelled` settle it).
+and `cancelled` settle it). `waiting` lets an answer stand while the chat has
+a background command running in its workspace, or a detached
+[`Subagents`](multi-agent.md) child — each wakes the chat when it ends — until
+the next message or notice arrives; with neither running, it counts as
+`active`.
 
 ```python
 from lovia.web import Goal

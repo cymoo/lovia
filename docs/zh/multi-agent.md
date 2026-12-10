@@ -126,7 +126,7 @@ models=(), current_model=None)`：
   `wait_subagents`；想了解运行中的子 Agent，就 `send_to_subagent` 问它并结束回复，回答会作为消息到来。同一会话（`session_id`）里、
   用同一个 `Subagents` 实例的后续 Run，能看到前面的 Run 派出、仍在运行的子 Agent：状态提醒会列出它们，
   `send_to_subagent`、`cancel_subagent`、`wait_subagents` 对它们同样有效，
-  `max_concurrent` 也按整个会话计数。此时如果用的是内置 runner，
+  `max_concurrent` 也按整个会话计数；`running(session_id)` 返回还有几个在运行。此时如果用的是内置 runner，
   父 Run 结束后，子运行仍在使用父运行的同一个 `deps` 对象。所以不要在 deps 里放随运行
   结束就关闭的资源（比如数据库会话、请求级的客户端），或者在 `run_child` 替换实现里
   为子运行单独构造 deps。

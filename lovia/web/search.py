@@ -265,7 +265,12 @@ def _refused(preset: SearchPreset, result: MCPToolResult) -> MCPToolResult:
     refusal = text if result.is_error else _refusal(text)
     if refusal is None:
         return result
-    raise ToolError(f"{preset.label} search failed:\n{fence(_clip(refusal, 1_000))}")
+    # The service's own fix may say to put a key in its URL, which lovia
+    # never shows: say where the key goes here.
+    raise ToolError(
+        f"{preset.label} search failed:\n{fence(_clip(refusal, 1_000))}",
+        hint=f"A {preset.label} API key goes in lovia's Settings → Web search.",
+    )
 
 
 def compact_results(text: str, limit: int, *, since: date | None = None) -> str:

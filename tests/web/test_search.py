@@ -122,6 +122,8 @@ async def test_a_refusal_is_an_error_in_the_service_s_words(
     # The service's words, fenced like any answer of its.
     assert "BEGIN EXTERNAL CONTENT" in str(err.value)
     assert "Limit reached." in str(err.value)
+    # ...and where lovia takes a key, whatever the service says to do.
+    assert err.value.hint == "A Tavily API key goes in lovia's Settings → Web search."
     server.answers.append(MCPToolResult(content=[_text("bad args")], is_error=True))
     with pytest.raises(ToolError, match="Exa search failed:"):
         await _search(SearchConfig(provider="exa"), query="q")

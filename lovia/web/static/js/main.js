@@ -261,13 +261,12 @@ configureLovia({
 // Before the extension scripts load: one may replace a built-in command.
 initBuiltinCommands();
 configureViews({
-  changed: (view) => emitLovia('view', { view }),
+  changed: (view) => store.emit('view-changed', view),
   notify: (text) => toast(text),
   shown: closeSidebar, // on a phone, the drawer would cover it
 });
 store.on('tool-awaiting', noteAwaiting);
 store.on('session-id', (sessionId) => emitLovia('chat', { sessionId }));
-store.on('agent-changed', (agent) => emitLovia('agent', { agent }));
 store.on('theme-changed', (theme) => emitLovia('theme', { theme }));
 store.on('run-start', (payload) => emitLovia('run-start', payload));
 store.on('run-end', (payload) => emitLovia('run-end', payload));

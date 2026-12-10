@@ -18,14 +18,14 @@ void version;
 void lovia.ready.then(() => undefined);
 
 const offChat = lovia.on('chat', (e) => void e.sessionId);
-lovia.on('agent', (e) => void e.agent);
+// @ts-expect-error — removed: `state` carries the agent
+lovia.on('agent', () => undefined);
 lovia.on('run-start', (e) => void e.sessionId);
 lovia.on('run-end', (e) => {
   const status: 'done' | 'error' | 'cancelled' | 'detached' | 'waiting' = e.status;
   void [status, e.usage?.total_tokens];
 });
 lovia.on('theme', (e) => void e.theme);
-lovia.on('view', (e) => void e.view);
 lovia.on('state', (s: LoviaState) => {
   const mode: 'readonly' | 'coding' | 'trusted' | null = s.mode;
   const root: string | null = s.workspaceRoot;

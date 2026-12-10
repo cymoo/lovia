@@ -887,54 +887,6 @@ def test_help_defaults_render_from_core_constants() -> None:
     assert f"default {cli.DEFAULT_TIMEOUT:g}" in help_text
 
 
-# ------------------------------------------------------- removed options -
-
-
-@pytest.mark.parametrize(
-    ("argv", "where"),
-    [
-        (["--max-turns", "20"], "assistant.max_turns"),
-        (["--max-retries=3"], "assistant.max_retries"),
-        (["--no-followups"], "assistant.followups"),
-        (["--trusted"], "assistant.mode"),
-        (["--auto-allow", "none"], "assistant.auto_allow"),
-        (["--no-memory"], "assistant.memory"),
-        (["--memory-dir", "m"], "--home DIR"),
-        (["--no-subagents"], "assistant.subagents"),
-        (["--instructions", "x"], "assistant.instructions"),
-        (["--instructions-file", "x"], "assistant.instructions"),
-        (["--max-tokens", "9"], "models[].max_tokens"),
-    ],
-)
-def test_main_points_a_removed_option_at_settings(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    argv: list[str],
-    where: str,
-) -> None:
-    monkeypatch.setattr(cli, "_listen", _unexpected_create_app)
-    assert cli.main(argv) == 2
-    err = capsys.readouterr().err
-    assert argv[0].split("=")[0] in err and where in err
-
-
-def test_main_points_removed_env_vars_at_settings(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(cli, "_listen", _unexpected_create_app)
-    monkeypatch.setenv("LOVIA_MAX_TURNS", "10")
-    monkeypatch.setenv("LOVIA_WORKSPACE_MODE", "readonly")
-    assert cli.main([]) == 2
-    err = capsys.readouterr().err
-    # Every hit at once, each with its new home.
-    assert "LOVIA_MAX_TURNS → config.json assistant.max_turns" in err
-    assert "LOVIA_WORKSPACE_MODE → --readonly" in err
-
-
-def test_removed_options_after_double_dash_are_not_flags() -> None:
-    cli.check_removed_options(["--", "--max-turns"], env={})
-
-
 def test_main_rejects_two_workspace_roots(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

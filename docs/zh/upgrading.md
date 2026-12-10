@@ -6,6 +6,20 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.440
+
+[稳定性](stability.md)的承诺范围收窄了：类只承诺文档里写到的成员；`data-part` 只承诺结构性的那一组；
+i18n 承诺机制，不承诺页面自己的 key 名；只服务于内置页面的路由在 [HTTP API](http-api.md) 中标为
+**UI 内部接口**，不再承诺。这些内容在本版本里都没有变化；今后哪些可能变，见
+[不作承诺](stability.md#不作承诺)。
+
+| 以前 | 现在 |
+| --- | --- |
+| `lovia.on('agent', ({ agent }) => …)` | 改用 `lovia.on('state', (s) => …)` 读 `s.agent`：任何字段变化都会触发 `state`，所以要和上次看到的值比较 |
+| `lovia.on('view', ({ view }) => …)` | 同上，读 `s.view`。`state` 在页面当前任务结束后发出，不是在变化的当时。用这两个已移除的名字调用 `lovia.on` 会抛错 |
+| `lovia web --trusted`、`--auto-allow`、`--max-turns`、`--max-retries`、`--max-tokens`、`--no-followups`、`--no-memory`、`--no-subagents`、`--instructions`、`--instructions-file`、`--memory-dir`（0.9.146 已移除）会报错退出，并说明各自改到了哪个设置 | argparse 的 "unrecognized arguments"。这些设置在 `config.json` 里（见[设置](web-ui.md#助手)） |
+| `LOVIA_WORKSPACE_MODE`、`LOVIA_AUTO_ALLOW`、`LOVIA_MAX_TURNS`、`LOVIA_MAX_RETRIES`、`LOVIA_FOLLOWUPS`、`LOVIA_MEMORY_DIR`、`LOVIA_INSTRUCTIONS_FILE`、`LOVIA_MAX_TOKENS` 同样会让 CLI 报错退出 | 被忽略。原来靠 `LOVIA_WORKSPACE_MODE=readonly` 保持只读的服务，现在要传 `--readonly` |
+
 ## v0.9.439
 
 1.0 之前收窄公开的 Python 接口：一个包导出的名字，就是[稳定性](stability.md)承诺的范围。从包里

@@ -39,7 +39,6 @@ interface LoviaState {
 interface LoviaEvents {
   /** Another chat is on screen (null: a new one); also when a new chat gets saved. */
   chat: { sessionId: string | null };
-  agent: { agent: string | null };
   /** A run began streaming into the chat: sent, or reattached after a reload. */
   'run-start': { sessionId: string | null };
   /**
@@ -55,8 +54,6 @@ interface LoviaEvents {
     usage: Record<string, number> | null;
   };
   theme: { theme: 'light' | 'dark' };
-  /** A view opened (`'exec/perf'`), or the chat came back (null). */
-  view: { view: string | null };
   /**
    * A field of `lovia.state` changed: the new snapshot. Changes made together
    * give one event, sent once the page's task is over — after the events

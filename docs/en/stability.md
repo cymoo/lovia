@@ -17,7 +17,8 @@ which stored data a newer lovia still reads.
 
 | Module | Notes |
 | --- | --- |
-| `lovia` | Including `lovia.events`: the event classes a stream yields |
+| `lovia` | |
+| `lovia.events` | The event classes a stream yields, and their category bases |
 | `lovia.tools` | |
 | `lovia.plugins` and `lovia.plugins.mcp` | |
 | `lovia.workspace` | |
@@ -26,22 +27,47 @@ which stored data a newer lovia still reads.
 | `lovia.stores` | |
 | `lovia.tracing` | |
 | `lovia.testing` | |
-| `lovia.context` | Except the Stage API (see below) |
+| `lovia.context` | |
 | `lovia.web` | The Python API only |
 
-**HTTP API** — the routes, request and response shapes, error codes and SSE
-frames in [HTTP API](http-api.md), except `/api/config`, `/api/config/*` and
-`/api/originals*`.
+A covered class keeps the constructor arguments, methods and fields the docs
+name; its other public members are not covered. A new field on a dataclass,
+in an HTTP response or in an SSE frame is not a breaking change. Three
+classes have many more members than are promised:
 
-**The web page** — the public surfaces listed under
-[Customizing the page](web-customizing.md): template blocks,
-design tokens, `data-part` attributes, `data-i18n` keys and `window.lovia`.
-`lovia web contract` prints their names as JSON, read from the installed page:
+- `ChatStore`: `sqlite()`, `in_memory()`, the constructor, `get`, `list`,
+  `search`, `delete`, `upsert`, `list_schedules` and `get_ui_data`.
+- `ChatMeta`: `id`, `title`, `agent`, `created_at`, `updated_at`, `pinned`,
+  `archived` and `parent_id`.
+- `ctx.workspace`: `read_text`, `write_text`, `edit_text`, `list_files`,
+  `grep`, `run`, `decide_path`, `decide_command`, and the result fields the
+  docs name. Its process methods and the names of the result classes are not
+  covered.
+
+**HTTP API** — the routes, request and response shapes, error codes and SSE
+frames in [HTTP API](http-api.md), except the routes it marks **UI-internal**
+([listed below](#not-covered)).
+
+**The web page** — these surfaces from
+[Customizing the page](web-customizing.md):
+
+- The template blocks, the `--lv-` design tokens and all of `window.lovia`.
+- The structural `data-part` names: `sidebar`, `sidebar-header`,
+  `sidebar-nav`, `topbar`, `topbar-actions`, `transcript`, `turn`, `tool`,
+  `composer`, `welcome`, `view`, `sessions`, `new-chat` and `language`. The
+  page's other parts may change.
+- How wording is replaced: `ChatUI(messages=)`, the `data-i18n`,
+  `data-i18n-title`, `data-i18n-aria` and `data-i18n-placeholder` attributes,
+  `lovia.t`, and the fallback to English. The page's own key names may
+  change.
+
+`lovia web contract` prints the names as JSON, read from the installed page:
 the version, `blocks`, `tokens`, `parts`, `messages` (the i18n keys) and `api`
-(`window.lovia`'s members and events). A rename there would otherwise resolve
-to nothing, silently — snapshot it in your tests and diff on upgrade. Every
-key the page writes to `localStorage` and `sessionStorage` starts with
-`lovia-`; the individual key names are internal.
+(`window.lovia`'s members and events) — every part and key, the ones that may
+change too. A rename there would otherwise resolve to nothing, silently —
+snapshot it in your tests and diff on upgrade. Every key the page writes to
+`localStorage` and `sessionStorage` starts with `lovia-`; the individual key
+names are internal.
 
 **Built-in tool names** — `read_file`, `shell`, `todo_write`, `recall_tool_result`
 and the rest. A name is stored in every transcript that called it, and tool
@@ -54,29 +80,53 @@ environment variables the docs name: the CLI's in
 [CLI options](web-ui.md#cli-options), the providers' in
 [Model strings](providers.md#model-strings) and
 [Networking](providers.md#networking-timeouts-proxies-tls), plus
-`LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY`.
+`LOVIA_EMBEDDING_BASE_URL` / `LOVIA_EMBEDDING_API_KEY`. The exceptions are
+[listed below](#not-covered).
 
 ## Not covered
 
 These may change in any release:
 
 - `lovia.runtime`.
-- `lovia.context`'s Stage API: `Stage`, `StageContext`, the stage classes
-  (`OffloadToolResults`, `ClearToolResults`, `SummarizeHistory`) and
-  `Compaction(stages=...)`, and the prompt constants
-  (`SUMMARY_SYSTEM_PROMPT`, `SUMMARY_WRAPPER`, `REQUIRED_SECTIONS`).
+- A name outside the `__all__` of the modules in the table, such as one you
+  can import only from a submodule.
+- The experimental seams, whichever module exports their names:
+    - a custom `ContextPolicy` or `Summarizer`, and the Stage API (`Stage`,
+      the stage classes, `Compaction(stages=...)`, the summary prompt
+      constants);
+    - Memory's `index=` and `notes=`;
+    - Skills' sources (`SkillSource`, `SkillCatalog`);
+    - Subagents' `run_child` and `ChildSpec`;
+    - a tool's `policies=`;
+    - a custom `Checkpointer` (`RunHead`, `RunSnapshot`);
+    - a custom workspace backend, and the `ShellExecutor` seam.
+- What the rule packs hold — `READ_ONLY`, `DEV_TOOLS`, `IRREVERSIBLE`,
+  `DEFAULT_BASELINE`. The names are covered; the commands and paths inside
+  them are not.
 - `lovia.web`'s submodules — `lovia.web.api`, `lovia.web.config` (the CLI's
   model configuration), `lovia.web.builder` and the rest. Only what
   `lovia.web` itself exports is covered.
 - Any name starting with `_`.
 - The page's DOM structure, CSS class names, element ids and JavaScript
   modules, `api.js` among them.
-- The `/api/config`, `/api/config/*` and `/api/originals*` routes: they serve
-  the CLI's built-in settings UI and Files panel.
+- The page's `data-part` names outside the structural set above, and its
+  i18n key names.
+- The routes that serve the built-in page alone (**UI-internal** in
+  [HTTP API](http-api.md)): `/api/config*`, `/api/originals*`,
+  `/api/workspace*`, `/api/workspaces*`, `/api/sessions/associate`,
+  `/api/sessions/{id}/processes*`, `/api/sessions/{id}/summary`,
+  `/api/sessions/{id}/grants*`, `/api/skills`, `/api/memory`,
+  `/api/schedules/preview`, `/api/chat/send_now` and `/api/chat/uninject`;
+  the `per_workspace=` parameter of `GET /api/sessions`; and the
+  `background_cleared` field of `PATCH /api/sessions/{id}`.
 - Voice input, while it is experimental: `POST /api/transcribe`,
   `create_app(transcribe=)` and `lovia.web.transcribe`.
+- Of the CLI: `--reload` and `--reload-dir`, what `--check` prints, the files
+  `lovia web init` scaffolds, and the `LOVIA_MAX_UPLOAD_MB`,
+  `LOVIA_UPLOAD_ALLOWED_EXT` and `LOVIA_MAX_PROCESS_LOGS_MB` variables.
 - Text written for the model or for people: built-in prompts, tool
-  descriptions, compaction markers and log messages.
+  descriptions, compaction markers, log messages, and the text of
+  `SURFACE_NOTE` and `FENCE_NOTE`.
 
 ## Stored data
 

@@ -6,6 +6,33 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+v0.9.385 到 v0.9.438 之间，只有下面几个版本改动了承诺范围。
+
+## v0.9.426
+
+| 以前 | 现在 |
+| --- | --- |
+| `/review` 命令及其文案键 `command.review` | 已移除。直接用自己的话要求审查，或者加一个 `review` [技能](skills.md) |
+
+## v0.9.409
+
+| 以前 | 现在 |
+| --- | --- |
+| 文案键 `composer.queuePlaceholder`、`composer.queueSend`、`composer.queueTip` | 已移除：运行中按 Enter 改为插话，不再排队。删掉你对它们的覆盖（见[文案与语言](web-customizing.md#文案与语言)） |
+
+## v0.9.401
+
+| 以前 | 现在 |
+| --- | --- |
+| `lovia web` 默认监听 `8000` 端口 | 改为 `5683`。想保留原地址，传 `--port 8000` 或设 `LOVIA_PORT=8000`（见 [CLI 选项](web-ui.md#cli-选项)） |
+| `--log-level` / `LOVIA_LOG_LEVEL` 默认 `info` | 改为 `warning`。传 `--log-level info` 可以重新看到每次运行的步骤和每个 HTTP 请求 |
+
+## v0.9.395
+
+| 以前 | 现在 |
+| --- | --- |
+| `lovia.workspace.SCRATCH_DIR`（`"tmp"`）：Agent 在根目录里的临时文件夹 | 已移除。临时文件放在主机临时目录下、这个根目录专用的文件夹里（见 [Workspace](workspace.md#后台进程)） |
+
 ## v0.9.384
 
 追问建议改由对话自己的模型写在回答里，用 [`#ask` 链接](web-server.md#追问建议)表示，不再在回答之后单独调用一次模型。

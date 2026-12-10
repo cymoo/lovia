@@ -245,11 +245,11 @@ def test_the_files_panel_reads_a_remote_chats_directory(remote_chat, places) -> 
     assert (page["content"], page["total_lines"]) == ("# hi\nthere\n", 2)
     assert not page["binary"]
 
-    # The same boundary as a local chat's panel, judged on the host.
+    # The same boundary as a local chat's panel, judged on the host: outside
+    # the root it reads as the chat's mode (coding) does unasked.
     for path, status, code in (
         (".env", 403, "path_denied"),
-        ("/etc/hosts", 403, "path_denied"),
-        ("../here/local-only.txt", 403, "path_denied"),
+        ("~/.ssh/id_rsa", 403, "path_denied"),
         ("nope.md", 404, "file_not_found"),
         ("docs", 404, "file_not_found"),
     ):

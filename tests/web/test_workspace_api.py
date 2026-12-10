@@ -8,6 +8,7 @@ must handle — nested dirs, dotfiles, a binary, an oversized text, a
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -179,16 +180,20 @@ def test_files_subdir_and_missing(client: TestClient) -> None:
 def test_changes_lists_the_chats_files_that_are_still_there(
     client: TestClient, tmp_path: Path
 ) -> None:
-    """Only the paths sent, each stat-ed — never a walk: gone, denied,
-    outside and directories drop out, and two spellings of one file list
-    once. The seeded junk is newer than all of them and absent."""
+    """Only the paths sent, each stat-ed — never a walk: gone, denied and
+    directories drop out, and two spellings of one file list once. A file
+    outside the root lists by its absolute path, as coding reads it unasked.
+    The seeded junk is newer than all of them and absent."""
+    outside = tmp_path.parent / f"{tmp_path.name}-bashrc"
+    outside.write_text("alias ll='ls -l'\n")
+    os.utime(outside, (1, 1))  # the oldest
     paths = [
         "notes/plan.md",
         "./report.csv",
         str(tmp_path / "report.csv"),
         "tmp/scratch.txt",  # the agent's scratch dir: the chat wrote it all the same
         "secrets.env",
-        "/etc/hosts",
+        str(outside),
         "gone.md",
         "notes",
     ]
@@ -200,6 +205,7 @@ def test_changes_lists_the_chats_files_that_are_still_there(
         "tmp/scratch.txt",
         "report.csv",
         "notes/plan.md",
+        outside.resolve().as_posix(),
     ]  # newest first
     assert all(e["touched"] and e["status"] is None for e in res["files"])
     assert res["files"][0]["size"] > 0 and res["files"][0]["mtime"]
@@ -297,15 +303,42 @@ def test_file_missing_and_directory(client: TestClient) -> None:
 # -------------------------------------------------------------- security -
 
 
+def _readonly(tmp_path: Path) -> TestClient:
+    _seed(tmp_path)
+    ws = Workspace.local(str(tmp_path), mode="readonly")
+    bot = Agent(name="bot", model=ScriptedProvider([text("hi")]), plugins=[ws])
+    return TestClient(create_app(bot, store=ChatStore.in_memory(), titles=False))
+
+
+_ENDPOINTS = ("/api/workspace/files", "/api/workspace/file", "/api/workspace/raw")
+
+
 @pytest.mark.parametrize("path", ["../outside.txt", "/etc/hosts", "~/x"])
-def test_traversal_denied_everywhere(client: TestClient, path: str) -> None:
-    for ep, params in (
-        ("/api/workspace/files", {"path": path}),
-        ("/api/workspace/file", {"path": path}),
-        ("/api/workspace/raw", {"path": path, "download": 1}),
-    ):
-        r = client.get(ep, params={"agent": "bot", **params})
+def test_traversal_denied_everywhere_where_the_mode_reads_only_the_root(
+    tmp_path: Path, path: str
+) -> None:
+    client = _readonly(tmp_path)
+    for ep in _ENDPOINTS:
+        r = client.get(ep, params={"agent": "bot", "path": path, "download": 1})
         assert r.status_code == 403, (ep, path, r.status_code)
+
+
+def test_outside_the_root_reads_as_the_mode_does_unasked(
+    client: TestClient, ws_app
+) -> None:
+    """Coding reads outside the root without asking, so the panel does too —
+    never a credential store, which the baseline denies whatever the mode."""
+    root = Path(workspace_of(ws_app.state.deps.agents["bot"]).root)
+    (root.parent / "outside.txt").write_text("a neighbour")
+    page = client.get(
+        "/api/workspace/file", params={"agent": "bot", "path": "../outside.txt"}
+    )
+    assert page.status_code == 200 and page.json()["content"] == "a neighbour"
+    for ep in _ENDPOINTS:
+        r = client.get(
+            ep, params={"agent": "bot", "path": "~/.ssh/id_rsa", "download": 1}
+        )
+        assert r.status_code == 403, (ep, r.status_code)
 
 
 def test_denied_paths_apply_to_the_panel(client: TestClient) -> None:
@@ -320,11 +353,11 @@ def test_denied_paths_apply_to_the_panel(client: TestClient) -> None:
     assert r.status_code == 403
 
 
-def test_symlink_escaping_root_is_denied(client: TestClient, ws_app) -> None:
-    root = Path(workspace_of(ws_app.state.deps.agents["bot"]).root)
-    outside = root.parent / "outside.txt"
+def test_symlink_escaping_root_is_denied(tmp_path: Path) -> None:
+    client = _readonly(tmp_path)
+    outside = tmp_path.parent / "outside.txt"
     outside.write_text("nope")
-    (root / "sneaky.txt").symlink_to(outside)
+    (tmp_path / "sneaky.txt").symlink_to(outside)
     r = client.get("/api/workspace/file", params={"agent": "bot", "path": "sneaky.txt"})
     assert r.status_code == 403
 

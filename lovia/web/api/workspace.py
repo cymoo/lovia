@@ -6,16 +6,18 @@ uncommitted (:mod:`lovia.web.changes`), each with its diff — with breadcrumb
 browsing, text content, and raw bytes (image preview / download) behind it.
 
 Every read runs through a session forced to a **readonly** policy built from
-the agent's workspace config (:func:`~lovia.web.workspaces.open_view`). The
-agent's own mode may answer ``ask`` for approval-gated operations, but a web
-GET has no approval flow — under the readonly preset everything outside the
-root (and everything the agent's ``denied_paths`` hide, e.g. ``.env*``) is a
-plain ``deny``, which the session raises as :class:`PermissionDeniedError`.
-The panel can never see more than the agent itself could read without
-asking. That is the only access rule: what the change list leaves out (the
-scratch dir) is presentation, so a path the panel doesn't surface — an
-inline image the assistant wrote under ``tmp/``, a tool card's "open in
-Files" — still opens when asked for by name.
+the chat's workspace config, in the chat's mode
+(:func:`~lovia.web.workspaces.open_view`). The agent's own mode may answer
+``ask`` for approval-gated operations, but a web GET has no approval flow —
+what would ask (and everything the agent's ``denied_paths`` hide, e.g.
+``.env*``) is a plain ``deny``, which the session raises as
+:class:`PermissionDeniedError`. Outside the root the view reads only where
+the mode does unasked (coding, trusted), so a file the chat wrote there
+(``~/.bashrc``, a scratch file) lists and opens like any other. The panel can
+never see more than the agent itself could read without asking. That is the
+only access rule: a path the panel doesn't surface — an inline image the
+assistant wrote, a tool card's "open in Files" — still opens when asked for
+by name.
 
 The session is opened where the files are, so a chat working on a remote
 host is served by the same routes: nothing here touches this machine's disk
@@ -106,7 +108,7 @@ async def _view(
         if policy is not None:
             session = await replace(cfg, policy=policy).open()
         else:
-            session = await open_view(cfg, git=git)
+            session = await open_view(cfg, git=git, outside=True)
     except UserError as exc:  # the root is gone (moved, deleted)
         raise WebError.from_exc(404, "file_not_found", exc) from exc
     except WorkspaceError as exc:  # no way through to the host
@@ -282,17 +284,21 @@ def build_workspace_router(
     async def require_cfg(
         agent_name: str | None, chat: str | None = None, root: str | None = None
     ) -> FilesConfig:
-        """The workspace config to serve: the chat's directory with
-        ``session_id``, ``root`` (a draft's, checked like a new chat's) with
-        that, else the agent's own."""
+        """The workspace config to serve: the chat's with ``session_id`` —
+        as its runs get it, in its mode, which decides what the view reads
+        outside the root (:func:`~lovia.web.workspaces.open_view`) — else
+        ``root`` (a draft's, checked like a new chat's), else the agent's own."""
         if chat is not None:
             meta = await deps.store.get(chat)
             if meta is None:
                 raise WebError(404, "session_not_found", "session not found")
             agent = deps.pick(deps.agent_of(meta))
-            root = meta.workspace_root
-        else:
-            agent = deps.pick(agent_name)
+            binding = deps.chat_binding(agent, meta)
+            cfg = files_config(deps.effective_agent(agent, binding, hooks=False))
+            if cfg is None:
+                raise WebError(404, "feature_unavailable", "agent has no workspace")
+            return cfg
+        agent = deps.pick(agent_name)
         cfg = files_config(agent)
         if cfg is None:
             raise WebError(404, "feature_unavailable", "agent has no workspace")

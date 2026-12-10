@@ -135,6 +135,8 @@ serve(app, root_path="/lovia")           # 或：lovia web --root-path /lovia
 - 多用户部署还需要 TLS、按用户认证（`auth=`）和限流。共享 token 只适合单用户场景。
 - 审批卡片由正在聊天的人回答，所以面向别人提供服务时 `ask` 等于 `allow`：把工作区外的访问设成
   `deny`，密钥不要放在 agent 够得着的文件系统上（见[工作区](workspace.md#模式)）。
+- 文件面板能读的就是对话模式不经询问能读的：`coding` 和 `trusted` 下包括根目录之外的文件（基线保护的凭据目录和
+  `denied_paths` 除外），所以能用这个页面的人能在面板里打开它们，就像让 agent 去读一样。
 - 用 [`create_app(settings_dir=)`](web-server.md#模型在设置里配) 时，那个目录里的 `config.json` 以明文保存
   API 密钥，而且能用这个页面的人都能改模型配置。启动时只拒绝位于某个 Agent 本地工作区里的 `settings_dir`。
   工作区的基线只保护 `~/.lovia/config.*`，放在别处的这个文件和工作区外的其它文件没有区别：`coding`

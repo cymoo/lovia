@@ -130,8 +130,8 @@ def test_windows_lookup_answers_for_text() -> None:
 # ---------------------------------------------------------------- routes -
 
 
-def _agent(root: Path) -> Agent:
-    ws = Workspace.local(str(root), mode="coding", denied_paths=("secrets.env",))
+def _agent(root: Path, mode: str = "coding") -> Agent:
+    ws = Workspace.local(str(root), mode=mode, denied_paths=("secrets.env",))
     return Agent(name="bot", model=ScriptedProvider([text("hi")]), plugins=[ws])
 
 
@@ -184,7 +184,7 @@ def test_reveal_and_edit_act_on_the_file_inside_the_workspace(
     ("path", "status"),
     [
         ("secrets.env", 403),  # denied, as in the panel
-        ("../outside.txt", 403),  # outside the root
+        ("../outside.txt", 403),  # outside the root, which readonly never reads
         ("link.txt", 403),  # a link judged by where it lands
         ("nope.txt", 404),
     ],
@@ -194,12 +194,23 @@ def test_what_the_panel_cannot_read_is_not_opened(
 ) -> None:
     if path == "link.txt" and not (root / path).is_symlink():
         pytest.skip("no symlinks here")
-    c = _local(create_app(_agent(root), store=ChatStore.in_memory(), titles=False))
+    agent = _agent(root, mode="readonly")
+    c = _local(create_app(agent, store=ChatStore.in_memory(), titles=False))
     for action in ("reveal", "edit"):
         assert c.post(f"/api/workspace/{action}", json={"path": path}).status_code == (
             status
         )
     assert opened == []
+
+
+def test_outside_the_root_opens_where_the_mode_reads_unasked(
+    root: Path, opened: list[tuple[str, Path]]
+) -> None:
+    # Coding reads outside the root without asking, so the panel does too.
+    c = _local(create_app(_agent(root), store=ChatStore.in_memory(), titles=False))
+    body = {"path": "../outside.txt"}
+    assert c.post("/api/workspace/reveal", json=body).status_code == 204
+    assert opened == [("reveal", (root.parent / "outside.txt").resolve())]
 
 
 def test_only_a_browser_on_this_machine(

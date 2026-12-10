@@ -21,14 +21,13 @@ runInNewContext(
 );
 const context = { t: (key) => key, store: { emit() {}, on() {} }, icon: () => '', ...viewer.exported };
 runInNewContext(
-  `${load('chat/changed-files.js')}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, inWorkspace, canUndo, lineTotals, rowLabels, replySpan, openOn, cutVersion };`,
+  `${load('chat/changed-files.js')}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels, replySpan, openOn, cutVersion };`,
   context,
 );
 const {
   visiblePaths,
   splitPath,
   changedFile,
-  inWorkspace,
   canUndo,
   lineTotals,
   rowLabels,
@@ -46,15 +45,6 @@ test('a few paths are all listed; more fold after five, not to "1 more"', () => 
   assert.deepEqual(plain(visiblePaths(paths(6), false)), paths(6)); // folding one saves nothing
   assert.deepEqual(plain(visiblePaths(paths(7), false)), paths(5));
   assert.deepEqual(plain(visiblePaths(paths(7), true)), paths(7)); // opened: all of them
-});
-
-test('the card lists no file outside the workspace', () => {
-  // The workspace names its own files relative to its root; a scratch file
-  // in the system's temp directory comes back absolute.
-  assert.equal(inWorkspace('src/a.py'), true);
-  assert.equal(inWorkspace('a b.md'), true);
-  assert.equal(inWorkspace('/var/folders/x/T/lovia-501/scratch/6e87/check.mjs'), false);
-  assert.equal(inWorkspace('C:/Users/x/AppData/Local/Temp/lovia/scratch/6e87/check.mjs'), false);
 });
 
 test('a result that says the file changed names it; others name none', () => {

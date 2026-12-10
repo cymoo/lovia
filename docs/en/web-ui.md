@@ -622,7 +622,7 @@ narrow for it), the Background tab how many things run.
 
 A reply that wrote files ends with a card naming them — what its
 `write_file` and `edit_file` calls changed, in order (a change made by a shell
-command isn't counted, nor a file outside the project, like a scratch file). Each row carries the lines this reply changed in the
+command isn't counted). Each row carries the lines this reply changed in the
 file (up to the next reply that changed it, if one did; a binary or too-large
 file has none) and opens the file here, on its change from before this reply;
 **View changes** opens the Changes tab, with the card's sum. **Undo** in the
@@ -637,7 +637,11 @@ chat's change, as Changes does, and there is no Undo.
 
 **Changes** lists the files this chat wrote (with its file tools, or a shell
 command or a task whose change was kept, below), plus the Workspace files
-attached to its messages, the last written first. Each sits under the
+attached to its messages, the last written first. A file outside the folder
+(`~/.bashrc`, a scratch file) is among them by its full path when the chat's
+mode reads there without asking — Edit in workspace and Full access do, View
+only doesn't: the panel never shows more than the assistant could read unasked.
+Each sits under the
 message that last changed it — its words, and when its changes began —
 newest first, with a line for each day; the newest message is open, older
 ones fold to "3 files · 14:20" until clicked, and a filter opens them all. In a

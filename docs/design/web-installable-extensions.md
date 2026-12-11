@@ -119,7 +119,8 @@ def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
   - `base_url`：`http://127.0.0.1:<port>`；`--host` 是通配地址时连回环（`0.0.0.0` → `127.0.0.1`，`::` → `::1`），是具体地址时连那个地址。不带 `--root-path` 前缀：代理本来就会剥掉它，uvicorn 收到不带前缀的路径照常路由。
   - 带 token 时加 `Authorization: Bearer <token>`；不带 token 时 `Host` 是本机，守卫放行。
   - `trust_env=False`：lovia 默认读系统代理，不能让回环请求被代理接走。
-  - `transport=httpx.AsyncHTTPTransport(retries=5)`：lifespan 先于 uvicorn 开始监听，后台任务的头几个请求可能连不上；httpcore 的连接重试自带指数退避（按代码阅读，实现时用测试确认）。
+  - `transport=httpx.AsyncHTTPTransport(retries=5)`：lifespan 先于 uvicorn 开始监听，后台任务的头几个请求可能连不上；httpcore 的连接重试自带指数退避（已用测试确认：lifespan 启动阶段发出的请求能等到监听开始）。
+  - `timeout=httpx.Timeout(None, connect=10)`：只限制连接，不限制读取。httpx 默认 5 秒读超时，会掐断一轮对话和空闲的 `GET /api/events`。
   - lifespan 退出时关闭。
 
   不用 `httpx.ASGITransport` 的原因：它等响应结束才返回，**不能流式读取**（`GET /api/events` 永远不返回，已探针验证），IM 就只剩一问一答、审批一律被拒。回环连接的代价只是多占一个本机连接。实现时要测：`--root-path`、`--host 0.0.0.0`、带 token 三种情况。
@@ -299,7 +300,16 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 - **不动主环境**：`--target` 把扩展和它的全部依赖装进扩展自己的目录。和 lovia 共有的依赖（如 `httpx`）会在那里多一份副本，但 `site/` 排在 `sys.path` 末尾，实际导入的是主环境的那份（已探针验证）。
 - **`--constraint`**：把主环境已装的版本作为约束传进去。这样扩展要求的版本和 lovia 的冲突时，**安装当场失败并说明原因**，而不是装上之后悄悄用了另一个版本。
 - **已知局限**：两个扩展要求同一个第三方库的不同版本时，先加载的赢。实验阶段接受。
-- **`source` 可以是**：`https://github.com/<owner>/<repo>`（可带 `@<ref>`，改写成 GitHub 的归档 zip 地址，所以不需要装 git）；或者 pip 认识的任何单个需求——PyPI 包名、`git+ssh://…`、本地路径。以 `-` 开头或含空白的一律拒绝，并放在 `--` 之后，防止被当成 pip 选项。
+- **`source` 可以是**（`resolve_source` 改写成交给安装器的形式；已经改写过的原样返回）：
+
+  | 形式 | 交给安装器的 |
+  | --- | --- |
+  | `https://github.com/<owner>/<repo>`，可带 `@<ref>` 或 `/tree/<ref>` | `https://github.com/<owner>/<repo>/archive/<ref 或 HEAD>.zip`，不需要装 git |
+  | `https://github.com/<owner>/<repo>/tree/<ref>/<path>`（浏览器地址栏里复制的子目录地址） | `…/archive/<ref>.zip#subdirectory=<path>`。pip 26.3 和 `uv pip install --target`（uv 0.11）都认归档 URL 上的 `#subdirectory=`（已探针验证）。`<ref>` 取第一段，所以带 `/` 的分支名要写成 `@<ref>` 形式 |
+  | 本机路径：项目目录、`.zip` / `.tar.gz`（sdist，或像 GitHub 归档那样只有一个顶层目录的仓库压缩包）、`.whl` | 绝对路径。路径是 `lovia web` 所在机器上的；不支持从浏览器上传 |
+  | 其他：PyPI 包名、`git+ssh://…` 等 pip 认识的单个需求 | 原样 |
+
+  以 `-` 开头或含空白的一律拒绝，并放在 `--` 之后，防止被当成 pip 选项。看起来是路径（含 `/`、以 `.` 或 `~` 开头、或以归档后缀结尾）但不存在的，当场报错，不交给安装器。uv 不认**本地**归档上的 `#subdirectory=`（已探针验证），这个形式我们不生成。
 - 装完后在 staging 目录里找 entry point：没有就报“这不是一个 lovia 扩展”并删掉；有就按它的名字原子改名为 `<home>/extensions/<id>/`。
 
 ### 6.2 生命周期
@@ -320,7 +330,8 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 | 路由 | 作用 |
 | --- | --- |
 | `GET /api/extensions` | `[{id, version, source, status, error}]`；`status`：`running` / `error` / `pending`（装了或更新了，等重启）/ `removed`（删了，进程里还在跑） |
-| `POST /api/extensions` `{source}` | 安装。跑 pip，一次只跑一个，超时 10 分钟；失败时返回 pip 输出的最后几行 |
+| `POST /api/extensions/resolve` `{source}` | `{source}`：改写后、将要交给安装器的来源。什么都不下载；确认框显示的就是它，页面随后把它原样发给安装 |
+| `POST /api/extensions` `{source}` | 安装。跑 pip，一次只跑一个（已有一个在跑时答 409），超时 10 分钟；失败时返回 pip 输出的最后几行 |
 | `POST /api/extensions/{id}/update` | 用 `extension.json` 里记的 `source` 重装，替换 `site/`，保留 `data/` |
 | `DELETE /api/extensions/{id}` | 删除整个目录，包括 `data/` |
 
@@ -394,3 +405,21 @@ Settings 里多一个 **Extensions** 标签页：
 2. **名字。** “extension”和页面的“extension scripts”是同一族概念（扩展里就装着扩展脚本），而 core 的 `Plugin` 已被占用，所以选了 `Extension`。entry point 组名 `lovia.web.extensions`、路由前缀 `/ext/<id>/`、目录 `<home>/extensions/` 是否合适。
 3. **IM chat 的默认权限。** 阻塞的例子用 `readonly`；流式时能在 IM 里答审批，可以用部署的默认模式。要不要由 lovia 规定（比如文档里要求），还是完全交给扩展。
 4. **如果合并进 main**：`lovia.web.extensions` 作为子模块天然不在 1.0 契约里；还需要在 `stability.md` 的“Not covered”里点名、同步两份 README，并把管理路由列为 UI-internal。只留在分支上则都不需要。
+
+## 11. 实现记录（分支 `exp/web-installable-extensions`）
+
+第 1–3 条按建议实现：只提示重启、名字照旧、IM 权限交给扩展。和正文不一样的地方：
+
+| 正文 | 实现 | 原因 |
+| --- | --- | --- |
+| 四条管理路由 | 多一条 `POST /api/extensions/resolve`（§6.3） | 确认框要在下载前显示改写后的来源；改写规则只留在服务端一处，不在 JS 里再写一遍 |
+| `ctx.api` 没提超时 | 不限读取，连接 10 秒（§3.1） | httpx 默认 5 秒读超时会掐断流 |
+| 来源只列了仓库地址和 pip 需求 | 加了 `/tree/<ref>/<path>` 子目录地址，并写明本机归档（§6.1） | Neo 2026-12-11 追加 |
+| “一次只跑一个” | 第二个请求直接答 409，不排队 | 页面在操作进行中本来就禁用按钮；排队要多一套等待状态 |
+| `customize` 返回“不可用的 agent（如工具重名）” | 检查三样：是同名的 `Agent`、工具名不重复、插件名不重复 | 插件重名会让每一轮 run 在启动时失败（`runtime/loop.py`） |
+| `extension.json` 总是存在 | 没有它的目录（手工放进去的）照常加载，只是没有“更新” | 目录就是注册表 |
+| `extensions.py` 约 300 行 | 约 680 行（含文档字符串） | 状态计算、更新时换 `site/`、Windows 待删除标记、约束文件，各占几十行 |
+| pip 命令行 | 多了 `--no-input --disable-pip-version-check` | 服务进程里没有终端可以回答 |
+| 写入拒绝规则“在基线里” | 放在 `PROTECTED_CONFIG` 末尾，`deny`、只管写 | `CREDENTIAL_PATHS` 是读写都拒绝，扩展目录要能读 |
+
+没有实测的：Windows 上的待删除标记；pip（而不是 uv）装本地归档只在探针里跑过，测试套件在本仓库的 `.venv`（没有 pip）里走的是 uv。

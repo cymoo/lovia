@@ -96,7 +96,8 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
   `lovia.web.transcribe`。
 - 仍处于 Beta 阶段的可安装扩展：`lovia.web.extensions`（`Extension`、
   `ExtensionContext`）、entry point 组 `lovia.web.extensions`、`/ext/<id>/` 路径、
-  `/api/extensions` 路由、`<home>/extensions/` 的目录结构和 `--no-extensions`。
+  `/api/extensions` 路由、`<home>/extensions/` 的目录结构和 `--no-extensions`；以及
+  `window.lovia.preact`，它随页面所用 Preact 的大版本变化。
 - CLI 的这几项：`--reload` 和 `--reload-dir`、`--check` 输出的文字、`lovia web init` 生成的文件，
   以及环境变量 `LOVIA_MAX_UPLOAD_MB`、`LOVIA_UPLOAD_ALLOWED_EXT` 和 `LOVIA_MAX_PROCESS_LOGS_MB`。
 - 写给模型或人看的文字：内置提示词、工具描述、压缩标记、日志消息，以及 `SURFACE_NOTE` 和

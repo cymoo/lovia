@@ -838,7 +838,7 @@ wheels = [
 
 [[package]]
 name = "lovia"
-version = "0.9.443"
+version = "0.9.444"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

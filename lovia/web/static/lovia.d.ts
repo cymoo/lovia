@@ -251,6 +251,40 @@ interface LoviaCommand {
   run(ctx: { readonly args: string; readonly sessionId: string | null }): void | Promise<void>;
 }
 
+/** A Preact element, as `html` and `h` make it. */
+type LoviaVNode = { readonly type: unknown; readonly props: object };
+/** What a component returns and `render` draws. */
+type LoviaChild = LoviaVNode | string | number | boolean | null | undefined | LoviaChild[];
+/** What `createContext` makes: put `Provider` in a template, read it with `useContext`. */
+type LoviaContext<T> = { readonly Provider: unknown; readonly Consumer: unknown; readonly __value?: T };
+type LoviaEffect = () => void | (() => void);
+
+/**
+ * The page's own Preact (11) and htm, for function components in views,
+ * renderers and cards: the copy the page runs, with no import map and no
+ * second download. What each member does is Preact's.
+ */
+interface LoviaPreact {
+  /** JSX-like templates in plain JS: html`<div class="x">${child}</div>`. */
+  html(strings: TemplateStringsArray, ...values: unknown[]): LoviaChild;
+  h(type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): LoviaVNode;
+  /** Draw `vnode` into `parent`; `render(null, parent)` unmounts it, running its effects' cleanups. */
+  render(vnode: LoviaChild, parent: Element): void;
+  readonly Fragment: unknown;
+  createContext<T>(defaultValue: T): LoviaContext<T>;
+  createRef<T = unknown>(): { current: T | null };
+  createPortal(vnode: LoviaChild, container: Element): LoviaVNode;
+  useState<S>(initial: S | (() => S)): [S, (value: S | ((prev: S) => S)) => void];
+  useReducer<S, A>(reducer: (state: S, action: A) => S, initial: S): [S, (action: A) => void];
+  useEffect(effect: LoviaEffect, deps?: readonly unknown[]): void;
+  useLayoutEffect(effect: LoviaEffect, deps?: readonly unknown[]): void;
+  useRef<T>(initial: T): { current: T };
+  useMemo<T>(factory: () => T, deps: readonly unknown[]): T;
+  useCallback<F extends (...args: never[]) => unknown>(fn: F, deps: readonly unknown[]): F;
+  useContext<T>(context: LoviaContext<T>): T;
+  useId(): string;
+}
+
 interface LoviaApi {
   /** The lovia version serving the page, for feature checks. */
   readonly version: string;
@@ -355,6 +389,8 @@ interface LoviaApi {
    * script's top level. Returns a function that takes the strings away.
    */
   addMessages(lang: string, strings: Readonly<Record<string, string>>): () => void;
+  /** The page's Preact and htm, for function components (see `LoviaPreact`). */
+  readonly preact: LoviaPreact;
 }
 
 interface Window {

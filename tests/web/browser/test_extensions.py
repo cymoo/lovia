@@ -209,6 +209,36 @@ def test_a_view_with_nav_gets_a_sidebar_link_that_opens_it(page: Any) -> None:
     expect(page.locator('[data-part="view"]')).to_be_hidden()
 
 
+def test_a_view_drawn_with_the_pages_preact_updates_and_cleans_up(page: Any) -> None:
+    page.evaluate(
+        """() => {
+          const { html, render, useState, useEffect } = lovia.preact;
+          window.unmounted = false;
+          function Counter() {
+            const [n, setN] = useState(0);
+            useEffect(() => () => { window.unmounted = true; }, []);
+            return html`<button class="count" onClick=${() => setN(n + 1)}>${n}</button>`;
+          }
+          lovia.registerView('counter', {
+            title: 'Counter',
+            render(el) {
+              render(html`<${Counter} />`, el);
+              return () => render(null, el);
+            },
+          });
+          lovia.openView('counter');
+        }"""
+    )
+    button = page.locator('[data-part="view"] button.count')
+    expect(button).to_have_text("0")
+    button.click()
+    button.click()
+    expect(button).to_have_text("2")
+    page.evaluate("() => lovia.closeView()")
+    # The view's cleanup unmounts the tree: its effects' cleanups run.
+    page.wait_for_function("() => window.unmounted === true", timeout=5000)
+
+
 def test_a_draft_set_by_a_script_waits_in_the_composer(page: Any) -> None:
     page.evaluate("() => lovia.setDraft('a draft to edit')")
     expect(page.locator('[data-part="composer"] textarea')).to_have_value(

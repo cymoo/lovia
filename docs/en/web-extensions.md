@@ -34,6 +34,7 @@ internal. They moved into feature folders after 0.9.360:
 | `registerCommand(name, command)` | [Commands](#commands) |
 | `registerView(id, view)` / `openView(target)` / `closeView()` | [Views](#views) |
 | `provideContext(key, fn)` | Add `key` to the context runs start with, read from `fn()` at send time — see [Run deps](web-server.md#run-deps) |
+| `preact` | The page's own Preact and htm, for function components — see [With the page's Preact](#with-the-pages-preact) |
 
 Every `register*` call, `provideContext` and `addMessages` return a function
 that undoes it, like `on`. Undoing brings back what it replaced under the same key (a
@@ -337,6 +338,38 @@ one in the `sidebar_nav` block:
 - `openView(target)` throws for an id with no view; a link to one, or one in
   the URL at start, shows a notice instead. Ids use `a-z`, `0-9` and `-`;
   ids starting `lovia` are reserved.
+
+### With the page's Preact
+
+`lovia.preact` is the Preact (11) the page itself runs, with
+[htm](https://github.com/developit/htm) for JSX-like templates in plain JS:
+nothing to ship, no import map, no build step. It holds what function
+components need — `html`, `h`, `render`, `Fragment`, `createContext`,
+`createRef`, `createPortal`, and the hooks `useState`, `useReducer`,
+`useEffect`, `useLayoutEffect`, `useRef`, `useMemo`, `useCallback`,
+`useContext`, `useId` — each doing what Preact's does. It works the same in a
+`ChatUI(scripts=)` script and in an [installable extension](web-ui.md#extensions-beta).
+
+```js
+const { html, render, useState } = lovia.preact;
+
+function Counter() {
+  const [n, setN] = useState(0);
+  return html`<button class="lv-btn" onClick=${() => setN(n + 1)}>${n}</button>`;
+}
+
+lovia.registerView('counter', {
+  title: 'Counter',
+  render(el) {
+    render(html`<${Counter} />`, el);
+    return () => render(null, el); // unmount: the components' effects clean up
+  },
+});
+```
+
+Keep the tree inside the element lovia hands you, and unmount it in the
+cleanup. While installable extensions are in beta this member is too: a new
+Preact major would change it ([Stability](stability.md#not-covered)).
 
 ### With a component framework
 

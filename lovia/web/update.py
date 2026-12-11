@@ -48,9 +48,15 @@ def _release(version: str) -> tuple[int, ...] | None:
     """``"0.9.440"`` as ``(0, 9, 440)``; ``None`` for anything else
     (a pre-release, a local build), which is never compared."""
     parts = version.strip().split(".")
-    if not all(part.isdigit() for part in parts):
+    # isascii: "²".isdigit() holds, and int() would raise on it.
+    if not all(part.isascii() and part.isdigit() for part in parts):
         return None
     return tuple(int(part) for part in parts)
+
+
+def _checked(data: dict[str, object]) -> float:
+    checked = data.get("checked")
+    return float(checked) if isinstance(checked, (int, float)) else float("-inf")
 
 
 def newer(latest: str, current: str) -> bool:
@@ -59,20 +65,25 @@ def newer(latest: str, current: str) -> bool:
     return a is not None and b is not None and a > b
 
 
-def upgrade_command(prefix: str | Path | None = None) -> str:
+def upgrade_command(prefix: str | Path | None = None, python: str | None = None) -> str:
     """The command that upgrades lovia in the environment at ``prefix``
-    (default: this one), by what installed it."""
+    running ``python`` (default: this one), by what installed it. It names
+    the interpreter, so a terminal without the environment active still
+    upgrades the right one."""
     env = Path(prefix if prefix is not None else sys.prefix)
     if (env / "uv-receipt.toml").exists():
         return "uv tool upgrade lovia"
     if (env / "pipx_metadata.json").exists():
         return "pipx upgrade lovia"
+    exe = python if python is not None else sys.executable
+    exe = f'"{exe}"' if " " in exe else exe
     try:
         made_by_uv = "\nuv = " in "\n" + (env / "pyvenv.cfg").read_text("utf-8")
     except OSError:
         made_by_uv = False
-    # uv's virtualenvs come without pip.
-    return f'{"uv pip" if made_by_uv else "pip"} install -U "lovia[web]"'
+    if made_by_uv:  # uv's virtualenvs come without pip
+        return f'uv pip install --python {exe} -U "lovia[web]"'
+    return f'{exe} -m pip install -U "lovia[web]"'
 
 
 def _editable() -> bool:
@@ -135,13 +146,19 @@ class UpdateCheck:
         self._command = command
         self._clock = clock
         self._task: asyncio.Task[None] | None = None
+        # This process's last answer, for a home it could not write to.
+        self._kept: dict[str, object] = {}
 
     def _read(self) -> dict[str, object]:
+        """The latest answer: the file's (another process may have written
+        it), or this process's own where that is newer."""
         try:
             data = json.loads(self.path.read_text("utf-8"))
         except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        return self._kept if _checked(self._kept) > _checked(data) else data
 
     def cached(self) -> Update | None:
         """The newer release last seen, if any — read from disk, never online."""
@@ -153,10 +170,7 @@ class UpdateCheck:
         return Update(latest=latest, command=self._command)
 
     def stale(self) -> bool:
-        checked = self._read().get("checked")
-        if not isinstance(checked, (int, float)):
-            return True
-        age = self._clock() - checked
+        age = self._clock() - _checked(self._read())
         return not 0 <= age < CHECK_EVERY  # a clock set back counts as stale
 
     def refresh_soon(self) -> None:
@@ -178,6 +192,7 @@ class UpdateCheck:
             previous = self._read().get("latest")
             if isinstance(previous, str):
                 data["latest"] = previous
+        self._kept = data
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name(f".{_CACHE}.tmp")

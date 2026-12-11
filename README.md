@@ -95,7 +95,9 @@ lovia web
 ```
 
 Open `http://127.0.0.1:5683` and add a model on first launch. New chats work in
-the directory you started from; `lovia web ~/code/app` picks another.
+the directory you started from; `lovia web ~/code/app` picks another. It checks
+PyPI for a newer lovia every few hours and shows the upgrade command, never
+installing anything; `LOVIA_UPDATE_CHECK=0` turns that off.
 
 ![The lovia web UI](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 

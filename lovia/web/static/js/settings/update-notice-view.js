@@ -2,8 +2,9 @@
 // decides it is update-notice.js's.
 //
 // The server asks PyPI at most every 8 hours, in the background of an
-// /api/info read, so a tab left open asks /api/info again when it comes back
-// to the front (at most every REREAD_EVERY) to hear of a release.
+// /api/info read, so the page reads /api/info once more FOLLOW_UP after a
+// read (that check's answer), and a tab left open reads it again when it
+// comes back to the front (at most every REREAD_EVERY).
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
@@ -56,6 +57,19 @@ export function markUpdateSeen(version) {
   draw();
 }
 
+const FOLLOW_UP = 15 * 1000;
+
+function read() {
+  api.info().then(
+    (fresh) => {
+      update = fresh?.update ?? null;
+      if (store.serverInfo) store.serverInfo.update = update;
+      draw();
+    },
+    () => {},
+  );
+}
+
 /**
  * @param {{ update?: { latest: string, command: string } | null } | null} info
  * @param {() => void} open Opens Settings on About.
@@ -65,16 +79,11 @@ export function initUpdateNotice(info, open) {
   update = info?.update ?? null;
   lastRead = Date.now();
   draw();
+  setTimeout(read, FOLLOW_UP);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !rereadDue(Date.now(), lastRead)) return;
     lastRead = Date.now();
-    api.info().then(
-      (fresh) => {
-        update = fresh?.update ?? null;
-        if (store.serverInfo) store.serverInfo.update = update;
-        draw();
-      },
-      () => {},
-    );
+    read();
+    setTimeout(read, FOLLOW_UP);
   });
 }

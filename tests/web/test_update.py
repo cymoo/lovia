@@ -51,6 +51,7 @@ def _check(home: Path, fetch: update.Fetch, now: list[float]) -> UpdateCheck:
         ("1.0.0rc1", "0.9.440", False),  # a pre-release is never offered
         ("0.9.452", "0.9.440.dev1", False),
         ("garbage", "0.9.440", False),
+        ("0.9.²", "0.9.440", False),  # a digit to isdigit(), not to int()
     ],
 )
 def test_newer_compares_final_releases(
@@ -60,13 +61,21 @@ def test_newer_compares_final_releases(
 
 
 def test_upgrade_command_follows_the_installer(tmp_path: Path) -> None:
-    assert update.upgrade_command(tmp_path) == 'pip install -U "lovia[web]"'
+    def command(python: str = "/venv/bin/python") -> str:
+        return update.upgrade_command(tmp_path, python)
+
+    # The server's own interpreter: a terminal without the venv active
+    # still upgrades this installation.
+    assert command() == '/venv/bin/python -m pip install -U "lovia[web]"'
+    assert command("C:\\Program Files\\py.exe").startswith(
+        '"C:\\Program Files\\py.exe" -m'
+    )
     (tmp_path / "pyvenv.cfg").write_text("home = /usr/bin\nuv = 0.9.0\n")
-    assert update.upgrade_command(tmp_path) == 'uv pip install -U "lovia[web]"'
+    assert command() == 'uv pip install --python /venv/bin/python -U "lovia[web]"'
     (tmp_path / "pipx_metadata.json").write_text("{}")
-    assert update.upgrade_command(tmp_path) == "pipx upgrade lovia"
+    assert command() == "pipx upgrade lovia"
     (tmp_path / "uv-receipt.toml").write_text("")
-    assert update.upgrade_command(tmp_path) == "uv tool upgrade lovia"
+    assert command() == "uv tool upgrade lovia"
 
 
 def test_opt_out_and_checkouts_never_check(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,10 +132,26 @@ async def test_up_to_date_or_garbled_cache_says_nothing(tmp_path: Path) -> None:
     check = _check(tmp_path, fetch, now)
     await check.refresh()
     assert check.cached() is None
+    # What the next start reads (a fresh process, nothing in memory):
     check.path.write_text("not json")
-    assert check.cached() is None and check.stale()
+    later = _check(tmp_path, fetch, now)
+    assert later.cached() is None and later.stale()
     check.path.write_text(json.dumps({"checked": now[0] + 99999, "latest": "9.9.9"}))
-    assert check.stale()  # a check from the future: the clock was set back
+    assert later.stale()  # a check from the future: the clock was set back
+
+
+async def test_a_home_it_cannot_write_keeps_the_answer_in_memory(
+    tmp_path: Path,
+) -> None:
+    now = [1000.0]
+    calls, fetch = _fetching("0.9.452")
+    blocked = tmp_path / "file"
+    blocked.write_text("")  # a file where the home directory should be
+    check = _check(blocked, fetch, now)
+    await check.refresh()
+    assert check.cached() == Update(latest="0.9.452", command="pip x")
+    check.refresh_soon()
+    assert calls == [1]  # fresh in memory: PyPI isn't asked on every read
 
 
 async def test_overlapping_page_loads_ask_once(tmp_path: Path) -> None:

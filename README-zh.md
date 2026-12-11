@@ -86,7 +86,8 @@ lovia web
 ```
 
 打开 `http://127.0.0.1:5683`，首次启动时添加一个模型。新对话在启动目录里工作；
-`lovia web ~/code/app` 可以指定其他目录。
+`lovia web ~/code/app` 可以指定其他目录。它每隔几小时向 PyPI 查一次有没有新版 lovia，
+有就给出升级命令，但从不自动安装；设 `LOVIA_UPDATE_CHECK=0` 可关闭。
 
 ![lovia web 界面](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 

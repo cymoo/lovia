@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from ..questions import QuestionRegistry
     from ..run_deps import RunDepsFn
     from ..supervisor import EventHub, RunSupervisor
+    from ..update import UpdateCheck
 
 log = logging.getLogger(__name__)
 
@@ -139,6 +140,9 @@ class RouterDeps:
     # default when the API has no auth guard (a loopback server). Each request
     # is still checked for a local Host and Origin.
     desktop: bool = False
+    # Whether a newer lovia is out (update.py); set by the ``lovia web`` CLI
+    # only — an embedder's lock file decides its version.
+    update: "UpdateCheck | None" = None
     # Builds each run's ``RunContext.deps`` from a RunTrigger (see
     # run_deps.py); ``None`` runs everything without deps, like core.
     run_deps: "RunDepsFn | None" = None

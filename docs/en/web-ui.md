@@ -1052,6 +1052,7 @@ Each resolves as flag, environment variable, then default.
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`; how long one model request may take |
 | — | `LOVIA_HTTP_TRUST_ENV` | On: outbound requests — models, MCP, web fetch — go through `HTTP(S)_PROXY` or the OS proxy, its bypass list kept; `0` sends them direct. Settings → General → System proxy overrides it ([details](providers.md#networking-timeouts-proxies-tls)) |
 | `--log-level` | `LOVIA_LOG_LEVEL` | `warning`; `info` also shows each run's steps and every HTTP request |
+| — | `LOVIA_UPDATE_CHECK` | On: at most every 8 hours, in the background, ask PyPI whether a newer lovia is out, and say so in Settings → About, beside Settings in the sidebar and in the startup banner, with the command that upgrades it. Nothing is installed. `0` turns it off; an editable install or a pre-release never checks |
 | `--check` | — | Check model configuration and exit |
 
 The bind address decides only whether a token is required: a server on

@@ -153,7 +153,7 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 
 | 区域 | 承诺范围内 | 可能变化 |
 | --- | --- | --- |
-| 侧栏 | `sidebar`、`sidebar-header`、`sidebar-nav`、`new-chat`、`sessions` | `sidebar-toggle`、`schedules`、`settings`、`sessions-label`、`sessions-search` |
+| 侧栏 | `sidebar`、`sidebar-header`、`sidebar-nav`、`new-chat`、`sessions` | `sidebar-toggle`、`schedules`、`settings`、`update-tag`（有新版本时显示在“设置”旁；仅 `lovia web`）、`sessions-label`、`sessions-search` |
 | 顶栏 | `topbar`、`topbar-actions` | `chat-title`、`origin`（分支对话里回到它分出来的那个对话）、`chat-schedules`（接着这个对话运行的定时任务；有才显示）、`parent`（子任务的对话里返回主对话）、`chat-menu`（当前对话的置顶 / 重命名 / 分支 / 导出 / 删除）、`files-toggle` |
 | 视图 | `view`（打开的[视图](web-extensions.md#视图)画在这个容器里） | — |
 | 对话区 | `transcript`、`welcome`、`turn`（带 `data-role="user"` 或 `"assistant"`）、`tool`（带 `data-tool="<工具名>"` 和 `data-status`：`running`、`awaiting`（等待用户，比如在提问），之后是 `done` 或 `error`） | `activity`（连续的思考 / 工具步骤折叠成的一行摘要，运行中显示最新的工具调用；始终折叠，除非用户展开）、`message-actions`（一条消息的[操作](web-extensions.md#消息操作)；每个按钮带 `data-action="<id>"`）、`files-changed`（回复末尾的卡片：这条回复的调用写过的文件） |

@@ -16,7 +16,13 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
 from ... import __version__
 from .. import desktop
-from ..schemas import DesktopInfo, Features, ServerInfo, WorkspaceModesInfo
+from ..schemas import (
+    DesktopInfo,
+    Features,
+    ServerInfo,
+    UpdateInfo,
+    WorkspaceModesInfo,
+)
 from .agents import build_agents_router
 from .attachments import build_attachments_router
 from .chat import build_chat_router
@@ -63,6 +69,12 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
 
     @router.get("/api/info", response_model=ServerInfo)
     async def info() -> ServerInfo:
+        update = None
+        if deps.update is not None:
+            deps.update.refresh_soon()  # the next read has the answer
+            found = deps.update.cached()
+            if found is not None:
+                update = UpdateInfo(latest=found.latest, command=found.command)
         return ServerInfo(
             title=deps.title,
             agents=list(deps.agents),
@@ -92,6 +104,7 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
                 if deps.desktop
                 else None
             ),
+            update=update,
         )
 
     if deps.models is not None:

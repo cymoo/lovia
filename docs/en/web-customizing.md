@@ -172,7 +172,7 @@ which.
 
 | Region | Covered | May change |
 | --- | --- | --- |
-| Sidebar | `sidebar`, `sidebar-header`, `sidebar-nav`, `new-chat`, `sessions` | `sidebar-toggle`, `schedules`, `settings`, `sessions-label`, `sessions-search` |
+| Sidebar | `sidebar`, `sidebar-header`, `sidebar-nav`, `new-chat`, `sessions` | `sidebar-toggle`, `schedules`, `settings`, `update-tag` (beside Settings when a newer lovia is out; `lovia web` only), `sessions-label`, `sessions-search` |
 | Top bar | `topbar`, `topbar-actions` | `chat-title`, `origin` (on a branch: back to the chat it was branched from), `chat-schedules` (the schedules that continue this chat; shown when it has any), `parent` (in a subagent task's chat: back to the main chat), `chat-menu` (the open chat's pin / rename / branch / export / delete), `files-toggle` |
 | Views | `view` (the container an open [view](web-extensions.md#views) draws in) | — |
 | Conversation | `transcript`, `welcome`, `turn` (with `data-role="user"` or `"assistant"`), `tool` (with `data-tool="<tool name>"` and `data-status`: `running`, `awaiting` the user — a question — then `done` or `error`) | `activity` (a run of consecutive reasoning / tool steps folded under one summary line, which names the latest tool call while the run works; it stays folded unless the user opens it), `message-actions` (a message's [actions](web-extensions.md#message-actions); each button has `data-action="<id>"`), `files-changed` (the card at the end of a reply: the files its calls wrote) |

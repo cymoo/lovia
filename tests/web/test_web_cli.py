@@ -1173,6 +1173,25 @@ def test_main_missing_model_serves_the_setup_ui(
     assert capsys.readouterr().out == ""  # printed by _listen, once bound
 
 
+def test_main_banner_names_an_update_the_last_check_found(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Read from the cache the last check left: the banner never waits on PyPI."""
+    from lovia.web import update
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(update, "enabled", lambda: True)
+    monkeypatch.setattr(update, "upgrade_command", lambda: "pip install -U x")
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "update.json").write_text('{"checked": 0, "latest": "999.0.0"}')
+    captured = _capture_serving(monkeypatch)
+    assert cli.main(["--home", str(home)]) == 0
+    assert str(captured["banner"]).splitlines()[-1] == (
+        "    update available: 999.0.0 — pip install -U x"
+    )
+
+
 def test_main_port_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     _write_module(

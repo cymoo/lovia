@@ -6,7 +6,7 @@
 
 ## 结论
 
-**扩展是一个普通的 Python 包**，用 entry point 声明自己，返回一个四字段的 dataclass。lovia 不为它发明新的行为接口，只做“装到哪、怎么加载”：
+**扩展是一个普通的 Python 包**，用 entry point 声明自己，返回一个五字段的 dataclass。lovia 不为它发明新的行为接口，只做“装到哪、怎么加载”：
 
 | 扩展要做的事 | 用的是哪个已有的接口 | 新增 |
 | --- | --- | --- |
@@ -100,6 +100,7 @@ class Extension:
     scripts: Sequence[str] = ()       # static 里的 ES module，页面启动前加载
     router: APIRouter | None = None   # 挂在 /ext/<id>/，在 lovia 的鉴权守卫之后
     lifespan: Lifespan | None = None  # 和 FastAPI(lifespan=) 同形：随服务启停
+    customize: Customize | None = None  # default_app(customize=) 的同一个类型：Agent -> Agent
 
 @dataclass(frozen=True)
 class ExtensionContext:
@@ -109,7 +110,9 @@ class ExtensionContext:
 def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
 ```
 
-四个字段各自对应一个已有接口：`static` / `scripts` 对应 `ChatUI(scripts=)`，`router` 对应 `app.include_router`，`lifespan` 对应 `default_app(lifespan=)`。没有新的概念。
+每个字段各自对应一个已有接口：`static` / `scripts` 对应 `ChatUI(scripts=)`，`router` 对应 `app.include_router`，`lifespan` 对应 `default_app(lifespan=)`，`customize` 对应 `default_app(customize=)`。没有新的概念。
+
+- **`customize`**（Neo 2026-12-11 定进 v1）：给助手加工具、插件、提示片段。和 MCP 的区别是工具在进程内，能用 `ctx.data` 和 `ctx.api`——比如 IM 扩展给助手一个 `send_telegram`，定时任务跑完就能主动通知。lovia 把各扩展的 `customize` 按加载顺序串成一个交给 `default_app`；每次在 Settings 保存后 `ConfigRuntime.build` 都会重跑（[runtime.py:195](../../lovia/web/config/runtime.py#L195)），后台子 agent `lovia.sub` 也经过它。**单个扩展抛错或返回的 agent 不可用（如工具重名）时，只跳过它、标成 `error`**，不让保存失败。它加的工具不受 workspace 权限策略约束，要审批由工具自己声明。
 
 - **id**：entry point 的名字，`[a-z0-9][a-z0-9-]*`，`lovia` 开头的保留——和视图 id 同一条规则。一个发行包在这个组里只能有一个 entry point。
 - **`ctx.api`**：一个普通的 `httpx.AsyncClient`，连 CLI 自己监听的地址，约 10 行：
@@ -146,7 +149,7 @@ def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
 
 | 文件 | 内容 | 规模 |
 | --- | --- | --- |
-| `lovia/web/extensions.py`（新） | 两个 dataclass；发现与加载；合成 scripts / lifespan；挂载；安装、更新、卸载；管理路由 | ~280 行 |
+| `lovia/web/extensions.py`（新） | 两个 dataclass；发现与加载；合成 scripts / lifespan / customize；挂载；安装、更新、卸载；管理路由 | ~300 行 |
 | `lovia/web/__main__.py` | `--no-extensions`；加载并把结果传给 `default_app`；把监听地址交给 `ctx.api`；启动横幅里报加载失败 | ~30 行 |
 | `lovia/web/app.py` | 把守卫存到 `_Serving` | 2 行 |
 | `lovia/workspace/rules.py` | 基线里加一条 `~/.lovia/extensions` 的写入拒绝（§7） | 1 行 |
@@ -304,7 +307,7 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 | 时刻 | 发生什么 |
 | --- | --- |
 | 启动 | 加载每个扩展，调用 `extension(ctx)`，进入它的 lifespan。失败的记下错误并跳过 |
-| Settings 里保存任何设置 | **和扩展无关**。保存只热替换 agent；扩展不向 agent 贡献任何东西（§9），所以它的路由、页面、后台任务都不动 |
+| Settings 里保存任何设置 | 热替换 agent 时重跑各扩展的 `customize`（出错的跳过并标 `error`）；路由、页面、后台任务都不动 |
 | 扩展自己的设置变了 | 扩展自己的路由写 `ctx.data`，自己决定要不要重启内部循环 |
 | 安装 / 更新 / 卸载 | 只改磁盘；运行中的进程继续用已加载的代码；Settings 提示“重启 `lovia web` 后生效” |
 | 关闭 | run 收尾之后，退出各扩展的 lifespan |
@@ -369,7 +372,6 @@ Settings 里多一个 **Extensions** 标签页：
 
 | 不做 | 原因 |
 | --- | --- |
-| 扩展给助手加工具、插件、hook（`customize` 字段） | 两个需求都用不到。加工具已有 MCP，加能力说明已有 Skills，都能在 Settings 里配。不做还有一个好处：保存设置时扩展完全不用参与。以后要加，是给 `Extension` 加一个字段，`ConfigRuntime.build` 已经会在每次保存后重新应用 `customize`（[runtime.py:195](../../lovia/web/config/runtime.py#L195)） |
 | 热加载 | 见 §2 的 E |
 | 进程内重启按钮 | `os.execv` 在 Windows、容器、进程管理器下各有问题；先让用户自己重启（§10 第 1 条） |
 | 权限清单、沙箱、签名、市场、自动更新 | 做不到名副其实的，就不做 |
@@ -384,12 +386,11 @@ Settings 里多一个 **Extensions** 标签页：
 
 ## 10. 需要 Neo 决定的问题
 
-已定（见开头）：带 token 的服务能从 Settings 安装；`ctx.api` 连回环地址、能流式；基线保护 `<home>/extensions`；实验阶段不锁定 commit。
+已定（见开头）：带 token 的服务能从 Settings 安装；`ctx.api` 连回环地址、能流式；基线保护 `<home>/extensions`；实验阶段不锁定 commit；`customize` 进 v1（§3.1）。
 
 还开着的：
 
 1. **重启怎么做？** 建议：v1 只提示用户重启。没有重启按钮，这个功能在体验上是不完整的；要不要现在就做一个，或者接受“装完去终端 Ctrl-C 再起”。
-2. **`customize` 要不要进 v1？** 建议不要（§9）。如果你预期第一批扩展就想加工具，现在加只多几行。
-3. **名字。** “extension”和页面的“extension scripts”是同一族概念（扩展里就装着扩展脚本），而 core 的 `Plugin` 已被占用，所以选了 `Extension`。entry point 组名 `lovia.web.extensions`、路由前缀 `/ext/<id>/`、目录 `<home>/extensions/` 是否合适。
-4. **IM chat 的默认权限。** 阻塞的例子用 `readonly`；流式时能在 IM 里答审批，可以用部署的默认模式。要不要由 lovia 规定（比如文档里要求），还是完全交给扩展。
-5. **如果合并进 main**：`lovia.web.extensions` 作为子模块天然不在 1.0 契约里；还需要在 `stability.md` 的“Not covered”里点名、同步两份 README，并把管理路由列为 UI-internal。只留在分支上则都不需要。
+2. **名字。** “extension”和页面的“extension scripts”是同一族概念（扩展里就装着扩展脚本），而 core 的 `Plugin` 已被占用，所以选了 `Extension`。entry point 组名 `lovia.web.extensions`、路由前缀 `/ext/<id>/`、目录 `<home>/extensions/` 是否合适。
+3. **IM chat 的默认权限。** 阻塞的例子用 `readonly`；流式时能在 IM 里答审批，可以用部署的默认模式。要不要由 lovia 规定（比如文档里要求），还是完全交给扩展。
+4. **如果合并进 main**：`lovia.web.extensions` 作为子模块天然不在 1.0 契约里；还需要在 `stability.md` 的“Not covered”里点名、同步两份 README，并把管理路由列为 UI-internal。只留在分支上则都不需要。

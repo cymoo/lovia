@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lovia-reading-list"
+version = "0.1.0"
+description = "A reading list for lovia web: the assistant saves links, a page lists them"
+requires-python = ">=3.10"
+dependencies = []  # third-party packages go here; never lovia itself
+
+[project.entry-points."lovia.web.extensions"]
+reading-list = "lovia_reading_list:extension"  # the name is the extension's id
+
+[tool.setuptools.package-data]
+lovia_reading_list = ["static/*"]

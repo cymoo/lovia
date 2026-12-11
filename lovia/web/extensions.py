@@ -51,7 +51,7 @@ from ..exceptions import UserError
 from .api.routing import GuardedRoute
 from .app import Lifespan
 from .builder import Customize
-from .errors import WebError
+from .errors import WebError, workspace_locked
 from .ui import ChatUI
 
 log = logging.getLogger("lovia.web.extensions")
@@ -327,6 +327,9 @@ class Extensions:
         self._base_url = base_url
         self._token = token
         self.loaded: dict[str, _Loaded] = {}
+        # Deployment.workspace_lock() of the server: none is installed or
+        # updated under --readonly or --no-workspace.
+        self.lock: str | None = None
         # One install, update or removal at a time.
         self._busy = asyncio.Lock()
 
@@ -498,11 +501,13 @@ class Extensions:
 
         @router.post("", response_model=ExtensionInfo, status_code=201)
         async def install(body: SourceIn) -> ExtensionInfo:
+            self._unlocked()
             return self._info(await self._changing(self.install(body.source)))
 
         @router.post("/{name}/update", response_model=ExtensionInfo)
         async def update(name: str) -> ExtensionInfo:
             self._known(name)
+            self._unlocked()
             return self._info(await self._changing(self.update(name)))
 
         @router.delete("/{name}", status_code=204)
@@ -511,6 +516,13 @@ class Extensions:
             await self._changing(self.remove(name))
 
         return router
+
+    def _unlocked(self) -> None:
+        # New code is a new command: refused as Settings → MCP refuses one.
+        if self.lock is not None:
+            raise workspace_locked(
+                self.lock, "this server installs and updates no extension"
+            )
 
     def _known(self, name: str) -> None:
         if name not in _installed(self.root):

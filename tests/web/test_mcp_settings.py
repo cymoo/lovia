@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -272,6 +273,47 @@ def test_add_edit_toggle_delete_keep_secrets_out_of_the_page(served, tmp_path) -
         404,
         "mcp_server_not_found",
     )
+
+
+@pytest.mark.parametrize(
+    "lock", [{"readonly": True}, {"workspace": None}], ids=["readonly", "no-workspace"]
+)
+def test_a_locked_server_adds_no_command_and_keeps_its_own(
+    served, monkeypatch: pytest.MonkeyPatch, lock: dict[str, Any]
+) -> None:
+    client, runtime, _ = served
+    res = client.post("/api/config/mcp", json={"document": {"stub": _stub()}})
+    assert res.status_code == 201, res.text
+    monkeypatch.setattr(runtime, "deployment", replace(runtime.deployment, **lock))
+    flag = "--readonly" if "readonly" in lock else "--no-workspace"
+    spec = _servers(client)["stub"]["spec"]
+    for res in (
+        client.post("/api/config/mcp", json={"document": {"new": _stub()}}),
+        # A test starts the command without saving it.
+        client.post("/api/config/mcp/test", json={"document": {"new": _stub()}}),
+        client.put(
+            "/api/config/mcp/stub",
+            json={"document": {"stub": {**spec, "args": [STUB, "--x"]}}},
+        ),
+    ):
+        detail = res.json()["detail"]
+        assert (res.status_code, detail["code"], detail["hint"]) == (
+            403,
+            "workspace_locked",
+            f"started with {flag}",
+        )
+    # What the operator configured stays theirs; a URL runs nothing here.
+    renamed = client.put("/api/config/mcp/stub", json={"document": {"tools": spec}})
+    assert renamed.status_code == 200, renamed.text
+    off = client.put("/api/config/mcp/tools/enabled", json={"enabled": False})
+    assert off.status_code == 200
+    web = {"url": "https://mcp.example/mcp", "enabled": False}
+    assert (
+        client.post("/api/config/mcp", json={"document": {"web": web}}).status_code
+        == 201
+    )
+    assert client.delete("/api/config/mcp/tools").status_code == 200
+    assert [s.name for s in runtime.config.mcp] == ["web"]
 
 
 def test_secrets_are_shown_only_when_asked_and_only_to_a_local_origin(served) -> None:

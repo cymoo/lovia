@@ -122,7 +122,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `mcp_server_exists` | 409 | 同名的 MCP 服务器已存在 |
 | `model_in_use` | 409 | 默认聊天模型不能删除 |
 | `config_read_only` | 409 | `config.json` 不可写（比如只读挂载） |
-| `workspace_locked` | 403 | 工作区设置由 `lovia web` 的启动方式固定 |
+| `workspace_locked` | 403 | 工作区设置由 `lovia web` 的启动方式固定，或 `--readonly` / `--no-workspace` 拒绝新命令（stdio MCP 服务器、扩展） |
 | `workspace_not_allowed` | 409 | 服务端不允许对话在这个目录里工作（`hint` 写明是哪条约束）；只拒绝，不换目录 |
 | `workspace_missing` | 409 | 对话的目录已不存在 |
 | `workspace_unassociated` | 409 | 早于目录绑定的旧对话：先关联一个目录（`POST /api/sessions/associate`） |

@@ -132,7 +132,7 @@ normalizes all three.
 | `mcp_server_exists` | 409 | an MCP server with that name exists |
 | `model_in_use` | 409 | the default chat model can't be deleted |
 | `config_read_only` | 409 | `config.json` is not writable (e.g. a read-only mount) |
-| `workspace_locked` | 403 | the workspace settings are fixed by how `lovia web` was started |
+| `workspace_locked` | 403 | the workspace settings are fixed by how `lovia web` was started, or `--readonly` / `--no-workspace` refuse a new command (a stdio MCP server, an extension) |
 | `workspace_not_allowed` | 409 | this server doesn't let a chat work in that directory (`hint` names the constraint); a chat is refused, never moved |
 | `workspace_missing` | 409 | the chat's directory no longer exists |
 | `workspace_unassociated` | 409 | a chat from before chats had a directory: bind it to one first (`POST /api/sessions/associate`) |

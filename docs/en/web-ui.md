@@ -517,7 +517,9 @@ Extensions** installs one from any of these:
   the other extensions, start as usual. `lovia web --no-extensions` loads
   none and offers none to install.
 - Anyone who can change Settings can install one: on loopback with no token,
-  this machine's own pages; otherwise whoever holds the token.
+  this machine's own pages; otherwise whoever holds the token. A server
+  started with `--readonly` or `--no-workspace` installs and updates none;
+  the ones already there still run, and can be removed.
 
 **Writing one.** A package names a function in the `lovia.web.extensions`
 entry point group — the entry point's name is the extension's id:
@@ -1094,8 +1096,8 @@ Each resolves as flag, environment variable, then default.
 | --- | --- | --- |
 | `DIR` (positional) | `LOVIA_WORKSPACE` | `.`: where new chats work — or `<home>/workspace`, the general workspace, when launched from your home or the root directory |
 | `--home` | — | `~/.lovia`: config, chat history, memory and the general workspace |
-| `--readonly` | — | Off. On, every run is read-only and Settings can't change it |
-| `--no-workspace` | — | Off. On, no file or shell tools |
+| `--readonly` | — | Off. On, every run is read-only and Settings can't change it — nor start a new command: no stdio MCP server added, edited, tested or turned on from a project's `.mcp.json`, no extension installed or updated. What was set up before keeps running |
+| `--no-workspace` | — | Off. On, no file or shell tools, and Settings starts no new command, as with `--readonly` |
 | `--lock-workspace` | — | Off. On, every chat works in `DIR`: the browser can't open another, on this machine or a remote one |
 | `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `5683` |
 | `--root-path` | `LOVIA_ROOT_PATH` | None; the prefix a proxy serves the app under ([details](web-security.md#serving-under-a-path-prefix)) |

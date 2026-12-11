@@ -7,6 +7,15 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.443
+
+`--readonly` and `--no-workspace` now also keep Settings from starting a new
+command on the server.
+
+| Before | Now |
+| --- | --- |
+| Under `--readonly` or `--no-workspace`, Settings → MCP could add, edit and test a stdio server, a project's `.mcp.json` server could be turned on, and an extension installed or updated | Each is refused with `403 workspace_locked`. HTTP servers, switching and removing servers, and removing extensions still work; what is already configured keeps running. To add one, restart without the flag, or edit `config.json` |
+
 ## v0.9.440
 
 [Stability](stability.md) promises less than it did: a class's documented

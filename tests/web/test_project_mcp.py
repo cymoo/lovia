@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -244,6 +245,21 @@ def test_a_projects_server_runs_only_once_turned_on(served) -> None:
     client.put(URL, json={"name": "proj", "on": False})
     assert client.get(URL).json()["servers"][0]["state"] == "off"
     assert _chat(client, provider) == set()
+
+
+def test_a_readonly_server_turns_on_no_projects_command(
+    served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, project = served
+    _write(project, {"proj": _stub(), "docs": {"url": "https://example.com/mcp"}})
+    runtime = client.app.state.deps.config_runtime
+    monkeypatch.setattr(
+        runtime, "deployment", replace(runtime.deployment, readonly=True)
+    )
+    res = client.put(URL, json={"name": "proj", "on": True})
+    assert (res.status_code, res.json()["detail"]["code"]) == (403, "workspace_locked")
+    assert client.put(URL, json={"name": "docs", "on": True}).status_code == 200
+    assert client.put(URL, json={"name": "proj", "on": False}).status_code == 200
 
 
 def test_the_chats_own_project_is_the_one_asked_about(served) -> None:

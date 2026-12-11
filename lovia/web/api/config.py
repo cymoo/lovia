@@ -57,7 +57,7 @@ from ..config.mcp import parse_servers, restore_secrets, spec_of
 from ..config.schema import MCPServerConfig
 from ..config.skills import scan_skills_status
 from ..config.storage import display_path
-from ..errors import WebError
+from ..errors import WebError, workspace_locked
 from ..mcp import CONNECT_TIMEOUT, MCPStatus, probe
 from ..project_mcp import ProjectServer, read_project_servers
 from ..search import OPEN_TIMEOUT, PRESETS, redact, server_config, services
@@ -326,6 +326,11 @@ def _with_secrets(
         return restore_secrets(server, stored)
     except ValueError as exc:
         raise WebError(400, "invalid_request", str(exc)) from exc
+
+
+def _launch(server: MCPServerConfig) -> tuple[object, ...]:
+    """What a stdio server starts: changing any part runs something else."""
+    return (server.command, server.args, server.env, server.cwd)
 
 
 class ConfigDocument:
@@ -809,14 +814,8 @@ def build_assistant_router(
             if value == stored.get(name):
                 continue  # a whole-form save sends back what it didn't touch
             if name in _PERMISSION_FIELDS and lock:
-                raise WebError(
-                    403,
-                    "workspace_locked",
-                    "permissions are fixed by how lovia web was started",
-                    hint={
-                        "no_workspace": "started with --no-workspace",
-                        "readonly": "started with --readonly",
-                    }[lock],
+                raise workspace_locked(
+                    lock, "permissions are fixed by how lovia web was started"
                 )
             if name == "mode" and value not in deployment.modes():
                 raise WebError(
@@ -859,6 +858,21 @@ def build_assistant_router(
             raise WebError(404, "mcp_server_not_found", f"no MCP server {name!r}")
         return found
 
+    def _no_new_command(
+        servers: list[MCPServerConfig], before: MCPServerConfig | None = None
+    ) -> None:
+        """Under ``--readonly`` or ``--no-workspace`` Settings starts no
+        command the operator didn't configure: a stdio server that is new, or
+        whose command line, environment or directory changed."""
+        lock = runtime.deployment.workspace_lock()
+        if lock is None:
+            return
+        was = _launch(before) if before is not None else None
+        if any(s.command is not None and _launch(s) != was for s in servers):
+            raise workspace_locked(
+                lock, "this server adds no MCP server that runs a command"
+            )
+
     async def _apply_servers(servers: list[MCPServerConfig]) -> None:
         # No model is touched: before one is configured this saves for later.
         await doc.apply(
@@ -871,6 +885,7 @@ def build_assistant_router(
     ) -> dict[str, object]:
         await doc.guard_write(request)
         added = [_with_secrets(s, None) for s in _parsed(body.document)]
+        _no_new_command(added)
         project = None
         here: list[str] = []
         if body.root is not None:
@@ -912,7 +927,9 @@ def build_assistant_router(
         if len(parsed) != 1:
             raise WebError(400, "invalid_request", "edit one server at a time")
         async with mcp_lock:
-            server = _with_secrets(parsed[0], _stored_server(name))
+            stored = _stored_server(name)
+            server = _with_secrets(parsed[0], stored)
+            _no_new_command([server], stored)
             if server.name != name and any(
                 s.name == server.name for s in runtime.config.mcp
             ):
@@ -973,6 +990,8 @@ def build_assistant_router(
         else:
             original = _stored_server(body.original) if body.original else None
             servers = [_with_secrets(s, original) for s in _parsed(body.document)]
+            # A test starts the command as surely as a save does.
+            _no_new_command(servers, original)
             statuses = await asyncio.gather(*(probe(s) for s in servers))
             results = list(zip((s.name for s in servers), statuses))
         return {"results": [{"name": n, **(_status_out(s) or {})} for n, s in results]}
@@ -1085,6 +1104,13 @@ def build_assistant_router(
             )
             if key is None or server is None:
                 raise missing
+            lock = runtime.deployment.workspace_lock()
+            if body.on and lock and not (server.config and server.config.url):
+                # The repository's command, not the operator's; one whose
+                # variables aren't filled in yet may become one.
+                raise workspace_locked(
+                    lock, "this server turns on no project server that runs a command"
+                )
             runtime.project_mcp.decide(key, server, body.on)
         return _project_out(key)
 

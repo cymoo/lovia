@@ -25,6 +25,7 @@ from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import __main__ as cli  # noqa: E402
 from lovia.web import extensions as ext  # noqa: E402
 from lovia.web.config import models as models_module  # noqa: E402
+from lovia.web.errors import WebError  # noqa: E402
 from lovia.workspace import WorkspacePolicy  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
@@ -566,20 +567,34 @@ def test_install_restart_use_update_remove(serve: Any, tmp_path: Path) -> None:
         res = c.post("/api/extensions/reading-list/update")
         assert res.status_code == 200, res.text
         assert res.json()["status"] == "pending"
-        # A new site/, the same data/; the running one goes on.
-        assert json.loads((home / "data" / "links.json").read_text()) == [link]
+        # The new site/ waits beside the one this process imports from.
+        assert (home / ext._NEXT / "lovia_reading_list").is_dir()
         assert (home / "site" / "lovia_reading_list").is_dir()
+        assert c.get("/ext/reading-list/links").json() == [link]
+
+    with _client(serve()) as c:
+        # The next start swapped it in; data/ stayed.
+        assert _rows(c)["reading-list"]["status"] == "running"
+        assert not (home / ext._NEXT).exists()
         assert c.get("/ext/reading-list/links").json() == [link]
         removed = c.delete("/ext/reading-list/links", params={"url": link["url"]})
         assert removed.json() == []
 
         assert c.delete("/api/extensions/reading-list").status_code == 204
-        assert not home.exists()
+        # Marked, not deleted: this process still runs its code.
+        assert (home / ext._REMOVED).exists()
+        assert (home / "site" / "lovia_reading_list").is_dir()
         assert _rows(c)["reading-list"]["status"] == "removed"
-        assert c.delete("/api/extensions/reading-list").status_code == 404
+        again = c.post("/api/extensions", json={"source": str(wheel)})
+        assert again.status_code == 400
+        assert "restart" in again.json()["detail"]["hint"]
+        gone = c.delete("/api/extensions/reading-list")
+        assert gone.status_code == 404
+        assert gone.json()["detail"]["code"] == "extension_not_found"
         assert c.post("/api/extensions/reading-list/update").status_code == 404
     with _client(serve()) as c:
         assert _rows(c) == {}
+    assert not home.exists()
 
 
 def test_a_repository_zip_installs(serve: Any, tmp_path: Path) -> None:
@@ -643,6 +658,19 @@ def test_a_failed_install_says_the_installers_last_lines(
         assert message.endswith("line 19") and "line 12" in message
         assert "line 11" not in message
     assert list((serve.home / "extensions").iterdir()) == []
+
+
+async def test_a_second_change_while_one_runs_is_refused(tmp_path: Path) -> None:
+    extensions = ext.Extensions(tmp_path, base_url="http://127.0.0.1:9")
+
+    async def change() -> str:
+        return "done"
+
+    async with extensions._busy:
+        with pytest.raises(WebError) as refused:
+            await extensions._changing(change())
+    assert (refused.value.status_code, refused.value.code) == (409, "extension_busy")
+    assert await extensions._changing(change()) == "done"
 
 
 def test_leftovers_are_cleared_at_the_next_start(serve: Any) -> None:

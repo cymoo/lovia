@@ -319,7 +319,7 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 | 启动 | 加载每个扩展，调用 `extension(ctx)`，进入它的 lifespan。失败的记下错误并跳过 |
 | Settings 里保存任何设置 | 热替换 agent 时重跑各扩展的 `customize`（出错的跳过并标 `error`）；路由、页面、后台任务都不动 |
 | 扩展自己的设置变了 | 扩展自己的路由写 `ctx.data`，自己决定要不要重启内部循环 |
-| 安装 / 更新 / 卸载 | 只改磁盘；运行中的进程继续用已加载的代码；Settings 提示“重启 `lovia web` 后生效” |
+| 安装 / 更新 / 卸载 | 只改磁盘，而且**从不动运行中的进程正在用的文件**（它可能延迟 import）：更新装到 `site.next/`，卸载只打 `.removed` 标记；下次启动先换上 `site.next/`、删掉打了标记的目录，再加载。Settings 提示“重启 `lovia web` 后生效” |
 | 关闭 | run 收尾之后，退出各扩展的 lifespan |
 | 扩展把启动搞坏了 | `lovia web --no-extensions`：一个也不加载，Settings 里也不能安装 |
 
@@ -331,15 +331,15 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 | --- | --- |
 | `GET /api/extensions` | `[{id, version, source, status, error}]`；`status`：`running` / `error` / `pending`（装了或更新了，等重启）/ `removed`（删了，进程里还在跑） |
 | `POST /api/extensions/resolve` `{source}` | `{source}`：改写后、将要交给安装器的来源。什么都不下载；确认框显示的就是它，页面随后把它原样发给安装 |
-| `POST /api/extensions` `{source}` | 安装。跑 pip，一次只跑一个（已有一个在跑时答 409），超时 10 分钟；失败时返回 pip 输出的最后几行 |
-| `POST /api/extensions/{id}/update` | 用 `extension.json` 里记的 `source` 重装，替换 `site/`，保留 `data/` |
-| `DELETE /api/extensions/{id}` | 删除整个目录，包括 `data/` |
+| `POST /api/extensions` `{source}` | 安装。跑 pip，一次只跑一个（已有一个在跑时答 409 `extension_busy`），超时 10 分钟；失败时返回 pip 输出的最后几行。一个已卸载、但本进程还在跑的扩展，要重启后才能再装 |
+| `POST /api/extensions/{id}/update` | 用 `extension.json` 里记的 `source` 重装到 `site.next/`，下次启动换上；保留 `data/` |
+| `DELETE /api/extensions/{id}` | 删除整个目录，包括 `data/`：本进程没加载过的立即删，加载过的打标记、下次启动删。不存在答 404 `extension_not_found` |
 
 没有扩展功能的服务（`--no-extensions`，或不是 `lovia web` 起的）没有这些路由，页面请求得到 404 就不显示这个标签页——不给 `/api/info` 加字段。
 
 没有“启用 / 停用”开关：排查问题用 `--no-extensions`，不想要就卸载。没有自动更新，没有版本检查。
 
-Windows 上删除正被进程加载的原生模块可能失败；那时把目录标记为待删除，下次启动时清掉。
+这样 Windows 上“删除正被加载的原生模块会失败”也不再是特例：加载过的扩展本来就等到下次启动才删。
 
 ## 7. 信任与安全
 
@@ -420,6 +420,8 @@ Settings 里多一个 **Extensions** 标签页：
 | `extension.json` 总是存在 | 没有它的目录（手工放进去的）照常加载，只是没有“更新” | 目录就是注册表 |
 | `extensions.py` 约 300 行 | 约 680 行（含文档字符串） | 状态计算、更新时换 `site/`、Windows 待删除标记、约束文件，各占几十行 |
 | pip 命令行 | 多了 `--no-input --disable-pip-version-check` | 服务进程里没有终端可以回答 |
+| 更新“替换 `site/`”、卸载“删除整个目录” | 更新装到 `site.next/`、卸载打标记，都在下次启动生效（§6.2） | 审查发现：运行中替换 `site/`，进程里后续的延迟 import 会读到新代码，新旧混用。Neo 2026-12-11 定 |
+| 管理路由的错误码 | 新增 `extension_not_found`（404）、`extension_busy`（409），两份 http-api.md 同步 | 起初借用 `file_not_found` / `file_changing`，语义不贴 |
 | 写入拒绝规则“在基线里” | 放在 `PROTECTED_CONFIG` 末尾，`deny`、只管写 | `CREDENTIAL_PATHS` 是读写都拒绝，扩展目录要能读 |
 
-没有实测的：Windows 上的待删除标记；pip（而不是 uv）装本地归档只在探针里跑过，测试套件在本仓库的 `.venv`（没有 pip）里走的是 uv。
+没有实测的：Windows 上的卸载与更新（下次启动时删目录、换 `site.next/`）；pip（而不是 uv）装本地归档只在探针里跑过，测试套件在本仓库的 `.venv`（没有 pip）里走的是 uv。

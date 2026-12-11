@@ -107,6 +107,7 @@ normalizes all three.
 | `schedule_not_found` | 404 | no such schedule |
 | `model_not_found` | 404 | no such model profile |
 | `mcp_server_not_found` | 404 | no MCP server by that name in Settings |
+| `extension_not_found` | 404 | no installed extension by that id (experimental: installable extensions) |
 | `file_not_found` | 404 | no such workspace file or directory |
 | `version_not_found` | 404 | no such version of a file, or one that holds no content (`hint` says why) |
 | `turn_not_found` | 404 | rewind or fork named a user turn the chat doesn't have |
@@ -142,6 +143,7 @@ normalizes all three.
 | `version_damaged` | 409 | a file version's stored copy no longer matches its record: it was changed on disk |
 | `file_moved` | 409 | the path a file version belongs to now leads to another file (a link changed) |
 | `file_changing` | 409 | a restore found the file saved again three times while it worked |
+| `extension_busy` | 409 | another extension install, update or removal is under way (experimental) |
 | `attachment_io_error` | 500 | an upload could not be saved in the chat's attachment folder — a full disk, say; the message is what the system said |
 | `launch_failed` | 502 | the system's file manager or editor launcher refused (`open`, `xdg-open`); the message is what it said |
 | `file_too_large` | 413 | over the workspace read or upload limit |

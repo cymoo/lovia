@@ -97,6 +97,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `schedule_not_found` | 404 | 定时任务不存在 |
 | `model_not_found` | 404 | 模型配置不存在 |
 | `mcp_server_not_found` | 404 | 设置里没有这个名字的 MCP 服务器 |
+| `extension_not_found` | 404 | 没有装这个 id 的扩展（实验功能：可安装扩展） |
 | `file_not_found` | 404 | 工作区文件或目录不存在 |
 | `version_not_found` | 404 | 文件没有这个版本，或这个版本没有内容（`hint` 说明原因） |
 | `turn_not_found` | 404 | rewind 或 fork 指定的用户 Turn 不存在 |
@@ -132,6 +133,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `version_damaged` | 409 | 文件版本存下的内容与记录不符：磁盘上的副本被改过 |
 | `file_moved` | 409 | 文件版本对应的路径现在指向了另一个文件（符号链接改了） |
 | `file_changing` | 409 | 还原过程中文件又被保存，连续三次 |
+| `extension_busy` | 409 | 另一个扩展正在安装、更新或卸载（实验功能） |
 | `attachment_io_error` | 500 | 上传的文件没能存进对话的附件目录，比如磁盘已满；`message` 是系统的报错 |
 | `launch_failed` | 502 | 系统的文件管理器或编辑器启动工具（`open`、`xdg-open`）拒绝了请求；`message` 是它的报错 |
 | `file_too_large` | 413 | 超过工作区读取或上传上限 |

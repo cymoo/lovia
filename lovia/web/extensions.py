@@ -60,9 +60,12 @@ GROUP = "lovia.web.extensions"
 #: An extension's id: its entry point's name, and its directory's.
 _ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 _META = "extension.json"
-# Left in a directory that could not be deleted (a loaded native module on
-# Windows): it counts as removed, and the next start deletes it.
+# A running process imports an extension's code from its directory, maybe
+# lazily: removing and updating never touch that code under it. A removed
+# one is marked, an update waits beside ``site/``; the next start deletes the
+# one and swaps in the other.
 _REMOVED = ".removed"
+_NEXT = "site.next"
 _TIMEOUT = 600.0
 _GITHUB = re.compile(
     r"https://github\.com/(?P<repo>[\w.-]+/[\w.-]+?)(?:\.git)?"
@@ -331,12 +334,19 @@ class Extensions:
 
     def load(self) -> Extensions:
         """Load every installed extension; one that fails is recorded and
-        skipped. Clears what an interrupted install or removal left."""
+        skipped. First applies the removals and updates made since the last
+        start, and clears what an interrupted install left."""
         if self.root.is_dir():
             for entry in self.root.iterdir():
                 if entry.name.startswith(".") or (entry / _REMOVED).exists():
                     shutil.rmtree(entry, ignore_errors=True)
         for name, directory in _installed(self.root).items():
+            if (directory / _NEXT).is_dir():
+                shutil.rmtree(directory / "site", ignore_errors=True)
+                try:
+                    os.replace(directory / _NEXT, directory / "site")
+                except OSError as exc:  # site/ not fully gone: try next start
+                    log.error("extension %s: update not applied: %s", name, exc)
             self.loaded[name] = self._load(name, directory)
         return self
 
@@ -504,14 +514,16 @@ class Extensions:
 
     def _known(self, name: str) -> None:
         if name not in _installed(self.root):
-            raise WebError(404, "file_not_found", f"no extension {name!r} is installed")
+            raise WebError(
+                404, "extension_not_found", f"no extension {name!r} is installed"
+            )
 
     async def _changing(self, change: Any) -> Any:
         if self._busy.locked():
             change.close()
             raise WebError(
                 409,
-                "file_changing",
+                "extension_busy",
                 "another extension is being installed",
                 hint="wait for it to finish",
             )
@@ -547,7 +559,10 @@ class Extensions:
                 error=problem,
             )
         # Installed or updated since the start: what the next start loads.
-        versions = [v for ep, v in _entry_points(on_disk[name] / "site")]
+        site = on_disk[name] / _NEXT
+        if not site.is_dir():
+            site = on_disk[name] / "site"
+        versions = [v for ep, v in _entry_points(site)]
         return ExtensionInfo(
             id=name,
             version=versions[0] if versions else "",
@@ -590,6 +605,11 @@ class Extensions:
         try:
             target = self.root / name
             if (target / _REMOVED).exists():
+                if name in self.loaded:
+                    raise UserError(
+                        f"{name} was removed but still runs until lovia web restarts",
+                        hint="restart lovia web, then install it again",
+                    )
                 shutil.rmtree(target, ignore_errors=True)
             if target.exists():
                 raise UserError(
@@ -603,8 +623,8 @@ class Extensions:
         return name
 
     async def update(self, name: str) -> str:
-        """Install ``name`` again from where it came: a new ``site/``, the
-        same ``data/``."""
+        """Install ``name`` again from where it came: a new ``site/`` at the
+        next start, the same ``data/``."""
         target = self.root / name
         source = _meta(target).get("source")
         if not source:
@@ -616,22 +636,24 @@ class Extensions:
         try:
             if found != name:
                 raise UserError(f"{source} now holds the extension {found!r}")
-            if (target / "site").exists():
-                os.replace(target / "site", staging / "replaced")
-            os.replace(staging / "site", target / "site")
+            shutil.rmtree(target / _NEXT, ignore_errors=True)  # an earlier update
+            os.replace(staging / "site", target / _NEXT)
             os.replace(staging / _META, target / _META)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
         return name
 
     async def remove(self, name: str) -> str:
-        """Delete ``name``, its data included."""
+        """Delete ``name``, its data included: now if this process never
+        loaded it, else at the next start."""
         target = self.root / name
-        try:
-            shutil.rmtree(target)
-        except OSError:
-            # Windows keeps a loaded native module's file: the next start's.
-            (target / _REMOVED).touch()
+        if name not in self.loaded:
+            try:
+                shutil.rmtree(target)
+                return name
+            except OSError:  # Windows: a file something still holds open
+                pass
+        (target / _REMOVED).touch()
         return name
 
 

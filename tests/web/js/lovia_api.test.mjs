@@ -30,6 +30,7 @@ test('the API surface is exactly the documented one', () => {
     'on',
     'openChat',
     'openView',
+    'preact',
     'provideContext',
     'ready',
     'refreshMessageActions',
@@ -51,6 +52,22 @@ test('the API surface is exactly the documented one', () => {
   ]);
   assert.throws(() => lovia.on('agent', () => {})); // `state` carries it
   assert.ok(Object.isFrozen(lovia));
+});
+
+test('preact is the page\'s own copy, function components only', async () => {
+  assert.deepEqual(Object.keys(lovia.preact).sort(), [
+    'Fragment', 'createContext', 'createPortal', 'createRef', 'h', 'html', 'render',
+    'useCallback', 'useContext', 'useEffect', 'useId', 'useLayoutEffect', 'useMemo',
+    'useReducer', 'useRef', 'useState',
+  ]);
+  assert.ok(Object.isFrozen(lovia.preact));
+  // The very module the page renders with: one Preact, so hooks work.
+  const vendored = await import('../../../lovia/web/static/vendor/preact.js');
+  assert.equal(lovia.preact.render, vendored.render);
+  assert.equal(lovia.preact.h, vendored.h);
+  const vnode = lovia.preact.html`<b class="x">${1}</b>`;
+  assert.equal(vnode.type, 'b');
+  assert.equal(vnode.props.class, 'x');
 });
 
 test('on() delivers events until unsubscribed, and rejects unknown ones', () => {

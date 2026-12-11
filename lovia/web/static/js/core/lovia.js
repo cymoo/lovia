@@ -14,6 +14,41 @@ import { pageConfig } from './page-config.js';
 import { Registry } from './registry.js';
 import { registerToolCard } from '../render/tool-cards.js';
 import { closeView, openView, registerView } from './views.js';
+import { Fragment, createContext, createPortal, createRef, h, render } from '../../vendor/preact.js';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from '../../vendor/preact-hooks.js';
+import { html } from '../ui/preact-html.js';
+
+// The page's own Preact for extension scripts: the copy the page runs, so no
+// second download and no import map (a deployer's would decide what lovia's
+// modules load). Function components only: what a view or a card needs.
+const preact = Object.freeze({
+  html,
+  h,
+  render,
+  Fragment,
+  createContext,
+  createRef,
+  createPortal,
+  useState,
+  useReducer,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useMemo,
+  useCallback,
+  useContext,
+  useId,
+});
 
 /** The events `lovia.on` accepts. */
 export const EVENTS = Object.freeze([
@@ -244,6 +279,7 @@ export const lovia = Object.freeze({
   },
   t,
   addMessages,
+  preact,
 });
 
 export { markReady };

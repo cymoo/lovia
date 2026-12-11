@@ -144,6 +144,28 @@ lovia.registerView('x', { titel: 'X', render() {} });
 // @ts-expect-error — the view context has only `path`
 lovia.registerView('x', { render: (_el, ctx) => void ctx.query });
 
+// ---- Preact ----------------------------------------------------------------
+
+const { html, render, useState, useEffect, useContext, createContext } = lovia.preact;
+const Theme = createContext('light');
+function Counter({ start }: { start: number }) {
+  const [n, setN] = useState(start);
+  const theme: string = useContext(Theme);
+  useEffect(() => () => setN(0), []);
+  return html`<button class=${theme} onClick=${() => setN((m) => m + 1)}>${n}</button>`;
+}
+lovia.registerView('counter', {
+  title: 'Counter',
+  render(el) {
+    render(html`<${Theme.Provider} value="dark"><${Counter} start=${1} /><//>`, el);
+    return () => render(null, el);
+  },
+});
+// @ts-expect-error — a state setter takes the state's type
+useState(1)[1]('x');
+// @ts-expect-error — class components are not offered
+void lovia.preact.Component;
+
 // ---- The rest -----------------------------------------------------------
 
 lovia.provideContext('kb', () => ({ id }));

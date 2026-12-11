@@ -30,6 +30,7 @@
 | `registerCommand(name, command)` | [命令](#命令) |
 | `registerView(id, view)` / `openView(target)` / `closeView()` | [视图](#视图) |
 | `provideContext(key, fn)` | 把 `key` 加进运行开始时的上下文，发送时读取 `fn()` 的值，见[运行依赖](web-server.md#运行依赖) |
+| `preact` | 页面自带的 Preact 和 htm，用来写函数组件，见[用页面自带的 Preact](#用页面自带的-preact) |
 
 所有 `register*` 调用、`provideContext` 和 `addMessages` 都会返回一个撤销函数，用法和 `on` 一样。撤销后，会恢复同一个
 key 下被它替换掉的那一项（比如你包装过的内置渲染器、更早注册的视图）；不管按什么顺序撤销，结果都对。
@@ -287,6 +288,34 @@ lovia.registerView('dashboard', {
   主题时监听 `theme` 事件。
 - `openView(target)` 遇到没有注册的 id 会抛错；链接指向这样的 id、或启动时 URL 里是这样的 id，
   则只显示一条提示。id 只能用 `a-z`、`0-9` 和 `-`，以 `lovia` 开头的留给 lovia 自己。
+
+### 用页面自带的 Preact
+
+`lovia.preact` 就是页面自己在用的 Preact（11），附带 [htm](https://github.com/developit/htm)，可以在纯 JS
+里写类似 JSX 的模板：不用自带文件，不用 import map，也不用构建。它提供写函数组件需要的东西——`html`、`h`、
+`render`、`Fragment`、`createContext`、`createRef`、`createPortal`，以及 hooks `useState`、`useReducer`、
+`useEffect`、`useLayoutEffect`、`useRef`、`useMemo`、`useCallback`、`useContext`、`useId`——行为都和
+Preact 的同名函数一样。`ChatUI(scripts=)` 的脚本和[可安装扩展](web-ui.md#扩展beta)里都能用。
+
+```js
+const { html, render, useState } = lovia.preact;
+
+function Counter() {
+  const [n, setN] = useState(0);
+  return html`<button class="lv-btn" onClick=${() => setN(n + 1)}>${n}</button>`;
+}
+
+lovia.registerView('counter', {
+  title: 'Counter',
+  render(el) {
+    render(html`<${Counter} />`, el);
+    return () => render(null, el); // 卸载：组件的 effect 会清理
+  },
+});
+```
+
+组件树只放在 lovia 交给你的元素里，并在清理函数里卸载。可安装扩展处于 Beta 期间，这个成员也一样：
+Preact 升大版本时它会随之变化（见[稳定性](stability.md#不作承诺)）。
 
 ### 用组件框架绘制
 

@@ -6,16 +6,17 @@
  * has one); the server's, only where Settings edits its config, what the
  * assistant runs on first (nothing works without a model): Models where
  * Settings configures the models, the rest where it configures the assistant
- * too; then About.
- * @param {{ memory: boolean, models: boolean, configure: boolean }} has
+ * too, Extensions last where the server installs them; then About.
+ * @param {{ memory: boolean, models: boolean, configure: boolean, extensions?: boolean }} has
  * @returns {string[][]}
  */
-export function tabGroups({ memory, models, configure }) {
+export function tabGroups({ memory, models, configure, extensions = false }) {
   return [
     ['general', 'appearance', ...(memory ? ['memory'] : [])],
     [
       ...(models ? ['models'] : []),
       ...(configure ? ['assistant', 'skills', 'mcp', 'search', 'voice'] : []),
+      ...(extensions ? ['extensions'] : []),
     ],
     ['about'],
   ].filter((g) => g.length);

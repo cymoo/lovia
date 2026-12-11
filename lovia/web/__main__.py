@@ -37,6 +37,7 @@ from ..http_config import DEFAULT_TIMEOUT
 from ..log_config import enable_logging, supports_color
 from ..workspace import workspace_of
 from . import config as webconfig
+from . import update
 from .app import (
     DEFAULT_PORT,
     _admit,
@@ -736,6 +737,12 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
             _warn_if_remote_capable(host, runtime.deployment)
             if not runtime.configured:
                 notes.append("no model yet — connect one on the page")
+            if update.enabled():
+                check = update.UpdateCheck(home)
+                built_app.state.deps.update = check
+                found = check.cached()  # what the last check found: no wait
+                if found is not None:
+                    notes.append(f"update available: {found.latest} — {found.command}")
         link = _admit(
             built_app,
             host=host,

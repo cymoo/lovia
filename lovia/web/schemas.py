@@ -346,6 +346,13 @@ class DesktopInfo(BaseModel):
     edit: bool
 
 
+class UpdateInfo(BaseModel):
+    """A newer lovia on PyPI, and the command that installs it here."""
+
+    latest: str
+    command: str
+
+
 class Features(BaseModel):
     """What this server can do (``ServerInfo.features``). Every key is always
     present; what every server has (schedules, ``/api/events``) has no key."""
@@ -397,6 +404,9 @@ class ServerInfo(BaseModel):
     workspace_modes: WorkspaceModesInfo | None = None
     # The desktop actions on this machine; None when the server offers none.
     desktop: DesktopInfo | None = None
+    # A newer lovia, where the server checks (``lovia web`` only); None when
+    # it is up to date, doesn't know yet, or doesn't check.
+    update: UpdateInfo | None = None
 
 
 class Attachment(BaseModel):

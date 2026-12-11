@@ -470,9 +470,55 @@ body.lv-sidebar-collapsed .lv-sidebar-nav .lv-nav-glyph {
 }
 /* Settings, at the bottom: under the chats, or under the rail's icons. */
 .lv-sidebar-foot {
+  position: relative;
   margin-top: auto;
   padding-top: 6px;
   padding-bottom: 10px;
+}
+/* A newer lovia is out (update-notice-view.js): a quiet tag at the end of the
+   Settings row, opening About. In the rail it covers the Settings icon and
+   shows as a dot on it. */
+.lv-update-tag {
+  position: absolute;
+  top: 24px;
+  right: 18px;
+  transform: translateY(-50%);
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lv-accent-soft);
+  color: var(--lv-accent-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.lv-update-tag:hover {
+  background: color-mix(in srgb, var(--lv-accent) 18%, var(--lv-surface));
+}
+body.lv-sidebar-collapsed .lv-update-tag {
+  top: 18px; /* the rail's nav padding drops the foot's 6px */
+  right: auto;
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  font-size: 0;
+}
+body.lv-sidebar-collapsed .lv-update-tag::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lv-accent);
+}
+body.lv-sidebar-collapsed .lv-update-tag:hover {
+  background: var(--lv-sidebar-active);
 }
 /* A deployer's links in the sidebar_nav block draw as items too (documented). */
 .lv-sidebar-nav-item,
@@ -9929,6 +9975,34 @@ body > .lv-toast-container {
 }
 .lv-cfg-about-link:hover {
   text-decoration: underline;
+}
+.lv-cfg-update-text {
+  margin-top: 4px;
+  color: var(--lv-muted);
+}
+.lv-cfg-update-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--lv-border);
+  border-radius: var(--lv-radius-sm);
+  font-family: var(--lv-mono);
+  font-size: 12px;
+}
+.lv-cfg-update-copy {
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--lv-radius-xs);
+  background: transparent;
+  color: var(--lv-muted);
+  cursor: pointer;
+}
+.lv-cfg-update-copy:hover {
+  background: var(--lv-sidebar-active);
+  color: var(--lv-ink);
 }
 
 /* ---- Composer model chip (deliberately quiet — informative, not a control

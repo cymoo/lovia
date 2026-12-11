@@ -5,6 +5,8 @@ export const EN = {
   'nav.schedules': 'Scheduled runs',
   'nav.schedulesTitle': 'Runs on a schedule',
   'nav.settings': 'Settings',
+  'nav.updateTag': 'New version',
+  'nav.updateTitle': 'lovia {version} is available',
   'nav.chats': 'Chats',
   'nav.workspaces': 'Workspaces',
   'task.running': 'Running',
@@ -1122,6 +1124,7 @@ export const EN = {
   'cfg.aboutConfigNote':
     'The model connections live only in config.json; flags cover the server and workspace.',
   'cfg.aboutDocs': 'Documentation',
+  'cfg.aboutUpdate': 'Version {version} is available. Run this in a terminal, then restart:',
   'cfg.chip': 'Current model: {name}',
   'cfg.chipSetup': 'Set up a model',
   'cfg.chatModelTitle': 'Model for this chat',

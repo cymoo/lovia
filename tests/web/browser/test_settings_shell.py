@@ -45,6 +45,7 @@ EVERY_TAB = [
     "MCP",
     "Web search",
     "Voice input",
+    "Extensions",
     "|",
     "About",
 ]
@@ -99,6 +100,7 @@ SHOWS = {
     "MCP": (".lv-cfg-pane-title", "MCP"),
     "Web search": (".lv-cfg-pane-title", "Web search"),
     "Voice input": (".lv-cfg-pane-title", "Voice input"),
+    "Extensions": (".lv-cfg-pane-title", "Extensions"),
     "About": (".lv-cfg-pane-title", "About"),
 }
 

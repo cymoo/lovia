@@ -548,6 +548,8 @@ def _capture_serving(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
     monkeypatch.setattr(cli, "create_app", fake_create_app)  # --app
     monkeypatch.setattr(default, "create_app", fake_create_app)  # default_app
+    # The stand-in app has no routes to mount an extension's beside.
+    monkeypatch.setattr("lovia.web.extensions.Extensions.mount", lambda self, app: None)
     monkeypatch.setattr(cli, "_admit", lambda app, **kwargs: captured.update(kwargs))
     monkeypatch.setattr(cli, "_listen", lambda app, **kwargs: captured.update(kwargs))
     return captured

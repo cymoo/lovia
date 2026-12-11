@@ -692,10 +692,8 @@ def create_app(
                 "server a token",
             )
 
-    app.include_router(
-        build_api_router(deps),
-        dependencies=[Depends(guard if guard is not None else local_host)],
-    )
+    serving.guard = guard if guard is not None else local_host
+    app.include_router(build_api_router(deps), dependencies=[Depends(serving.guard)])
     if ui:
         chat_ui = ui if isinstance(ui, ChatUI) else ChatUI()
         app.include_router(build_ui_router(chat_ui, title=title))
@@ -735,6 +733,9 @@ class _Serving:
     # Only the one binding the socket knows it is loopback — an unguarded app
     # mounted or run elsewhere keeps its own front door.
     local_hosts: frozenset[str] | None = None
+    # The dependency in front of the API: routes mounted beside it
+    # (lovia/web/extensions.py) take the same one.
+    guard: Callable[..., Any] | None = None
 
 
 def _generated_token(host: str) -> str | None:

@@ -353,11 +353,11 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 | --- | --- | --- |
 | 本机、无 token | 能（请求的 `Host` 必须是本机） | 就是这台机器的主人 |
 | 带 token 的服务 | 能 | 这不是新增的权限：持有 token 的人今天已经能在 Settings → MCP 里添加一条 stdio `command`，那同样是以服务账号执行任意代码（`POST /api/config/mcp` 只过 `guard_write`，[config.py:362](../../lovia/web/api/config.py#L362)、[:869](../../lovia/web/api/config.py#L869)） |
-| `--readonly` | 能 | `--readonly` 约束的是 run 的权限，只锁 `mode` 和 `auto_allow`（[config.py:197](../../lovia/web/api/config.py#L197)）；MCP 也不受它限制（按代码阅读）。要锁扩展用 `--no-extensions` |
+| `--readonly` / `--no-workspace` | 不能安装、更新；已装的照常加载，可以卸载 | 起初定为“能”。#847 改为：这两个参数下设置页不启动任何新命令，stdio MCP 和扩展一视同仁（v0.9.443） |
 | `--no-extensions` | 不能，也不加载 | 部署方的总开关 |
 | `--app`、代码里的 `default_app()` / `create_app()` | 没有这个功能 | 他们在代码里组合；多用户部署不该让任意登录用户装代码 |
 
-顺带发现一个**已有的**问题，不属于本设计，建议另开 issue：一个 `--readonly --token` 的部署，持 token 的人仍能通过添加 stdio MCP server 执行任意命令（按代码阅读，未实测）。
+顺带发现的**已有**问题——`--readonly --token` 的部署，持 token 的人仍能通过添加 stdio MCP server 执行任意命令——记为 #847，已按上表修复。
 
 **扩展目录不能被助手自己改写。** `<home>/extensions/` 里的代码下次启动时会在权限策略之外运行；`trusted` 模式下助手可以写工作区之外的路径，而基线只保护 `~/.lovia/config.*`（[rules.py:201](../../lovia/workspace/rules.py#L201)）。一次提示注入就可能让助手往里面写一个文件，实现“重启后持久化”。**已定**：基线里加一条 `~/.lovia/extensions` 的写入拒绝（1 行，在 stdlib-only 的 workspace 引擎里，且和 `config.*` 一样只认默认 home）。shell 命令仍然绕得过去——那条防线本来就是建议性的。
 

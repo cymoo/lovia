@@ -139,6 +139,13 @@ class WebError(HTTPException):
         return cls(status_code, code, message or type(exc).__name__, hint=hint)
 
 
+def workspace_locked(lock: str, message: str) -> WebError:
+    """The refusal of a change the way ``lovia web`` was started rules out;
+    ``lock`` is ``Deployment.workspace_lock()``'s answer."""
+    flag = {"no_workspace": "--no-workspace", "readonly": "--readonly"}[lock]
+    return WebError(403, "workspace_locked", message, hint=f"started with {flag}")
+
+
 def task_chat_read_only() -> WebError:
     """The refusal of a person's message to a subagent's task chat."""
     return WebError(

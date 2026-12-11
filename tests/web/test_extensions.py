@@ -217,6 +217,26 @@ def extension(ctx):
         assert (serve.home / "extensions" / name / "data" / "left").exists() is left
 
 
+@pytest.mark.parametrize("flag", ["--readonly", "--no-workspace"])
+def test_a_locked_server_installs_and_updates_none(
+    serve: Any, tmp_path: Path, flag: str
+) -> None:
+    _place(serve.home, "hello", PAGE.replace("{tool}", "greet"))
+    with _client(serve(flag)) as c:
+        for res in (
+            c.post("/api/extensions", json={"source": str(tmp_path)}),
+            c.post("/api/extensions/hello/update"),
+        ):
+            detail = res.json()["detail"]
+            assert (res.status_code, detail["code"], detail["hint"]) == (
+                403,
+                "workspace_locked",
+                f"started with {flag}",
+            )
+        # Removing one is still the operator's to do.
+        assert c.delete("/api/extensions/hello").status_code == 204
+
+
 def test_no_extensions_loads_none_and_offers_none(serve: Any) -> None:
     _place(serve.home, "hello", PAGE.replace("{tool}", "greet"))
     with _client(serve("--no-extensions")) as c:

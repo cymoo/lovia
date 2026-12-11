@@ -759,6 +759,8 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                     )
             runtime = built_app.state.deps.config_runtime
             _warn_if_remote_capable(host, runtime.deployment)
+            if extensions is not None:
+                extensions.lock = runtime.deployment.workspace_lock()
             if not runtime.configured:
                 notes.append("no model yet — connect one on the page")
             if update.enabled():

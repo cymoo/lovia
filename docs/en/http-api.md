@@ -107,7 +107,7 @@ normalizes all three.
 | `schedule_not_found` | 404 | no such schedule |
 | `model_not_found` | 404 | no such model profile |
 | `mcp_server_not_found` | 404 | no MCP server by that name in Settings |
-| `extension_not_found` | 404 | no installed extension by that id (experimental: installable extensions) |
+| `extension_not_found` | 404 | no installed extension by that id (beta: installable extensions) |
 | `file_not_found` | 404 | no such workspace file or directory |
 | `version_not_found` | 404 | no such version of a file, or one that holds no content (`hint` says why) |
 | `turn_not_found` | 404 | rewind or fork named a user turn the chat doesn't have |
@@ -143,7 +143,7 @@ normalizes all three.
 | `version_damaged` | 409 | a file version's stored copy no longer matches its record: it was changed on disk |
 | `file_moved` | 409 | the path a file version belongs to now leads to another file (a link changed) |
 | `file_changing` | 409 | a restore found the file saved again three times while it worked |
-| `extension_busy` | 409 | another extension install, update or removal is under way (experimental) |
+| `extension_busy` | 409 | another extension install, update or removal is under way (beta) |
 | `attachment_io_error` | 500 | an upload could not be saved in the chat's attachment folder — a full disk, say; the message is what the system said |
 | `launch_failed` | 502 | the system's file manager or editor launcher refused (`open`, `xdg-open`); the message is what it said |
 | `file_too_large` | 413 | over the workspace read or upload limit |
@@ -205,6 +205,7 @@ normalizes all three.
 | `GET /api/skills?agent=` | **UI-internal** (not part of the [stable API](stability.md)): the skills a run sees → `[{name, description}]`, in the prompt index's order: the agent built as the run builds it (a [workspace switch](web-ui.md#workspaces)'s project hooks included), then each `Skills` plugin's catalog with its filter and precedence. `?session_id=` for an existing chat, `?root=` for a draft about to open there |
 | `GET` / `PUT` / `DELETE /api/memory?agent=&layer=&session_id=&root=` | **UI-internal** (not part of the [stable API](stability.md)): read / replace / clear the [Memory notes](memory.md#how-memories-get-written) → `{content, used, budget, layer, scope_key}`. `layer` is `user` (the default: what the agent remembers about the user) or `project` — the project of the chat `session_id` names (its agent's memory, whatever `agent` says), of a draft about to open in `root` (checked like a new chat's), else of the agent's own directory; `scope_key` names that project (`null` for `user`). `PUT` takes `{content}` and answers with the notes as stored. `DELETE` forgets a project for good — its notes and its conversation archive — and answers with the now-empty notes; only with `layer=project` (400 `invalid_request` otherwise). 404 `feature_unavailable` when the agent has no memory, or for `layer=project` when its memory is not kept per project; 400 `invalid_request` when the chat belongs to no project; 404 `session_not_found` |
 | `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI-internal**, serving the CLI's built-in settings UI and not part of the [stable API](stability.md): the CLI's [model configuration](web-ui.md#models-and-switching), [skill directories](web-ui.md#skills), [MCP servers](web-ui.md#mcp-servers) and [assistant settings](web-ui.md#the-assistant). `GET /api/config` and the `models`, `roles` and `test` routes are present when `/api/info` reports `features.chat_model`, the others only when it reports `features.settings`. Keys are write-only (`null` keeps, `""` clears; reads carry `{set, hint}`); MCP `env` and `headers` values read back masked, and a mask sent back unchanged keeps the stored value; `…/secrets` returns one server's values unmasked (Settings' Show secrets), to a local origin or with the token. Writes validate the whole document, persist it, and hot-swap the served agents. `GET /api/config/skills` reports per-directory discovery |
+| `GET`/`POST /api/extensions` · `POST /api/extensions/resolve` · `POST /api/extensions/{id}/update` · `DELETE /api/extensions/{id}` | **UI-internal**, beta (not part of the [stable API](stability.md)): Settings → [Extensions](web-ui.md#extensions-beta) — list (`[{id, version, source, status, error}]`, `status` one of `running` / `error` / `pending` / `removed`), the source as the installer receives it, install, update, remove. Present on a `lovia web` server started without `--no-extensions`; one change at a time (`409 extension_busy`); each takes effect at the next start |
 
 `POST /api/chat` and `/api/chat/stream` take
 `{message, session_id?, agent?, attachments?, context?}`, and `POST /api/schedules`

@@ -121,6 +121,10 @@ These may change in any release:
   `background_cleared` field of `PATCH /api/sessions/{id}`.
 - Voice input, while it is experimental: `POST /api/transcribe`,
   `create_app(transcribe=)` and `lovia.web.transcribe`.
+- Installable extensions, while they are in beta: `lovia.web.extensions`
+  (`Extension`, `ExtensionContext`), the `lovia.web.extensions` entry point
+  group, the `/ext/<id>/` paths, the `/api/extensions` routes, the
+  `<home>/extensions/` layout and `--no-extensions`.
 - Of the CLI: `--reload` and `--reload-dir`, what `--check` prints, the files
   `lovia web init` scaffolds, and the `LOVIA_MAX_UPLOAD_MB`,
   `LOVIA_UPLOAD_ALLOWED_EXT` and `LOVIA_MAX_PROCESS_LOGS_MB` variables.

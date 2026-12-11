@@ -329,6 +329,45 @@ MCP 支持随 `web` 扩展一起安装。服务器保存在 `config.json` 的 `m
 - 在另一台机器上工作的对话也有这些开关：服务器仍然运行在 lovia web 所在的机器上。**对话**分组（不属于任何项目）里的对话跟随**所有项目**。
 - 打开的服务器越少，这个项目的对话每次请求带的工具就越少——每个服务器的工具不管用不用都会发给模型。
 
+## 扩展（Beta）
+
+!!! warning "Beta"
+
+    扩展的写法、安装和运行方式都可能调整；见[稳定性](stability.md#不作承诺)。
+
+扩展是一个 Python 包，给 `lovia web` 加东西：侧栏里的页面、给助手的工具，或接入一个聊天应用（Telegram、Slack、飞书……），让你在那里和助手对话。**设置 → 扩展**可以从下面任何一种来源安装：
+
+| 来源 | 例子 |
+| --- | --- |
+| GitHub 仓库，默认分支或某个 ref | `https://github.com/owner/repo`、`…/repo@v1.0` |
+| 仓库里的一个目录，浏览器地址栏里的样子 | `https://github.com/owner/repo/tree/main/extensions/notes` |
+| PyPI 包名 | `lovia-telegram` |
+| `lovia web` 所在机器上的路径 | 项目目录、`.zip` / `.tar.gz`、`.whl` |
+| pip 认得的其他单个依赖写法 | `git+ssh://git@github.com/owner/private.git` |
+
+- **它以 lovia 自己的身份运行。** 扩展能读你的文件、API key 和聊天记录，没有沙箱。下载前的确认框会显示将要安装的确切来源——只装你信任的。
+- **重启后生效。** 安装、更新、卸载都只改磁盘；下次启动 `lovia web` 时才加载、换上或移除。每个扩展的包装在 `~/.lovia/extensions/<id>/` 里，从不进 lovia 自己的环境；它自己的数据在那里的 `data/`，更新时保留。
+- **加载失败的会被跳过。** 列表里那一行写明原因；服务的其余部分和其他扩展照常启动。`lovia web --no-extensions` 一个也不加载，也不提供安装。
+- 能改设置的人就能装扩展：在回环地址且没有 token 时，是这台机器自己的页面；否则是持有 token 的人。
+
+**写一个扩展。** 包在 entry point 组 `lovia.web.extensions` 里登记一个函数——entry point 的名字就是扩展的 id：
+
+```toml
+[project.entry-points."lovia.web.extensions"]
+reading-list = "lovia_reading_list:extension"
+```
+
+这个函数接收 `ExtensionContext`（`data`：扩展自己的目录；`api`：已登录本服务 [HTTP API](http-api.md) 的 `httpx.AsyncClient`，能读流式响应），返回一个 `Extension`，字段都可选：
+
+| 字段 | 加的是什么 |
+| --- | --- |
+| `static`、`scripts` | 在 `/ext/<id>/static/` 提供的目录，以及页面要加载的其中的 ES module——页面在这里调用 [`lovia.registerView`](web-extensions.md#视图) |
+| `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查 |
+| `lifespan` | 随服务运行：聊天应用的连接放在这里 |
+| `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具 |
+
+[`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
+
 ## 加载自定义 Agent
 
 创建 `app.py`：

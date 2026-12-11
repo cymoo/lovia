@@ -1,4 +1,4 @@
-"""Installable extensions for ``lovia web`` (experimental).
+"""Installable extensions for ``lovia web`` (beta: may still change).
 
 An extension is a Python package that names itself in the
 ``lovia.web.extensions`` entry point group; the entry point is a function

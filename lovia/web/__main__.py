@@ -199,7 +199,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "--no-extensions",
         action="store_true",
         help="load no installed extension, and offer none to install "
-        "(experimental: <home>/extensions)",
+        "(beta: <home>/extensions)",
     )
 
     server = p.add_argument_group("server")

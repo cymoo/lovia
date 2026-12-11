@@ -486,6 +486,62 @@ a switch for *this project*:
   chats — each server's tools are sent to the model whether or not they are
   used.
 
+## Extensions (beta)
+
+!!! warning "Beta"
+
+    How extensions are written, installed and run may still change; see
+    [Stability](stability.md#not-covered).
+
+An extension is a Python package that adds to `lovia web`: pages in the
+sidebar, tools for the assistant, or a connection to a chat app (Telegram,
+Slack, Feishu…) so you can talk to the assistant from there. **Settings →
+Extensions** installs one from any of these:
+
+| Source | Example |
+| --- | --- |
+| A GitHub repository, its default branch or a ref | `https://github.com/owner/repo`, `…/repo@v1.0` |
+| A folder of one, as the browser shows it | `https://github.com/owner/repo/tree/main/extensions/notes` |
+| A PyPI name | `lovia-telegram` |
+| A path on the machine `lovia web` runs on | a project folder, a `.zip` / `.tar.gz`, a `.whl` |
+| Anything else pip takes as one requirement | `git+ssh://git@github.com/owner/private.git` |
+
+- **It runs as lovia itself.** An extension can read your files, API keys
+  and chats; there is no sandbox. The confirmation before the download shows
+  exactly what will be installed — install only from sources you trust.
+- **Restart to apply.** Installing, updating and removing change the disk
+  only; the next start of `lovia web` loads, swaps in or drops it. Each
+  extension's packages go in `~/.lovia/extensions/<id>/`, never in lovia's own
+  environment, and its own data in `data/` there, kept across updates.
+- **One that fails is skipped.** A row says why; the rest of the server, and
+  the other extensions, start as usual. `lovia web --no-extensions` loads
+  none and offers none to install.
+- Anyone who can change Settings can install one: on loopback with no token,
+  this machine's own pages; otherwise whoever holds the token.
+
+**Writing one.** A package names a function in the `lovia.web.extensions`
+entry point group — the entry point's name is the extension's id:
+
+```toml
+[project.entry-points."lovia.web.extensions"]
+reading-list = "lovia_reading_list:extension"
+```
+
+The function receives an `ExtensionContext` (`data`: the extension's own
+directory; `api`: an `httpx.AsyncClient` already signed in to this server's
+[HTTP API](http-api.md), streams included) and returns an `Extension`, every
+field optional:
+
+| Field | What it adds |
+| --- | --- |
+| `static`, `scripts` | A directory served at `/ext/<id>/static/`, and the ES modules in it the page loads — where a page calls [`lovia.registerView`](web-extensions.md#views) |
+| `router` | A FastAPI `APIRouter` at `/ext/<id>/`, behind the same check as the API |
+| `lifespan` | Runs while the server does: a chat app's connection lives here |
+| `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant |
+
+[`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list)
+is a whole one: the assistant saves links with a tool, a page lists them.
+
 ## Serve your own Agent
 
 Create `app.py`:

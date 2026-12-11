@@ -120,7 +120,11 @@ function ExtensionsPane() {
   if (view.name === 'failed') return html`<div class="lv-cfg-error">${view.error}</div>`;
   const { rows } = view;
   return html`
-    <div class="lv-cfg-pane-title">${t('settings.tabExtensions')}</div>
+    <div class="lv-cfg-pane-title lv-ext-title">
+      ${t('settings.tabExtensions')}
+      <span class="lv-badge lv-badge-plain" title=${t('ext.betaNote')}>${t('ext.beta')}</span>
+    </div>
+    <div class="lv-cfg-hint lv-ext-beta">${t('ext.betaNote')}</div>
     ${restartOwed(rows) && html`<${Notice} text=${t('ext.restartNote')} />`}
     <div class="lv-skills-add lv-ext-add">
       <${TextInput}

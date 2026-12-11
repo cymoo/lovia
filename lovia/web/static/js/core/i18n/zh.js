@@ -784,6 +784,8 @@ export const ZH = {
   'settings.tabExtensions': '扩展',
 
   // ---- Settings → Extensions
+  'ext.beta': 'Beta',
+  'ext.betaNote': '扩展功能处于 Beta 阶段，安装和运行方式仍可能调整。',
   'ext.placeholder': 'https://github.com/owner/repo',
   'ext.add': '添加',
   'ext.hint': 'GitHub 仓库、PyPI 包名或本地路径（目录、.zip、.whl）',

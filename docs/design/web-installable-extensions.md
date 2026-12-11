@@ -1,0 +1,358 @@
+# 可安装扩展：从 Settings 给 `lovia web` 加页面和 IM 接入
+
+> 状态：设计稿，**实验性**（可能只留在分支上）· 2026-12-11 · 范围：`lovia/web`（不改 core）
+>
+> 行号指向 v0.9.441（`bf7f0442`）。文中标“已探针验证”的结论，都在当前代码上用脚本跑过；标“按代码阅读”的没有实测。
+
+## 结论
+
+**扩展是一个普通的 Python 包**，用 entry point 声明自己，返回一个四字段的 dataclass。lovia 不为它发明新的行为接口，只做“装到哪、怎么加载”：
+
+| 扩展要做的事 | 用的是哪个已有的接口 | 新增 |
+| --- | --- | --- |
+| 加页面 | 页面脚本里 `lovia.registerView(id, { nav, render })`（[web-extensions.md](../en/web-extensions.md#views)） | 无 |
+| 页面取数据、保存扩展自己的设置 | 扩展自带一个 FastAPI `APIRouter`，页面用 `lovia.fetch('/ext/<id>/…')` 调 | 挂载点 `/ext/<id>/` |
+| IM 收消息、回消息 | 一个 `lifespan` 里的后台任务；和助手说话走 **HTTP API** 的 `POST /api/chat`（[http-api.md](../en/http-api.md#blocking-turns)） | 一个进程内、已带鉴权的 `httpx.AsyncClient` |
+
+也就是说：**页面的契约是 `window.lovia`，服务端的契约是 HTTP API**，两者都已经是文档化的公开接口。扩展机制本身只有一个新模块 `lovia/web/extensions.py`（约 280 行）、`__main__.py` 里约 20 行接线、`app.py` 里 2 行，以及 Settings 的一个标签页（JS 约 220 行）。
+
+三条立场，后文展开：
+
+1. **装到独立目录，不动 lovia 自己的环境**：`pip install --target <home>/extensions/<id>/site`，卸载就是删目录。
+2. **重启生效**：安装、更新、卸载都只改磁盘，下次启动加载。不做热加载。
+3. **不设沙箱，也不假装有**：扩展以 lovia 的身份运行，安装时明说。谁能改 Settings，谁就能装——这和今天添加一个 stdio MCP server 是同一级别的信任。
+
+## 1. 现状核对
+
+先看“能不能不做”。按 AGENTS.md 的“Decline before designing”，逐项核对已有接口：
+
+| 需要 | 现状 | 结论 |
+| --- | --- | --- |
+| 在侧栏加一个页面 | `registerView` + `nav` 已完整：路由、侧栏项、选中态、深链接都由 lovia 管（[lovia.d.ts:174-185](../../lovia/web/static/lovia.d.ts#L174)） | 够用，不加东西 |
+| 让页面加载一个脚本 | `ChatUI(scripts=[...])` 支持“应用上的路径”形式 `"/ext/x.js"`，不需要 `assets` 目录（[ui.py:210-216](../../lovia/web/ui.py#L210)）。脚本加载失败时页面弹提示并照常启动，超过 5 秒不再等 | 够用 |
+| 后台常驻任务 | `default_app(lifespan=)`（[default.py:89](../../lovia/web/default.py#L89)）包在 lovia 自己的 lifespan 外面（[app.py:248](../../lovia/web/app.py#L248)）：先于第一个 run 启动，run 都收尾之后才退出 | 够用 |
+| 从服务端代码发起一轮对话并拿到回答 | `POST /api/chat` 是阻塞的一轮：`{message, session_id}` → `{output, session_id, usage}`，`session_id` 可以由调用方指定（[chat.py:201](../../lovia/web/api/chat.py#L201)），不存在就新建 | 够用；属于 1.0 契约 |
+| 自己加的路由受同一套鉴权保护 | 带 token 时文档让用户自己写 `Depends(require_token(...))`；**没有 token 的本机部署，防 DNS rebinding 的 Host 检查是 `create_app` 里的闭包**（[app.py:680](../../lovia/web/app.py#L680)），外面拿不到 | **缺口**：lovia 要替扩展把路由挂到自己的守卫后面 |
+| 进程内调用 HTTP API | token 只存在 `app.state.lovia_serving`（私有） | **缺口**：给扩展一个已鉴权的客户端 |
+| 不写 Python 胶水就能装上 | 今天要写一个 `myserver:app`，再 `lovia web --app myserver:app` | **缺口**：这就是本设计要补的 |
+
+另外一个事实：**IM 接入今天就能在进程外做**——一个独立程序拿着 token 调 HTTP API 即可，lovia 一行不用改。本设计给 IM 增加的只是“在 Settings 里装上、随 `lovia web` 启停、和页面共用一个包”。
+
+## 2. 方案对比
+
+| 方案 | 评价 |
+| --- | --- |
+| **A. 进程内 Python 包，装到独立目录，重启生效** | 两个能力都能做；全部复用已有接口；卸载干净。代价：没有隔离，扩展崩了能拖垮进程 |
+| B. 进程外 sidecar（像 MCP 那样配一条 `command`，走 HTTP API） | 依赖和崩溃都隔离，IM 很合适。但页面要么由 lovia 反向代理 sidecar 的静态文件和路由，要么另起端口（远程访问时到不了）；还要管子进程的启停、日志、重启。新增的面比 A 大 |
+| C. `pip install` 进 lovia 自己的环境 + entry point 发现 | 代码最少。但会改动 `uv tool` / `pipx` 管理的环境，可能升降 lovia 自己的依赖，卸载留下一堆依赖；任何带这个 entry point 的包都会被自动加载 |
+| D. 纯 JS 扩展（填一个脚本 URL） | 只能做页面，而且页面没有后端；IM 做不了。不满足需求 |
+| E. 在 A 上做热加载 | 加可以做到，但 Python 模块卸不干净，更新和卸载仍然要重启；状态机变复杂，收益只是省一次重启 |
+
+选 A。B 留作以后需要隔离时的方向（见 §9）。
+
+别的工具怎么做，只列影响了选择的几条：
+
+- **Home Assistant（HACS）**：从 GitHub 仓库装自定义集成，进程内运行，装完要重启，依赖按清单 pip 安装。形态和 A 基本一样，说明“GitHub → 进程内 → 重启”是用户能接受的。
+- **VS Code**：扩展拥有扩展宿主进程的全部权限，没有沙箱，靠来源和用户确认。和本设计的信任立场一致。
+- **ComfyUI 的 custom nodes**：`git clone` 加 `pip install` 进主环境，出现过依赖互相破坏和供应链事故。教训是：不动主环境，不做自动更新，不做市场。
+- **MCP**（lovia 已有）：进程外、协议约束。“加工具”这件事它已经覆盖，所以扩展不再管工具（§9）。
+
+## 3. 扩展是什么
+
+### 3.1 作者写的东西
+
+```text
+lovia-hello/
+├── pyproject.toml
+└── lovia_hello/
+    ├── __init__.py
+    └── static/
+        └── hello.js
+```
+
+```toml
+# pyproject.toml
+[project]
+name = "lovia-hello"
+version = "0.1.0"
+dependencies = []            # 第三方依赖写这里；不要写 lovia
+
+[project.entry-points."lovia.web.extensions"]
+hello = "lovia_hello:extension"   # 名字就是扩展 id
+```
+
+entry point 指向一个函数，接收上下文，返回 `Extension`：
+
+```text
+# lovia/web/extensions.py（子模块，按 stability.md 不属于 1.0 契约）
+
+@dataclass(frozen=True)
+class Extension:
+    static: Path | None = None        # 目录，公开服务于 /ext/<id>/static/
+    scripts: Sequence[str] = ()       # static 里的 ES module，页面启动前加载
+    router: APIRouter | None = None   # 挂在 /ext/<id>/，在 lovia 的鉴权守卫之后
+    lifespan: Lifespan | None = None  # 和 FastAPI(lifespan=) 同形：随服务启停
+
+@dataclass(frozen=True)
+class ExtensionContext:
+    data: Path                        # 扩展自己的目录，更新时保留
+    api: httpx.AsyncClient            # 进程内调用本服务的 HTTP API，已带鉴权
+
+def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
+```
+
+四个字段各自对应一个已有接口：`static` / `scripts` 对应 `ChatUI(scripts=)`，`router` 对应 `app.include_router`，`lifespan` 对应 `default_app(lifespan=)`。没有新的概念。
+
+- **id**：entry point 的名字，`[a-z0-9][a-z0-9-]*`，`lovia` 开头的保留——和视图 id 同一条规则。一个发行包在这个组里只能有一个 entry point。
+- **`ctx.api`**：`httpx.AsyncClient`，底下是 `httpx.ASGITransport`，直接调用本进程的 app，不占端口、不走代理，带上了 token。已探针验证：在 lifespan 里 `POST /api/chat` 返回 200 和回答；扩展路由不带 token 返回 401。它**不能流式读取**（`ASGITransport` 等响应结束才返回，`GET /api/events` 永远不返回，已探针验证），所以 v1 的 IM 只用阻塞的 `POST /api/chat`（§5.3）。
+- **`ctx.data`**：`<home>/extensions/<id>/data/`。扩展的设置（比如 bot token）自己存在这里，lovia 的 `config.json` 不为扩展加任何字段。
+
+### 3.2 lovia 加的东西
+
+```text
+<home>/extensions/
+└── hello/
+    ├── extension.json   # {"source": "...", "installed_at": ...}
+    ├── site/            # pip install --target：扩展和它的依赖
+    └── data/            # ctx.data
+```
+
+目录就是注册表：`<home>/extensions/<id>/` 存在即已安装。**不改 `config.json` 的 schema**，分支上装过扩展的 home 切回 main 不受影响。
+
+启动时（只在 `lovia web` 的默认应用路径，[`__main__.py:726`](../../lovia/web/__main__.py#L726)）：
+
+1. 对每个扩展目录：把 `site/` **追加**到 `sys.path` 末尾，用 `importlib.metadata.distributions(path=[site])` 找到它的 entry point，加载并调用 `extension(ctx)`。任何一步抛错：记下错误，跳过这个扩展，服务照常启动。
+2. 把结果合成已有参数交给 `default_app`：`ui=ChatUI(scripts=["/ext/hello/static/hello.js", …])`、`lifespan=`（逐个包一层：某个扩展的 lifespan 启动失败只记错，不影响别的）。
+3. app 建好之后：挂载每个 `static`（公开，和 `/ui/` 一样），`include_router(ext.router, prefix="/ext/<id>", dependencies=[守卫])`，再挂上管理路由（§6）。守卫就是 API 路由用的那一个——带 token 时是 token 检查，否则是本机 Host 检查；为此 `create_app` 把它存到 `_Serving` 上（[app.py:671-697](../../lovia/web/app.py#L671)，2 行）。
+
+`default_app()` 的签名不变，自己写代码嵌入 `default_app` / `create_app` 的人不受影响——他们本来就能在代码里组合这些参数。
+
+### 3.3 新增代码
+
+| 文件 | 内容 | 规模 |
+| --- | --- | --- |
+| `lovia/web/extensions.py`（新） | 两个 dataclass；发现与加载；合成 scripts / lifespan；挂载；安装、更新、卸载；管理路由 | ~280 行 |
+| `lovia/web/__main__.py` | `--no-extensions`；加载并把结果传给 `default_app`；启动横幅里报加载失败 | ~20 行 |
+| `lovia/web/app.py` | 把守卫存到 `_Serving` | 2 行 |
+| `static/js/settings/extensions-pane*.js`（新）、`settings.js`、`api.js`、i18n | Settings → Extensions 标签页 | ~220 行 JS + 约 20 条文案 ×2 |
+| `tests/web/test_extensions.py`（新） | 手写一个 `site/` 目录（包 + `.dist-info/entry_points.txt`）做加载测试，不依赖网络；安装器对 pip 命令行做单测 | ~200 行 |
+| `examples/extensions/` | `hello`（页面）和 `telegram`（IM）两个最小扩展 | ~150 行 |
+
+core 不改，`workspace/` 不改（§7 的一条可选加固除外），没有新的硬依赖（`httpx` 本来就是核心依赖）。
+
+## 4. 能力一：页面
+
+```text
+# lovia_hello/__init__.py
+from pathlib import Path
+from fastapi import APIRouter
+from lovia.web.extensions import Extension
+
+router = APIRouter()
+
+@router.get("/stats")
+async def stats() -> dict[str, int]:
+    return {"visits": 42}
+
+def extension(ctx):
+    return Extension(
+        static=Path(__file__).parent / "static",
+        scripts=["hello.js"],
+        router=router,
+    )
+```
+
+```js
+// lovia_hello/static/hello.js
+const { lovia } = window;
+
+lovia.registerView('hello', {
+  title: 'Hello',
+  nav: { icon: 'list' },
+  async render(el) {
+    const res = await lovia.fetch('/ext/hello/stats');
+    const { visits } = await res.json();
+    el.textContent = `Visits: ${visits}`;
+  },
+});
+```
+
+走一遍：页面启动前导入 `/ext/hello/static/hello.js` → 注册视图，侧栏出现 “Hello” → 点击后 lovia 打开视图 → `lovia.fetch` 自动带上路径前缀和登录处理 → 请求经过 lovia 的守卫到达扩展的路由。子路径部署、深链接、手机抽屉都是 `registerView` 已经处理好的。
+
+约定（不强制，也强制不了——脚本有页面的全部权限）：视图 id、i18n key、CSS 类名都以扩展 id 开头。样式由脚本自己插一个 `<link>`（`lovia.url('/ext/hello/static/hello.css')`），不为它加字段。
+
+## 5. 能力二：IM 接入
+
+### 5.1 形态
+
+IM 扩展是一个 lifespan 里的循环：**主动连出去**收消息（Telegram 长轮询、Slack Socket Mode、飞书的长连接事件订阅），每条消息调一次 `ctx.api.post("/api/chat")`，把 `output` 发回去。
+
+只支持“连出去”的接入方式，是因为它正好是本机 `lovia web` 唯一能用的方式（没有公网地址），而且不需要开放任何不带鉴权的路由。需要公网回调的 webhook 方式不在 v1 里（§9）。
+
+### 5.2 最小例子（Telegram，只用 `httpx`）
+
+```text
+# lovia_telegram/__init__.py
+import asyncio, hashlib, json
+from contextlib import asynccontextmanager, suppress
+import httpx
+from lovia.web.extensions import Extension
+
+def extension(ctx):
+    @asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(poll(ctx))
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    return Extension(lifespan=lifespan)
+
+async def poll(ctx):
+    cfg = json.loads((ctx.data / "config.json").read_text())   # {"token": "...", "allow": [12345]}
+    base = f"https://api.telegram.org/bot{cfg['token']}/"
+    async with httpx.AsyncClient(base_url=base, timeout=70) as tg:
+        offset = 0
+        while True:
+            res = await tg.get("getUpdates", params={"offset": offset, "timeout": 50})
+            for update in res.json()["result"]:
+                offset = update["update_id"] + 1
+                msg = update.get("message") or {}
+                chat = msg.get("chat", {}).get("id")
+                if chat not in cfg["allow"] or not msg.get("text"):
+                    continue                                    # 默认拒绝
+                sid = hashlib.md5(f"telegram:{chat}".encode()).hexdigest()
+                turn = await ctx.api.post(
+                    "/api/chat",
+                    json={"message": msg["text"], "session_id": sid, "workspace_mode": "readonly"},
+                    timeout=None,
+                )
+                text = turn.json()["output"] if turn.is_success else "出错了，稍后再试"
+                await tg.post("sendMessage", json={"chat_id": chat, "text": text})
+```
+
+真实的扩展还要加：出错后退避重连、按会话并发、Markdown 转成 IM 的格式、一个填 token 和白名单的设置页（§4 的做法，写进 `ctx.data`）。这些都是扩展自己的事。
+
+### 5.3 语义：都来自 `POST /api/chat` 已有的行为
+
+| 问题 | 答案 | 依据 |
+| --- | --- | --- |
+| IM 会话对应哪个 chat | 扩展用 IM 会话 id 算出一个固定的 32 位十六进制 `session_id`，不用自己存映射 | 服务端接受调用方给的 id，不存在就新建（[chat.py:201](../../lovia/web/api/chat.py#L201)，已探针验证） |
+| 这些 chat 在网页里看得到吗 | 看得到，就是普通 chat：侧栏里有，能在网页上接着聊、看工具卡片 | 同一个 store |
+| 上一条还没答完，又来一条 | 409 `run_active`；扩展按会话排队，或改用 `/api/chat/inject` | http-api.md “Blocking turns” |
+| 工具要审批怎么办 | 阻塞的一轮没有客户端可问：要审批的调用直接被拒绝。所以 IM 里的助手只能做当前权限模式下不用问的事；例子里新 chat 用 `readonly` | 同上 |
+| 服务关闭时 | lovia 先把 run 收尾（阻塞调用得到 409 `run_cancelled`），然后扩展的 lifespan 才退出 | `_around(outer, inner)`（[app.py:248](../../lovia/web/app.py#L248)） |
+| 看得到“正在输入”、中间进度吗 | v1 看不到：`ctx.api` 不能流式读取（§3.1） | 已探针验证 |
+| 助手能主动往 IM 发消息吗（定时任务的结果等） | v1 不能，只有一问一答 | §9 |
+
+**谁能通过 IM 和助手说话，由扩展的白名单决定，lovia 管不了。** 文档要写明：白名单上的每个人都等于拿到了这台服务的 token。例子默认拒绝。
+
+## 6. 依赖、生命周期、安装 / 更新 / 卸载
+
+### 6.1 依赖
+
+```text
+pip install --target <home>/extensions/.staging-<随机>/site --constraint <当前环境的版本清单> -- <source>
+```
+
+- **安装器**：当前解释器有 pip 就用 `python -m pip`；没有（uv 建的虚拟环境不带 pip，[update.py:84](../../lovia/web/update.py#L84) 已经在处理这个情况，本仓库的 `.venv` 就是）就用 `uv pip install --python <解释器> --target …`；两个都没有，报错并给出提示。已探针验证：`uv pip install --target` 装出的目录能用 `distributions(path=[…])` 找到 entry point。
+- **不动主环境**：`--target` 把扩展和它的全部依赖装进扩展自己的目录。和 lovia 共有的依赖（如 `httpx`）会在那里多一份副本，但 `site/` 排在 `sys.path` 末尾，实际导入的是主环境的那份（已探针验证）。
+- **`--constraint`**：把主环境已装的版本作为约束传进去。这样扩展要求的版本和 lovia 的冲突时，**安装当场失败并说明原因**，而不是装上之后悄悄用了另一个版本。
+- **已知局限**：两个扩展要求同一个第三方库的不同版本时，先加载的赢。实验阶段接受。
+- **`source` 可以是**：`https://github.com/<owner>/<repo>`（可带 `@<ref>`，改写成 GitHub 的归档 zip 地址，所以不需要装 git）；或者 pip 认识的任何单个需求——PyPI 包名、`git+ssh://…`、本地路径。以 `-` 开头或含空白的一律拒绝，并放在 `--` 之后，防止被当成 pip 选项。
+- 装完后在 staging 目录里找 entry point：没有就报“这不是一个 lovia 扩展”并删掉；有就按它的名字原子改名为 `<home>/extensions/<id>/`。
+
+### 6.2 生命周期
+
+| 时刻 | 发生什么 |
+| --- | --- |
+| 启动 | 加载每个扩展，调用 `extension(ctx)`，进入它的 lifespan。失败的记下错误并跳过 |
+| Settings 里保存任何设置 | **和扩展无关**。保存只热替换 agent；扩展不向 agent 贡献任何东西（§9），所以它的路由、页面、后台任务都不动 |
+| 扩展自己的设置变了 | 扩展自己的路由写 `ctx.data`，自己决定要不要重启内部循环 |
+| 安装 / 更新 / 卸载 | 只改磁盘；运行中的进程继续用已加载的代码；Settings 提示“重启 `lovia web` 后生效” |
+| 关闭 | run 收尾之后，退出各扩展的 lifespan |
+| 扩展把启动搞坏了 | `lovia web --no-extensions`：一个也不加载，Settings 里也不能安装 |
+
+失败报告：加载或 lifespan 启动抛错 → 该扩展的状态为 `error`，Settings 里显示错误信息，日志里有完整堆栈，启动横幅加一行。页面脚本加载失败沿用已有的提示。扩展后台任务运行中崩了，是扩展自己的事（建议它在自己的页面上显示状态）；lovia 不做监督和自动重启。
+
+### 6.3 管理路由（UI-internal）
+
+| 路由 | 作用 |
+| --- | --- |
+| `GET /api/extensions` | `[{id, version, source, status, error}]`；`status`：`running` / `error` / `pending`（装了或更新了，等重启）/ `removed`（删了，进程里还在跑） |
+| `POST /api/extensions` `{source}` | 安装。跑 pip，一次只跑一个，超时 10 分钟；失败时返回 pip 输出的最后几行 |
+| `POST /api/extensions/{id}/update` | 用 `extension.json` 里记的 `source` 重装，替换 `site/`，保留 `data/` |
+| `DELETE /api/extensions/{id}` | 删除整个目录，包括 `data/` |
+
+没有扩展功能的服务（`--no-extensions`，或不是 `lovia web` 起的）没有这些路由，页面请求得到 404 就不显示这个标签页——不给 `/api/info` 加字段。
+
+没有“启用 / 停用”开关：排查问题用 `--no-extensions`，不想要就卸载。没有自动更新，没有版本检查。
+
+Windows 上删除正被进程加载的原生模块可能失败；那时把目录标记为待删除，下次启动时清掉。
+
+## 7. 信任与安全
+
+**扩展能做什么：一切。** Python 部分在服务进程里运行，能读 `config.json` 里的 API key、全部聊天记录、这个账号能读的所有文件；JS 部分有页面的全部权限，能以当前用户的身份调用任何 API。不做权限清单，不做沙箱——进程内的 Python 没有办法被约束，写一份权限清单只会让人误以为有保障。
+
+**安装时给用户看什么**：将要交给 pip 的完整来源（改写后的地址），加上一句固定的话——“扩展以 lovia 的身份运行：能读你的文件、API key 和聊天记录。只安装你信任的来源。”确认之后才开始下载。确认必须在下载之前，因为源码包在安装阶段就会执行构建脚本。
+
+**谁可以安装**（建议方案；备选见 §10 第 1 条）：和其他 Settings 写操作一样，过 API 的守卫。
+
+| 部署 | 能否从 Settings 安装 | 理由 |
+| --- | --- | --- |
+| 本机、无 token | 能（请求的 `Host` 必须是本机） | 就是这台机器的主人 |
+| 带 token 的服务 | 能 | 这不是新增的权限：持有 token 的人今天已经能在 Settings → MCP 里添加一条 stdio `command`，那同样是以服务账号执行任意代码（`POST /api/config/mcp` 只过 `guard_write`，[config.py:362](../../lovia/web/api/config.py#L362)、[:869](../../lovia/web/api/config.py#L869)） |
+| `--readonly` | 能 | `--readonly` 约束的是 run 的权限，只锁 `mode` 和 `auto_allow`（[config.py:197](../../lovia/web/api/config.py#L197)）；MCP 也不受它限制（按代码阅读）。要锁扩展用 `--no-extensions` |
+| `--no-extensions` | 不能，也不加载 | 部署方的总开关 |
+| `--app`、代码里的 `default_app()` / `create_app()` | 没有这个功能 | 他们在代码里组合；多用户部署不该让任意登录用户装代码 |
+
+顺带发现一个**已有的**问题，不属于本设计，建议另开 issue：一个 `--readonly --token` 的部署，持 token 的人仍能通过添加 stdio MCP server 执行任意命令（按代码阅读，未实测）。
+
+**扩展目录不能被助手自己改写。** `<home>/extensions/` 里的代码下次启动时会在权限策略之外运行；`trusted` 模式下助手可以写工作区之外的路径，而基线只保护 `~/.lovia/config.*`（[rules.py:201](../../lovia/workspace/rules.py#L201)）。一次提示注入就可能让助手往里面写一个文件，实现“重启后持久化”。可选加固：基线里加一条 `~/.lovia/extensions` 的写入拒绝（1 行，但在 stdlib-only 的 workspace 引擎里，且和 `config.*` 一样只认默认 home）。shell 命令仍然绕得过去——那条防线本来就是建议性的。要不要加见 §10 第 5 条。
+
+其余：
+
+- 扩展的路由都在守卫之后；v1 不提供不带鉴权的路由。静态文件公开，和 `/ui/` 一致，所以别把密钥放进 `static/`。
+- 扩展的路由用的是普通 `APIRoute`，不是 lovia 的 `GuardedRoute`：被拒绝的请求的 body 会先被读进来。扩展想要可以自己设 `route_class`。
+- 更新只在用户点“更新”时发生，装的是来源当时的内容；v1 不固定 commit，不校验签名。
+
+## 8. Settings 界面（草图之前的几句话）
+
+Settings 里多一个 **Extensions** 标签页：
+
+- 顶部一个输入框加“添加”按钮，占位符 `https://github.com/owner/repo`。
+- 点“添加”弹确认框：来源一行，§7 那句警告，“安装 / 取消”。安装中显示进行状态；失败显示 pip 的最后几行。
+- 列表每行：名字、版本、来源、状态（运行中 / 重启后生效 / 加载失败 + 一行原因 / 已卸载，重启后停止），行尾菜单：更新、卸载。
+- 有任何待生效的改动时，顶部一行：“重启 lovia web 后生效”。
+
+扩展自己的设置不在这里，在它自己的页面里。具体样式等草图。
+
+## 9. 明确不做
+
+| 不做 | 原因 |
+| --- | --- |
+| 扩展给助手加工具、插件、hook（`customize` 字段） | 两个需求都用不到。加工具已有 MCP，加能力说明已有 Skills，都能在 Settings 里配。不做还有一个好处：保存设置时扩展完全不用参与。以后要加，是给 `Extension` 加一个字段，`ConfigRuntime.build` 已经会在每次保存后重新应用 `customize`（[runtime.py:195](../../lovia/web/config/runtime.py#L195)） |
+| 热加载 | 见 §2 的 E |
+| 进程内重启按钮 | `os.execv` 在 Windows、容器、进程管理器下各有问题；先让用户自己重启（§10 第 2 条） |
+| 权限清单、沙箱、签名、市场、自动更新 | 做不到名副其实的，就不做 |
+| 不带鉴权的 webhook 路由 | 本机部署收不到公网回调；Telegram、Slack、飞书都有连出去的方式 |
+| 助手主动推送到 IM、流式进度、在 IM 里答审批 | 都需要流式读取事件。要做时有两条路：`ctx.api` 换成真实的本机回环连接，或给 `notify.py` / 生命周期事件开一个 Python 订阅口——等第一个真实的 IM 扩展用过再定 |
+| 扩展之间的依赖、加载顺序 | 按目录名顺序加载，互不依赖 |
+| `config.json` 里的扩展配置 schema、Settings 里自动生成的扩展表单 | 扩展自己的页面和 `ctx.data` 已经够 |
+| 进程外扩展（方案 B） | 等真的需要隔离时再做；到时 IM 类扩展可以原样搬过去，因为它们只依赖 HTTP API |
+| 启用 / 停用开关、固定 commit、版本检查 | `--no-extensions`、卸载、手动更新已覆盖 |
+| 对 `default_app()` 嵌入方开放（`default_app(extensions=)`） | 他们用代码组合；需要时再加一个参数 |
+
+## 10. 需要 Neo 决定的问题
+
+1. **带 token 的服务上，能不能从 Settings 安装？** 建议：能，和 MCP 一致（§7）。备选：只允许“本机、无守卫、`Host` 和 `Origin` 都是本机”（桌面操作的那条规则），其余部署只读显示，由有 shell 的人用 `lovia web ext add <source>` 安装——更保守，多一个 CLI 子命令（约 30 行）。
+2. **重启怎么做？** 建议：v1 只提示用户重启。没有重启按钮，这个功能在体验上是不完整的；要不要现在就做一个，或者接受“装完去终端 Ctrl-C 再起”。
+3. **`customize` 要不要进 v1？** 建议不要（§9）。如果你预期第一批扩展就想加工具，现在加只多几行。
+4. **`ctx.api` 不能流式，v1 接受吗？** 接受的话，IM 只有一问一答，没有进度、没有主动推送、审批一律拒绝。
+5. **要不要在基线里保护 `<home>/extensions`？** 建议要，但它动的是 workspace 引擎的规则包，且只对默认 home 有效。
+6. **名字。** “extension”和页面的“extension scripts”是同一族概念（扩展里就装着扩展脚本），而 core 的 `Plugin` 已被占用，所以选了 `Extension`。entry point 组名 `lovia.web.extensions`、路由前缀 `/ext/<id>/`、目录 `<home>/extensions/` 是否合适。
+7. **IM chat 的默认权限。** 例子里用 `readonly`。要不要由 lovia 规定（比如文档里要求），还是完全交给扩展。
+8. **如果合并进 main**：`lovia.web.extensions` 作为子模块天然不在 1.0 契约里；还需要在 `stability.md` 的“Not covered”里点名、同步两份 README，并把管理路由列为 UI-internal。只留在分支上则都不需要。

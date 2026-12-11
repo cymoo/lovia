@@ -9208,6 +9208,85 @@ body > .lv-toast-container {
   color: var(--lv-ink-2);
   border: 1px solid var(--lv-border);
 }
+.lv-badge-danger {
+  background: var(--lv-danger-soft);
+  color: var(--lv-danger);
+  border: 1px solid var(--lv-danger-border);
+}
+/* Settings → Extensions (settings/extensions-pane-view.js). */
+.lv-ext-add {
+  margin-top: 0;
+}
+.lv-ext-add + .lv-cfg-hint {
+  margin-top: 6px;
+}
+/* The installer's last lines, as it printed them. */
+.lv-ext-error {
+  font-family: var(--lv-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.lv-ext-list {
+  margin-top: 16px;
+}
+/* A row opens nothing: its actions are the menu's. */
+.lv-ext-row,
+.lv-ext-row:hover {
+  cursor: default;
+  border-color: var(--lv-border);
+  box-shadow: none;
+}
+.lv-ext-row .lv-badge {
+  flex: none;
+  white-space: nowrap;
+}
+.lv-ext-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lv-ext-title .lv-badge {
+  text-transform: none;
+}
+.lv-cfg-pane > .lv-ext-title {
+  margin-bottom: 4px;
+}
+.lv-ext-beta {
+  margin-bottom: 12px;
+}
+.lv-ext-version {
+  font-family: var(--lv-mono);
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--lv-muted);
+}
+.lv-ext-reason {
+  color: var(--lv-danger);
+}
+.lv-dialog-body .lv-ext-ask {
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.lv-ext-source {
+  display: block;
+  font-family: var(--lv-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  background: var(--lv-surface-2);
+  border: 1px solid var(--lv-border);
+  border-radius: var(--lv-radius-sm);
+  padding: 8px 11px;
+}
+.lv-dialog-body .lv-ext-warning {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--lv-ink-2);
+}
 .lv-skills-intro {
   margin-bottom: 14px;
   line-height: 1.55;

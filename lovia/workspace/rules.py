@@ -217,8 +217,18 @@ PROTECTED_CONFIG: tuple[PathRule, ...] = tuple(
         reason=f"Writes to {p} change how tools behave.",
     )
     for p in (".git", ".github/workflows", ".vscode", ".husky", ".lovia")
+) + (
+    # Code `lovia web` runs at its next start, outside any policy.
+    PathRule(
+        "~/.lovia/extensions",
+        "deny",
+        ops=frozenset({"write"}),
+        grant=False,
+        reason="Installed extensions run as lovia itself.",
+    ),
 )
-"""Repository and tool configuration: every write asks, none is remembered."""
+"""Repository and tool configuration: every write asks, none is remembered.
+Writes to ``lovia web``'s installed extensions are denied."""
 
 ENV_FILES: tuple[PathRule, ...] = (
     PathRule(

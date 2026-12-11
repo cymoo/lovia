@@ -624,6 +624,34 @@ export const api = {
     }).then(_json),
   // Per-directory discovery report (live filesystem scan) for the pane.
   getSkills: () => request('/api/config/skills').then(_json),
+  // Settings → Extensions (experimental; `lovia web` alone). The list is
+  // [{ id, version, source, status, error }], or null where the server has
+  // no extensions (404). Every change waits for the server's restart.
+  listExtensions: () =>
+    request('/api/extensions').then((res) => (res.status === 404 ? null : _json(res))),
+  // { source }: what the installer would be given — shown before installing.
+  /** @param {string} source */
+  resolveExtension: (source) =>
+    request('/api/extensions/resolve', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ source }),
+    }).then(_json),
+  /** @param {string} source */
+  installExtension: (source) =>
+    request('/api/extensions', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ source }),
+    }).then(_json),
+  /** @param {string} id */
+  updateExtension: (id) =>
+    request(`/api/extensions/${encodeURIComponent(id)}/update`, { method: 'POST' }).then(_json),
+  /** @param {string} id */
+  removeExtension: async (id) => {
+    const res = await request(`/api/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!res.ok) throw await apiError(res);
+  },
   // Settings → MCP. `document` is the pasted mcpServers JSON (parsed); env
   // and header values come back masked, and a mask sent back unchanged keeps
   // what is stored. Each write resolves to the whole (masked) config. With

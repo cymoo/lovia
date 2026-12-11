@@ -97,6 +97,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `schedule_not_found` | 404 | 定时任务不存在 |
 | `model_not_found` | 404 | 模型配置不存在 |
 | `mcp_server_not_found` | 404 | 设置里没有这个名字的 MCP 服务器 |
+| `extension_not_found` | 404 | 没有装这个 id 的扩展（Beta：可安装扩展） |
 | `file_not_found` | 404 | 工作区文件或目录不存在 |
 | `version_not_found` | 404 | 文件没有这个版本，或这个版本没有内容（`hint` 说明原因） |
 | `turn_not_found` | 404 | rewind 或 fork 指定的用户 Turn 不存在 |
@@ -132,6 +133,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `version_damaged` | 409 | 文件版本存下的内容与记录不符：磁盘上的副本被改过 |
 | `file_moved` | 409 | 文件版本对应的路径现在指向了另一个文件（符号链接改了） |
 | `file_changing` | 409 | 还原过程中文件又被保存，连续三次 |
+| `extension_busy` | 409 | 另一个扩展正在安装、更新或卸载（Beta） |
 | `attachment_io_error` | 500 | 上传的文件没能存进对话的附件目录，比如磁盘已满；`message` 是系统的报错 |
 | `launch_failed` | 502 | 系统的文件管理器或编辑器启动工具（`open`、`xdg-open`）拒绝了请求；`message` 是它的报错 |
 | `file_too_large` | 413 | 超过工作区读取或上传上限 |
@@ -193,6 +195,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /api/skills?agent=` | **UI 内部接口**（不属于[稳定 API](stability.md)）：一次 run 能看到的技能 → `[{name, description}]`，顺序同提示词索引：先按 run 的方式构造 agent（包括[工作区切换](web-ui.md#工作区)的项目钩子），再取每个 `Skills` 插件的 catalog，过滤和同名优先级照常生效。已有对话用 `?session_id=`，即将在某目录打开的草稿用 `?root=` |
 | `GET` / `PUT` / `DELETE /api/memory?agent=&layer=&session_id=&root=` | **UI 内部接口**（不属于[稳定 API](stability.md)）：读取 / 替换 / 清空 [Memory Notes](memory.md#记忆如何写入) → `{content, used, budget, layer, scope_key}`。`layer` 取 `user`（默认：Agent 记住的关于用户的内容）或 `project`：`session_id` 指定的对话所在的项目（用的是该对话的 Agent 的记忆，与 `agent` 无关），或即将在 `root` 打开的草稿的项目（按新对话的规则校验），都不带则是 Agent 自己目录的项目；`scope_key` 是这个项目的键（`user` 层为 `null`）。`PUT` 接收 `{content}`，返回实际存下的内容。`DELETE` 彻底忘掉一个项目——它的 Notes 和对话归档，不可恢复——并返回清空后的 Notes；只能用于 `layer=project`（否则 400 `invalid_request`）。Agent 没有记忆、或它的记忆不按项目划分却请求 `layer=project` 时返回 404 `feature_unavailable`；对话不属于任何项目时返回 400 `invalid_request`；对话不存在时返回 404 `session_not_found` |
 | `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI 内部接口**，服务于 CLI 内置的设置界面，不属于[稳定 API](stability.md)：CLI 的[模型配置](web-ui.md#模型配置与切换)、[Skill 目录](web-ui.md#skills)、[MCP 服务器](web-ui.md#mcp-服务器)与[助手的设置](web-ui.md#助手)。`GET /api/config` 以及 `models`、`roles`、`test` 这几条路由在 `/api/info` 报告 `features.chat_model` 时存在，其余的仅当它报告 `features.settings` 时存在。密钥只写不读（`null` 保留、`""` 清除；读取返回 `{set, hint}`）；MCP 的 `env` 和 `headers` 值读取时打码，原样发回的打码值保留已存的值；`…/secrets` 返回单个服务器未打码的值（设置里的“显示密钥”），需本机访问或带令牌。写入会整体校验、持久化并热切换所服务的 Agent。`GET /api/config/skills` 返回逐目录的发现报告 |
+| `GET`/`POST /api/extensions` · `POST /api/extensions/resolve` · `POST /api/extensions/{id}/update` · `DELETE /api/extensions/{id}` | **UI 内部接口**，Beta（不属于[稳定 API](stability.md)）：设置 → [扩展](web-ui.md#扩展beta)——列表（`[{id, version, source, status, error}]`，`status` 为 `running` / `error` / `pending` / `removed`）、安装器实际收到的来源、安装、更新、卸载。仅在未带 `--no-extensions` 启动的 `lovia web` 上存在；一次只做一个（`409 extension_busy`）；都在下次启动时生效 |
 
 `POST /api/chat` 和 `/api/chat/stream` 的请求体为 `{message, session_id?, agent?, attachments?, context?}`，
 `POST /api/schedules` 同样接受 `context`。`context` 是一个不超过 64 KB 的 JSON 对象，即

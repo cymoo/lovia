@@ -45,6 +45,9 @@ export const store = {
   // (features.chat_model): the Models tab, the composer's model chip and the
   // first-run setup. On wherever canConfigure is, and with settings_dir.
   hasModels: false,
+  // The server installs extensions (GET /api/extensions answers): the
+  // Extensions tab. `lovia web` alone, and not with --no-extensions.
+  hasExtensions: false,
   // False only in the CLI's not-yet-configured state — the chat is replaced
   // by the first-run setup until /api/config receives a model.
   configured: true,

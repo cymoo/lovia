@@ -1,0 +1,699 @@
+"""Installable extensions for ``lovia web`` (beta: may still change).
+
+An extension is a Python package that names itself in the
+``lovia.web.extensions`` entry point group; the entry point is a function
+taking an :class:`ExtensionContext` and returning an :class:`Extension`.
+Each of its fields is a seam the app already has: ``static`` + ``scripts``
+are ``ChatUI(scripts=)``, ``router`` is ``app.include_router``, ``lifespan``
+and ``customize`` are ``default_app``'s.
+
+One lives in ``<home>/extensions/<id>/`` — ``site/`` (``pip install
+--target``: the package and its dependencies), ``data/`` (its own, kept
+across updates) and ``extension.json`` (where it came from). The directory
+is the registry. Installing, updating and removing change the disk only:
+the running process keeps what it loaded until it restarts.
+
+Design: ``docs/design/web-installable-extensions.md``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+from collections.abc import AsyncIterator, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass, field
+from importlib.metadata import EntryPoint, distributions
+from pathlib import Path
+from typing import Any, Literal
+
+import httpx
+
+try:
+    from fastapi import APIRouter, Depends, FastAPI
+    from fastapi.staticfiles import StaticFiles
+    from pydantic import BaseModel, Field
+except ImportError as exc:  # pragma: no cover - depends on optional env
+    from ._deps import raise_missing_web_extra
+
+    raise_missing_web_extra(exc)
+
+from ..agent import Agent
+from ..exceptions import UserError
+from .api.routing import GuardedRoute
+from .app import Lifespan
+from .builder import Customize
+from .errors import WebError
+from .ui import ChatUI
+
+log = logging.getLogger("lovia.web.extensions")
+
+GROUP = "lovia.web.extensions"
+#: An extension's id: its entry point's name, and its directory's.
+_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
+_META = "extension.json"
+# A running process imports an extension's code from its directory, maybe
+# lazily: removing and updating never touch that code under it. A removed
+# one is marked, an update waits beside ``site/``; the next start deletes the
+# one and swaps in the other.
+_REMOVED = ".removed"
+_NEXT = "site.next"
+_TIMEOUT = 600.0
+_GITHUB = re.compile(
+    r"https://github\.com/(?P<repo>[\w.-]+/[\w.-]+?)(?:\.git)?"
+    r"(?:/?@(?P<ref>[\w./-]+)|/tree/(?P<tree>[\w.-]+)(?:/(?P<sub>[\w./-]+?))?)?/?"
+)
+_ARCHIVES = (".zip", ".whl", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")
+
+Status = Literal["running", "error", "pending", "removed"]
+
+
+@dataclass(frozen=True)
+class Extension:
+    """What an extension adds to ``lovia web``; every field is optional."""
+
+    static: Path | None = None
+    """A directory served, without authentication, at ``/ext/<id>/static/``."""
+    scripts: Sequence[str] = ()
+    """ES modules in ``static`` the page imports before it starts."""
+    router: APIRouter | None = None
+    """Mounted at ``/ext/<id>/``, behind the guard lovia's own API has."""
+    lifespan: Lifespan | None = None
+    """``FastAPI(lifespan=)``'s shape: entered before the first run, left
+    after the last one ended."""
+    customize: Customize | None = None
+    """``default_app(customize=)``'s: the assistant in, the one to serve out.
+    Runs at start and after every save in Settings."""
+
+
+@dataclass(frozen=True)
+class ExtensionContext:
+    """What lovia hands an extension's entry point."""
+
+    data: Path
+    """The extension's own directory; updates keep it, removing deletes it."""
+    api: httpx.AsyncClient
+    """This server's HTTP API over loopback, already authenticated. Streams
+    (``/api/chat/stream``, ``/api/events``) read as they arrive. Closed when
+    the server stops."""
+
+
+@dataclass
+class _Loaded:
+    """One extension as this process loaded it."""
+
+    id: str
+    version: str = ""
+    source: str = ""
+    installed_at: float | None = None
+    extension: Extension | None = None
+    api: httpx.AsyncClient | None = None
+    error: str | None = None
+    #: By agent name: the assistant and its child are customized apart.
+    customize_errors: dict[str, str] = field(default_factory=dict)
+
+    def problem(self) -> str | None:
+        if self.error is not None:
+            return self.error
+        return next(iter(self.customize_errors.values()), None)
+
+    def fail(self, where: str, exc: BaseException) -> str:
+        said = f"{where}: {type(exc).__name__}: {exc}"
+        log.error("extension %s: %s", self.id, said, exc_info=exc)
+        return said
+
+
+class ExtensionInfo(BaseModel):
+    """A row of ``GET /api/extensions``."""
+
+    id: str
+    version: str
+    source: str
+    status: Status
+    error: str | None = None
+
+
+class SourceIn(BaseModel):
+    source: str = Field(min_length=1, max_length=2000)
+
+
+class SourceOut(BaseModel):
+    source: str
+
+
+# ------------------------------------------------------------------ sources -
+
+
+def resolve_source(source: str) -> str:
+    """``source`` as the installer receives it.
+
+    A GitHub repository page (``https://github.com/owner/repo``, with
+    ``@ref``, or a ``/tree/<ref>/<dir>`` address copied from the browser)
+    becomes its archive's URL, so no git is needed. A path on this machine —
+    a project directory, or a ``.zip`` / ``.tar.gz`` / ``.whl`` — is made
+    absolute. Anything else is one requirement, passed on as it is. Already
+    resolved, it comes back unchanged.
+    """
+    source = source.strip()
+    if not source or source.startswith("-") or any(c.isspace() for c in source):
+        raise UserError(
+            f"not an extension source: {source!r}",
+            hint="give one GitHub repository URL, PyPI name or local path, "
+            "without spaces",
+        )
+    github = _GITHUB.fullmatch(source)
+    if github is not None:
+        ref = github["ref"] or github["tree"] or "HEAD"
+        url = f"https://github.com/{github['repo']}/archive/{ref}.zip"
+        return f"{url}#subdirectory={github['sub']}" if github["sub"] else url
+    if "://" not in source and (
+        source.startswith((".", "~"))
+        or os.sep in source
+        or "/" in source
+        or source.lower().endswith(_ARCHIVES)
+    ):
+        path = Path(source).expanduser()
+        if not path.exists():
+            raise UserError(
+                f"no such file or directory: {source}",
+                hint="a local path is read on the machine lovia web runs on",
+            )
+        return str(path.resolve())
+    return source
+
+
+def _constraints(root: Path) -> str:
+    """The running environment's packages, pinned: an extension that needs
+    another version of one fails to install instead of loading the wrong one.
+    The ``site/`` directories under ``root`` are not the environment."""
+    paths = [p for p in sys.path if not Path(p).is_relative_to(root)]
+    pins: dict[str, str] = {}
+    for dist in distributions(path=paths):
+        name, version = dist.metadata["Name"], dist.version
+        # Only what a requirements file can hold: no odd legacy versions.
+        if (
+            name
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name)
+            and re.fullmatch(r"[0-9][A-Za-z0-9.!+]*", version or "")
+        ):
+            pins.setdefault(name.lower(), f"{name}=={version}")
+    return "".join(f"{pin}\n" for pin in sorted(pins.values()))
+
+
+def install_command(target: Path, constraints: Path, source: str) -> list[str]:
+    """The command that installs ``source`` and its dependencies into
+    ``target``: this interpreter's pip, else uv (whose virtualenvs come
+    without pip). ``source`` follows ``--``: never read as an option."""
+    head: list[str]
+    if importlib.util.find_spec("pip") is not None:
+        head = [sys.executable, "-m", "pip", "install", "--no-input"]
+        head.append("--disable-pip-version-check")
+    elif uv := shutil.which("uv"):
+        head = [uv, "pip", "install", "--python", sys.executable]
+    else:
+        raise UserError(
+            "no installer: this environment has neither pip nor uv",
+            hint=f"add pip with `{sys.executable} -m ensurepip`, or install uv",
+        )
+    return [*head, "--target", str(target), "--constraint", str(constraints)] + [
+        "--",
+        source,
+    ]
+
+
+async def _run(command: list[str]) -> None:
+    proc = await asyncio.create_subprocess_exec(
+        *command,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), _TIMEOUT)
+    except asyncio.TimeoutError:
+        raise UserError(
+            f"the install took over {_TIMEOUT / 60:.0f} minutes and was stopped"
+        ) from None
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+    if proc.returncode:
+        tail = out.decode("utf-8", "replace").strip().splitlines()[-8:]
+        raise UserError("the install failed:\n" + "\n".join(tail))
+
+
+# --------------------------------------------------------------- the disk -
+
+
+def _entry_points(site: Path) -> list[tuple[EntryPoint, str]]:
+    """Each extension entry point installed in ``site``, with its version."""
+    return [
+        (ep, dist.version)
+        for dist in distributions(path=[str(site)])
+        for ep in dist.entry_points
+        if ep.group == GROUP
+    ]
+
+
+def _check_id(name: str) -> None:
+    if not _ID.fullmatch(name) or name.startswith("lovia"):
+        raise UserError(
+            f"not an extension id: {name!r}",
+            hint="the entry point's name is the id: lowercase letters, digits "
+            "and '-', not starting with 'lovia'",
+        )
+
+
+def _meta(directory: Path) -> dict[str, Any]:
+    try:
+        found = json.loads((directory / _META).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _installed(root: Path) -> dict[str, Path]:
+    """The extensions on disk, by id, in load order."""
+    if not root.is_dir():
+        return {}
+    return {
+        d.name: d
+        for d in sorted(root.iterdir())
+        if d.is_dir()
+        and _ID.fullmatch(d.name)
+        and not d.name.startswith("lovia")
+        and not (d / _REMOVED).exists()
+    }
+
+
+def api_base_url(host: str, port: int) -> str:
+    """Where ``ctx.api`` reaches a server bound to ``host``: a wildcard bind
+    over loopback, a named address as it is. No ``--root-path`` prefix: the
+    proxy strips it, and the server routes without it."""
+    target = {"0.0.0.0": "127.0.0.1", "::": "::1", "": "127.0.0.1"}.get(host, host)
+    return f"http://[{target}]:{port}" if ":" in target else f"http://{target}:{port}"
+
+
+class _Files(StaticFiles):
+    """An extension's ``static``: revalidated on every load, so an update
+    shows after the restart, not after the browser's cache lets go."""
+
+    async def get_response(self, path: str, scope: Any) -> Any:
+        response = await super().get_response(path, scope)
+        if getattr(response, "status_code", None) in (200, 304):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+class Extensions:
+    """The extensions of one home: what this process loaded, and the
+    directory behind it.
+
+    ``lovia web`` builds one before the app (:meth:`load`), hands
+    :meth:`app_options` to ``default_app`` and mounts the rest on the app it
+    gets back (:meth:`mount`).
+    """
+
+    def __init__(self, home: Path, *, base_url: str, token: str | None = None) -> None:
+        self.root = Path(home) / "extensions"
+        self._base_url = base_url
+        self._token = token
+        self.loaded: dict[str, _Loaded] = {}
+        # One install, update or removal at a time.
+        self._busy = asyncio.Lock()
+
+    # --------------------------------------------------------------- loading -
+
+    def load(self) -> Extensions:
+        """Load every installed extension; one that fails is recorded and
+        skipped. First applies the removals and updates made since the last
+        start, and clears what an interrupted install left."""
+        if self.root.is_dir():
+            for entry in self.root.iterdir():
+                if entry.name.startswith(".") or (entry / _REMOVED).exists():
+                    shutil.rmtree(entry, ignore_errors=True)
+        for name, directory in _installed(self.root).items():
+            if (directory / _NEXT).is_dir():
+                shutil.rmtree(directory / "site", ignore_errors=True)
+                try:
+                    os.replace(directory / _NEXT, directory / "site")
+                except OSError as exc:  # site/ not fully gone: try next start
+                    log.error("extension %s: update not applied: %s", name, exc)
+            self.loaded[name] = self._load(name, directory)
+        return self
+
+    def _load(self, name: str, directory: Path) -> _Loaded:
+        meta = _meta(directory)
+        item = _Loaded(
+            id=name,
+            source=str(meta.get("source") or ""),
+            installed_at=meta.get("installed_at"),
+        )
+        try:
+            site = directory / "site"
+            found = [(ep, v) for ep, v in _entry_points(site) if ep.name == name]
+            if not found:
+                raise UserError(f"no {GROUP} entry point named {name!r} in {site}")
+            entry_point, item.version = found[0]
+            # Last: what lovia itself runs on wins over an extension's copy.
+            if str(site) not in sys.path:
+                sys.path.append(str(site))
+            factory = entry_point.load()
+            data = directory / "data"
+            data.mkdir(exist_ok=True)
+            item.api = self._client()
+            extension = factory(ExtensionContext(data=data, api=item.api))
+            if not isinstance(extension, Extension):
+                raise UserError(
+                    f"{entry_point.value} returned {type(extension).__name__}, "
+                    "not an Extension"
+                )
+            if extension.scripts and extension.static is None:
+                raise UserError("scripts are files in static, and static is not set")
+            if extension.static is not None and not Path(extension.static).is_dir():
+                raise UserError(f"static is not a directory: {extension.static}")
+            item.extension = extension
+        except Exception as exc:  # an extension's code: anything can leave it
+            item.error = item.fail("load", exc)
+        return item
+
+    def _client(self) -> httpx.AsyncClient:
+        headers = {"Authorization": f"Bearer {self._token}"} if self._token else None
+        return httpx.AsyncClient(
+            base_url=self._base_url,
+            headers=headers,
+            # A turn or an event stream is quiet for as long as it takes.
+            timeout=httpx.Timeout(None, connect=10.0),
+            # Loopback is never the system proxy's to carry.
+            trust_env=False,
+            # The lifespan runs before the socket listens: a background
+            # task's first requests retry the connection, backing off.
+            transport=httpx.AsyncHTTPTransport(retries=5),
+        )
+
+    def _running(self) -> list[tuple[_Loaded, Extension]]:
+        return [
+            (item, item.extension)
+            for item in self.loaded.values()
+            if item.extension is not None and item.error is None
+        ]
+
+    def failures(self) -> list[str]:
+        """The ids that did not load, for the start banner."""
+        return [item.id for item in self.loaded.values() if item.problem()]
+
+    # ----------------------------------------------------- default_app's -
+
+    def app_options(self) -> dict[str, Any]:
+        """``default_app``'s ``ui``, ``lifespan`` and ``customize``."""
+        scripts = [
+            f"/ext/{item.id}/static/{script.lstrip('/')}"
+            for item, extension in self._running()
+            for script in extension.scripts
+        ]
+        return {
+            "ui": ChatUI(scripts=scripts),
+            "lifespan": self._lifespan,
+            "customize": self._customize(),
+        }
+
+    @asynccontextmanager
+    async def _lifespan(self, app: FastAPI) -> AsyncIterator[None]:
+        async with AsyncExitStack() as stack:
+            for item in self.loaded.values():
+                if item.api is not None:
+                    stack.push_async_callback(item.api.aclose)
+            for item, extension in self._running():
+                if extension.lifespan is not None:
+                    await stack.enter_async_context(_contained(item, extension, app))
+            yield
+
+    def _customize(self) -> Customize | None:
+        """Every extension's ``customize``, in load order. One that raises or
+        returns an agent that cannot serve is skipped and marked: a save in
+        Settings never fails because of an extension."""
+        if not any(extension.customize for _, extension in self._running()):
+            return None
+
+        def customize(agent: Agent[Any]) -> Agent[Any]:
+            for item, extension in self._running():
+                if extension.customize is None:
+                    continue
+                try:
+                    out = extension.customize(agent)
+                    _check_agent(agent, out)
+                except Exception as exc:  # an extension's code
+                    item.customize_errors[agent.name] = item.fail("customize", exc)
+                    continue
+                item.customize_errors.pop(agent.name, None)
+                agent = out
+            return agent
+
+        return customize
+
+    # ------------------------------------------------------------ mounting -
+
+    def mount(self, app: FastAPI) -> None:
+        """Serve each extension's ``static`` (public, like ``/static``) and
+        ``router`` (behind the API's guard), and the management routes."""
+        guard = [Depends(app.state.lovia_serving.guard)]
+        for item, extension in self._running():
+            try:
+                if extension.static is not None:
+                    app.mount(
+                        f"/ext/{item.id}/static",
+                        _Files(directory=str(extension.static)),
+                        name=f"ext-{item.id}",
+                    )
+                if extension.router is not None:
+                    app.include_router(
+                        extension.router, prefix=f"/ext/{item.id}", dependencies=guard
+                    )
+            except Exception as exc:  # an extension's router
+                item.error = item.fail("mount", exc)
+        app.include_router(self._router(), dependencies=guard)
+
+    def _router(self) -> APIRouter:
+        router = APIRouter(prefix="/api/extensions", route_class=GuardedRoute)
+
+        @router.get("", response_model=list[ExtensionInfo])
+        async def list_extensions() -> list[ExtensionInfo]:
+            return self.list()
+
+        @router.post("/resolve", response_model=SourceOut)
+        async def resolve(body: SourceIn) -> SourceOut:
+            # What the confirmation shows, before anything is downloaded.
+            try:
+                return SourceOut(source=resolve_source(body.source))
+            except UserError as exc:
+                raise WebError.from_exc(400, "invalid_request", exc) from exc
+
+        @router.post("", response_model=ExtensionInfo, status_code=201)
+        async def install(body: SourceIn) -> ExtensionInfo:
+            return self._info(await self._changing(self.install(body.source)))
+
+        @router.post("/{name}/update", response_model=ExtensionInfo)
+        async def update(name: str) -> ExtensionInfo:
+            self._known(name)
+            return self._info(await self._changing(self.update(name)))
+
+        @router.delete("/{name}", status_code=204)
+        async def remove(name: str) -> None:
+            self._known(name)
+            await self._changing(self.remove(name))
+
+        return router
+
+    def _known(self, name: str) -> None:
+        if name not in _installed(self.root):
+            raise WebError(
+                404, "extension_not_found", f"no extension {name!r} is installed"
+            )
+
+    async def _changing(self, change: Any) -> Any:
+        if self._busy.locked():
+            change.close()
+            raise WebError(
+                409,
+                "extension_busy",
+                "another extension is being installed",
+                hint="wait for it to finish",
+            )
+        async with self._busy:
+            try:
+                return await change
+            except UserError as exc:
+                raise WebError.from_exc(400, "invalid_request", exc) from exc
+
+    # ------------------------------------------------------------- listing -
+
+    def list(self) -> list[ExtensionInfo]:
+        """Every extension on disk or still running, by id."""
+        on_disk = _installed(self.root)
+        return [self._info(name, on_disk) for name in sorted({*on_disk, *self.loaded})]
+
+    def _info(self, name: str, on_disk: dict[str, Path] | None = None) -> ExtensionInfo:
+        on_disk = _installed(self.root) if on_disk is None else on_disk
+        item = self.loaded.get(name)
+        if name not in on_disk:
+            assert item is not None
+            return ExtensionInfo(
+                id=name, version=item.version, source=item.source, status="removed"
+            )
+        meta = _meta(on_disk[name])
+        if item is not None and meta.get("installed_at") == item.installed_at:
+            problem = item.problem()
+            return ExtensionInfo(
+                id=name,
+                version=item.version,
+                source=item.source,
+                status="error" if problem else "running",
+                error=problem,
+            )
+        # Installed or updated since the start: what the next start loads.
+        site = on_disk[name] / _NEXT
+        if not site.is_dir():
+            site = on_disk[name] / "site"
+        versions = [v for ep, v in _entry_points(site)]
+        return ExtensionInfo(
+            id=name,
+            version=versions[0] if versions else "",
+            source=str(meta.get("source") or ""),
+            status="pending",
+        )
+
+    # ---------------------------------------------- install, update, remove -
+
+    async def _staged(self, source: str) -> tuple[Path, str]:
+        """Install ``source`` into a staging directory; its path and the id
+        of the extension found there. The caller removes the directory."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.root))
+        try:
+            constraints = staging / "constraints.txt"
+            constraints.write_text(_constraints(self.root), "utf-8")
+            await _run(install_command(staging / "site", constraints, source))
+            constraints.unlink()
+            names = [ep.name for ep, _ in _entry_points(staging / "site")]
+            if len(names) != 1:
+                raise UserError(
+                    "not a lovia extension: "
+                    + ("it declares several" if names else "it declares none"),
+                    hint=f'an extension has one entry point in the "{GROUP}" group',
+                )
+            _check_id(names[0])
+            (staging / _META).write_text(
+                json.dumps({"source": source, "installed_at": time.time()}), "utf-8"
+            )
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        return staging, names[0]
+
+    async def install(self, source: str) -> str:
+        """Install the extension at ``source``; its id. Loaded at the next
+        start."""
+        staging, name = await self._staged(resolve_source(source))
+        try:
+            target = self.root / name
+            if (target / _REMOVED).exists():
+                if name in self.loaded:
+                    raise UserError(
+                        f"{name} was removed but still runs until lovia web restarts",
+                        hint="restart lovia web, then install it again",
+                    )
+                shutil.rmtree(target, ignore_errors=True)
+            if target.exists():
+                raise UserError(
+                    f"{name} is already installed",
+                    hint="update it, or remove it first",
+                )
+            (staging / "data").mkdir()
+            os.replace(staging, target)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        return name
+
+    async def update(self, name: str) -> str:
+        """Install ``name`` again from where it came: a new ``site/`` at the
+        next start, the same ``data/``."""
+        target = self.root / name
+        source = _meta(target).get("source")
+        if not source:
+            raise UserError(
+                f"{name} has no recorded source",
+                hint="remove it and install it again",
+            )
+        staging, found = await self._staged(str(source))
+        try:
+            if found != name:
+                raise UserError(f"{source} now holds the extension {found!r}")
+            shutil.rmtree(target / _NEXT, ignore_errors=True)  # an earlier update
+            os.replace(staging / "site", target / _NEXT)
+            os.replace(staging / _META, target / _META)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        return name
+
+    async def remove(self, name: str) -> str:
+        """Delete ``name``, its data included: now if this process never
+        loaded it, else at the next start."""
+        target = self.root / name
+        if name not in self.loaded:
+            try:
+                shutil.rmtree(target)
+                return name
+            except OSError:  # Windows: a file something still holds open
+                pass
+        (target / _REMOVED).touch()
+        return name
+
+
+@asynccontextmanager
+async def _contained(
+    item: _Loaded, extension: Extension, app: FastAPI
+) -> AsyncIterator[None]:
+    """``extension``'s lifespan, kept to itself: a failure entering or
+    leaving it is recorded, and the server and the other extensions go on."""
+    assert extension.lifespan is not None
+    try:
+        context = extension.lifespan(app)
+        await context.__aenter__()
+    except Exception as exc:  # an extension's code
+        item.error = item.fail("lifespan", exc)
+        yield
+        return
+    try:
+        yield
+    finally:
+        try:
+            await context.__aexit__(None, None, None)
+        except Exception as exc:  # an extension's code
+            item.fail("lifespan exit", exc)
+
+
+def _check_agent(given: Agent[Any], out: Any) -> None:
+    """Refuse a customized agent no run could start on."""
+    if not isinstance(out, Agent) or out.name != given.name:
+        raise UserError(
+            f"customize must return the agent it was given, as {given.name!r}",
+            hint="return agent.clone(...) with the changes, keeping its name",
+        )
+    for kind, names in (
+        ("tool", [t.name for t in out.tools]),
+        ("plugin", [p.name for p in out.plugins]),
+    ):
+        twice = sorted({n for n in names if names.count(n) > 1})
+        if twice:
+            raise UserError(f"{kind} name already taken: {', '.join(twice)}")
+
+
+__all__ = ["Extension", "ExtensionContext", "Extensions"]

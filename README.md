@@ -123,6 +123,10 @@ still running in the background: two tasks and two commands.*
   (or cutting its current step to read the steer now), attachments, scheduled runs, long-term memory you can edit, and a
   search that finds a chat by what was said in it. A run keeps
   going when you close the tab; Stop ends a running command at once.
+- **Extensions (beta).** Settings → Extensions installs one from a GitHub
+  repository, a PyPI name or a local path. An extension can add pages, give
+  the assistant tools, or connect a chat app. It runs as lovia itself, so
+  install only ones you trust.
 
 It keeps everything in `~/.lovia` — those earlier versions of files too —
 never in your repository; the Agent's scratch files go in the system's temp

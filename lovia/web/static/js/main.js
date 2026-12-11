@@ -320,6 +320,15 @@ window.lovia = lovia;
     store.serverInfo = info;
     store.canConfigure = !!info.features?.settings;
     store.hasModels = !!info.features?.chat_model;
+    // Asked only where Settings edits the server: no other serves the route.
+    if (store.canConfigure) {
+      api.listExtensions().then(
+        (rows) => {
+          store.hasExtensions = rows !== null;
+        },
+        () => {},
+      );
+    }
     store.configured = info.configured !== false;
     initUpdateNotice(info, () => openSettings('about'));
     // The model chip + first-run setup; a no-op unless Settings configures models.

@@ -5,7 +5,8 @@
 // has it). The server's, shared by everyone on it: Models where it reports
 // features.chat_model, and Assistant, Skills, MCP, Web search, Voice input
 // where it reports features.settings (config.json through config.js,
-// assistant-pane-view.js, mcp-config.js, voice-pane-view.js). Then About.
+// assistant-pane-view.js, mcp-config.js, voice-pane-view.js), and Extensions
+// where it installs them (extensions-pane-view.js). Then About.
 // Drawn with Preact; what it decides is settings-model.js's.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
@@ -27,6 +28,7 @@ import { buildModelsPane } from './models-pane-view.js';
 import { buildAssistantPane } from './assistant-pane-view.js';
 import { mcpPane } from './mcp-config.js';
 import { buildVoicePane } from './voice-pane-view.js';
+import { buildExtensionsPane } from './extensions-pane-view.js';
 import { hasMemory, memoryPane } from './memory.js';
 import { buildAppearancePane, initAppearance } from './appearance-pane-view.js';
 import { enterHint, proxyPick, startTab, tabGroups, tabLabel } from './settings-model.js';
@@ -361,7 +363,7 @@ function SettingsShell({ groups, start, onClose }) {
 
 /**
  * Open the Settings dialog on a given tab.
- * @param {'general' | 'appearance' | 'memory' | 'models' | 'assistant' | 'skills' | 'mcp' | 'search' | 'voice' | 'about'} [initialTab]
+ * @param {'general' | 'appearance' | 'memory' | 'models' | 'assistant' | 'skills' | 'mcp' | 'search' | 'voice' | 'extensions' | 'about'} [initialTab]
  * @param {{ root?: string }} [opts] Open Memory and MCP on this directory's project.
  */
 export function openSettings(initialTab = 'general', opts = {}) {
@@ -381,9 +383,15 @@ export function openSettings(initialTab = 'general', opts = {}) {
           voice: buildVoicePane,
         }
       : {}),
+    ...(store.hasExtensions ? { extensions: buildExtensionsPane } : {}),
     about: buildAboutPane,
   };
-  const ids = tabGroups({ memory, models: store.hasModels, configure: store.canConfigure });
+  const ids = tabGroups({
+    memory,
+    models: store.hasModels,
+    configure: store.canConfigure,
+    extensions: store.hasExtensions,
+  });
   const groups = ids.map((group) => group.map((id) => ({ id, label: t(tabLabel(id)), build: builds[id] })));
 
   /** @type {HTMLDialogElement | null} */

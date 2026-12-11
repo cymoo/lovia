@@ -83,7 +83,10 @@ def _hoist_optional(annotation: object) -> object:
     if get_origin(inner) is not Annotated:
         return annotation
     base, *meta = get_args(inner)
-    return Annotated[(Optional[base], *meta)]
+    # Bound to a name, not inlined as ``Annotated[(x, *meta)]``: recent mypy
+    # can't tell that 3.10-valid form from 3.11's ``X[a, *b]`` and rejects it.
+    params = (Optional[base], *meta)
+    return Annotated[params]
 
 
 def _normalize_annotation(annotation: object) -> object:
@@ -103,7 +106,8 @@ def _normalize_annotation(annotation: object) -> object:
             new_meta.append(Field(description=item))
         else:
             new_meta.append(item)
-    return Annotated[(base, *new_meta)]
+    params = (base, *new_meta)  # bound to a name for mypy, see _hoist_optional
+    return Annotated[params]
 
 
 def _iter_arg_params(

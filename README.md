@@ -125,7 +125,8 @@ still running in the background: two tasks and two commands.*
   going when you close the tab; Stop ends a running command at once.
 - **Extensions (beta).** Settings → Extensions installs one from a GitHub
   repository, a PyPI name or a local path. An extension can add pages, give
-  the assistant tools, or connect a chat app. It runs as lovia itself, so
+  the assistant tools, connect a chat app, or make model calls of its own on
+  the configured model. It runs as lovia itself, so
   install only ones you trust.
 
 It keeps everything in `~/.lovia` — those earlier versions of files too —

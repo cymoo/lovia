@@ -51,6 +51,7 @@ from .config import (
     DEFAULT_AGENT_ID,
     DEFAULT_HOME,
     AssistantConfig,
+    Connection,
     ModelProfile,
     SearchConfig,
     WebConfig,
@@ -257,6 +258,13 @@ def resolve_aux_model(profile: ModelProfile | None) -> Provider | None:
     not take the whole server down — it logs and falls back instead.
     """
     if profile is None:
+        return None
+    if missing := Connection.from_profile(profile).missing():
+        log.warning(
+            "aux model %r has no %s; falling back to the agent's own model",
+            profile.model,
+            " or ".join(missing),
+        )
         return None
     try:
         return provider_from_string(

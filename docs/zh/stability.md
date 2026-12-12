@@ -98,6 +98,8 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
   `ExtensionContext`）、entry point 组 `lovia.web.extensions`、`/ext/<id>/` 路径、
   `/api/extensions` 路由、`<home>/extensions/` 的目录结构和 `--no-extensions`；以及
   `window.lovia.preact`，它随页面所用 Preact 的大版本变化。
+- 仍处于 Beta 阶段的[聊天桥](web-bridges.md)：`lovia.web.bridge`（`Bridge`、`File`、`Text`、
+  `Ask`、`Notice`、`Typing`）以及它保存的 `bridge.json`。
 - 仍处于 Beta 阶段的「打开到某条消息」：`lovia.openChat` 的 `entry` 选项、搜索结果的 `entry`，
   以及 `GET /api/sessions/{id}` 中消息的 `at`。
 - CLI 的这几项：`--reload` 和 `--reload-dir`、`--check` 输出的文字、`lovia web init` 生成的文件，

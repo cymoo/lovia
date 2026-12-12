@@ -533,9 +533,10 @@ class SQLiteSession(SQLiteStore, Session):
         and only among ``session_ids`` if given.
 
         Each match carries a snippet around the match in its latest such
-        entry, and where that entry is (``run_id``, ``index``). Tool calls and results, reasoning, system prompts and image
-        data are not searched. No index: runs are scanned newest first and
-        the scan stops at ``limit`` sessions.
+        entry, and where that entry is (``run_id``, ``index``). Tool calls
+        and results, reasoning, system prompts and image data are not
+        searched. No index: runs are scanned newest first and the scan stops
+        at ``limit`` sessions.
         """
         _validate_search_args(limit)
         wanted = set(session_ids) if session_ids is not None else None

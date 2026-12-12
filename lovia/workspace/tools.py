@@ -26,7 +26,7 @@ from typing import Annotated, Any, Awaitable, Literal, cast
 from pydantic import Field
 
 from ..approvals import Verdict, merge_verdicts
-from ..exceptions import ToolError
+from ..exceptions import ToolError, UserError
 from ..parts import ContentPart, ImagePart, TextPart, image_mime, sniff_image_mime
 from ..run_context import RunContext
 from ..tools.base import PermissionFn, output_limit, tool
@@ -93,6 +93,12 @@ def path_permission(*ops: Literal["read", "write"]) -> PermissionFn:
     a confusing denial. With a live workspace but malformed args or a broken
     policy, fail closed: ask rather than run unjudged.
     """
+    if not ops or not set(ops) <= {"read", "write"}:
+        # No op would allow every call: refuse it where the tool is defined.
+        raise UserError(
+            f"path_permission() takes 'read' and/or 'write', got {ops!r}",
+            hint='e.g. path_permission("read") for a tool that reads its path',
+        )
 
     def _permission(
         args: dict[str, Any], ctx: RunContext[Any]

@@ -7,10 +7,16 @@ from dataclasses import replace
 
 import pytest
 
-from lovia import Agent, Runner, events, tool
+from lovia import Agent, RunContext, Runner, events, tool
 from lovia.exceptions import UserError
 from lovia.plugins import PluginInstance
-from lovia.workspace import CommandRule, Workspace, WorkspacePolicy
+from lovia.workspace import (
+    CommandRule,
+    PathRule,
+    Workspace,
+    WorkspacePolicy,
+    path_permission,
+)
 from lovia.workspace.workspace import WorkspaceSessionBinding, setup_workspace
 from tests.scripted_provider import ScriptedProvider, call, text
 
@@ -450,6 +456,83 @@ async def test_outside_read_rejected_reports_denial(tmp_path) -> None:
     result = await handle.result()
     tool_msg = next(m for m in result.messages if m.role == "tool")
     assert "outside data" not in tool_msg.content
+
+
+def _sender(sent: list[str]):
+    """A custom tool that reads its ``path`` to send it somewhere."""
+
+    @tool(permission=path_permission("read"))
+    async def send_file(ctx: RunContext, path: str) -> str:
+        """Send a file to the user."""
+        sent.append((await ctx.workspace.read_text(path)).content)
+        return "sent"
+
+    return send_file
+
+
+@pytest.mark.asyncio
+async def test_path_permission_asks_before_a_custom_tool_reads_outside(
+    tmp_path,
+) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    shared = tmp_path / "shared.txt"
+    shared.write_text("outside data", encoding="utf-8")
+    sent: list[str] = []
+    provider = ScriptedProvider(
+        [call("send_file", {"path": str(shared)}, call_id="s"), text("done")]
+    )
+    agent = Agent(
+        name="coder",
+        model=provider,
+        tools=[_sender(sent)],
+        plugins=[Workspace.local(str(root), policy=_asks_outside())],
+    )
+
+    handle = Runner.stream(agent, "send me the shared file")
+    asked = []
+    async for ev in handle:
+        if isinstance(ev, events.ApprovalRequired):
+            asked.append(ev.call.name)
+            assert ev.reason  # the policy's own, as for read_file
+            ev.approve()
+    await handle.result()
+    assert asked == ["send_file"]
+    assert sent == ["outside data"]
+
+
+@pytest.mark.asyncio
+async def test_path_permission_denies_before_a_custom_tool_runs(tmp_path) -> None:
+    (tmp_path / ".env").write_text("SECRET=1", encoding="utf-8")
+    sent: list[str] = []
+    provider = ScriptedProvider(
+        [call("send_file", {"path": ".env"}, call_id="s"), text("understood")]
+    )
+    agent = Agent(
+        name="coder",
+        model=provider,
+        tools=[_sender(sent)],
+        plugins=[
+            Workspace.local(
+                str(tmp_path),
+                mode="trusted",
+                path_rules=(PathRule(".env", "deny", reason="secrets stay here"),),
+            )
+        ],
+    )
+
+    result = await Runner.run(agent, "send me .env")
+
+    tool_msg = next(m for m in result.messages if m.role == "tool")
+    # Refused before the tool ran, not by the session inside it.
+    assert tool_msg.content == "Tool send_file was denied by policy: secrets stay here"
+    assert sent == []
+
+
+@pytest.mark.parametrize("ops", [(), ("exec",), ("read", "delete")])
+def test_path_permission_refuses_unknown_ops(ops) -> None:
+    with pytest.raises(UserError, match="'read' and/or 'write'"):
+        path_permission(*ops)
 
 
 @pytest.mark.asyncio

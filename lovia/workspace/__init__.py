@@ -24,6 +24,7 @@ from .errors import (
 )
 from .policy import CommandRule, PathRule, WorkspacePolicy
 from .rules import DEFAULT_BASELINE, DEV_TOOLS, IRREVERSIBLE, READ_ONLY
+from .tools import path_permission
 from .types import WorkspaceLimits
 from .workspace import LocalWorkspace, Workspace, workspace_of
 
@@ -47,5 +48,6 @@ __all__ = [
     "WorkspaceError",
     "WorkspaceLimits",
     "WorkspacePolicy",
+    "path_permission",
     "workspace_of",
 ]

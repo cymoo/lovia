@@ -40,6 +40,7 @@ Choose safeguards from the Tool's behavior:
 | Safe to call again after a crash (reads, lookups) | `idempotent=True` |
 | Its result is the finished answer (a clause, a report) | `return_direct=True` |
 | Charges, sends, deletes, or other sensitive effects | `permission="ask"` |
+| Reads or writes a workspace `path` | [`permission=path_permission("read")`](workspace.md#as-a-library-and-from-custom-tools) |
 | May return a large payload | `max_output_chars=` |
 
 ## Schema derivation

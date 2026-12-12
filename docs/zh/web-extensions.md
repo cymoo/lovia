@@ -312,8 +312,8 @@ lovia.registerView('dashboard', {
   和 `lovia.closeView()` 都会关闭视图。`lovia.send` 不会：消息照常发到下面的对话。视图打开期间
   如果对话开始等用户（审批、提问），页面会提示。在手机上，打开视图或对话都会收起侧栏抽屉。
 - **显示什么。** 顶栏保留，显示视图的标题和你在 `topbar_actions` 里放的内容；属于对话的部分会隐藏。
-  视图画在 `[data-part="view"]` 里，可以给它加样式。它给内容留了内边距（左右 20px，和顶栏一样），
-  文字正好从顶栏标题下方开始；要贴边的视图（地图、宽表格）用
+  视图画在 `[data-part="view"]` 里，可以给它加样式。它给内容留了内边距：左右 20px，和顶栏一样，
+  文字正好从顶栏标题下方开始；底部 40px，视图滚到底时内容不会贴着窗口边缘。要贴边的视图（地图、宽表格）用
   `[data-part="view"] { padding: var(--lv-topbar-h) 0 0; }` 去掉它。`sidebar_nav` 里指向当前视图的链接带有
   `aria-current="page"`（按 id 比较，所以打开 `exec/perf` 时 `?view=exec` 仍显示选中）。
 - **生命周期。** 每次绘制前先执行上一次的清理函数。`render` 抛错时视图里显示一条提示，带上错误信息；异步
@@ -337,7 +337,7 @@ const { html, render, useState } = lovia.preact;
 
 function Counter() {
   const [n, setN] = useState(0);
-  return html`<button class="lv-btn" onClick=${() => setN(n + 1)}>${n}</button>`;
+  return html`<button class="acme-count" onClick=${() => setN(n + 1)}>${n}</button>`;
 }
 
 lovia.registerView('counter', {
@@ -349,7 +349,9 @@ lovia.registerView('counter', {
 });
 ```
 
-组件树只放在 lovia 交给你的元素里，并在清理函数里卸载。可安装扩展处于 Beta 期间，这个成员也一样：
+组件树只放在 lovia 交给你的元素里，并在清理函数里卸载。样式用你自己的类名加[设计变量](web-customizing.md#样式)
+来写——`.acme-count { border: 1px solid var(--lv-border); }`——别用页面的 `lv-` 类名，那是内部实现。
+可安装扩展处于 Beta 期间，这个成员也一样：
 Preact 升大版本时它会随之变化（见[稳定性](stability.md#不作承诺)）。
 
 ### 用组件框架绘制
@@ -595,6 +597,35 @@ window.lovia.registerRenderer('trend', {
 
 拿到的是调用那一刻注册的渲染器，所以包装渲染器也可以替换它所包装的 kind（比如围绕内置的
 `chart` 重新注册 `chart`），而不会调用到自己。
+
+#### 在视图里画
+
+[视图](#视图)也可以用渲染器来画：用一个元素和 props 调它的 `render`，不传 `ctx`。内置的 `chart`、`table`
+和 `html` 这时按页面的主题和语言绘制，卡片和工具卡片里的一样——工具栏、下载、全屏都在。切换主题不会重新
+绘制视图，所以要在 `theme` 事件里重画，图表才会跟着变：
+
+```js
+lovia.registerView('signups', {
+  title: 'Signups',
+  async render(el) {
+    const res = await lovia.fetch('/acme/signups');
+    const option = await res.json(); // 一个 ECharts option
+    let stop;
+    const draw = async () => {
+      stop?.();
+      el.replaceChildren();
+      stop = await lovia.getRenderer('chart').render(el, option);
+    };
+    await draw();
+    const off = lovia.on('theme', draw);
+    return () => { off(); stop?.(); };
+  },
+});
+```
+
+图表渲染器对这个 option 的清洗和对工具给的一样：只保留它认识的组件，去掉会发请求或打开链接的内容
+（`image://` 图标、`url(…)` 颜色、`link`），提示框按富文本而不是 HTML 绘制。函数会原样保留，所以视图自己的
+option 可以用 `formatter` 函数。
 
 ## 延伸阅读
 

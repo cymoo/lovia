@@ -10,7 +10,7 @@
 //
 // No DOM access at import time (the pure helpers are unit-tested under node).
 
-import { registerRenderer } from './components.js';
+import { pageContext, registerRenderer } from './components.js';
 import { csvBlob, figure, save, staticFigure } from './figure.js';
 import { copyToClipboard } from '../ui/copy.js';
 import { icon } from '../ui/icons.js';
@@ -157,7 +157,7 @@ const LABELS = {
 };
 
 /** @type {LoviaRenderer['render']} */
-function renderTable(el, props, ctx) {
+function renderTable(el, props, ctx = pageContext('table')) {
   const { title, columns, rows } = normalizeTable(props); // throws → the failure notice
   const L = LABELS[ctx.lang] || LABELS.en;
   const numeric = numericColumns(rows, columns.length);

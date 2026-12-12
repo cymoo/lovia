@@ -15,7 +15,7 @@
 //
 // No DOM access at import time (the pure helpers are unit-tested under node).
 
-import { registerRenderer } from './components.js';
+import { pageContext, registerRenderer } from './components.js';
 import { csvBlob, figure, save, staticFigure } from './figure.js';
 import { loadVendorScript } from './vendor-script.js';
 import { escapeHtml } from '../core/util.js';
@@ -357,7 +357,7 @@ async function svgToPng({ svg, width, height }) {
 }
 
 /** @type {LoviaRenderer['render']} */
-function renderChart(el, props, ctx) {
+function renderChart(el, props, ctx = pageContext('chart')) {
   const clean = sanitizeOption(props); // throws → the registry's failure notice
   const { heading, option } = liftTitle(clean);
   const L = LABELS[ctx.lang] || LABELS.en;

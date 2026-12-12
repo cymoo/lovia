@@ -9,7 +9,7 @@
 //
 // No DOM access at import time (the pure helpers are unit-tested under node).
 
-import { registerRenderer } from './components.js';
+import { pageContext, registerRenderer } from './components.js';
 import { figure, save, staticFigure } from './figure.js';
 import { sandboxFrame } from './sandbox.js';
 import { escapeHtml } from '../core/util.js';
@@ -157,7 +157,7 @@ function readTokens() {
 const started = new WeakSet();
 
 /** @type {LoviaRenderer['render']} */
-function renderHtml(el, props, ctx) {
+function renderHtml(el, props, ctx = pageContext('html')) {
   const { html, title } = normalizePage(props); // throws → the failure notice
   const L = LABELS[ctx.lang] || LABELS.en;
   const { body, tool, filename } = figure(el, {

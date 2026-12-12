@@ -156,6 +156,16 @@ export function configureComponents(opts) {
 }
 
 /**
+ * The context a built-in renderer draws with when called without one — from
+ * a view, say: the page's theme and language, and no chat or call behind it.
+ * @param {string} kind
+ * @returns {LoviaRenderContext}
+ */
+export function pageContext(kind) {
+  return { ...host.context(), kind, sessionId: null, callId: null, live: false, send: () => false };
+}
+
+/**
  * The renderer registered for `kind` right now, so another can wrap it — e.g.
  * transform the props, then draw them with the built-in `chart`. Deliberately
  * the current object, not a lookup at call time: a wrapper re-registered under

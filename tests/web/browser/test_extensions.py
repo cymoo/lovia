@@ -239,6 +239,59 @@ def test_a_view_drawn_with_the_pages_preact_updates_and_cleans_up(page: Any) -> 
     page.wait_for_function("() => window.unmounted === true", timeout=5000)
 
 
+def test_a_deployers_tokens_hold_in_code_and_the_dark_sidebar(page: Any) -> None:
+    page.add_style_tag(
+        content='[data-theme="dark"] { --lv-code-keyword: rgb(1, 2, 3);'
+        " --lv-sidebar-active: rgb(4, 5, 6); }"
+    )
+    page.evaluate(
+        """() => {
+          document.documentElement.dataset.theme = 'dark';
+          const pre = document.createElement('pre');
+          pre.innerHTML = '<code class="hljs"><span class="hljs-keyword">def</span></code>';
+          document.querySelector('[data-part="transcript"]').append(pre);
+        }"""
+    )
+    expect(page.locator(".hljs-keyword")).to_have_css("color", "rgb(1, 2, 3)")
+    row = page.locator('[data-part="sessions"] .lv-active')  # it fades to its colour
+    expect(row).to_have_css("background-color", "rgb(4, 5, 6)")
+
+
+def test_a_view_draws_the_built_in_chart_and_table_without_a_context(
+    page: Any,
+) -> None:
+    page.evaluate(
+        """() => lovia.registerView('stats', {
+          title: 'Stats',
+          async render(el) {
+            const chart = document.createElement('div');
+            const table = document.createElement('div');
+            el.replaceChildren(chart, table);
+            const stops = [
+              await lovia.getRenderer('chart').render(chart, {
+                xAxis: { type: 'category', data: ['Mon', 'Tue'] },
+                yAxis: {},
+                series: [{ type: 'bar', data: [3, 5] }],
+              }),
+              await lovia.getRenderer('table').render(table, {
+                columns: ['day', 'n'], rows: [['Mon', 3], ['Tue', 5]],
+              }),
+            ];
+            return () => stops.forEach((stop) => stop?.());
+          },
+        })"""
+    )
+    page.evaluate("() => lovia.openView('stats')")
+    view = page.locator('[data-part="view"]')
+    expect(view.locator(".lv-chart svg")).to_have_count(1)
+    # The card's styles hold outside a tool card: the chart has its height.
+    body = view.locator(".lv-chart .lv-figure-body")
+    assert body.evaluate("(e) => e.getBoundingClientRect().height") >= 240
+    expect(view.locator("table")).to_contain_text("Tue")
+    cell = view.locator("td").first
+    assert cell.evaluate("(td) => getComputedStyle(td).paddingLeft") == "10px"
+
+
 def test_a_draft_set_by_a_script_waits_in_the_composer(page: Any) -> None:
     page.evaluate("() => lovia.setDraft('a draft to edit')")
     expect(page.locator('[data-part="composer"] textarea')).to_have_value(

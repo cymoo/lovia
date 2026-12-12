@@ -539,7 +539,7 @@ configured with, below) and returns an `Extension`, every field optional:
 | `static`, `scripts` | A directory served at `/ext/<id>/static/`, and the ES modules in it the page loads — where a page calls [`lovia.registerView`](web-extensions.md#views) |
 | `styles` | Stylesheets in `static`, linked in the page's head after lovia's own (extensions in id order), so a view never draws unstyled |
 | `router` | A FastAPI `APIRouter` at `/ext/<id>/`, behind the same check as the API |
-| `lifespan` | Runs while the server does: a chat app's connection lives here |
+| `lifespan` | Runs while the server does: a chat app's connection lives here ([Chat bridges](web-bridges.md)) |
 | `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant and its background child alike; [`is_task_run()`](web-server.md#three-ways-in) tells a task's run |
 
 For a model call of the extension's own (translate, summarize, classify),

@@ -770,4 +770,5 @@ Functions survive it, so a view's own option may use a `formatter` function.
 
 - [Customizing the page](web-customizing.md) — template blocks, design tokens, `data-part`, wording
 - [Web UI modules](web-js-layout.md) — where the page's internal modules moved
+- [Chat bridges](web-bridges.md) — an extension that brings the assistant to a chat app
 - `lovia/web/static/lovia.d.ts` — the types of `window.lovia`

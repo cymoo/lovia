@@ -126,6 +126,9 @@ These may change in any release:
   group, the `/ext/<id>/` paths, the `/api/extensions` routes, the
   `<home>/extensions/` layout and `--no-extensions`; and `window.lovia.preact`,
   which follows the page's Preact major.
+- [Chat bridges](web-bridges.md), while they are in beta: `lovia.web.bridge`
+  (`Bridge`, `File`, `Text`, `Ask`, `Notice`, `Typing`) and the `bridge.json`
+  it keeps.
 - Opening a chat at a message, while it is in beta: the `entry` option of
   `lovia.openChat`, the `entry` of a search hit and the `at` of a message in
   `GET /api/sessions/{id}`.

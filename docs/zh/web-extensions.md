@@ -665,4 +665,5 @@ option 可以用 `formatter` 函数。
 
 - [定制页面](web-customizing.md)：模板 block、设计变量、`data-part`、文案
 - [Web UI 模块](web-js-layout.md)：页面内部模块的新位置
+- [聊天桥](web-bridges.md)：把助手带进聊天应用的扩展
 - `lovia/web/static/lovia.d.ts`：`window.lovia` 的类型

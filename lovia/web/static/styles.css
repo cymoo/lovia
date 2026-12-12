@@ -961,9 +961,12 @@ body.lv-sidebar-resizing {
   gap: 2px;
   border-radius: var(--lv-radius-sm);
   background: var(--lv-head-bg);
+  container-type: scroll-state; /* for the fade below */
 }
-/* A short fade under it, so a row half-scrolled beneath doesn't show as a
-   cut line of glyph tails. */
+/* A short fade under it while it is stuck, so a row half-scrolled beneath
+   doesn't show as a cut line of glyph tails. Only then: at rest it would lie
+   over the group's first row and wash out its top edge. (No fade where
+   scroll-state queries aren't supported.) */
 .lv-ws-group-head::after {
   content: "";
   position: absolute;
@@ -973,6 +976,12 @@ body.lv-sidebar-resizing {
   height: 6px;
   background: linear-gradient(var(--lv-sidebar-surface), transparent);
   pointer-events: none;
+  display: none;
+}
+@container scroll-state(stuck: top) {
+  .lv-ws-group-head::after {
+    display: block;
+  }
 }
 .lv-ws-group-toggle {
   flex: 1;
@@ -8821,28 +8830,31 @@ body > .lv-toast-container {
   margin: 4px auto 14px;
 }
 /* A message a chat was opened at (lovia.openChat(id, { entry }), a search
-   hit): a neutral wash fades in and out once, past its edges by a few
-   pixels (a shadow, so nothing moves). */
-.lv-flash {
-  --lv-flash: color-mix(in srgb, var(--lv-ink) 8%, transparent);
-  animation: lv-flash 1.5s var(--lv-ease);
+   hit): a rounded wash past its edges, behind it, so nothing moves. chat.js
+   (showLanded) fades it in and out. The landed turn stops clipping its paint
+   for that (see above), or the wash would be cut square at the text. */
+.lv-transcript .lv-turn:has(.lv-flash) {
+  content-visibility: visible;
 }
-.lv-body.lv-flash {
-  border-radius: var(--lv-radius-sm); /* a bubble keeps its own */
+.lv-transcript .lv-flash {
+  position: relative;
+  isolation: isolate;
 }
-@keyframes lv-flash {
-  25%,
-  55% {
-    background-color: var(--lv-flash);
-    box-shadow: 0 0 0 6px var(--lv-flash);
-  }
+.lv-transcript .lv-flash::after {
+  content: "";
+  position: absolute;
+  inset: -10px -14px;
+  z-index: -1;
+  border-radius: var(--lv-radius);
+  background: color-mix(in srgb, var(--lv-ink) 7%, transparent);
+  pointer-events: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .lv-flash {
-    animation: none;
-    background-color: var(--lv-flash);
-    box-shadow: 0 0 0 6px var(--lv-flash);
-  }
+/* A user's bubble has a fill of its own: a ring round it instead. */
+.lv-transcript .lv-bubble.lv-flash::after {
+  inset: -5px;
+  border-radius: calc(var(--lv-radius-xl) + 5px);
+  background: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lv-ink) 28%, transparent);
 }
 .lv-load-earlier:disabled {
   opacity: 0.45;

@@ -82,12 +82,40 @@ rest — `title`, `budget`, `max_background_runs`,
 `create_app`'s, with the same meaning; a save in Settings leaves them as given.
 
 `customize(agent)` is handed each agent the configuration builds — the
-assistant, `lovia`, and its background child, `lovia.sub` — and returns the
-one to serve, under the same name. It runs at start and again after every save
-in Settings. Add tools, plugins, hooks or instruction fragments; the base
-`instructions` are rebuilt for each chat from Settings and the project's
-`AGENTS.md`, so replacing that text doesn't stick. To give only one of the two
-something, branch on `agent.name`.
+assistant and its background child alike — and returns the one to serve,
+under the same name. It runs at start and again after every save in Settings.
+Add tools, plugins, hooks or instruction fragments; the base `instructions`
+are rebuilt for each chat from Settings and the project's `AGENTS.md`, so
+replacing that text doesn't stick.
+
+To keep something out of the tasks the assistant hands off, ask the run, not
+the agent: a fork runs the assistant itself. `is_task_run()` is true while a
+run is in a background task chat (a subagent's, fresh or fork, including a
+message to it, a follow-up and a resume), and false in the person's own chats
+and outside a served run. Call it in a plugin's `setup`:
+
+```python
+from lovia import PluginInstance
+from lovia.web import is_task_run
+
+
+class Capture:
+    name = "capture"
+
+    async def setup(self, ctx):
+        if is_task_run():  # what a task is told is no to-do of the person's
+            return PluginInstance()
+        return PluginInstance(tools=[capture_todo])
+
+
+def customize(agent):
+    return agent.clone(plugins=[*agent.plugins, Capture()])
+```
+
+What a plugin leaves out changes a fork's prompt, so the fork can't reuse the
+parent's cached one. Where that matters, keep the tools and instructions and
+refuse the calls with a [tool guardrail](guardrails.md#tool-guardrails) in
+`PluginInstance(tool_guardrails=...)` instead.
 
 Don't change an agent's `model` here. Models belong to **Settings → Models**:
 a chat's own pick, a subagent's model and the compaction window are all worked

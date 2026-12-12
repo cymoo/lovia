@@ -365,7 +365,7 @@ reading-list = "lovia_reading_list:extension"
 | `styles` | `static` 里的样式表，页面在 head 里链接，排在 lovia 自己的样式之后（多个扩展按 id 排序），视图不会先以无样式的样子出现 |
 | `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查 |
 | `lifespan` | 随服务运行：聊天应用的连接放在这里 |
-| `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具 |
+| `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行 |
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
 

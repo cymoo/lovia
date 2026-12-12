@@ -540,7 +540,7 @@ field optional:
 | `styles` | Stylesheets in `static`, linked in the page's head after lovia's own (extensions in id order), so a view never draws unstyled |
 | `router` | A FastAPI `APIRouter` at `/ext/<id>/`, behind the same check as the API |
 | `lifespan` | Runs while the server does: a chat app's connection lives here |
-| `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant |
+| `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant and its background child alike; [`is_task_run()`](web-server.md#three-ways-in) tells a task's run |
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list)
 is a whole one: the assistant saves links with a tool, a page lists them.

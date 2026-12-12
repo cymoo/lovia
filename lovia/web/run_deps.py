@@ -55,6 +55,10 @@ RUN_SERVER: ContextVar[RouterDeps | None] = ContextVar("lovia_run_server", defau
 #: the Memory editor always name the same layer.
 RUN_PROJECT: ContextVar[str | None] = ContextVar("lovia_run_project", default=None)
 
+#: Whether the run on this task is in a subagent's task chat, set beside
+#: RUN_CLIENT from the chat's ``parent_id``.
+RUN_IN_TASK: ContextVar[bool] = ContextVar("lovia_run_in_task", default=False)
+
 
 def chat_project(ctx: RunContext[Any]) -> str | None:
     """``Memory(scope=chat_project)``: split memory by the chat's project.
@@ -66,6 +70,25 @@ def chat_project(ctx: RunContext[Any]) -> str | None:
     only for a Memory scoped by this function: it is the key it looks up.
     """
     return RUN_PROJECT.get()
+
+
+def is_task_run() -> bool:
+    """Whether the current run is in a background task chat: a subagent's
+    task, fresh or fork — its first run, a message to it while it runs, a
+    follow-up continuing it, a resume. An agent such a run calls as a tool
+    is doing the task's work, so it is in the task run too.
+
+    ``False`` in the person's own chats — their messages, schedules, a task's
+    report arriving in the chat that started it, a chat another chat's agent
+    started — and in a run the web server didn't start. Call it in a
+    plugin's ``setup`` to leave a task run out of what is the person's::
+
+        async def setup(self, ctx):
+            if is_task_run():
+                return PluginInstance()
+            ...
+    """
+    return RUN_IN_TASK.get()
 
 
 @dataclass(frozen=True)

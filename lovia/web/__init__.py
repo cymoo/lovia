@@ -46,7 +46,7 @@ try:
     from .goal import Goal
     from .html import show_html
     from .introspection import Introspection
-    from .run_deps import RunTrigger, chat_project
+    from .run_deps import RunTrigger, chat_project, is_task_run
     from .scheduling import Scheduling
     from .store import ChatMeta, ChatStore
     from .tables import show_table
@@ -72,6 +72,7 @@ __all__ = [
     "default_app",
     "generate_token",
     "is_loopback",
+    "is_task_run",
     "keep_ui_data",
     "put_ui_data",
     "require_token",

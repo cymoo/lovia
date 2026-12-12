@@ -16,7 +16,9 @@
    nothing without updating the JS. Tokens first; components in DOM order.
 
    Everything sits in the `lovia` cascade layer, so a deployer's unlayered
-   stylesheet wins over it whatever its selectors' specificity. The public
+   stylesheet wins over it whatever its selectors' specificity — all but the
+   accent and background a person picks in Settings → Appearance, at the end
+   of the file, which beat a deployer's `:root` tokens. The public
    styling surface is the tokens below and the `data-part` attributes;
    class names stay internal.
    ========================================================================== */

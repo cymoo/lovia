@@ -421,7 +421,9 @@ def test_documented_design_tokens_exist() -> None:
 
 
 def test_bundled_styles_sit_in_the_lovia_layer() -> None:
-    """Unlayered deployer CSS must beat every bundled rule (styles.css header)."""
+    """Unlayered deployer CSS must beat every bundled rule (styles.css header)
+    but a person's pick in Settings → Appearance, which follows the layer as
+    rules on ``:root[data-lv-…]`` alone."""
     from pathlib import Path
 
     import lovia.web
@@ -431,7 +433,13 @@ def test_bundled_styles_sit_in_the_lovia_layer() -> None:
     )
     body = css.split("@layer lovia {", 1)
     assert len(body) == 2 and "{" not in re.sub(r"/\*.*?\*/", "", body[0], flags=re.S)
-    assert body[1].rstrip().endswith("} /* @layer lovia */")
+    layer, after = body[1].split("} /* @layer lovia */", 1)
+    assert layer
+    selectors = re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", after, flags=re.S))
+    assert selectors
+    assert all(
+        s.strip().startswith(":root[") and "[data-lv-" in s for s in selectors
+    ), selectors
 
 
 def test_a_closed_files_panel_is_never_displayed() -> None:

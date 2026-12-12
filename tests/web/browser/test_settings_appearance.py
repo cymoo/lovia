@@ -356,8 +356,12 @@ def test_no_palette_row_until_one_is_registered(page: Any, site: Site) -> None:
     expect(row_hint(page, "Palette")).to_have_text("Default")
     # Each card is drawn in its palette's own colours, light and dark.
     card = '.lv-look-choice[data-value="folio"] .lv-palette-half'
-    assert token(page, "--lv-accent", f'{card}[data-theme="light"]') == "rgb(164, 71, 31)"
-    assert token(page, "--lv-accent", f'{card}[data-theme="dark"]') == "rgb(224, 138, 92)"
+    assert (
+        token(page, "--lv-accent", f'{card}[data-theme="light"]') == "rgb(164, 71, 31)"
+    )
+    assert (
+        token(page, "--lv-accent", f'{card}[data-theme="dark"]') == "rgb(224, 138, 92)"
+    )
 
 
 def test_a_palette_decides_the_colours_while_it_is_registered(
@@ -365,7 +369,9 @@ def test_a_palette_decides_the_colours_while_it_is_registered(
 ) -> None:
     page.emulate_media(color_scheme="light")
     load(page, site.url)
-    page.evaluate("() => { window.themes = 0; window.lovia.on('theme', () => window.themes++); }")
+    page.evaluate(
+        "() => { window.themes = 0; window.lovia.on('theme', () => window.themes++); }"
+    )
     open_settings(page, "Appearance")
     swatch(page, "Accent", "violet").click()
     register_folio(page)

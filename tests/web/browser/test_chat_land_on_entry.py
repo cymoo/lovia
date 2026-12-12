@@ -136,6 +136,43 @@ def test_landing_in_the_chat_on_screen_keeps_the_turns_streamed_since(
     expect(replies(page).last.locator(".lv-body")).to_have_text("Done.")
 
 
+def press_back(page: Any, turn: Any) -> None:
+    turn.hover()  # the footer shows on hover
+    turn.locator('button[aria-label="Back here"]').click()
+
+
+def test_a_message_action_lands_on_its_message_by_entry(page: Any, site: Site) -> None:
+    """``msg.entry`` names the message the action was pressed on: a question
+    and a reply drawn from history, and those of a run that just finished
+    (named by its refs frame)."""
+    ids = seed(site)
+    open_app(page, site.url, ids["Long"])
+    page.evaluate(
+        """() => lovia.registerMessageAction('back', {
+            label: 'Back here',
+            when: (m) => m.entry !== null,
+            run: (m) => lovia.openChat(m.sessionId, { entry: m.entry }),
+        })"""
+    )
+    flashed = page.locator(".lv-flash")
+    press_back(page, replies(page).filter(has_text="Answer 98."))
+    expect(flashed).to_have_count(1)
+    expect(flashed).to_have_text("Answer 98.")
+    press_back(page, users(page).filter(has_text="question 97"))
+    expect(flashed).to_have_count(1)
+    expect(flashed).to_contain_text("question 97")
+
+    send(page, "a new question")  # the stub says "Done."
+    expect(replies(page).last.locator(".lv-body")).to_have_text("Done.")
+    idle(page)
+    press_back(page, replies(page).last)
+    expect(flashed).to_have_count(1)
+    expect(flashed).to_have_text("Done.")
+    press_back(page, users(page).last)
+    expect(flashed).to_have_count(1)
+    expect(flashed).to_contain_text("a new question")
+
+
 def test_an_entry_the_chat_no_longer_has_just_opens_it(page: Any, site: Site) -> None:
     ids = seed(site)
     long_id = ids["Long"]

@@ -106,6 +106,11 @@ const rate: LoviaMessageAction = {
   run: async (msg) => void msg.sessionId,
 };
 lovia.registerMessageAction('rate-up', rate);
+lovia.registerMessageAction('open-here', {
+  label: 'Open here',
+  when: (msg) => msg.entry !== null,
+  run: (msg) => (msg.sessionId && msg.entry ? lovia.openChat(msg.sessionId, { entry: msg.entry }) : undefined),
+});
 lovia.refreshMessageActions();
 // @ts-expect-error — a typo of `label`
 lovia.registerMessageAction('x', { lable: 'X', run() {} });

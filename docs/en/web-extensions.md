@@ -103,9 +103,9 @@ await lovia.openChat(todo.chat, { entry: todo.entry }); // e.g. { run: '9f2c…'
 ```
 
 Where one comes from: a search hit (`GET /api/sessions?q=`) carries its
-`entry`, and a tool can name the message it was called about from its
-`RunContext` — `ctx.run_id`, and the entry's place in `ctx.run_entries`, this
-run's own entries:
+`entry`, so does a [message action](#message-actions)'s `msg`, and a tool can
+name the message it was called about from its `RunContext` — `ctx.run_id`,
+and the entry's place in `ctx.run_entries`, this run's own entries:
 
 ```python
 @tool
@@ -242,7 +242,7 @@ lovia.registerMessageAction('rate-up', {
 | `run(msg)` | Called on a click; may be async, and the button is disabled until it settles. An error it throws shows as a toast |
 
 - `msg` is a frozen snapshot: `sessionId`, `role` (`user` or `assistant`),
-  `text` (Markdown, what copy takes), and `ref`.
+  `text` (Markdown, what copy takes), `ref` and `entry`.
 - `ref` names a user message — `"<run_id>:<n>"` — and a reply carries the
   `ref` of the message it answers, so `(sessionId, ref)` is the key for data
   you keep about a message. It survives reloads, and it never names another
@@ -254,6 +254,12 @@ lovia.registerMessageAction('rate-up', {
   for every run when the chat store keeps no checkpoints).
   `when: (msg) => msg.ref !== null` holds an action back until then; one that
   needs no ref (quote, translate) shows at once.
+- `entry` is where the message is, for
+  [`openChat(msg.sessionId, { entry: msg.entry })`](#opening-a-chat-at-a-message):
+  a user message's own entry, a reply's first answer. It comes with `ref`,
+  and is `null` while `ref` is (and on a reply with no answer in it). A
+  bookmark keeps both: `ref` to key it, `entry` to go back to it. Beta, like
+  that option.
 - Actions show on settled messages: none on a reply still streaming in or a
   message still queued.
 - `when` and `pressed` are asked when a footer is drawn. After the state they

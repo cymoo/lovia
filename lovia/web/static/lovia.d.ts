@@ -207,6 +207,12 @@ interface LoviaMessageRef {
    * chat's store keeps no checkpoints.
    */
   readonly ref: string | null;
+  /**
+   * Where the message is in the chat's record, for `openChat(id, { entry })`:
+   * a user message's own entry, a reply's first answer. null while `ref` is,
+   * and on a reply with no answer in it.
+   */
+  readonly entry: LoviaEntryAt | null;
   readonly role: 'user' | 'assistant';
   /** The message as Markdown (what copy puts on the clipboard). */
   readonly text: string;
@@ -215,8 +221,9 @@ interface LoviaMessageRef {
 /**
  * An entry of a chat's record, for `openChat(id, { entry })`: its run's id
  * and its place in that run's own entries. A tool can name its own from its
- * RunContext; a search hit (`GET /api/sessions?q=`) carries one. It never
- * names another message: a rewind cuts runs, it never renumbers them.
+ * RunContext; a search hit (`GET /api/sessions?q=`) and a message action's
+ * `msg` carry one. It never names another message: a rewind cuts runs, it
+ * never renumbers them.
  */
 interface LoviaEntryAt {
   readonly run: string;

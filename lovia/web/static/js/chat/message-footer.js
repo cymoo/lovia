@@ -12,6 +12,7 @@ import { icon } from '../ui/icons.js';
 import { toast } from '../ui/toast.js';
 import { ensureFooter } from './chat-dom.js';
 import { viewHistory } from './chat-view-state.js';
+import { turnEntries } from './history-window.js';
 import { messageActionButtons, watchMessageActions } from './message-actions.js';
 import { viewOnly } from './read-only.js';
 
@@ -320,21 +321,55 @@ function addCopyButton(footer, markdown) {
 }
 
 /**
- * A turn's ref; a reply's is that of the user message it answers, the
- * nearest confirmed user turn above it. Null while that turn has none (its
- * run is still going).
+ * The user message a turn is named after: itself, or the one a reply
+ * answers — the nearest confirmed user turn above it, or, above the rendered
+ * window, its index in the history, which still has it.
+ * @param {HTMLElement} turn
+ * @returns {HTMLElement | number | null}
+ */
+function questionOf(turn) {
+  let user = /** @type {Element | null} */ (turn);
+  while (user && !user.matches('.lv-turn.lv-user:not(.lv-queued)')) user = user.previousElementSibling;
+  if (user || !turn.dataset.question) return /** @type {HTMLElement | null} */ (user);
+  const { entries } = viewHistory;
+  const i = entries.indexOf(entries.filter((e) => e.role === 'user')[Number(turn.dataset.question)]);
+  return i < 0 ? null : i;
+}
+
+/**
+ * A turn's ref; a reply's is that of the user message it answers. Null while
+ * that turn has none (its run is still going).
  * @param {HTMLElement} turn
  * @returns {string | null}
  */
 export function turnRef(turn) {
-  let user = /** @type {Element | null} */ (turn);
-  while (user && !user.matches('.lv-turn.lv-user:not(.lv-queued)')) user = user.previousElementSibling;
-  if (!user && turn.dataset.question) {
-    // Its question is above the rendered window: the history still has it.
-    const cached = viewHistory.entries.filter((e) => e.role === 'user');
-    return cached[Number(turn.dataset.question)]?.ref ?? null;
-  }
-  return /** @type {HTMLElement | null} */ (user)?.dataset.ref || null;
+  const user = questionOf(turn);
+  if (typeof user === 'number') return viewHistory.entries[user].ref ?? null;
+  return user?.dataset.ref || null;
+}
+
+/**
+ * Keep on a user turn where it and its reply's first answer are (see
+ * turnEntry), from its history entry or its run's refs frame.
+ * @param {HTMLElement} turn
+ * @param {{ question: LoviaEntryAt | null, answer: LoviaEntryAt | null } | undefined} entries
+ */
+export function setTurnEntries(turn, entries) {
+  if (entries?.question) turn.dataset.entry = JSON.stringify(entries.question);
+  if (entries?.answer) turn.dataset.answer = JSON.stringify(entries.answer);
+}
+
+/**
+ * Where a turn is in the chat's record (`msg.entry`): a user turn's own
+ * entry, a reply's first answer. Null, like the ref, until its run finishes.
+ * @param {HTMLElement} turn
+ * @returns {LoviaEntryAt | null}
+ */
+function turnEntry(turn) {
+  const user = questionOf(turn);
+  if (typeof user === 'number') return turnEntries(viewHistory.entries, user).answer;
+  const json = user?.dataset[user === turn ? 'entry' : 'answer'];
+  return json ? JSON.parse(json) : null;
 }
 
 /**
@@ -345,9 +380,11 @@ export function turnRef(turn) {
 function describeMessage(turn) {
   const role = turn.classList.contains('lv-user') ? 'user' : 'assistant';
   const bubble = turn.querySelector('.lv-bubble');
+  const entry = turnEntry(turn);
   return Object.freeze({
     sessionId: store.sessionId,
     ref: turnRef(turn),
+    entry: entry && Object.freeze(entry),
     role,
     text: bubble ? bubbleMarkdown(bubble) : '',
   });

@@ -358,7 +358,7 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 | `context_compacting` | `{active}`：上下文策略开始（`true`）或结束（`false`）耗时的[压缩](context.md)工作；总是成对出现，`false` 先于 `context_compacted` |
 | `context_compacted` | `{session_id, reason, reactive, summary, tokens_before, tokens_after, detail, position}`：[上下文压缩](context.md)通知；`position` 是本次运行在它之前已有的条目数 |
 | `error` | `{type, message, code, status_code?, retryable?, hint?}`：Tool 错误，或聊天流终止前的运行错误 |
-| `refs` | `{refs}`：刚结束的 Run 中各条用户消息的 `ref`，按顺序排列；在 `done` 之前发送。未配置 checkpointer 时不发送；Run 中含有流里从未显示过的用户条目（结构化输出的修复提示）时也不发送，下次加载对话时会补上 |
+| `refs` | `{refs, entries}`：刚结束的 Run 中各条用户消息的 `ref`，按顺序排列；`entries` 与之一一对应：`{question, answer}`，即这条消息和它的回复中第一条回答的 `{run, index}`（没有回答时为 `null`），与刷新后 `at.first` 给出的位置相同；在 `done` 之前发送。未配置 checkpointer 时不发送；Run 中含有流里从未显示过的用户条目（结构化输出的修复提示）时也不发送，下次加载对话时会补上 |
 | `timing` | `{finished_at, duration}`：刚结束的 Run 在其 segment 中记录的完成时间（epoch 秒）和用时（秒），实时显示因此与刷新后一致；在 `done` 之前发送。segment 未记录用时时不发送 |
 | `mcp_unavailable` | `{servers}`，即 `[{name, error}]`：Run 开始时没连上的“设置 → MCP”服务器；Run 不带它们的工具继续。只在实时流中发送，刷新后不重放 |
 | `done` | `{output, usage, direct?}`：Run 成功结束。`direct`（只会是 `true`）：`output` 是这次运行最后一个工具结果，来自 [`return_direct`](tools.md#结果直接作为回答return_direct) 工具，页面把它画成回答 |

@@ -19,6 +19,7 @@ import {
   initMessageFooter,
   renderAllMessageActions,
   renderMessageActions,
+  setTurnEntries,
   stampDuration,
   updateEditButton,
   updateRegenButton,
@@ -121,6 +122,7 @@ import {
   loadEarlier,
   loadHistory,
   refetchedHistory,
+  turnEntries,
 } from './history-window.js';
 import {
   draftId,
@@ -1075,9 +1077,10 @@ function appendMcpUnavailable(/** @type {{ servers: { name: string, error: strin
 initMessageFooter({ rewindTo, filesSince });
 
 // A run named its user turns (the `refs` frame, just before `done`): they are
-// the last confirmed ones on screen. Stamp them, then redraw the actions of
-// every message from the first — a reply's ref is its user turn's.
-function stampRefs(refs) {
+// the last confirmed ones on screen. Stamp them and their entries, then
+// redraw the actions of every message from the first — a reply's ref is its
+// user turn's, its entry its user turn's answer.
+function stampRefs(refs, entries) {
   const transcriptEl = document.getElementById('transcript');
   if (!transcriptEl || !refs?.length) return;
   const users = [...transcriptEl.querySelectorAll(':scope > .lv-turn.lv-user:not(.lv-queued)')]
@@ -1089,6 +1092,7 @@ function stampRefs(refs) {
   users.forEach((node, i) => {
     const turn = /** @type {HTMLElement} */ (node);
     turn.dataset.ref = refs[skip + i];
+    setTurnEntries(turn, entries?.[skip + i]);
     const entry = cached[Number(turn.dataset.userTurn)];
     if (entry) entry.ref = refs[skip + i];
   });
@@ -1662,6 +1666,7 @@ function renderHistoryWindow({ stickBottom }) {
       const turn = makeTurn('user', it.timestamp);
       turn.dataset.userTurn = String(userIdx++);
       if (it.ref) turn.dataset.ref = it.ref;
+      setTurnEntries(turn, turnEntries(entries, start + i));
       const bubble = turn.querySelector('.lv-bubble');
       // A turn's attachments survive in stored history only as the note the
       // server appends to the text (attachments.py `_attachment_note`); recover
@@ -2135,7 +2140,7 @@ async function applyEvent({ event, data }, stream) {
     }
 
     case 'refs':
-      stampRefs(data?.refs);
+      stampRefs(data?.refs, data?.entries);
       break;
 
     case 'timing':

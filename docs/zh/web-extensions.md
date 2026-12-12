@@ -85,8 +85,8 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 await lovia.openChat(todo.chat, { entry: todo.entry }); // 例如 { run: '9f2c…', index: 3 }
 ```
 
-entry 从哪里来：搜索结果（`GET /api/sessions?q=`）带有它的 `entry`；工具也可以从自己的 `RunContext`
-得出它被调用时针对的那条消息：`ctx.run_id`，加上该条目在 `ctx.run_entries`（本次运行自己的条目）中的
+entry 从哪里来：搜索结果（`GET /api/sessions?q=`）带有它的 `entry`，[消息操作](#消息操作)的 `msg`
+也带；工具也可以从自己的 `RunContext` 得出它被调用时针对的那条消息：`ctx.run_id`，加上该条目在 `ctx.run_entries`（本次运行自己的条目）中的
 位置：
 
 ```python
@@ -212,13 +212,17 @@ lovia.registerMessageAction('rate-up', {
 | `run(msg)` | 点击时调用；可以是 async，结束前按钮处于禁用状态。抛出的错误以提示框显示 |
 
 - `msg` 是冻结的快照：`sessionId`、`role`（`user` 或 `assistant`）、`text`（Markdown，即复制得到的
-  内容）和 `ref`。
+  内容）、`ref` 和 `entry`。
 - `ref` 标识一条用户消息，形如 `"<run_id>:<n>"`；回复沿用它所回答的那条消息的 `ref`，所以
   `(sessionId, ref)` 就是你为某条消息保存数据时的键。它在刷新后不变，也绝不会指向别的消息：回退会
   让一条消息的 `ref` 永久作废，修改后的问题、重新生成的回答都会拿到新的 `ref`，旧评分不会落到新内容上。
 - 服务端给消息命名之前，`ref` 为 `null`：运行结束时命名；运行失败或被停止的，在下次加载这个对话时
   命名（对话存储不保存 checkpoint 时，所有运行都是如此）。用 `when: (msg) => msg.ref !== null`
   可以让操作等到那时再出现；不需要 `ref` 的操作（引用、翻译）立即显示。
+- `entry` 是这条消息所在的位置，供
+  [`openChat(msg.sessionId, { entry: msg.entry })`](#打开到某条消息) 使用：用户消息是它自己的条目，
+  回复是它的第一条回答。它和 `ref` 一起出现，`ref` 为 `null` 时它也是 `null`（回复里没有回答时也是）。
+  收藏可以两个都存：`ref` 作键，`entry` 用来回到那条消息。和那个选项一样处于 beta 阶段。
 - 操作只显示在已经定稿的消息上：还在流式输出的回复、还在排队的消息都没有。
 - `when` 和 `pressed` 在绘制消息底部时调用。它们依赖的状态变化后（保存了评分、为刚打开的对话取回了
   评分），调用 `lovia.refreshMessageActions()`。用同一个 `id` 再次注册会替换原来的操作；调用

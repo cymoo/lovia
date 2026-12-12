@@ -179,6 +179,22 @@ export function findEntry(entries, { run, index }) {
 }
 
 /**
+ * The entries message actions name the user message at `i` and its reply by
+ * (`msg.entry`): its own, and its reply's first answer — the first assistant
+ * message after it, before the next user message. Null where that message
+ * has no `at`.
+ * @param {any[]} entries
+ * @param {number} i
+ * @returns {{ question: LoviaEntryAt | null, answer: LoviaEntryAt | null }}
+ */
+export function turnEntries(entries, i) {
+  const first = (/** @type {any} */ it) => (it?.at ? { run: it.at.run, index: it.at.first } : null);
+  let j = i + 1;
+  while (j < entries.length && entries[j].role !== 'user' && entries[j].role !== 'assistant') j++;
+  return { question: first(entries[i]), answer: entries[j]?.role === 'assistant' ? first(entries[j]) : null };
+}
+
+/**
  * Widen the window so it holds message `i`, back to its turn.
  * @param {HistoryWindow} h
  * @param {number} i

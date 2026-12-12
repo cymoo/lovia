@@ -69,9 +69,34 @@ originals=True, customize=None, ...)`：前五个就是命令行的开关（`--h
 `--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。其余的——`title`、`budget`、`max_background_runs`、`token`、`auth`、`desktop`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
 `tracer`——就是 `create_app` 的同名选项；在设置页保存不会改动它们。
 
-`customize(agent)` 会拿到配置构建出的每个 Agent——助手 `lovia` 和它的后台子 Agent `lovia.sub`——并返回要托管的那个，
+`customize(agent)` 会拿到配置构建出的每个 Agent——助手和它的后台子 Agent 都一样——并返回要托管的那个，
 名字不能变。启动时调用一次，之后每次在设置页保存都会再调用。用它加工具、插件、hook 或指令片段；基础的 `instructions`
-每个对话都会按设置页和项目的 `AGENTS.md` 重新生成，所以替换那段文字不会保留。只想给其中一个加东西，就按 `agent.name` 判断。
+每个对话都会按设置页和项目的 `AGENTS.md` 重新生成，所以替换那段文字不会保留。
+
+有些东西不想给助手交出去的任务，就问这次运行，而不是问 Agent：fork 跑的就是助手本身。`is_task_run()` 在后台任务对话里的运行中为真
+（子 Agent 的任务，新开的或 fork 的，包括发给它的消息、继续它的后续消息和恢复），在用户自己的对话里、以及不是服务启动的运行里为假。
+在插件的 `setup` 里调用它：
+
+```python
+from lovia import PluginInstance
+from lovia.web import is_task_run
+
+
+class Capture:
+    name = "capture"
+
+    async def setup(self, ctx):
+        if is_task_run():  # 任务收到的话不是用户的待办
+            return PluginInstance()
+        return PluginInstance(tools=[capture_todo])
+
+
+def customize(agent):
+    return agent.clone(plugins=[*agent.plugins, Capture()])
+```
+
+插件少给的东西会改变 fork 的提示，fork 就用不上父对话已缓存的那部分。在意这一点的话，保留工具和指令，
+改用 `PluginInstance(tool_guardrails=...)` 里的[工具护栏](guardrails.md#工具护栏)拒绝调用。
 
 不要在这里改 Agent 的 `model`。模型归**设置 → 模型**管：对话自己选的模型、子 Agent 的模型、压缩窗口都按那里的模型档案来算，
 hook 里换进来的模型它们都不知道。想在代码里固定模型，就自己构建 Agent，用 `create_app` 托管。

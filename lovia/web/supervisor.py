@@ -93,7 +93,7 @@ from .sse import (
 from ..types import JsonObject
 from ..workspace.remote import RemoteWorkspace
 from ..workspace.workspace import LocalWorkspace, WorkspaceSessionBinding
-from .run_deps import RUN_CLIENT, RUN_PROJECT, RUN_SERVER
+from .run_deps import RUN_CLIENT, RUN_IN_TASK, RUN_PROJECT, RUN_SERVER
 from .store import ApprovalOutcome, ApprovalRow, RunRow, grant_context
 from .subagents import as_fork, is_fork_run
 from .waiting import (
@@ -1165,6 +1165,7 @@ class RunController:
         RUN_CLIENT.set(self.client or None)
         RUN_SERVER.set(deps)
         RUN_PROJECT.set(deps.project_of(self.binding))
+        RUN_IN_TASK.set(self.is_task)
         next_input: str | list[Message] = self._first_input
         ckpt = self._first_ckpt
         seed = self._seed_entries

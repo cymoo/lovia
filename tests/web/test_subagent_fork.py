@@ -563,7 +563,12 @@ async def test_a_restart_saves_an_ordinary_chats_result_a_kill_left_unsaved() ->
     await store.checkpointer.append(
         "run-1",
         [InputEntry(role="user", content="go"), AssistantTextEntry(content="done")],
-        RunHead(agent_name="bot", usage=Usage(), turns=1, status="completed"),
+        RunHead(
+            agent_name="bot",
+            usage=Usage(input_tokens=30, output_tokens=7),
+            turns=1,
+            status="completed",
+        ),
     )
     await store.set_active_run_id("c1", "run-1")
     await store.start_run(
@@ -587,6 +592,10 @@ async def test_a_restart_saves_an_ordinary_chats_result_a_kill_left_unsaved() ->
         assert await store.checkpointer.load("run-1") is None
         (last,) = (await store.latest_runs(["c1"])).values()
         assert last.status == "completed"
+        # Its spend, which only the checkpoint kept, is the record's (#868).
+        record = await store.latest_run_for("user")
+        assert record is not None and record.usage is not None
+        assert (record.usage["input_tokens"], record.usage["output_tokens"]) == (30, 7)
         detail = (await ac.get("/api/sessions/c1")).json()
         assert detail["active_run_id"] is None
     assert not provider.calls

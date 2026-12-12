@@ -46,7 +46,7 @@ from ..types import JsonObject
 from .api.serialization import drop_system_entries
 from .errors import WebError
 from .run_deps import RunTrigger, build_run_deps
-from .sse import RunFinishedData, run_error_data
+from .sse import RunFinishedData, run_error_data, usage_dict
 from .store import ApprovalRow, ChatMeta, RunRow
 
 if TYPE_CHECKING:
@@ -512,8 +512,15 @@ async def settle_leftovers(deps: RouterDeps) -> None:
                         delete_on_success=True,
                     ),
                 )
-                # ``sweep_stale_runs`` called it interrupted.
-                await store.finish_run(record, status="completed")
+                # ``sweep_stale_runs`` called it interrupted. Its spend was
+                # never written (a record gets it as it ends): the checkpoint
+                # kept it.
+                spent = snapshot.usage
+                await store.finish_run(
+                    record,
+                    status="completed",
+                    usage=usage_dict(spent) if spent.total_tokens else None,
+                )
             elif not task and snapshot is not None:
                 continue
             elif (

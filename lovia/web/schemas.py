@@ -793,6 +793,10 @@ class WaitsOn(BaseModel):
 
     kind: Literal["approval", "question", "call"]
     id: str
+    # The call's tool and its arguments (JSON text; null when too long, as in
+    # ApprovalOut): what a page says the run waits on, without the chat.
+    name: str
+    arguments: str | None = None
 
 
 class StepInfo(BaseModel):

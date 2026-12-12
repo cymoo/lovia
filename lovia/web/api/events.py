@@ -17,6 +17,8 @@ schedule status reactively. Events are small JSON facts published via
   (``all``) every chat.
 * ``session_appended`` — ``{session_id}``: entries landed in the chat without
   a run (a subagent report parked after a stop).
+* ``session_rewound`` — ``{session_id}``: messages were cut from the chat's
+  end (``POST /api/sessions/{id}/rewind``).
 
 No replay: a (re)connecting client fetches one snapshot (``/api/sessions`` +
 ``/api/runs``) and then trusts the stream — anything missed while disconnected

@@ -1392,6 +1392,23 @@ class ChatStore:
             ChatMeta.from_row,
         )
 
+    async def get_many(self, session_ids: Sequence[str]) -> Sequence[ChatMeta]:
+        """The chats of ``session_ids`` that exist, task chats and archived
+        ones included, in the order asked (a repeated id once)."""
+        ids = list(dict.fromkeys(session_ids))
+        found: dict[str, ChatMeta] = {}
+        # Chunked under SQLite's default 999-bind limit, as in latest_runs.
+        for i in range(0, len(ids), 900):
+            chunk = ids[i : i + 900]
+            marks = ",".join("?" for _ in chunk)
+            metas = await self._read_all(
+                f"SELECT {_META_COLS} FROM chat_sessions WHERE id IN ({marks})",
+                tuple(chunk),
+                ChatMeta.from_row,
+            )
+            found.update((m.id, m) for m in metas)
+        return [found[i] for i in ids if i in found]
+
     async def run_limits(self, session_id: str) -> RunLimits:
         """A chat's own ``(max_turns, budget)``, each ``None`` where it has
         none (every chat but a task given limits of its own). The budget is

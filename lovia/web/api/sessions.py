@@ -36,6 +36,7 @@ from ..sse import (
     SessionCreatedData,
     SessionDeletedData,
     SessionRetitledData,
+    SessionRewoundData,
     SessionUpdatedData,
     approval_data,
 )
@@ -63,7 +64,7 @@ from ...runtime.loop import pending_tool_calls
 from ..subagents import stop_rewound
 from ..supervisor import RunController, agent_grant_context
 from ..titles import provisional_title
-from ..store import ChatStore
+from ..store import APPROVAL_ARGS_KEPT, ChatStore
 from ..waiting import KEPT_ORIGINS, RESUMABLE, find_waiting, interrupted_by
 from ..workspaces import ChatBinding
 from .deps import RouterDeps
@@ -89,18 +90,36 @@ from .serialization import (
 
 log = logging.getLogger(__name__)
 
+# How many chats one GET /api/sessions?ids= reads.
+_IDS_MAX = 100
+
+
+def _kept_arguments(arguments: object) -> str | None:
+    """A call's JSON arguments as ``WaitsOn`` carries them: kept as an
+    approval's are (``store.record_approval``), else None."""
+    if isinstance(arguments, str) and len(arguments.encode()) <= APPROVAL_ARGS_KEPT:
+        return arguments
+    return None
+
 
 def _waits_on(waiting_for: JsonObject | None) -> WaitsOn | None:
     """What a ``waiting`` run's record says it waits on (``RunInfo.waits_on``)."""
     waiting_for = waiting_for or {}
     request = waiting_for.get("request")
-    call_id = request.get("id") if isinstance(request, dict) else None
+    if not isinstance(request, dict):
+        return None
+    call_id, name = request.get("id"), request.get("name")
     if not isinstance(call_id, str):
         return None
     kind = waiting_for.get("kind") or "approval"
     if kind not in ("approval", "question", "call"):
         return None
-    return WaitsOn(kind=kind, id=call_id)
+    return WaitsOn(
+        kind=kind,
+        id=call_id,
+        name=name if isinstance(name, str) else "",
+        arguments=_kept_arguments(request.get("arguments")),
+    )
 
 
 def _asks(arguments: str, question: str) -> bool:
@@ -285,8 +304,27 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
         parent: str | None = Query(None, max_length=64),
         per_workspace: int | None = Query(None, ge=1, le=1000),
         archived: bool = Query(False),
+        ids: str | None = Query(None),
     ) -> list[ChatSessionInfo]:
-        if parent:
+        if ids is not None:
+            # Chats by id (comma-separated): task and archived chats too; an
+            # id with no chat is left out — it was deleted.
+            wanted = [i for i in (s.strip() for s in ids.split(",")) if i]
+            if q or parent:
+                raise WebError(
+                    400,
+                    "invalid_request",
+                    "ids cannot be combined with q or parent",
+                )
+            if len(wanted) > _IDS_MAX:
+                raise WebError(
+                    400,
+                    "invalid_request",
+                    f"at most {_IDS_MAX} ids at a time",
+                    hint="split the ids over several requests",
+                )
+            metas = await store.get_many(wanted)
+        elif parent:
             # A chat's own subagent tasks — the Background tab.
             metas = await store.list_children(parent)
         elif q:
@@ -364,7 +402,13 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
 
     def _live_waits_on(sid: str, ctrl: RunController) -> WaitsOn | None:
         if ctrl.pending_approval is not None:
-            return WaitsOn(kind="approval", id=ctrl.pending_approval.request.call.id)
+            call = ctrl.pending_approval.request.call
+            return WaitsOn(
+                kind="approval",
+                id=call.id,
+                name=call.name,
+                arguments=_kept_arguments(call.arguments),
+            )
         q = deps.questions.pending(sid) if deps.questions is not None else None
         if q is None:
             return None
@@ -380,7 +424,12 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
         asking = next(
             (c for c in open_calls if _asks(c.arguments, q.question)), open_calls[0]
         )
-        return WaitsOn(kind="question", id=asking.id)
+        return WaitsOn(
+            kind="question",
+            id=asking.id,
+            name=asking.name,
+            arguments=_kept_arguments(asking.arguments),
+        )
 
     @router.get("/api/runs/history", response_model=list[RunRecordInfo])
     async def run_history(
@@ -865,6 +914,7 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             )
         ]:
             await session.append(session_id, kept)
+        deps.emit("session_rewound", SessionRewoundData(session_id=session_id))
         meta = await store.get(session_id)
         now = time.time()
         view, _, _ = await _session_view(

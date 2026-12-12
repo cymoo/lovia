@@ -68,9 +68,44 @@ def test_a_take_comes_back_as_text() -> None:
 
 
 @pytest.mark.parametrize(
-    "headers", [{"content-type": "text/plain"}, {"content-type": "audio/webm"}, {}]
+    "sent, media_type",
+    [
+        ("audio/ogg", "audio/ogg"),
+        ("Audio/OGG; codecs=opus", "audio/ogg"),
+        ("audio/mpeg", "audio/mpeg"),
+        ("audio/x-m4a", "audio/x-m4a"),
+        ("audio/webm;codecs=opus", "audio/webm"),
+        ("audio/wav", "audio/wav"),
+    ],
 )
-def test_only_wav_is_taken(headers: dict[str, str]) -> None:
+def test_a_take_keeps_its_own_media_type(sent: str, media_type: str) -> None:
+    # A Telegram voice note is OGG: it reaches the engine as OGG, not as WAV.
+    seen: list[TranscriptionRequest] = []
+
+    async def engine(request: TranscriptionRequest) -> str:
+        seen.append(request)
+        return "ok"
+
+    res = _client(transcribe=engine).post(
+        "/api/transcribe", content=TAKE, headers={"content-type": sent}
+    )
+    assert res.status_code == 200, res.text
+    assert seen == [TranscriptionRequest(audio=TAKE, media_type=media_type)]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        # The CORS-safelisted types: a page on any site may send them.
+        {"content-type": "text/plain"},
+        {"content-type": "application/x-www-form-urlencoded"},
+        {"content-type": "multipart/form-data; boundary=x"},
+        {"content-type": "video/mp4"},
+        {"content-type": "audio/x-aiff"},
+        {},
+    ],
+)
+def test_only_audio_types_lovia_knows_are_taken(headers: dict[str, str]) -> None:
     res = _client(transcribe=_echo).post(
         "/api/transcribe", content=TAKE, headers=headers
     )
@@ -120,7 +155,7 @@ async def _never() -> dict[str, Any]:
         # Refused by the guard, by its type, by its declared length: each
         # before a byte of the take is read.
         ({"token": "sesame"}, [(b"content-type", b"audio/wav")], 401),
-        ({}, [(b"content-type", b"audio/webm")], 415),
+        ({}, [(b"content-type", b"text/plain")], 415),
         (
             {},
             [
@@ -205,10 +240,39 @@ async def test_the_take_goes_to_audio_transcriptions() -> None:
     assert text == "你好 world"
     assert seen["url"] == "https://stt.example/v1/audio/transcriptions"
     assert seen["auth"] == "Bearer sk-secret-1234567890"
-    assert TAKE in seen["body"] and b"audio/wav" in seen["body"]
+    assert TAKE in seen["body"]
+    assert b'filename="audio.wav"\r\nContent-Type: audio/wav' in seen["body"]
     assert b'name="model"\r\n\r\nwhisper-large-v3-turbo' in seen["body"]
     # No language set: neither spelling is sent, the model detects it.
     assert b"language" not in seen["body"]
+
+
+@pytest.mark.parametrize(
+    "media_type, filename",
+    [
+        ("audio/ogg", b"audio.ogg"),
+        ("audio/mpeg", b"audio.mp3"),
+        ("audio/x-m4a", b"audio.m4a"),
+        ("audio/x-wav", b"audio.wav"),
+        # A type only a custom caller sends is named after its subtype.
+        ("audio/x-aac", b"audio.aac"),
+    ],
+)
+async def test_the_take_goes_with_its_own_type_and_name(
+    media_type: str, filename: bytes
+) -> None:
+    # The endpoint tells formats apart by the file's name: an OGG named
+    # audio.wav is refused or decoded wrongly.
+    seen: dict[str, bytes] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = request.content
+        return httpx.Response(200, json={"text": "ok"})
+
+    take = TranscriptionRequest(audio=b"OggS\0\2", media_type=media_type)
+    assert await _engine(handler)(take) == "ok"
+    part = b'filename="' + filename + b'"\r\nContent-Type: ' + media_type.encode()
+    assert part in seen["body"]
 
 
 @pytest.mark.parametrize(

@@ -674,7 +674,9 @@ An attached image is kept in the chat and sent to the model:
   Tool.
 
 Uploads default to 25 MiB per file (`LOVIA_MAX_UPLOAD_MB`). Named extensions
-must match the built-in allowlist; override it with
+must match the built-in allowlist — images, documents, code, archives, and
+common audio and video (mp3, m4a, wav, ogg, mp4, mov, webm, …), which the
+model can't hear or watch but its tools can work on; override it with
 `LOVIA_UPLOAD_ALLOWED_EXT`, separated by commas or spaces, or use `*` for any.
 
 The right panel has three tabs: **Changes**, **Files** and **Background**. The

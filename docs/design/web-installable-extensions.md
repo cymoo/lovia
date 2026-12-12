@@ -107,6 +107,7 @@ class Extension:
 class ExtensionContext:
     data: Path                        # 扩展自己的目录，更新时保留
     api: httpx.AsyncClient            # 经本机回环地址调用本服务的 HTTP API，已带鉴权
+    def model(self, role: Literal["chat", "aux"] = "aux") -> Provider: ...  # 本服务配置的模型（#856 补上）
 
 def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
 ```
@@ -126,6 +127,12 @@ def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
 
   不用 `httpx.ASGITransport` 的原因：它等响应结束才返回，**不能流式读取**（`GET /api/events` 永远不返回，已探针验证），IM 就只剩一问一答、审批一律被拒。回环连接的代价只是多占一个本机连接。实现时要测：`--root-path`、`--host 0.0.0.0`、带 token 三种情况。
 - **`ctx.data`**：`<home>/extensions/<id>/data/`。扩展的设置（比如 bot token）自己存在这里，lovia 的 `config.json` 不为扩展加任何字段。
+- **`ctx.model(role="aux")`**（#856，Neo 2026-12-12 定）：扩展自己要调一次模型（翻译、摘要、分类）时用。之前只有两条路，都不好：经 `ctx.api` 发 `POST /api/chat` 会在侧栏建一个真对话，带着助手的全部提示和工具，又慢又贵；自己读 `config.json` 建 provider 要重写一遍模型解析（角色、`config.env`、代理、`extra_body`），直接碰 API key，配置格式一变就坏。
+  - 返回的就是服务端已经建好的 `Provider`，直接交给扩展自己的 `Agent(model=...)`。`"aux"` 走生成标题的同一条路：`deps.title_model`（辅助模型；没设、设成 Off 或不可用时为 `None`），为 `None` 时用默认 agent 的模型；`"chat"` 直接是默认 agent 的模型（经过各扩展的 `customize` 之后的那个）。
+  - **每次调用时解析**：`ModelRuntime.apply` 保存时会替换 `deps.title_model` 和 `deps.agents`，所以下一次调用就用上新模型，不用重启。被替换的 provider 会在 1 秒宽限后关闭，和标题一样；所以文档让扩展每次用时再取，不要在 `build` 里取了存着。保存恰好撞上一次正在进行的长调用时，那次调用可能失败——和标题生成承担同样的风险，不为此在 `_provider_in_use` 里另记扩展的调用。
+  - `build` 里调用（应用还没挂载）、或还没配置模型（首次启动的设置页）时抛 `UserError`，带 `hint`。
+  - 不记用量、不进运行记录，和生成标题一样。
+  - 只有 `lovia web`（`default_app` + Settings）加载扩展，所以模型总是来自 Settings。不暴露任意角色名（`ctx.model("titles")` 之类）：只有这两个角色有已建好的 provider。
 
 ### 3.2 lovia 加的东西
 

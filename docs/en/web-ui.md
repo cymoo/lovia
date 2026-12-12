@@ -531,8 +531,8 @@ reading-list = "lovia_reading_list:extension"
 
 The function receives an `ExtensionContext` (`data`: the extension's own
 directory; `api`: an `httpx.AsyncClient` already signed in to this server's
-[HTTP API](http-api.md), streams included) and returns an `Extension`, every
-field optional:
+[HTTP API](http-api.md), streams included; `model()`: a model this server is
+configured with, below) and returns an `Extension`, every field optional:
 
 | Field | What it adds |
 | --- | --- |
@@ -541,6 +541,22 @@ field optional:
 | `router` | A FastAPI `APIRouter` at `/ext/<id>/`, behind the same check as the API |
 | `lifespan` | Runs while the server does: a chat app's connection lives here |
 | `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant and its background child alike; [`is_task_run()`](web-server.md#three-ways-in) tells a task's run |
+
+For a model call of the extension's own (translate, summarize, classify),
+`ctx.model()` hands over the model chat titles use (Settings → Models' aux
+model, else the chat model); `ctx.model("chat")` the one the assistant runs
+on. It goes into a small agent of the extension's own, so no chat appears in
+the sidebar, and, like titles, the call is recorded nowhere:
+
+```python
+async def summarize(text: str) -> str:
+    agent = Agent(name="summary", instructions="One line.", model=ctx.model())
+    return (await agent.run(text)).output
+```
+
+Call it per job, not in the function itself: it follows a model changed in
+Settings without a restart, and raises `UserError` while no model is
+configured.
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list)
 is a whole one: the assistant saves links with a tool, a page lists them.

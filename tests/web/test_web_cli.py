@@ -1117,8 +1117,13 @@ def test_a_profiles_max_tokens_rides_on_its_provider() -> None:
     config = WebConfig.model_validate(
         {
             "models": [
-                {"id": "m", "model": "test-model", "max_tokens": 1234},
-                {"id": "plain", "model": "test-model"},
+                {
+                    "id": "m",
+                    "model": "test-model",
+                    "api_key": "sk-m",
+                    "max_tokens": 1234,
+                },
+                {"id": "plain", "model": "test-model", "api_key": "sk-plain"},
             ],
             "roles": {"aux": "m"},
         }
@@ -1926,6 +1931,16 @@ def test_resolve_aux_model_bad_spec_falls_back(
     with caplog.at_level("WARNING", logger="lovia.web.builder"):
         assert builder.resolve_aux_model(profile) is None
     assert "falling back" in caplog.text
+
+
+def test_resolve_aux_model_without_its_key_falls_back(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An official endpoint with no key would fail every call made on it."""
+    profile = ModelProfile(id="s", model="openai:gpt-small")
+    with caplog.at_level("WARNING", logger="lovia.web.builder"):
+        assert builder.resolve_aux_model(profile) is None
+    assert "no API key" in caplog.text
 
 
 def test_main_passes_the_turn_limit_to_serve(

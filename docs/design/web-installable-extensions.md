@@ -98,6 +98,7 @@ entry point 指向一个函数，接收上下文，返回 `Extension`：
 class Extension:
     static: Path | None = None        # 目录，公开服务于 /ext/<id>/static/
     scripts: Sequence[str] = ()       # static 里的 ES module，页面启动前加载
+    styles: Sequence[str] = ()        # static 里的样式表，head 里链接（#854 补上）
     router: APIRouter | None = None   # 挂在 /ext/<id>/，在 lovia 的鉴权守卫之后
     lifespan: Lifespan | None = None  # 和 FastAPI(lifespan=) 同形：随服务启停
     customize: Customize | None = None  # default_app(customize=) 的同一个类型：Agent -> Agent
@@ -110,7 +111,7 @@ class ExtensionContext:
 def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
 ```
 
-每个字段各自对应一个已有接口：`static` / `scripts` 对应 `ChatUI(scripts=)`，`router` 对应 `app.include_router`，`lifespan` 对应 `default_app(lifespan=)`，`customize` 对应 `default_app(customize=)`。没有新的概念。
+每个字段各自对应一个已有接口：`static` / `scripts` / `styles` 对应 `ChatUI(scripts=, styles=)`，`router` 对应 `app.include_router`，`lifespan` 对应 `default_app(lifespan=)`，`customize` 对应 `default_app(customize=)`。没有新的概念。
 
 - **`customize`**（Neo 2026-12-11 定进 v1）：给助手加工具、插件、提示片段。和 MCP 的区别是工具在进程内，能用 `ctx.data` 和 `ctx.api`——比如 IM 扩展给助手一个 `send_telegram`，定时任务跑完就能主动通知。lovia 把各扩展的 `customize` 按加载顺序串成一个交给 `default_app`；每次在 Settings 保存后 `ConfigRuntime.build` 都会重跑（[runtime.py:195](../../lovia/web/config/runtime.py#L195)），后台子 agent `lovia.sub` 也经过它。**单个扩展抛错或返回的 agent 不可用（如工具重名）时，只跳过它、标成 `error`**，不让保存失败。它加的工具不受 workspace 权限策略约束，要审批由工具自己声明。
 

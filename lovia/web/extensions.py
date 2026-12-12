@@ -4,7 +4,8 @@ An extension is a Python package that names itself in the
 ``lovia.web.extensions`` entry point group; the entry point is a function
 taking an :class:`ExtensionContext` and returning an :class:`Extension`.
 Each of its fields is a seam the app already has: ``static`` + ``scripts``
-are ``ChatUI(scripts=)``, ``router`` is ``app.include_router``, ``lifespan``
+/ ``styles`` are ``ChatUI(scripts=, styles=)``, ``router`` is
+``app.include_router``, ``lifespan``
 and ``customize`` are ``default_app``'s.
 
 One lives in ``<home>/extensions/<id>/`` — ``site/`` (``pip install
@@ -84,6 +85,9 @@ class Extension:
     """A directory served, without authentication, at ``/ext/<id>/static/``."""
     scripts: Sequence[str] = ()
     """ES modules in ``static`` the page imports before it starts."""
+    styles: Sequence[str] = ()
+    """Stylesheets in ``static`` the page's head links, after lovia's own
+    and in extension-id order."""
     router: APIRouter | None = None
     """Mounted at ``/ext/<id>/``, behind the guard lovia's own API has."""
     lifespan: Lifespan | None = None
@@ -379,8 +383,10 @@ class Extensions:
                     f"{entry_point.value} returned {type(extension).__name__}, "
                     "not an Extension"
                 )
-            if extension.scripts and extension.static is None:
-                raise UserError("scripts are files in static, and static is not set")
+            if (extension.scripts or extension.styles) and extension.static is None:
+                raise UserError(
+                    "scripts and styles are files in static, and static is not set"
+                )
             if extension.static is not None and not Path(extension.static).is_dir():
                 raise UserError(f"static is not a directory: {extension.static}")
             item.extension = extension
@@ -417,13 +423,16 @@ class Extensions:
 
     def app_options(self) -> dict[str, Any]:
         """``default_app``'s ``ui``, ``lifespan`` and ``customize``."""
-        scripts = [
-            f"/ext/{item.id}/static/{script.lstrip('/')}"
-            for item, extension in self._running()
-            for script in extension.scripts
-        ]
+
+        def files(field: str) -> list[str]:
+            return [
+                f"/ext/{item.id}/static/{name.lstrip('/')}"
+                for item, extension in self._running()
+                for name in getattr(extension, field)
+            ]
+
         return {
-            "ui": ChatUI(scripts=scripts),
+            "ui": ChatUI(scripts=files("scripts"), styles=files("styles")),
             "lifespan": self._lifespan,
             "customize": self._customize(),
         }

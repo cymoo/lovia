@@ -155,6 +155,44 @@ def test_an_extension_adds_its_page_routes_and_tool(serve: Any) -> None:
     assert (serve.home / "extensions" / "hello" / "data").is_dir()
 
 
+STYLED = """
+from pathlib import Path
+from lovia.web.extensions import Extension
+
+def extension(ctx):
+    static = Path(__file__).parent / "static"
+    static.mkdir(exist_ok=True)
+    (static / "view.css").write_text("{css}")
+    return Extension(static=static, styles=["view.css"])
+"""
+
+
+def test_styles_load_in_the_head_after_lovias_own_by_id(serve: Any) -> None:
+    _place(serve.home, "zebra", STYLED.replace("{css}", ".z {}"))
+    _place(serve.home, "apple", STYLED.replace("{css}", ".a {}"))
+    with _client(serve()) as c:
+        page = c.get("/").text
+        head = page[: page.index("</head>")]
+        own = head.index("styles.css")
+        apple = head.index('href="/ext/apple/static/view.css"')
+        zebra = head.index('href="/ext/zebra/static/view.css"')
+        assert own < apple < zebra
+        assert c.get("/ext/apple/static/view.css").text == ".a {}"
+
+
+def test_styles_without_static_fail_to_load(serve: Any) -> None:
+    code = (
+        "from lovia.web.extensions import Extension\n"
+        "def extension(ctx):\n"
+        "    return Extension(styles=['view.css'])\n"
+    )
+    _place(serve.home, "bare", code)
+    with _client(serve()) as c:
+        row = _rows(c)["bare"]
+        assert row["status"] == "error"
+        assert "styles are files in static" in row["error"]
+
+
 def test_one_that_fails_to_load_is_skipped_and_said(serve: Any) -> None:
     _place(serve.home, "broken", "raise RuntimeError('boom')")
     _place(serve.home, "odd", "def extension(ctx):\n    return 'nothing'\n")

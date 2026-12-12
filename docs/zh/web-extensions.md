@@ -18,7 +18,7 @@
 | `on(event, fn)` | 监听[事件](#事件)；返回一个取消监听的函数 |
 | `send(text)` | 以用户身份发送 `text`；有运行在进行时，会排队到下一轮 |
 | `setDraft(text)` | 把 `text` 放进输入框，由用户修改后发送 |
-| `newChat()` / `openChat(id)` | 打开一个新对话 / 打开对话 `id`，并关闭视图 |
+| `newChat()` / `openChat(id, { entry })` | 打开一个新对话 / 打开对话 `id`，并关闭视图；带 `entry` 时[打开到那条消息](#打开到某条消息) |
 | `toast(text, { type, timeout, action })` | 短暂提示；`type` 为 `"info"`（默认）或 `"error"`；`timeout` 为 1–2147483647 毫秒，`0` 表示一直显示到被点掉；`action: { label, run }` 加一个按钮，点击时运行 `run` 并关闭提示 |
 | `fetch(path, init)` | 用来请求应用路由（你自己的，或 [HTTP API](http-api.md) 的）的 `fetch`：`path` 以 `/` 开头，会加上[路径前缀](web-security.md#部署在路径前缀下)；遇到 401 时走页面的登录处理 |
 | `url(path)` | 应用内路径对应的 URL，已加上路径前缀，用于 `<img src>`、`EventSource`、链接 |
@@ -72,6 +72,37 @@ document.getElementById('acme-summarize')?.addEventListener('click', () => {
 这个文件把每个公开类型都声明为以 `Lovia` 为前缀的全局类型——`LoviaApi`、`LoviaRenderer`、
 `LoviaToolCard`、`LoviaView`、`LoviaCommand` 等——而且不依赖别的文件，所以 TypeScript 项目
 （strict、不开 `allowJs`）也可以直接把它加进来。
+
+### 打开到某条消息
+
+`openChat(id, { entry })` 打开对话并定位到其中一条消息：页面会加载更早的历史直到这条消息画出来，
+把它滚动到视野中，并闪烁一次。侧边栏搜索点开内容命中时也是这样。`entry` 按消息在对话记录中的位置
+指明它：`{ run, index }`，即所在运行的 id 和它在该运行条目中的位置。回退只截掉运行，不会重新编号，
+所以存下来的 entry 不会落到别的消息上；对话里已经没有的 entry（被回退掉了，或所在的运行还没结束）
+只是照常打开对话。格式不对的 entry 会抛出 `TypeError`。
+
+```js
+await lovia.openChat(todo.chat, { entry: todo.entry }); // 例如 { run: '9f2c…', index: 3 }
+```
+
+entry 从哪里来：搜索结果（`GET /api/sessions?q=`）带有它的 `entry`；工具也可以从自己的 `RunContext`
+得出它被调用时针对的那条消息：`ctx.run_id`，加上该条目在 `ctx.run_entries`（本次运行自己的条目）中的
+位置：
+
+```python
+@tool
+async def note(ctx: RunContext[Any], text: str) -> str:
+    """Note what the user just asked for."""
+    entries = ctx.run_entries
+    said = max(
+        i for i, e in enumerate(entries)
+        if isinstance(e, InputEntry) and e.role == "user"
+    )
+    save(text, chat=ctx.session_id, entry={"run": ctx.run_id, "index": said})
+    return "Noted."
+```
+
+`entry` 选项和可安装扩展一样处于 beta 阶段，可能在补丁版本中变化（见[稳定性](stability.md#不作承诺)）。
 
 ## 事件
 

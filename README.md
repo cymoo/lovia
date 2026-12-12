@@ -121,7 +121,8 @@ still running in the background: two tasks and two commands.*
   assistant to put it back.
 - **A complete chat.** Streaming, branching, steering a run while it works
   (or cutting its current step to read the steer now), attachments, scheduled runs, long-term memory you can edit, and a
-  search that finds a chat by what was said in it. A run keeps
+  search that finds a chat by what was said in it and opens it at that
+  message. A run keeps
   going when you close the tab; Stop ends a running command at once.
 - **Extensions (beta).** Settings → Extensions installs one from a GitHub
   repository, a PyPI name or a local path. An extension can add pages, give

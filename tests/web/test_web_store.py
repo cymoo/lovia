@@ -595,9 +595,12 @@ async def test_search_finds_titles_first_then_what_was_said(make, tmp_path) -> N
     # Title matches come first, as before, with no snippet; a chat whose title
     # matched is not listed again for what was said; tasks are left out.
     assert [(m.id, m.snippet) for m in found[:2]] == [("both", None), ("titled", None)]
+    assert [m.entry for m in found[:2]] == [None, None]
     said = {m.id: m.snippet for m in found[2:]}
     assert set(said) == {"said", "old", "elsewhere"}
     assert said["said"] == "…listens on port 5432"
+    # Each carries the entry it was said in: its run and its place there.
+    assert {m.id: m.entry for m in found[2:]}["said"] == ("r0", 0)
 
     # The filters hold for both kinds of match.
     assert [m.id for m in await store.search("port", archived=True)] == ["old"]

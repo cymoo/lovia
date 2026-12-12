@@ -80,8 +80,13 @@ removed = await session.rewind("u1", keep_entries=12)
 
 ```python
 matches = await session.search_text("port 5432", limit=50)
-# [TextMatch(session_id="u1", snippet="…listens on port 5432"), …]
+# [TextMatch(session_id="u1", snippet="…listens on port 5432",
+#            run_id="9f2c…", index=3), …]
 ```
+
+每个结果都指出命中的条目：所在的运行（`run_id`），以及它在该运行条目中的位置（`index`），
+取最新的命中运行里最新的命中条目。这个位置不会变成指向别的条目：运行只会追加，回退只截掉
+运行的尾部，不会重新编号。
 
 `SQLiteSession` 中，最近一次命中的运行越新，session 越靠前（`InMemorySession` 按 session
 开始的先后，新的在前）；`session_ids` 把搜索限定在这些 session 里。

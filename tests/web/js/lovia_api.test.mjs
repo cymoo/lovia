@@ -156,7 +156,7 @@ test('actions reach the page, normalized', async () => {
     send: (t) => calls.push(['send', t]),
     setDraft: (t) => calls.push(['setDraft', t]),
     newChat: () => calls.push(['newChat']),
-    openChat: async (id) => void calls.push(['openChat', id]),
+    openChat: async (id, opts) => void calls.push(['openChat', id, opts]),
     toast: (t, o) => calls.push(['toast', t, o.type]),
     state: () => ({ sessionId: 's1', agent: 'bot', theme: 'dark', lang: 'zh', busy: true }),
   });
@@ -165,13 +165,18 @@ test('actions reach the page, normalized', async () => {
   lovia.setDraft('draft');
   lovia.newChat();
   await lovia.openChat('s9');
+  await lovia.openChat('s9', { entry: { run: 'r1', index: 4, extra: 1 } });
+  for (const entry of [{ run: 'r1' }, { run: 1, index: 0 }, { run: 'r1', index: -1 }, 'r1:4']) {
+    assert.throws(() => lovia.openChat('s9', { entry }), TypeError);
+  }
   lovia.toast('saved');
   lovia.toast('oops', { type: 'error' });
   assert.deepEqual(calls, [
     ['send', 'hi'],
     ['setDraft', 'draft'],
     ['newChat'],
-    ['openChat', 's9'],
+    ['openChat', 's9', {}],
+    ['openChat', 's9', { entry: { run: 'r1', index: 4 } }],
     ['toast', 'saved', 'info'],
     ['toast', 'oops', 'error'],
   ]);

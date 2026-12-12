@@ -560,6 +560,25 @@ class AnswerRequest(BaseModel):
     answer: str
 
 
+class EntryAt(BaseModel):
+    """An entry of a chat's record: its run's id and its place in that run's
+    entries (``Segment.entries``). It never names another entry: runs are
+    only appended, and a rewind cuts a run's tail. ``openChat(id, { entry })``
+    on the page takes one."""
+
+    run: str
+    index: int
+
+
+class MessageAt(BaseModel):
+    """The entries of its run a message is made of, ``first`` to ``last``
+    inclusive (an answer holds its reasoning, text and calls)."""
+
+    run: str
+    first: int
+    last: int
+
+
 class ToolImageOut(BaseModel):
     """Stub for one image carried by a tool result.
 
@@ -579,6 +598,9 @@ class MessageOut(BaseModel):
     # A user message's stable id (see api/serialization.py user_turn_refs);
     # None until its run has finished.
     ref: str | None = None
+    # The entries it is made of, so an EntryAt finds its message; None until
+    # its run has finished, and on a compaction card.
+    at: MessageAt | None = None
     # Who produced a user message (InputEntry.origin): "subagent" for a
     # task's report, say. None when its record names none.
     origin: str | None = None
@@ -762,6 +784,8 @@ class ChatSessionInfo(BaseModel):
     # A search result only: set when what was said in the chat matched, not
     # its title — a piece of that text around the match.
     snippet: str | None = None
+    # With a snippet: the entry it is in, where opening the chat lands.
+    entry: EntryAt | None = None
 
 
 class WaitsOn(BaseModel):

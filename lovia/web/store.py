@@ -550,6 +550,9 @@ class ChatMeta:
     snippet: str | None = None
     """Not stored: set on a :meth:`ChatStore.search` result found by what
     was said in the chat rather than by its title — a piece of that text."""
+    entry: tuple[str, int] | None = None
+    """Not stored: set with :attr:`snippet` — the entry the text is in, as
+    its run's id and its place in that run's entries."""
 
     @classmethod
     def from_row(cls, row: Any) -> "ChatMeta":
@@ -1799,7 +1802,8 @@ class ChatStore:
         Chats whose title or id contains ``query`` (literally — LIKE
         wildcards in it are escaped, so "100%" matches "100%") come first,
         pinned then most recent. The chats whose user or assistant text
-        contains it follow, each with its :attr:`ChatMeta.snippet` — where
+        contains it follow, each with its :attr:`ChatMeta.snippet` and
+        :attr:`ChatMeta.entry` — where
         the session store can search text (both built-in ones can; a
         ``Session`` of the caller's own may not, and then only titles match).
         ``limit`` and ``offset`` page through the two as one list.
@@ -1836,7 +1840,10 @@ class ChatStore:
         for m in titled:
             others.pop(m.id, None)
         matches = await search_text(query, session_ids=others, limit=wanted)
-        said = [replace(others[m.session_id], snippet=m.snippet) for m in matches]
+        said = [
+            replace(others[m.session_id], snippet=m.snippet, entry=(m.run_id, m.index))
+            for m in matches
+        ]
         return (titled + said)[offset : offset + limit]
 
     async def chat_counts(self) -> dict[str, int]:

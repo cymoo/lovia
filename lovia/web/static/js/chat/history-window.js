@@ -164,3 +164,25 @@ export function refetchedHistory(h, entries, tail) {
 export function loadEarlier(h) {
   h.start = alignStart(h.entries, h.start - HISTORY_PAGE);
 }
+
+/**
+ * The message an entry of the chat's record is in: the one of its run whose
+ * entries (`at`, from the server) hold its index. -1 when none does — a
+ * rewind cut it, the chat was another's, or its run hasn't finished.
+ * @param {any[]} entries
+ * @param {{ run: string, index: number }} entry
+ */
+export function findEntry(entries, { run, index }) {
+  return entries.findIndex(
+    (it) => it.at?.run === run && it.at.first <= index && index <= it.at.last,
+  );
+}
+
+/**
+ * Widen the window so it holds message `i`, back to its turn.
+ * @param {HistoryWindow} h
+ * @param {number} i
+ */
+export function landAt(h, i) {
+  h.start = Math.min(h.start, alignStart(h.entries, i));
+}

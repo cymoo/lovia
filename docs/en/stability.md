@@ -126,6 +126,9 @@ These may change in any release:
   group, the `/ext/<id>/` paths, the `/api/extensions` routes, the
   `<home>/extensions/` layout and `--no-extensions`; and `window.lovia.preact`,
   which follows the page's Preact major.
+- Opening a chat at a message, while it is in beta: the `entry` option of
+  `lovia.openChat`, the `entry` of a search hit and the `at` of a message in
+  `GET /api/sessions/{id}`.
 - Of the CLI: `--reload` and `--reload-dir`, what `--check` prints, the files
   `lovia web init` scaffolds, and the `LOVIA_MAX_UPLOAD_MB`,
   `LOVIA_UPLOAD_ALLOWED_EXT` and `LOVIA_MAX_PROCESS_LOGS_MB` variables.

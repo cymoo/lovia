@@ -10,7 +10,9 @@ import {
   HISTORY_PAGE,
   alignStart,
   createHistory,
+  findEntry,
   indexHistory,
+  landAt,
   loadEarlier,
   loadHistory,
   refetchedHistory,
@@ -180,4 +182,36 @@ test('user turns are counted over the whole history, and above the window', () =
   const empty = indexHistory([], 0, text);
   assert.deepEqual([empty.userTurns, empty.userTurnsBefore], [0, 0]);
   assert.equal(empty.results.size + empty.writesByReply.size, 0);
+});
+
+test('an entry is found in the message whose entries hold it', () => {
+  const at = (run, first, last = first) => ({ run, first, last });
+  const entries = [
+    { role: 'user', content: 'q0', at: at('r0', 0) },
+    { role: 'assistant', content: 'a0', at: at('r0', 1, 3) },
+    { role: 'context_compacted', content: null },
+    { role: 'tool', content: 'out', at: at('r0', 4) },
+    { role: 'user', content: 'q1', at: at('r1', 0) },
+    { role: 'user', content: 'live', at: null }, // its run hasn't finished
+  ];
+  const find = (run, index) => findEntry(entries, { run, index });
+  assert.deepEqual(
+    [find('r0', 0), find('r0', 2), find('r0', 4), find('r1', 0)],
+    [0, 1, 3, 4],
+  );
+  // Past a run's last entry (a rewind cut it), or a run that is gone.
+  assert.equal(find('r0', 5), -1);
+  assert.equal(find('r1', 1), -1);
+  assert.equal(find('gone', 0), -1);
+});
+
+test('landing widens the window back to the turn, never narrows it', () => {
+  const h = createHistory();
+  loadHistory(h, chat(200), null, { streaming: false });
+  const start = h.start;
+  landAt(h, 31); // a0..: the answer of q15
+  assert.equal(h.start, 30); // its question opens the window
+  landAt(h, 399);
+  assert.equal(h.start, 30);
+  assert.ok(start > 30);
 });

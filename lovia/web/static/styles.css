@@ -8820,6 +8820,30 @@ body > .lv-toast-container {
   display: block;
   margin: 4px auto 14px;
 }
+/* A message a chat was opened at (lovia.openChat(id, { entry }), a search
+   hit): a neutral wash fades in and out once, past its edges by a few
+   pixels (a shadow, so nothing moves). */
+.lv-flash {
+  --lv-flash: color-mix(in srgb, var(--lv-ink) 8%, transparent);
+  animation: lv-flash 1.5s var(--lv-ease);
+}
+.lv-body.lv-flash {
+  border-radius: var(--lv-radius-sm); /* a bubble keeps its own */
+}
+@keyframes lv-flash {
+  25%,
+  55% {
+    background-color: var(--lv-flash);
+    box-shadow: 0 0 0 6px var(--lv-flash);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-flash {
+    animation: none;
+    background-color: var(--lv-flash);
+    box-shadow: 0 0 0 6px var(--lv-flash);
+  }
+}
 .lv-load-earlier:disabled {
   opacity: 0.45;
   cursor: not-allowed;

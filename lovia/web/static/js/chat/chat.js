@@ -115,7 +115,9 @@ import { renderEmptyState } from './chat-welcome.js';
 import { pollForTitle, stopTitlePolling } from './chat-title.js';
 import { noteEvent, openStream, requestStop, streamEnd } from './run-session.js';
 import {
+  findEntry,
   indexHistory,
+  landAt,
   loadEarlier,
   loadHistory,
   refetchedHistory,
@@ -134,6 +136,7 @@ import {
 import {
   guardSwap,
   holdAnchor,
+  holdInView,
   initChatScroll,
   resumeAutoScroll,
   scrollBtn,
@@ -1384,7 +1387,93 @@ export function renderHistory(entries, tail = null) {
   }
   loadHistory(viewHistory, entries, tail, { streaming: !!store.streaming });
   emitHistoryTouches(viewHistory.entries);
-  renderHistoryWindow({ stickBottom: true });
+  const at = takeLanding(tail);
+  if (at >= 0) landAt(viewHistory, at);
+  renderHistoryWindow({ stickBottom: at < 0 });
+  if (at >= 0) showLanded(at);
+}
+
+// ---- Landing on a message (lovia.openChat(id, { entry }), a search hit) --
+// The message an open asked for: drawn with the chat's history, or in the
+// chat on screen at once. Each history window notes the element each of its
+// messages drew into, so a landing finds what to scroll to and flash.
+/** @type {{ epoch: number, entry: { run: string, index: number } } | null} */
+let _landing = null;
+/** @type {Map<number, HTMLElement>} message index → what it drew into */
+let _drawnAt = new Map();
+const FLASH_MS = 1500; // the .lv-flash animation's length
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let _flashTimer;
+
+/**
+ * Land on `entry` in the chat being opened, or in the chat on screen.
+ * @param {{ run: string, index: number }} entry
+ */
+export function landOn(entry) {
+  _landing = { epoch: store.chatEpoch, entry };
+  if (_viewReady) void landShown();
+}
+
+/**
+ * The message the pending landing names in the history just loaded, or -1.
+ * A chat with a run still going draws again from the snapshot its stream
+ * re-attaches with: the landing waits for that draw too.
+ * @param {{ active_run_id?: string | null } | null} tail
+ */
+function takeLanding(tail) {
+  const landing = _landing;
+  const at =
+    landing && landing.epoch === store.chatEpoch
+      ? findEntry(viewHistory.entries, landing.entry)
+      : -1;
+  if (at < 0 || !tail?.active_run_id) _landing = null;
+  return at;
+}
+
+/** In the chat on screen: refetch a stale history, widen the window, land. */
+async function landShown() {
+  const landing = _landing;
+  _landing = null;
+  const sessionId = store.sessionId;
+  if (!landing || !sessionId) return;
+  /** @param {number} i */
+  const drawn = (i) => i >= viewHistory.start && !!_drawnAt.get(i)?.isConnected;
+  let at = findEntry(viewHistory.entries, landing.entry);
+  // A redraw from a stale copy would drop the turns streamed since it was
+  // fetched, and only a fresh one names them: fetch it first.
+  if (!drawn(at) && viewHistory.stale && !store.streaming) {
+    const version = viewVersion;
+    const data = await api.getSession(sessionId).catch(() => null);
+    if (!data || store.sessionId !== sessionId || viewVersion !== version) return;
+    refetchedHistory(viewHistory, data.entries, data);
+    at = findEntry(viewHistory.entries, landing.entry);
+  }
+  if (at < 0) return;
+  // A redraw mid-run would wipe the live answer: then only what is drawn.
+  if (!store.streaming && !drawn(at)) {
+    landAt(viewHistory, at);
+    renderHistoryWindow({ stickBottom: false });
+  }
+  showLanded(at);
+}
+
+/**
+ * Scroll message `at` (or the nearest drawn one before it — a tool result
+ * is drawn in its call's card) into view, and flash it once.
+ * @param {number} at
+ */
+function showLanded(at) {
+  const el = document.getElementById('transcript');
+  let i = at;
+  while (i >= viewHistory.start && !_drawnAt.get(i)?.isConnected) i--;
+  const node = _drawnAt.get(i);
+  if (!el || !node?.isConnected) return;
+  holdInView(el, node);
+  clearTimeout(_flashTimer);
+  el.querySelectorAll('.lv-flash').forEach((n) => n.classList.remove('lv-flash'));
+  void node.offsetWidth; // restart the animation on a node flashed before
+  node.classList.add('lv-flash');
+  _flashTimer = setTimeout(() => node.classList.remove('lv-flash'), FLASH_MS);
 }
 
 /**
@@ -1551,6 +1640,7 @@ function renderHistoryWindow({ stickBottom }) {
     }
   };
   const shown = entries.slice(start);
+  _drawnAt = new Map();
   for (const [i, it] of shown.entries()) {
     if (it.role === 'user') {
       currentBubble = null;
@@ -1571,6 +1661,7 @@ function renderHistoryWindow({ stickBottom }) {
       if (attachments.length) appendBubbleContent(bubble, makeAttachmentsBlock(attachments));
       if (bodyText) appendUserText(turn, bubble, bodyText, it.origin);
       ensureFooter(bubble);
+      _drawnAt.set(start + i, /** @type {HTMLElement} */ (bubble));
       transcriptEl.appendChild(turn); // first: its actions look for the user turn above
       if (!turn.classList.contains('lv-report')) addMessageActions(bubble);
     } else if (it.role === 'assistant') {
@@ -1589,11 +1680,12 @@ function renderHistoryWindow({ stickBottom }) {
         details.appendChild(rc);
         appendBubbleContent(currentBubble, details);
       }
-      if (text) appendAnswerBody(currentBubble, text);
+      if (text) _drawnAt.set(start + i, appendAnswerBody(currentBubble, text));
       if (it.tool_calls) {
         for (const call of it.tool_calls) {
           const result = pendingResults.get(call);
           const node = buildToolNode(call);
+          if (!_drawnAt.has(start + i)) _drawnAt.set(start + i, node);
           // A plan update's row, noted before it settles so it reads as one.
           if (planCalls.has(call)) markPlanRow(toolKey(node));
           // Attached first, so a UI component renders into a laid-out card.

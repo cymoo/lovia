@@ -173,6 +173,10 @@ lovia.send('hi');
 lovia.setDraft('draft');
 lovia.newChat();
 void lovia.openChat('s1');
+const entry: LoviaEntryAt = { run: 'r1', index: 3 };
+void lovia.openChat('s1', { entry });
+// @ts-expect-error — an entry names its run and its place there
+void lovia.openChat('s1', { entry: 'r1:3' });
 lovia.toast('Saved', { type: 'info', timeout: 0, action: { label: 'Undo', run: () => {} } });
 void lovia.fetch('/acme', { method: 'POST' }).then((res: Response) => res.ok);
 const url: string = lovia.url('/acme/logo.png');

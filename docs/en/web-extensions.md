@@ -22,7 +22,7 @@ internal. They moved into feature folders after 0.9.360:
 | `on(event, fn)` | Listen for an [event](#events); returns a function that stops listening |
 | `send(text)` | Send `text` as the user; while a run streams it is queued for the next turn |
 | `setDraft(text)` | Put `text` in the composer for the user to edit and send |
-| `newChat()` / `openChat(id)` | Show a new chat / chat `id`, closing any view |
+| `newChat()` / `openChat(id, { entry })` | Show a new chat / chat `id`, closing any view; with `entry`, [at that message](#opening-a-chat-at-a-message) |
 | `toast(text, { type, timeout, action })` | A transient notice; `type` is `"info"` (default) or `"error"`; `timeout` is 1–2147483647 ms, or `0` to keep it until clicked; `action: { label, run }` adds a button that runs `run` and dismisses the notice |
 | `fetch(path, init)` | `fetch` for an app route — yours, or one of the [HTTP API](http-api.md)'s: `path` starts with `/` and gets the [path prefix](web-security.md#serving-under-a-path-prefix); a 401 gets the page's sign-in handling |
 | `url(path)` | The URL of an app path, path prefix included — for `<img src>`, `EventSource`, links |
@@ -86,6 +86,42 @@ The file declares every public type as a global prefixed `Lovia` —
 `LoviaApi`, `LoviaRenderer`, `LoviaToolCard`, `LoviaView`, `LoviaCommand`, … —
 and stands on its own, so a TypeScript project (strict, no `allowJs`) can
 include it too.
+
+### Opening a chat at a message
+
+`openChat(id, { entry })` opens a chat at one of its messages: earlier history
+loads until the message is drawn, it scrolls into view and flashes once. The
+sidebar search does the same with the hit it found. An entry names a message
+by where it is in the chat's record: `{ run, index }`, its run's id and its
+place in that run's entries. A rewind cuts runs rather than renumbering them,
+so a stored entry never lands on another message; one the chat no longer has
+(rewound, or in a run that hasn't finished) just opens the chat. A malformed
+one throws a `TypeError`.
+
+```js
+await lovia.openChat(todo.chat, { entry: todo.entry }); // e.g. { run: '9f2c…', index: 3 }
+```
+
+Where one comes from: a search hit (`GET /api/sessions?q=`) carries its
+`entry`, and a tool can name the message it was called about from its
+`RunContext` — `ctx.run_id`, and the entry's place in `ctx.run_entries`, this
+run's own entries:
+
+```python
+@tool
+async def note(ctx: RunContext[Any], text: str) -> str:
+    """Note what the user just asked for."""
+    entries = ctx.run_entries
+    said = max(
+        i for i, e in enumerate(entries)
+        if isinstance(e, InputEntry) and e.role == "user"
+    )
+    save(text, chat=ctx.session_id, entry={"run": ctx.run_id, "index": said})
+    return "Noted."
+```
+
+The `entry` option is beta, like installable extensions: it may change in a
+patch release ([Stability](stability.md#not-covered)).
 
 ## Events
 

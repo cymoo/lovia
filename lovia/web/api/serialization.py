@@ -29,6 +29,8 @@ from ...transcript import (
 )
 from ..schemas import (
     ChatSessionInfo,
+    EntryAt,
+    MessageAt,
     MessageOut,
     RunErrorOut,
     RunRecordInfo,
@@ -66,6 +68,7 @@ def session_info(
         model=meta.model,
         processes_running=processes_running,
         snippet=meta.snippet,
+        entry=EntryAt(run=meta.entry[0], index=meta.entry[1]) if meta.entry else None,
     )
 
 
@@ -402,6 +405,40 @@ def stamp_refs(outs: list[MessageOut], runs: Runs) -> list[MessageOut]:
     return outs
 
 
+def _message_spans(entries: list[TranscriptEntry]) -> list[tuple[int, int]]:
+    """The ``(first, last)`` entry indices of each message
+    ``entries_to_messages(drop_system_entries(entries))`` makes, in order: an
+    input or a tool result is one; a stretch of reasoning, text and calls is
+    one answer. System entries make none, and never break a stretch."""
+    spans: list[tuple[int, int]] = []
+    answering = False
+    for i, e in enumerate(entries):
+        if isinstance(e, InputEntry) and e.role == "system":
+            continue
+        part = not isinstance(e, (InputEntry, ToolResultEntry))
+        if part and answering:
+            spans[-1] = (spans[-1][0], i)
+        else:
+            spans.append((i, i))
+        answering = part
+    return spans
+
+
+def stamp_places(outs: list[MessageOut], runs: Runs) -> list[MessageOut]:
+    """Give each message of a finished run the entries it is made of (see
+    :class:`~lovia.web.schemas.MessageAt`). When the counts disagree nothing
+    is stamped, as for refs."""
+    places = [
+        (run.run_id, span) for run in runs for span in _message_spans(run.entries)
+    ]
+    said = [o for o in outs if o.role != "context_compacted"]
+    if len(said) == len(places):
+        for out, (run_id, (first, last)) in zip(said, places):
+            if run_id is not None:
+                out.at = MessageAt(run=run_id, first=first, last=last)
+    return outs
+
+
 def segment_timing(meta: dict[str, Any] | None) -> tuple[float, float] | None:
     """A segment's recorded ``(started_at, finished_at)``, or None."""
     timing = (meta or {}).get(TIMING_META_KEY)
@@ -453,7 +490,7 @@ def segments_to_out(
                     timestamp=outs[pos - 1].timestamp if pos > 0 else created_at,
                 ),
             )
-    return stamp_refs(outs, runs)
+    return stamp_places(stamp_refs(outs, runs), runs)
 
 
 def notice_places(segment: Segment) -> list[tuple[int, dict[str, Any]]]:
@@ -483,11 +520,11 @@ def view_messages(
     runs: Runs, *, created_at: float, updated_at: float
 ) -> list[MessageOut]:
     """Project session history + a run in flight to the session-detail message
-    shape (see :func:`_runs_to_out`), refs stamped. Shared by ``GET
+    shape (see :func:`_runs_to_out`), refs and places stamped. Shared by ``GET
     /api/sessions/{id}`` and the live re-attach snapshot so both render
     byte-identically."""
     outs, _ = _runs_to_out(runs, created_at=created_at, updated_at=updated_at)
-    return stamp_refs(outs, runs)
+    return stamp_places(stamp_refs(outs, runs), runs)
 
 
 def export_messages(

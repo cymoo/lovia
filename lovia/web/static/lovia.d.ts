@@ -212,6 +212,17 @@ interface LoviaMessageRef {
   readonly text: string;
 }
 
+/**
+ * An entry of a chat's record, for `openChat(id, { entry })`: its run's id
+ * and its place in that run's own entries. A tool can name its own from its
+ * RunContext; a search hit (`GET /api/sessions?q=`) carries one. It never
+ * names another message: a rewind cuts runs, it never renumbers them.
+ */
+interface LoviaEntryAt {
+  readonly run: string;
+  readonly index: number;
+}
+
 /** A button in a message's footer, beside copy (`lovia.registerMessageAction`). */
 interface LoviaMessageAction {
   /** The tooltip and accessible name. */
@@ -359,8 +370,13 @@ interface LoviaApi {
   setDraft(text: string): void;
   /** Show a new, empty chat (closing any view). */
   newChat(): void;
-  /** Show chat `id` (closing any view). */
-  openChat(id: string): Promise<void>;
+  /**
+   * Show chat `id` (closing any view). With `entry`, at that message:
+   * earlier history loads until it is drawn, it scrolls into view and
+   * flashes once. An entry the chat no longer has (rewound, or its run not
+   * finished) just opens the chat. A malformed entry throws a TypeError.
+   */
+  openChat(id: string, opts?: { entry?: LoviaEntryAt }): Promise<void>;
   /**
    * A transient notification. `timeout` is 1–2147483647 ms, or 0 to stay
    * until clicked (anything else throws a TypeError);

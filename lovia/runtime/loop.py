@@ -803,6 +803,7 @@ class RunLoop:
         # occupies; ``prefix`` is head + history.
         system_head_len = len(prefix) - len(history)
         run_ctx.entries.extend(prefix)
+        run_ctx._run_start = run_start
         if snapshot is not None:
             # Normalized at the load boundary: the checkpoint may hold a
             # rejected call's original non-wire-safe arguments (persisted

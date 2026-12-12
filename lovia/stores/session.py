@@ -156,10 +156,16 @@ def _rewind_split(
 @dataclass(frozen=True)
 class TextMatch:
     """A session whose user or assistant text contains a search query (see
-    ``search_text``), with a short piece of that text around the match."""
+    ``search_text``), with a short piece of that text around the match, and
+    the entry it is in: its run and its place in that run's entries.
+
+    The place holds for good: runs are only ever appended, and a rewind cuts
+    a run's tail, so a later entry never takes an earlier one's place."""
 
     session_id: str
     snippet: str
+    run_id: str
+    index: int
 
 
 # A snippet starts this many characters before the match and runs this long:
@@ -192,10 +198,11 @@ def _said(entry: Any) -> str:
     return ""
 
 
-def _snippet_in(entries: list[Any], pattern: re.Pattern[str]) -> str | None:
-    """A snippet around the match in the latest entry whose text has one."""
-    for entry in reversed(entries):
-        text = _said(entry)
+def _snippet_in(entries: list[Any], pattern: re.Pattern[str]) -> tuple[str, int] | None:
+    """A snippet around the match in the latest entry whose text has one, and
+    that entry's index."""
+    for index in range(len(entries) - 1, -1, -1):
+        text = _said(entries[index])
         if (m := pattern.search(text)) is None:
             continue
         lo = max(0, m.start() - _SNIPPET_BEFORE)
@@ -209,7 +216,8 @@ def _snippet_in(entries: list[Any], pattern: re.Pattern[str]) -> str | None:
             _MARKUP.sub(" ", text[m.end() : hi]),
         )
         piece = " ".join(f"{around[0]}{m.group()}{around[1]}".split())
-        return ("…" if lo else "") + piece + ("…" if hi < len(text) else "")
+        snippet = ("…" if lo else "") + piece + ("…" if hi < len(text) else "")
+        return snippet, index
     return None
 
 
@@ -330,8 +338,8 @@ class InMemorySession(Session):
                     continue
                 for seg in reversed(self._segments[sid]):
                     entries = [entry_to_dict(e) for e in seg.entries]
-                    if (snippet := _snippet_in(entries, pattern)) is not None:
-                        found.append(TextMatch(sid, snippet))
+                    if (hit := _snippet_in(entries, pattern)) is not None:
+                        found.append(TextMatch(sid, hit[0], seg.run_id, hit[1]))
                         break
                 if len(found) >= limit:
                     break
@@ -525,9 +533,10 @@ class SQLiteSession(SQLiteStore, Session):
         and only among ``session_ids`` if given.
 
         Each match carries a snippet around the match in its latest such
-        entry. Tool calls and results, reasoning, system prompts and image
-        data are not searched. No index: runs are scanned newest first and
-        the scan stops at ``limit`` sessions.
+        entry, and where that entry is (``run_id``, ``index``). Tool calls
+        and results, reasoning, system prompts and image data are not
+        searched. No index: runs are scanned newest first and the scan stops
+        at ``limit`` sessions.
         """
         _validate_search_args(limit)
         wanted = set(session_ids) if session_ids is not None else None
@@ -551,18 +560,18 @@ class SQLiteSession(SQLiteStore, Session):
             seen: set[str] = set()
             with self._conn() as conn:
                 rows = conn.execute(
-                    "SELECT session_id, entries_json FROM session_runs "
+                    "SELECT session_id, run_id, entries_json FROM session_runs "
                     f"{where}ORDER BY id DESC",
                     params,
                 )
-                for sid, entries_json in rows:
+                for sid, run_id, entries_json in rows:
                     if sid in seen or (wanted is not None and sid not in wanted):
                         continue
-                    snippet = _snippet_in(json.loads(entries_json), pattern)
-                    if snippet is None:
+                    hit = _snippet_in(json.loads(entries_json), pattern)
+                    if hit is None:
                         continue
                     seen.add(sid)
-                    found.append(TextMatch(sid, snippet))
+                    found.append(TextMatch(sid, hit[0], run_id, hit[1]))
                     if len(found) >= limit:
                         break
             return found

@@ -37,6 +37,33 @@ export function holdAnchor(el, anchor) {
 }
 
 /**
+ * Bring `target` into the middle of the view (its top, if it is taller) and
+ * keep it there over the next frames, as holdAnchor does, letting go once the
+ * reader scrolls. The view stops following the end.
+ * @param {HTMLElement} el The transcript.
+ * @param {HTMLElement} target
+ */
+export function holdInView(el, target) {
+  _pauseAutoScroll();
+  _userScrollPauseUntil = 0;
+  let frames = 30;
+  const letGo = () => {
+    frames = 0;
+    for (const type of READER_SCROLLS) el.removeEventListener(type, letGo);
+  };
+  for (const type of READER_SCROLLS) el.addEventListener(type, letGo, { passive: true });
+  const hold = () => {
+    if (frames-- <= 0 || !target.isConnected) return letGo();
+    const offset = Math.max(16, (el.clientHeight - target.offsetHeight) / 2);
+    el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
+    _lastScrollTop = el.scrollTop;
+    updateScrollButton();
+    requestAnimationFrame(hold);
+  };
+  hold();
+}
+
+/**
  * The user turn the reader is at — the last one starting at or above the
  * view's top, else the first — and where it sits relative to that top.
  * @param {HTMLElement} el The transcript.

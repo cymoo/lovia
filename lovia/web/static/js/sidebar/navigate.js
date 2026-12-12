@@ -118,12 +118,19 @@ export function missing(data) {
   return data.exists === false && !data.active_run_id && !data.entries?.length;
 }
 
-/** @param {string} id */
-export async function switchSession(id) {
+/**
+ * @param {string} id
+ * @param {{ entry?: { run: string, index: number } | null }} [opts] Land on
+ *   this message of the chat (chat.js landOn).
+ */
+export async function switchSession(id, { entry } = {}) {
   // The user asked for a chat — the current one too: show it.
   closeView();
   closeSidebar();
-  if (store.sessionId === id) return;
+  if (store.sessionId === id) {
+    if (entry) store.emit('land-on', entry);
+    return;
+  }
   // Detach from any in-flight stream first — WITHOUT cancelling it. The run
   // keeps going server-side; if the session we're entering has its own live run
   // we reconnect to it below, and the one we're leaving stays reachable (its
@@ -132,6 +139,7 @@ export async function switchSession(id) {
   store.sessionId = id;
   store.syncURL(id);
   store.emit('session-switched', id);
+  if (entry) store.emit('land-on', entry); // when its history is drawn
   store.currentParentId = null; // re-learned from the session detail below
   renderOrigin(null); // likewise
   loadCurrentTasks();

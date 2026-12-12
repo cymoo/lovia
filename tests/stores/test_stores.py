@@ -316,6 +316,8 @@ async def test_search_text_finds_what_was_said_and_nothing_else(trim_session) ->
     (hit,) = await s.search_text("zebra")
     assert hit.session_id == "said"
     assert hit.snippet == "Where is the Zebra crossing?"
+    # Where it was said: the run, and the entry's place in that run's own.
+    assert (hit.run_id, hit.index) == ("r0", 1)
     # What the system, reasoning, tools and image data say never matches.
     assert await s.search_text("hidden prompt") == []
     assert await s.search_text("thinking") == []
@@ -361,6 +363,9 @@ async def test_search_text_latest_first_within_limit_and_ids(trim_session) -> No
     if isinstance(s, SQLiteSession):
         assert [m.session_id for m in matches] == ["a", "c", "b"]
         assert matches[0].snippet == "another note"
+    # The latest entry that says it, in the latest run that does.
+    (a,) = [m for m in matches if m.session_id == "a"]
+    assert (a.run_id, a.index) == ("r1", 0)
     assert {m.session_id for m in matches} == {"a", "b", "c"}
     assert len(await s.search_text("note", limit=2)) == 2
     assert [m.session_id for m in await s.search_text("note", session_ids={"b"})] == [
@@ -371,6 +376,23 @@ async def test_search_text_latest_first_within_limit_and_ids(trim_session) -> No
     assert await s.search_text("  ") == []
     with pytest.raises(ValueError, match="limit"):
         await s.search_text("note", limit=-1)
+
+
+async def test_search_text_names_the_latest_entry_in_its_run(trim_session) -> None:
+    s = trim_session
+    await s.append(
+        "a",
+        [
+            InputEntry(role="user", content="the first kiwi"),
+            AssistantTextEntry(content="noted"),
+            InputEntry(role="user", content="a second kiwi"),
+            AssistantTextEntry(content="ok"),
+        ],
+        run_id="r0",
+    )
+    await s.append("a", [InputEntry(role="user", content="nothing")], run_id="r1")
+    (hit,) = await s.search_text("kiwi")
+    assert (hit.run_id, hit.index, hit.snippet) == ("r0", 2, "a second kiwi")
 
 
 @pytest.mark.parametrize(

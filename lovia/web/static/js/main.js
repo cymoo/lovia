@@ -10,6 +10,7 @@ import {
   detachStream,
   followRun,
   initChat,
+  landOn,
   renderHistory,
   resetChatForNewSession,
   sendText,
@@ -124,6 +125,7 @@ async function loadAgents() {
 
 // ---- Cross-module events ------------------------------------------------
 store.on('render-history', (entries, tail) => renderHistory(entries, tail));
+store.on('land-on', (entry) => landOn(entry));
 
 store.on('reset-chat-view', resetChatForNewSession);
 
@@ -256,7 +258,7 @@ configureLovia({
   send: (text) => void sendText(text),
   setDraft,
   newChat: startNewChat,
-  openChat: (id) => switchSession(id),
+  openChat: (id, opts) => switchSession(id, opts),
   toast: (text, opts) => toast(text, opts),
 });
 // Before the extension scripts load: one may replace a built-in command.

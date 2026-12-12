@@ -251,8 +251,8 @@ function listControl() {
 
 /** What the list's controls do (session-list-view.js draws them). */
 const _listActions = {
-  /** @param {string} id */
-  open: (id) => void switchSession(id),
+  /** @param {string} id @param {{ run: string, index: number } | null} [entry] */
+  open: (id, entry) => void switchSession(id, { entry }),
   /** @param {any} s */
   chatMenu: (s) => chatActions(s, true),
   /** @param {import('../core/workspaces.js').SidebarGroup} g */

@@ -31,7 +31,8 @@ import { linkChats } from '../workspaces/dialogs.js';
 /**
  * What the list's controls do: sessions.js's.
  * @typedef {object} ListActions
- * @property {(id: string) => void} open
+ * @property {(id: string, entry?: { run: string, index: number } | null) => void} open
+ *   A search hit's row lands on the message it was found in.
  * @property {(chat: any) => Menu} chatMenu
  * @property {(group: SidebarGroup) => Menu} groupMenu A folder group's.
  * @property {(grouped: boolean) => Menu} viewMenu
@@ -94,7 +95,7 @@ function Row({ row, on }) {
         class=${row.snippet ? 'lv-session-main lv-said' : 'lv-session-main'}
         type="button"
         title=${rowTip(s, row.waiting, t)}
-        onClick=${() => on.open(s.id)}
+        onClick=${() => on.open(s.id, row.snippet && s.entry)}
       >
         <span class="lv-session-title">${s.title || t('session.newChat')}</span>
         ${row.mark &&

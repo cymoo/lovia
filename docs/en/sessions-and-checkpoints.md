@@ -94,8 +94,14 @@ query, ignoring case — read-only, the [web UI](web-ui.md)'s chat search:
 
 ```python
 matches = await session.search_text("port 5432", limit=50)
-# [TextMatch(session_id="u1", snippet="…listens on port 5432"), …]
+# [TextMatch(session_id="u1", snippet="…listens on port 5432",
+#            run_id="9f2c…", index=3), …]
 ```
+
+Each match names the entry it was found in: its run (`run_id`) and its place
+in that run's entries (`index`), the latest such entry of the latest such run.
+That place never comes to name another entry — runs are only appended, and a
+rewind cuts a run's tail rather than renumbering it.
 
 In `SQLiteSession` the session with the latest matching run comes first
 (`InMemorySession` lists the most recently started first); `session_ids`

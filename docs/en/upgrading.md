@@ -7,6 +7,17 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.452
+
+A run's record outlives its chat: what was spent is kept for usage
+statistics, and nothing of the chat is. See
+[Run records](http-api.md#run-records).
+
+| Before | Now |
+| --- | --- |
+| Deleting a chat deleted its run records | The records that carry `usage` stay, with `session_id: null` and `error: null`; one that had not ended reads `cancelled`. Skip records with a `null` `session_id` where you list a chat's runs from the whole history |
+| Deleting a schedule deleted every run record it started | Only the records of fires that started no run go; the runs it started stay in their chats' history |
+
 ## v0.9.443
 
 `--readonly` and `--no-workspace` now also keep Settings from starting a new

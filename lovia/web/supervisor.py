@@ -55,6 +55,7 @@ from ..transcript import (
 from ..workspace import workspace_of
 from ..workspace.types import CommandResult, ProcessOutput, ProcessStart
 from .attachments import attachments_for_run
+from .api.agents import model_name
 from .api.serialization import (
     Run,
     Runs,
@@ -1192,6 +1193,7 @@ class RunController:
                     started_at=self.started_at,
                     finished_at=None,
                     usage=None,
+                    model=model_name(self.agent),
                 )
             )
             # What waited with the run while it was stopped (on a card, or

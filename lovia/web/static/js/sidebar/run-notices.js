@@ -1,7 +1,7 @@
 // Presentation-only batching shared by catch-up history and live completions.
 // Run IDs deduplicate the two paths, including a history response racing an SSE.
 
-/** Shaped like a /api/runs/history record. @typedef {{ run_id?: string, session_id?: string, status: string }} RunNotice */
+/** Shaped like a /api/runs/history record. @typedef {{ run_id?: string, session_id?: string, status: string, error?: object | null }} RunNotice */
 
 /**
  * @param {{ notify: Function, t: Function, titleOf: (sid: string) => string }} deps
@@ -43,8 +43,12 @@ export function createRunNotices({ notify, t, titleOf }) {
 
   /** @param {RunNotice[]} records */
   function add(records, { missed = false } = {}) {
+    // No chat and no error: the record a deleted chat's run left for its
+    // usage. (A schedule's fire that failed to start has no chat either, and
+    // says why.)
     const fresh = records.filter((r) =>
-      (r.status === 'completed' || r.status === 'failed') && remember(r));
+      (r.status === 'completed' || r.status === 'failed')
+      && (r.session_id || r.error) && remember(r));
     if (!fresh.length) return false;
     if (missed) {
       show(fresh, true);

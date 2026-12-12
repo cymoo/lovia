@@ -80,6 +80,16 @@ test('cancelled/interrupted runs are quiet; old payloads without IDs still repor
   assert.equal(f.shown[0].messageKey, 'toast.runFailed');
 });
 
+test('a deleted chat\'s usage record is quiet; a fire that failed to start still reports', (t) => {
+  const f = fixture(t);
+  const kept = [run('a', 'completed', null), run('b', 'failed', null)];
+  assert.equal(f.add(kept, { missed: true }), false);
+  assert.equal(f.shown.length, 0);
+  const fire = { ...run('c', 'failed', null), error: { message: 'unknown agent', code: 'internal' } };
+  assert.equal(f.add([...kept, fire], { missed: true }), true);
+  assert.equal(f.shown[0].messageKey, 'toast.missedRunFailed');
+});
+
 test('seen run memory is bounded for a long-lived tab', (t) => {
   const f = fixture(t);
   for (let i = 0; i < 300; i++) f.remember(run(`r${i}`));

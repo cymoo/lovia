@@ -728,42 +728,177 @@ async def test_a_tasks_own_limits_are_kept_on_its_row() -> None:
     assert (await store.run_limits("task")).max_turns == 3
 
 
-async def test_delete_session_drops_its_run_records() -> None:
+async def test_run_record_keeps_the_latest_legs_model() -> None:
+    store = ChatStore.in_memory()
+    await store.start_run(_run_row(model="alpha"))
+    await store.finish_run("r1", status="interrupted", error="boom")
+    assert (await store.list_runs())[0].model == "alpha"  # a finish keeps it
+
+    await store.start_run(_run_row(model="beta"))  # resumed on another model
+    assert (await store.list_runs())[0].model == "beta"
+
+
+async def test_a_database_from_before_run_models_reads_null(tmp_path: Path) -> None:
+    from lovia.stores._sqlite import SQLiteStore
+    from lovia.web.store import _META_SCHEMA, _run_model
+
+    path = tmp_path / "old.db"
+    # A database as the chat store left it one step before the column.
+    step = _MIGRATIONS.index(_run_model)
+    old = SQLiteStore(
+        str(path), _META_SCHEMA, name="chat", migrations=_MIGRATIONS[:step]
+    )
+    with old._tx() as conn:
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(chat_runs)")}
+        conn.execute(
+            "INSERT INTO chat_runs (id, session_id, source, status, started_at) "
+            "VALUES ('old', 's1', 'user', 'completed', 1.0)"
+        )
+    assert "model" not in columns
+
+    store = ChatStore.sqlite(path)
+    assert [(r.id, r.model) for r in await store.list_runs()] == [("old", None)]
+    await store.start_run(_run_row(id="new", model="alpha"))
+    assert (await store.list_runs(run_id="new"))[0].model == "alpha"
+
+
+_USAGE = {"input_tokens": 3, "output_tokens": 5, "total_tokens": 8}
+
+
+async def test_delete_session_keeps_only_the_usage_of_its_runs() -> None:
     store = ChatStore.in_memory()
     await store.upsert("s1")
-    await store.start_run(_run_row(id="a", session_id="s1"))
-    await store.start_run(_run_row(id="b", session_id="s2"))
+    await store.upsert("t1", parent_id="s1")
+    # Spent nothing: nothing to keep.
+    await store.start_run(_run_row(id="unspent"))
+    await store.start_run(_run_row(id="done", model="alpha", source="schedule:x"))
+    await store.finish_run("done", status="completed", usage=_USAGE)
+    await store.start_run(_run_row(id="failed", started_at=101.0))
+    await store.finish_run(
+        "failed", status="failed", error="secret", error_code="internal", usage=_USAGE
+    )
+    await store.start_run(_run_row(id="waits", session_id="t1", started_at=102.0))
+    await store.finish_run(
+        "waits", status="waiting", usage=_USAGE, waiting_for={"request": {"a": "b"}}
+    )
+    # Resumed: still running, with the earlier legs' usage on its record.
+    await store.start_run(_run_row(id="live", started_at=103.0))
+    await store.finish_run("live", status="interrupted", error="x", usage=_USAGE)
+    await store.start_run(_run_row(id="live"))
+    await store.start_run(_run_row(id="other", session_id="s2"))
 
+    before = time.time()
     await store.delete("s1")
-    assert [r.id for r in await store.list_runs()] == ["b"]
+
+    rows = {r.id: r for r in await store.list_runs()}
+    assert set(rows) == {"done", "failed", "waits", "live", "other"}
+    assert rows["other"].session_id == "s2"
+    kept = [rows[i] for i in ("done", "failed", "waits", "live")]
+    assert all(r.session_id is None and r.error is None for r in kept)
+    assert all(r.waiting_for is None and r.usage == _USAGE for r in kept)
+    assert [r.status for r in kept] == ["completed", "failed", "cancelled", "cancelled"]
+    assert all(r.finished_at is not None for r in kept)
+    assert rows["live"].finished_at >= before  # never finished: ended by the delete
+    done = rows["done"]
+    assert (done.model, done.agent, done.source) == ("alpha", "bot", "schedule:x")
+    assert rows["failed"].error_code == "internal"
+
+    # Nothing reads them as a chat's, or as waiting.
+    assert await store.list_runs(session_id="s1") == []
+    assert await store.waiting_run("t1") is None
+    assert await store.waiting_runs() == []
+    assert await store.latest_runs(["s1", "t1"]) == {}
+    # A schedule's last outcome still reads: the status, without the error.
+    last = await store.latest_run_for("schedule:x")
+    assert last is not None and (last.status, last.error) == ("completed", None)
 
     await store.delete_all()
     assert await store.list_runs() == []
 
 
-async def test_delete_schedule_drops_its_run_records() -> None:
+async def test_a_deleted_chats_record_takes_no_later_write() -> None:
+    """A delete does not wait forever for a run to wind down: what that run
+    writes afterwards must not put the chat's text back on its record."""
     store = ChatStore.in_memory()
+    await store.upsert("s1")
+    for run in ("late", "claimed"):
+        await store.start_run(_run_row(id=run))
+        await store.finish_run(run, status="interrupted", usage=_USAGE)
+        await store.start_run(_run_row(id=run))
+    await store.delete("s1")
+    scrubbed = await store.list_runs()
+
+    await store.finish_run("late", status="failed", error="secret", usage={"x": 1})
+    await store.unclaim_waiting("claimed", {"request": {"secret": 1}})
+    assert await store.queue_for_run("late", {"secret": 1}) is False
+    assert await store.claim_waiting("late") is None
+    await store.start_run(_run_row(id="late", error="secret"))
+    await store.sweep_stale_runs()
+    assert await store.list_runs() == scrubbed
+
+    # A run that spent nothing left no record, and its late write makes none.
+    await store.upsert("s2")
+    await store.start_run(_run_row(id="gone", session_id="s2"))
+    await store.delete("s2")
+    await store.finish_run("gone", status="failed", error="secret", usage=_USAGE)
+    assert await store.list_runs(run_id="gone") == []
+
+
+def _schedule(id: str, session_id: str | None = None) -> ScheduleRow:
     now = time.time()
-    await store.add_schedule(
-        ScheduleRow(
-            id="x",
-            agent=None,
-            input="go",
-            session_id=None,
-            trigger_kind="every",
-            trigger_expr="60",
-            next_fire=now,
-            active=True,
-            last_session_id=None,
-            created_at=now,
-            updated_at=now,
-        )
+    return ScheduleRow(
+        id=id,
+        agent=None,
+        input="go",
+        session_id=session_id,
+        trigger_kind="every",
+        trigger_expr="60",
+        next_fire=now,
+        active=True,
+        last_session_id=None,
+        created_at=now,
+        updated_at=now,
     )
-    await store.start_run(_run_row(id="a", source="schedule:x"))
+
+
+async def test_delete_schedule_keeps_the_runs_it_started() -> None:
+    store = ChatStore.in_memory()
+    await store.upsert("s1")
+    await store.add_schedule(_schedule("x"))
+    # A fire that started no run (the scheduler's ``_record``): the schedule's.
+    await store.start_run(
+        _run_row(id="skip", session_id=None, source="schedule:x", status="skipped")
+    )
+    # A run in a chat that is still there: the chat's history.
+    await store.start_run(_run_row(id="ran", source="schedule:x"))
+    # A run whose chat was deleted since: usage only, and it stays that.
+    await store.upsert("s2")
+    await store.start_run(_run_row(id="spent", session_id="s2", source="schedule:x"))
+    await store.finish_run("spent", status="completed", usage=_USAGE)
+    await store.delete("s2")
     await store.start_run(_run_row(id="b", source="user"))
 
-    await store.delete_schedule("x")
-    assert [r.id for r in await store.list_runs()] == ["b"]
+    assert await store.delete_schedule("x") is True
+    assert {r.id for r in await store.list_runs()} == {"ran", "spent", "b"}
+    assert [r.id for r in await store.list_runs(session_id="s1")] == ["ran", "b"]
+
+
+async def test_delete_session_takes_its_schedules_skipped_fires() -> None:
+    store = ChatStore.in_memory()
+    await store.upsert("s1")
+    await store.add_schedule(_schedule("x", session_id="s1"))
+    await store.start_run(
+        _run_row(id="skip", session_id=None, source="schedule:x", status="skipped")
+    )
+    await store.start_run(_run_row(id="ran", source="schedule:x"))
+    await store.finish_run("ran", status="completed", usage=_USAGE)
+    # The schedule ran in another chat before it was bound here.
+    await store.start_run(_run_row(id="else", session_id="s2", source="schedule:x"))
+
+    await store.delete("s1")
+    assert await store.get_schedule("x") is None
+    rows = {r.id: r.session_id for r in await store.list_runs()}
+    assert rows == {"ran": None, "else": "s2"}
 
 
 async def test_pre_chat_prefix_schedules_table_is_left_alone(

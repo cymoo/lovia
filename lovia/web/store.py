@@ -106,8 +106,18 @@ def _copy_approvals(conn: sqlite3.Connection, source_id: str, target_id: str) ->
 # Column order shared by every ``RunRow`` SELECT (and ``from_row``).
 _RUN_COLS = (
     "id, session_id, agent, source, status, error, started_at, finished_at, "
-    "usage_json, waiting_for, error_code"
+    "usage_json, waiting_for, error_code, model"
 )
+
+# A run record no chat holds is one of two kinds. A schedule's fire that
+# started no run never had a chat, and spent nothing. A deleted chat's record
+# (``ChatStore.delete``) kept its usage and nothing of the chat. A delete does
+# not wait forever for a run to wind down, and no write that run makes later
+# may put the chat's text back: ``start_run``, ``finish_run`` and
+# ``unclaim_waiting`` name ``_HAS_CHAT``; the other writes go by a status
+# (``waiting``, ``interrupted``, ``running``) the delete left on no such record.
+_HAS_CHAT = "chat_runs.session_id IS NOT NULL"
+_NEVER_RAN = "session_id IS NULL AND usage_json IS NULL"
 
 
 _META_SCHEMA = """
@@ -385,6 +395,14 @@ def _run_error_code(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_runs ADD COLUMN error_code TEXT")
 
 
+def _run_model(conn: sqlite3.Connection) -> None:
+    """A run's model (0.9.452): the name of the model its latest leg ran on;
+    NULL for a run from before."""
+    present = {r[1] for r in conn.execute("PRAGMA table_info(chat_runs)")}
+    if "model" not in present:
+        conn.execute("ALTER TABLE chat_runs ADD COLUMN model TEXT")
+
+
 def _background_cleared(conn: sqlite3.Connection) -> None:
     """Clear finished (0.9.362): the ended tasks and commands the Background
     tab hides, a JSON list of their marks; NULL hides nothing."""
@@ -423,6 +441,7 @@ _MIGRATIONS: tuple[Migration, ...] = (
     _run_error_code,
     _background_cleared,
     _approval_outcomes,
+    _run_model,
 )
 
 # What may name an attachment folder: the hex of a minted chat id. A
@@ -804,7 +823,9 @@ class RunRow:
     """
 
     id: str
-    session_id: str | None  # NULL → the run never reached a session (bad fire)
+    # NULL → the run never reached a session (bad fire), or its chat was
+    # deleted: the record then keeps what was spent and nothing of the chat.
+    session_id: str | None
     agent: str | None
     source: str
     # "running" | "completed" | "failed" | "cancelled" | "interrupted" |
@@ -823,6 +844,9 @@ class RunRow:
     # ``error``'s ``RunErrorCode`` (lovia/web/errors.py), when an exception
     # ended the run.
     error_code: str | None = None
+    # The name of the model the run's latest leg ran on: a run continued
+    # after a model switch reads as the new model's, whole.
+    model: str | None = None
 
     @classmethod
     def from_row(cls, row: Any) -> "RunRow":
@@ -838,6 +862,7 @@ class RunRow:
             usage=json.loads(row[8]) if row[8] else None,
             waiting_for=json.loads(row[9]) if row[9] else None,
             error_code=row[10],
+            model=row[11],
         )
 
     def to_dict(self) -> JsonObject:
@@ -1568,10 +1593,13 @@ class ChatStore:
     async def delete(self, session_id: str, *, schedules: bool = True) -> None:
         """Remove transcript, checkpoint, AND metadata for ``session_id`` and
         its subagent task sessions — listed only under their chat, a task left
-        behind would be unreachable. Schedules bound to them go too (with their
-        run history): one would otherwise bring the chat back on its next fire.
-        ``schedules=False`` keeps them — for undoing a chat a schedule's own
-        fire just created.
+        behind would be unreachable. Schedules bound to them go too: one would
+        otherwise bring the chat back on its next fire. ``schedules=False``
+        keeps them — for undoing a chat a schedule's own fire just created.
+
+        Of the chats' runs, the records that carry usage stay, holding nothing
+        of the chat: what was spent is a fact of the account, not content.
+        One left unfinished reads ``cancelled`` — nothing resumes it.
 
         Checkpoints are dropped first: once a metadata row is gone its
         ``active_run_id`` is unreadable, so an interrupted run's snapshot would
@@ -1617,11 +1645,25 @@ class ChatStore:
                     )
                 ]
                 conn.executemany(
-                    "DELETE FROM chat_runs WHERE source = 'schedule:' || ?", bound
+                    "DELETE FROM chat_runs WHERE source = 'schedule:' || ? "
+                    f"AND {_NEVER_RAN}",
+                    bound,
                 )
                 conn.executemany("DELETE FROM chat_schedules WHERE id = ?", bound)
+                conn.executemany(
+                    "DELETE FROM chat_runs WHERE session_id = ? AND usage_json IS NULL",
+                    [(sid,) for sid in ids],
+                )
+                now = time.time()
+                conn.executemany(
+                    "UPDATE chat_runs SET session_id = NULL, error = NULL, "
+                    "waiting_for = NULL, finished_at = COALESCE(finished_at, ?), "
+                    "status = CASE WHEN status IN "
+                    "('running', 'waiting', 'interrupted') THEN 'cancelled' "
+                    "ELSE status END WHERE session_id = ?",
+                    [(now, sid) for sid in ids],
+                )
                 for table, column in (
-                    ("chat_runs", "session_id"),
                     ("chat_ui_data", "session_id"),
                     ("chat_grants", "session_id"),
                     ("chat_approvals", "session_id"),
@@ -2082,11 +2124,14 @@ class ChatStore:
         )
 
     async def delete_schedule(self, schedule_id: str) -> bool:
-        """Delete a schedule (and its run history); returns whether it existed."""
+        """Delete a schedule and the records of its fires that started no
+        run; returns whether it existed. The runs it did start are their
+        chats' history, and stay."""
         existed = (await self.get_schedule(schedule_id)) is not None
         await self._write("DELETE FROM chat_schedules WHERE id = ?", (schedule_id,))
         await self._write(
-            "DELETE FROM chat_runs WHERE source = ?", (f"schedule:{schedule_id}",)
+            f"DELETE FROM chat_runs WHERE source = ? AND {_NEVER_RAN}",
+            (f"schedule:{schedule_id}",),
         )
         return existed
 
@@ -2172,11 +2217,11 @@ class ChatStore:
         """Insert a run record.
 
         Re-inserting an existing id — resuming an interrupted run — flips the
-        row back to the new status while keeping the original ``started_at``
-        and ``source``, so the whole run stays one record. Returns the
-        messages that waited with it (:meth:`queue_for_run`), oldest first:
-        they leave the record in this same write, and are the caller's to
-        deliver.
+        row back to the new status and takes the new leg's ``model``, while
+        keeping the original ``started_at`` and ``source``, so the whole run
+        stays one record. Returns the messages that waited with it
+        (:meth:`queue_for_run`), oldest first: they leave the record in this
+        same write, and are the caller's to deliver.
         """
         params = (
             row.id,
@@ -2190,6 +2235,7 @@ class ChatStore:
             json.dumps(row.usage) if row.usage is not None else None,
             json.dumps(row.waiting_for) if row.waiting_for is not None else None,
             row.error_code,
+            row.model,
         )
 
         def _impl() -> Sequence[JsonObject]:
@@ -2199,11 +2245,12 @@ class ChatStore:
                 ).fetchone()
                 conn.execute(
                     f"INSERT INTO chat_runs ({_RUN_COLS}) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(id) DO UPDATE SET status = excluded.status, "
                     "error = excluded.error, finished_at = excluded.finished_at, "
                     "waiting_for = excluded.waiting_for, "
-                    "error_code = excluded.error_code",
+                    "error_code = excluded.error_code, model = excluded.model "
+                    f"WHERE {_HAS_CHAT}",
                     params,
                 )
                 waited = json.loads(old[0]) if old and old[0] else {}
@@ -2222,10 +2269,12 @@ class ChatStore:
         error_code: str | None = None,
     ) -> None:
         """Finalize a run record with its terminal status/error/usage — or,
-        ``waiting``, with what it waits for."""
+        ``waiting``, with what it waits for. A record whose chat was deleted
+        meanwhile stays as the delete left it."""
         await self._write(
             "UPDATE chat_runs SET status = ?, error = ?, error_code = ?, "
-            "finished_at = ?, usage_json = ?, waiting_for = ? WHERE id = ?",
+            "finished_at = ?, usage_json = ?, waiting_for = ? "
+            f"WHERE id = ? AND {_HAS_CHAT}",
             (
                 status,
                 error,
@@ -2283,7 +2332,8 @@ class ChatStore:
         """Put a claimed run back to ``waiting`` when its resume never started."""
         await self._write(
             "UPDATE chat_runs SET status = 'waiting', finished_at = ?, "
-            "waiting_for = ? WHERE id = ? AND status = 'running'",
+            "waiting_for = ? WHERE id = ? AND status = 'running' "
+            f"AND {_HAS_CHAT}",
             (time.time(), json.dumps(waiting_for), run_id),
         )
 

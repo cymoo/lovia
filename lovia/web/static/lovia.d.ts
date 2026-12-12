@@ -104,11 +104,14 @@ interface LoviaRenderer {
   /**
    * Draw the component into `el`. May be async; a returned function (or a
    * promise of one) is its cleanup, run before it draws again or goes away.
+   * lovia always passes `ctx`; a script drawing a renderer itself (in a view,
+   * through `getRenderer`) may leave it out, and the built-in ones then draw
+   * with the page's theme and language.
    */
   render(
     el: HTMLElement,
     props: unknown,
-    ctx: LoviaRenderContext,
+    ctx?: LoviaRenderContext,
   ): void | (() => void) | Promise<void | (() => void)>;
   /**
    * Static HTML for the chat's HTML export — a standalone file, so no

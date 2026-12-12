@@ -13,6 +13,7 @@ import {
   getRenderer,
   isBrokenEnvelope,
   mountComponent,
+  pageContext,
   parseEnvelope,
   registerRenderer,
   rerenderComponents,
@@ -476,4 +477,14 @@ test('re-registering a kind without a snapshot drops the old one', async () => {
   registerRenderer('drop', { render() {}, snapshot: () => 'old' });
   registerRenderer('drop', { render() {} });
   assert.equal(await snapshotComponent({ kind: 'drop', props: 1 }), null);
+});
+
+test('pageContext: the page theme and language, no chat or call, no sending', () => {
+  configureComponents({ context: () => ({ theme: 'dark', lang: 'zh', basePath: '/p', sessionId: 'open' }) });
+  const ctx = pageContext('chart');
+  assert.deepEqual(
+    { ...ctx, send: undefined },
+    { kind: 'chart', theme: 'dark', lang: 'zh', basePath: '/p', sessionId: null, callId: null, live: false, send: undefined },
+  );
+  assert.equal(ctx.send('hi'), false);
 });

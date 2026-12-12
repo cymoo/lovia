@@ -62,6 +62,8 @@ const offKpis: () => void = lovia.registerRenderer('kpis', kpis);
 offKpis();
 const chart = lovia.getRenderer('chart');
 if (chart) lovia.registerRenderer('trend', { render: (el, p, ctx) => chart.render(el, p, ctx) });
+// A view draws with one itself, without a context.
+lovia.registerView('trend', { render: (el) => chart?.render(el, { series: [] }) });
 // The frozen copy getRenderer hands back still registers as a renderer.
 const wrapped: LoviaRenderer | undefined = chart;
 if (wrapped) lovia.registerRenderer('chart', wrapped);

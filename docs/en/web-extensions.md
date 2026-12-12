@@ -365,9 +365,10 @@ one in the `sidebar_nav` block:
   or a chat closes the sidebar drawer.
 - **What shows.** The top bar stays, with the view's title and your
   `topbar_actions`; the parts that belong to the chat hide. The view draws in
-  `[data-part="view"]`, which you may style. It pads your content (20px at
-  the sides, as the top bar does), so text starts under the bar's title; a
-  view that runs edge to edge — a map, a wide table — takes that away with
+  `[data-part="view"]`, which you may style. It pads your content: 20px at
+  the sides, as the top bar does, so text starts under the bar's title, and
+  40px at the bottom, so the end of a scrolled view doesn't sit on the
+  window's edge. A view that runs edge to edge — a map, a wide table — takes that away with
   `[data-part="view"] { padding: var(--lv-topbar-h) 0 0; }`. A link in `sidebar_nav` to the
   open view gets `aria-current="page"` (compared by id, so `?view=exec`
   stays current on `exec/perf`).
@@ -397,7 +398,7 @@ const { html, render, useState } = lovia.preact;
 
 function Counter() {
   const [n, setN] = useState(0);
-  return html`<button class="lv-btn" onClick=${() => setN(n + 1)}>${n}</button>`;
+  return html`<button class="acme-count" onClick=${() => setN(n + 1)}>${n}</button>`;
 }
 
 lovia.registerView('counter', {
@@ -410,7 +411,10 @@ lovia.registerView('counter', {
 ```
 
 Keep the tree inside the element lovia hands you, and unmount it in the
-cleanup. While installable extensions are in beta this member is too: a new
+cleanup. Style it with classes of your own and the
+[design tokens](web-customizing.md#styling) — `.acme-count { border: 1px solid
+var(--lv-border); }` — not with the page's `lv-` classes, which are internal.
+While installable extensions are in beta this member is too: a new
 Preact major would change it ([Stability](stability.md#not-covered)).
 
 ### With a component framework
@@ -688,6 +692,38 @@ window.lovia.registerRenderer('trend', {
 The renderer you get is the one registered at the time of the call, so a
 wrapper may also replace the kind it wraps — re-register `chart` around the
 built-in one, say — without calling itself.
+
+#### Drawing in a view
+
+A [view](#views) can draw with a renderer too: call its `render` with an
+element and the props, and leave out `ctx`. The built-in `chart`, `table` and
+`html` then draw with the page's theme and language, in the same card as in a
+tool card — toolbar, downloads, full screen. A view isn't redrawn on a theme
+switch, so draw again on `theme` for the chart to follow:
+
+```js
+lovia.registerView('signups', {
+  title: 'Signups',
+  async render(el) {
+    const res = await lovia.fetch('/acme/signups');
+    const option = await res.json(); // an ECharts option
+    let stop;
+    const draw = async () => {
+      stop?.();
+      el.replaceChildren();
+      stop = await lovia.getRenderer('chart').render(el, option);
+    };
+    await draw();
+    const off = lovia.on('theme', draw);
+    return () => { off(); stop?.(); };
+  },
+});
+```
+
+The chart renderer sanitizes the option as it does a tool's: it keeps the
+components it knows, drops what would fetch or open a link (`image://`
+symbols, `url(…)` colors, `link`), and draws tooltips as rich text, not HTML.
+Functions survive it, so a view's own option may use a `formatter` function.
 
 ## See also
 

@@ -107,8 +107,10 @@ block、文案、新增语言），`examples/33_web_extensions.py` 通过 `windo
 内置的 `styles.css` 放在名为 `lovia` 的 cascade layer 里。你自己的样式表（不放进任何
 layer）中的规则总会压过内置规则，不管选择器的优先级如何，不需要 `!important`。
 
-更换主题时，覆盖 `styles.css` 开头的设计变量。两个主题各有一套取值，所以要分别设置；
-直接写在 `:root` 上的变量对两个主题都生效。`--lv-accent-hover`、`--lv-accent-soft`、
+更换主题时，覆盖 `styles.css` 开头的设计变量。颜色在两个主题下各有一套取值，所以浅色、深色要各设一遍。
+因为你的样式表在 layer 之外，写在 `:root` 上的颜色也会压过 lovia 深色主题的取值，不管选择器优先级如何：
+深色模式下显示的就成了你的浅色值。其余变量（字体、圆角）写在 `:root` 上；`lovia web init-ui`
+生成的 `theme.css` 已经把每个变量分好了。`--lv-accent-hover`、`--lv-accent-soft`、
 `--lv-accent-text` 由 `--lv-accent` 推导，换品牌色通常只需设 `--lv-accent`，需要时再单独覆盖：
 
 ```css
@@ -116,7 +118,12 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 [data-theme="light"] { --lv-accent: #6d28d9; }
 [data-theme="dark"]  { --lv-accent: #a78bfa; }
 :root { --lv-sans: "Inter", system-ui, sans-serif; --lv-radius: 8px; }
+/* 不要写 :root { --lv-accent: #6d28d9; }——深色模式也会用上它。 */
 ```
+
+`data-theme` 不只能写在 `<html>` 上：在带 `data-theme="light"` 或 `"dark"` 的任何元素内部，
+所有设计变量（包括你设的）都取那个主题的值——比如在深色页面里放一块浅色预览。这个元素本身没有背景，
+需要的话用设计变量给它设一个。设置 → 外观里的强调色和背景色调设在 `<html>` 上，不会延伸到它内部。
 
 | 变量 | 作用 |
 | --- | --- |
@@ -129,6 +136,7 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 | `--lv-diagram-paper` | 图表（diagram）底下那张浅色纸，两个主题都用它 |
 | `--lv-chart-1`、`--lv-chart-2`、`--lv-chart-3`、`--lv-chart-4`、`--lv-chart-5`、`--lv-chart-6`、`--lv-chart-7`、`--lv-chart-8` | 图表系列颜色 |
 | `--lv-chart-text`、`--lv-chart-title`、`--lv-chart-axis`、`--lv-chart-grid` | 图表的标签、标题、坐标轴线和网格线（默认取文字和边框变量） |
+| `--lv-code-keyword`、`--lv-code-string`、`--lv-code-number`、`--lv-code-title`、`--lv-code-attr`、`--lv-code-builtin` | 代码的语法高亮颜色（消息、工具结果、文件查看器）：关键字和类型、字符串、数字和字面量、函数名和类名、属性、内置名。注释等其余部分用文字变量；对话导出的 HTML 有自己的一套颜色 |
 | `--lv-warn`、`--lv-warn-soft`、`--lv-warn-border`、`--lv-danger`、`--lv-danger-hover`、`--lv-danger-soft`、`--lv-danger-border`、`--lv-ok` | 状态色；`-soft` 和 `-border` 是警告、错误的浅色底和边框，`--lv-danger-hover` 是危险按钮的悬停色 |
 | `--lv-shadow-xs`、`--lv-shadow-sm`、`--lv-shadow-md`、`--lv-shadow-lg` | 阴影，从轻微浮起到浮层面板 |
 | `--lv-float-bg`、`--lv-float-border` | 菜单和弹出层的磨砂底色与边框 |
@@ -142,7 +150,7 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 ```css
 [data-part="welcome"] { display: none; }                                  /* 新对话不显示欢迎内容 */
 [data-part="tool"][data-tool="read_process_output"] { display: none; }   /* 隐藏某个工具的卡片 */
-[data-part="turn"][data-role="user"] .lv-bubble { border-radius: 4px; }
+[data-part="turn"][data-role="user"] { --lv-user-surface: var(--lv-accent-soft); } /* 给用户消息气泡染色 */
 ```
 
 页面自己的类名都以 `lv-` 开头、变量都以 `--lv-` 开头，所以扩展里的工具类框架（比如 Tailwind 的

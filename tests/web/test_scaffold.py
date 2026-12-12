@@ -49,6 +49,11 @@ def test_writes_files_that_mirror_the_bundled_page(tmp_path: Path) -> None:
     assert "--lv-radius:" in root and "--lv-accent:" not in root
     assert "/* --lv-accent: #2d8a6e; */" in light
     assert "/* --lv-accent: #3ecb8f; */" in dark
+    # Syntax colours are per-theme tokens too.
+    for kind in ("keyword", "string", "number", "title", "attr", "builtin"):
+        assert f"--lv-code-{kind}:" in light and f"--lv-code-{kind}:" in dark
+    assert "/* --lv-code-keyword: #7b3fa3; */" in light
+    assert "/* --lv-code-keyword: #b7a4f0; */" in dark
 
     # The types ride along, referenced relatively: the directory works from
     # any checkout, not just this machine's site-packages.

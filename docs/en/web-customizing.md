@@ -120,18 +120,30 @@ The bundled `styles.css` sits in a cascade layer named `lovia`. Any rule in
 your own stylesheet (outside a layer) beats every bundled rule, whatever the
 selectors' specificity — no `!important` needed.
 
-Retheme by overriding the design tokens at the top of `styles.css`. Each theme
-has its own values, so set yours per theme; a token set on `:root` applies to
-both. `--lv-accent-hover`, `--lv-accent-soft` and `--lv-accent-text` derive from
-`--lv-accent`, so a new brand color is usually just `--lv-accent` — override a tint
-only when it needs to differ:
+Retheme by overriding the design tokens at the top of `styles.css`. The colors
+have a value per theme, so set yours for light and for dark. Because your
+stylesheet sits outside the layer, a color you set on `:root` beats lovia's
+dark value too, whatever the selectors' specificity: dark mode shows your
+light color. Set
+the rest (fonts, radii) on `:root`; the `theme.css` that `lovia web init-ui`
+writes sorts every token into one or the other. `--lv-accent-hover`,
+`--lv-accent-soft` and `--lv-accent-text` derive from `--lv-accent`, so a new
+brand color is usually just `--lv-accent` — override a tint only when it needs
+to differ:
 
 ```css
 /* ui/theme.css */
 [data-theme="light"] { --lv-accent: #6d28d9; }
 [data-theme="dark"]  { --lv-accent: #a78bfa; }
 :root { --lv-sans: "Inter", system-ui, sans-serif; --lv-radius: 8px; }
+/* Not :root { --lv-accent: #6d28d9; } — dark mode would get it too. */
 ```
+
+`data-theme` works on any element, not only `<html>`: inside an element with
+`data-theme="light"` or `"dark"`, every token takes that theme's value, yours
+included — a light preview in the dark page, say. The element gets no
+background of its own; give it one from the tokens. Settings → Appearance's
+accent and background tone are set on `<html>` and don't reach inside it.
 
 | Tokens | What they set |
 | --- | --- |
@@ -144,6 +156,7 @@ only when it needs to differ:
 | `--lv-diagram-paper` | The light paper diagrams draw on, in both themes |
 | `--lv-chart-1`, `--lv-chart-2`, `--lv-chart-3`, `--lv-chart-4`, `--lv-chart-5`, `--lv-chart-6`, `--lv-chart-7`, `--lv-chart-8` | Chart series colors |
 | `--lv-chart-text`, `--lv-chart-title`, `--lv-chart-axis`, `--lv-chart-grid` | A chart's labels, title, axis lines and grid lines (they default to the ink and border tokens) |
+| `--lv-code-keyword`, `--lv-code-string`, `--lv-code-number`, `--lv-code-title`, `--lv-code-attr`, `--lv-code-builtin` | Syntax colors in code — messages, tool results, the file viewer: keywords and types, strings, numbers and literals, function and class names, attributes, built-ins. Comments and the rest take the ink tokens; the chat's HTML export keeps colors of its own |
 | `--lv-warn`, `--lv-warn-soft`, `--lv-warn-border`, `--lv-danger`, `--lv-danger-hover`, `--lv-danger-soft`, `--lv-danger-border`, `--lv-ok` | Status colors; `-soft` and `-border` are a warning's or an error's tinted fill and edge, `--lv-danger-hover` a danger button on hover |
 | `--lv-shadow-xs`, `--lv-shadow-sm`, `--lv-shadow-md`, `--lv-shadow-lg` | Shadows, from a hairline lift to a floating panel's |
 | `--lv-float-bg`, `--lv-float-border` | Menus and popovers: their frosted fill and edge |
@@ -157,7 +170,7 @@ To target a region, select its `data-part`:
 ```css
 [data-part="welcome"] { display: none; }                                  /* no welcome screen in a new chat */
 [data-part="tool"][data-tool="read_process_output"] { display: none; }   /* hide one tool's cards */
-[data-part="turn"][data-role="user"] .lv-bubble { border-radius: 4px; }
+[data-part="turn"][data-role="user"] { --lv-user-surface: var(--lv-accent-soft); } /* tinted user bubbles */
 ```
 
 The page's own class names all start with `lv-` and its tokens with `--lv-`, so

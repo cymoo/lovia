@@ -91,6 +91,14 @@
   --lv-chart-axis: var(--lv-border-strong); /* public */
   --lv-chart-grid: var(--lv-border); /* public */
 
+  /* syntax highlighting in code; comments and the rest use the ink ramp */
+  --lv-code-keyword: #7b3fa3; /* public */
+  --lv-code-string: #2d7a4a; /* public */
+  --lv-code-number: #b05e2a; /* public */
+  --lv-code-title: #3b5ea0; /* public */
+  --lv-code-attr: #b8860b; /* public */
+  --lv-code-builtin: #2d8a6e; /* public */
+
   /* status */
   --lv-warn: #b06413; /* public */
   --lv-warn-soft: #fbf3e6; /* public */
@@ -185,6 +193,13 @@
   --lv-chart-6: #008300;
   --lv-chart-7: #9085e9;
   --lv-chart-8: #e66767;
+
+  --lv-code-keyword: #b7a4f0;
+  --lv-code-string: #83d69b;
+  --lv-code-number: #e0a56a;
+  --lv-code-title: #79b0f2;
+  --lv-code-attr: #d8b45f;
+  --lv-code-builtin: #53d19c;
 
   --lv-warn: #e2a54e;
   --lv-warn-soft: #241c0f;
@@ -547,9 +562,6 @@ body.lv-sidebar-collapsed .lv-update-tag:hover {
   background: var(--lv-sidebar-active);
   color: var(--lv-ink);
 }
-[data-theme="dark"] .lv-sidebar-nav a[aria-current='page'] {
-  background: var(--lv-surface-3);
-}
 .lv-sidebar-nav-item svg,
 .lv-sidebar-nav a[href] svg {
   flex-shrink: 0;
@@ -790,7 +802,6 @@ body.lv-sidebar-resizing {
   pointer-events: none;
 }
 [data-theme="dark"] .lv-session-item.lv-active {
-  --lv-row-bg: var(--lv-surface-3);
   box-shadow:
     var(--lv-shadow-xs),
     inset 0 0 0 1px var(--lv-border-strong);
@@ -7441,87 +7452,45 @@ body > .lv-toast-container {
   }
 }
 
-/* ---- HLJS theme — light -------------------------------------------------------------------------- */
-[data-theme="light"] .hljs {
+/* ---- HLJS theme (the --lv-code-* tokens carry both themes) ------------------------------------- */
+.hljs {
   color: var(--lv-ink-2);
   background: transparent;
 }
-[data-theme="light"] .hljs-keyword,
-[data-theme="light"] .hljs-selector-tag,
-[data-theme="light"] .hljs-type {
-  color: #7b3fa3;
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-type {
+  color: var(--lv-code-keyword);
 }
-[data-theme="light"] .hljs-string,
-[data-theme="light"] .hljs-addition {
-  color: #2d7a4a;
+.hljs-string,
+.hljs-addition {
+  color: var(--lv-code-string);
 }
-[data-theme="light"] .hljs-comment,
-[data-theme="light"] .hljs-quote {
+.hljs-comment,
+.hljs-quote {
   color: var(--lv-muted-2);
   font-style: italic;
 }
-[data-theme="light"] .hljs-number,
-[data-theme="light"] .hljs-literal {
-  color: #b05e2a;
+.hljs-number,
+.hljs-literal {
+  color: var(--lv-code-number);
 }
-[data-theme="light"] .hljs-title,
-[data-theme="light"] .hljs-name,
-[data-theme="light"] .hljs-function {
-  color: #3b5ea0;
+.hljs-title,
+.hljs-name,
+.hljs-function {
+  color: var(--lv-code-title);
 }
-[data-theme="light"] .hljs-attr,
-[data-theme="light"] .hljs-attribute {
-  color: #b8860b;
+.hljs-attr,
+.hljs-attribute {
+  color: var(--lv-code-attr);
 }
-[data-theme="light"] .hljs-built_in {
-  color: #2d8a6e;
+.hljs-built_in {
+  color: var(--lv-code-builtin);
 }
-[data-theme="light"] .hljs-meta {
+.hljs-meta {
   color: var(--lv-muted);
 }
-[data-theme="light"] .hljs-params {
-  color: var(--lv-ink-2);
-}
-
-/* ---- HLJS theme — dark ---------------------------------------------------------------------------- */
-[data-theme="dark"] .hljs {
-  color: var(--lv-ink-2);
-  background: transparent;
-}
-[data-theme="dark"] .hljs-keyword,
-[data-theme="dark"] .hljs-selector-tag,
-[data-theme="dark"] .hljs-type {
-  color: #b7a4f0;
-}
-[data-theme="dark"] .hljs-string,
-[data-theme="dark"] .hljs-addition {
-  color: #83d69b;
-}
-[data-theme="dark"] .hljs-comment,
-[data-theme="dark"] .hljs-quote {
-  color: var(--lv-muted-2);
-  font-style: italic;
-}
-[data-theme="dark"] .hljs-number,
-[data-theme="dark"] .hljs-literal {
-  color: #e0a56a;
-}
-[data-theme="dark"] .hljs-title,
-[data-theme="dark"] .hljs-name,
-[data-theme="dark"] .hljs-function {
-  color: #79b0f2;
-}
-[data-theme="dark"] .hljs-attr,
-[data-theme="dark"] .hljs-attribute {
-  color: #d8b45f;
-}
-[data-theme="dark"] .hljs-built_in {
-  color: #53d19c;
-}
-[data-theme="dark"] .hljs-meta {
-  color: var(--lv-muted);
-}
-[data-theme="dark"] .hljs-params {
+.hljs-params {
   color: var(--lv-ink-2);
 }
 
@@ -7764,8 +7733,9 @@ body > .lv-toast-container {
   white-space: nowrap;
 }
 /* The card of the built-in components (figure.js): an HTML heading + toolbar
-   row, the component's body below at full card width. */
-.lv-tool .lv-figure-head {
+   row, the component's body below at full card width. Not scoped to
+   .lv-tool: a view draws them too (web-extensions.md, "Drawing in a view"). */
+.lv-figure-head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -7775,37 +7745,37 @@ body > .lv-toast-container {
 /* The card's summary line already names it (figure.js): the title shows in
    full screen only, where that line is out of view. The toolbar keeps its
    row — floated over a chart, it would cover a legend placed at the top. */
-.lv-tool .lv-figure--named:not(:fullscreen) .lv-figure-title {
+.lv-figure--named:not(:fullscreen) .lv-figure-title {
   display: none;
 }
-.lv-tool .lv-figure-heading {
+.lv-figure-heading {
   flex: 1;
   min-width: 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.lv-tool .lv-figure-title {
+.lv-figure-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--lv-ink);
 }
-.lv-tool .lv-figure-subtitle {
+.lv-figure-subtitle {
   font-size: 12px;
   color: var(--lv-muted);
 }
-.lv-tool .lv-chart .lv-figure-title {
+.lv-chart .lv-figure-title {
   color: var(--lv-chart-title);
 }
-.lv-tool .lv-chart .lv-figure-subtitle {
+.lv-chart .lv-figure-subtitle {
   color: var(--lv-chart-text);
 }
-.lv-tool .lv-figure-tools {
+.lv-figure-tools {
   display: flex;
   gap: 4px;
   margin-left: auto;
   flex-shrink: 0;
 }
-.lv-tool .lv-figure-tools .lv-tool-action {
+.lv-figure-tools .lv-tool-action {
   width: auto;
   min-width: 22px;
   padding: 0 5px;
@@ -7813,45 +7783,45 @@ body > .lv-toast-container {
   font-weight: 600;
   letter-spacing: 0.02em;
 }
-.lv-tool .lv-figure-tools .lv-tool-action:disabled {
+.lv-figure-tools .lv-tool-action:disabled {
   opacity: 0.45;
   cursor: default;
 }
 /* Revealed on hover where there is hover; always shown on touch screens. */
 @media (hover: hover) {
-  .lv-tool .lv-figure-tools {
+  .lv-figure-tools {
     opacity: 0;
     transition: opacity 0.15s;
   }
-  .lv-tool .lv-figure:hover .lv-figure-tools,
-  .lv-tool .lv-figure-tools:focus-within {
+  .lv-figure:hover .lv-figure-tools,
+  .lv-figure-tools:focus-within {
     opacity: 1;
   }
 }
-.lv-tool .lv-figure:fullscreen {
+.lv-figure:fullscreen {
   display: flex;
   flex-direction: column;
   padding: 24px;
   background: var(--lv-surface);
 }
-.lv-tool .lv-figure:fullscreen .lv-figure-tools {
+.lv-figure:fullscreen .lv-figure-tools {
   opacity: 1;
 }
-.lv-tool .lv-figure:fullscreen .lv-figure-body {
+.lv-figure:fullscreen .lv-figure-body {
   flex: 1;
   min-height: 0;
 }
 /* Charts (charts.js): a steady height, filling the screen when full. */
-.lv-tool .lv-chart .lv-figure-body {
+.lv-chart .lv-figure-body {
   width: 100%;
   height: clamp(240px, 45vw, 360px);
 }
-.lv-tool .lv-chart:fullscreen .lv-figure-body {
+.lv-chart:fullscreen .lv-figure-body {
   height: auto;
 }
 /* Pages (html.js): as tall as the page reports, within bounds; taller pages
    scroll inside the frame. */
-.lv-tool .lv-html-frame {
+.lv-html-frame {
   display: block;
   width: 100%;
   height: clamp(80px, var(--lv-page-height, 160px), 70vh);
@@ -7859,10 +7829,10 @@ body > .lv-toast-container {
   border-radius: var(--lv-radius-sm);
   background: var(--lv-surface);
 }
-.lv-tool .lv-html:fullscreen .lv-html-frame {
+.lv-html:fullscreen .lv-html-frame {
   height: 100%;
 }
-.lv-tool .lv-html-paused {
+.lv-html-paused {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -7872,31 +7842,31 @@ body > .lv-toast-container {
   color: var(--lv-muted);
   font-size: 13px;
 }
-.lv-tool .lv-html-paused span {
+.lv-html-paused span {
   flex: 1;
 }
 /* Tables (tables.js): a filter row (in the head, beside the toolbar and under
    a title), the table (scrolling sideways when wide), and a pager. */
-.lv-tool .lv-table .lv-figure-body {
+.lv-table .lv-figure-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-.lv-tool .lv-table .lv-figure-head {
+.lv-table .lv-figure-head {
   align-items: center;
   margin-bottom: 8px;
 }
-.lv-tool .lv-table .lv-figure-heading:has(~ .lv-table-bar) {
+.lv-table .lv-figure-heading:has(~ .lv-table-bar) {
   flex-basis: 100%;
 }
-.lv-tool .lv-table-bar {
+.lv-table-bar {
   display: flex;
   flex: 1;
   min-width: 0;
   align-items: center;
   gap: 8px;
 }
-.lv-tool .lv-table-bar input {
+.lv-table-bar input {
   width: min(240px, 100%);
   padding: 4px 8px;
   border: 1px solid var(--lv-border);
@@ -7906,26 +7876,26 @@ body > .lv-toast-container {
   font: inherit;
   font-size: 12.5px;
 }
-.lv-tool .lv-table-count,
-.lv-tool .lv-table-pager span {
+.lv-table-count,
+.lv-table-pager span {
   font-size: 12px;
   color: var(--lv-muted);
   font-variant-numeric: tabular-nums;
 }
-.lv-tool .lv-table-scroll {
+.lv-table-scroll {
   overflow-x: auto;
 }
-.lv-tool .lv-table:fullscreen .lv-table-scroll {
+.lv-table:fullscreen .lv-table-scroll {
   flex: 1;
   overflow: auto;
 }
-.lv-tool .lv-data-table {
+.lv-data-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
-.lv-tool .lv-data-table th,
-.lv-tool .lv-data-table td {
+.lv-data-table th,
+.lv-data-table td {
   padding: 6px 10px;
   border-bottom: 1px solid var(--lv-border);
   text-align: left;
@@ -7933,20 +7903,20 @@ body > .lv-toast-container {
 }
 /* break-word, not anywhere: the latter shrinks min-content, so a long text
    column would squeeze short words ("Sapporo") into breaking mid-word. */
-.lv-tool .lv-data-table td {
+.lv-data-table td {
   max-width: 32em;
   overflow-wrap: break-word;
 }
-.lv-tool .lv-data-table .lv-num {
+.lv-data-table .lv-num {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.lv-tool .lv-data-table th {
+.lv-data-table th {
   padding: 0;
   white-space: nowrap;
 }
-.lv-tool .lv-data-table th button {
+.lv-data-table th button {
   display: inline-flex;
   gap: 4px;
   width: 100%;
@@ -7958,31 +7928,31 @@ body > .lv-toast-container {
   font-weight: 600;
   cursor: pointer;
 }
-.lv-tool .lv-data-table th.lv-num button {
+.lv-data-table th.lv-num button {
   justify-content: flex-end;
 }
-.lv-tool .lv-data-table th button:hover {
+.lv-data-table th button:hover {
   color: var(--lv-ink);
 }
-.lv-tool .lv-data-table .lv-sort-arrow {
+.lv-data-table .lv-sort-arrow {
   min-width: 0.7em;
   color: var(--lv-ink);
 }
-.lv-tool .lv-data-table tbody tr:hover {
+.lv-data-table tbody tr:hover {
   background: var(--lv-surface-2);
 }
-.lv-tool .lv-data-table .lv-table-empty {
+.lv-data-table .lv-table-empty {
   max-width: none;
   color: var(--lv-muted);
   text-align: center;
 }
-.lv-tool .lv-table-pager {
+.lv-table-pager {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
-.lv-tool .lv-table-pager[hidden] {
+.lv-table-pager[hidden] {
   display: none;
 }
 .lv-tool summary .lv-tool-source {

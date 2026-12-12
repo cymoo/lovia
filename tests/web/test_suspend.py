@@ -9,6 +9,7 @@ report waits for it, and nothing starts a fresh run over it.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from typing import Any
 
@@ -26,6 +27,7 @@ from lovia import (  # noqa: E402
 )
 from lovia.plugins.subagents import ChildSpec  # noqa: E402
 from lovia.tools import HumanChannel, ask_human  # noqa: E402
+from lovia.web.api.sessions import _waits_on  # noqa: E402
 from lovia.web.subagents import subagent_deliver, subagent_runner  # noqa: E402
 from lovia.web.scheduler import Scheduler  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
@@ -83,7 +85,12 @@ async def test_an_unanswered_card_suspends_the_run() -> None:
 
         (row,) = (await ac.get("/api/runs")).json()
         assert row["status"] == "waiting" and row["pending_approval"]["id"] == "c1"
-        assert row["waits_on"] == {"kind": "approval", "id": "c1"}
+        assert row["waits_on"] == {
+            "kind": "approval",
+            "id": "c1",
+            "name": "push",
+            "arguments": "{}",
+        }
         detail = (await ac.get("/api/sessions/s1")).json()
         # The card instead of a reconnect pointer: opening the chat must not
         # resume the run.
@@ -600,7 +607,11 @@ async def test_an_unanswered_question_suspends_and_its_answer_resumes() -> None:
         assert "done" not in kinds and "error" not in kinds
         (row,) = (await ac.get("/api/runs")).json()
         assert row["status"] == "waiting" and row["pending_approval"] is None
-        assert row["waits_on"] == {"kind": "question", "id": "q1"}
+        waits_on = row["waits_on"]
+        assert waits_on["kind"] == "question" and waits_on["id"] == "q1"
+        # The call itself, so a page can say what is asked without the chat.
+        assert waits_on["name"] == "ask_human"
+        assert json.loads(waits_on["arguments"]) == {"question": "Which branch?"}
         waiting = (await ac.get("/api/sessions/s1")).json()["waiting"]
         assert waiting["kind"] == "question" and waiting["id"] == "q1"
         assert waiting["question"] == "Which branch?"
@@ -646,7 +657,10 @@ async def test_a_live_question_is_announced_as_its_call() -> None:
             await asyncio.sleep(0.02)
         (row,) = (await ac.get("/api/runs")).json()
         assert row["status"] == "running"
-        assert row["waits_on"] == {"kind": "question", "id": "q1"}
+        waits_on = row["waits_on"]
+        assert waits_on["kind"] == "question" and waits_on["id"] == "q1"
+        assert waits_on["name"] == "ask_human"
+        assert json.loads(waits_on["arguments"]) == {"question": "Which branch?"}
         await ac.post("/api/chat/answer", json={"session_id": "s1", "answer": "main"})
         await asyncio.wait_for(task, timeout=5)
     statuses = [d for e, d in emitted if e == "run_status"]
@@ -698,6 +712,11 @@ async def test_another_tools_wait_resumes_on_a_message_not_an_answer() -> None:
         await _ask(ac)
         waiting = (await ac.get("/api/sessions/s1")).json()["waiting"]
         assert waiting["kind"] == "call" and "question" not in waiting
+        (row,) = (await ac.get("/api/runs")).json()
+        waits_on = row["waits_on"]
+        assert (waits_on["kind"], waits_on["id"]) == ("call", "c1")
+        assert waits_on["name"] == "wait_for_ci"
+        assert json.loads(waits_on["arguments"]) == {"question": "ok?"}
         # Not a question: the answer endpoint has nothing to answer.
         res = await ac.post(
             "/api/chat/answer", json={"session_id": "s1", "answer": "x"}
@@ -710,6 +729,18 @@ async def test_another_tools_wait_resumes_on_a_message_not_an_answer() -> None:
         await asyncio.wait_for(task, timeout=5)
         await _wait_run(ac, "s1", gone=True)
         assert (await _record(ac, "s1"))["status"] == "completed"
+
+
+def test_waits_on_drops_arguments_past_4_kb() -> None:
+    # The same rule as a chat's approvals: kept up to 4 KB, else null.
+    def waits(arguments: str) -> Any:
+        request = {"id": "c1", "name": "push", "arguments": arguments}
+        return _waits_on({"kind": "call", "request": request})
+
+    kept = json.dumps({"text": "x" * 4000})
+    assert waits(kept).arguments == kept
+    long = waits(json.dumps({"text": "x" * 5000}))
+    assert (long.id, long.name, long.arguments) == ("c1", "push", None)
 
 
 @pytest.mark.asyncio

@@ -178,6 +178,7 @@ const LIFECYCLE_EVENTS = [
   'session_updated',
   'session_deleted',
   'session_appended',
+  'session_rewound',
   'session_workspace_changed',
   'processes_changed',
   'config_changed',
@@ -314,6 +315,15 @@ export function initEventStream() {
       }
     } catch { /* ignore */ }
     refresh();
+  });
+  // The open chat was rewound, likely in another tab. This tab's own rewind
+  // draws its response and starts streaming the new turn in one go
+  // (chat.js rewindTo), so a refetch lands before both — the same view —
+  // or after, where refreshTranscript skips a streaming chat.
+  es.addEventListener('session_rewound', (e) => {
+    try {
+      if (JSON.parse(e.data).session_id === store.sessionId) void refreshTranscript();
+    } catch { /* ignore */ }
   });
   store.on('run-end', ({ sessionId }) => {
     if (sessionId !== appendedWhileStreaming || sessionId !== store.sessionId) return;

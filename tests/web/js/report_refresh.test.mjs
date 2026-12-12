@@ -93,6 +93,23 @@ test('every lifecycle event is handed on to window.lovia, after the page handled
   assert.deepEqual(f.emitted, []); // malformed: nothing handed on
 });
 
+test('a rewind of the open chat redraws it, unless it is streaming', async () => {
+  const f = fixture();
+  const rewound = (id) => {
+    for (const fn of f.handlers.session_rewound) fn({ data: JSON.stringify({ session_id: id }) });
+  };
+  rewound('other');
+  await setImmediate();
+  assert.deepEqual(f.fetched, []);
+  rewound('chat');
+  await setImmediate();
+  assert.deepEqual(f.fetched, ['chat']);
+  f.store.streaming = true; // this tab's own rewind, its new turn under way
+  rewound('chat');
+  await setImmediate();
+  assert.deepEqual(f.fetched, ['chat']);
+});
+
 test('a report for the idle open chat is drawn at once', async () => {
   const f = fixture();
   f.appended('chat');

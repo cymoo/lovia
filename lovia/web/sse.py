@@ -440,6 +440,12 @@ class SessionAppendedData(TypedDict):
     session_id: str
 
 
+class SessionRewoundData(TypedDict):
+    """A chat was rewound: messages were cut from its end."""
+
+    session_id: str
+
+
 class ProcessesChangedData(TypedDict):
     """A background command of the chat started or ended; refetch its list."""
 
@@ -470,6 +476,7 @@ LIFECYCLE_EVENTS: dict[str, type] = {
     "session_updated": SessionUpdatedData,
     "session_deleted": SessionDeletedData,
     "session_appended": SessionAppendedData,
+    "session_rewound": SessionRewoundData,
     "session_workspace_changed": SessionWorkspaceChangedData,
     "processes_changed": ProcessesChangedData,
     "config_changed": ConfigChangedData,

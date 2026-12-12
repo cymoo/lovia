@@ -162,9 +162,9 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /api/sessions?parent={id}` | 对话的子任务。每行另有 `spawn_id`（它的 `spawn_subagent` 调用的 `tool_result` 里的 `task`）、`last_run_status`，以及 `last_run_seconds` 和 `last_run_ended_at`（最近一次运行结束后的耗时和结束时间） |
 | `GET /api/sessions?ids={id},{id},…` | 这些对话的行，按请求的顺序返回，形状与列表相同：子任务对话（带 `parent_id` 和它的 `last_run_*`）和已归档的对话也照样返回。没有对应对话的 id 不出现在结果里，即该对话已删除。最多 100 个 id；与 `q` 或 `parent` 同时给出时返回 400，分页参数和 `archived` 不起作用 |
 | `GET /api/sessions/{id}/summary` | **UI 内部接口**（不属于[稳定 API](stability.md)）：对话的摘要，即不带 transcript 的子任务详情 → `{prompt, step, report, error}`：最初的任务说明、正在执行的工具调用、没有运行时的最后回答，以及最近一次运行失败的原因（一个[运行错误](#运行错误)，否则为 `null`）。404 `session_not_found` |
-| `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | 查询持久化的运行记录，包括 `status`、`error`（一个[运行错误](#运行错误)，正常完成的 Run 为 `null`）、时长和 token 用量；`since` 按结束时间过滤，`run_id` 查询单个 Run |
+| `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | 查询持久化的[运行记录](#运行记录)，按开始时间倒序；`since` 按结束时间过滤，`run_id` 查询单个 Run，`limit` 最大 500 |
 | `GET /api/events` | **SSE**：订阅进程级生命周期事件（不重放历史事件） |
-| `GET` / `PATCH` / `DELETE /api/sessions/{id}` | 查看 transcript；重命名、置顶、归档或切换 `workspace_mode`；删除（连同其后台任务和绑定它的定时任务）。`{"title": ""}` 清空标题，之后也不会再自动生成。`{"archived": true}` 把对话收起来而不删除任何内容（同时取消置顶）；置顶它，或用户再发一条消息，就会恢复。`{"background_cleared": [<标记>, …]}` 是网页界面的「清除已结束」（**UI 内部接口**，不属于[稳定 API](stability.md)）：后台任务页签要隐藏的、这个对话里已结束的子任务和命令的完整列表（`cmd:<进程 id>`，或 `task:<id>@<结束时间>`，这样子任务下一次结束时会重新显示），最多 1000 项，重复的会去掉；不删除任何东西，`[]` 恢复全部显示，对话详情里也带这个字段。每条用户消息带 `ref`（`"<run_id>:<n>"`），刷新和回退后不变；其 Run 结束之前为 `null`。它还带消息级的 `origin`，即[谁产生的](cancellation.md#输入是谁产生的)（后台任务的报告是 `"subagent"`；有 origin 之前的记录为 `null`）。已结束 Run 的每条消息都带 `at`：`{run, first, last}`，即它由所在运行的哪些条目组成（一条回答包含它的推理、文字和工具调用）。这样一个 `entry` `{run, index}` 就能找到对应的消息：`run` 相同且 `first ≤ index ≤ last` 的那条；找不到说明该条目已不存在（被回退截掉了）。Run 结束之前以及上下文压缩卡片上，`at` 为 `null`。每次 Run 的最后一条回答带 `duration`（秒）；记录了用时的 Run，其消息时间戳为真实时间。带 `direct: true` 的 `tool` 消息就是其 Run 的回答：[`return_direct`](tools.md#结果直接作为回答return_direct) 工具的结果（此时 `duration` 在发起调用的那条助手消息上）。来自另一个对话的聊天带 `origin`：`kind` 为 `"fork"`（分支）或 `"spawn"`（由那个对话的 agent 用 `start_session` 启动）；定时任务触发时新建的对话为 `"schedule"`（带 `schedule_id` 而不是 `session_id`，`title` 是任务名称）；列表中的 `origin_kind` 与之一致。存储里没有的 id（来自另一个数据库，或已删除）也返回一份空占位，带 `exists: false`；用它发第一条消息就是新开一个对话。`last_error`（一个[运行错误](#运行错误)，否则为 `null`）是对话最后一次 Run 的错误：它彻底失败且之后没有再运行过时才有，内容就是当时 `error` 事件所说的，供之后打开的页面显示。`approvals` 按调用 id 给出每个请求过审批的调用的结论：`{name, arguments, outcome, cause, reason, scopes, decided_at}`——`arguments` 是调用的 JSON 参数文本（超过 4 KB 时为 `null`），用来区分复用同一 id 的调用；`outcome` 为 `"approve"`、`"deny"`、`"cancel"`（运行被停止）、`"superseded"`（立即发送：新消息先到，`cause` 为 `"cancel"`）或 `"auto"`（由记住的授权放行，此时 `cause` 为 `null`），`cause` 与 `approval_resolved` 的相同，`reason` 是用户拒绝时给的原因。同一 id 只保留最后一次结论；模型看不到这些 |
+| `GET` / `PATCH` / `DELETE /api/sessions/{id}` | 查看 transcript；重命名、置顶、归档或切换 `workspace_mode`；删除（连同其后台任务和绑定它的定时任务；[用量会留下](#运行记录)）。`{"title": ""}` 清空标题，之后也不会再自动生成。`{"archived": true}` 把对话收起来而不删除任何内容（同时取消置顶）；置顶它，或用户再发一条消息，就会恢复。`{"background_cleared": [<标记>, …]}` 是网页界面的「清除已结束」（**UI 内部接口**，不属于[稳定 API](stability.md)）：后台任务页签要隐藏的、这个对话里已结束的子任务和命令的完整列表（`cmd:<进程 id>`，或 `task:<id>@<结束时间>`，这样子任务下一次结束时会重新显示），最多 1000 项，重复的会去掉；不删除任何东西，`[]` 恢复全部显示，对话详情里也带这个字段。每条用户消息带 `ref`（`"<run_id>:<n>"`），刷新和回退后不变；其 Run 结束之前为 `null`。它还带消息级的 `origin`，即[谁产生的](cancellation.md#输入是谁产生的)（后台任务的报告是 `"subagent"`；有 origin 之前的记录为 `null`）。已结束 Run 的每条消息都带 `at`：`{run, first, last}`，即它由所在运行的哪些条目组成（一条回答包含它的推理、文字和工具调用）。这样一个 `entry` `{run, index}` 就能找到对应的消息：`run` 相同且 `first ≤ index ≤ last` 的那条；找不到说明该条目已不存在（被回退截掉了）。Run 结束之前以及上下文压缩卡片上，`at` 为 `null`。每次 Run 的最后一条回答带 `duration`（秒）；记录了用时的 Run，其消息时间戳为真实时间。带 `direct: true` 的 `tool` 消息就是其 Run 的回答：[`return_direct`](tools.md#结果直接作为回答return_direct) 工具的结果（此时 `duration` 在发起调用的那条助手消息上）。来自另一个对话的聊天带 `origin`：`kind` 为 `"fork"`（分支）或 `"spawn"`（由那个对话的 agent 用 `start_session` 启动）；定时任务触发时新建的对话为 `"schedule"`（带 `schedule_id` 而不是 `session_id`，`title` 是任务名称）；列表中的 `origin_kind` 与之一致。存储里没有的 id（来自另一个数据库，或已删除）也返回一份空占位，带 `exists: false`；用它发第一条消息就是新开一个对话。`last_error`（一个[运行错误](#运行错误)，否则为 `null`）是对话最后一次 Run 的错误：它彻底失败且之后没有再运行过时才有，内容就是当时 `error` 事件所说的，供之后打开的页面显示。`approvals` 按调用 id 给出每个请求过审批的调用的结论：`{name, arguments, outcome, cause, reason, scopes, decided_at}`——`arguments` 是调用的 JSON 参数文本（超过 4 KB 时为 `null`），用来区分复用同一 id 的调用；`outcome` 为 `"approve"`、`"deny"`、`"cancel"`（运行被停止）、`"superseded"`（立即发送：新消息先到，`cause` 为 `"cancel"`）或 `"auto"`（由记住的授权放行，此时 `cause` 为 `null`），`cause` 与 `approval_resolved` 的相同，`reason` 是用户拒绝时给的原因。同一 id 只保留最后一次结论；模型看不到这些 |
 | `GET /api/sessions/{id}/todos` | 当前 [Todo 列表](todo.md)，从 Transcript 重建 |
 | `POST /api/transcribe` | 请求体直接是一个音频文件，返回 `{text}`：把一段录音转成文字，供语音输入使用（实验性，见[稳定性](stability.md#不作承诺)）。页面发 `Content-Type: audio/wav`；`audio/ogg`、`audio/mpeg`、`audio/mp4`、`audio/webm`、`audio/flac`（以及 `audio/x-wav`、`audio/x-m4a`、`audio/opus` 等常见别名）原样转给转写服务。上限 10 MiB，边接收边检查；服务端不保存录音。服务端没有配置转写时为 404 `feature_unavailable`（`/api/info` 的 `features.transcription`），其他媒体类型为 415，超过上限为 413，空请求体为 422，转写服务出错为 502 `transcription_failed` |
 | `POST /api/sessions/{id}/rewind` | 从某条用户消息起删除后续内容；用它的 `ref` 指定，或用 `user_turn`（它在用户消息中的索引，从 0 开始）；被删掉的工具调用启动的子任务和后台进程会一并停止（任务不送回报告，任务对话保留）；`ref` 已不在聊天中时返回 404，运行中返回 409，不支持 `rewind` 时返回 501。回退成功后发出 `session_rewound` |
@@ -174,7 +174,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /api/sessions/{id}/export?format=md\|json\|txt` | 导出聊天。JSON 中的 `tool` 消息与对话详情一样带 `direct`；Markdown 和纯文本把这样的结果作为助手的回答 |
 | `GET /api/sessions/{id}/ui-data/{ref}` | UI 组件的完整 props，由本聊天运行中的 `put_ui_data` 保存（[详情](web-extensions.md#大块数据)） |
 | `GET` / `POST /api/schedules`, `GET` / `PATCH` / `DELETE /api/schedules/{id}`, `POST .../run` | [定时运行](web-server.md#定时任务)：列出、创建、改时间/暂停、删除、立即触发。定时任务用 `last_status`（`"ok"`、`"error"`，还没有一次触发结束时为 `null`）和 `last_error`（一个[运行错误](#运行错误)，没有错误时为 `null`）报告最近一次触发的结果 |
-| `GET /api/schedules/{id}/runs` | 按时间倒序列出定时任务的运行记录；因上一次运行仍在进行而跳过的触发，`status` 为 `"skipped"` |
+| `GET /api/schedules/{id}/runs` | 按时间倒序列出定时任务的[运行记录](#运行记录)；因上一次运行仍在进行而跳过的触发，`status` 为 `"skipped"`。删除定时任务时，只删掉没有启动 Run 的触发记录；它启动过的 Run 仍留在各自对话的历史里 |
 | `POST /api/schedules/preview` | **UI 内部接口**（不属于[稳定 API](stability.md)）：`{trigger_kind, trigger_expr}` → `{next_fires, utc_offset}`：假如现在保存，接下来三次的触发时间，以及服务器的 UTC 偏移（秒）；触发器无效时返回 422 |
 | `GET /api/workspace` · `/files` · `/file` · `/raw` | **UI 内部接口**（不属于[稳定 API](stability.md)），下面的 `/api/workspace/*` 路由也都是：读取 Agent [工作区](workspace.md)中的文件；带 `?session_id=` 时读该对话的目录，带 `?root=` 时读还没发送的草稿的目录（按新对话的规则校验） |
 | `GET /api/workspace/paths` | **UI 内部接口**：目录下的所有文件 → `{paths, truncated}`：相对根目录、已排序，就是输入框 `@` 菜单的列表。经文件面板的只读视图调用 Agent 自己的 `list_files('.', pattern='**/*')`——在 Git 工作区里遵守忽略规则，不含点开头的文件、`denied_paths` 屏蔽的文件和目录；远程对话在远端主机上执行。上限 20000 条（目录也计入），被截掉时 `truncated` 为真。`?hidden=1` 额外列出目录树里能看到的点开头文件（从不含 `.git`；被忽略和被屏蔽的文件仍不列出），供“文件”标签页的转到文件使用。`?session_id=` / `?root=` 同文件面板 |
@@ -248,7 +248,7 @@ API 路由抛出的错误都使用同一种响应体：
 | 生命周期事件 | 数据 |
 | --- | --- |
 | `run_started` | `{session_id, run_id, agent, source}` |
-| `run_finished` | `{session_id, run_id, status, error, source}`：`error` 是一个[运行错误](#运行错误)，Run 正常完成或暂停等待时为 `null` |
+| `run_finished` | `{session_id, run_id, status, error, source}`：`error` 是一个[运行错误](#运行错误)，Run 正常完成或暂停等待时为 `null`。事件发出时，该 Run 的[运行记录](#运行记录)已经写入 |
 | `run_status` | `{session_id, run_id, status}`：运行开始（`blocked_on_approval`）或结束（`running`）等待审批，或者开始、结束等待 `ask_human` 的问题（此时 `status` 仍是 `running`）；请求本身和 `waits_on` 见 `GET /api/runs` |
 | `session_created` | `{session_id, agent, title, workspace_root?}`——agent 把对话开在另一个目录时（`start_session(workspace=)`）带 `workspace_root`，这个目录可能还不在文件夹列表里 |
 | `session_retitled` | `{session_id, title}`：标题被清空后 `title` 为 `null` |
@@ -264,6 +264,32 @@ API 路由抛出的错误都使用同一种响应体：
 应先通过 `/api/sessions` 和 `/api/runs` 获取一次当前状态，再处理后续事件。订阅者处理过慢时，
 服务端会关闭连接，客户端仍按上述流程恢复。如需补查断线期间已经结束的 Run，可调用
 `/api/runs/history` 并传入 `since`。
+
+### 运行记录
+
+`/api/runs/history` 和 `/api/schedules/{id}/runs` 返回运行记录：每个 Run 一条，从第一段到结束，
+恢复后仍是同一条。
+
+| 字段 | |
+| --- | --- |
+| `run_id` | 该 Run 的流和生命周期事件里的 id |
+| `session_id` | Run 所在的对话；定时任务的触发没有启动 Run 时为 `null`，对话已删除的 Run 也为 `null` |
+| `agent`、`source` | 运行它的 agent，以及由什么启动：`"user"` 或 `"schedule:<id>"` |
+| `status` | `running`、`waiting`（暂停等待卡片）、`completed`、`failed`、`cancelled`、`interrupted`，或 `skipped`（触发没有启动 Run） |
+| `error` | 一个[运行错误](#运行错误)；正常完成、仍在运行或等待的 Run 为 `null` |
+| `started_at`、`finished_at` | epoch 秒；运行中 `finished_at` 为 `null` |
+| `usage` | 这个 Run 的用量，没有调用过模型时为 `null`：`input_tokens`（含缓存部分）、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`total_tokens`，都是该 Run 各次模型调用之和；已知时还有 `last_input_tokens`（最后一次调用的提示长度）和 `context_window`（为那次调用做预算所依据的窗口） |
+| `model` | Run 所用模型的名称，与 `/api/agents` 的 `model` 是同一个值；无法确定名称时为 `null`，0.9.453 之前的记录也为 `null` |
+
+- **`model` 是最近一段的模型。**失败后换了模型再继续的 Run 仍是同一条记录，它的全部用量都记在新模型名下。
+  两个模型配置用同一个模型名时，读到的是同一个名字。
+- **记录先写。**收到 `run_finished` 时，该 Run 的记录里已经有最终的 `status` 和 `usage`：用
+  `/api/runs/history?run_id=` 读取。
+- **翻页。**`since` 按 `finished_at` 过滤，排序按 `started_at`，所以翻页期间结束的 Run 可能返回两次，
+  但不会漏：按 `run_id` 去重即可。
+- **删除对话会删掉它的全部内容；每次运行的 token 数、时间和模型会留下，用于用量统计；删除全部对话会一并删除。**
+  留下的记录 `session_id` 和 `error` 都为 `null`；Run 当时还没结束的，`status` 为 `cancelled`；
+  没有用量的 Run 不留记录。
 
 ### 运行错误
 

@@ -857,6 +857,8 @@ class RunRecordInfo(BaseModel):
     history — the durable "did that run succeed?" that outlives the process."""
 
     run_id: str
+    # None for a schedule's fire that started no run, and for a run whose
+    # chat was deleted: that record keeps its usage, times and model only.
     session_id: str | None = None
     agent: str | None = None
     # What started the run: "user" | "schedule:<id>".
@@ -867,8 +869,13 @@ class RunRecordInfo(BaseModel):
     error: RunErrorOut | None = None
     started_at: float
     finished_at: float | None = None
-    # Token spend, when known: {input_tokens, output_tokens, total_tokens}.
+    # Token spend, when known — the ``sse.usage_dict`` shape: input_tokens,
+    # output_tokens, cache_read_tokens, cache_write_tokens, total_tokens and,
+    # when known, last_input_tokens and context_window.
     usage: dict[str, int] | None = None
+    # The name of the model the run's latest leg ran on (``AgentInfo.model``'s
+    # value); None when it can't be named, and for a run from before.
+    model: str | None = None
 
 
 class ScheduleSpec(BaseModel):

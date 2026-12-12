@@ -1044,6 +1044,9 @@ use and the archived ones. Drag the sidebar's right edge to resize it
 it leaves the list (a search still finds it) until you unarchive it, pin
 it, or send it a message.
 
+**Delete** deletes all of the chat's content. Each run's token counts, times
+and model stay, for usage statistics; deleting every chat deletes them too.
+
 A new chat starts in the folder this tab last used — the folder chip in the
 composer shows which, with the full path on hover; pick another there before
 sending. A chat keeps its folder for good: to work elsewhere, start a new

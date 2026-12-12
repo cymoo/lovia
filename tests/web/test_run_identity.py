@@ -6,6 +6,7 @@ of a later leg. Plus ``busy="reject"``: a message never injected into a run."""
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from pathlib import Path
 
@@ -145,6 +146,7 @@ async def _interrupted_leg(store: ChatStore, *, record_id: str | None) -> None:
             started_at=now - 10,
             finished_at=now - 5,
             usage={"input_tokens": 90, "output_tokens": 30, "total_tokens": 120},
+            model="model-a",
         )
     )
     await store.checkpointer.append(
@@ -192,6 +194,112 @@ async def test_a_pointer_from_before_record_ids_resumes_as_its_checkpoint() -> N
     async with _client(app) as ac:
         res = await _post(ac, "/api/chat/reconnect", params={"session_id": "s1"})
     assert _session_frame(res.text)["run_id"] == "leg-2"
+
+
+# --------------------------------------------------------------------------- #
+# what the record says of the run
+# --------------------------------------------------------------------------- #
+
+
+def _named(script, model: str) -> ScriptedProvider:
+    """A scripted provider with a model id, kept where the bundled ones keep it."""
+    provider = ScriptedProvider(script)
+    provider.model = model  # type: ignore[attr-defined]
+    return provider
+
+
+async def test_a_record_names_the_model_of_its_latest_leg() -> None:
+    store = ChatStore.in_memory()
+    await _interrupted_leg(store, record_id="run-R")  # started on model-a
+    provider = _named([text("resumed"), text("hi")], "model-b")
+    app = _app(Agent(name="bot", model=provider), store=store)
+    async with _client(app) as ac:
+        agents = (await ac.get("/api/agents")).json()
+        await _post(ac, "/api/chat/reconnect", params={"session_id": "s1"})
+        await _post(ac, "/api/chat/stream", json={"message": "go", "session_id": "s2"})
+        resumed = (
+            await ac.get("/api/runs/history", params={"session_id": "s1"})
+        ).json()
+        fresh = (await ac.get("/api/runs/history", params={"session_id": "s2"})).json()
+
+    # The value /api/agents gives; the resumed run reads as the new model's.
+    assert agents[0]["model"] == "model-b"
+    assert [r["model"] for r in resumed] == ["model-b"]
+    assert [r["model"] for r in fresh] == ["model-b"]
+
+
+async def test_a_model_that_cannot_be_named_is_null() -> None:
+    app = _app(Agent(name="bot", model=ScriptedProvider([text("hi")])))
+    async with _client(app) as ac:
+        await _post(ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"})
+        history = (await ac.get("/api/runs/history")).json()
+    assert [r["model"] for r in history] == [None]
+
+
+async def test_run_finished_comes_after_the_record_is_written() -> None:
+    """What a subscriber reads on ``run_finished`` is the finished record:
+    read here at the moment the event is published, before anything else runs."""
+    release = asyncio.Event()
+    provider = ScriptedProvider(
+        [text("done"), call("block", {}, call_id="c1"), text("never")]
+    )
+    app = _app(Agent(name="bot", model=provider, tools=[_blocking_tool(release)]))
+    deps = app.state.deps
+    emit, seen = deps.emit, []
+
+    def reading(event, data):
+        if event == "run_finished":
+            with deps.store._meta._conn() as conn:
+                row = conn.execute(
+                    "SELECT status, usage_json, finished_at FROM chat_runs "
+                    "WHERE id = ?",
+                    (data["run_id"],),
+                ).fetchone()
+            seen.append((data["status"], *row))
+        emit(event, data)
+
+    deps.emit = reading
+    async with _client(app) as ac:
+        await _post(ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"})
+        await _wait_run(ac, "s1", gone=True)
+        task, _ = _spawn(
+            ac, "/api/chat/stream", json={"message": "more", "session_id": "s1"}
+        )
+        await _wait_run(ac, "s1")
+        await ac.post("/api/chat/cancel", params={"session_id": "s1"})
+        release.set()
+        await asyncio.wait_for(task, timeout=5)
+        await _wait_run(ac, "s1", gone=True)
+        for _ in range(100):
+            if len(seen) == 2:
+                break
+            await asyncio.sleep(0.02)
+
+    assert [(event, record) for event, record, *_ in seen] == [
+        ("completed", "completed"),
+        ("cancelled", "cancelled"),
+    ]
+    for _event, _record, usage, finished_at in seen:
+        assert json.loads(usage)["total_tokens"] > 0 and finished_at is not None
+
+
+async def test_deleting_a_chat_leaves_its_runs_usage_and_nothing_else() -> None:
+    app = _app(Agent(name="bot", model=_named([text("the answer")], "model-a")))
+    async with _client(app) as ac:
+        await _post(ac, "/api/chat/stream", json={"message": "go", "session_id": "s1"})
+        await _wait_run(ac, "s1", gone=True)
+        (before,) = (await ac.get("/api/runs/history")).json()
+        assert (await ac.delete("/api/sessions/s1")).json() == {"ok": True}
+        (after,) = (await ac.get("/api/runs/history")).json()
+        by_chat = (
+            await ac.get("/api/runs/history", params={"session_id": "s1"})
+        ).json()
+        live = (await ac.get("/api/runs")).json()
+
+    assert before["session_id"] == "s1" and before["usage"]["total_tokens"] > 0
+    assert after == {**before, "session_id": None}
+    assert after["model"] == "model-a" and after["status"] == "completed"
+    assert by_chat == [] and live == []
 
 
 # --------------------------------------------------------------------------- #

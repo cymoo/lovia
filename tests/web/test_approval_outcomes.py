@@ -15,7 +15,11 @@ pytest.importorskip("fastapi")
 from lovia.stores import InMemorySession  # noqa: E402
 from lovia.transcript import AssistantTextEntry, InputEntry  # noqa: E402
 from lovia.web import ChatStore  # noqa: E402
-from lovia.web.store import _MIGRATIONS, ApprovalRow  # noqa: E402
+from lovia.web.store import (  # noqa: E402
+    _MIGRATIONS,
+    ApprovalRow,
+    _approval_outcomes,
+)
 
 from ..scripted_provider import call, text  # noqa: E402
 from .test_grants import _agent, _app, _client, _run_until_approval  # noqa: E402
@@ -99,7 +103,7 @@ async def test_outcomes_table_reaches_an_existing_database(tmp_path: Path) -> No
     conn.execute("DROP TABLE chat_approvals")
     conn.execute(
         "UPDATE lovia_schema SET version = ? WHERE store = 'chat'",
-        (len(_MIGRATIONS) - 1,),
+        (_MIGRATIONS.index(_approval_outcomes),),
     )
     conn.commit()
     conn.close()

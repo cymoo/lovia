@@ -177,6 +177,7 @@ def run_record(row: RunRow) -> RunRecordInfo:
         started_at=row.started_at,
         finished_at=row.finished_at,
         usage=cast("dict[str, int] | None", row.usage),
+        model=row.model,
     )
 
 

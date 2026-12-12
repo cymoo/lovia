@@ -818,7 +818,8 @@ async def test_deleting_a_chat_stops_and_deletes_its_tasks(caplog) -> None:
         assert (await asyncio.wait_for(delete, 5)).status_code == 200
     assert await deps.store.get(task.id) is None
     assert await deps.session.load(task.id) == []
-    assert await deps.store.list_runs() == []
+    # What the runs spent stays, as no chat's.
+    assert not [r for r in await deps.store.list_runs() if r.session_id or r.error]
     # A task stopped by the delete reports nothing to the deleted chat.
     await asyncio.gather(*plugin._detached, return_exceptions=True)
     assert list(deps.supervisor) == []
@@ -910,7 +911,8 @@ async def test_a_report_still_in_run_deps_does_not_restart_a_deleted_chat() -> N
     await asyncio.gather(*plugin._detached, return_exceptions=True)
     assert list(deps.supervisor) == []
     assert await deps.session.load("s8") == []
-    assert await deps.store.list_runs() == []
+    # No run started since: the records left are the deleted chats' usage.
+    assert not [r for r in await deps.store.list_runs() if r.session_id]
 
 
 async def test_a_stop_while_the_report_is_in_run_deps_still_holds_it() -> None:

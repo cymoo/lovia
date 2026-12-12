@@ -140,6 +140,21 @@ class RunContext(Generic[TDeps]):
     # it). Set by the run loop, the only one that knows where the current turn
     # began; it returns ``None`` before the first one. Internal, like ``_tracer``.
     _fork_seed: "Callable[[], ForkSeed | None] | None" = field(default=None, repr=False)
+    # Where this run's own entries begin in ``entries``, past the system
+    # prompt and the session's history. Set by the run loop.
+    _run_start: int = field(default=0, repr=False)
+
+    @property
+    def run_entries(self) -> list[TranscriptEntry]:
+        """This run's own entries so far: its input and what it produced,
+        without the system prompt or the session's history — exactly what its
+        session segment holds once it finishes. Read-only: a new list of the
+        same entries on each access, made only when read.
+
+        With :attr:`run_id` it names an entry for good: ``(ctx.run_id, i)``
+        is the ``i``-th entry of this run's segment (``Segment.entries``),
+        and a rewind never renumbers one."""
+        return self.entries[self._run_start :]
 
     @property
     def messages(self) -> list[Message]:

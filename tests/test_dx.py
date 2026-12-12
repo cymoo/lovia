@@ -22,8 +22,11 @@ from lovia.exceptions import (
     OutputValidationError,
     UserError,
 )
+from lovia.checkpointer import RunHead
+from lovia.messages import Usage
 from lovia.stores import InMemoryCheckpointer, InMemorySession
 from lovia.tracing import InMemoryTracer
+from lovia.transcript import InputEntry
 
 from .scripted_provider import ScriptedProvider, call, text
 
@@ -197,6 +200,7 @@ def _probe_agent(captured: dict, script, **agent_kwargs) -> Agent:
         captured["turn"] = ctx.turn
         captured["budget"] = ctx.budget
         captured["system_prompt"] = ctx.system_prompt
+        captured["run_entries"] = ctx.run_entries
         return "probed"
 
     return Agent(model=ScriptedProvider(script), tools=[probe], **agent_kwargs)
@@ -250,6 +254,55 @@ async def test_a_run_without_checkpoint_has_one_id_everywhere() -> None:
     assert [seg.run_id for seg in await session.segments("s")] == ids
     run_spans = [s for s in tracer.spans if s.name == "run"]
     assert [s.attrs["run_id"] for s in run_spans] == ids
+
+
+@pytest.mark.asyncio
+async def test_run_entries_are_what_the_session_segment_holds() -> None:
+    # A tool names an entry by its run and its place there, as a search does.
+    session = InMemorySession()
+    agent = _probe_agent({}, [text("first")], name="a", instructions="Be brief.")
+    await Runner.run(agent, "earlier", session=session, session_id="s")
+    captured: dict = {}
+    agent = _probe_agent(
+        captured, [call("probe", {}), text("ok")], name="a", instructions="Be brief."
+    )
+    await Runner.run(agent, "now", session=session, session_id="s")
+
+    seen = captured["run_entries"]
+    # No system prompt, no history: from this run's input up to the call.
+    assert [type(e).__name__ for e in seen] == ["InputEntry", "ToolCallEntry"]
+    assert seen[0].content == "now"
+    segment = (await session.segments("s"))[-1]
+    assert segment.run_id == captured["run_id"]
+    assert segment.entries[: len(seen)] == seen
+
+
+@pytest.mark.asyncio
+async def test_run_entries_hold_after_a_resume() -> None:
+    # A resumed run rebuilds its prefix: its own entries start after it again.
+    session = InMemorySession()
+    await session.append("s", [InputEntry(role="user", content="earlier")], run_id="r1")
+    cp = InMemoryCheckpointer()
+    await cp.append(
+        "r2",
+        [InputEntry(role="user", content="now")],
+        RunHead(agent_name="a", usage=Usage(), turns=0, status="interrupted"),
+    )
+    captured: dict = {}
+    agent = _probe_agent(
+        captured, [call("probe", {}), text("ok")], name="a", instructions="Be brief."
+    )
+    await Runner.run(
+        agent,
+        [],
+        session=session,
+        session_id="s",
+        checkpoint=CheckpointOptions(cp, "r2"),
+    )
+    seen = captured["run_entries"]
+    assert [type(e).__name__ for e in seen] == ["InputEntry", "ToolCallEntry"]
+    assert seen[0].content == "now"
+    assert (await session.segments("s"))[-1].entries[: len(seen)] == seen
 
 
 @pytest.mark.asyncio

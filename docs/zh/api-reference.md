@@ -91,6 +91,7 @@ Handle 只能迭代一次。如果在终止事件前放弃迭代，`result()` �
 | `deps` | 通过 `Runner.run(..., deps=...)` 传入的对象 |
 | `entries` | 实时权威 Transcript；应按只读数据处理 |
 | `messages` | 每次访问时重新生成的聊天格式视图 |
+| `run_entries` | 本次运行到目前为止自己的条目（不含系统提示词和历史），即它在 Session 中那一段所保存的内容。`(run_id, i)` 永久指向其中第 `i` 个条目 |
 | `agent` | 本次 Run 运行的 Agent |
 | `usage` | 当前累计用量 |
 | `turn` | 当前 Turn，从 1 开始；第一轮前为 `0` |

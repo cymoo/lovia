@@ -94,6 +94,7 @@ instruction fragments.
 | `deps` | Object passed as `Runner.run(..., deps=...)` |
 | `entries` | Live canonical Transcript; treat as read-only |
 | `messages` | Fresh chat-format projection of `entries` |
+| `run_entries` | This run's own entries so far (no system prompt, no history): what its Session segment holds. `(run_id, i)` names its `i`-th entry for good |
 | `agent` | The Agent this Run is running |
 | `usage` | Cumulative usage so far |
 | `turn` | Current 1-based Turn; `0` before the first Turn |

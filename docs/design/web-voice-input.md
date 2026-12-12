@@ -134,12 +134,12 @@ class VoiceConfig(BaseModel):
 
 ## 接口
 
-`POST /api/transcribe`，请求体是 `audio/wav`，返回 `{"text": "…"}`。
+`POST /api/transcribe`，请求体是一个音频文件，返回 `{"text": "…"}`。页面发 `audio/wav`；聊天桥接（Telegram 语音是 OGG/Opus）可以直接发 `audio/ogg`、`audio/mpeg`、`audio/mp4`、`audio/webm`、`audio/flac` 及常见别名（`AUDIO_TYPES`，#853），不必先转 WAV。
 
 | 状态 | 码 | 情况 |
 | --- | --- | --- |
 | 404 | `feature_unavailable` | 没配置 |
-| 415 | `unsupported_file_type` | 不是 `audio/wav` |
+| 415 | `unsupported_file_type` | 不在 `AUDIO_TYPES` 里 |
 | 413 | `file_too_large` | 超过 10 MiB |
 | 422 | `invalid_request` | 空请求体 |
 | 502 | `transcription_failed`（新增） | 上游出错、超时、连不上 |
@@ -147,7 +147,8 @@ class VoiceConfig(BaseModel):
 - **直接收 WAV，不用 `UploadFile`**：Starlette 的 multipart 超过 1 MiB（约 33 秒录音）就写临时文件，而且 FastAPI 在鉴权依赖之前就解析整个表单。用 `Request.stream()` 边收边限量：鉴权没通过时一个字节都不读，也不落盘。两点都实测过。Content-Type 和 Content-Length 在读请求体之前检查。
 - **上游的 401 不透传**：前端把任何 401 当作登录失效处理（`api.js:44`）。一律 502，原因和"去设置 → 语音输入检查"写在 message 和 hint 里，截短。前端只有一个动作（重试），所以不再细分错误码。
 - 不解析 WAV 头、不算时长：10 MiB 已经限住，格式错误由上游拒绝。
-- `audio/wav` 不是简单请求类型，跨站请求会先过 CORS 预检，别的网页不能借用户的浏览器花钱。token 的 cookie 本身是 `SameSite=Strict`（`main.js:69`）。
+- 收下的类型没有一个是简单请求类型（CORS 只放行 `text/plain`、`multipart/form-data`、`application/x-www-form-urlencoded`），跨站请求会先过 CORS 预检，别的网页不能借用户的浏览器花钱。所以只收固定的一组 `audio/*`，不收任意类型。
+- 请求体没有文件名，上游的 OpenAI 兼容接口按文件名分辨格式：转发时按类型起名（`audio.ogg`、`audio.mp3`……），Content-Type 原样带上。token 的 cookie 本身是 `SameSite=Strict`（`main.js:69`）。
 - **不单独加 Host 检查**。无 token 的本机部署下，DNS 重绑定能绕过预检；但那样的页面同样能调 `/api/chat` 让 agent 跑工具、读聊天和文件，现在只有配置写入、`/test`（`api/config.py:292`）和桌面动作查 Host。只挡转写没有意义，要挡就挡整个 API，那是另一件事。
 - 上游请求用 `httpx.AsyncClient`，`verify` 和代理设置与 provider 相同（`resolve_verify`、`resolve_trust_env`），超时 60 秒，不自动重试。
 
@@ -159,7 +160,7 @@ class VoiceConfig(BaseModel):
 
 ### 能力标记和扩展点
 
-- `create_app(transcribe=fn)`，`fn: TranscribeFn = Callable[[TranscriptionRequest], Awaitable[str]]`。`TranscriptionRequest` 是 dataclass，现在只有 `audio: bytes`（16 kHz 单声道 16-bit WAV）。第 3 步的提示词加字段，不改签名，和 `FollowupFn` 收 `FollowupRequest` 一样（`followups.py:97`）。
+- `create_app(transcribe=fn)`，`fn: TranscribeFn = Callable[[TranscriptionRequest], Awaitable[str]]`。`TranscriptionRequest` 是 dataclass，有 `audio: bytes` 和 `media_type: str = "audio/wav"`（页面发 16 kHz 单声道 16-bit WAV）。第 3 步的提示词加字段，不改签名，和 `FollowupFn` 收 `FollowupRequest` 一样（`followups.py:97`）。
 - **内置实现是公开的**：`lovia.web.transcribe.openai_transcriber(base_url=, api_key=, model=, language=None)` 返回一个 `TranscribeFn`。用 `create_app` 的部署方没有 `VoiceConfig`，这是他们的入口：`create_app(transcribe=openai_transcriber(...))`。`ConfigRuntime` 按当前配置调用同一个函数，multipart 和语言字段的分支只写一遍。
 - 别的引擎（如走 chat/completions 的阿里云 `qwen3-asr-flash`）自己写一个 `TranscribeFn`。
 - `default_app` **不加**这个参数：它的配置来自设置页，加了就要规定谁优先。它把 `ConfigRuntime` 的方法传给 `create_app`，和 `followups` 一样（`default.py:134`）。
@@ -287,7 +288,7 @@ class VoiceConfig(BaseModel):
 - 沿用连接：改那个模型的密钥后立即生效；删掉那个模型、改成 Anthropic 接口、手改成不存在的 id，语音都变成没配置，配置照常加载和保存。
 - 没配置时 `features.transcription` 为假、接口 404；`default_app` 下不因为传了绑定方法就为真。
 - `create_app(transcribe=openai_transcriber(...))`：没有 `ConfigRuntime` 也能转写，`features.transcription` 为真。
-- Content-Type 不是 `audio/wav`：读请求体之前就 415。
+- Content-Type 不在 `AUDIO_TYPES` 里：读请求体之前就 415。
 
 第 2 步（合并条件：Chromium 用假麦克风音频自动测试，Safari 用真实麦克风手测，Edge 手测 Ctrl+M）：
 

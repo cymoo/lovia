@@ -73,6 +73,7 @@ _DEFAULT_ALLOWED_UPLOAD_EXT = frozenset(
     "py pyi js mjs cjs ts tsx jsx html htm css scss sass "
     "sh bash zsh fish sql c h cpp hpp cc cxx java kt go rs rb php swift "
     "lua r m scala clj ex exs vue svelte "
+    "mp3 m4a wav ogg oga opus flac aac amr mp4 mov webm mkv m4v avi "
     "zip tar gz tgz bz2 xz 7z parquet ipynb".split()
 )
 # The longest name an upload is saved under.

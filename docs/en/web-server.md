@@ -409,10 +409,10 @@ them the same way.
     [Stability](stability.md#not-covered)). What it looks like in the
     bundled page is in [Web UI](web-ui.md#voice-input).
 
-`transcribe` turns one recorded take into text. A client posts a WAV file to
-[`POST /api/transcribe`](http-api.md#endpoints) and inserts the text it gets
-back; the server keeps nothing, and the service's key never reaches the
-browser. Off by default: a take is uploaded to a third party and billed.
+`transcribe` turns one recorded take into text. A client posts an audio file
+to [`POST /api/transcribe`](http-api.md#endpoints) (the page sends WAV; a chat
+bridge may send OGG, MP3 or M4A as it is) and inserts the text it gets back;
+the server keeps nothing, and the service's key never reaches the browser. Off by default: a take is uploaded to a third party and billed.
 
 ```python
 from lovia.web import create_app
@@ -434,7 +434,8 @@ has only one. Set `language` when people mix languages in one
 sentence: without it, some Whisper models translate instead of transcribing.
 
 For another engine, pass your own function. It receives a
-`TranscriptionRequest` (`audio`: the WAV bytes) and returns the text; raise
+`TranscriptionRequest` (`audio`: the file's bytes; `media_type`: its type,
+`audio/wav` from the page) and returns the text; raise
 to fail the take, and the client gets 502 `transcription_failed` with your
 message.
 

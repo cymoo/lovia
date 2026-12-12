@@ -312,9 +312,9 @@ create_app(agent, followups=True)
     下面的路由和 Python 名字还可能调整（见[稳定性](stability.md#不作承诺)）。它在内置
     页面里的样子见 [Web UI](web-ui.md#语音输入)。
 
-`transcribe` 把一段录音转成文字。客户端把 WAV 文件发到
-[`POST /api/transcribe`](http-api.md#端点)，再把返回的文字放进输入框；服务端不保存录音，
-转写服务的密钥也不会到浏览器。默认关闭：录音会上传给第三方并产生费用。
+`transcribe` 把一段录音转成文字。客户端把音频文件发到
+[`POST /api/transcribe`](http-api.md#端点)（页面发 WAV；聊天桥接可以直接发 OGG、MP3 或 M4A），
+再把返回的文字放进输入框；服务端不保存录音，转写服务的密钥也不会到浏览器。默认关闭：录音会上传给第三方并产生费用。
 
 ```python
 from lovia.web import create_app
@@ -334,7 +334,8 @@ create_app(agent, transcribe=openai_transcriber(
 一句话里混说多种语言时请填 `language`：不填的话，有些 Whisper 模型会把内容翻译掉，
 而不是照原样转写。
 
-接别的引擎时传入自己的函数。它收到一个 `TranscriptionRequest`（`audio` 是 WAV 字节），
+接别的引擎时传入自己的函数。它收到一个 `TranscriptionRequest`（`audio` 是文件字节，`media_type` 是它的类型，
+页面发来的是 `audio/wav`），
 返回文字；抛出异常表示这段录音失败，客户端收到 502 `transcription_failed` 和你的报错。
 
 ```python

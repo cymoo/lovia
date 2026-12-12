@@ -1,8 +1,9 @@
 """Speech to text for the composer's voice input.
 
 The page records a take, converts it to WAV and posts it to
-``POST /api/transcribe``; the server hands it to a :data:`TranscribeFn` and
-returns the text. Nothing is written to disk and the engine's key never
+``POST /api/transcribe`` (other clients, such as a chat bridge, may post OGG,
+MP3, M4A and the rest of ``AUDIO_TYPES`` as they are); the server hands it to
+a :data:`TranscribeFn` and returns the text. Nothing is written to disk and the engine's key never
 reaches the browser.
 
 ``create_app(transcribe=...)`` takes any :data:`TranscribeFn`.
@@ -45,12 +46,34 @@ __all__ = [
 _DETAIL_MAX = 200
 
 
+# The audio types ``POST /api/transcribe`` takes, and the file extension each
+# goes upstream under: an OpenAI-compatible endpoint tells formats apart by
+# the file's name.
+AUDIO_TYPES: dict[str, str] = {
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/wave": "wav",
+    "audio/ogg": "ogg",
+    "audio/opus": "ogg",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/mp4": "m4a",
+    "audio/m4a": "m4a",
+    "audio/x-m4a": "m4a",
+    "audio/webm": "webm",
+    "audio/flac": "flac",
+    "audio/x-flac": "flac",
+}
+
+
 @dataclass(frozen=True)
 class TranscriptionRequest:
-    """One take to transcribe. ``audio`` is a WAV file (the bundled page
-    sends 16 kHz mono 16-bit PCM)."""
+    """One take to transcribe: the file in ``audio``, its type in
+    ``media_type`` (lowercase, no parameters). The bundled page sends WAV,
+    16 kHz mono 16-bit PCM; other clients may send any of ``AUDIO_TYPES``."""
 
     audio: bytes
+    media_type: str = "audio/wav"
 
 
 TranscribeFn = Callable[[TranscriptionRequest], Awaitable[str]]
@@ -183,13 +206,15 @@ def openai_transcriber(
                 "the API key has a character a header cannot carry",
                 hint="paste the key again: a line break or a smart quote got in",
             )
+        kind = request.media_type
+        ext = AUDIO_TYPES.get(kind) or kind.rpartition("/")[2].removeprefix("x-")
         try:
             async with client() as http:
                 response = await http.post(
                     url,
                     headers=headers,
                     data=fields,
-                    files={"file": ("audio.wav", request.audio, "audio/wav")},
+                    files={"file": (f"audio.{ext or 'wav'}", request.audio, kind)},
                 )
         except httpx.TimeoutException as exc:
             raise TranscriptionError(

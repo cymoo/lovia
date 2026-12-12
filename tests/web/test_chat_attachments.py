@@ -526,6 +526,15 @@ def test_upload_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert _upload(c, sid, "big.txt", b"x" * (1024 * 1024 + 1)).status_code == 413
 
 
+@pytest.mark.parametrize("name", ["voice.ogg", "memo.m4a", "song.mp3", "clip.mp4"])
+def test_audio_and_video_are_taken_by_default(tmp_path: Path, name: str) -> None:
+    # The model hears and watches nothing, but tools can work on the file.
+    with _client(tmp_path) as c:
+        r = _upload(c, _sid(), name, b"\0\0\0\x18ftyp")
+        assert r.status_code == 200, r.text
+        assert r.json()["kind"] == "file"
+
+
 MB = 1024 * 1024
 
 

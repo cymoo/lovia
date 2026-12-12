@@ -357,7 +357,7 @@ MCP 支持随 `web` 扩展一起安装。服务器保存在 `config.json` 的 `m
 reading-list = "lovia_reading_list:extension"
 ```
 
-这个函数接收 `ExtensionContext`（`data`：扩展自己的目录；`api`：已登录本服务 [HTTP API](http-api.md) 的 `httpx.AsyncClient`，能读流式响应），返回一个 `Extension`，字段都可选：
+这个函数接收 `ExtensionContext`（`data`：扩展自己的目录；`api`：已登录本服务 [HTTP API](http-api.md) 的 `httpx.AsyncClient`，能读流式响应；`model()`：本服务配置的模型，见下文），返回一个 `Extension`，字段都可选：
 
 | 字段 | 加的是什么 |
 | --- | --- |
@@ -366,6 +366,16 @@ reading-list = "lovia_reading_list:extension"
 | `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查 |
 | `lifespan` | 随服务运行：聊天应用的连接放在这里 |
 | `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行 |
+
+扩展自己要调一次模型（翻译、摘要、分类）时，`ctx.model()` 给出生成对话标题用的模型（Settings → Models 里的辅助模型，没设就是对话模型）；`ctx.model("chat")` 给出助手用的模型。把它交给扩展自己的小 agent，侧栏里不会多出对话；和生成标题一样，这次调用不记到任何地方：
+
+```python
+async def summarize(text: str) -> str:
+    agent = Agent(name="summary", instructions="One line.", model=ctx.model())
+    return (await agent.run(text)).output
+```
+
+每次用时再调，不要在入口函数里调：在 Settings 里换了模型，不用重启就跟着换；还没配置模型时抛 `UserError`。
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
 

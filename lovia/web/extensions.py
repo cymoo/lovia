@@ -29,12 +29,12 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, distributions
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
@@ -49,11 +49,15 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 
 from ..agent import Agent
 from ..exceptions import UserError
+from ..providers import Provider, provider_from_string
 from .api.routing import GuardedRoute
 from .app import Lifespan
 from .builder import Customize
 from .errors import WebError, workspace_locked
 from .ui import ChatUI
+
+if TYPE_CHECKING:
+    from .api.deps import RouterDeps
 
 log = logging.getLogger("lovia.web.extensions")
 
@@ -108,6 +112,39 @@ class ExtensionContext:
     """This server's HTTP API over loopback, already authenticated. Streams
     (``/api/chat/stream``, ``/api/events``) read as they arrive. Closed when
     the server stops."""
+    _deps: Callable[[], RouterDeps | None] = field(
+        default=lambda: None, repr=False, compare=False
+    )
+
+    def model(self, role: Literal["chat", "aux"] = "aux") -> Provider:
+        """A model this server is configured with, for the extension's own
+        one-off calls: ``Agent(name=..., instructions=..., model=ctx.model())``.
+
+        ``"aux"`` is the one chat titles use: Settings → Models' aux model,
+        else the chat model. ``"chat"`` is the one the assistant runs on.
+        Resolved at each call, so ask for it per job: a save in Settings
+        puts the next call on the new model and closes the one it replaced.
+        Like titles, a call made on it is recorded nowhere: no chat, no
+        usage. :class:`UserError` in ``build`` (the server is not serving
+        yet) and while no model is configured.
+        """
+        if role not in ("chat", "aux"):
+            raise UserError(f"unknown model role {role!r}", hint='"chat" or "aux"')
+        deps = self._deps()
+        if deps is None:
+            raise UserError(
+                "ctx.model() was called before the server serves",
+                hint="call it when a job runs (a route, a tool, the lifespan), "
+                "not in build()",
+            )
+        model = deps.title_model if role == "aux" else None
+        if model is None and (name := deps.default_agent) is not None:
+            model = deps.agents[name].model
+        if model is None:
+            raise UserError(
+                "no model is configured yet", hint="add one in Settings → Models"
+            )
+        return provider_from_string(model) if isinstance(model, str) else model
 
 
 @dataclass
@@ -331,6 +368,8 @@ class Extensions:
         self._base_url = base_url
         self._token = token
         self.loaded: dict[str, _Loaded] = {}
+        # The app's, once mounted: where ``ctx.model()`` finds the models.
+        self._deps: RouterDeps | None = None
         # Deployment.workspace_lock() of the server: none is installed or
         # updated under --readonly or --no-workspace.
         self.lock: str | None = None
@@ -377,7 +416,8 @@ class Extensions:
             data = directory / "data"
             data.mkdir(exist_ok=True)
             item.api = self._client()
-            extension = factory(ExtensionContext(data=data, api=item.api))
+            ctx = ExtensionContext(data=data, api=item.api, _deps=lambda: self._deps)
+            extension = factory(ctx)
             if not isinstance(extension, Extension):
                 raise UserError(
                     f"{entry_point.value} returned {type(extension).__name__}, "
@@ -477,6 +517,7 @@ class Extensions:
         """Serve each extension's ``static`` (public, like ``/static``) and
         ``router`` (behind the API's guard), and the management routes."""
         guard = [Depends(app.state.lovia_serving.guard)]
+        self._deps = app.state.deps
         for item, extension in self._running():
             try:
                 if extension.static is not None:

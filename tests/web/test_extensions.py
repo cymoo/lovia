@@ -351,6 +351,100 @@ def test_customize_chains_in_load_order_and_a_bad_one_is_skipped(serve: Any) -> 
         check()
 
 
+# --------------------------------------------------------------- ctx.model -
+
+ASK = """
+from fastapi import APIRouter
+from lovia import Agent
+from lovia.exceptions import UserError
+from lovia.web.extensions import Extension
+
+def extension(ctx):
+    router = APIRouter()
+    early = ""
+    try:
+        ctx.model()
+    except UserError as exc:
+        early = str(exc)
+
+    @router.post("/ask")
+    async def ask(body: dict) -> dict:
+        try:
+            model = ctx.model(*body.get("role", []))
+        except UserError as exc:
+            return {"error": str(exc)}
+        agent = Agent(name="ask", instructions="Answer in a word.", model=model)
+        return {"output": (await agent.run(body["text"])).output, "early": early}
+
+    return Extension(router=router)
+"""
+
+TWO_MODELS = [
+    {"id": "big", "model": "openai:gpt-big", "api_key": "sk-abcdefghijkl9876"},
+    {"id": "small", "model": "openai:gpt-small", "api_key": "sk-abcdefghijkl9876"},
+]
+
+
+@pytest.fixture
+def ask(
+    serve: Any, monkeypatch: pytest.MonkeyPatch, write_config: Callable[..., Path]
+) -> Callable[..., Any]:
+    """``serve`` with the ASK extension, on models that answer with their
+    own name; ``ask(client, *role)`` is what the extension's agent said."""
+    from lovia.web import builder
+
+    def provider(spec: str, **_: Any) -> ScriptedProvider:
+        return ScriptedProvider([text(spec)] * 20)
+
+    monkeypatch.setattr(models_module, "provider_from_string", provider)
+    monkeypatch.setattr(builder, "provider_from_string", provider)
+    _place(serve.home, "ask", ASK)
+
+    def _ask(c: TestClient, *role: str) -> dict[str, Any]:
+        res = c.post("/ext/ask/ask", json={"text": "hi", "role": list(role)})
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    _ask.write = lambda **kw: write_config(home=serve.home, **kw)  # type: ignore[attr-defined]
+    _ask.serve = serve  # type: ignore[attr-defined]
+    return _ask
+
+
+def test_ctx_model_is_the_aux_model_and_chat_on_request(ask: Any) -> None:
+    ask.write(models=TWO_MODELS, roles={"chat": "big", "aux": "small"})
+    with _client(ask.serve()) as c:
+        said = ask(c)
+        assert said["output"] == "openai:gpt-small"
+        # Asked for in build(), before the server serves: said, not served.
+        assert "before the server" in said["early"]
+        assert ask(c, "chat")["output"] == "openai:gpt-big"
+
+
+@pytest.mark.parametrize("aux", [None, False])
+def test_ctx_model_without_an_aux_model_is_the_chat_model(ask: Any, aux: Any) -> None:
+    ask.write(models=TWO_MODELS, roles={"chat": "big", "aux": aux})
+    with _client(ask.serve()) as c:
+        assert ask(c)["output"] == ask(c, "chat")["output"] == "openai:gpt-big"
+
+
+def test_ctx_model_follows_a_save_in_settings(ask: Any) -> None:
+    ask.write(models=TWO_MODELS, roles={"chat": "big"})
+    with _client(ask.serve()) as c:
+        assert ask(c)["output"] == "openai:gpt-big"
+        assert c.put("/api/config/roles", json={"aux": "small"}).status_code == 200
+        assert ask(c)["output"] == "openai:gpt-small"
+        assert c.put("/api/config/roles", json={"chat": "small"}).status_code == 200
+        assert ask(c, "chat")["output"] == "openai:gpt-small"
+
+
+def test_ctx_model_with_no_model_configured_says_where_to_add_one(ask: Any) -> None:
+    ask.write(models=[])
+    with _client(ask.serve()) as c:
+        error = ask(c)["error"]
+        assert "no model is configured" in error
+        assert "Settings → Models" in error
+
+
 # ----------------------------------------------------------------- ctx.api -
 
 LISTENER = """

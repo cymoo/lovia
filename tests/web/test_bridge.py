@@ -494,6 +494,21 @@ async def test_a_run_error_is_said_and_the_bridge_goes_on(
     await until(lambda: chat_app.texts() == ["fine now"])
 
 
+async def test_an_ask_left_by_new_can_still_be_answered(
+    connect: Any, chat_app: App, script: list[Any], until: Until
+) -> None:
+    _, bridge = await connect()
+    script.append(call("ask_human", {"question": "Which city?"}))
+    bridge.receive(PEER, "book it")
+    (card,) = await until(lambda: chat_app.cards())
+    first = bridge.chat_of(PEER)
+    bridge.receive(PEER, "/new")
+    await until(lambda: chat_app.notices() == ["new_chat"])
+    assert bridge.chat_of(PEER) != first
+    assert [ask.id for ask in bridge.asks(PEER)] == [card.id]
+    assert await bridge.answer(card.id, "Rome")
+
+
 # -------------------------------------------------------------------- asks -
 
 
@@ -983,8 +998,12 @@ async def test_files_arrive_as_attachments(
 
     # A file alone is a message too; one the server refuses is said.
     script.append(text("another pixel"))
-    bridge.receive(PEER, files=[File("dot.png", png)])
+    bridge.receive(PEER, files=[File("photo", png)])  # its format is in its bytes
     await until(lambda: chat_app.texts()[-1] == "another pixel")
+    stored = await served.client.get(
+        f"/api/sessions/{session_id}/attachments/photo.png", params={"download": 1}
+    )
+    assert stored.content == PNG
     monkeypatch.setenv("LOVIA_UPLOAD_ALLOWED_EXT", "txt")
     bridge.receive(PEER, files=[File("dot.png", png)])
     await until(lambda: chat_app.notices()[-1] == "file_unsupported")
@@ -1277,3 +1296,6 @@ def test_an_ask_says_how_to_reply() -> None:
     question = Ask("a1b2c3d4", "question", "Which?", options=("a", "b"))
     assert question.text == "Which?\nPick one, or reply with your own answer."
     assert replace(question, options=()).text == "Which?\nReply with your answer."
+    # A question with no words: the title stays empty for the app to fill.
+    wordless = Ask("a1b2c3d4", "question", "")
+    assert wordless.text == "The assistant has a question.\nReply with your answer."

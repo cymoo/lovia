@@ -110,7 +110,7 @@ Bridge(api, data, send, *, partials=False, interim=True, typed=False)
 | `receive(peer, text="", files=())` | Take one message in; returns at once. A peer's messages are handled in order |
 | `await decide(ask_id, approve)` | Answer an approval: a button's tap. `False` when it no longer waits |
 | `await answer(ask_id, text)` | Answer a question: an option's button |
-| `asks(peer)` | The open requests of the peer's chat, oldest first |
+| `asks(peer)` | The peer's open requests, oldest first — a chat left by `/new` may still wait on one |
 | `await post(peer, out)` | Send something of your own through `send`, in order with the rest; returns what `send` returned, raises what it raised |
 | `peer_of(session_id)` · `chat_of(peer)` | The peer of a lovia chat, and the chat of a peer; `None` when there is none |
 | `await forget(peer=None)` | Drop a peer, or all of them: a logout. The chats stay in lovia |
@@ -130,7 +130,7 @@ draw, since more may come.
 | `out` | |
 | --- | --- |
 | `Text(text, markdown, final, ref)` | One turn of the assistant's. `markdown=False` is a tool's own output, to show as it is |
-| `Ask(id, kind, title, detail, reason, options, typed, outcome, answer, ref)` | An approval (`kind="approval"`: `title` the tool, `detail` its arguments, `reason` why it asks) or a question (`title` the question, `options` its choices). Sent when it opens, `outcome=None`, and again when it closes: `approved`, `denied`, `answered`, `stopped`, or `gone` when it ended elsewhere |
+| `Ask(id, kind, title, detail, reason, options, typed, outcome, answer, ref)` | An approval (`kind="approval"`: `title` the tool, `detail` its arguments, `reason` why it asks) or a question (`title` the question, empty when the assistant wrote none; `options` its choices). Sent when it opens, `outcome=None`, and again when it closes: `approved`, `denied`, `answered`, `stopped`, or `gone` when it ended elsewhere |
 | `Notice(code, text, detail)` | The bridge's own words. `text` is an English sentence; map `code` for your own |
 | `Typing(on)` | The assistant is working (repeated every few seconds), or no longer is. Sent outside the order |
 | anything else | What you gave `post` |

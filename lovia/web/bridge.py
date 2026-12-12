@@ -46,6 +46,7 @@ from typing import Any, Literal
 import httpx
 
 from ..exceptions import UserError
+from ..parts import sniff_image_mime
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,7 @@ class File:
     """Something the person sent, for :meth:`Bridge.receive`."""
 
     name: str
+    """With no extension, an image's is added from its bytes."""
     read: Callable[[], Awaitable[bytes]]
     """Its bytes; called once, when the message's turn comes."""
     mime: str = ""
@@ -112,7 +114,8 @@ class Ask:
     """Eight hex characters: short enough for a button's payload."""
     kind: Literal["approval", "question"]
     title: str
-    """The tool's name, or the question."""
+    """The tool's name, or the question; empty for a question that has no
+    words of its own (:attr:`text` then says one in English)."""
     detail: str = ""
     """An approval's arguments, summarized."""
     reason: str = ""
@@ -144,7 +147,8 @@ class Ask:
     def text(self) -> str:
         """The open request as plain text: enough for an app with no cards."""
         approval = self.kind == "approval"
-        lines = [f"Needs your approval: {self.title}" if approval else self.title]
+        question = self.title or "The assistant has a question."
+        lines = [f"Needs your approval: {self.title}" if approval else question]
         lines += [line for line in (self.detail, self.reason) if line]
         if self.typed:
             lines += [f"{n}. {option}" for n, option in enumerate(self.options, 1)]
@@ -365,7 +369,7 @@ class Bridge:
         self._peers: dict[str, _Peer] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         #: Calls answered from here: a resumed run's replay asks none again.
-        self._answered: deque[str] = deque(maxlen=256)
+        self._answered: deque[tuple[str, str]] = deque(maxlen=256)
         self.watching = False
         """Whether the server's lifecycle events are being read: not yet in
         the first moments after a start."""
@@ -596,14 +600,14 @@ class Bridge:
     async def _attach(
         self, peer: _Peer, session_id: str, file: File, data: bytes
     ) -> dict[str, Any] | None:
-        mime = (
-            file.mime
-            or mimetypes.guess_type(file.name)[0]
-            or "application/octet-stream"
-        )
+        name = file.name
+        if not Path(name).suffix and (sniffed := sniff_image_mime(data)):
+            # An app that can't tell an image's format before reading it.
+            name += "." + sniffed.split("/")[1].replace("jpeg", "jpg")
+        mime = file.mime or mimetypes.guess_type(name)[0] or "application/octet-stream"
         res = await self._api.post(
             f"/api/sessions/{session_id}/attachments",
-            files={"file": (file.name, data, mime)},
+            files={"file": (name, data, mime)},
         )
         if res.status_code >= 400:
             code: NoticeCode = "file_failed"
@@ -824,7 +828,7 @@ class Bridge:
                 run.session_id,
                 "question",
                 str(data.get("id") or ""),
-                title=str(args.get("question") or "The assistant has a question."),
+                title=str(args.get("question") or ""),
                 options=[
                     str(o.get("label") if isinstance(o, dict) else o)
                     for o in args.get("options") or []
@@ -1021,12 +1025,12 @@ class Bridge:
         )
 
     def asks(self, peer: str) -> list[Ask]:
-        """The open asks of ``peer``'s current chat, oldest first."""
-        session_id = self._chats.get(peer)
+        """The open asks of ``peer``, oldest first: a chat left by ``/new``
+        may still wait on one."""
         return [
             self._ask(ask_id, record)
             for ask_id, record in self._asks.items()
-            if record["peer"] == peer and record["session_id"] == session_id
+            if record["peer"] == peer
         ]
 
     def _waits(self, session_id: str) -> bool:
@@ -1046,7 +1050,7 @@ class Bridge:
     ) -> None:
         """Ask the person, unless this call's ask is open or was answered
         here already: a reconnect replays the request."""
-        if call_id in self._answered or any(
+        if (session_id, call_id) in self._answered or any(
             (r["session_id"], r["call_id"]) == (session_id, call_id)
             for r in self._asks.values()
         ):
@@ -1122,7 +1126,7 @@ class Bridge:
         if res.status_code >= 400:
             self._close(ask_id, "gone")
             return False
-        self._answered.append(record["call_id"])
+        self._answered.append((record["session_id"], record["call_id"]))
         self._close(ask_id, outcome, answer)
         if res.json().get("resumed"):
             # The answer restarted a suspended run, with nobody attached.

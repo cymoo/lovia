@@ -98,7 +98,7 @@ Bridge(api, data, send, *, partials=False, interim=True, typed=False)
 | `receive(peer, text="", files=())` | 收进一条消息，立即返回。同一对端的消息按顺序处理 |
 | `await decide(ask_id, approve)` | 回答一个审批：按钮被点了。它已经不在等时返回 `False` |
 | `await answer(ask_id, text)` | 回答一个提问：选项按钮被点了 |
-| `asks(peer)` | 对端当前对话里未关闭的请求，最早的在前 |
+| `asks(peer)` | 对端未关闭的请求，最早的在前；`/new` 之前的对话也可能还在等其中一个 |
 | `await post(peer, out)` | 把你自己的东西经 `send` 发出去，和其它内容保持顺序；返回 `send` 的返回值，抛出它抛出的异常 |
 | `peer_of(session_id)` · `chat_of(peer)` | lovia 对话对应的对端，对端对应的对话；没有时是 `None` |
 | `await forget(peer=None)` | 丢掉一个对端，或者全部：登出。对话仍留在 lovia 里 |
@@ -115,7 +115,7 @@ Bridge(api, data, send, *, partials=False, interim=True, typed=False)
 | `out` | |
 | --- | --- |
 | `Text(text, markdown, final, ref)` | 助手的一轮。`markdown=False` 是工具自己的输出，原样显示 |
-| `Ask(id, kind, title, detail, reason, options, typed, outcome, answer, ref)` | 一个审批（`kind="approval"`：`title` 是工具名，`detail` 是参数，`reason` 是为什么要问）或一个提问（`title` 是问题，`options` 是选项）。打开时发一次，`outcome=None`；关闭时再发一次：`approved`、`denied`、`answered`、`stopped`，或者在别处结束时的 `gone` |
+| `Ask(id, kind, title, detail, reason, options, typed, outcome, answer, ref)` | 一个审批（`kind="approval"`：`title` 是工具名，`detail` 是参数，`reason` 是为什么要问）或一个提问（`title` 是问题，助手没写问题时为空；`options` 是选项）。打开时发一次，`outcome=None`；关闭时再发一次：`approved`、`denied`、`answered`、`stopped`，或者在别处结束时的 `gone` |
 | `Notice(code, text, detail)` | 桥自己说的话。`text` 是一句英文；要用自己的文案就按 `code` 映射 |
 | `Typing(on)` | 助手正在工作（每隔几秒重复），或者不再工作了。不在顺序之内 |
 | 其它 | 你交给 `post` 的东西 |

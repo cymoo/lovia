@@ -315,6 +315,24 @@ async with Workspace.local("./project", mode="trusted").session() as ws:
 调用返回类型化结果，是 `lovia.workspace.types` 里普通的 frozen dataclass：读取它们的字段即可，类名可能变化；
 `PathRule.ops` 接受 `"read"`/`"write"`。）
 
+接收 `path` 参数的自定义工具，可以用 `path_permission` 套上和内置文件工具同样的检查：工具运行前，
+先按策略判定这个路径。`ask` 会带着策略给的理由去问人，`deny` 直接告诉模型、什么都不执行。
+`read_file` 读不到的 `~/.ssh/...`，你的工具也发不出去：
+
+```python
+from lovia import RunContext, tool
+from lovia.workspace import path_permission
+
+
+@tool(permission=path_permission("read"))
+async def send_file(ctx: RunContext, path: str) -> str:
+    """把工作区里的文件发给用户。"""
+    file = await ctx.workspace.read_bytes(path)
+    ...
+```
+
+会写这个路径的工具传 `"write"`，两者都传时取最严格的判定。参数名必须是 `path`。
+
 默认每次运行都会打开一个新 session，并在运行结束时关闭；上面的 `.session()` context manager 可以把一个
 session 跨运行保持打开（`close_after_run=False`），适合启动成本重要的场景；把它产出的对象
 代替工作区放进 `plugins` 即可：`Agent(plugins=[ws])`。

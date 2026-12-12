@@ -453,6 +453,27 @@ results, plain frozen dataclasses from `lovia.workspace.types` — read their
 fields, their class names may change — and
 `PathRule.ops` takes `"read"`/`"write"`.)
 
+A custom tool that takes a `path` gets the built-in file tools' gate with
+`path_permission`: the policy's verdict on that path, before the tool runs.
+`ask` reaches the human with the policy's reason, `deny` reaches the model
+and nothing runs. Your tool can then no more send out `~/.ssh/...` than
+`read_file` can read it:
+
+```python
+from lovia import RunContext, tool
+from lovia.workspace import path_permission
+
+
+@tool(permission=path_permission("read"))
+async def send_file(ctx: RunContext, path: str) -> str:
+    """Send a workspace file to the user."""
+    file = await ctx.workspace.read_bytes(path)
+    ...
+```
+
+Pass `"write"` for a tool that writes its path, or both: the most restrictive
+verdict wins. The argument must be named `path`.
+
 By default each run opens a fresh session and closes it at run end; the
 `.session()` context manager above holds one open across runs
 (`close_after_run=False`) when startup cost matters — put what it yields

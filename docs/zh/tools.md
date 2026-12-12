@@ -39,6 +39,7 @@ def search_docs(
 | 崩溃后可以安全地再调一次（读取、查询） | `idempotent=True` |
 | 结果本身就是成品回答（条款原文、报告） | `return_direct=True` |
 | 涉及费用、发送或删除 | `permission="ask"` |
+| 读写工作区里的 `path` | [`permission=path_permission("read")`](workspace.md#在代码和自定义工具中使用) |
 | 可能返回大量内容 | `max_output_chars=` |
 
 ## Schema 推导

@@ -33,6 +33,7 @@ internal. They moved into feature folders after 0.9.360:
 | `registerMessageAction(id, action)` / `refreshMessageActions()` | [Message actions](#message-actions) |
 | `registerCommand(name, command)` | [Commands](#commands) |
 | `registerView(id, view)` / `openView(target)` / `closeView()` | [Views](#views) |
+| `registerPalette(id, { label })` | [Palettes](#palettes) |
 | `provideContext(key, fn)` | Add `key` to the context runs start with, read from `fn()` at send time — see [Run deps](web-server.md#run-deps) |
 | `preact` | The page's own Preact and htm, for function components — see [With the page's Preact](#with-the-pages-preact) |
 
@@ -133,7 +134,7 @@ reports. A listener that throws is logged and doesn't stop the others.
 | `chat` | `{ sessionId }` | Another chat is on screen (`null`: a new one); also when a new chat gets saved |
 | `run-start` | `{ sessionId }` | A run began streaming into the chat: sent, or reattached after a reload |
 | `run-end` | `{ sessionId, status, usage }` | The chat stopped streaming it. `status`: `done` (answered), `error`, `cancelled` (stopped by the user), `detached` (the user switched chats or the connection dropped; the run may go on server-side), or `waiting` (the run suspended on an approval card; answering the card resumes it). `usage` is the answered run's token usage, else `null` |
-| `theme` | `{ theme }` | Light or dark took effect |
+| `theme` | `{ theme }` | The page's colors changed: light or dark (`theme`) took effect, or a person picked a palette, accent or background in Settings → Appearance. Redraw what you drew from the tokens |
 | `state` | the new `lovia.state` | A field of `lovia.state` changed — the agent or the open [view](#views) among them, which have no event of their own. Changes made together give one event, sent once the page's task is over — after the events above that the change raised |
 | `lifecycle` | `{ event, data }` | An event of the server's [lifecycle stream](http-api.md#lifecycle-events), after the page's own handling: `event` is its name (`run_finished`, `session_created`, …; ignore one you don't know), `data` its payload. `event: 'open'` (`data: null`): the stream (re)connected, and what happened while it was down was not sent — refetch what you show. None come while the stream is down, nor where the page polls instead (no `EventSource`, or the browser gave up on the stream) |
 
@@ -528,6 +529,46 @@ import './main';
 [lovia-react](https://github.com/cymoo/lovia-react) is the worked example:
 React views styled with Tailwind and shadcn/ui, and a `--dev` flag that loads
 them from Vite.
+
+## Palettes
+
+A palette is a whole set of colors a person can pick in Settings →
+Appearance, next to lovia's own. Register its name in your script, and set
+its [tokens](web-customizing.md#styling) in your stylesheet under
+`data-lv-palette`, for light and for dark:
+
+```js
+lovia.registerPalette('folio', { label: 'Folio' });
+```
+
+```css
+[data-lv-palette="folio"] {
+  --lv-bg: #f7f3ea;
+  --lv-accent: #a4471f;
+  /* … */
+}
+[data-theme="dark"][data-lv-palette="folio"] {
+  --lv-bg: #1c1915;
+  --lv-accent: #e08a5c;
+  /* … */
+}
+```
+
+- The id takes a-z, 0-9 and `-`; `default` is lovia's own. The `label` is
+  shown as given: translate it yourself (`lovia.state.lang`).
+- The row appears once a palette is registered. Each palette's card is drawn
+  in its own tokens, so write the selectors as above — on the attribute, not
+  on `:root` or `html` — and the card shows your colors.
+- While a palette is picked it decides the colors: Appearance's accent and
+  background are not applied, and their rows say the palette sets them. Text
+  size, font and width still apply.
+- The pick is kept in the browser and applied before the first paint. A
+  palette no longer registered (its extension removed) is not applied; the
+  accent and background hold again, and the pick comes back with it.
+- The function `registerPalette` returns removes the palette; the page goes
+  back to lovia's colors if it was the one in use.
+- A change of palette sends the [`theme` event](#events): redraw what you
+  drew from the tokens.
 
 ## UI components
 

@@ -8,13 +8,26 @@
 // that never opened this tab carries no attribute, and a deployer's own
 // tokens still decide its defaults. index.html sets them before first paint
 // (its inline script mirrors applyAppearance below).
+//
+// A palette an extension registered (palettes.js) decides the colours whole:
+// while one is in use the accent and background are not applied, and their
+// rows say so.
 import { render } from '../../vendor/preact.js';
-import { useState } from '../../vendor/preact-hooks.js';
+import { useEffect, useState } from '../../vendor/preact-hooks.js';
+import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { setThemePref, syncThemeColor, themePref } from '../ui/theme.js';
 import { Segmented, SettingsGroup, SettingsRow } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
-import { DEFAULT, LOOKS, keptLooks, nothingToReset, readLooks } from './appearance-pane.js';
+import {
+  DEFAULT,
+  LOOKS,
+  activePalette,
+  keptLooks,
+  nothingToReset,
+  readLooks,
+} from './appearance-pane.js';
+import { isPalette, listPalettes, onPalettes } from '../core/palettes.js';
 
 const KEY = 'lovia-appearance';
 // Until this tab existed, General kept the text size under its own key.
@@ -32,15 +45,27 @@ export function appearance() {
   return readLooks(saved);
 }
 
+/** The colour looks a palette in use takes over. */
+const PALETTE_DECIDES = ['accent', 'tone'];
+
 /** Put the saved looks on <html>: an attribute per look not at its default. */
 function applyAppearance(looks = appearance()) {
   const root = document.documentElement;
-  for (const look of Object.keys(LOOKS)) {
-    const v = looks[look];
+  const palette = activePalette(looks, isPalette);
+  const shown = { ...looks, palette };
+  if (palette !== DEFAULT) for (const look of PALETTE_DECIDES) shown[look] = DEFAULT;
+  for (const look of [...Object.keys(LOOKS), 'palette']) {
+    const v = shown[look];
     if (v && v !== DEFAULT) root.setAttribute(`data-lv-${look}`, v);
     else root.removeAttribute(`data-lv-${look}`);
   }
   syncThemeColor(); // the tone moves the canvas the browser chrome matches
+}
+
+/** Apply the looks and tell what draws in the page's colours (charts). */
+function recolour(looks = appearance()) {
+  applyAppearance(looks);
+  store.emit('theme-changed', store.theme);
 }
 
 /** @param {Record<string, string>} looks */
@@ -52,7 +77,7 @@ function save(looks) {
   } catch {
     /* storage disabled: the look holds for this page only */
   }
-  applyAppearance(looks);
+  recolour(looks);
 }
 
 /** Carry General's old text size over once, then apply what is saved. */
@@ -67,7 +92,10 @@ export function initAppearance() {
   } catch {
     /* storage disabled: nothing to carry over */
   }
+  // Extensions registered theirs before this runs; one registered or removed
+  // later recolours the page then.
   applyAppearance();
+  onPalettes(() => recolour());
 }
 
 // ---- The pane ----------------------------------------------------------------
@@ -78,9 +106,9 @@ let _groups = 0;
  * A row of radio choices drawn as the caller likes — swatches, preview
  * cards. Native radios underneath, so arrow keys move between them.
  * @param {{ label: string, values: string[], value: string, face: (v: string) => any,
- *   onPick: (v: string) => void, className: string }} props
+ *   onPick: (v: string) => void, className: string, disabled?: boolean }} props
  */
-function Choices({ label, values, value, face, onPick, className }) {
+function Choices({ label, values, value, face, onPick, className, disabled = false }) {
   const [name] = useState(() => `lv-look-${++_groups}`);
   return html`
     <div
@@ -100,6 +128,7 @@ function Choices({ label, values, value, face, onPick, className }) {
               name=${name}
               value=${v}
               checked=${v === value}
+              disabled=${disabled}
               onChange=${(/** @type {any} */ e) => e.currentTarget.checked && onPick(v)}
             />
             ${face(v)}
@@ -131,9 +160,35 @@ const themeCard = (mode) => html`
   </span>
 `;
 
-/** Reset draws the looks anew, at their defaults. */
+/**
+ * A palette's card: a light and a dark window side by side, each drawn in
+ * the palette's own tokens (its CSS is written under data-lv-palette, and
+ * data-theme scopes lovia's; docs/en/web-customizing.md).
+ * @param {{ id: string, label: string }} p
+ */
+const paletteCard = ({ id, label }) => {
+  const half = (/** @type {string} */ mode) => html`
+    <span
+      class="lv-palette-half"
+      data-theme=${mode}
+      data-lv-palette=${id === DEFAULT ? undefined : id}
+    >
+      <span class="lv-palette-half-side"></span>
+      <span class="lv-palette-half-main"><i></i><i></i><i></i><b></b></span>
+    </span>
+  `;
+  return html`
+    <span class="lv-theme-card">
+      <span class="lv-theme-card-pic lv-palette-pic">${half('light')}${half('dark')}</span>
+      <span class="lv-theme-card-name">${label}</span>
+    </span>
+  `;
+};
+
+/** Reset draws the looks anew, at their defaults; so does a palette coming or going. */
 function AppearancePane() {
   const [drawn, setDrawn] = useState(0);
+  useEffect(() => onPalettes(() => setDrawn((n) => n + 1)), []);
   return html`
     <${Looks}
       key=${drawn}
@@ -146,10 +201,20 @@ function AppearancePane() {
 function Looks({ onReset }) {
   // What each control shows: as picked. What is kept (the swatches' hints,
   // Reset) is read back from storage.
-  const [picked, setPicked] = useState(
-    () => /** @type {Record<string, string>} */ ({ theme: themePref(), ...appearance() }),
-  );
+  const [picked, setPicked] = useState(() => {
+    const looks = appearance();
+    return /** @type {Record<string, string>} */ ({
+      theme: themePref(),
+      ...looks,
+      palette: activePalette(looks, isPalette),
+    });
+  });
   const kept = appearance();
+  const palettes = [
+    { id: DEFAULT, label: t('settings.look.palette.default') },
+    ...listPalettes(),
+  ];
+  const inUse = palettes.find((p) => p.id === picked.palette && p.id !== DEFAULT);
   const pick = (/** @type {string} */ look) => (/** @type {string} */ v) => {
     save({ ...appearance(), [look]: v });
     setPicked((p) => ({ ...p, [look]: v }));
@@ -164,17 +229,23 @@ function Looks({ onReset }) {
     onReset();
   };
 
-  // Swatches name their choice in a tooltip; the row says the current one.
+  // Swatches name their choice in a tooltip; the row says the current one —
+  // or, while a palette decides the colours, that it does: then nothing is
+  // shown picked, as nothing picked there holds.
   const swatches = (/** @type {string} */ look, /** @type {string} */ title) => html`
     <${SettingsRow}
       label=${title}
-      hint=${t(`settings.look.${look}.${kept[look]}`)}
+      hint=${inUse
+        ? t('settings.look.byPalette', { name: inUse.label })
+        : t(`settings.look.${look}.${kept[look]}`)}
       group=${true}
+      extra=${inUse ? 'lv-settings-row-off' : undefined}
     >
       <${Choices}
         label=${title}
         values=${LOOKS[look]}
-        value=${picked[look]}
+        value=${inUse ? '' : picked[look]}
+        disabled=${!!inUse}
         className="lv-swatches"
         onPick=${pick(look)}
         face=${(/** @type {string} */ v) => html`
@@ -220,6 +291,25 @@ function Looks({ onReset }) {
       <//>
     <//>
     <${SettingsGroup}>
+      ${palettes.length > 1
+        ? html`
+            <${SettingsRow}
+              label=${t('settings.look.palette')}
+              hint=${inUse ? inUse.label : t('settings.look.palette.default')}
+              group=${true}
+            >
+              <${Choices}
+                label=${t('settings.look.palette')}
+                values=${palettes.map((p) => p.id)}
+                value=${picked.palette}
+                className="lv-theme-cards"
+                onPick=${pick('palette')}
+                face=${(/** @type {string} */ id) =>
+                  paletteCard(/** @type {{ id: string, label: string }} */ (palettes.find((p) => p.id === id)))}
+              />
+            <//>
+          `
+        : null}
       ${swatches('accent', t('settings.look.accent'))}
       ${swatches('tone', t('settings.look.tone'))}
     <//>

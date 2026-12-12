@@ -16,7 +16,9 @@
    nothing without updating the JS. Tokens first; components in DOM order.
 
    Everything sits in the `lovia` cascade layer, so a deployer's unlayered
-   stylesheet wins over it whatever its selectors' specificity. The public
+   stylesheet wins over it whatever its selectors' specificity — all but the
+   accent and background a person picks in Settings → Appearance, at the end
+   of the file, which beat a deployer's `:root` tokens. The public
    styling surface is the tokens below and the `data-part` attributes;
    class names stay internal.
    ========================================================================== */
@@ -307,64 +309,8 @@ textarea {
   background: color-mix(in srgb, var(--lv-accent) 28%, transparent);
 }
 
-/* ---- Appearance looks (Settings → Appearance, appearance.js) -------------
-   A data-lv-* attribute on <html> per look a person picked, absent at its
-   default — so a deployer's tokens still set the defaults. Each pair sets
-   the same tokens in both themes, the dark one winning on specificity. The
-   swatches in Settings repeat these colours (.lv-swatch). Kept out of the
-   token section above: `lovia web init-ui` copies that one as the defaults. */
-[data-lv-accent="blue"] { --lv-accent: #2f6bd8; }
-[data-lv-accent="violet"] { --lv-accent: #7054d4; }
-[data-lv-accent="orange"] { --lv-accent: #c75a1c; }
-[data-lv-accent="pink"] { --lv-accent: #c4407c; }
-[data-lv-accent="graphite"] { --lv-accent: #262624; --lv-accent-hover: #46463f; }
-[data-theme="dark"][data-lv-accent="blue"] { --lv-accent: #5c9bf4; --lv-on-accent: #0b1f3d; }
-[data-theme="dark"][data-lv-accent="violet"] { --lv-accent: #a191f4; --lv-on-accent: #221a48; }
-[data-theme="dark"][data-lv-accent="orange"] { --lv-accent: #f1904f; --lv-on-accent: #3a1906; }
-[data-theme="dark"][data-lv-accent="pink"] { --lv-accent: #ef7cab; --lv-on-accent: #3d0d22; }
-[data-theme="dark"][data-lv-accent="graphite"] {
-  --lv-accent: #e6e6e3;
-  --lv-on-accent: #1b1b1a;
-  --lv-accent-hover: #ffffff;
-}
-
-[data-lv-tone="warm"] {
-  --lv-bg: #fbfaf7;
-  --lv-sidebar-surface: #f3f1ea;
-  --lv-surface: #fffefc;
-  --lv-surface-2: #f3f1eb;
-  --lv-surface-3: #e9e6de;
-  --lv-border: #e7e4dc;
-  --lv-border-strong: #d7d3c8;
-}
-[data-theme="dark"][data-lv-tone="warm"] {
-  --lv-bg: #1e1c19;
-  --lv-sidebar-surface: #181714;
-  --lv-surface: #24221f;
-  --lv-surface-2: #2c2a26;
-  --lv-surface-3: #37342f;
-  --lv-border: #322f2b;
-  --lv-border-strong: #423e38;
-}
-[data-lv-tone="cool"] {
-  --lv-bg: #fcfcfd;
-  --lv-sidebar-surface: #f2f4f7;
-  --lv-surface: #ffffff;
-  --lv-surface-2: #f1f3f6;
-  --lv-surface-3: #e6e9ee;
-  --lv-border: #e4e7ec;
-  --lv-border-strong: #d2d6de;
-}
-[data-theme="dark"][data-lv-tone="cool"] {
-  --lv-bg: #17191c;
-  --lv-sidebar-surface: #121417;
-  --lv-surface: #1e2024;
-  --lv-surface-2: #26282d;
-  --lv-surface-3: #303238;
-  --lv-border: #2b2d32;
-  --lv-border-strong: #3a3d44;
-}
-
+/* Appearance's accent and background: at the end of this file, outside the
+   layer. Its other looks (size, width) set tokens no deployer is told to. */
 :root[data-lv-size="sm"] { --lv-chat-font-scale: 0.92; }
 :root[data-lv-size="lg"] { --lv-chat-font-scale: 1.14; }
 :root[data-lv-width="wide"] { --lv-content-w: 1040px; }
@@ -8683,6 +8629,63 @@ body > .lv-toast-container {
   background: var(--lv-tb-bg);
   box-shadow: 0 0 0 1px var(--lv-tb-edge);
 }
+/* A palette's card: a light and a dark window side by side, in the palette's
+   own tokens — each half carries data-theme and data-lv-palette. */
+.lv-palette-pic {
+  display: flex;
+}
+.lv-palette-half {
+  position: relative;
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  background: var(--lv-surface);
+}
+.lv-palette-half-side {
+  width: 30%;
+  background: var(--lv-sidebar-surface);
+  border-right: 1px solid var(--lv-border);
+}
+.lv-palette-half-main {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 6px;
+}
+.lv-palette-half-main i {
+  display: block;
+  width: 90%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--lv-muted-2);
+}
+.lv-palette-half-main i:nth-child(1) {
+  width: 70%;
+  background: color-mix(in srgb, var(--lv-ink) 55%, transparent);
+}
+.lv-palette-half-main i:nth-child(3) {
+  width: 50%;
+  background: var(--lv-accent);
+}
+.lv-palette-half-main b {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 7px;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--lv-surface);
+  box-shadow: 0 0 0 1px var(--lv-border-strong);
+}
+/* Accent and background while a palette decides them. */
+.lv-settings-row-off :is(.lv-settings-label, .lv-swatches) {
+  opacity: 0.45;
+}
+.lv-settings-row-off .lv-look-choice {
+  pointer-events: none;
+}
 .lv-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -10277,3 +10280,64 @@ body > .lv-toast-container {
 }
 
 } /* @layer lovia */
+
+/* ---- Appearance's accent and background ------------------------------------
+   A data-lv-* attribute on <html> per look a person picked, absent at its
+   default (settings/appearance-pane-view.js), so a deployer's tokens set the
+   defaults and a person's pick beats them: outside the layer, and on :root,
+   one step more specific than the `:root { … }` a theme.css writes. Each pair
+   sets the same tokens in both themes, the dark one winning on specificity.
+   The swatches in Settings repeat these colours (.lv-swatch). Neither is set
+   while a palette (lovia.registerPalette) decides the colours. Kept out of
+   the token section: `lovia web init-ui` copies that one as the defaults. */
+:root[data-lv-accent="blue"] { --lv-accent: #2f6bd8; }
+:root[data-lv-accent="violet"] { --lv-accent: #7054d4; }
+:root[data-lv-accent="orange"] { --lv-accent: #c75a1c; }
+:root[data-lv-accent="pink"] { --lv-accent: #c4407c; }
+:root[data-lv-accent="graphite"] { --lv-accent: #262624; --lv-accent-hover: #46463f; }
+:root[data-theme="dark"][data-lv-accent="blue"] { --lv-accent: #5c9bf4; --lv-on-accent: #0b1f3d; }
+:root[data-theme="dark"][data-lv-accent="violet"] { --lv-accent: #a191f4; --lv-on-accent: #221a48; }
+:root[data-theme="dark"][data-lv-accent="orange"] { --lv-accent: #f1904f; --lv-on-accent: #3a1906; }
+:root[data-theme="dark"][data-lv-accent="pink"] { --lv-accent: #ef7cab; --lv-on-accent: #3d0d22; }
+:root[data-theme="dark"][data-lv-accent="graphite"] {
+  --lv-accent: #e6e6e3;
+  --lv-on-accent: #1b1b1a;
+  --lv-accent-hover: #ffffff;
+}
+
+:root[data-lv-tone="warm"] {
+  --lv-bg: #fbfaf7;
+  --lv-sidebar-surface: #f3f1ea;
+  --lv-surface: #fffefc;
+  --lv-surface-2: #f3f1eb;
+  --lv-surface-3: #e9e6de;
+  --lv-border: #e7e4dc;
+  --lv-border-strong: #d7d3c8;
+}
+:root[data-theme="dark"][data-lv-tone="warm"] {
+  --lv-bg: #1e1c19;
+  --lv-sidebar-surface: #181714;
+  --lv-surface: #24221f;
+  --lv-surface-2: #2c2a26;
+  --lv-surface-3: #37342f;
+  --lv-border: #322f2b;
+  --lv-border-strong: #423e38;
+}
+:root[data-lv-tone="cool"] {
+  --lv-bg: #fcfcfd;
+  --lv-sidebar-surface: #f2f4f7;
+  --lv-surface: #ffffff;
+  --lv-surface-2: #f1f3f6;
+  --lv-surface-3: #e6e9ee;
+  --lv-border: #e4e7ec;
+  --lv-border-strong: #d2d6de;
+}
+:root[data-theme="dark"][data-lv-tone="cool"] {
+  --lv-bg: #17191c;
+  --lv-sidebar-surface: #121417;
+  --lv-surface: #1e2024;
+  --lv-surface-2: #26282d;
+  --lv-surface-3: #303238;
+  --lv-border: #2b2d32;
+  --lv-border-strong: #3a3d44;
+}

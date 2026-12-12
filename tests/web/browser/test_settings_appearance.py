@@ -300,3 +300,113 @@ def test_an_unknown_stored_look_is_dropped(page: Any, site: Site) -> None:
     expect(swatches(page, "Accent").locator("input:checked")).to_have_value("default")
     expect(row_hint(page, "Accent")).to_have_text("Default")
     expect(checked(pane(page), "Chat width")).to_have_text("Wide")
+
+
+# ---- who wins ---------------------------------------------------------------------
+
+
+def token(page: Any, name: str, selector: str = "html") -> str:
+    return page.evaluate(
+        "([s, n]) => getComputedStyle(document.querySelector(s)).getPropertyValue(n).trim()",
+        [selector, name],
+    )
+
+
+def test_a_picked_accent_beats_a_deployers_token(page: Any, site: Site) -> None:
+    load(page, site.url)
+    # A theme.css as `lovia web init-ui` writes it: unlayered, on :root.
+    page.add_style_tag(content=":root { --lv-accent: rgb(1, 2, 3); }")
+    assert token(page, "--lv-accent") == "rgb(1, 2, 3)"
+    open_settings(page, "Appearance")
+    swatch(page, "Accent", "blue").click()
+    assert token(page, "--lv-accent") == "#2f6bd8"
+    swatch(page, "Accent", "default").click()
+    assert token(page, "--lv-accent") == "rgb(1, 2, 3)"
+
+
+# ---- palettes ---------------------------------------------------------------------
+
+FOLIO = """
+[data-lv-palette="folio"] { --lv-accent: rgb(164, 71, 31); }
+[data-theme="dark"][data-lv-palette="folio"] { --lv-accent: rgb(224, 138, 92); }
+"""
+
+
+def register_folio(page: Any) -> None:
+    """What an extension does: its stylesheet, and the palette's name."""
+    page.add_style_tag(content=FOLIO)
+    page.evaluate(
+        "() => { window.undoFolio = window.lovia.registerPalette('folio', { label: 'Folio' }); }"
+    )
+
+
+def palettes(page: Any) -> Any:
+    return pane(page).get_by_role("radiogroup", name="Palette", exact=True)
+
+
+def test_no_palette_row_until_one_is_registered(page: Any, site: Site) -> None:
+    load(page, site.url)
+    open_settings(page, "Appearance")
+    expect(palettes(page)).to_have_count(0)
+    register_folio(page)
+    expect(palettes(page).locator(".lv-theme-card-name")).to_have_text(
+        ["Default", "Folio"]
+    )
+    expect(palettes(page).locator("input:checked")).to_have_value("default")
+    expect(row_hint(page, "Palette")).to_have_text("Default")
+    # Each card is drawn in its palette's own colours, light and dark.
+    card = '.lv-look-choice[data-value="folio"] .lv-palette-half'
+    assert (
+        token(page, "--lv-accent", f'{card}[data-theme="light"]') == "rgb(164, 71, 31)"
+    )
+    assert (
+        token(page, "--lv-accent", f'{card}[data-theme="dark"]') == "rgb(224, 138, 92)"
+    )
+
+
+def test_a_palette_decides_the_colours_while_it_is_registered(
+    page: Any, site: Site
+) -> None:
+    page.emulate_media(color_scheme="light")
+    load(page, site.url)
+    page.evaluate(
+        "() => { window.themes = 0; window.lovia.on('theme', () => window.themes++); }"
+    )
+    open_settings(page, "Appearance")
+    swatch(page, "Accent", "violet").click()
+    register_folio(page)
+    palettes(page).locator('.lv-look-choice[data-value="folio"]').click()
+    expect(html(page)).to_have_attribute("data-lv-palette", "folio")
+    expect(html(page)).not_to_have_attribute("data-lv-accent", "violet")
+    assert token(page, "--lv-accent") == "rgb(164, 71, 31)"
+    assert stored(page) == {"accent": "violet", "palette": "folio"}
+    assert page.evaluate("() => window.themes") >= 2  # the accent, then the palette
+    # Accent and background say who decides; nothing there shows picked.
+    expect(row_hint(page, "Palette")).to_have_text("Folio")
+    expect(row_hint(page, "Accent")).to_have_text("Set by the palette “Folio”")
+    expect(row_hint(page, "Background")).to_have_text("Set by the palette “Folio”")
+    expect(swatches(page, "Accent").locator("input:checked")).to_have_count(0)
+    expect(swatches(page, "Accent").locator("input").first).to_be_disabled()
+
+    # Its extension gone at the next start: not applied, the accent holds,
+    # and the pick is kept for when it comes back.
+    reload(page)
+    expect(html(page)).not_to_have_attribute("data-lv-palette", "folio")
+    expect(html(page)).to_have_attribute("data-lv-accent", "violet")
+    assert stored(page) == {"accent": "violet", "palette": "folio"}
+    register_folio(page)
+    expect(html(page)).to_have_attribute("data-lv-palette", "folio")
+    expect(html(page)).not_to_have_attribute("data-lv-accent", "violet")
+
+    # Unregistered while in use: lovia's colours, the person's accent back.
+    page.evaluate("() => window.undoFolio()")
+    expect(html(page)).not_to_have_attribute("data-lv-palette", "folio")
+    expect(html(page)).to_have_attribute("data-lv-accent", "violet")
+
+    # Picking Default forgets it.
+    register_folio(page)
+    open_settings(page, "Appearance")
+    palettes(page).locator('.lv-look-choice[data-value="default"]').click()
+    expect(html(page)).not_to_have_attribute("data-lv-palette", "folio")
+    assert stored(page) == {"accent": "violet"}
+    expect(row_hint(page, "Accent")).to_have_text("Violet")

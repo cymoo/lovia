@@ -14,10 +14,12 @@ import {
 } from '../../../lovia/web/static/js/settings/assistant-pane.js';
 import {
   LOOKS,
+  activePalette,
   keptLooks,
   nothingToReset,
   readLooks,
 } from '../../../lovia/web/static/js/settings/appearance-pane.js';
+import { registerPalette } from '../../../lovia/web/static/js/core/palettes.js';
 
 const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
 
@@ -80,8 +82,33 @@ test('a look kept with a value it does not take is at its default', () => {
     size: 'default',
     font: 'default',
     width: 'wide',
+    palette: 'default',
   });
-  assert.deepEqual(Object.keys(readLooks({})), Object.keys(LOOKS));
+  assert.deepEqual(Object.keys(readLooks({})), [...Object.keys(LOOKS), 'palette']);
+});
+
+test('a palette is kept by its form alone: extensions register theirs after the read', () => {
+  assert.equal(readLooks({ palette: 'folio-2' }).palette, 'folio-2');
+  assert.equal(readLooks({ palette: 'Folio' }).palette, 'default');
+  assert.equal(readLooks({ palette: '"x"' }).palette, 'default');
+  assert.deepEqual(keptLooks(readLooks({ palette: 'tide' })), { palette: 'tide' });
+  assert.equal(nothingToReset('system', readLooks({ palette: 'tide' })), false);
+});
+
+test('the palette in use is the kept one while it is registered', () => {
+  const looks = readLooks({ palette: 'tide' });
+  assert.equal(activePalette(looks, (id) => id === 'tide'), 'tide');
+  assert.equal(activePalette(looks, () => false), 'default');
+  assert.equal(activePalette(readLooks({}), () => true), 'default');
+});
+
+test('registerPalette checks its id and label', () => {
+  assert.throws(() => registerPalette('Folio', { label: 'F' }), /invalid id/);
+  assert.throws(() => registerPalette('default', { label: 'F' }), /invalid id/);
+  assert.throws(() => registerPalette('folio', { label: ' ' }), /label/);
+  assert.throws(() => registerPalette('folio', { label: 'F', css: 'x' }), /unknown field/);
+  const dispose = registerPalette('folio', { label: 'Folio' });
+  dispose();
 });
 
 test('only the looks off their default are kept', () => {

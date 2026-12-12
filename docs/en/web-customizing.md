@@ -139,6 +139,9 @@ to differ:
 /* Not :root { --lv-accent: #6d28d9; } — dark mode would get it too. */
 ```
 
+Your colors are where a person starts: an accent or background they pick in
+Settings → Appearance beats them.
+
 `data-theme` works on any element, not only `<html>`: inside an element with
 `data-theme="light"` or `"dark"`, every token takes that theme's value, yours
 included — a light preview in the dark page, say. The element gets no

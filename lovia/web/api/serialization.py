@@ -425,6 +425,21 @@ def _message_spans(entries: list[TranscriptEntry]) -> list[tuple[int, int]]:
     return spans
 
 
+def user_turn_places(entries: list[TranscriptEntry]) -> list[tuple[int, int | None]]:
+    """Each user turn of a run's ``entries`` and its reply, as message actions
+    name them (``msg.entry`` on the page): the turn's index, and the first
+    index of the first answer after it, before the next user turn — None when
+    none came. The ``at.first`` :func:`stamp_places` gives those messages."""
+    places: list[tuple[int, int | None]] = []
+    for first, _ in _message_spans(entries):
+        e = entries[first]
+        if isinstance(e, InputEntry):
+            places.append((first, None))
+        elif places and places[-1][1] is None and not isinstance(e, ToolResultEntry):
+            places[-1] = (places[-1][0], first)
+    return places
+
+
 def stamp_places(outs: list[MessageOut], runs: Runs) -> list[MessageOut]:
     """Give each message of a finished run the entries it is made of (see
     :class:`~lovia.web.schemas.MessageAt`). When the counts disagree nothing

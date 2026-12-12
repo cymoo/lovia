@@ -9,15 +9,18 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from lovia import Agent  # noqa: E402
+from lovia import Agent, tool  # noqa: E402
 from lovia.checkpointer import RunHead  # noqa: E402
 from lovia.messages import Usage  # noqa: E402
+from lovia.reliability import RetryPolicy  # noqa: E402
 from lovia.transcript import AssistantTextEntry, InputEntry  # noqa: E402
 from lovia.web.api.serialization import Run, stamp_refs, user_turn_refs  # noqa: E402
 from lovia.web.schemas import MessageOut  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
+from .test_failed_run_notice import _bad_key  # noqa: E402
+from .test_interrupted_runs import _Flaky  # noqa: E402
 from .test_supervisor import _blocking_tool, _client, _spawn, _wait_run  # noqa: E402
 from .test_web import _app, _parse_sse  # noqa: E402
 
@@ -32,6 +35,28 @@ def _user_refs(messages: list[dict]) -> list[str | None]:
 
 async def _detail_refs(ac, sid: str) -> list[str | None]:
     return _user_refs((await ac.get(f"/api/sessions/{sid}")).json()["entries"])
+
+
+def _places(messages: list[dict]) -> list[dict]:
+    """Each user message and its reply as a reload places them: its own
+    ``at.first``, and that of the first answer after it, before the next
+    user message (what the page's ``msg.entry`` takes)."""
+
+    def first(m: dict) -> dict:
+        return {"run": m["at"]["run"], "index": m["at"]["first"]}
+
+    out = []
+    for i, m in enumerate(messages):
+        if m["role"] == "user":
+            said = (n for n in messages[i + 1 :] if n["role"] in ("user", "assistant"))
+            reply = next(said, None)
+            answer = first(reply) if reply and reply["role"] == "assistant" else None
+            out.append({"question": first(m), "answer": answer})
+    return out
+
+
+async def _detail_places(ac, sid: str) -> list[dict]:
+    return _places((await ac.get(f"/api/sessions/{sid}")).json()["entries"])
 
 
 async def _stream(ac, body: dict) -> list[tuple[str, dict]]:
@@ -52,10 +77,53 @@ async def test_a_run_names_its_turn_just_before_done() -> None:
         sid = _frame(first, "session")["session_id"]
         second = await _stream(ac, {"message": "two", "session_id": sid})
         refs = _frame(first, "refs")["refs"] + _frame(second, "refs")["refs"]
-        # The live frames name exactly what a reload will show.
+        places = _frame(first, "refs")["entries"] + _frame(second, "refs")["entries"]
+        # The live frames name and place exactly what a reload will show.
         assert await _detail_refs(ac, sid) == refs
+        assert await _detail_places(ac, sid) == places
     assert len(refs) == 2 and all(r.endswith(":0") for r in refs)
     assert refs[0].split(":")[0] != refs[1].split(":")[0]
+    assert places[1] == _turn(refs[1], 0, 1)
+
+
+def _turn(ref: str, question: int, answer: int) -> dict:
+    """A frame's entries for the turn ``ref`` names, in its run."""
+    run = ref.split(":")[0]
+    return {
+        "question": {"run": run, "index": question},
+        "answer": {"run": run, "index": answer},
+    }
+
+
+@tool
+def ping() -> str:
+    """Ping."""
+    return "pong"
+
+
+async def test_a_reply_is_placed_at_its_first_answer_past_its_calls() -> None:
+    app = _app(_bot([call("ping", {}), text("pinged")], tools=[ping]))
+    async with _client(app) as ac:
+        evs = await _stream(ac, {"message": "ping it", "session_id": "s1"})
+        places = await _detail_places(ac, "s1")
+    (ref,) = _frame(evs, "refs")["refs"]
+    # The call is the reply's first answer; its result and the text follow.
+    assert _frame(evs, "refs")["entries"] == places == [_turn(ref, 0, 1)]
+
+
+async def test_a_failed_run_is_placed_on_the_next_load() -> None:
+    """A run that failed sends no refs frame: its turns are named and placed
+    when the chat is loaded again."""
+    model = _Flaky([call("ping", {}), _bad_key()])
+    agent = Agent(name="bot", model=model, tools=[ping])
+    app = _app(agent, retry=RetryPolicy(max_attempts=1))
+    async with _client(app) as ac:
+        evs = await _stream(ac, {"message": "ping it", "session_id": "s1"})
+        await _wait_run(ac, "s1", gone=True)
+        (ref,) = await _detail_refs(ac, "s1")
+        places = await _detail_places(ac, "s1")
+    assert "refs" not in [e for e, _ in evs] and "error" in [e for e, _ in evs]
+    assert places == [_turn(ref, 0, 1)]
 
 
 async def test_a_reattach_names_finished_turns_and_the_live_one_when_done() -> None:
@@ -79,7 +147,7 @@ async def test_a_reattach_names_finished_turns_and_the_live_one_when_done() -> N
     # The live run's turn isn't named until the run has written it: its ref
     # comes with the refs frame, as for the tab that sent it.
     assert _user_refs(_frame(evs, "snapshot")["entries"]) == [final[0], None]
-    assert _frame(evs, "refs") == {"refs": [final[1]]}
+    assert _frame(evs, "refs")["refs"] == [final[1]]
     assert None not in final
 
 
@@ -106,7 +174,16 @@ async def test_a_resume_snapshot_and_frame_name_the_checkpointed_turn() -> None:
         evs = _parse_sse(res.text)
         assert await _detail_refs(ac, sid) == ["run-0:0", "run-1:0"]
     assert _user_refs(_frame(evs, "snapshot")["entries"]) == ["run-0:0", None]
-    assert _frame(evs, "refs") == {"refs": ["run-1:0"]}
+    # Placed in the run's own entries, the checkpointed turn's among them.
+    assert _frame(evs, "refs") == {
+        "refs": ["run-1:0"],
+        "entries": [
+            {
+                "question": {"run": "run-1", "index": 0},
+                "answer": {"run": "run-1", "index": 1},
+            }
+        ],
+    }
 
 
 async def test_refs_survive_a_rewind_and_a_cut_one_never_returns() -> None:
@@ -267,11 +344,14 @@ async def test_refs_cover_a_prompt_the_runner_wrote() -> None:
         provider.gate.set()  # bad output → repair prompt → "queued" drained
         await asyncio.wait_for(task, 5)
         refs = await _detail_refs(ac, "s")
+        places = await _detail_places(ac, "s")
     frames = _parse_sse("\n".join(lines))
     injected = [d["origin"] for e, d in frames if e == "user_injected"]
     assert injected == ["runtime", "user"]  # the repair prompt, then "queued"
     assert len(refs) == 3 and None not in refs  # go, the repair, queued
     assert _frame(frames, "refs")["refs"] == refs
+    assert _frame(frames, "refs")["entries"] == places
+    assert [p["question"]["index"] for p in places] == [0, 2, 3]
 
 
 def test_turns_are_numbered_within_their_run() -> None:

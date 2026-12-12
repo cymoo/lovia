@@ -62,6 +62,7 @@ from .api.serialization import (
     drop_system_entries,
     segment_timing,
     segments_runs,
+    user_turn_places,
     user_turn_refs,
     view_messages,
 )
@@ -71,6 +72,7 @@ from .schemas import MessageOut
 from .sse import (
     ApprovalAsked,
     ApprovalResolved,
+    EntryAtData,
     FinishedStatus,
     LiveStatus,
     RunFinishedData,
@@ -84,6 +86,7 @@ from .sse import (
     MCPUnavailable,
     SnapshotData,
     Suspended,
+    TurnEntriesData,
     UserTurnRefs,
     approval_data,
     event_to_sse,
@@ -1106,7 +1109,8 @@ class RunController:
         self._publish_frame(frame)
 
     def _publish_refs(self, entries: list[TranscriptEntry]) -> None:
-        """Name the finished leg's user turns (its segment is keyed by run_id).
+        """Name the finished leg's user turns (its segment is keyed by run_id)
+        and place them and their replies in it.
 
         Numbered from the run's own canonical ``entries``. The client stamps
         the frame onto its bubbles by position, so it is sent only when those
@@ -1118,8 +1122,16 @@ class RunController:
             for e in self.completed_mirror
             if isinstance(e, InputEntry) and e.role == "user"
         )
-        if len(refs) == shown:
-            frame = UserTurnRefs([r for r in refs if r])
+        run = self.run_id
+        if run and len(refs) == shown:
+            places = [
+                TurnEntriesData(
+                    question=EntryAtData(run=run, index=q),
+                    answer=None if a is None else EntryAtData(run=run, index=a),
+                )
+                for q, a in user_turn_places(entries)
+            ]
+            frame = UserTurnRefs([r for r in refs if r], places)
             # Replayed with the leg's RunCompleted to a reconnect before this
             # leg is cleared away: its snapshot leaves these turns unnamed.
             self.in_flight_buffer.append(frame)

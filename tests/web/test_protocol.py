@@ -238,7 +238,10 @@ def _every_chat_event() -> list[events.Event | LegFrame]:
         events.RunFailed(
             error=ProviderError("x", status_code=429, retryable=True, hint="wait")
         ),
-        UserTurnRefs(refs=["r:0"]),
+        UserTurnRefs(
+            refs=["r:0"],
+            entries=[{"question": {"run": "r", "index": 0}, "answer": None}],
+        ),
         LegTiming(finished_at=1.0, duration=1.0),
         MCPUnavailable(servers=[("github", "no answer within 30 s")]),
         ApprovalAsked(

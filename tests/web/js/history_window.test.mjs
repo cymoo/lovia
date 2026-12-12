@@ -16,6 +16,7 @@ import {
   loadEarlier,
   loadHistory,
   refetchedHistory,
+  turnEntries,
 } from '../../../lovia/web/static/js/chat/history-window.js';
 
 /** `n` exchanges: user, assistant. */
@@ -203,6 +204,27 @@ test('an entry is found in the message whose entries hold it', () => {
   assert.equal(find('r0', 5), -1);
   assert.equal(find('r1', 1), -1);
   assert.equal(find('gone', 0), -1);
+});
+
+test("a user message's entries: its own, and its reply's first answer", () => {
+  const at = (run, first, last = first) => ({ run, first, last });
+  const entries = [
+    { role: 'user', content: 'q0', at: at('r0', 0) },
+    { role: 'context_compacted', content: null },
+    { role: 'assistant', content: '', at: at('r0', 1, 2) }, // a call
+    { role: 'tool', content: 'out', at: at('r0', 3) },
+    { role: 'assistant', content: 'a0', at: at('r0', 4) },
+    { role: 'user', content: 'q1', at: at('r0', 5) }, // nothing answered it
+    { role: 'user', content: 'q2', at: at('r1', 0) },
+    { role: 'assistant', content: 'a2', at: at('r1', 1) },
+    { role: 'user', content: 'live', at: null }, // its run hasn't finished
+    { role: 'assistant', content: 'streamed', at: null },
+  ];
+  const e = (run, index) => ({ run, index });
+  assert.deepEqual(turnEntries(entries, 0), { question: e('r0', 0), answer: e('r0', 1) });
+  assert.deepEqual(turnEntries(entries, 5), { question: e('r0', 5), answer: null });
+  assert.deepEqual(turnEntries(entries, 6), { question: e('r1', 0), answer: e('r1', 1) });
+  assert.deepEqual(turnEntries(entries, 8), { question: null, answer: null });
 });
 
 test('landing widens the window back to the turn, never narrows it', () => {

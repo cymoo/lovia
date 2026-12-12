@@ -1436,9 +1436,12 @@ async function landShown() {
   _landing = null;
   const sessionId = store.sessionId;
   if (!landing || !sessionId) return;
+  /** @param {number} i */
+  const drawn = (i) => i >= viewHistory.start && !!_drawnAt.get(i)?.isConnected;
   let at = findEntry(viewHistory.entries, landing.entry);
-  // Turns drawn live are named only in a fresh copy of the history.
-  if (at < 0 && viewHistory.stale && !store.streaming) {
+  // A redraw from a stale copy would drop the turns streamed since it was
+  // fetched, and only a fresh one names them: fetch it first.
+  if (!drawn(at) && viewHistory.stale && !store.streaming) {
     const version = viewVersion;
     const data = await api.getSession(sessionId).catch(() => null);
     if (!data || store.sessionId !== sessionId || viewVersion !== version) return;
@@ -1447,7 +1450,7 @@ async function landShown() {
   }
   if (at < 0) return;
   // A redraw mid-run would wipe the live answer: then only what is drawn.
-  if (!store.streaming && (at < viewHistory.start || !_drawnAt.get(at)?.isConnected)) {
+  if (!store.streaming && !drawn(at)) {
     landAt(viewHistory, at);
     renderHistoryWindow({ stickBottom: false });
   }

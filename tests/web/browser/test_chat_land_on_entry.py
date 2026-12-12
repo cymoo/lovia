@@ -17,9 +17,18 @@ import pytest
 from ._chat_core_site import (
     Model,
     model,  # noqa: F401  (a fixture)
+    replies,
     users,
 )
-from ._chat_widgets_site import Site, chat, config, open_app, serving_site
+from ._chat_widgets_site import (
+    Site,
+    chat,
+    config,
+    idle,
+    open_app,
+    send,
+    serving_site,
+)
 from ._harness import (
     browser,  # noqa: F401  (a fixture)
     expect,
@@ -108,6 +117,23 @@ def test_open_chat_lands_on_an_answer_and_on_the_chat_on_screen(
     question = users(page).filter(has_text="question 1").first.locator(".lv-bubble")
     expect(question).to_have_class(FLASH)
     assert in_view(page, question)
+
+
+def test_landing_in_the_chat_on_screen_keeps_the_turns_streamed_since(
+    page: Any, site: Site
+) -> None:
+    ids = seed(site)
+    long_id = ids["Long"]
+    open_app(page, site.url, long_id)
+    send(page, "a new question")  # the stub says "Done."
+    expect(replies(page).last.locator(".lv-body")).to_have_text("Done.")
+    idle(page)
+    open_at(page, long_id, f"run-{long_id}-1", 0)
+    question = users(page).filter(has_text="question 1").first.locator(".lv-bubble")
+    expect(question).to_have_class(FLASH)
+    # The window was redrawn from a fresh copy: the new exchange is still there.
+    expect(users(page).last.locator(".lv-body")).to_have_text("a new question")
+    expect(replies(page).last.locator(".lv-body")).to_have_text("Done.")
 
 
 def test_an_entry_the_chat_no_longer_has_just_opens_it(page: Any, site: Site) -> None:

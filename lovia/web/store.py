@@ -396,7 +396,7 @@ def _run_error_code(conn: sqlite3.Connection) -> None:
 
 
 def _run_model(conn: sqlite3.Connection) -> None:
-    """A run's model (0.9.452): the name of the model its latest leg ran on;
+    """A run's model (0.9.453): the name of the model its latest leg ran on;
     NULL for a run from before."""
     present = {r[1] for r in conn.execute("PRAGMA table_info(chat_runs)")}
     if "model" not in present:

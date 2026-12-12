@@ -7,7 +7,7 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
-## v0.9.452
+## v0.9.453
 
 A run's record outlives its chat: what was spent is kept for usage
 statistics, and nothing of the chat is. See

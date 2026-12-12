@@ -93,13 +93,14 @@
   --lv-chart-axis: var(--lv-border-strong); /* public */
   --lv-chart-grid: var(--lv-border); /* public */
 
-  /* syntax highlighting in code; comments and the rest use the ink ramp */
+  /* syntax highlighting in code; the rest uses the ink ramp */
   --lv-code-keyword: #7b3fa3; /* public */
   --lv-code-string: #2d7a4a; /* public */
   --lv-code-number: #b05e2a; /* public */
   --lv-code-title: #3b5ea0; /* public */
   --lv-code-attr: #b8860b; /* public */
   --lv-code-builtin: #2d8a6e; /* public */
+  --lv-code-comment: var(--lv-muted-2); /* public */
 
   /* status */
   --lv-warn: #b06413; /* public */
@@ -202,6 +203,7 @@
   --lv-code-title: #79b0f2;
   --lv-code-attr: #d8b45f;
   --lv-code-builtin: #53d19c;
+  --lv-code-comment: var(--lv-muted-2);
 
   --lv-warn: #e2a54e;
   --lv-warn-soft: #241c0f;
@@ -7414,7 +7416,7 @@ body > .lv-toast-container {
 }
 .hljs-comment,
 .hljs-quote {
-  color: var(--lv-muted-2);
+  color: var(--lv-code-comment);
   font-style: italic;
 }
 .hljs-number,

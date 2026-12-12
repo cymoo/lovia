@@ -50,7 +50,7 @@ def test_writes_files_that_mirror_the_bundled_page(tmp_path: Path) -> None:
     assert "/* --lv-accent: #2d8a6e; */" in light
     assert "/* --lv-accent: #3ecb8f; */" in dark
     # Syntax colours are per-theme tokens too.
-    for kind in ("keyword", "string", "number", "title", "attr", "builtin"):
+    for kind in ("keyword", "string", "number", "title", "attr", "builtin", "comment"):
         assert f"--lv-code-{kind}:" in light and f"--lv-code-{kind}:" in dark
     assert "/* --lv-code-keyword: #7b3fa3; */" in light
     assert "/* --lv-code-keyword: #b7a4f0; */" in dark

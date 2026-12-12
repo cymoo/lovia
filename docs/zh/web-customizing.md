@@ -138,7 +138,7 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 | `--lv-diagram-paper` | 图表（diagram）底下那张浅色纸，两个主题都用它 |
 | `--lv-chart-1`、`--lv-chart-2`、`--lv-chart-3`、`--lv-chart-4`、`--lv-chart-5`、`--lv-chart-6`、`--lv-chart-7`、`--lv-chart-8` | 图表系列颜色 |
 | `--lv-chart-text`、`--lv-chart-title`、`--lv-chart-axis`、`--lv-chart-grid` | 图表的标签、标题、坐标轴线和网格线（默认取文字和边框变量） |
-| `--lv-code-keyword`、`--lv-code-string`、`--lv-code-number`、`--lv-code-title`、`--lv-code-attr`、`--lv-code-builtin` | 代码的语法高亮颜色（消息、工具结果、文件查看器）：关键字和类型、字符串、数字和字面量、函数名和类名、属性、内置名。注释等其余部分用文字变量；对话导出的 HTML 有自己的一套颜色 |
+| `--lv-code-keyword`、`--lv-code-string`、`--lv-code-number`、`--lv-code-title`、`--lv-code-attr`、`--lv-code-builtin`、`--lv-code-comment` | 代码的语法高亮颜色（消息、工具结果、文件查看器）：关键字和类型、字符串、数字和字面量、函数名和类名、属性、内置名、注释（默认是 `--lv-muted-2`）。其余部分用文字变量；对话导出的 HTML 有自己的一套颜色 |
 | `--lv-warn`、`--lv-warn-soft`、`--lv-warn-border`、`--lv-danger`、`--lv-danger-hover`、`--lv-danger-soft`、`--lv-danger-border`、`--lv-ok` | 状态色；`-soft` 和 `-border` 是警告、错误的浅色底和边框，`--lv-danger-hover` 是危险按钮的悬停色 |
 | `--lv-shadow-xs`、`--lv-shadow-sm`、`--lv-shadow-md`、`--lv-shadow-lg` | 阴影，从轻微浮起到浮层面板 |
 | `--lv-float-bg`、`--lv-float-border` | 菜单和弹出层的磨砂底色与边框 |

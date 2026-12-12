@@ -242,17 +242,19 @@ def test_a_view_drawn_with_the_pages_preact_updates_and_cleans_up(page: Any) -> 
 def test_a_deployers_tokens_hold_in_code_and_the_dark_sidebar(page: Any) -> None:
     page.add_style_tag(
         content='[data-theme="dark"] { --lv-code-keyword: rgb(1, 2, 3);'
-        " --lv-sidebar-active: rgb(4, 5, 6); }"
+        " --lv-code-comment: rgb(7, 8, 9); --lv-sidebar-active: rgb(4, 5, 6); }"
     )
     page.evaluate(
         """() => {
           document.documentElement.dataset.theme = 'dark';
           const pre = document.createElement('pre');
-          pre.innerHTML = '<code class="hljs"><span class="hljs-keyword">def</span></code>';
+          pre.innerHTML = '<code class="hljs"><span class="hljs-keyword">def</span>'
+            + '<span class="hljs-comment"># x</span></code>';
           document.querySelector('[data-part="transcript"]').append(pre);
         }"""
     )
     expect(page.locator(".hljs-keyword")).to_have_css("color", "rgb(1, 2, 3)")
+    expect(page.locator(".hljs-comment")).to_have_css("color", "rgb(7, 8, 9)")
     row = page.locator('[data-part="sessions"] .lv-active')  # it fades to its colour
     expect(row).to_have_css("background-color", "rgb(4, 5, 6)")
 

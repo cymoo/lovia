@@ -36,6 +36,7 @@ test('the API surface is exactly the documented one', () => {
     'refreshMessageActions',
     'registerCommand',
     'registerMessageAction',
+    'registerPalette',
     'registerRenderer',
     'registerToolCard',
     'registerView',

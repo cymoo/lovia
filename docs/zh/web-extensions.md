@@ -29,6 +29,7 @@
 | `registerMessageAction(id, action)` / `refreshMessageActions()` | [消息操作](#消息操作) |
 | `registerCommand(name, command)` | [命令](#命令) |
 | `registerView(id, view)` / `openView(target)` / `closeView()` | [视图](#视图) |
+| `registerPalette(id, { label })` | [配色](#配色) |
 | `provideContext(key, fn)` | 把 `key` 加进运行开始时的上下文，发送时读取 `fn()` 的值，见[运行依赖](web-server.md#运行依赖) |
 | `preact` | 页面自带的 Preact 和 htm，用来写函数组件，见[用页面自带的 Preact](#用页面自带的-preact) |
 
@@ -113,7 +114,7 @@ async def note(ctx: RunContext[Any], text: str) -> str:
 | `chat` | `{ sessionId }` | 屏幕上换了一个对话（`null` 表示新对话）；新对话首次保存时也会触发 |
 | `run-start` | `{ sessionId }` | 一次运行开始在对话里流式输出：用户发送，或刷新后重新接上 |
 | `run-end` | `{ sessionId, status, usage }` | 对话不再流式输出这次运行。`status`：`done`（已回答）、`error`、`cancelled`（用户停止）、`detached`（用户切换了对话或连接断开，服务端可能还在运行）或 `waiting`（运行因审批卡片而暂停，回答卡片即可续跑）。`usage` 是已回答运行的 token 用量，否则为 `null` |
-| `theme` | `{ theme }` | 浅色或深色主题生效 |
+| `theme` | `{ theme }` | 页面的颜色变了：浅色或深色主题（`theme`）生效，或用户在设置 → 外观里选了配色、强调色或背景色调。用设计变量画的内容要重画 |
 | `state` | 新的 `lovia.state` | `lovia.state` 的某个字段变了，包括 agent 和打开的[视图](#视图)——它们没有单独的事件。一起发生的变化只触发一次，在页面当前任务结束后发出——排在这次变化引起的上述事件之后 |
 | `lifecycle` | `{ event, data }` | 服务端[生命周期事件流](http-api.md#生命周期事件)的一个事件，在页面自己处理完之后转发：`event` 是事件名（`run_finished`、`session_created` 等；不认识的请忽略），`data` 是它的 payload。`event: 'open'`（`data: null`）表示事件流（重新）连上了，断开期间发生的事没有补发——请重新拉取你展示的数据。事件流断开时不会有事件；页面改用轮询时（没有 `EventSource`，或浏览器放弃了事件流）也不会有 |
 
@@ -452,6 +453,39 @@ import './main';
 
 [lovia-react](https://github.com/cymoo/lovia-react) 是完整的示例：用 Tailwind 和 shadcn/ui 写样式的
 React 视图，以及一个从 Vite 加载它们的 `--dev` 参数。
+
+## 配色
+
+配色是一整套颜色，用户可以在设置 → 外观里选它，和 lovia 自己的并列。在脚本里登记它的名字，
+在样式表里把它的[设计变量](web-customizing.md#样式)写在 `data-lv-palette` 下，浅色、深色各一份：
+
+```js
+lovia.registerPalette('folio', { label: '书页' });
+```
+
+```css
+[data-lv-palette="folio"] {
+  --lv-bg: #f7f3ea;
+  --lv-accent: #a4471f;
+  /* … */
+}
+[data-theme="dark"][data-lv-palette="folio"] {
+  --lv-bg: #1c1915;
+  --lv-accent: #e08a5c;
+  /* … */
+}
+```
+
+- id 只能用 a-z、0-9 和 `-`；`default` 是 lovia 自己的。`label` 原样显示，需要翻译就自己按
+  `lovia.state.lang` 给。
+- 登记了配色，这一行才出现。每个配色的卡片用它自己的设计变量画，所以选择器要像上面这样写在属性上，
+  不要写在 `:root` 或 `html` 上，卡片才显示你的颜色。
+- 选中一个配色时，颜色由它决定：外观里的强调色和背景色调不生效，这两行会说明由配色决定。字号、
+  字体和宽度照常生效。
+- 选择保存在浏览器里，首帧前就生效。配色不再登记（扩展被移除）时不生效，强调色和背景色调恢复；
+  扩展回来，选择也跟着回来。
+- 调用 `registerPalette` 返回的函数会移除这个配色；正在用它的话，页面回到 lovia 的颜色。
+- 换配色会发出 [`theme` 事件](#事件)：用设计变量画的内容要重画。
 
 ## UI 组件
 

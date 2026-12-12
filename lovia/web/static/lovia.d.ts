@@ -361,6 +361,14 @@ interface LoviaApi {
    * `<a href="?view=id">`. An open view whose id is left with nothing closes.
    */
   registerView(id: string, view: LoviaView): () => void;
+  /**
+   * Offer palette `id` (a-z, 0-9 and '-'; not `default`) in Settings →
+   * Appearance. Its colours are your stylesheet's, setting the tokens under
+   * `[data-lv-palette="id"]` and `[data-theme="dark"][data-lv-palette="id"]`.
+   * While it is picked it decides the colours: the Accent and Background
+   * choices are not applied.
+   */
+  registerPalette(id: string, palette: { label: string }): () => void;
   /** Show view `'id'`, or `'id/path'` (its `ctx.path`). The chat stays current underneath. */
   openView(target: string): void;
   /** Back to the chat, as it was. */

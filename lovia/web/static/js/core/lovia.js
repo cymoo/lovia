@@ -14,6 +14,7 @@ import { pageConfig } from './page-config.js';
 import { Registry } from './registry.js';
 import { registerToolCard } from '../render/tool-cards.js';
 import { closeView, openView, registerView } from './views.js';
+import { registerPalette } from './palettes.js';
 import { Fragment, createContext, createPortal, createRef, h, render } from '../../vendor/preact.js';
 import {
   useCallback,
@@ -228,6 +229,7 @@ export const lovia = Object.freeze({
   refreshMessageActions,
   registerCommand,
   registerView,
+  registerPalette,
   openView,
   closeView,
   provideContext(key, fn) {

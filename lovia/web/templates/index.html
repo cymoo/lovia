@@ -24,10 +24,12 @@
       }
       document.documentElement.setAttribute('data-theme', t);
       // Likewise Settings → Appearance's looks (js/settings/appearance-pane-view.js): one
-      // data-lv-* attribute each, set only off their default.
+      // data-lv-* attribute each, set only off their default. A palette decides the
+      // accent and background itself; one no longer registered is taken off at start.
       var a = JSON.parse(localStorage.getItem('lovia-appearance') || '{}') || {};
       for (var k in a) {
-        if (/^[a-z]+$/.test(k) && /^[a-z]+$/.test(a[k]) && a[k] !== 'default') {
+        if (a.palette && (k === 'accent' || k === 'tone')) continue;
+        if (/^[a-z]+$/.test(k) && /^[a-z0-9-]+$/.test(a[k]) && a[k] !== 'default') {
           document.documentElement.setAttribute('data-lv-' + k, a[k]);
         }
       }

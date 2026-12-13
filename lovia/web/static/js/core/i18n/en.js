@@ -812,6 +812,7 @@ export const EN = {
   'ext.installing': 'Installing…',
   'ext.updating': 'Updating…',
   'ext.removing': 'Removing…',
+  'ext.queued': 'Waiting…',
   'ext.installed': 'Installed — restart lovia web to apply',
   'ext.updated': 'Updated — restart lovia web to apply',
   'ext.removedToast': 'Removed — it stops when lovia web restarts',

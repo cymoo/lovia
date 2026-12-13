@@ -42,11 +42,33 @@ export function pill(row) {
 }
 
 /**
- * The line under the name: why it failed, else what it is, else where it
- * came from (which the row shows on hover).
- * @param {ExtensionRow} row
+ * The line under the name: why it failed, else what it is — an official
+ * one's catalog line in the page's language, else the package's own — else
+ * where it came from (which the row shows on hover).
+ * @param {ExtensionRow} row @param {OfficialExtension[]} official @param {string} lang
  */
-export const metaLine = (row) => (row.status === 'error' && row.error ? row.error : row.description || row.source);
+export function metaLine(row, official, lang) {
+  if (row.status === 'error' && row.error) return row.error;
+  const entry = official.find((o) => o.id === row.id);
+  return (entry && about(entry, lang)) || row.description || row.source;
+}
+
+/**
+ * A change asked for in the pane: its i18n key and the row it is on (an
+ * installed one's id, an official one's, or none for a source typed in).
+ * @typedef {{ key: string, id?: string }} Job
+ */
+
+/**
+ * What a row shows while changes wait their turn — the server makes one at a
+ * time, so the first job runs and the rest wait: `{ key, waiting }` for the
+ * row's job, null for none.
+ * @param {Job[]} jobs @param {string | undefined} id
+ */
+export function jobOf(jobs, id) {
+  const at = jobs.findIndex((j) => j.id === id);
+  return at < 0 ? null : { key: at ? 'ext.queued' : jobs[at].key, waiting: at > 0 };
+}
 
 /** Whether anything waits for a restart. @param {ExtensionRow[]} rows */
 export const restartOwed = (rows) => rows.some((r) => r.status === 'pending' || r.status === 'removed');

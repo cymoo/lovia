@@ -610,6 +610,10 @@ def test_a_source_is_resolved_to_what_the_installer_gets(tmp_path: Path) -> None
 def test_the_install_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     target, pins = tmp_path / "site", tmp_path / "c.txt"
     tail = ["--target", str(target), "--constraint", str(pins), "--", "pkg"]
+    for name in ("UV_DEFAULT_INDEX", "UV_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(ext.importlib.util, "find_spec", lambda name: object())
     assert ext.install_command(target, pins, "pkg") == [
         sys.executable,
@@ -631,6 +635,18 @@ def test_the_install_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
         sys.executable,
         *tail,
     ]
+    # A mirror set up for pip reaches uv, unless uv has an index of its own.
+    monkeypatch.setenv("PIP_INDEX_URL", "https://mirror/simple")
+    monkeypatch.setenv("PIP_EXTRA_INDEX_URL", "https://a/simple https://b/simple")
+    head = ["/bin/uv", "pip", "install", "--python", sys.executable]
+    assert ext.install_command(target, pins, "pkg") == [
+        *head,
+        *["--default-index", "https://mirror/simple"],
+        *["--index", "https://a/simple", "--index", "https://b/simple"],
+        *tail,
+    ]
+    monkeypatch.setenv("UV_DEFAULT_INDEX", "https://uv/simple")
+    assert ext.install_command(target, pins, "pkg") == [*head, *tail]
     monkeypatch.setattr(ext.shutil, "which", lambda name: None)
     with pytest.raises(UserError, match="neither pip nor uv") as err:
         ext.install_command(target, pins, "pkg")

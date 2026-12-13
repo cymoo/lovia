@@ -533,6 +533,12 @@ where it came from on hover.
   after, background tasks stop. A server that doesn't come back says why in
   its terminal. Each extension's packages go in `~/.lovia/extensions/<id>/`, never in lovia's own
   environment, and its own data in `data/` there, kept across updates.
+- **A mirror.** Packages come from wherever the installer is set to fetch
+  them: pip where lovia's environment has it, else uv (as in an environment
+  `uv tool install` made). Each reads its own settings, and the variables
+  `lovia web` was started with reach it. uv ignores pip's, so
+  `PIP_INDEX_URL` and `PIP_EXTRA_INDEX_URL` are passed on to it, unless a
+  `UV_*` index variable is set; a mirror set only in `pip.conf` isn't.
 - **One that fails is skipped.** A row says why; the rest of the server, and
   the other extensions, start as usual. `lovia web --no-extensions` loads
   none and offers none to install.

@@ -325,7 +325,7 @@ def install_command(target: Path, constraints: Path, source: str) -> list[str]:
         head = [sys.executable, "-m", "pip", "install", "--no-input"]
         head.append("--disable-pip-version-check")
     elif uv := shutil.which("uv"):
-        head = [uv, "pip", "install", "--python", sys.executable]
+        head = [uv, "pip", "install", "--python", sys.executable, *_pip_index()]
     else:
         raise UserError(
             "no installer: this environment has neither pip nor uv",
@@ -335,6 +335,21 @@ def install_command(target: Path, constraints: Path, source: str) -> list[str]:
         "--",
         source,
     ]
+
+
+def _pip_index() -> list[str]:
+    """pip's index variables as uv flags, for a mirror set up for pip that uv
+    would otherwise ignore — where none of uv's own is set."""
+    env = os.environ
+    if any(env.get(f"UV_{n}") for n in _UV_INDEX):
+        return []
+    flags = ["--default-index", url] if (url := env.get("PIP_INDEX_URL")) else []
+    for extra in env.get("PIP_EXTRA_INDEX_URL", "").split():
+        flags += ["--index", extra]
+    return flags
+
+
+_UV_INDEX = ("DEFAULT_INDEX", "INDEX", "INDEX_URL", "EXTRA_INDEX_URL")
 
 
 async def _run(command: list[str]) -> None:

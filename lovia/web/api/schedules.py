@@ -164,7 +164,8 @@ def build_schedules_router(deps: RouterDeps) -> APIRouter:
         if await store.get_schedule(schedule_id) is None:
             raise WebError(404, "schedule_not_found", "schedule not found")
         rows = await store.list_runs(source=f"schedule:{schedule_id}", limit=limit)
-        return [run_record(r) for r in rows]
+        labels = deps.model_labels()
+        return [run_record(r, labels) for r in rows]
 
     @router.post("/api/schedules", response_model=ScheduleInfo)
     async def create_schedule(spec: ScheduleSpec) -> ScheduleInfo:

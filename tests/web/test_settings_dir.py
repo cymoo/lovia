@@ -153,6 +153,23 @@ def test_a_chat_picks_another_model(serve, made) -> None:
     assert len(made["main-model"]) == 1
 
 
+def test_run_history_names_each_runs_model_as_settings_does(serve) -> None:
+    client = serve()
+    _add(client, "main")
+    _add(client, "fast")
+    _send(client, model="fast")
+    _send(client)
+
+    def labels() -> list[tuple[str, str | None]]:
+        history = client.get("/api/runs/history").json()
+        return [(r["model"], r["model_label"]) for r in history]
+
+    assert labels() == [("main-model", "main"), ("fast-model", "fast")]
+    # Read at request time: a model no profile is on any more has no label.
+    assert client.delete("/api/config/models/fast").status_code == 200
+    assert labels() == [("main-model", "main"), ("fast-model", None)]
+
+
 def test_the_assistants_settings_are_not_there(serve) -> None:
     client = serve()
     _add(client, "main")

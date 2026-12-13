@@ -29,6 +29,8 @@ import {
 // How often the list is read while the server restarts, and for how long.
 const RESTART_POLL_MS = 500;
 const RESTART_WAIT_MS = 60_000;
+// How long before an empty official list is asked for again.
+const OFFICIAL_RETRY_MS = 4_000;
 /** The note's line: before the restart, during it, and when the server never answered again. */
 const RESTART_LINES = { '': 'ext.restartNote', going: 'ext.restarting', failed: 'ext.restartFailed' };
 
@@ -88,10 +90,21 @@ function ExtensionsPane() {
   }
   useLayoutEffect(() => void read(), []);
   // Fetched online by the server: the list doesn't wait for it, and a
-  // failure leaves the section out.
+  // failure leaves the section out. An empty answer is a fetch that failed
+  // (a slow proxy, say), which the server doesn't keep: asked again twice.
   const [official, setOfficial] = useState(/** @type {OfficialExtension[]} */ ([]));
   useLayoutEffect(() => {
-    api.officialExtensions().then(setOfficial, () => {});
+    let timer = 0;
+    const ask = (/** @type {number} */ left) =>
+      api.officialExtensions().then(
+        (list) => {
+          if (list?.length) setOfficial(list);
+          else if (left) timer = window.setTimeout(() => void ask(left - 1), OFFICIAL_RETRY_MS);
+        },
+        () => {},
+      );
+    void ask(2);
+    return () => clearTimeout(timer);
   }, []);
 
   /**

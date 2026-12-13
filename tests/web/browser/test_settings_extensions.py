@@ -284,3 +284,15 @@ def test_without_the_catalog_there_is_no_official_section(
     open_settings(page, "Extensions")
     expect(row(page, "notify")).to_be_visible()
     expect(pane(page).get_by_text("Official extensions")).to_have_count(0)
+
+
+def test_a_catalog_that_comes_late_still_shows(page: Any, site: Site) -> None:
+    answers = [[], CATALOG]  # the server's first fetch timed out, its next didn't
+    page.route(
+        "**/api/extensions/official",
+        lambda r: r.fulfill(json=answers.pop(0) if answers else CATALOG),
+    )
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    expect(row(page, "notify")).to_be_visible()
+    expect(pane(page).locator('[data-official="todos"]')).to_be_visible(timeout=8000)

@@ -648,6 +648,21 @@ def test_a_file_too_long_to_compare_opens_whole(page: Any, site: Site) -> None:
     expect(page.locator(f"{BODY} .lv-diff-line")).to_have_count(0)
 
 
+def test_a_message_that_deleted_the_file_offers_no_whole_file(
+    page: Any, site: Site
+) -> None:
+    open_changes(page, site, PLAIN)
+    open_row(page, "shelled.md")
+    page.click(HISTORY)
+    page.locator(".lv-popup-menu [role^=menuitem]").filter(has_text="Edit them").click()
+    expect(page.locator(".lv-files-version-bar")).to_contain_text("Changes from")
+    expect(page.locator(f"{BODY} .lv-diff-line.lv-del")).to_have_count(1)
+    page.click("#files-more")
+    menu = page.locator(".lv-popup-menu")
+    expect(menu.get_by_text("Copy path")).to_be_visible()
+    expect(menu.get_by_text("Show the whole file")).to_have_count(0)
+
+
 def test_undo_brings_back_a_file_a_shell_command_deleted(page: Any, site: Site) -> None:
     open_changes(page, site, PLAIN)
     names = page.locator(f"{ROWS} .lv-file-row-name")

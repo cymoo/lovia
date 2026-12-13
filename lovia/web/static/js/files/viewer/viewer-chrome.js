@@ -129,12 +129,14 @@ const canToggle = (f, row, git) =>
   hasChange(f, row, git) && f.orig?.vid !== LAST_COMMIT && !onlyChange(f, row);
 
 /**
- * A file deleted has only its change — unless a version is on screen, or a
- * write-back made it again (the list's word is stale then).
+ * A file deleted has only its change — unless a version is what shows (a
+ * message's change that runs to the file now shows none: it deleted it), or
+ * a write-back made it again (the list's word is stale then).
  * @param {FileView} f
  * @param {Change | null | undefined} row
  */
-const onlyChange = (f, row) => row?.status === 'deleted' && !f.orig?.vid && !(f.orig && f.view === 'file');
+const onlyChange = (f, row) =>
+  row?.status === 'deleted' && !(f.orig && shownVersion(f.orig)) && !(f.orig && f.view === 'file');
 
 /** @param {number | null | undefined} added @param {number | null | undefined} removed */
 const nonzero = (added, removed) => (added || removed ? { added: added || 0, removed: removed || 0 } : null);

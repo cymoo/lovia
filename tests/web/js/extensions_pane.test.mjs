@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import {
   about,
   canOpen,
+  jobOf,
   metaLine,
   notInstalled,
   pill,
@@ -41,16 +42,39 @@ test('each status has its pill, and its words', () => {
 });
 
 test('the line under the name is why it failed, else what it is, else its source', () => {
-  assert.equal(metaLine(row()), 'https://github.com/o/r/archive/HEAD.zip');
-  assert.equal(metaLine(row({ description: 'Links to read later' })), 'Links to read later');
+  assert.equal(metaLine(row(), [], 'en'), 'https://github.com/o/r/archive/HEAD.zip');
+  assert.equal(metaLine(row({ description: 'Links to read later' }), [], 'en'), 'Links to read later');
   const failed = row({
     status: 'error',
     error: 'load: boom',
     description: 'Links',
   });
-  assert.equal(metaLine(failed), 'load: boom');
+  assert.equal(metaLine(failed, [], 'en'), 'load: boom');
   // Updated since: the old failure is no longer what is on disk.
-  assert.equal(metaLine(row({ status: 'pending', error: null })), row().source);
+  assert.equal(metaLine(row({ status: 'pending', error: null }), [], 'en'), row().source);
+});
+
+test("an official extension's row says what it is in the page's language", () => {
+  const official = [{ id: 'reading-list', source: 'https://x', description: { en: 'Read later', zh: '稍后读' } }];
+  const mine = row({ description: 'Links to read later (the package)' });
+  assert.equal(metaLine(mine, official, 'zh'), '稍后读');
+  assert.equal(metaLine(mine, official, 'fr'), 'Read later');
+  // A catalog entry with no line: the package's own.
+  assert.equal(metaLine(mine, [{ ...official[0], description: {} }], 'zh'), mine.description);
+  assert.equal(metaLine(row({ status: 'error', error: 'boom' }), official, 'zh'), 'boom');
+});
+
+test('changes wait their turn: the first runs, the rest wait, on their own rows', () => {
+  const jobs = [
+    { key: 'ext.installing', id: 'todos' },
+    { key: 'ext.updating', id: 'usage' },
+    { key: 'ext.installing' },
+  ];
+  assert.deepEqual(jobOf(jobs, 'todos'), { key: 'ext.installing', waiting: false });
+  assert.deepEqual(jobOf(jobs, 'usage'), { key: 'ext.queued', waiting: true });
+  assert.deepEqual(jobOf(jobs, undefined), { key: 'ext.queued', waiting: true }); // typed in
+  assert.equal(jobOf(jobs, 'snake'), null);
+  assert.ok(en['ext.queued']);
 });
 
 test('the official extensions not installed are offered, in the catalog order', () => {

@@ -45,7 +45,7 @@ def _row(ext: str, status: str = "running", description: str = "") -> dict[str, 
 
 
 ROWS = [
-    _row("notify", description="Phone notifications"),
+    _row("notify", description="Push to ntfy, Bark or a webhook"),
     _row("no-page"),
     _row("later", "pending"),
 ]
@@ -118,6 +118,7 @@ def test_a_row_says_what_it_is_and_official_ones_install_from_their_folder(
     load(page, site.url)
     open_settings(page, "Extensions")
     meta = row(page, "notify").locator(".lv-model-row-meta")
+    # An official one says it as the catalog does, not as its package.
     expect(meta).to_have_text("Phone notifications")
     expect(meta).to_have_attribute("title", "gh")  # where it came from, on hover
     # Without a description, the source as before.
@@ -136,6 +137,64 @@ def test_a_row_says_what_it_is_and_official_ones_install_from_their_folder(
     # The same confirmation as a typed source, before anything is downloaded.
     expect(page.get_by_text(FOLDER.format("todos"))).to_be_visible()
     assert asked == [FOLDER.format("todos")]
+
+
+def test_installs_wait_their_turn_and_the_rest_stays_usable(
+    page: Any, site: Site
+) -> None:
+    page.route(
+        "**/api/extensions/resolve",
+        lambda r: r.fulfill(json={"source": r.request.post_data_json["source"]}),
+    )
+    held: list[Any] = []  # the installs the server is "running"
+
+    def install(route: Any) -> None:
+        if route.request.method != "POST":
+            return route.fulfill(json=ROWS)
+        held.append(route)
+
+    page.route("**/api/extensions", install)
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    official = pane(page).locator(".lv-ext-official")
+
+    def ask(ext: str) -> None:
+        official.locator(f'[data-official="{ext}"]').get_by_role(
+            "button", name="Install"
+        ).click()
+        confirm = page.locator("dialog.lv-custom-dialog .lv-dialog-actions")
+        confirm.get_by_role("button", name="Install").click()
+
+    ask("todos")
+    ask("snake")  # while todos installs
+    todos = official.locator('[data-official="todos"]')
+    snake = official.locator('[data-official="snake"]')
+    expect(todos.locator(".lv-ext-doing")).to_have_text("Installing…")
+    expect(snake.locator(".lv-ext-doing")).to_have_text("Waiting…")
+    expect(snake.locator(".lv-ext-waiting")).to_have_count(1)
+    # One at a time: snake's request waits for todos' answer.
+    page.wait_for_timeout(300)
+    assert len(held) == 1
+    # Everything else stays usable meanwhile.
+    expect(row(page, "no-page").locator(".lv-ext-more")).to_be_enabled()
+    expect(pane(page).locator(".lv-ext-add input")).to_be_enabled()
+    expect(
+        restart_note(page).get_by_role("button")
+    ).to_be_disabled()  # not while pip writes
+
+    # Snake's turn: its request goes once todos' answer is in.
+    with page.expect_request(
+        lambda r: r.method == "POST" and "snake" in r.url + (r.post_data or "")
+    ):
+        held[0].fulfill(status=201, json=_row("todos", "pending"))
+    expect(snake.locator(".lv-ext-doing")).to_have_text("Installing…")
+    expect(todos.locator(".lv-ext-doing")).to_have_count(0)
+    assert [r.request.post_data_json["source"] for r in held] == [
+        FOLDER.format("todos"),
+        FOLDER.format("snake"),
+    ]
+    held[1].fulfill(status=201, json=_row("snake", "pending"))
+    expect(snake.locator(".lv-ext-doing")).to_have_count(0)
 
 
 LOADED = [_row("notify"), _row("no-page"), _row("later")]
@@ -229,3 +288,15 @@ def test_without_the_catalog_there_is_no_official_section(
     open_settings(page, "Extensions")
     expect(row(page, "notify")).to_be_visible()
     expect(pane(page).get_by_text("Official extensions")).to_have_count(0)
+
+
+def test_a_catalog_that_comes_late_still_shows(page: Any, site: Site) -> None:
+    answers = [[], CATALOG]  # the server's first fetch timed out, its next didn't
+    page.route(
+        "**/api/extensions/official",
+        lambda r: r.fulfill(json=answers.pop(0) if answers else CATALOG),
+    )
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    expect(row(page, "notify")).to_be_visible()
+    expect(pane(page).locator('[data-official="todos"]')).to_be_visible(timeout=8000)

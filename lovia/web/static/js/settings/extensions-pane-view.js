@@ -17,6 +17,7 @@ import {
   RESTARTED_KEY,
   about,
   canOpen,
+  jobOf,
   metaLine,
   notInstalled,
   pill,
@@ -28,11 +29,14 @@ import {
 // How often the list is read while the server restarts, and for how long.
 const RESTART_POLL_MS = 500;
 const RESTART_WAIT_MS = 60_000;
+// How long before an empty official list is asked for again.
+const OFFICIAL_RETRY_MS = 4_000;
 /** The note's line: before the restart, during it, and when the server never answered again. */
 const RESTART_LINES = { '': 'ext.restartNote', going: 'ext.restarting', failed: 'ext.restartFailed' };
 
 /** @typedef {import('./extensions-pane.js').ExtensionRow} ExtensionRow */
 /** @typedef {import('./extensions-pane.js').OfficialExtension} OfficialExtension */
+/** @typedef {import('./extensions-pane.js').Job} Job */
 /**
  * What the pane shows: a wait, why the list could not be read, or the list.
  * @typedef {{ name: 'loading' } | { name: 'failed', error: string }
@@ -70,8 +74,10 @@ function confirmInstall(source) {
 function ExtensionsPane() {
   const [view, setView] = useState(/** @type {View} */ ({ name: 'loading' }));
   const [source, setSource] = useState('');
-  // What is under way: the i18n key of its line, and the row it is on.
-  const [busy, setBusy] = useState(/** @type {{ key: string, id?: string } | null} */ (null));
+  // The changes asked for, in order: the first runs, the rest wait.
+  const [jobs, setJobs] = useState(/** @type {Job[]} */ ([]));
+  // Settles when the last job asked for has: the next one starts after it.
+  const tail = useRef(/** @type {Promise<void>} */ (Promise.resolve()));
   const [error, setError] = useState('');
   const input = useRef(/** @type {HTMLInputElement | null} */ (null));
 
@@ -84,35 +90,52 @@ function ExtensionsPane() {
   }
   useLayoutEffect(() => void read(), []);
   // Fetched online by the server: the list doesn't wait for it, and a
-  // failure leaves the section out.
+  // failure leaves the section out. An empty answer is a fetch that failed
+  // (a slow proxy, say), which the server doesn't keep: asked again twice.
   const [official, setOfficial] = useState(/** @type {OfficialExtension[]} */ ([]));
   useLayoutEffect(() => {
-    api.officialExtensions().then(setOfficial, () => {});
+    let timer = 0;
+    const ask = (/** @type {number} */ left) =>
+      api.officialExtensions().then(
+        (list) => {
+          if (list?.length) setOfficial(list);
+          else if (left) timer = window.setTimeout(() => void ask(left - 1), OFFICIAL_RETRY_MS);
+        },
+        () => {},
+      );
+    void ask(2);
+    return () => clearTimeout(timer);
   }, []);
 
   /**
-   * One change at a time: the server refuses a second while one runs.
-   * @param {{ key: string, id?: string }} what @param {() => Promise<unknown>} change
+   * Queued: the server makes one change at a time and refuses a second.
+   * @param {Job} job @param {() => Promise<unknown>} change
    * @param {string} done The toast's i18n key.
    */
-  async function run(what, change, done) {
-    setBusy(what);
-    setError('');
-    try {
-      await change();
-      toast(t(done));
-    } catch (err) {
-      setError(message(err));
-    }
-    setBusy(null);
-    await read();
+  function run(job, change, done) {
+    setJobs((all) => [...all, job]);
+    const turn = tail.current.then(async () => {
+      try {
+        await change();
+        toast(t(done));
+      } catch (err) {
+        setError(message(err));
+      }
+      setJobs((all) => all.filter((j) => j !== job));
+      await read();
+    });
+    tail.current = turn;
+    return turn;
   }
 
   // What the field shows, not only what `input` events said.
   const add = () => installFrom((input.current?.value ?? source).trim(), true);
-  /** @param {string} typed @param {boolean} [typedHere] Clear the field once installed. */
-  const installFrom = async (typed, typedHere = false) => {
-    if (!typed || busy) return;
+  /**
+   * @param {string} typed @param {boolean} [typedHere] Clear the field once installed.
+   * @param {string} [id] The official extension's, whose row shows the wait.
+   */
+  const installFrom = async (typed, typedHere = false, id = undefined) => {
+    if (!typed) return;
     setError('');
     let resolved;
     try {
@@ -122,14 +145,9 @@ function ExtensionsPane() {
       return;
     }
     if (!(await confirmInstall(resolved))) return;
-    await run(
-      { key: 'ext.installing' },
-      async () => {
-        await api.installExtension(resolved);
-        if (typedHere) setSource('');
-      },
-      'ext.installed',
-    );
+    // A typed source is handed over: the field is free for the next.
+    if (typedHere) setSource('');
+    await run({ key: 'ext.installing', id }, () => api.installExtension(resolved), 'ext.installed');
   };
   const update = (/** @type {ExtensionRow} */ row) =>
     run({ key: 'ext.updating', id: row.id }, () => api.updateExtension(row.id), 'ext.updated');
@@ -143,7 +161,7 @@ function ExtensionsPane() {
 
   // The restart: not asked, under way, or the server never answered again.
   const [restart, setRestart] = useState(/** @type {'' | 'going' | 'failed'} */ (''));
-  const off = !!busy || restart === 'going';
+  const off = restart === 'going';
   const restartNow = async () => {
     // A run suspended on a card is not cut: it waits as it did.
     const running = (await api.listRuns().catch(() => [])).filter((/** @type {any} */ r) => r.status !== 'waiting');
@@ -173,6 +191,9 @@ function ExtensionsPane() {
   if (view.name === 'failed') return html`<div class="lv-cfg-error">${view.error}</div>`;
   const { rows } = view;
   const offered = notInstalled(official, rows);
+  const lang = currentLang();
+  // A source typed in: its job shows under the field.
+  const typed = jobOf(jobs, undefined);
   return html`
     <div class="lv-cfg-pane-title lv-ext-title">
       ${t('settings.tabExtensions')}
@@ -191,7 +212,7 @@ function ExtensionsPane() {
           <button
             class="lv-btn lv-btn-sm"
             type="button"
-            disabled=${off}
+            disabled=${off || jobs.length > 0 /* not while pip writes */}
             style=${restart ? 'visibility: hidden' /* the note keeps its height */ : ''}
             onClick=${() => void restartNow()}
           >
@@ -223,7 +244,9 @@ function ExtensionsPane() {
         ${t('ext.add')}
       </button>
     </div>
-    <div class="lv-cfg-hint" aria-live="polite">${busy && !busy.id ? t(busy.key) : t('ext.hint')}</div>
+    <div class="lv-cfg-hint" aria-live="polite">
+      ${typed ? html`<${Doing} job=${typed} />` : t('ext.hint')}
+    </div>
     ${error && html`<div class="lv-cfg-error lv-ext-error" role="alert">${error}</div>`}
     <div class="lv-ext-heading">${t('ext.installedHeading')}</div>
     <div class="lv-model-list lv-ext-list">
@@ -233,7 +256,8 @@ function ExtensionsPane() {
           <${ExtensionRowView}
             key=${row.id}
             row=${row}
-            doing=${busy?.id === row.id ? t(busy.key) : ''}
+            meta=${metaLine(row, official, lang)}
+            job=${jobOf(jobs, row.id)}
             off=${off}
             onUpdate=${() => void update(row)}
             onRemove=${() => void remove(row)}
@@ -245,38 +269,57 @@ function ExtensionsPane() {
     html`
       <div class="lv-ext-heading">${t('ext.officialHeading')}</div>
       <div class="lv-model-list lv-ext-list lv-ext-official">
-        ${offered.map(
-          (/** @type {OfficialExtension} */ o) => html`
+        ${offered.map((/** @type {OfficialExtension} */ o) => {
+          const job = jobOf(jobs, o.id);
+          return html`
             <div class="lv-model-row lv-ext-row" data-official=${o.id} key=${o.id}>
               <div class="lv-model-row-info">
                 <div class="lv-model-row-name"><span>${o.id}</span></div>
-                <div class="lv-model-row-meta lv-ext-about" title=${o.source}>${about(o, currentLang())}</div>
+                <div class="lv-model-row-meta lv-ext-about" title=${o.source}>${about(o, lang)}</div>
               </div>
-              <button
-                class="lv-btn lv-btn-sm"
-                type="button"
-                disabled=${off}
-                onClick=${() => void installFrom(o.source)}
-              >
-                ${t('ext.install')}
-              </button>
+              ${job
+                ? html`<${Doing} job=${job} />`
+                : html`
+                    <button
+                      class="lv-btn lv-btn-sm"
+                      type="button"
+                      disabled=${off}
+                      onClick=${() => void installFrom(o.source, false, o.id)}
+                    >
+                      ${t('ext.install')}
+                    </button>
+                  `}
             </div>
-          `,
-        )}
+          `;
+        })}
       </div>
     `}
   `;
 }
 
 /**
- * `doing`: what is under way on this row; `off`: something is, on any row.
- * @param {{ row: ExtensionRow, doing: string, off: boolean, onUpdate: () => void,
- *   onRemove: () => void }} props
+ * A change under way, or waiting its turn: the spinner turns only for the
+ * one that runs.
+ * @param {{ job: { key: string, waiting: boolean } }} props
  */
-function ExtensionRowView({ row, doing, off, onUpdate, onRemove }) {
+function Doing({ job }) {
+  return html`
+    <span class=${cls('lv-ext-doing', job.waiting && 'lv-ext-waiting')}>
+      <span class="lv-ext-spin" aria-hidden="true"></span>${t(job.key)}
+    </span>
+  `;
+}
+
+/**
+ * `meta`: the line under the name; `job`: a change of this row's, under way
+ * or waiting; `off`: the server is restarting.
+ * @param {{ row: ExtensionRow, meta: string, job: { key: string, waiting: boolean } | null, off: boolean,
+ *   onUpdate: () => void, onRemove: () => void }} props
+ */
+function ExtensionRowView({ row, meta, job, off, onUpdate, onRemove }) {
   const { key, look } = pill(row);
   const actions = rowActions(row);
-  const meta = doing || metaLine(row);
+  const failed = row.status === 'error' && meta === row.error;
   const menu = (/** @type {MouseEvent} */ e) =>
     openMenu(
       /** @type {HTMLElement} */ (e.currentTarget),
@@ -300,10 +343,9 @@ function ExtensionRowView({ row, doing, off, onUpdate, onRemove }) {
         <div
           class=${cls(
             'lv-model-row-meta',
-            row.status === 'error' && !doing && 'lv-ext-reason',
-            !doing && meta === row.description && 'lv-ext-about',
+            failed ? 'lv-ext-reason' : meta !== row.source && 'lv-ext-about',
           )}
-          title=${meta === row.description && row.source ? row.source : meta}
+          title=${failed || meta === row.source ? meta : row.source || meta}
         >
           ${meta}
         </div>
@@ -322,7 +364,7 @@ function ExtensionRowView({ row, doing, off, onUpdate, onRemove }) {
           ${t('ext.open')}
         </button>
       `}
-      <span class=${cls('lv-badge', look)}>${t(key)}</span>
+      ${job ? html`<${Doing} job=${job} />` : html`<span class=${cls('lv-badge', look)}>${t(key)}</span>`}
       ${actions.length > 0 &&
       html`
         <button
@@ -330,7 +372,7 @@ function ExtensionRowView({ row, doing, off, onUpdate, onRemove }) {
           type="button"
           aria-label=${t('ext.more')}
           aria-haspopup="menu"
-          disabled=${off}
+          disabled=${off || !!job}
           onClick=${menu}
         >
           ${glyph('ellipsis', 16)}

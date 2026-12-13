@@ -822,6 +822,7 @@ export const ZH = {
   'ext.installing': '正在安装…',
   'ext.updating': '正在更新…',
   'ext.removing': '正在卸载…',
+  'ext.queued': '等待中…',
   'ext.installed': '已安装，重启 lovia web 后生效',
   'ext.updated': '已更新，重启 lovia web 后生效',
   'ext.removedToast': '已卸载，重启 lovia web 后停止运行',

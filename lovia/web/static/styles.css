@@ -9277,6 +9277,28 @@ body > .lv-toast-container {
   flex: none;
   white-space: nowrap;
 }
+/* A change under way, or waiting its turn (its spinner still). */
+.lv-ext-doing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--lv-muted);
+  white-space: nowrap;
+}
+.lv-ext-spin {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: lv-spin 0.8s linear infinite;
+}
+.lv-ext-waiting .lv-ext-spin {
+  animation: none;
+  border-style: dotted;
+}
 .lv-ext-title {
   display: flex;
   align-items: center;

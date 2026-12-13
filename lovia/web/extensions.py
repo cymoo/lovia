@@ -50,6 +50,7 @@ except ImportError as exc:  # pragma: no cover - depends on optional env
 from ..agent import Agent
 from ..exceptions import UserError
 from ..providers import Provider, provider_from_string
+from ._events import follow
 from .api.routing import GuardedRoute
 from .app import Lifespan
 from .builder import Customize
@@ -115,6 +116,23 @@ class ExtensionContext:
     _deps: Callable[[], RouterDeps | None] = field(
         default=lambda: None, repr=False, compare=False
     )
+
+    def events(
+        self, *, retry: float = 2.0
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """This server's lifecycle events (``GET /api/events``), followed for
+        as long as it runs: ``async for name, data in ctx.events(): ...``.
+
+        Nothing is replayed, so each (re)connection first yields
+        ``("connected", {})``: the moment to read what is (``/api/runs``,
+        ``/api/sessions?ids=``) before trusting the events. ``("disconnected",
+        {})`` comes when that stream ends. Both are this iterator's own;
+        lovia's events are facts like ``run_started`` and ``session_rewound``,
+        each ``data`` a dict. A dropped stream, a refused connection or an
+        error status is tried again ``retry`` seconds later, never raised. It
+        ends when the server stops (``api`` is closed).
+        """
+        return follow(self.api, retry)
 
     def model(self, role: Literal["chat", "aux"] = "aux") -> Provider:
         """A model this server is configured with, for the extension's own

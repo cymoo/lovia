@@ -360,7 +360,7 @@ MCP 支持随 `web` 扩展一起安装。服务器保存在 `config.json` 的 `m
 reading-list = "lovia_reading_list:extension"
 ```
 
-这个函数接收 `ExtensionContext`（`data`：扩展自己的目录；`api`：已登录本服务 [HTTP API](http-api.md) 的 `httpx.AsyncClient`，能读流式响应；`model()`：本服务配置的模型，见下文），返回一个 `Extension`，字段都可选：
+这个函数接收 `ExtensionContext`（`data`：扩展自己的目录；`api`：已登录本服务 [HTTP API](http-api.md) 的 `httpx.AsyncClient`，能读流式响应；`model()`：本服务配置的模型；`events()`：服务上发生的事；都见下文），返回一个 `Extension`，字段都可选：
 
 | 字段 | 加的是什么 |
 | --- | --- |
@@ -379,6 +379,17 @@ async def summarize(text: str) -> str:
 ```
 
 每次用时再调，不要在入口函数里调：在 Settings 里换了模型，不用重启就跟着换；还没配置模型时抛 `UserError`。
+
+要对服务上发生的事做出反应（运行开始或结束，对话新建、改名或回退），在 `lifespan` 启动的任务里读 `ctx.events()`：[生命周期事件](http-api.md#生命周期事件)以 `(name, data)` 给出，断了会自己重连。断开期间发生的事不会补发，所以每次（重新）连上先给出 `("connected", {})`，这时去读你要展示的数据；断开时给出 `("disconnected", {})`。服务停止时结束：
+
+```python
+async def follow() -> None:
+    async for name, data in ctx.events():
+        if name == "connected":
+            await refresh()  # 不会补发：读一遍现状
+        elif name == "run_finished":
+            await announce(data["session_id"], data["status"])
+```
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
 

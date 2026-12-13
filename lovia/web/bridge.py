@@ -36,7 +36,7 @@ import secrets
 import tempfile
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,6 +47,7 @@ import httpx
 
 from ..exceptions import UserError
 from ..parts import sniff_image_mime
+from ._events import _sse, follow
 
 log = logging.getLogger(__name__)
 
@@ -264,20 +265,6 @@ def _summary(arguments: str, limit: int = 300) -> str:
     return said if len(said) <= limit else said[: limit - 1] + "…"
 
 
-async def _sse(response: httpx.Response) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-    event = ""
-    async for line in response.aiter_lines():
-        if line.startswith("event:"):
-            event = line[6:].strip()
-        elif line.startswith("data:") and event:
-            try:
-                data = json.loads(line[5:])
-            except ValueError:
-                continue
-            if isinstance(data, dict):
-                yield event, data
-
-
 def _api_error(response: httpx.Response) -> tuple[str, str]:
     """An API error's ``(code, message)``, whatever shape it came in."""
     try:
@@ -411,24 +398,19 @@ class Bridge:
         """Follow the runs lovia starts in a peer's chat by itself, so their
         answers reach the app too. A run a person started from the page is
         the page's — unless it resumes a request this bridge still shows."""
-        while True:
-            try:
-                async with self._api.stream("GET", "/api/events") as res:
-                    if res.status_code < 400:
-                        self.watching = True
-                        # The events have no replay: what started while
-                        # nobody listened is in the list of runs.
-                        await self._reconcile()
-                        async for event, data in _sse(res):
-                            if event != "run_started":
-                                continue
-                            session_id = str(data.get("session_id") or "")
-                            if data.get("source") != "user" or self._waits(session_id):
-                                self._heard(session_id, str(data.get("run_id") or ""))
-            except httpx.HTTPError as exc:
-                log.debug("lost the server's events: %s", type(exc).__name__)
-            self.watching = False
-            await asyncio.sleep(self.retry_delay)
+        async for event, data in follow(self._api, self.retry_delay):
+            if event == "connected":
+                self.watching = True
+                # The events have no replay: what started while nobody
+                # listened is in the list of runs.
+                with suppress(httpx.HTTPError):
+                    await self._reconcile()
+            elif event == "disconnected":
+                self.watching = False
+            elif event == "run_started":
+                session_id = str(data.get("session_id") or "")
+                if data.get("source") != "user" or self._waits(session_id):
+                    self._heard(session_id, str(data.get("run_id") or ""))
 
     async def _reconcile(self) -> None:
         res = await self._api.get("/api/runs")

@@ -538,7 +538,7 @@ reading-list = "lovia_reading_list:extension"
 The function receives an `ExtensionContext` (`data`: the extension's own
 directory; `api`: an `httpx.AsyncClient` already signed in to this server's
 [HTTP API](http-api.md), streams included; `model()`: a model this server is
-configured with, below) and returns an `Extension`, every field optional:
+configured with, and `events()`: what happens on it, both below) and returns an `Extension`, every field optional:
 
 | Field | What it adds |
 | --- | --- |
@@ -563,6 +563,23 @@ async def summarize(text: str) -> str:
 Call it per job, not in the function itself: it follows a model changed in
 Settings without a restart, and raises `UserError` while no model is
 configured.
+
+To act on what happens on the server — a run started or finished, a chat
+created, retitled or rewound — read `ctx.events()` from a task the
+`lifespan` starts: the [lifecycle events](http-api.md#lifecycle-events) as
+`(name, data)`, reconnecting by itself after a drop. What happened while it
+was away is not sent again, so each (re)connection first yields
+`("connected", {})`, the moment to read what you show; a drop yields
+`("disconnected", {})`. It ends when the server stops:
+
+```python
+async def follow() -> None:
+    async for name, data in ctx.events():
+        if name == "connected":
+            await refresh()  # nothing is replayed: read what is
+        elif name == "run_finished":
+            await announce(data["session_id"], data["status"])
+```
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list)
 is a whole one: the assistant saves links with a tool, a page lists them.

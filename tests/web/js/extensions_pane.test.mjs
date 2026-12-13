@@ -7,14 +7,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  OFFICIAL,
   canOpen,
   metaLine,
+  notInstalled,
+  officialSource,
   pill,
   restartOwed,
   rowActions,
 } from '../../../lovia/web/static/js/settings/extensions-pane.js';
 import { tabGroups, tabLabel } from '../../../lovia/web/static/js/settings/settings-model.js';
 import { EN as en } from '../../../lovia/web/static/js/core/i18n/en.js';
+import { ZH as zh } from '../../../lovia/web/static/js/core/i18n/zh.js';
 
 /** @param {object} over */
 const row = (over = {}) => ({
@@ -37,11 +41,31 @@ test('each status has its pill, and its words', () => {
   assert.equal(pill(row({ status: 'later' })).key, 'ext.running');
 });
 
-test('the line under the name is the source, or why it failed', () => {
+test('the line under the name is why it failed, else what it is, else its source', () => {
   assert.equal(metaLine(row()), 'https://github.com/o/r/archive/HEAD.zip');
-  assert.equal(metaLine(row({ status: 'error', error: 'load: boom' })), 'load: boom');
+  assert.equal(metaLine(row({ description: 'Links to read later' })), 'Links to read later');
+  const failed = row({
+    status: 'error',
+    error: 'load: boom',
+    description: 'Links',
+  });
+  assert.equal(metaLine(failed), 'load: boom');
   // Updated since: the old failure is no longer what is on disk.
   assert.equal(metaLine(row({ status: 'pending', error: null })), row().source);
+});
+
+test('the official extensions not installed are offered, each with its words', () => {
+  assert.deepEqual(notInstalled([]), OFFICIAL);
+  const left = notInstalled([row({ id: 'todos' }), row({ id: 'snake', status: 'removed' })]);
+  assert.deepEqual(
+    left,
+    OFFICIAL.filter((id) => id !== 'todos' && id !== 'snake'),
+  );
+  for (const id of OFFICIAL) {
+    assert.ok(en[`ext.about.${id}`], id);
+    assert.ok(zh[`ext.about.${id}`], id);
+    assert.equal(officialSource(id), `https://github.com/cymoo/lovia-extensions/tree/main/${id}`);
+  }
 });
 
 test('a restart is owed for what was installed, updated or removed', () => {
@@ -69,9 +93,9 @@ test('Open is offered for a running extension with a view of its own id', () => 
   assert.ok(en['ext.open']);
 });
 
-test('the Extensions tab closes the server group, where the server installs them', () => {
+test('the Extensions tab comes after Appearance, where the server installs them', () => {
   const has = { memory: false, models: true, configure: true };
-  assert.deepEqual(tabGroups({ ...has, extensions: true })[1].slice(-2), ['voice', 'extensions']);
+  assert.deepEqual(tabGroups({ ...has, extensions: true })[0], ['general', 'appearance', 'extensions']);
   assert.ok(!tabGroups(has).flat().includes('extensions'));
   assert.ok(en[tabLabel('extensions')]);
 });

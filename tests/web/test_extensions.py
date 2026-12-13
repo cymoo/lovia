@@ -86,7 +86,9 @@ def _place(home: Path, name: str, code: str, version: str = "0.1.0") -> Path:
     info = site / f"{module}-{version}.dist-info"
     info.mkdir()
     (info / "METADATA").write_text(
-        f"Metadata-Version: 2.1\nName: {module}\nVersion: {version}\n", "utf-8"
+        f"Metadata-Version: 2.1\nName: {module}\nVersion: {version}\n"
+        f"Summary: {name} for lovia web\n",
+        "utf-8",
     )
     (info / "entry_points.txt").write_text(
         f"[{ext.GROUP}]\n{name} = {module}:extension\n", "utf-8"
@@ -141,6 +143,7 @@ def test_an_extension_adds_its_page_routes_and_tool(serve: Any) -> None:
         assert _rows(c)["hello"] == {
             "id": "hello",
             "version": "0.1.0",
+            "description": "hello for lovia web",
             "source": "",
             "status": "running",
             "error": None,
@@ -688,6 +691,7 @@ def test_install_restart_use_update_remove(serve: Any, tmp_path: Path) -> None:
         assert res.json() == {
             "id": "reading-list",
             "version": "0.1.0",
+            "description": "",  # its METADATA has no Summary
             "source": str(wheel.resolve()),
             "status": "pending",
             "error": None,

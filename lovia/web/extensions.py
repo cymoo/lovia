@@ -171,6 +171,7 @@ class _Loaded:
 
     id: str
     version: str = ""
+    description: str = ""
     source: str = ""
     installed_at: float | None = None
     extension: Extension | None = None
@@ -195,6 +196,8 @@ class ExtensionInfo(BaseModel):
 
     id: str
     version: str
+    description: str = ""
+    """The package's own one line (``description`` in its pyproject)."""
     source: str
     status: Status
     error: str | None = None
@@ -312,10 +315,11 @@ async def _run(command: list[str]) -> None:
 # --------------------------------------------------------------- the disk -
 
 
-def _entry_points(site: Path) -> list[tuple[EntryPoint, str]]:
-    """Each extension entry point installed in ``site``, with its version."""
+def _entry_points(site: Path) -> list[tuple[EntryPoint, str, str]]:
+    """Each extension entry point installed in ``site``, with its package's
+    version and one-line description (``description`` in its pyproject)."""
     return [
-        (ep, dist.version)
+        (ep, dist.version, (dist.metadata.get_all("Summary") or [""])[0])
         for dist in distributions(path=[str(site)])
         for ep in dist.entry_points
         if ep.group == GROUP
@@ -423,10 +427,10 @@ class Extensions:
         )
         try:
             site = directory / "site"
-            found = [(ep, v) for ep, v in _entry_points(site) if ep.name == name]
+            found = [e for e in _entry_points(site) if e[0].name == name]
             if not found:
                 raise UserError(f"no {GROUP} entry point named {name!r} in {site}")
-            entry_point, item.version = found[0]
+            entry_point, item.version, item.description = found[0]
             # Last: what lovia itself runs on wins over an extension's copy.
             if str(site) not in sys.path:
                 sys.path.append(str(site))
@@ -626,7 +630,11 @@ class Extensions:
         if name not in on_disk:
             assert item is not None
             return ExtensionInfo(
-                id=name, version=item.version, source=item.source, status="removed"
+                id=name,
+                version=item.version,
+                description=item.description,
+                source=item.source,
+                status="removed",
             )
         meta = _meta(on_disk[name])
         if item is not None and meta.get("installed_at") == item.installed_at:
@@ -634,6 +642,7 @@ class Extensions:
             return ExtensionInfo(
                 id=name,
                 version=item.version,
+                description=item.description,
                 source=item.source,
                 status="error" if problem else "running",
                 error=problem,
@@ -642,10 +651,11 @@ class Extensions:
         site = on_disk[name] / _NEXT
         if not site.is_dir():
             site = on_disk[name] / "site"
-        versions = [v for ep, v in _entry_points(site)]
+        found = _entry_points(site)
         return ExtensionInfo(
             id=name,
-            version=versions[0] if versions else "",
+            version=found[0][1] if found else "",
+            description=found[0][2] if found else "",
             source=str(meta.get("source") or ""),
             status="pending",
         )
@@ -662,7 +672,7 @@ class Extensions:
             constraints.write_text(_constraints(self.root), "utf-8")
             await _run(install_command(staging / "site", constraints, source))
             constraints.unlink()
-            names = [ep.name for ep, _ in _entry_points(staging / "site")]
+            names = [ep.name for ep, *_ in _entry_points(staging / "site")]
             if len(names) != 1:
                 raise UserError(
                     "not a lovia extension: "

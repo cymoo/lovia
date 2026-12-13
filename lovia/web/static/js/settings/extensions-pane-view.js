@@ -13,7 +13,7 @@ import { glyph } from '../ui/glyph.js';
 import { openMenu } from '../ui/menu.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
-import { canOpen, metaLine, pill, restartOwed, rowActions } from './extensions-pane.js';
+import { canOpen, metaLine, notInstalled, officialSource, pill, restartOwed, rowActions } from './extensions-pane.js';
 
 /** @typedef {import('./extensions-pane.js').ExtensionRow} ExtensionRow */
 /**
@@ -85,9 +85,10 @@ function ExtensionsPane() {
     await read();
   }
 
-  const add = async () => {
-    // What the field shows, not only what `input` events said.
-    const typed = (input.current?.value ?? source).trim();
+  // What the field shows, not only what `input` events said.
+  const add = () => installFrom((input.current?.value ?? source).trim(), true);
+  /** @param {string} typed @param {boolean} [typedHere] Clear the field once installed. */
+  const installFrom = async (typed, typedHere = false) => {
     if (!typed || busy) return;
     setError('');
     let resolved;
@@ -102,7 +103,7 @@ function ExtensionsPane() {
       { key: 'ext.installing' },
       async () => {
         await api.installExtension(resolved);
-        setSource('');
+        if (typedHere) setSource('');
       },
       'ext.installed',
     );
@@ -120,6 +121,7 @@ function ExtensionsPane() {
   if (view.name === 'loading') return html`<div class="lv-cfg-hint">…</div>`;
   if (view.name === 'failed') return html`<div class="lv-cfg-error">${view.error}</div>`;
   const { rows } = view;
+  const offered = notInstalled(rows);
   return html`
     <div class="lv-cfg-pane-title lv-ext-title">
       ${t('settings.tabExtensions')}
@@ -152,6 +154,7 @@ function ExtensionsPane() {
     </div>
     <div class="lv-cfg-hint" aria-live="polite">${busy && !busy.id ? t(busy.key) : t('ext.hint')}</div>
     ${error && html`<div class="lv-cfg-error lv-ext-error" role="alert">${error}</div>`}
+    <div class="lv-ext-heading">${t('ext.installedHeading')}</div>
     <div class="lv-model-list lv-ext-list">
       ${!rows.length && html`<div class="lv-cfg-hint">${t('ext.none')}</div>`}
       ${rows.map(
@@ -167,6 +170,30 @@ function ExtensionsPane() {
         `,
       )}
     </div>
+    ${offered.length > 0 &&
+    html`
+      <div class="lv-ext-heading">${t('ext.officialHeading')}</div>
+      <div class="lv-model-list lv-ext-list lv-ext-official">
+        ${offered.map(
+          (id) => html`
+            <div class="lv-model-row lv-ext-row" data-official=${id} key=${id}>
+              <div class="lv-model-row-info">
+                <div class="lv-model-row-name"><span>${id}</span></div>
+                <div class="lv-model-row-meta lv-ext-about">${t(`ext.about.${id}`)}</div>
+              </div>
+              <button
+                class="lv-btn lv-btn-sm"
+                type="button"
+                disabled=${!!busy}
+                onClick=${() => void installFrom(officialSource(id))}
+              >
+                ${t('ext.install')}
+              </button>
+            </div>
+          `,
+        )}
+      </div>
+    `}
   `;
 }
 
@@ -200,8 +227,12 @@ function ExtensionRowView({ row, doing, off, onUpdate, onRemove }) {
           ${row.version && html`<span class="lv-ext-version">${row.version}</span>`}
         </div>
         <div
-          class=${cls('lv-model-row-meta', row.status === 'error' && !doing && 'lv-ext-reason')}
-          title=${meta}
+          class=${cls(
+            'lv-model-row-meta',
+            row.status === 'error' && !doing && 'lv-ext-reason',
+            !doing && meta === row.description && 'lv-ext-about',
+          )}
+          title=${meta === row.description && row.source ? row.source : meta}
         >
           ${meta}
         </div>

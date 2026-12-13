@@ -512,6 +512,13 @@ Extensions** installs one from any of these:
 | A path on the machine `lovia web` runs on | a project folder, a `.zip` / `.tar.gz`, a `.whl` |
 | Anything else pip takes as one requirement | `git+ssh://git@github.com/owner/private.git` |
 
+Below the installed ones, **Official extensions** lists those from
+[lovia-extensions](https://github.com/cymoo/lovia-extensions) not installed
+yet — to-dos, bookmarks, usage, phone notifications, themes, WeChat, Telegram,
+a game — each with **Install**, which takes the same steps as a source typed
+in. An installed row shows its package's one-line `description`, and where it
+came from on hover.
+
 - **It runs as lovia itself.** An extension can read your files, API keys
   and chats; there is no sandbox. The confirmation before the download shows
   exactly what will be installed — install only from sources you trust.

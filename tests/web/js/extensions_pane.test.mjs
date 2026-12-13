@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  canOpen,
   metaLine,
   pill,
   restartOwed,
@@ -55,6 +56,17 @@ test('a removed row has no menu; one placed by hand cannot be updated', () => {
   assert.deepEqual(rowActions(row({ status: 'error' })), ['update', 'remove']);
   assert.deepEqual(rowActions(row({ source: '' })), ['remove']);
   assert.deepEqual(rowActions(row({ status: 'removed' })), []);
+});
+
+test('Open is offered for a running extension with a view of its own id', () => {
+  const views = new Set(['reading-list']);
+  const has = (/** @type {string} */ id) => views.has(id);
+  assert.equal(canOpen(row(), has), true);
+  assert.equal(canOpen(row({ id: 'no-page' }), has), false);
+  for (const status of ['pending', 'error', 'removed']) {
+    assert.equal(canOpen(row({ status }), has), false, status);
+  }
+  assert.ok(en['ext.open']);
 });
 
 test('the Extensions tab closes the server group, where the server installs them', () => {

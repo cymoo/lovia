@@ -199,6 +199,16 @@ def test_the_contract_holds_what_the_docs_document(
     assert {"nav.newChat", "composer.placeholder"} <= set(data["messages"])
 
 
+def test_the_documented_form_controls_are_styled() -> None:
+    """web-extensions.md#form-controls: each class it names has a rule."""
+    doc = (_ROOT / "docs" / "en" / "web-extensions.md").read_text()
+    section = doc[doc.index("## Form controls") :].split("\n## ")[0]
+    classes = set(re.findall(r"\blv-[\w-]+", section))
+    assert {"lv-btn-primary", "lv-input", "lv-switch-knob"} <= classes
+    css = (_ROOT / "lovia" / "web" / "static" / "styles.css").read_text()
+    assert sorted(c for c in classes if not re.search(rf"\.{c}(?![\w-])", css)) == []
+
+
 def test_every_storage_key_starts_with_lovia() -> None:
     """stability.md: a host's sign-out clears the page's keys by that prefix."""
     web = _ROOT / "lovia" / "web"

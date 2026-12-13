@@ -128,7 +128,7 @@ export function SwitchRow({ label, hint = undefined, on, onFlip, disabled = unde
  *   className?: string, id?: string, label?: string, hidden?: boolean, disabled?: boolean }} props
  */
 export function Select(props) {
-  const { options, value, onPick, className = 'lv-dialog-input', id, label, hidden = false, disabled } = props;
+  const { options, value, onPick, className = 'lv-input', id, label, hidden = false, disabled } = props;
   return html`
     <select
       class=${className}
@@ -184,7 +184,7 @@ export function TextInput(props) {
   return html`
     <input
       ref=${props.ref}
-      class=${cls('lv-dialog-input lv-cfg-input', mono && 'lv-mono', problem && 'lv-invalid')}
+      class=${cls('lv-input lv-cfg-input', mono && 'lv-mono', problem && 'lv-invalid')}
       type=${type}
       placeholder=${placeholder}
       list=${props.list}

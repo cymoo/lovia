@@ -351,7 +351,8 @@ lovia.registerView('counter', {
 ```
 
 组件树只放在 lovia 交给你的元素里，并在清理函数里卸载。样式用你自己的类名加[设计变量](web-customizing.md#样式)
-来写——`.acme-count { border: 1px solid var(--lv-border); }`——别用页面的 `lv-` 类名，那是内部实现。
+来写——`.acme-count { border: 1px solid var(--lv-border); }`——再加上页面的[表单控件](#表单控件)；
+别用页面其余的 `lv-` 类名，那是内部实现。
 可安装扩展处于 Beta 期间，这个成员也一样：
 Preact 升大版本时它会随之变化（见[稳定性](stability.md#不作承诺)）。
 
@@ -453,6 +454,21 @@ import './main';
 
 [lovia-react](https://github.com/cymoo/lovia-react) 是完整的示例：用 Tailwind 和 shadcn/ui 写样式的
 React 视图，以及一个从 Vite 加载它们的 `--dev` 参数。
+
+## 表单控件
+
+视图里的表单可以直接用页面自己的控件，和设置页一个样子，并跟随主题和配色。这些类名和其他写进文档的接口
+一样保持稳定；页面其余的 `lv-` 类名属于内部实现。
+
+| 类名 | 用在 | 样子 |
+| --- | --- | --- |
+| `lv-btn` | `<button>` | 按钮；再加 `lv-btn-primary`（实底）、`lv-btn-danger`（红色描边）、`lv-btn-ghost`（低调）之一，`lv-btn-sm` 是小号 |
+| `lv-input` | `<input>`、`<select>`、`<textarea>` | 占满整行的输入框；select 带页面的下拉箭头 |
+| `lv-switch` | `<button type="button" role="switch" aria-checked="true">`，里面放 `<span class="lv-switch-knob"></span>` | 开关；它按 `aria-checked` 显示，切换时更新这个属性 |
+
+```html
+<input class="lv-input" placeholder="名称"> <button class="lv-btn lv-btn-primary lv-btn-sm">保存</button>
+```
 
 ## 配色
 

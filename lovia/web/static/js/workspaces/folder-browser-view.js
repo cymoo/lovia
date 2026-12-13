@@ -173,7 +173,7 @@ export function FolderBrowserView({ browser, placeholder, hidden = undefined, ex
       <input
         ref=${browser.input}
         type="text"
-        class="lv-dialog-input"
+        class="lv-input"
         placeholder=${placeholder}
         spellcheck=${false}
         autocomplete="off"

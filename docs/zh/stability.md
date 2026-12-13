@@ -43,7 +43,7 @@ HTTP 响应或 SSE 帧新增字段不算破坏性改动。有三个类的成员�
 
 **Web 页面**：[定制页面](web-customizing.md)中的这些接口：
 
-- 模板 block、`--lv-` 设计变量和整个 `window.lovia`。
+- 模板 block、`--lv-` 设计变量、[表单控件](web-extensions.md#表单控件)的类名和整个 `window.lovia`。
 - 结构性的 `data-part` 名字：`sidebar`、`sidebar-header`、`sidebar-nav`、`topbar`、
   `topbar-actions`、`transcript`、`turn`、`tool`、`composer`、`welcome`、`view`、`sessions`、
   `new-chat` 和 `language`。页面的其他 part 可能变化。
@@ -84,7 +84,7 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
 - `lovia.web` 的子模块：`lovia.web.api`、`lovia.web.config`（CLI 的模型配置）、
   `lovia.web.builder` 等。只有 `lovia.web` 本身导出的名字在承诺范围内。
 - 以 `_` 开头的名字。
-- 页面的 DOM 结构、CSS 类名、元素 id 和 JavaScript 模块（包括 `api.js`）。
+- 页面的 DOM 结构、CSS 类名（表单控件的除外）、元素 id 和 JavaScript 模块（包括 `api.js`）。
 - 结构性集合之外的 `data-part` 名字，以及页面的 i18n key 名。
 - 只服务于内置页面的路由（[HTTP API](http-api.md) 中标为 **UI 内部接口**）：`/api/config*`、
   `/api/originals*`、`/api/workspace*`、`/api/workspaces*`、`/api/sessions/associate`、

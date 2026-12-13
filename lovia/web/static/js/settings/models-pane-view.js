@@ -200,7 +200,7 @@ function RoleRow({ config, role, label, hint, empty, off }) {
         <span class="lv-settings-hint">${hint}</span>
       </span>
       <select
-        class="lv-dialog-input lv-settings-select lv-cfg-role-select"
+        class="lv-input lv-settings-select lv-cfg-role-select"
         disabled=${!config.writable}
         value=${picked ?? roleValue(config.roles[role])}
         onChange=${onChange}
@@ -320,7 +320,7 @@ function KeyField({ id, stored, draft, set }) {
         ${mode === 'edit' &&
         html`
           <input
-            class="lv-dialog-input lv-cfg-input"
+            class="lv-input lv-cfg-input"
             type="password"
             placeholder="sk-xxx"
             id=${id}
@@ -354,7 +354,7 @@ function ExtraBody({ id, draft, set, area }) {
       <div class="lv-cfg-extra">
         <textarea
           ref=${area}
-          class=${cls('lv-dialog-input lv-cfg-input lv-mono', invalid && 'lv-invalid')}
+          class=${cls('lv-input lv-cfg-input lv-mono', invalid && 'lv-invalid')}
           spellcheck=${false}
           placeholder="{ }"
           rows=${extraRows(draft.extra)}

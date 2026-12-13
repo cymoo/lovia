@@ -37,7 +37,7 @@ pytestmark = pytest.mark.browser
 EVERY_TAB = [
     "General",
     "Appearance",
-    "Memory",
+    "Extensions",
     "|",
     "Models",
     "Assistant",
@@ -45,7 +45,7 @@ EVERY_TAB = [
     "MCP",
     "Web search",
     "Voice input",
-    "Extensions",
+    "Memory",
     "|",
     "About",
 ]

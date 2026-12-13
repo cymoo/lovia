@@ -30,17 +30,22 @@ from ._settings_site import (
 pytestmark = pytest.mark.browser
 
 
-def _row(ext: str, status: str = "running") -> dict[str, Any]:
+def _row(ext: str, status: str = "running", description: str = "") -> dict[str, Any]:
     return {
         "id": ext,
         "version": "0.1.0",
+        "description": description,
         "source": "gh",
         "status": status,
         "error": None,
     }
 
 
-ROWS = [_row("notify"), _row("no-page"), _row("later", "pending")]
+ROWS = [
+    _row("notify", description="Phone notifications"),
+    _row("no-page"),
+    _row("later", "pending"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -84,3 +89,33 @@ def test_open_leaves_settings_for_the_extensions_own_view(
     expect(dialog(page)).to_be_hidden()
     expect(page.get_by_text("page of notify")).to_be_visible()
     assert "view=notify" in page.url
+
+
+def test_a_row_says_what_it_is_and_official_ones_install_from_their_folder(
+    page: Any, site: Site
+) -> None:
+    asked: list[str] = []
+
+    def resolve(route: Any) -> None:
+        asked.append(route.request.post_data_json["source"])
+        route.fulfill(json={"source": asked[-1]})
+
+    page.route("**/api/extensions/resolve", resolve)
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    meta = row(page, "notify").locator(".lv-model-row-meta")
+    expect(meta).to_have_text("Phone notifications")
+    expect(meta).to_have_attribute("title", "gh")  # where it came from, on hover
+    # Without a description, the source as before.
+    expect(row(page, "no-page").locator(".lv-model-row-meta")).to_have_text("gh")
+
+    official = pane(page).locator(".lv-ext-official")
+    expect(official.locator("[data-official]")).to_have_count(7)
+    expect(official.locator('[data-official="notify"]')).to_have_count(0)  # installed
+    todos = official.locator('[data-official="todos"]')
+    expect(todos).to_contain_text("To-dos")
+    todos.get_by_role("button", name="Install").click()
+    folder = "https://github.com/cymoo/lovia-extensions/tree/main/todos"
+    # The same confirmation as a typed source, before anything is downloaded.
+    expect(page.get_by_text(folder)).to_be_visible()
+    assert asked == [folder]

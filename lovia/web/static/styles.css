@@ -9243,6 +9243,9 @@ body > .lv-toast-container {
 .lv-ext-list {
   margin-top: 16px;
 }
+.lv-ext-heading + .lv-ext-list {
+  margin-top: 0;
+}
 /* A row opens nothing: its actions are the menu's. */
 .lv-ext-row,
 .lv-ext-row:hover {
@@ -9276,6 +9279,11 @@ body > .lv-toast-container {
 }
 .lv-ext-reason {
   color: var(--lv-danger);
+}
+/* What it is, in words: not a path. */
+.lv-model-row-meta.lv-ext-about {
+  font-family: inherit;
+  font-size: 12.5px;
 }
 .lv-dialog-body .lv-ext-ask {
   font-weight: 600;
@@ -9390,7 +9398,8 @@ body > .lv-toast-container {
 }
 /* A project's scope has two groups: the servers that came with it, then
    the added ones. */
-.lv-mcp-heading {
+.lv-mcp-heading,
+.lv-ext-heading {
   margin: 18px 0 6px;
   font-size: 12px;
   font-weight: 600;

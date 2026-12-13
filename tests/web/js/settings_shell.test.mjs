@@ -15,9 +15,9 @@ import {
 } from '../../../lovia/web/static/js/settings/settings-model.js';
 
 test('every tab in three groups where Settings edits the config', () => {
-  assert.deepEqual(tabGroups({ memory: true, models: true, configure: true }), [
-    ['general', 'appearance', 'memory'],
-    ['models', 'assistant', 'skills', 'mcp', 'search', 'voice'],
+  assert.deepEqual(tabGroups({ memory: true, models: true, configure: true, extensions: true }), [
+    ['general', 'appearance', 'extensions'],
+    ['models', 'assistant', 'skills', 'mcp', 'search', 'voice', 'memory'],
     ['about'],
   ]);
 });
@@ -39,11 +39,7 @@ test("where Settings configures the models only: Models, none of the assistant's
     ['models'],
     ['about'],
   ]);
-  assert.deepEqual(tabGroups({ memory: true, models: true, configure: false })[0], [
-    'general',
-    'appearance',
-    'memory',
-  ]);
+  assert.deepEqual(tabGroups({ memory: true, models: true, configure: false })[1], ['models', 'memory']);
 });
 
 test('a tab is named by its i18n key', () => {

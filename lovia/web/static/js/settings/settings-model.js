@@ -2,21 +2,22 @@
 // offers and the one it opens on, and what General's rows show.
 
 /**
- * The tabs' ids in their groups. This browser's (Memory when the assistant
- * has one); the server's, only where Settings edits its config, what the
- * assistant runs on first (nothing works without a model): Models where
- * Settings configures the models, the rest where it configures the assistant
- * too, Extensions last where the server installs them; then About.
+ * The tabs' ids in their groups, the most used first: General, Appearance,
+ * and Extensions where the server installs them; then what the assistant
+ * runs on, only where Settings edits the config (nothing works without a
+ * model): Models where Settings configures the models, the rest where it
+ * configures the assistant too, Memory last (when the assistant has one);
+ * then About.
  * @param {{ memory: boolean, models: boolean, configure: boolean, extensions?: boolean }} has
  * @returns {string[][]}
  */
 export function tabGroups({ memory, models, configure, extensions = false }) {
   return [
-    ['general', 'appearance', ...(memory ? ['memory'] : [])],
+    ['general', 'appearance', ...(extensions ? ['extensions'] : [])],
     [
       ...(models ? ['models'] : []),
       ...(configure ? ['assistant', 'skills', 'mcp', 'search', 'voice'] : []),
-      ...(extensions ? ['extensions'] : []),
+      ...(memory ? ['memory'] : []),
     ],
     ['about'],
   ].filter((g) => g.length);

@@ -103,7 +103,7 @@ Bridge(api, data, send, *, partials=False, interim=True, typed=False)
 | `await post(peer, out)` | 把你自己的东西经 `send` 发出去，和其它内容保持顺序；返回 `send` 的返回值，抛出它抛出的异常 |
 | `peer_of(session_id)` · `chat_of(peer)` | lovia 对话对应的对端，对端对应的对话；没有时是 `None` |
 | `await forget(peer=None)` | 丢掉一个对端，或者全部：登出。对话仍留在 lovia 里 |
-| `await folders()` | 对话可以工作的目录，和页面上列的一样：`Folder(root, name, default)`，`default` 表示服务器自己的目录。对话不能选目录的服务器上为空 |
+| `await folders()` | 对话可以工作的目录，和页面上列的一样：`Folder(root, name, kind)`，`kind` 是 `"default"`（服务器自己的目录）、`"general"`（页面上不属于任何项目的对话所在的目录）或 `"added"`（页面上添加的项目）。对话不能选目录的服务器上为空 |
 | `folder` · `await set_folder(root)` | 对端接下来的对话（第一个，或 `/new` 之后的）在哪个目录工作：某个 `Folder.root`，`None` 表示服务器自己的目录。已有对话留在开始时的目录；不在列表里的目录抛 `UserError` |
 | `watching` | 是否正在读服务的生命周期事件 |
 

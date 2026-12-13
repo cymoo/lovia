@@ -185,8 +185,10 @@ class Folder:
     root: str
     """What :meth:`Bridge.set_folder` takes: a path, or a remote location's key."""
     name: str
-    default: bool = False
-    """The server's own: where chats work when no folder is set."""
+    kind: Literal["default", "general", "added"] = "added"
+    """``default``: the server's own, where chats work when no folder is set;
+    ``general``: the page's catch-all for chats of no project; ``added``: a
+    project someone added on the page."""
 
 
 Send = Callable[[str, Any], Awaitable[Any]]
@@ -483,7 +485,7 @@ class Bridge:
         if res.status_code >= 400:
             return []
         return [
-            Folder(str(item["root"]), str(item["name"]), item.get("kind") == "default")
+            Folder(str(item["root"]), str(item["name"]), item.get("kind") or "added")
             for item in res.json().get("workspaces") or []
         ]
 
@@ -497,7 +499,7 @@ class Bridge:
                     f"{root!r} is not a folder a chat may work in",
                     hint="pick one of Bridge.folders(); add others on the page",
                 )
-            if found.default:
+            if found.kind == "default":
                 root = None
         self._folder = root
         self._save()

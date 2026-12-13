@@ -116,7 +116,7 @@ Bridge(api, data, send, *, partials=False, interim=True, typed=False)
 | `await post(peer, out)` | Send something of your own through `send`, in order with the rest; returns what `send` returned, raises what it raised |
 | `peer_of(session_id)` · `chat_of(peer)` | The peer of a lovia chat, and the chat of a peer; `None` when there is none |
 | `await forget(peer=None)` | Drop a peer, or all of them: a logout. The chats stay in lovia |
-| `await folders()` | The folders a chat may work in, as the page lists them: `Folder(root, name, default)`, `default` the server's own. Empty on a server whose chats don't pick one |
+| `await folders()` | The folders a chat may work in, as the page lists them: `Folder(root, name, kind)`, `kind` one of `"default"` (the server's own), `"general"` (the page's folder for chats of no project) and `"added"` (a project added on the page). Empty on a server whose chats don't pick one |
 | `folder` · `await set_folder(root)` | Where the peers' next chats (their first, or after `/new`) work: a `Folder.root`, or `None` for the server's own. A chat keeps the folder it started in; another root raises `UserError` |
 | `watching` | Whether the server's lifecycle events are being read |
 

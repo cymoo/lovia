@@ -450,7 +450,7 @@ async def test_new_chats_work_in_the_folder_set(
     )
     assert res.status_code == 200, res.text
     folders = await bridge.folders()
-    own = next(f for f in folders if f.default)
+    own = next(f for f in folders if f.kind == "default")
     other = next(f for f in folders if f.name == "other")
     assert bridge.folder is None
     with pytest.raises(UserError):  # only what the page offers

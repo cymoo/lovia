@@ -182,7 +182,11 @@ def test_installs_wait_their_turn_and_the_rest_stays_usable(
         restart_note(page).get_by_role("button")
     ).to_be_disabled()  # not while pip writes
 
-    held[0].fulfill(status=201, json=_row("todos", "pending"))
+    # Snake's turn: its request goes once todos' answer is in.
+    with page.expect_request(
+        lambda r: r.method == "POST" and "snake" in r.url + (r.post_data or "")
+    ):
+        held[0].fulfill(status=201, json=_row("todos", "pending"))
     expect(snake.locator(".lv-ext-doing")).to_have_text("Installing…")
     expect(todos.locator(".lv-ext-doing")).to_have_count(0)
     assert [r.request.post_data_json["source"] for r in held] == [

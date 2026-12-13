@@ -225,9 +225,11 @@ def test_undo_puts_the_files_back_and_redo_brings_the_edits_again(
     page.locator(".lv-toast").get_by_role("button", name="Redo").click()
     expect(page.locator(STATS)).to_have_text(["+1−1", "+1"])
     assert (site.ws / d / "a.txt").read_text() == "uno\n"
-    # Undo from the viewer: the card says so too.
+    # The row opens this reply's change; put back from there, the card says
+    # so too.
     page.locator(PATHS).first.click()
-    page.locator(".lv-files-undo").click()
+    bar = page.locator(".lv-files-version-bar")
+    bar.get_by_role("button", name="Restore to before").click()
     expect(page.locator(STATS)).to_have_text(["+1"])
     assert (site.ws / d / "a.txt").read_text() == "one\n"
 

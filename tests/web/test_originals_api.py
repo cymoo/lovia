@@ -281,6 +281,24 @@ def test_diff_against_the_file_now(served: Any) -> None:
     assert "-two\n+three" in body["diff"]
 
 
+def test_diff_to_a_later_version_is_one_messages_change(served: Any) -> None:
+    # What a message changed runs to what the next one found, however the
+    # file moved on since.
+    s = served()
+    first = s.keep("a.txt", b"one\ntwo\n", turn="r:0")
+    second = s.keep("a.txt", b"one\ntwo\nthree\n", turn="r:1")
+    (s.ws / "a.txt").write_text("one\nthree\nfour\n")
+    diff = s.get("diff", "a.txt", first, end=second.id).json()["diff"]
+    assert "+three" in diff and "four" not in diff and "-two" not in diff
+    assert s.get("diff", "a.txt", second, end=second.id).json()["diff"] == ""
+    # The next message found the file gone: every line went.
+    gone = s.keep("a.txt", None, turn="r:2", existed=False)
+    assert "-three" in s.get("diff", "a.txt", second, end=gone.id).json()["diff"]
+    assert _code(s.get("diff", "a.txt", first, end=Version().id)) == (
+        "version_not_found"
+    )
+
+
 @pytest.mark.parametrize(
     "old, new, lines",
     [

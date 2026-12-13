@@ -10,7 +10,8 @@
 // Each row's "+12 −3" is what this reply changed: from the version of the
 // file its message kept before first writing it (file originals) to the one
 // the chat's next message kept, else to the file now (`replySpan`; POST
-// /api/originals/counts, asked once for every card on screen). Undo is the
+// /api/originals/counts, asked once for every card on screen), and a row
+// opens on that same change, not on all the chat did to the file. Undo is the
 // latest card's alone — which runs to the file now — and puts back that
 // same version: an older reply's change has later ones on top of it. A row with no counts (binary, too
 // big, no version kept) shows none. Without originals the rows are the Files
@@ -25,13 +26,12 @@ import { store } from '../core/store.js';
 import { scopeRoot } from '../core/workspaces.js';
 import { iconName } from '../files/files-list.js';
 import {
-  baseline,
-  collapseVersions,
   findEntry,
   forgetEntries,
   loadEntries,
   noteRestored,
   originalsOn,
+  spanEnd,
 } from '../files/viewer/originals.js';
 import { glyph } from '../ui/glyph.js';
 import { html } from '../ui/preact-html.js';
@@ -61,7 +61,7 @@ const _cards = new Set();
 let _latest = null;
 /** @type {WeakMap<Element, Map<string, Count>>} each card's counts, by path */
 let _counts = new WeakMap();
-/** @type {WeakMap<Element, Map<string, string>>} the version a card's row opens on, by path */
+/** @type {WeakMap<Element, Map<string, string>>} the version a card's row opens on — where its reply's change starts — by path */
 let _opens = new WeakMap();
 /** Some went uncounted, out of the read budget: a sum would mislead. */
 let _uncounted = false;
@@ -237,11 +237,9 @@ async function countReplies(chat) {
       }
       const at = /** @type {number} */ (asked.get(spelled));
       rows.push({ bubble, path, key: entry.key, span, at, sure: !!ref });
-      const vid = openOn(entry.versions, span);
-      if (vid) {
-        const opens = fresh.opens.get(bubble) ?? new Map();
-        fresh.opens.set(bubble, opens.set(path, vid));
-      }
+      // The row opens on what it counts: this reply's change.
+      const opens = fresh.opens.get(bubble) ?? new Map();
+      fresh.opens.set(bubble, opens.set(path, span.start.id));
     }
   }
   /** @type {{ counts: (Count | null)[], uncounted?: boolean }} */
@@ -379,23 +377,7 @@ export function replySpan(versions, ref) {
   else for (let i = 0; i < turns.length; i++) if (!turns[i].task) at = i;
   if (at < 0) return null;
   const start = turns[at];
-  return { start, end: turns.slice(at + 1).find((v) => v.task === start.task) ?? null };
-}
-
-/**
- * The version a row opens the viewer on, against the file now: the reply's
- * start, when an earlier message changed the file too — else none, as the
- * viewer's own baseline is that same start.
- * @param {Version[]} versions
- * @param {Span} span
- * @returns {string | null}
- */
-export function openOn(versions, { start }) {
-  if (!start.existed || !start.kept) return null;
-  const items = collapseVersions(versions);
-  const first = baseline(items);
-  const same = items.find((i) => i.ids.includes(start.id));
-  return first && same?.ids.includes(first.id) ? null : start.id;
+  return { start, end: spanEnd(versions, start) };
 }
 
 /**
@@ -586,7 +568,11 @@ function Card({ paths, label, rows, opens, uncounted, undo }) {
     <button
       type="button"
       class="lv-changed-view"
-      onClick=${() => store.emit('open-workspace-changes')}
+      onClick=${() =>
+        // One file: its change is all there is to view, and what the count is of.
+        paths.length === 1 && opens.has(paths[0])
+          ? openPath(paths[0], opens.get(paths[0]))
+          : store.emit('open-workspace-changes')}
     >
       ${t('changed.view')}
       ${!uncounted && html`<${Stat} ...${lineTotals(paths, rows)} />`}
@@ -615,9 +601,18 @@ export function splitPath(path) {
 }
 
 /**
+ * Open `path` in the Files panel on its change: the reply's own, which
+ * starts at version `vid` — without one (no versions kept), the chat's.
+ * @param {string} path
+ * @param {string | undefined} vid
+ */
+const openPath = (path, vid) =>
+  store.emit('open-workspace-file', { path, view: 'diff', vid, span: !!vid });
+
+/**
  * One path: its kind's icon, its name (with the folders `label` needs to
  * tell it apart; the whole path on hover) and its counts; a click opens it
- * — on its change, when it has one: from `vid` (`openOn`), when given.
+ * on the change those count (`openPath`).
  * @param {{ path: string, label: string, row: Count | undefined, vid?: string }} props
  */
 function PathButton({ path, label, row, vid }) {
@@ -635,7 +630,7 @@ function PathButton({ path, label, row, vid }) {
       data-focus=${`path:${path}`}
       title=${path}
       aria-label=${name}
-      onClick=${() => store.emit('open-workspace-file', { path, view: 'diff', vid })}
+      onClick=${() => openPath(path, vid)}
     >
       ${glyph(iconName({ path, is_dir: false }, false), 14)}
       <span class="lv-changed-label">

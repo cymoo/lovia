@@ -6840,7 +6840,7 @@ body.lv-files-resizing {
 .lv-files-viewer-actions .lv-files-overflow {
   display: none;
 }
-/* Versions and expand fold only when the panel is narrower than it opens. */
+/* Expand folds only when the panel is narrower than it opens. */
 @container (min-width: 380px) {
   .lv-files-viewer-actions .lv-files-overflow.lv-files-fold-late:not(.lv-hidden) {
     display: inline-flex;

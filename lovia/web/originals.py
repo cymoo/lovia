@@ -1498,13 +1498,22 @@ def build_originals_router(store: Originals, deps: "RouterDeps") -> APIRouter:
         session_id: str = Query(..., min_length=1, max_length=200),
         key: str = Query(..., min_length=1, max_length=64),
         version: str = Query(..., min_length=1, max_length=64),
+        end: str | None = Query(None, min_length=1, max_length=64),
     ) -> WorkspaceDiff:
-        """The version against the file as it is now, unified: ``binary``
+        """The version against the file as it is now — or against the later
+        version ``end``: what one message changed — unified: ``binary``
         when either side is not UTF-8, ``truncated`` (and no diff) when
         either is over 1 MB or 20,000 lines."""
         chat, agent_key = await top(session_id)
         entry, v = await version_of(chat, key, version)
         old = await content(chat, v)
+        if end is not None:
+            _, to = await version_of(chat, key, end)
+            # A file that was gone by then: every line went.
+            new = await content(chat, to) if to.existed else b""
+            if new == old:
+                return WorkspaceDiff(path=entry.path, diff="")
+            return await asyncio.to_thread(_unified, entry.path, old, new)
         cfg = workspace(agent_key, entry.workspace, await mode_of(chat))
         async with _view(cfg) as files:
             await _must_read(files, entry.path)

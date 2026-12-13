@@ -21,8 +21,9 @@ lovia starts by itself in that chat (a schedule, a task's report) are relayed
 too. The peer's chats and the open :class:`Ask`\\ s are kept in
 ``<data>/bridge.json``, so both outlive a restart.
 
-It is a client of the public HTTP API and nothing more: any
-``httpx.AsyncClient`` signed in to a lovia server will do.
+It is a client of the HTTP API and nothing more: any ``httpx.AsyncClient``
+signed in to a lovia server will do. (:meth:`Bridge.folders` reads the
+page's own ``/api/workspaces``: keep the server's lovia and this one the same.)
 """
 
 from __future__ import annotations
@@ -175,6 +176,17 @@ class Typing:
     Sent outside the peer's order: it may arrive during another ``send``."""
 
     on: bool
+
+
+@dataclass(frozen=True)
+class Folder:
+    """A directory the peers' chats may work in, as the page lists it."""
+
+    root: str
+    """What :meth:`Bridge.set_folder` takes: a path, or a remote location's key."""
+    name: str
+    default: bool = False
+    """The server's own: where chats work when no folder is set."""
 
 
 Send = Callable[[str, Any], Awaitable[Any]]
@@ -349,9 +361,15 @@ class Bridge:
         doc = _read(self._path)
         #: peer → the lovia chat it talks in.
         self._chats: dict[str, str] = dict(doc.get("chats") or {})
-        #: peer → the ``workspace_mode``/``workspace_root`` its chat is made
-        #: with: those of the chat before it, kept across ``/new``.
-        self._carried: dict[str, dict[str, str]] = dict(doc.get("carried") or {})
+        #: peer → the ``workspace_mode`` its chat is made with: that of the
+        #: chat before it, kept across ``/new``. (A folder carried by an
+        #: older version is dropped: :attr:`folder` decides that now.)
+        self._carried: dict[str, dict[str, str]] = {
+            peer: {"workspace_mode": kept["workspace_mode"]}
+            for peer, kept in (doc.get("carried") or {}).items()
+            if kept.get("workspace_mode")
+        }
+        self._folder: str | None = doc.get("folder") or None
         self._asks: dict[str, dict[str, Any]] = dict(doc.get("asks") or {})
         self._peers: dict[str, _Peer] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -391,7 +409,12 @@ class Bridge:
     def _save(self) -> None:
         _write(
             self._path,
-            {"chats": self._chats, "carried": self._carried, "asks": self._asks},
+            {
+                "chats": self._chats,
+                "carried": self._carried,
+                "asks": self._asks,
+                "folder": self._folder,
+            },
         )
 
     async def _watch(self) -> None:
@@ -444,6 +467,40 @@ class Bridge:
     def chat_of(self, peer: str) -> str | None:
         """The lovia chat ``peer`` talks in; ``None`` before its first message."""
         return self._chats.get(peer)
+
+    # -------------------------------------------------------------- folder -
+
+    @property
+    def folder(self) -> str | None:
+        """Where the peers' new chats work (a :attr:`Folder.root`); ``None``:
+        the server's default. A chat keeps the folder it started in."""
+        return self._folder
+
+    async def folders(self) -> list[Folder]:
+        """The folders :meth:`set_folder` takes: those the page offers a new
+        chat. Empty on a server whose chats don't pick one."""
+        res = await self._api.get("/api/workspaces")
+        if res.status_code >= 400:
+            return []
+        return [
+            Folder(str(item["root"]), str(item["name"]), item.get("kind") == "default")
+            for item in res.json().get("workspaces") or []
+        ]
+
+    async def set_folder(self, root: str | None) -> None:
+        """Make the peers' next chats (their first, or after ``/new``) work in
+        ``root``, one of :meth:`folders`; ``None`` for the server's default."""
+        if root is not None:
+            found = next((f for f in await self.folders() if f.root == root), None)
+            if found is None:
+                raise UserError(
+                    f"{root!r} is not a folder a chat may work in",
+                    hint="pick one of Bridge.folders(); add others on the page",
+                )
+            if found.default:
+                root = None
+        self._folder = root
+        self._save()
 
     def _peer(self, peer_id: str) -> _Peer:
         peer = self._peers.get(peer_id)
@@ -631,6 +688,8 @@ class Bridge:
                 await asyncio.wait_for(asyncio.shield(follower), 10)
         # Read by lovia only when this message makes the chat; ignored after.
         body.update(self._carried.get(peer.id, {}))
+        if self._folder is not None:
+            body["workspace_root"] = self._folder
         peer.told = []
         self._follow(peer, session_id, "/api/chat/stream", {"json": body})
 
@@ -1129,22 +1188,18 @@ class Bridge:
     async def _new_chat(self, peer: _Peer) -> None:
         await self._forget_follower(peer)
         old = self._chats.get(peer.id)
-        # The new chat works where the old one did, as freely: a mode set on
-        # the page once holds for every chat of the peer's after it.
-        settings: dict[str, str] = {}
+        # The new chat works as freely as the old one: a mode set on the page
+        # once holds for every chat of the peer's after it. (Where is the
+        # bridge's folder.)
+        mode = ""
         if old is not None:
             with suppress(httpx.HTTPError, ValueError):
                 res = await self._api.get(f"/api/sessions/{old}")
                 if res.status_code < 400:
-                    found = res.json()
-                    settings = {
-                        name: found[name]
-                        for name in ("workspace_mode", "workspace_root")
-                        if found.get(name)
-                    }
+                    mode = str(res.json().get("workspace_mode") or "")
         self._chats[peer.id] = uuid.uuid4().hex
-        if settings:
-            self._carried[peer.id] = settings
+        if mode:
+            self._carried[peer.id] = {"workspace_mode": mode}
         else:
             self._carried.pop(peer.id, None)
         peer.run_id, peer.told = "", []
@@ -1164,4 +1219,4 @@ class Bridge:
         self._notice(peer, "stopped" if live else "idle")
 
 
-__all__ = ["Ask", "Bridge", "File", "Notice", "Send", "Text", "Typing"]
+__all__ = ["Ask", "Bridge", "File", "Folder", "Notice", "Send", "Text", "Typing"]

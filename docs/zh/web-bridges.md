@@ -8,7 +8,8 @@
 
 - 每个对端（peer）同一时间在一个 lovia 对话里；一条消息开始一次运行，或者引导正在进行的那次；
 - 助手的每一轮回答、审批请求和 `ask_human` 提问都发回去，各一次，不管其间连接断过没有；
-- `/new` 开新对话，沿用上一个对话的目录和权限模式；`/stop` 停止运行；
+- `/new` 开新对话，沿用上一个对话的权限模式；`/stop` 停止运行；
+- 新对话在桥接设定的目录里工作，可选的是页面上列出的那些；没设定时用服务器自己的目录；
 - 文件变成附件；服务端配置了[语音输入](web-ui.md#语音输入)时，语音消息转成文字；
 - lovia 自己在这个对话里启动的运行（定时任务、后台任务的报告）也会转发；
 - 对端的对话和还没关闭的请求在重启后仍然有效。
@@ -102,6 +103,8 @@ Bridge(api, data, send, *, partials=False, interim=True, typed=False)
 | `await post(peer, out)` | 把你自己的东西经 `send` 发出去，和其它内容保持顺序；返回 `send` 的返回值，抛出它抛出的异常 |
 | `peer_of(session_id)` · `chat_of(peer)` | lovia 对话对应的对端，对端对应的对话；没有时是 `None` |
 | `await forget(peer=None)` | 丢掉一个对端，或者全部：登出。对话仍留在 lovia 里 |
+| `await folders()` | 对话可以工作的目录，和页面上列的一样：`Folder(root, name, default)`，`default` 表示服务器自己的目录。对话不能选目录的服务器上为空 |
+| `folder` · `await set_folder(root)` | 对端接下来的对话（第一个，或 `/new` 之后的）在哪个目录工作：某个 `Folder.root`，`None` 表示服务器自己的目录。已有对话留在开始时的目录；不在列表里的目录抛 `UserError` |
 | `watching` | 是否正在读服务的生命周期事件 |
 
 整条文字是 `/new` 或 `/stop` 时，`receive` 把它当命令；应用自己的后缀（`/stop@my_bot`）先去掉。应用有真正的斜杠

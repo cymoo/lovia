@@ -12,8 +12,10 @@ what goes back. Everything between is the same, and `lovia.web.bridge` does it:
   steers the one that is live;
 - the assistant's turns, its approval requests and its `ask_human` questions
   go back, once each, whatever the connection did meanwhile;
-- `/new` opens another chat, with the folder and permission mode of the one
-  before; `/stop` stops the run;
+- `/new` opens another chat, with the permission mode of the one before;
+  `/stop` stops the run;
+- new chats work in the bridge's folder, one the page lists: the server's
+  own until you set another;
 - files become attachments, and a voice note becomes text when the server
   [transcribes](web-ui.md#voice-input);
 - runs lovia starts by itself in the chat — a schedule, a background task's
@@ -114,6 +116,8 @@ Bridge(api, data, send, *, partials=False, interim=True, typed=False)
 | `await post(peer, out)` | Send something of your own through `send`, in order with the rest; returns what `send` returned, raises what it raised |
 | `peer_of(session_id)` · `chat_of(peer)` | The peer of a lovia chat, and the chat of a peer; `None` when there is none |
 | `await forget(peer=None)` | Drop a peer, or all of them: a logout. The chats stay in lovia |
+| `await folders()` | The folders a chat may work in, as the page lists them: `Folder(root, name, default)`, `default` the server's own. Empty on a server whose chats don't pick one |
+| `folder` · `await set_folder(root)` | Where the peers' next chats (their first, or after `/new`) work: a `Folder.root`, or `None` for the server's own. A chat keeps the folder it started in; another root raises `UserError` |
 | `watching` | Whether the server's lifecycle events are being read |
 
 `receive` reads `/new` and `/stop` as commands when they are the whole text;

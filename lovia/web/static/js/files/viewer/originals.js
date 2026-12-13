@@ -292,7 +292,10 @@ export function versionName(items, ver) {
  * @returns {{ turns: Version[], states: Version[] }}
  */
 export function menuVersions(items, versions) {
-  const turns = items.filter((i) => i.turn).map((i) => i.version);
+  // Every message's own record, not the folded rows: two that began from
+  // the same content (the first changed nothing, or was put back by hand)
+  // are two changes still.
+  const turns = versions.filter((v) => v.kind === 'before_turn');
   const newest = [...versions].reverse().find((v) => v.kind === 'before_restore');
   const row = newest ? items.find((i) => i.ids.includes(newest.id)) : null;
   const last = row && !row.turn ? row.version : null;
@@ -326,7 +329,7 @@ export function turnLabel(ver, n) {
   if (ver.task) parts.push(t('files.byTask'));
   if (!ver.existed) parts.push(t('originals.made'));
   else if (!ver.kept) parts.push(t('originals.unkept'));
-  else if (n?.added || n?.removed) parts.push(statText(n));
+  if ((ver.kept || !ver.existed) && (n?.added || n?.removed)) parts.push(statText(n));
   return parts.join(' · ');
 }
 
@@ -584,9 +587,17 @@ export async function openPicker(anchor, { lastCommit, total }) {
   const o = viewing()?.orig;
   if (!o || !hooks) return;
   const { changed, now } = hooks;
-  const { turns, states } = menuVersions(o.items, o.entry.versions);
-  const counts = turns.length ? await turnCounts(o, turns) : [];
+  const menus = menuVersions(o.items, o.entry.versions);
+  const states = menus.states;
+  const every = menus.turns.length ? await turnCounts(o, menus.turns) : [];
   if (viewing()?.orig !== o) return; // another file, or this one read anew, meanwhile
+  // A message that kept a version and changed nothing (an edit that found
+  // no match) has no row — unless it is the one picked.
+  const rows = menus.turns
+    .map((version, i) => ({ version, n: every[i] }))
+    .filter(({ version: v, n }) => !n || n.added || n.removed || (o.span && v.id === o.vid));
+  const turns = rows.map((r) => r.version);
+  const counts = rows.map((r) => r.n);
   const pick = (/** @type {string | null} */ vid, span = false) => () => {
     if (o.vid === vid && !!o.span === span) return;
     o.vid = vid;

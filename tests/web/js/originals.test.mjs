@@ -162,7 +162,7 @@ test('a message’s row: when, its words, what it changed', () => {
   assert.match(turnLabel(v, null), / · fix typos$/);
   assert.match(turnLabel(ver({ label: '' }), null), / · originals\.aMessage$/);
   assert.match(turnLabel(ver({ task: true }), null), / · files\.byTask$/);
-  assert.match(turnLabel(ver({ existed: false, kept: false }), { added: 5 }), / · originals\.made$/);
+  assert.match(turnLabel(ver({ existed: false, kept: false }), { added: 5 }), / · originals\.made · \+5$/);
   assert.equal(versionNote([], v, true), 'originals.changeOf');
   assert.equal(versionNote([], ver({ label: '' }), true), 'originals.changeOfMessage');
 });
@@ -198,6 +198,9 @@ test('messages that brought earlier content back keep their rows', () => {
   const a2 = ver({ sha: 'a' });
   const vs = [a, b, a2];
   assert.equal(menuVersions(collapseVersions(vs), vs).turns.length, 3);
+  // Two in a row that began from the same content are two messages still.
+  const twice = [a, ver({ sha: 'a' })];
+  assert.equal(menuVersions(collapseVersions(twice), twice).turns.length, 2);
 });
 
 test('names: the first is the original, later ones name their message', () => {

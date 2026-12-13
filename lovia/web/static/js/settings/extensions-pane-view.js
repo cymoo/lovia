@@ -8,12 +8,28 @@ import { api } from '../core/api.js';
 import { currentLang, t } from '../core/i18n.js';
 import { hasView, openView } from '../core/views.js';
 import { confirmDialog, showDialog } from '../ui/dialog.js';
-import { Notice, TextInput, cls, message } from '../ui/form-view.js';
+import { TextInput, cls, message } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { openMenu } from '../ui/menu.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
-import { about, canOpen, metaLine, notInstalled, pill, restartOwed, rowActions } from './extensions-pane.js';
+import {
+  RESTARTED_KEY,
+  about,
+  canOpen,
+  metaLine,
+  notInstalled,
+  pill,
+  restartOwed,
+  restarted,
+  rowActions,
+} from './extensions-pane.js';
+
+// How often the list is read while the server restarts, and for how long.
+const RESTART_POLL_MS = 500;
+const RESTART_WAIT_MS = 60_000;
+/** The note's line: before the restart, during it, and when the server never answered again. */
+const RESTART_LINES = { '': 'ext.restartNote', going: 'ext.restarting', failed: 'ext.restartFailed' };
 
 /** @typedef {import('./extensions-pane.js').ExtensionRow} ExtensionRow */
 /** @typedef {import('./extensions-pane.js').OfficialExtension} OfficialExtension */
@@ -125,6 +141,34 @@ function ExtensionsPane() {
     if (sure) await run({ key: 'ext.removing', id: row.id }, () => api.removeExtension(row.id), 'ext.removedToast');
   };
 
+  // The restart: not asked, under way, or the server never answered again.
+  const [restart, setRestart] = useState(/** @type {'' | 'going' | 'failed'} */ (''));
+  const off = !!busy || restart === 'going';
+  const restartNow = async () => {
+    // A run suspended on a card is not cut: it waits as it did.
+    const running = (await api.listRuns().catch(() => [])).filter((/** @type {any} */ r) => r.status !== 'waiting');
+    if (running.length && !(await confirmDialog(t('ext.restartAsk'), { confirm: t('ext.restart') }))) return;
+    setError('');
+    setRestart('going');
+    try {
+      await api.restartExtensions();
+    } catch (err) {
+      setRestart('');
+      setError(message(err));
+      return;
+    }
+    const until = Date.now() + RESTART_WAIT_MS;
+    while (Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
+      if (!restarted(await api.listExtensions().catch(() => null))) continue;
+      // An extension's page script loads when the page does.
+      sessionStorage.setItem(RESTARTED_KEY, '1');
+      location.reload();
+      return;
+    }
+    setRestart('failed');
+  };
+
   if (view.name === 'loading') return html`<div class="lv-cfg-hint">…</div>`;
   if (view.name === 'failed') return html`<div class="lv-cfg-error">${view.error}</div>`;
   const { rows } = view;
@@ -135,7 +179,27 @@ function ExtensionsPane() {
       <span class="lv-badge lv-badge-plain" title=${t('ext.betaNote')}>${t('ext.beta')}</span>
     </div>
     <div class="lv-cfg-hint lv-ext-beta">${t('ext.betaNote')}</div>
-    ${restartOwed(rows) && html`<${Notice} text=${t('ext.restartNote')} />`}
+    ${restartOwed(rows) &&
+    html`
+      <div
+        class=${cls('lv-cfg-notice lv-ext-restart', restart === 'failed' && 'lv-ext-restart-failed')}
+        role=${restart === 'failed' ? 'alert' : 'note'}
+      >
+        <span>${t(RESTART_LINES[restart])}</span>
+        ${restart !== 'failed' &&
+        html`
+          <button
+            class="lv-btn lv-btn-sm"
+            type="button"
+            disabled=${off}
+            style=${restart ? 'visibility: hidden' /* the note keeps its height */ : ''}
+            onClick=${() => void restartNow()}
+          >
+            ${t('ext.restart')}
+          </button>
+        `}
+      </div>
+    `}
     <div class="lv-skills-add lv-ext-add">
       <${TextInput}
         ref=${input}
@@ -143,7 +207,7 @@ function ExtensionsPane() {
         placeholder=${t('ext.placeholder')}
         value=${source}
         onValue=${setSource}
-        disabled=${!!busy}
+        disabled=${off}
         onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
           if (e.key !== 'Enter') return;
           e.preventDefault();
@@ -153,7 +217,7 @@ function ExtensionsPane() {
       <button
         class="lv-btn lv-btn-sm"
         type="button"
-        disabled=${!!busy}
+        disabled=${off}
         onClick=${() => void add()}
       >
         ${t('ext.add')}
@@ -170,7 +234,7 @@ function ExtensionsPane() {
             key=${row.id}
             row=${row}
             doing=${busy?.id === row.id ? t(busy.key) : ''}
-            off=${!!busy}
+            off=${off}
             onUpdate=${() => void update(row)}
             onRemove=${() => void remove(row)}
           />
@@ -191,7 +255,7 @@ function ExtensionsPane() {
               <button
                 class="lv-btn lv-btn-sm"
                 type="button"
-                disabled=${!!busy}
+                disabled=${off}
                 onClick=${() => void installFrom(o.source)}
               >
                 ${t('ext.install')}

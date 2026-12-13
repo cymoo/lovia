@@ -54,7 +54,7 @@
 | B. 进程外 sidecar（像 MCP 那样配一条 `command`，走 HTTP API） | 依赖和崩溃都隔离，IM 很合适。但页面要么由 lovia 反向代理 sidecar 的静态文件和路由，要么另起端口（远程访问时到不了）；还要管子进程的启停、日志、重启。新增的面比 A 大 |
 | C. `pip install` 进 lovia 自己的环境 + entry point 发现 | 代码最少。但会改动 `uv tool` / `pipx` 管理的环境，可能升降 lovia 自己的依赖，卸载留下一堆依赖；任何带这个 entry point 的包都会被自动加载 |
 | D. 纯 JS 扩展（填一个脚本 URL） | 只能做页面，而且页面没有后端；IM 做不了。不满足需求 |
-| E. 在 A 上做热加载 | 加可以做到，但 Python 模块卸不干净，更新和卸载仍然要重启；状态机变复杂，收益只是省一次重启 |
+| E. 在 A 上做热加载 | 加可以做到，但 Python 模块卸不干净，更新和卸载仍然要重启；状态机变复杂，收益只是省一次重启。有了“立即重启”（§6.4）之后，它剩下的好处只有安装时不打断正在跑的对话，更不值 |
 
 选 A。B 留作以后需要隔离时的方向（见 §9）。
 
@@ -139,12 +139,12 @@ def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
 ```text
 <home>/extensions/
 └── hello/
-    ├── extension.json   # {"source": "...", "installed_at": ...}
-    ├── site/            # pip install --target：扩展和它的依赖
+    ├── extension.json   # {"source": "...", "installed_at": ..., "site": "site-1797158742-e29a0e"}
+    ├── site-1797158742-e29a0e/   # pip install --target：扩展和它的依赖
     └── data/            # ctx.data
 ```
 
-目录就是注册表：`<home>/extensions/<id>/` 存在即已安装。**不改 `config.json` 的 schema**，分支上装过扩展的 home 切回 main 不受影响。
+目录就是注册表：`<home>/extensions/<id>/` 存在即已安装。每次安装、更新都装进一个**新的** `site-<时间>-<随机>/`，装好后不再改动；`extension.json` 的 `site` 记当前是哪一个（2026-12-13，§6.2）。没有 `site` 字段的（之前装的、手工放的）就是旧的 `site/`。下文说的 `site/` 都指当前这一个。**不改 `config.json` 的 schema**，分支上装过扩展的 home 切回 main 不受影响。
 
 启动时（只在 `lovia web` 的默认应用路径，[`__main__.py:726`](../../lovia/web/__main__.py#L726)）：
 
@@ -327,7 +327,7 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 | 启动 | 加载每个扩展，调用 `extension(ctx)`，进入它的 lifespan。失败的记下错误并跳过 |
 | Settings 里保存任何设置 | 热替换 agent 时重跑各扩展的 `customize`（出错的跳过并标 `error`）；路由、页面、后台任务都不动 |
 | 扩展自己的设置变了 | 扩展自己的路由写 `ctx.data`，自己决定要不要重启内部循环 |
-| 安装 / 更新 / 卸载 | 只改磁盘，而且**从不动运行中的进程正在用的文件**（它可能延迟 import）：更新装到 `site.next/`，卸载只打 `.removed` 标记；下次启动先换上 `site.next/`、删掉打了标记的目录，再加载。Settings 提示“重启 `lovia web` 后生效” |
+| 安装 / 更新 / 卸载 | 只改磁盘，而且**从不动运行中的进程正在用的文件**（它可能延迟 import）：更新装进一个新的 `site-…/`，搬进扩展目录后再原子地改写 `extension.json` 指向它；卸载只打 `.removed` 标记。下次启动加载 `extension.json` 指的那个，**启动时不做任何替换**，加载后顺手删掉其余的 `site*`；打了标记的目录先删标记以外的内容，都删光了才删标记和目录。删不掉的（Windows 上被别的进程占着的 `.pyd`、杀毒软件）不报错、留给以后的启动：旧 `site-…/` 不会再被加载，删了一半也无害；带标记的扩展一直不算已安装。Settings 提示“重启 `lovia web` 后生效”，提示条上有“立即重启”（§6.4） |
 | 关闭 | run 收尾之后，退出各扩展的 lifespan |
 | 扩展把启动搞坏了 | `lovia web --no-extensions`：一个也不加载，Settings 里也不能安装 |
 
@@ -340,14 +340,45 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 | `GET /api/extensions` | `[{id, version, source, status, error}]`；`status`：`running` / `error` / `pending`（装了或更新了，等重启）/ `removed`（删了，进程里还在跑） |
 | `POST /api/extensions/resolve` `{source}` | `{source}`：改写后、将要交给安装器的来源。什么都不下载；确认框显示的就是它，页面随后把它原样发给安装 |
 | `POST /api/extensions` `{source}` | 安装。跑 pip，一次只跑一个（已有一个在跑时答 409 `extension_busy`），超时 10 分钟；失败时返回 pip 输出的最后几行。一个已卸载、但本进程还在跑的扩展，要重启后才能再装 |
-| `POST /api/extensions/{id}/update` | 用 `extension.json` 里记的 `source` 重装到 `site.next/`，下次启动换上；保留 `data/` |
-| `DELETE /api/extensions/{id}` | 删除整个目录，包括 `data/`：本进程没加载过的立即删，加载过的打标记、下次启动删。不存在答 404 `extension_not_found` |
+| `POST /api/extensions/{id}/update` | 用 `extension.json` 里记的 `source` 重装到一个新的 `site-…/`，下次启动加载它；保留 `data/` |
+| `DELETE /api/extensions/{id}` | 删除整个目录，包括 `data/`：先打标记；本进程没加载过的随即删（删不完就留着标记），加载过的下次启动删。不存在答 404 `extension_not_found` |
+| `POST /api/extensions/restart` | 答 `202`，随后服务收尾并重新启动自己（§6.4）。pip 在跑时答 409 `extension_busy`。不检查有没有待生效的改动：加载失败的扩展修好后也用它重试 |
 
 没有扩展功能的服务（`--no-extensions`，或不是 `lovia web` 起的）没有这些路由，页面请求得到 404 就不显示这个标签页——不给 `/api/info` 加字段。
 
 没有“启用 / 停用”开关：排查问题用 `--no-extensions`，不想要就卸载。没有自动更新，没有版本检查。
 
-这样 Windows 上“删除正被加载的原生模块会失败”也不再是特例：加载过的扩展本来就等到下次启动才删。
+这样 Windows 上“删除正被加载的原生模块会失败”也不再是特例：装好的文件从不原地替换，删除都是“能删多少删多少，剩下的以后再删”，没有哪一步失败会留下一个加载不了的扩展。
+
+明确不处理（难触发、无害）：Windows 上卸载一个带原生模块的扩展、“立即重启”、然后马上再装它——旧文件还被等待中的第一个进程占着，目录删不完，安装答“already installed”。完整重启一次 `lovia web` 再装即可。
+
+### 6.4 立即重启（2026-12-13）
+
+不做热加载，做“页面触发的自我重启”：服务走一遍和 Ctrl+C 相同的收尾，再用**原来的命令行**重新启动自己；加载路径仍然只有“启动时加载”一条。
+
+```text
+POST /api/extensions/restart → 202
+  └─ _Restart()：asked = True，server.should_exit = True     （uvicorn 处理 Ctrl+C 设的同一个标志）
+       └─ 停止监听、结束连接 → lifespan 退出（run 留检查点，扩展、MCP、后台命令、store 关闭）
+            └─ _listen() 正常返回 → main() 在本来要 return 0 的位置重新启动自己
+```
+
+| | 做法 |
+| --- | --- |
+| macOS / Linux | `os.execve(sys.executable, [sys.executable, *sys.orig_argv[1:]], 启动时的环境)`。**PID 不变**：终端前台、systemd、Docker 的 PID 1、`uv run` 看到的都还是同一个进程。exec 之前 flush `stdout` / `stderr` |
+| Windows | 那里的 `execv` 是“另起一个、自己退出”，不能用。第一个进程收尾后忽略 Ctrl+C / Ctrl+Break、等着一个子进程；子进程再被要求重启时以退出码 75 退出，由它重新拉起。不管重启多少次，只多这一个闲着的进程 |
+| 环境 | 用 `main()` 入口拍下的那份，不用当前的：运行中 lovia 自己会改 `LOVIA_HTTP_TRUST_ENV`、`LOVIA_PROVIDER_TIMEOUT` |
+| token | 非回环地址上自动生成的那个经 `LOVIA_WEB_RESTART={"token": …}` 带过去（新进程在 `main()` 开头 pop 掉），页面存的 token 不作废。和 `--reload` 同一个解法 |
+| 重启途中 Ctrl+C / SIGTERM | uvicorn 在 `serve` 返回后重新抛出信号，进程直接退出，不重启。“停”赢过“重启” |
+| 端口 | 旧进程先关监听，新进程重新 bind；不传递 socket |
+
+**哪里有。** 有管理路由就有它，所以不加能力字段：`lovia web`（含 `--readonly` / `--no-workspace`——那里能卸载，卸载要重启；重启跑的是同一条命令行，不是新命令）。`--no-extensions`、`--app`、代码里的 `default_app()` / `create_app()` 没有：进程不是 `lovia web` 起的，lovia 不知道怎么重新起它（`Extensions(restart=None)` 不注册这条路由）。
+
+**运行中的对话**就是优雅关闭再启动的既有语义：主 run 留检查点，页面重连后继续；停在审批卡上的照旧挂着；后台子任务和后台命令停止、不恢复。所以有 run 在跑时页面先确认。
+
+**页面**（只动那条提示）：`GET /api/runs` 有在跑的 → 确认框；`POST` 之后提示变成“正在重启…”、面板禁用；每 500 ms 读一次列表，**没有 `pending` / `removed` 了**即新进程已加载完（目标状态本身，不需要 boot id）；然后记一个 `sessionStorage` 标记并刷新页面（扩展的页面脚本只在页面启动时加载），启动后回到 Settings → Extensions。60 秒没等到 → 指向终端和 `--no-extensions` 的失败文案。
+
+明确不处理：传递监听 socket 消掉约 1 秒空档；其他标签页自动刷新；等空闲了自动重启；重启前预检、起不来时回滚（`--no-extensions` 是出路）；`--port 0`；通用的 `POST /api/restart`。
 
 ## 7. 信任与安全
 
@@ -383,7 +414,7 @@ Settings 里多一个 **Extensions** 标签页：
 - 顶部一个输入框加“添加”按钮，占位符 `https://github.com/owner/repo`。
 - 点“添加”弹确认框：来源一行，§7 那句警告，“安装 / 取消”。安装中显示进行状态；失败显示 pip 的最后几行。
 - 列表每行：名字、版本、来源、状态（运行中 / 重启后生效 / 加载失败 + 一行原因 / 已卸载，重启后停止），行尾菜单：更新、卸载。
-- 有任何待生效的改动时，顶部一行：“重启 lovia web 后生效”。
+- 有任何待生效的改动时，顶部一行：“重启 lovia web 后生效”，行尾“立即重启”（§6.4）。
 
 扩展自己的设置不在这里，在它自己的页面里。具体样式等草图。
 
@@ -392,7 +423,7 @@ Settings 里多一个 **Extensions** 标签页：
 | 不做 | 原因 |
 | --- | --- |
 | 热加载 | 见 §2 的 E |
-| 进程内重启按钮 | `os.execv` 在 Windows、容器、进程管理器下各有问题；先让用户自己重启（§10 第 1 条） |
+| ~~进程内重启按钮~~ | 2026-12-13 做了（§6.4）。当初的理由“`os.execv` 在 Windows、容器、进程管理器下各有问题”只有 Windows 成立：exec 不换 PID，容器和进程管理器看不出区别；有问题的是“fork 一个新的再退出” |
 | 权限清单、沙箱、签名、市场、自动更新 | 做不到名副其实的，就不做。设置里的"官方扩展"不是市场：只列 lovia-extensions 里的几个（它的 `catalog.json`，服务端打开标签页时去取、留一天，取不到就不显示；新增扩展不用 lovia 发版），和 lovia 同一作者，安装走同样的确认 |
 | 不带鉴权的 webhook 路由 | 本机部署收不到公网回调；Telegram、Slack、飞书都有连出去的方式 |
 | 安装时锁定 commit | 实验阶段不做：要把 `@ref` 解析成 SHA（GitHub API 或 `git ls-remote`）并在列表里显示。合进 main 前再议，到时记进 `extension.json` 即可 |
@@ -408,7 +439,7 @@ Settings 里多一个 **Extensions** 标签页：
 
 还开着的：
 
-1. **重启怎么做？** 建议：v1 只提示用户重启。没有重启按钮，这个功能在体验上是不完整的；要不要现在就做一个，或者接受“装完去终端 Ctrl-C 再起”。
+1. **重启怎么做？** 建议：v1 只提示用户重启。没有重启按钮，这个功能在体验上是不完整的；要不要现在就做一个，或者接受“装完去终端 Ctrl-C 再起”。**2026-12-13 定：做，见 §6.4。**
 2. **名字。** “extension”和页面的“extension scripts”是同一族概念（扩展里就装着扩展脚本），而 core 的 `Plugin` 已被占用，所以选了 `Extension`。entry point 组名 `lovia.web.extensions`、路由前缀 `/ext/<id>/`、目录 `<home>/extensions/` 是否合适。
 3. **IM chat 的默认权限。** 阻塞的例子用 `readonly`；流式时能在 IM 里答审批，可以用部署的默认模式。要不要由 lovia 规定（比如文档里要求），还是完全交给扩展。
 4. **如果合并进 main**：`lovia.web.extensions` 作为子模块天然不在 1.0 契约里；还需要在 `stability.md` 的“Not covered”里点名、同步两份 README，并把管理路由列为 UI-internal。只留在分支上则都不需要。
@@ -428,7 +459,9 @@ Settings 里多一个 **Extensions** 标签页：
 | `extensions.py` 约 300 行 | 约 680 行（含文档字符串） | 状态计算、更新时换 `site/`、Windows 待删除标记、约束文件，各占几十行 |
 | pip 命令行 | 多了 `--no-input --disable-pip-version-check` | 服务进程里没有终端可以回答 |
 | 更新“替换 `site/`”、卸载“删除整个目录” | 更新装到 `site.next/`、卸载打标记，都在下次启动生效（§6.2） | 审查发现：运行中替换 `site/`，进程里后续的延迟 import 会读到新代码，新旧混用。Neo 2026-12-11 定 |
+| 更新装到 `site.next/`，下次启动删掉 `site/` 再换上 | 2026-12-13：每次安装 / 更新一个新的 `site-…/`，`extension.json` 记当前的；启动时不替换，只尽力删旧的；卸载时标记最后删（§3.2、§6.2） | “立即重启”之后，Windows 上第一个进程一直占着它加载过的 `.pyd`：`rmtree(site, ignore_errors=True)` 删掉一半、`os.replace` 失败，扩展就坏了；卸载则可能先删掉标记再卡住，目录变回“已安装但加载不了”。任何占用（杀毒软件、同一个 home 上的第二个 `lovia web`、换到一半崩溃）都一样。Neo 定 |
 | 管理路由的错误码 | 新增 `extension_not_found`（404）、`extension_busy`（409），两份 http-api.md 同步 | 起初借用 `file_not_found` / `file_changing`，语义不贴 |
 | 写入拒绝规则“在基线里” | 放在 `PROTECTED_CONFIG` 末尾，`deny`、只管写 | `CREDENTIAL_PATHS` 是读写都拒绝，扩展目录要能读 |
+| 只提示重启，没有按钮（§9、§10 第 1 条） | 2026-12-13 加了“立即重启”（§6.4），Windows 一起做，`--readonly` / `--no-workspace` 也有，刷新后回到 Extensions | 没有它，这个功能在体验上不完整；exec 的顾虑逐条核对后只剩 Windows |
 
-没有实测的：Windows 上的卸载与更新（下次启动时删目录、换 `site.next/`）；pip（而不是 uv）装本地归档只在探针里跑过，测试套件在本仓库的 `.venv`（没有 pip）里走的是 uv。
+没有实测的：Windows 上的“立即重启”只由 CI 的真实进程测试（`tests/web/test_restart_process.py`）覆盖，`lovia.exe` 下的 `sys.orig_argv` 没有单独验证。那里第一个进程一直活着、占着它加载过的原生模块（`.pyd`）：更新不再受影响（新的 `site-…/` 直接加载，旧的以后再删），卸载的目录要到完整重启后才删干净，只剩 §6.3 末尾那一种不处理的情况。文件被占用时的行为只在单元测试里模拟过（让删除对某个文件失败），没有在真的 Windows 上跑过；pip（而不是 uv）装本地归档只在探针里跑过，测试套件在本仓库的 `.venv`（没有 pip）里走的是 uv。

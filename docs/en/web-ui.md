@@ -526,8 +526,12 @@ where it came from on hover.
   and chats; there is no sandbox. The confirmation before the download shows
   exactly what will be installed — install only from sources you trust.
 - **Restart to apply.** Installing, updating and removing change the disk
-  only; the next start of `lovia web` loads, swaps in or drops it. Each
-  extension's packages go in `~/.lovia/extensions/<id>/`, never in lovia's own
+  only; the next start of `lovia web` loads, swaps in or drops it. **Restart
+  now**, on the note that says so, has the server start again from the
+  command it was started with (the same process on macOS and Linux) and
+  reloads the page when it is back; chats that are running pause and continue
+  after, background tasks stop. A server that doesn't come back says why in
+  its terminal. Each extension's packages go in `~/.lovia/extensions/<id>/`, never in lovia's own
   environment, and its own data in `data/` there, kept across updates.
 - **One that fails is skipped.** A row says why; the rest of the server, and
   the other extensions, start as usual. `lovia web --no-extensions` loads

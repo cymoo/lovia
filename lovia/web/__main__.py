@@ -22,12 +22,14 @@ import json
 import logging
 import os
 import shutil
+import signal
 import socket
+import subprocess
 import sys
 from collections.abc import Mapping
 from importlib import import_module
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from .. import __version__
 from .._fdlimit import raise_soft_limit
@@ -51,6 +53,9 @@ from .api import RouterDeps
 from .auth import generate_token, is_loopback
 from .builder import Deployment
 from .default import SUSPEND_AFTER, default_app
+
+if TYPE_CHECKING:
+    import uvicorn
 
 log = logging.getLogger("lovia.web.cli")
 
@@ -571,6 +576,20 @@ class _BindFailure(logging.Filter):
         return True
 
 
+class _Restart:
+    """Settings → Extensions' "Restart now". Calling it stops the server the
+    way Ctrl+C does; :func:`main` then starts the same command line again."""
+
+    def __init__(self) -> None:
+        self.asked = False
+        self.server: uvicorn.Server | None = None
+
+    def __call__(self) -> None:
+        self.asked = True
+        if self.server is not None:
+            self.server.should_exit = True  # the flag uvicorn's Ctrl+C sets
+
+
 def _listen(
     app: FastAPI,
     *,
@@ -579,6 +598,7 @@ def _listen(
     root_path: str,
     log_level: str,
     banner: str,
+    restart: _Restart | None = None,
 ) -> None:
     """Serve ``app`` until stopped; the banner is printed once the port is
     bound, so a port in use never shows a link that doesn't work."""
@@ -595,6 +615,8 @@ def _listen(
             app, host=host, port=port, log_level=log_level, root_path=root_path
         )
     )
+    if restart is not None:
+        restart.server = server
     uvicorn_log = logging.getLogger("uvicorn.error")
     failure = _BindFailure()
     uvicorn_log.addFilter(failure)
@@ -672,6 +694,43 @@ def _reload_app() -> FastAPI:
     return app
 
 
+# What a restarted server takes over from the one it replaces: the token that
+# one generated (the pages hold it), and on Windows that a parent waits.
+_RESTART_ENV = "LOVIA_WEB_RESTART"
+# A Windows child's exit code for "start me again".
+_AGAIN = 75
+_WINDOWS = sys.platform == "win32"
+
+
+def _start_again(env: dict[str, str], token: str | None, *, child: bool) -> int:
+    """Run this process's own command line again, in the environment it was
+    launched with. Called where :func:`main` would return 0: everything is
+    closed.
+
+    POSIX replaces the process image, so the PID, the terminal and whatever
+    supervises the process stay as they were. Windows has no such exec: the
+    first process stays and waits on a child, and a child asked to restart
+    exits with :data:`_AGAIN` for that parent to start the next one.
+    """
+    argv = [sys.executable, *sys.orig_argv[1:]]
+    handoff: dict[str, Any] = {"token": token}
+    if not _WINDOWS:
+        sys.stdout.flush()  # exec drops Python's buffers
+        sys.stderr.flush()
+        os.execve(sys.executable, argv, {**env, _RESTART_ENV: json.dumps(handoff)})
+    if child:
+        return _AGAIN
+    # Ctrl+C and Ctrl+Break reach the child too, which shuts down in its own
+    # time: a KeyboardInterrupt here would have subprocess.call kill it.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal.SIG_IGN)
+    env = {**env, _RESTART_ENV: json.dumps({**handoff, "child": True})}
+    while (code := subprocess.call(argv, env=env)) == _AGAIN:
+        pass
+    return code
+
+
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["init"]:
@@ -687,6 +746,13 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
 
         return contract_main(argv[1:], prog=f"{prog or 'python -m lovia.web'} contract")
     args = build_parser(prog).parse_args(argv)
+    # Popped: the agent's shell commands inherit this process's environment.
+    handoff = json.loads(os.environ.pop(_RESTART_ENV, "null")) or {}
+    # As launched: lovia sets variables of its own while it runs (the proxy
+    # switch, the provider timeout), which a restart must not take as given.
+    launch_env = dict(os.environ)
+    restart: _Restart | None = None
+    fresh: str | None = None
     try:
         app_target = _first(args.app, os.getenv("LOVIA_APP"))
         if args.reload_dir and not args.reload:
@@ -705,7 +771,8 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
             url += f" (proxied under {root_path})"
         token = _first(args.token, os.getenv("LOVIA_WEB_TOKEN"))
         # Off loopback the API needs one: without it, one for this run.
-        fresh = None if token or is_loopback(host) else generate_token()
+        if not token and not is_loopback(host):
+            fresh = handoff.get("token") or generate_token()
         notes: list[str] = []
 
         built_app: FastAPI
@@ -736,8 +803,12 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
 
                 # Before the app: their scripts, lifespans and customize
                 # hooks are default_app's arguments.
+                restart = _Restart()
                 extensions = Extensions(
-                    home, base_url=api_base_url(host, port), token=token or fresh
+                    home,
+                    base_url=api_base_url(host, port),
+                    token=token or fresh,
+                    restart=restart,
                 ).load()
             built_app = default_app(
                 **(extensions.app_options() if extensions else {}),
@@ -806,12 +877,15 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                 root_path=root_path,
                 log_level=level.lower(),
                 banner=banner,
+                restart=restart,
             )
     except UserError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:  # pragma: no cover - interactive only
         return 130
+    if restart is not None and restart.asked:
+        return _start_again(launch_env, fresh, child=bool(handoff.get("child")))
     return 0
 
 

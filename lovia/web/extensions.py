@@ -8,11 +8,12 @@ Each of its fields is a seam the app already has: ``static`` + ``scripts``
 ``app.include_router``, ``lifespan``
 and ``customize`` are ``default_app``'s.
 
-One lives in ``<home>/extensions/<id>/`` — ``site/`` (``pip install
+One lives in ``<home>/extensions/<id>/`` — ``site-<n>/`` (``pip install
 --target``: the package and its dependencies), ``data/`` (its own, kept
-across updates) and ``extension.json`` (where it came from). The directory
-is the registry. Installing, updating and removing change the disk only:
-the running process keeps what it loaded until it restarts.
+across updates) and ``extension.json`` (where it came from, and which
+``site-<n>/`` is current). The directory is the registry. Installing,
+updating and removing change the disk only: the running process keeps what
+it loaded until it restarts.
 
 Design: ``docs/design/web-installable-extensions.md``.
 """
@@ -30,7 +31,7 @@ import sys
 import tempfile
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, distributions
 from pathlib import Path
@@ -66,12 +67,16 @@ GROUP = "lovia.web.extensions"
 #: An extension's id: its entry point's name, and its directory's.
 _ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 _META = "extension.json"
-# A running process imports an extension's code from its directory, maybe
-# lazily: removing and updating never touch that code under it. A removed
-# one is marked, an update waits beside ``site/``; the next start deletes the
-# one and swaps in the other.
+# A process imports an extension's code from its directory, maybe lazily,
+# and on Windows holds a loaded native module's file for as long as it lives
+# (the process waiting on a restarted one too). So no installed file is ever
+# changed or replaced: each install and update is a ``site-<n>/`` of its own,
+# and ``extension.json`` names the current one. A removed extension is
+# marked. A start deletes what is marked or no longer named, as far as it
+# can; a later one goes on.
 _REMOVED = ".removed"
-_NEXT = "site.next"
+#: Where an extension installed before ``site-<n>/`` has its code.
+_LEGACY = "site"
 _TIMEOUT = 600.0
 _GITHUB = re.compile(
     r"https://github\.com/(?P<repo>[\w.-]+/[\w.-]+?)(?:\.git)?"
@@ -384,6 +389,36 @@ def _meta(directory: Path) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
+def _site(directory: Path, meta: dict[str, Any]) -> Path:
+    """The ``pip install --target`` directory ``directory`` loads from."""
+    return directory / str(meta.get("site") or _LEGACY)
+
+
+def _prune(directory: Path, keep: Path) -> None:
+    """Delete the site directories an update left behind. One with a file
+    still held open stays, maybe in part: nothing loads from it again."""
+    if not keep.is_dir():  # nothing to load: leave what there is
+        return
+    for entry in directory.iterdir():
+        if entry.name.startswith(_LEGACY) and entry != keep:
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def _delete(directory: Path) -> None:
+    """Delete a removed extension, its mark last: while one of its files is
+    still held open it stays marked, for the next start to try again."""
+    for entry in directory.iterdir():
+        if entry.name == _REMOVED:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            with suppress(OSError):
+                entry.unlink()
+    if all(entry.name == _REMOVED for entry in directory.iterdir()):
+        shutil.rmtree(directory, ignore_errors=True)
+
+
 def _installed(root: Path) -> dict[str, Path]:
     """The extensions on disk, by id, in load order."""
     if not root.is_dir():
@@ -426,10 +461,20 @@ class Extensions:
     gets back (:meth:`mount`).
     """
 
-    def __init__(self, home: Path, *, base_url: str, token: str | None = None) -> None:
+    def __init__(
+        self,
+        home: Path,
+        *,
+        base_url: str,
+        token: str | None = None,
+        restart: Callable[[], None] | None = None,
+    ) -> None:
         self.root = Path(home) / "extensions"
         self._base_url = base_url
         self._token = token
+        # Stops the server for whoever started it to start it again; None
+        # where nobody would (no ``POST /api/extensions/restart`` then).
+        self._restart = restart
         self.loaded: dict[str, _Loaded] = {}
         # The app's, once mounted: where ``ctx.model()`` finds the models.
         self._deps: RouterDeps | None = None
@@ -445,20 +490,17 @@ class Extensions:
 
     def load(self) -> Extensions:
         """Load every installed extension; one that fails is recorded and
-        skipped. First applies the removals and updates made since the last
-        start, and clears what an interrupted install left."""
+        skipped. Around that, deletes what was removed, what an update
+        replaced and what an interrupted install left."""
         if self.root.is_dir():
             for entry in self.root.iterdir():
-                if entry.name.startswith(".") or (entry / _REMOVED).exists():
+                if entry.name.startswith("."):
                     shutil.rmtree(entry, ignore_errors=True)
+                elif (entry / _REMOVED).exists():
+                    _delete(entry)
         for name, directory in _installed(self.root).items():
-            if (directory / _NEXT).is_dir():
-                shutil.rmtree(directory / "site", ignore_errors=True)
-                try:
-                    os.replace(directory / _NEXT, directory / "site")
-                except OSError as exc:  # site/ not fully gone: try next start
-                    log.error("extension %s: update not applied: %s", name, exc)
             self.loaded[name] = self._load(name, directory)
+            _prune(directory, _site(directory, _meta(directory)))
         return self
 
     def _load(self, name: str, directory: Path) -> _Loaded:
@@ -469,7 +511,7 @@ class Extensions:
             installed_at=meta.get("installed_at"),
         )
         try:
-            site = directory / "site"
+            site = _site(directory, meta)
             found = [e for e in _entry_points(site) if e[0].name == name]
             if not found:
                 raise UserError(f"no {GROUP} entry point named {name!r} in {site}")
@@ -634,6 +676,15 @@ class Extensions:
             self._known(name)
             await self._changing(self.remove(name))
 
+        if (restart := self._restart) is not None:
+
+            @router.post("/restart", status_code=202)
+            async def restart_server() -> None:
+                # Not while pip writes. Nothing else is checked: a restart
+                # is also how a fixed extension gets loaded again.
+                self._idle()
+                restart()
+
         return router
 
     def _unlocked(self) -> None:
@@ -649,15 +700,21 @@ class Extensions:
                 404, "extension_not_found", f"no extension {name!r} is installed"
             )
 
-    async def _changing(self, change: Any) -> Any:
+    def _idle(self) -> None:
         if self._busy.locked():
-            change.close()
             raise WebError(
                 409,
                 "extension_busy",
                 "another extension is being installed",
                 hint="wait for it to finish",
             )
+
+    async def _changing(self, change: Any) -> Any:
+        try:
+            self._idle()
+        except WebError:
+            change.close()
+            raise
         async with self._busy:
             try:
                 return await change
@@ -710,10 +767,7 @@ class Extensions:
                 error=problem,
             )
         # Installed or updated since the start: what the next start loads.
-        site = on_disk[name] / _NEXT
-        if not site.is_dir():
-            site = on_disk[name] / "site"
-        found = _entry_points(site)
+        found = _entry_points(_site(on_disk[name], meta))
         return ExtensionInfo(
             id=name,
             version=found[0][1] if found else "",
@@ -724,17 +778,23 @@ class Extensions:
 
     # ---------------------------------------------- install, update, remove -
 
-    async def _staged(self, source: str) -> tuple[Path, str]:
-        """Install ``source`` into a staging directory; its path and the id
-        of the extension found there. The caller removes the directory."""
+    async def _staged(self, source: str) -> tuple[Path, str, str]:
+        """Install ``source`` into a staging directory: its path, the id of
+        the extension found there, and the name of the site directory it is
+        in, which the ``extension.json`` beside it records. The caller
+        removes the staging directory."""
         self.root.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.root))
         try:
             constraints = staging / "constraints.txt"
             constraints.write_text(_constraints(self.root), "utf-8")
-            await _run(install_command(staging / "site", constraints, source))
+            # A name no earlier install of it has; the time is for whoever
+            # looks into the directory.
+            now = time.time()
+            site = f"{_LEGACY}-{int(now)}-{os.urandom(3).hex()}"
+            await _run(install_command(staging / site, constraints, source))
             constraints.unlink()
-            names = [ep.name for ep, *_ in _entry_points(staging / "site")]
+            names = [ep.name for ep, *_ in _entry_points(staging / site)]
             if len(names) != 1:
                 raise UserError(
                     "not a lovia extension: "
@@ -743,17 +803,18 @@ class Extensions:
                 )
             _check_id(names[0])
             (staging / _META).write_text(
-                json.dumps({"source": source, "installed_at": time.time()}), "utf-8"
+                json.dumps({"source": source, "installed_at": now, "site": site}),
+                "utf-8",
             )
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
-        return staging, names[0]
+        return staging, names[0], site
 
     async def install(self, source: str) -> str:
         """Install the extension at ``source``; its id. Loaded at the next
         start."""
-        staging, name = await self._staged(resolve_source(source))
+        staging, name, _ = await self._staged(resolve_source(source))
         try:
             target = self.root / name
             if (target / _REMOVED).exists():
@@ -762,7 +823,7 @@ class Extensions:
                         f"{name} was removed but still runs until lovia web restarts",
                         hint="restart lovia web, then install it again",
                     )
-                shutil.rmtree(target, ignore_errors=True)
+                _delete(target)
             if target.exists():
                 raise UserError(
                     f"{name} is already installed",
@@ -775,8 +836,8 @@ class Extensions:
         return name
 
     async def update(self, name: str) -> str:
-        """Install ``name`` again from where it came: a new ``site/`` at the
-        next start, the same ``data/``."""
+        """Install ``name`` again from where it came: a new site directory,
+        loaded at the next start, and the same ``data/``."""
         target = self.root / name
         source = _meta(target).get("source")
         if not source:
@@ -784,12 +845,12 @@ class Extensions:
                 f"{name} has no recorded source",
                 hint="remove it and install it again",
             )
-        staging, found = await self._staged(str(source))
+        staging, found, site = await self._staged(str(source))
         try:
             if found != name:
                 raise UserError(f"{source} now holds the extension {found!r}")
-            shutil.rmtree(target / _NEXT, ignore_errors=True)  # an earlier update
-            os.replace(staging / "site", target / _NEXT)
+            # The directory first: the one extension.json names is there.
+            os.replace(staging / site, target / site)
             os.replace(staging / _META, target / _META)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
@@ -799,13 +860,9 @@ class Extensions:
         """Delete ``name``, its data included: now if this process never
         loaded it, else at the next start."""
         target = self.root / name
-        if name not in self.loaded:
-            try:
-                shutil.rmtree(target)
-                return name
-            except OSError:  # Windows: a file something still holds open
-                pass
         (target / _REMOVED).touch()
+        if name not in self.loaded:
+            _delete(target)
         return name
 
 

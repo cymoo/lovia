@@ -52,6 +52,17 @@ export const metaLine = (row) => (row.status === 'error' && row.error ? row.erro
 export const restartOwed = (rows) => rows.some((r) => r.status === 'pending' || r.status === 'removed');
 
 /**
+ * Whether the server asked to restart has: the list answers, and nothing in
+ * it waits any more. The old process still answers for a moment, with what
+ * waits; `rows` is null while nothing answers.
+ * @param {ExtensionRow[] | null} rows
+ */
+export const restarted = (rows) => !!rows && !restartOwed(rows);
+
+/** sessionStorage: set across the reload that follows a restart, so the page reopens this tab. */
+export const RESTARTED_KEY = 'lovia-ext-restarted';
+
+/**
  * Whether a row gets Open: a running extension whose page registered a view
  * under the extension's own id. A convention, not a field.
  * @param {ExtensionRow} row

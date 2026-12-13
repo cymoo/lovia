@@ -2,7 +2,8 @@
 whichever mcp SDK major the client side runs. Tools span two pages so the
 client's pagination is exercised, and one result per kind lovia reads fields
 from (text, tool error, image). A call whose arguments say ``die`` kills
-the server; one that says ``progress`` reports progress first."""
+the server; one that says ``progress`` reports progress first, and one that
+says ``wait`` answers that many seconds late."""
 
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ PAGES: dict[str | None, tuple[list[dict[str, Any]], str | None]] = {
 def call(name: str, args: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
     if args.get("die"):
         os._exit(1)  # the server is gone mid-call, with no answer
+    time.sleep(args.get("wait", 0))
     if args.get("progress") and "progressToken" in meta:
         # Asked to: say how far it got before answering, and give the client
         # time to show it.

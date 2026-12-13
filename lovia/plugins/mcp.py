@@ -386,6 +386,13 @@ class MCPConnection:
         outside any run — for code that wraps one tool in its own."""
         return await self._call(name, args)
 
+    async def refresh(self) -> None:
+        """List the server's tools again, for a connection kept across runs:
+        :meth:`tools` then gives what the server has now. Raises when the
+        server no longer answers — close the connection and open another."""
+        self._tools = None
+        await self._load_tools()
+
     # -- lifecycle ----------------------------------------------------------- #
     async def close(self) -> None:
         """Close the connection; safe from any task, and every caller waits

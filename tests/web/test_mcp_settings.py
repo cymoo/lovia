@@ -646,3 +646,256 @@ def _sse(raw: str) -> list[tuple[str, Any]]:
             out.append((event, json.loads(data)))
             event, data = "message", ""
     return out
+
+
+# ------------------------------------------- opened at once, kept per chat -
+
+
+def _ctx(chat: str | None = "c1") -> Any:
+    from lovia.run_context import RunContext
+
+    return RunContext(deps=None, entries=[], agent=None, session_id=chat)  # type: ignore[arg-type]
+
+
+def _stub_cfg(name: str = "stub", **kw: Any) -> MCPServerConfig:
+    return MCPServerConfig(name=name, command=sys.executable, args=[STUB], **kw)
+
+
+def _open(conn: Any) -> bool:
+    return conn._holder is not None and not conn._holder.done()
+
+
+async def test_servers_open_at_once_and_count_in_their_own_order(monkeypatch) -> None:
+    import asyncio
+
+    from lovia.plugins.mcp import MCPConnection
+    from lovia.tools import tool
+    from lovia.web import mcp as web_mcp
+
+    @tool
+    async def t() -> str:
+        """x"""
+        return ""
+
+    events: list[str] = []
+
+    async def connect(cfg: MCPServerConfig, timeout: float) -> MCPConnection:
+        events.append(f"start {cfg.name}")
+        if cfg.name == "a":  # the first is the last to answer
+            await asyncio.sleep(0.2)
+        if cfg.name == "bad":
+            await asyncio.sleep(0.01)
+            raise OSError("down")
+        conn = MCPConnection(transport=lambda: None, prefix=cfg.name)
+        conn._tools = [replace(t, name="a__b__c"), replace(t, name=f"{cfg.name}__x")]
+        events.append(f"open {cfg.name}")
+        return conn
+
+    monkeypatch.setattr(web_mcp, "connect", connect)
+    book = web_mcp.MCPBook(unavailable=lambda _c, f: events.append(f"told {f[0][0]}"))
+    servers = [
+        MCPServerConfig(name="a", command="x"),
+        MCPServerConfig(name="bad", command="x"),
+        MCPServerConfig(name="a__b", command="x"),
+    ]
+    inst = await SettingsMCP(servers, book).setup(_ctx(None))
+    assert events == [
+        "start a",
+        "start bad",
+        "start a__b",
+        "open a__b",
+        "told bad",  # as it failed, not after the slow one
+        "open a",
+    ]
+    # ``a`` is first in the settings, so its tools are, and the name is its.
+    assert [x.name for x in inst.tools] == ["a__b__c", "a__x", "a__b__x"]
+    assert book.get(servers[0]).tools == ("b__c", "x")  # type: ignore[union-attr]
+    assert book.get(servers[2]).tools == ("x",)  # type: ignore[union-attr]
+
+
+async def test_a_chat_keeps_its_connections_between_runs() -> None:
+    from lovia.web.mcp import MCPBook
+
+    book = MCPBook(idle=60)
+    plugin = SettingsMCP([_stub_cfg()], book)
+    first = await plugin.setup(_ctx())
+    conn = book._kept["c1"]["stub"][1]
+    await first.aclose()
+    assert _open(conn)
+    try:
+        # The plugin is built anew when settings change; the book is not.
+        second = await SettingsMCP([_stub_cfg()], book).setup(_ctx())
+        assert book._kept["c1"]["stub"][1] is conn
+        add = next(t for t in second.tools if t.name == "stub__add")
+        assert str(await add.invoke({"a": 1, "b": 2}, _ctx())) == "3"
+        # Another chat has its own.
+        other = await plugin.setup(_ctx("c2"))
+        assert book._kept["c2"]["stub"][1] is not conn
+        await second.aclose()
+        await other.aclose()
+        await book.close("c2")
+        assert _open(conn) and "c2" not in book._kept
+    finally:
+        await book.close()
+    assert not _open(conn) and not book._kept and not book._timers
+
+
+async def test_a_kept_connection_closes_once_the_chat_is_idle() -> None:
+    import asyncio
+
+    from lovia.web.mcp import MCPBook
+
+    book = MCPBook(idle=0.05)
+    plugin = SettingsMCP([_stub_cfg()], book)
+    inst = await plugin.setup(_ctx())
+    conn = book._kept["c1"]["stub"][1]
+    await asyncio.sleep(0.15)
+    assert _open(conn)  # a run is on: however long it takes
+    await inst.aclose()
+    # A run that starts in time holds it again.
+    again = await plugin.setup(_ctx())
+    await asyncio.sleep(0.15)
+    assert _open(conn)
+    await again.aclose()
+    await asyncio.sleep(0.3)
+    assert not _open(conn) and not book._kept and not book._closing
+
+
+async def test_a_kept_connection_is_for_the_server_as_it_was_connected() -> None:
+    from lovia.web.mcp import MCPBook
+
+    book = MCPBook(idle=60)
+    try:
+        cfg = _stub_cfg()
+        await (await SettingsMCP([cfg], book).setup(_ctx())).aclose()
+        conn = book._kept["c1"]["stub"][1]
+        # How its tools are offered is not how it connects.
+        deferred = cfg.model_copy(update={"defer": True})
+        await (await SettingsMCP([deferred], book).setup(_ctx())).aclose()
+        assert book._kept["c1"]["stub"][1] is conn
+        # Edited: opened as it is now.
+        edited = _stub_cfg(env={"X": "1"})
+        await (await SettingsMCP([edited], book).setup(_ctx())).aclose()
+        renewed = book._kept["c1"]["stub"][1]
+        assert renewed is not conn and not _open(conn) and _open(renewed)
+        # Turned off, or removed: closed at the chat's next run.
+        off = edited.model_copy(update={"enabled": False})
+        await (await SettingsMCP([off], book).setup(_ctx())).aclose()
+        assert not _open(renewed) and not book._kept and not book._timers
+    finally:
+        await book.close()
+
+
+async def test_a_kept_connection_found_dead_is_opened_again() -> None:
+    from lovia.exceptions import LoviaError
+    from lovia.web.mcp import MCPBook
+
+    book = MCPBook(idle=60)
+    plugin = SettingsMCP([_stub_cfg()], book)
+    try:
+        inst = await plugin.setup(_ctx())
+        conn = book._kept["c1"]["stub"][1]
+        add = next(t for t in inst.tools if t.name == "stub__add")
+        with pytest.raises(LoviaError, match="may or may not"):
+            await add.invoke({"a": 1, "b": 2, "die": True}, _ctx())
+        await inst.aclose()
+        inst = await plugin.setup(_ctx())
+        renewed = book._kept["c1"]["stub"][1]
+        assert renewed is not conn and not _open(conn)
+        add = next(t for t in inst.tools if t.name == "stub__add")
+        assert str(await add.invoke({"a": 1, "b": 2}, _ctx())) == "3"
+        assert book.get(_stub_cfg()).ok  # type: ignore[union-attr]
+        await inst.aclose()
+    finally:
+        await book.close()
+
+
+async def test_a_stopped_run_leaves_the_chat_its_connections() -> None:
+    import asyncio
+
+    from lovia.web.mcp import MCPBook
+
+    book = MCPBook(idle=60)
+    plugin = SettingsMCP([_stub_cfg()], book)
+    try:
+
+        async def run() -> None:
+            inst = await plugin.setup(_ctx())
+            try:
+                add = next(t for t in inst.tools if t.name == "stub__add")
+                await add.invoke({"a": 1, "b": 2, "wait": 0.5}, _ctx())
+            finally:
+                await inst.aclose()
+
+        # Stopped in the middle of a tool call.
+        task = asyncio.ensure_future(run())
+        while not book._kept.get("c1"):
+            await asyncio.sleep(0.01)
+        conn = book._kept["c1"]["stub"][1]
+        await asyncio.sleep(0.1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert _open(conn)
+        inst = await plugin.setup(_ctx())
+        assert book._kept["c1"]["stub"][1] is conn
+        add = next(t for t in inst.tools if t.name == "stub__add")
+        assert str(await add.invoke({"a": 2, "b": 2}, _ctx())) == "4"
+        await inst.aclose()
+
+        # Stopped while its servers were being asked: nothing half-open.
+        slow = SettingsMCP([_stub_cfg(), _stub_cfg("more")], book)
+        task = asyncio.ensure_future(slow.setup(_ctx()))
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        inst = await slow.setup(_ctx())
+        assert {"stub__add", "more__add"} <= {t.name for t in inst.tools}
+        assert all(_open(c) for _, c in book._kept["c1"].values())
+        await inst.aclose()
+    finally:
+        await book.close()
+    await asyncio.sleep(0)
+    assert [t for t in asyncio.all_tasks() if t is not asyncio.current_task()] == []
+
+
+async def test_a_task_or_a_run_outside_a_chat_keeps_no_connection() -> None:
+    from lovia.web.mcp import MCPBook
+    from lovia.web.run_deps import RUN_IN_TASK
+
+    book = MCPBook(idle=60)
+    plugin = SettingsMCP([_stub_cfg()], book)
+    token = RUN_IN_TASK.set(True)
+    try:
+        inst = await plugin.setup(_ctx())
+    finally:
+        RUN_IN_TASK.reset(token)
+    outside = await plugin.setup(_ctx(None))
+    unkept = await SettingsMCP([_stub_cfg()], MCPBook()).setup(_ctx())
+    assert not book._kept
+    for one in (inst, outside, unkept):
+        add = next(t for t in one.tools if t.name == "stub__add")
+        await one.aclose()
+        with pytest.raises(Exception, match="closed"):
+            await add.invoke({"a": 1, "b": 2}, _ctx())
+    assert not book._kept and not book._timers
+
+
+def test_a_chat_served_keeps_its_connection_until_it_is_deleted(served) -> None:
+    client, runtime, provider = served
+    client.post("/api/config/mcp", json={"document": {"stub": _stub()}})
+    sid = client.post("/api/chat", json={"message": "hi"}).json()["session_id"]
+    conn = runtime.mcp._kept[sid]["stub"][1]
+    res = client.post("/api/chat", json={"message": "again", "session_id": sid})
+    assert res.status_code == 200 and "stub__add" in provider.tools_seen[-1]
+    assert runtime.mcp._kept[sid]["stub"][1] is conn and _open(conn)
+    other = client.post("/api/chat", json={"message": "hi"}).json()["session_id"]
+    mine = runtime.mcp._kept[other]["stub"][1]
+    assert client.delete(f"/api/sessions/{sid}").status_code == 200
+    assert not _open(conn) and sid not in runtime.mcp._kept
+    assert _open(mine)
+    # The app's shutdown closes the rest.
+    client.__exit__(None, None, None)
+    assert not _open(mine) and not runtime.mcp._kept

@@ -126,8 +126,8 @@ agent = Agent(name="coder", model="<model>", plugins=[MCP(browser)])
 页面是外部内容：上面的文字对 Agent 只是数据。哪些调用要先询问，由服务器的 `permission`
 决定；`lovia web` 在“完全权限”之外[每次调用都会先问](web-ui.md#mcp-服务器)。
 
-浏览器的寿命和连接一样长。按运行打开的连接（`lovia web` 用的就是这种）每次运行都会启动一个
-新浏览器，所以 Agent 在每条消息里都要重新打开页面。
+浏览器的寿命和连接一样长。按运行打开的连接每次运行都会启动一个新浏览器，Agent 每次都要重新打开
+页面；想留在页面上，就保持一个连接（见下文）。`lovia web` [为每个对话](web-ui.md#mcp-服务器)这样做。
 
 ## 连接生命周期
 
@@ -148,7 +148,8 @@ async with server.session() as conn:      # 只打开一次
 
 运行不会关闭你自己打开的连接（已打开的 `MCPConnection` 的 `close_after_run` 为 `False`）；
 它的生命周期就是 `async with` block。一个持久连接适合**顺序**运行；单个 MCP session 不支持
-并发运行。并发 worker 请各自拿自己的连接。
+并发运行。并发 worker 请各自拿自己的连接。连接上的工具是打开时列出的那些：
+`await conn.refresh()` 会重新列出，服务器不再应答时抛出异常。
 
 ## MCP 工具的运行方式
 

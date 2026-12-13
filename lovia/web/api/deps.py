@@ -311,6 +311,9 @@ class RouterDeps:
             watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await watcher
+            if self.config_runtime is not None:
+                # The MCP connections chats kept between their runs.
+                await self.config_runtime.mcp.close()
             # After the runs: workspace processes deliberately outlive run
             # ends, so only this closes them (kill -9 orphans them) — and
             # records what they wrote.

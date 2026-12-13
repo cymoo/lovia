@@ -140,9 +140,10 @@ report what broke. A page is outside content: what it says is data for the
 agent. Which calls ask first is the server's `permission`; `lovia web`
 [asks before each one](web-ui.md#mcp-servers) outside Full access.
 
-The browser lives as long as the connection. A per-run connection, which is
-what `lovia web` uses, starts a new browser for every run, so the agent opens
-the page again in each message.
+The browser lives as long as the connection. A per-run connection starts a
+new browser for every run, so the agent opens the page again each time; keep
+one open (below) to stay on the page. `lovia web` does that
+[for each chat](web-ui.md#mcp-servers).
 
 ## Connection lifecycle
 
@@ -167,6 +168,8 @@ The run never closes a connection you opened (`close_after_run` is `False`
 on a live `MCPConnection`); its lifetime is the `async with` block. One
 persistent connection serves *sequential* runs — concurrent runs over a
 single MCP session are unsupported; give each concurrent worker its own.
+Its tools are those listed when it opened: `await conn.refresh()` lists them
+again, and raises when the server no longer answers.
 
 ## How MCP tools behave
 

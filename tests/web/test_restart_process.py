@@ -131,7 +131,8 @@ def test_restart_loads_what_waits_in_the_same_process(
                 connected.set()  # its headers are in: the old process holds it
                 while stream.read(1024):
                     pass
-        except (OSError, ValueError):
+        # However it ends: a cut mid-chunk is http.client.IncompleteRead.
+        except Exception:  # noqa: BLE001 (any end of the stream is the point)
             pass
         ended.set()
 

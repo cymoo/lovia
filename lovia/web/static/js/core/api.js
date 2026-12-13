@@ -655,6 +655,12 @@ export const api = {
     const res = await request(`/api/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!res.ok) throw await apiError(res);
   },
+  // The server stops as on Ctrl+C and starts again from its own command
+  // line: read the list until nothing in it waits.
+  restartExtensions: async () => {
+    const res = await request('/api/extensions/restart', { method: 'POST' });
+    if (!res.ok) throw await apiError(res);
+  },
   // Settings → MCP. `document` is the pasted mcpServers JSON (parsed); env
   // and header values come back masked, and a mask sent back unchanged keeps
   // what is stored. Each write resolves to the whole (masked) config. With

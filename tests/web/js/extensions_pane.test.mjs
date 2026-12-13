@@ -13,6 +13,7 @@ import {
   notInstalled,
   pill,
   restartOwed,
+  restarted,
   rowActions,
 } from '../../../lovia/web/static/js/settings/extensions-pane.js';
 import { tabGroups, tabLabel } from '../../../lovia/web/static/js/settings/settings-model.js';
@@ -73,6 +74,14 @@ test('a restart is owed for what was installed, updated or removed', () => {
   assert.equal(restartOwed([row(), row({ status: 'error' })]), false);
   assert.equal(restartOwed([row(), row({ status: 'pending' })]), true);
   assert.equal(restartOwed([row({ status: 'removed' })]), true);
+});
+
+test('the restart is over once the list answers with nothing waiting', () => {
+  assert.equal(restarted(null), false); // nothing answers yet
+  assert.equal(restarted([row(), row({ status: 'pending' })]), false); // the old process, still
+  assert.equal(restarted([row({ status: 'removed' })]), false);
+  assert.equal(restarted([row(), row({ status: 'error' })]), true); // failed to load: it says so
+  assert.equal(restarted([]), true);
 });
 
 test('a removed row has no menu; one placed by hand cannot be updated', () => {

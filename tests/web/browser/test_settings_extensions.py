@@ -19,12 +19,15 @@ from ._harness import (
 )
 from ._settings_site import (
     Site,
+    at,
     config_file,
     dialog,
     open_settings,
     pane,
     serve,
     settings_page,
+    wait_ready,
+    writes_to,
 )
 
 pytestmark = pytest.mark.browser
@@ -133,6 +136,89 @@ def test_a_row_says_what_it_is_and_official_ones_install_from_their_folder(
     # The same confirmation as a typed source, before anything is downloaded.
     expect(page.get_by_text(FOLDER.format("todos"))).to_be_visible()
     assert asked == [FOLDER.format("todos")]
+
+
+LOADED = [_row("notify"), _row("no-page"), _row("later")]
+
+
+def restart_note(page: Any) -> Any:
+    return pane(page).locator(".lv-ext-restart")
+
+
+def restarting(page: Any) -> None:
+    expect(restart_note(page).locator("span")).to_have_text("Restarting…")
+    expect(restart_note(page).get_by_role("button")).to_be_hidden()
+
+
+def test_restart_now_waits_for_the_server_then_reopens_the_tab(
+    page: Any, site: Site
+) -> None:
+    rows = {"now": ROWS}
+    page.route("**/api/extensions", lambda r: r.fulfill(json=rows["now"]))
+    page.route("**/api/extensions/restart", lambda r: r.fulfill(status=202, body=""))
+    asked = writes_to(page, "/api/extensions/restart")
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    expect(restart_note(page)).to_contain_text("Restart lovia web to apply")
+
+    restart_note(page).get_by_role("button", name="Restart now").click()
+    # Nothing runs: no question. The old process still answers, with what waits.
+    restarting(page)
+    expect(pane(page).get_by_role("button", name="Add")).to_be_disabled()
+    expect(row(page, "notify").get_by_label("More actions")).to_be_disabled()
+    assert len(asked) == 1
+
+    rows["now"] = LOADED  # the new one has loaded it
+    # The page reloads itself, and comes back to where the click was.
+    expect(row(page, "later")).to_have_attribute("data-status", "running")
+    wait_ready(page)
+    expect(page.get_by_role("tab", name="Extensions", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(restart_note(page)).to_have_count(0)
+
+    load(page, site.url)  # once: a later reload opens nothing
+    expect(dialog(page)).to_have_count(0)
+
+
+def test_restart_asks_first_while_chats_run(page: Any, site: Site) -> None:
+    def run(status: str) -> dict[str, Any]:
+        return {"session_id": status, "run_id": status, "status": status}
+
+    asked = writes_to(page, "/api/extensions/restart")
+    page.route("**/api/extensions/restart", lambda r: r.fulfill(status=202, body=""))
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    # One suspended on a card is not cut short: it is not counted.
+    page.route(
+        at("/api/runs"), lambda r: r.fulfill(json=[run("running"), run("waiting")])
+    )
+    restart_note(page).get_by_role("button", name="Restart now").click()
+    ask = page.locator("dialog[open]").filter(
+        has_text="Restart now? Running chats will"
+    )
+    ask.get_by_role("button", name="Cancel").click()
+    expect(restart_note(page).get_by_role("button", name="Restart now")).to_be_enabled()
+    assert asked == []
+
+    restart_note(page).get_by_role("button", name="Restart now").click()
+    ask.get_by_role("button", name="Restart now").click()
+    restarting(page)
+    assert len(asked) == 1
+
+
+def test_a_server_that_never_comes_back_is_said(page: Any, site: Site) -> None:
+    page.clock.install()
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    page.route("**/api/extensions/restart", lambda r: r.fulfill(status=202, body=""))
+    restart_note(page).get_by_role("button", name="Restart now").click()
+    restarting(page)
+    page.route("**/api/extensions", lambda r: r.abort())
+    page.clock.fast_forward(61_000)
+    expect(restart_note(page)).to_contain_text("lovia web didn't come back")
+    expect(restart_note(page)).to_contain_text("lovia web --no-extensions")
+    expect(restart_note(page).get_by_role("button")).to_have_count(0)
 
 
 def test_without_the_catalog_there_is_no_official_section(

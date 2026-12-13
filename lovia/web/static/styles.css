@@ -9231,6 +9231,18 @@ body > .lv-toast-container {
 .lv-ext-add + .lv-cfg-hint {
   margin-top: 6px;
 }
+/* "Restart lovia web to apply", and the button that does it. */
+.lv-ext-restart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lv-ext-restart-failed {
+  color: var(--lv-danger);
+  background: var(--lv-danger-soft);
+  border-color: var(--lv-danger-border);
+}
 /* The installer's last lines, as it printed them. */
 .lv-ext-error {
   font-family: var(--lv-mono);

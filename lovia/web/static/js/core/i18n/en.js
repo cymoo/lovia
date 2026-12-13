@@ -784,6 +784,11 @@ export const EN = {
   'ext.installedHeading': 'Installed',
   'ext.officialHeading': 'Official extensions',
   'ext.restartNote': 'Restart lovia web to apply',
+  'ext.restart': 'Restart now',
+  'ext.restarting': 'Restarting…',
+  'ext.restartAsk': 'Restart now? Running chats will pause and continue after. Background tasks stop.',
+  'ext.restartFailed':
+    "lovia web didn't come back. Check its terminal; lovia web --no-extensions starts without extensions.",
   'ext.running': 'running',
   'ext.pending': 'restart to apply',
   'ext.failed': 'failed to load',

@@ -32,6 +32,7 @@ import { initWorkspaceChip } from './workspaces/chip.js';
 import { initAgentChip } from './chat/composer/agent-chip.js';
 import { initProjectMcp } from './settings/project-mcp.js';
 import { initBuiltinCommands } from './chat/composer/builtin-commands.js';
+import { RESTARTED_KEY } from './settings/extensions-pane.js';
 import { initSettings, openSettings } from './settings/settings.js';
 import { initUpdateNotice } from './settings/update-notice-view.js';
 import { toast } from './ui/toast.js';
@@ -327,6 +328,10 @@ window.lovia = lovia;
       api.listExtensions().then(
         (rows) => {
           store.hasExtensions = rows !== null;
+          // Back where "Restart now" was clicked, once: each row says how it went.
+          const restarted = sessionStorage.getItem(RESTARTED_KEY);
+          sessionStorage.removeItem(RESTARTED_KEY);
+          if (rows && restarted) openSettings('extensions');
         },
         () => {},
       );

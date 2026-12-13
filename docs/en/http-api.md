@@ -308,6 +308,7 @@ per run, from its first leg to its end and across a resume.
 | `started_at`, `finished_at` | epoch seconds; `finished_at` is `null` while it runs |
 | `usage` | what the run spent, `null` when it called no model: `input_tokens` (cached ones included), `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `total_tokens`, each summed over the run's model calls; and, when known, `last_input_tokens` — the last call's prompt size — and `context_window`, the window that call was budgeted against |
 | `model` | the name of the model the run ran on — the value `/api/agents` gives as `model`; `null` when it can't be named, and on a record from before 0.9.453 |
+| `model_label` | the name Settings → Models gives that model now, read when you ask: a renamed profile renames its past runs; `null` when no profile is on it, or the server has no model settings (`create_app` without `settings_dir=`) |
 
 - **`model` is the latest leg's.** A run that failed and was continued after
   a model switch is still one record: all of its usage then reads as the new

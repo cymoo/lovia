@@ -280,6 +280,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `started_at`、`finished_at` | epoch 秒；运行中 `finished_at` 为 `null` |
 | `usage` | 这个 Run 的用量，没有调用过模型时为 `null`：`input_tokens`（含缓存部分）、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`total_tokens`，都是该 Run 各次模型调用之和；已知时还有 `last_input_tokens`（最后一次调用的提示长度）和 `context_window`（为那次调用做预算所依据的窗口） |
 | `model` | Run 所用模型的名称，与 `/api/agents` 的 `model` 是同一个值；无法确定名称时为 `null`，0.9.453 之前的记录也为 `null` |
+| `model_label` | 设置 → 模型里这个模型现在的名字，请求时读取：改了名的配置，以往的 Run 也随之改名；没有配置用到它，或服务器没有模型设置（`create_app` 未传 `settings_dir=`）时为 `null` |
 
 - **`model` 是最近一段的模型。**失败后换了模型再继续的 Run 仍是同一条记录，它的全部用量都记在新模型名下。
   两个模型配置用同一个模型名时，读到的是同一个名字。

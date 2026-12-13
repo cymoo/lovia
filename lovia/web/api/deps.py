@@ -776,6 +776,16 @@ class RouterDeps:
         known = model if runtime.config.profile(model) is not None else None
         return known or runtime.config.roles.chat
 
+    def model_labels(self) -> dict[str, str]:
+        """A run record's ``model`` → the name Settings → Models gives it;
+        empty on a server with no model settings."""
+        if self.models is None:
+            return {}
+        # A run names its model without the vendor prefix a profile may carry.
+        return {
+            p.model.split(":", 1)[-1]: p.display_name for p in self.models.config.models
+        }
+
     def on_chat_model(self, agent: Agent[Any], model: str | None) -> Agent[Any]:
         """``agent`` on the model a chat picked; unchanged for a chat that
         picked none, or whose pick is gone or is the default. A pick that

@@ -226,6 +226,8 @@ async def test_a_record_names_the_model_of_its_latest_leg() -> None:
     assert agents[0]["model"] == "model-b"
     assert [r["model"] for r in resumed] == ["model-b"]
     assert [r["model"] for r in fresh] == ["model-b"]
+    # No model settings on this server: nothing names the model otherwise.
+    assert [r["model_label"] for r in resumed + fresh] == [None, None]
 
 
 async def test_a_model_that_cannot_be_named_is_null() -> None:

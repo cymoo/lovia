@@ -454,7 +454,8 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             limit=limit,
             offset=offset,
         )
-        return [run_record(r) for r in rows]
+        labels = deps.model_labels()
+        return [run_record(r, labels) for r in rows]
 
     @router.delete("/api/sessions")
     async def delete_all_sessions() -> dict[str, bool]:

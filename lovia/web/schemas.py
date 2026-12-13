@@ -876,6 +876,9 @@ class RunRecordInfo(BaseModel):
     # The name of the model the run's latest leg ran on (``AgentInfo.model``'s
     # value); None when it can't be named, and for a run from before.
     model: str | None = None
+    # The name Settings → Models gives that model now; None when no profile
+    # is on it, or the server has no model settings.
+    model_label: str | None = None
 
 
 class ScheduleSpec(BaseModel):

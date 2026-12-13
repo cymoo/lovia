@@ -13,7 +13,7 @@ change the wire format.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict
 from typing import Any, Literal, NamedTuple, cast
 
@@ -163,8 +163,9 @@ def origin_kind(value: str | None) -> OriginKind | None:
     return next((k for k in _ORIGIN_KINDS if k == value), None)
 
 
-def run_record(row: RunRow) -> RunRecordInfo:
-    """Project a run record onto the public run-history shape."""
+def run_record(row: RunRow, labels: Mapping[str, str]) -> RunRecordInfo:
+    """Project a run record onto the public run-history shape; ``labels`` is
+    ``RouterDeps.model_labels()``."""
     # The store keeps status/usage as plain SQLite values; the supervisor only
     # ever writes the literal statuses and usage_dict shape the model declares.
     return RunRecordInfo(
@@ -178,6 +179,7 @@ def run_record(row: RunRow) -> RunRecordInfo:
         finished_at=row.finished_at,
         usage=cast("dict[str, int] | None", row.usage),
         model=row.model,
+        model_label=labels.get(row.model) if row.model else None,
     )
 
 

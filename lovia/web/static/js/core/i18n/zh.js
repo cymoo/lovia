@@ -799,6 +799,7 @@ export const ZH = {
   'ext.failed': '加载失败',
   'ext.removed': '已卸载',
   'ext.more': '更多操作',
+  'ext.open': '打开',
   'ext.update': '更新',
   'ext.remove': '卸载',
   'ext.removeAsk': '卸载“{name}”？它的数据也会删除。',

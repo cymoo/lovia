@@ -787,6 +787,7 @@ export const EN = {
   'ext.failed': 'failed to load',
   'ext.removed': 'removed',
   'ext.more': 'More actions',
+  'ext.open': 'Open',
   'ext.update': 'Update',
   'ext.remove': 'Remove',
   'ext.removeAsk': 'Remove "{name}"? Its data is deleted too.',

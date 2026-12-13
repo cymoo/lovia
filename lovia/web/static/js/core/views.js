@@ -152,6 +152,9 @@ function add(id, view) {
   return dispose;
 }
 
+/** Whether a view is registered under `id`. @param {string} id */
+export const hasView = (id) => views.has(id);
+
 /** @param {string} target `'exec'`, or `'exec/perf'` with a path. */
 export function openView(target) {
   const next = parseTarget(String(target));

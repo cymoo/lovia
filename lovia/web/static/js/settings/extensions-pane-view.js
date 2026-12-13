@@ -6,13 +6,14 @@ import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
 import { t } from '../core/i18n.js';
+import { hasView, openView } from '../core/views.js';
 import { confirmDialog, showDialog } from '../ui/dialog.js';
 import { Notice, TextInput, cls, message } from '../ui/form-view.js';
 import { glyph } from '../ui/glyph.js';
 import { openMenu } from '../ui/menu.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
-import { metaLine, pill, restartOwed, rowActions } from './extensions-pane.js';
+import { canOpen, metaLine, pill, restartOwed, rowActions } from './extensions-pane.js';
 
 /** @typedef {import('./extensions-pane.js').ExtensionRow} ExtensionRow */
 /**
@@ -205,6 +206,20 @@ function ExtensionRowView({ row, doing, off, onUpdate, onRemove }) {
           ${meta}
         </div>
       </div>
+      ${canOpen(row, hasView) &&
+      html`
+        <button
+          class="lv-btn lv-btn-sm lv-ext-open"
+          type="button"
+          onClick=${(/** @type {MouseEvent} */ e) => {
+            // Its page covers the chat, not Settings: leave Settings first.
+            /** @type {HTMLElement} */ (e.currentTarget).closest('dialog')?.close();
+            openView(row.id);
+          }}
+        >
+          ${t('ext.open')}
+        </button>
+      `}
       <span class=${cls('lv-badge', look)}>${t(key)}</span>
       ${actions.length > 0 &&
       html`

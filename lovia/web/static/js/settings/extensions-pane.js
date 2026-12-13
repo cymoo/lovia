@@ -29,6 +29,14 @@ export const metaLine = (row) => (row.status === 'error' && row.error ? row.erro
 export const restartOwed = (rows) => rows.some((r) => r.status === 'pending' || r.status === 'removed');
 
 /**
+ * Whether a row gets Open: a running extension whose page registered a view
+ * under the extension's own id. A convention, not a field.
+ * @param {ExtensionRow} row
+ * @param {(id: string) => boolean} hasView
+ */
+export const canOpen = (row, hasView) => row.status === 'running' && hasView(row.id);
+
+/**
  * What a row's menu offers: nothing once removed, no Update for one whose
  * source nobody recorded (placed by hand).
  * @param {ExtensionRow} row

@@ -11,16 +11,21 @@
  */
 
 /**
- * The official extensions (github.com/cymoo/lovia-extensions), in the order
- * they are offered; each has `ext.about.<id>` words. A new one is a line here.
+ * An entry of GET /api/extensions/official: lovia-extensions' catalog.json.
+ * @typedef {{ id: string, source: string, description: Record<string, string> }} OfficialExtension
  */
-export const OFFICIAL = ['todos', 'bookmarks', 'usage', 'notify', 'themes', 'weixin', 'telegram', 'snake'];
 
-/** Where an official extension installs from. @param {string} id */
-export const officialSource = (id) => `https://github.com/cymoo/lovia-extensions/tree/main/${id}`;
+/**
+ * The official extensions not installed yet, in the catalog's order.
+ * @param {OfficialExtension[]} official @param {ExtensionRow[]} rows
+ */
+export const notInstalled = (official, rows) => official.filter((o) => !rows.some((r) => r.id === o.id));
 
-/** The official extensions not installed yet. @param {ExtensionRow[]} rows */
-export const notInstalled = (rows) => OFFICIAL.filter((id) => !rows.some((r) => r.id === id));
+/**
+ * An official extension's line in `lang`, else in English, else ''.
+ * @param {OfficialExtension} entry @param {string} lang
+ */
+export const about = (entry, lang) => entry.description[lang] ?? entry.description.en ?? '';
 
 /** Each status's pill: its i18n key and its look. */
 const PILLS = {

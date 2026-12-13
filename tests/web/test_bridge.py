@@ -440,6 +440,47 @@ async def test_new_keeps_the_mode_set_on_the_page(
     assert made["workspace_root"] == was["workspace_root"]
 
 
+async def test_new_chats_work_in_the_folder_set(
+    connect: Any, chat_app: App, script: list[Any], until: Until, tmp_path: Path
+) -> None:
+    served, bridge = await connect()
+    (tmp_path / "other").mkdir()
+    res = await served.client.post(
+        "/api/workspaces", json={"path": str(tmp_path / "other")}
+    )
+    assert res.status_code == 200, res.text
+    folders = await bridge.folders()
+    own = next(f for f in folders if f.kind == "default")
+    other = next(f for f in folders if f.name == "other")
+    assert bridge.folder is None
+    with pytest.raises(UserError):  # only what the page offers
+        await bridge.set_folder(str(tmp_path))
+    await bridge.set_folder(other.root)
+    assert bridge.folder == other.root
+
+    async def root_of(session_id: str | None) -> str:
+        await _entries(served, session_id)
+        res = await served.client.get(f"/api/sessions/{session_id}")
+        return str(res.json()["workspace_root"])
+
+    script += [text("one"), text("two")]
+    bridge.receive(PEER, "first chat")
+    await until(lambda: chat_app.texts() == ["one"])
+    first = bridge.chat_of(PEER)
+    assert await root_of(first) == other.root
+    # Back to the server's own: the next chat, not this one.
+    await bridge.set_folder(own.root)
+    assert bridge.folder is None
+    assert await root_of(first) == other.root
+    bridge.receive(PEER, "/new")
+    bridge.receive(PEER, "second chat")
+    await until(lambda: chat_app.texts() == ["one", "two"])
+    assert await root_of(bridge.chat_of(PEER)) == own.root
+    await bridge.set_folder(other.root)
+    kept = json.loads((tmp_path / "data" / "bridge.json").read_text("utf-8"))
+    assert kept["folder"] == other.root  # outlives a restart
+
+
 async def test_stop(
     connect: Any, chat_app: App, script: list[Any], until: Until
 ) -> None:
@@ -1094,7 +1135,7 @@ async def test_forget(
     await bridge.forget()
     assert bridge.chat_of(PEER) is None and bridge.asks(PEER) == []
     kept = json.loads((tmp_path / "data" / "bridge.json").read_text("utf-8"))
-    assert kept == {"chats": {}, "carried": {}, "asks": {}}
+    assert kept == {"chats": {}, "carried": {}, "asks": {}, "folder": None}
     assert (tmp_path / "data" / "bridge.json").stat().st_mode & 0o777 == 0o600
     await served.client.post("/api/chat/cancel", params={"session_id": first})
 

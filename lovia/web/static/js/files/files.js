@@ -732,7 +732,7 @@ function parkViewer(mode) {
 async function unpark(slot) {
   if (!slot) return;
   if (!('path' in slot)) return openGuest(slot);
-  await openFile(slot.path, { silent: true, view: slot.view, vid: slot.vid });
+  await openFile(slot.path, { silent: true, view: slot.view, vid: slot.vid, span: slot.span });
   const v = fileViewing();
   if (v?.path !== slot.path) return;
   // As it was shown: its diff or its source, not just the file. Whether the
@@ -1469,6 +1469,9 @@ const versionDiff = (v) => {
   return from === 'git' ? null : from;
 };
 
+/** The version whose content stands for the file on screen (null: the file itself). */
+const shownOf = (v) => (v?.orig ? originals.shownVersion(v.orig) : null);
+
 /**
  * The file on screen against what is known now of its diffs (a change map
  * that came, a version picked), then the chrome drawn for it.
@@ -1524,16 +1527,22 @@ function renderChrome() {
 function backToNow(path, view) {
   const v = fileViewing();
   if (v?.path !== path) return;
-  if (v.orig) v.orig.vid = null;
+  if (v.orig) Object.assign(v.orig, { vid: null, span: false });
   void openFile(path, { silent: true, view });
 }
 
 /** @type {import('./viewer/originals.js').Hooks} */
 const viewHooks = {
-  changed: () => {
+  changed: (view) => {
     const v = fileViewing();
+    if (!v) return;
     // HEAD's diff is all "Last commit" has: loaded as any diff is.
-    if (v?.orig?.vid === originals.LAST_COMMIT) return void openFile(v.path, { silent: true, view: 'diff' });
+    if (v.orig?.vid === originals.LAST_COMMIT) return void openFile(v.path, { silent: true, view: 'diff' });
+    // Another tab than the one on (a message's change opens on its diff, a
+    // state of the file on the file), or the file now is to show and was
+    // never read: opened again. Else what is here is drawn anew.
+    const unread = v.view !== 'diff' && !shownOf(v) && typeof v.content !== 'string';
+    if ((view && view !== v.view) || unread) return void openFile(v.path, { silent: true, view });
     syncViewerViews();
     renderViewerContent();
   },
@@ -1560,7 +1569,7 @@ const viewHooks = {
  */
 function shownKey(v) {
   if (!v || state.viewing !== v) return null;
-  return viewKey(v, store.sessionId, versionDiff(v));
+  return viewKey(v, store.sessionId, versionDiff(v), shownOf(v));
 }
 const stillShown = (v, key) => key !== null && shownKey(v) === key;
 
@@ -1583,8 +1592,9 @@ async function loadDiff(v) {
 // Returns false when the file couldn't be read (so link-following can retry
 // with a different base); true otherwise. `view` picks diff or file for a
 // file that has both; a silent reopen (an agent write) keeps the one on screen.
-// `vid` picks a version (a parked tab's), if it is still there.
-async function openFile(path, { silent = false, view = undefined, vid = undefined } = {}) {
+// `vid` picks a version (a parked tab's, a reply's card's), if it is still
+// there — with `span`, as the change of the message that kept it.
+async function openFile(path, { silent = false, view = undefined, vid = undefined, span = false } = {}) {
   const name = basename(path);
   rememberViewing(path);
   coverList();
@@ -1613,9 +1623,9 @@ async function openFile(path, { silent = false, view = undefined, vid = undefine
     const entry = originals.findEntry(await originals.loadEntries(), path, scopeRoot());
     if (state.opening !== opening) return true; // opened again, or closed, meanwhile
     // Asked in the chat just left: ask again, in this one.
-    if (chat !== store.sessionId) return openFile(path, { silent, view, vid });
+    if (chat !== store.sessionId) return openFile(path, { silent, view, vid, span });
     same = silent && fileViewing()?.path === path ? fileViewing() : null;
-    orig = entry ? originals.originalState(entry, same?.orig ?? (vid ? { vid } : null)) : null;
+    orig = entry ? originals.originalState(entry, same?.orig ?? (vid ? { vid, span } : null)) : null;
   }
   const row = state.changes.get(path);
   /** @type {import('./viewer/viewer-chrome.js').FileView} */
@@ -1639,7 +1649,7 @@ async function openFile(path, { silent = false, view = undefined, vid = undefine
   syncViewerViews();
   const key = shownKey(v); // the live file's answers are drawn under it only
   // A version on screen: nothing of the live file is read.
-  if ((shown === 'diff' && vd) || (shown !== 'diff' && orig?.vid)) {
+  if ((shown === 'diff' && vd) || (shown !== 'diff' && shownOf(v))) {
     renderViewerContent();
     return true;
   }
@@ -1779,6 +1789,7 @@ function drawBody() {
     },
     media: () => originals.mediaUrl(v),
     tooBig: originals.tooBigToShow,
+    shown: shownOf(v),
   });
   if (body.kind === 'csv') {
     // A sort holds while the table is the same one: the same file on screen, the same text.
@@ -1786,7 +1797,7 @@ function drawBody() {
     body = { ...body, sort: _sort };
   }
   state.table = body.kind === 'csv'; // no line wrap: a table keeps its cells on one line
-  showBody(body, shownText(v, vd));
+  showBody(body, shownText(v, vd, shownOf(v)));
 }
 
 /** The table on screen's sort, and what it sorts. */
@@ -1861,7 +1872,7 @@ function maybeReloadViewing(touchedPath) {
 /**
  * "⋯": what the header doesn't draw — the change / whole file switch, the
  * source toggle, line wrap, attach, download and copy, and on a narrow panel
- * expand and the versions too (CSS decides when) — then the file's place:
+ * expand too (CSS decides when) — then the file's place:
  * show it in the tree, copy its path.
  * @param {HTMLElement} anchor
  */
@@ -1923,10 +1934,6 @@ function openMore(anchor) {
   }
   if (folded('files-fullscreen')) {
     items.push({ label: t('files.fullscreen'), icon: icon('maximize-2', { size: 15 }), onSelect: chromeActions.fullscreen });
-  }
-  const history = els.viewerChrome.querySelector('#files-history');
-  if (history && !history.getClientRects().length) {
-    items.push({ label: t('originals.history'), icon: icon('history', { size: 15 }), onSelect: () => chromeActions.history(anchor) });
   }
   if (items.length) items.push(null);
   if (!f) {
@@ -2014,8 +2021,11 @@ const chromeActions = {
   },
   history: (anchor) => {
     // A file new since the chat began has no last commit to compare with.
-    const fresh = ['added', 'untracked'].includes(state.changes.get(fileViewing()?.path ?? '')?.status);
-    originals.openPicker(anchor, state.head && !fresh);
+    const row = state.changes.get(fileViewing()?.path ?? '');
+    const fresh = ['added', 'untracked'].includes(row?.status);
+    // The chat's own count only: HEAD's is not "all the chat changed".
+    const total = row?.base === 'version' ? row : null;
+    void originals.openPicker(anchor, { lastCommit: state.head && !fresh, total });
   },
   undo: () => originals.undoChanges(),
   restore: () => originals.restorePicked(),
@@ -2305,8 +2315,8 @@ export function initFiles() {
   // A tool card's "open in Files panel" action or a files-changed card's
   // path (chat.js) — open the panel and jump straight to the file; `view:
   // 'diff'` (the card's) on its change, when it has one — from version
-  // `vid`, when given.
-  store.on('open-workspace-file', async ({ path, view, vid }) => {
+  // `vid`, when given; with `span`, the change of the message that kept it.
+  store.on('open-workspace-file', async ({ path, view, vid, span }) => {
     if (!state.available) {
       toast(t('files.noWorkspace'));
       return;
@@ -2325,7 +2335,7 @@ export function initFiles() {
         /* opens on what is known */
       }
     }
-    if (!(await openFile(path, { view, vid }))) {
+    if (!(await openFile(path, { view, vid, span }))) {
       toast(t('files.openFailed'), { type: 'error' });
     }
   });

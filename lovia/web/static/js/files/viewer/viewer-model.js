@@ -133,7 +133,10 @@ function diffBody(d, path) {
  * @property {(vid: string, diff: boolean) => Got | undefined} got Version
  *   `vid`'s text (`diff`: its diff against the file now) as far as it has
  *   come; asks for it when it hasn't.
- * @property {() => string} media The picked version's URL, for an image or a PDF.
+ * @property {() => string} media The shown version's URL, for an image or a PDF.
+ * @property {string | null} [shown] The version whose content stands for the
+ *   file (originals.js's `shownVersion`); left out: the picked one. A
+ *   message's change that runs to the file now has none: the file itself.
  * @property {(ver: import('./originals.js').Version) => boolean} tooBig Too big to show.
  */
 
@@ -147,7 +150,7 @@ function diffBody(d, path) {
  * @returns {Shown}
  */
 function versionBody(v, vid, diff, at) {
-  const ver = v.orig?.items.find((i) => i.version.id === vid)?.version;
+  const ver = v.orig?.entry.versions.find((x) => x.id === vid);
   // Nothing kept: the bar says why.
   if (!ver?.kept) return note(t('originals.nothing'));
   if (!diff && v.kind === 'pdf') return { kind: 'pdf', src: at.media() };
@@ -175,7 +178,9 @@ function versionBody(v, vid, diff, at) {
  */
 export function viewerBody(v, vd, at) {
   if (vd) return versionBody(v, vd, true, at);
-  if (v.view !== 'diff' && v.orig?.vid) return versionBody(v, v.orig.vid, false, at);
+  // A message's change that runs to the file now shows the file itself.
+  const sv = at.shown === undefined ? v.orig?.vid : at.shown;
+  if (v.view !== 'diff' && sv) return versionBody(v, sv, false, at);
   if (v.view === 'diff') return v.diff ? diffBody(v.diff, v.path) : NONE; // still loading
   if (typeof v.content !== 'string') return NONE;
   // Where the shown lines run out, so reading on is one click from there.
@@ -187,12 +192,13 @@ export function viewerBody(v, vd, at) {
  * The text a view shows, for Copy.
  * @param {Viewing} v
  * @param {string | null} vd The version its diff runs from (versionDiff).
+ * @param {string | null} [sv] The version shown as the file (BodyInput's `shown`).
  * @returns {string | null | undefined}
  */
-export function shownText(v, vd) {
+export function shownText(v, vd, sv) {
   if (v.guest) return v.guest.text();
   const f = /** @type {FileView} */ (v);
-  const vid = f.view === 'diff' ? vd : f.orig?.vid;
+  const vid = f.view === 'diff' ? vd : sv === undefined ? f.orig?.vid : sv;
   if (vid) {
     const got = f.view === 'diff' ? f.orig?.diff : f.orig?.text;
     const value = got?.vid === vid ? got.value : null;
@@ -203,17 +209,19 @@ export function shownText(v, vd) {
 
 /**
  * What the viewer shows, as a token: the chat, the file's tab and what that
- * tab is drawn from (a version id, git, or the live file). An answer is drawn
+ * tab is drawn from (a version id — as a message's change or as a state of
+ * the file — git, or the live file). An answer is drawn
  * only while the token it was asked under still holds — and the file is
  * still the one on screen (files.js's shownKey) — the "same file and same
  * version" rule of the design.
  * @param {FileView} v
  * @param {string | null} session
  * @param {string | null} vd
+ * @param {string | null} [sv] The version shown as the file (BodyInput's `shown`).
  */
-export function viewKey(v, session, vd) {
-  const from = v.view === 'diff' ? (vd ?? 'git') : (v.orig?.vid ?? 'live');
-  return `${session}|${v.view}|${from}`;
+export function viewKey(v, session, vd, sv) {
+  const from = v.view === 'diff' ? (vd ?? 'git') : ((sv === undefined ? v.orig?.vid : sv) ?? 'live');
+  return `${session}|${v.view}|${from}${v.orig?.span ? '|span' : ''}`;
 }
 
 /**
@@ -272,8 +280,10 @@ export function savedViewing(raw, scope, mode) {
 }
 
 /**
- * @typedef {{ path: string, view?: 'file' | 'diff', raw: boolean, vid?: string }} ParkedFile
- *   `vid`: the version picked, if any (originals.js's Orig).
+ * @typedef {{ path: string, view?: 'file' | 'diff', raw: boolean, vid?: string,
+ *   span?: boolean }} ParkedFile
+ *   `vid`: the version picked, if any — `span`: as a message's change
+ *   (originals.js's Orig).
  * @typedef {import('../files.js').ViewerGuest} ViewerGuest
  */
 
@@ -289,7 +299,8 @@ export function parkSlot(mode, { file, guest, opening }) {
   if (mode === 'background') return guest;
   if (file) {
     const vid = file.orig?.vid;
-    return { path: file.path, view: file.view, raw: file.raw, ...(vid ? { vid } : {}) };
+    const picked = vid ? { vid, ...(file.orig?.span ? { span: true } : {}) } : {};
+    return { path: file.path, view: file.view, raw: file.raw, ...picked };
   }
   return opening ? { path: opening.path, raw: false } : null;
 }

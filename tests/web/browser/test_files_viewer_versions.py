@@ -58,7 +58,7 @@ def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (the fixture
 
 
 def pick(page: Any, name: str) -> None:
-    """Pick ``name`` ("Now", "Original version", …) in the history menu."""
+    """Pick ``name`` ("All changes", "Original version", …) in the history menu."""
     page.click(HISTORY)
     page.locator(".lv-popup-menu [role^=menuitem]").filter(has_text=name).click()
 
@@ -169,7 +169,7 @@ def test_the_version_bar_is_a_status_naming_the_version(page: Any, site: Site) -
         more_action(page, "Download this version")
     assert re.search(r"/api/originals/content\?.*download=1", got.value.url)
     expect(page.locator(HISTORY)).to_have_attribute("aria-haspopup", "menu")
-    bar.get_by_role("button", name="Back to now").click()
+    bar.get_by_role("button", name="Back to all changes").click()
     expect(bar).to_have_count(0)
     expect(page.locator(BODY)).to_contain_text("new line")
 
@@ -196,7 +196,7 @@ def test_a_late_versions_text_is_not_drawn_over_now(page: Any, site: Site) -> No
     release = held(page, "**/api/originals/content*")
     with page.expect_request("**/api/originals/content*"):
         pick(page, "Original version")
-    pick(page, "Now")
+    pick(page, "All changes")
     expect(page.locator(BAR)).to_have_count(0)
     expect(page.locator(BODY)).to_contain_text("new line")
     release()

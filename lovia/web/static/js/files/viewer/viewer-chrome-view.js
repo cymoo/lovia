@@ -124,7 +124,7 @@ function headRow(c, on) {
         html`
           <button
             id="files-history"
-            class=${cls(fold(true, 'lv-files-fold-late'), 'lv-files-history', c.history.active && 'lv-active')}
+            class=${cls('lv-btn-icon', 'lv-files-history', c.history.active && 'lv-active')}
             aria-haspopup="menu"
             title=${history}
             aria-label=${history}
@@ -230,10 +230,15 @@ function versionBar(bar, on) {
   return html`
     <div class="lv-files-version-bar" role="status">
       <span class="lv-files-version-text" title=${bar.text}>${bar.text}</span>
-      ${bar.download &&
+      ${bar.restore &&
       html`
-        <button class="lv-btn lv-btn-ghost lv-btn-sm" type="button" onClick=${on.restore}>
-          ${t('originals.restore')}
+        <button
+          class="lv-btn lv-btn-ghost lv-btn-sm"
+          type="button"
+          title=${bar.restore === 'before' ? t('originals.restoreBeforeTitle') : undefined}
+          onClick=${on.restore}
+        >
+          ${t(bar.restore === 'before' ? 'originals.restoreBefore' : 'originals.restore')}
         </button>
       `}
       <button class="lv-btn-icon" title=${now} aria-label=${now} type="button" onClick=${on.now}>

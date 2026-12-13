@@ -441,10 +441,11 @@ export const api = {
   /** @param {{ session_id: string, key: string, version: string, download?: boolean }} opts @returns {string} */
   originalUrl: ({ session_id, key, version, download }) =>
     url(`/api/originals/content${qs({ session_id, key, version, download: download ? 1 : '' })}`),
-  // A version against the file now: { path, diff, binary, truncated }.
-  /** @param {{ session_id: string, key: string, version: string }} opts */
-  originalDiff: ({ session_id, key, version }) =>
-    request(`/api/originals/diff${qs({ session_id, key, version })}`).then(_json),
+  // A version against the file now — or against the later version `end`:
+  // { path, diff, binary, truncated }.
+  /** @param {{ session_id: string, key: string, version: string, end?: string }} opts */
+  originalDiff: ({ session_id, key, version, end }) =>
+    request(`/api/originals/diff${qs({ session_id, key, version, end: end ?? '' })}`).then(_json),
   // The lines each span changed — from version `start` to version `end`, or
   // to the file now: { counts: [{ added, removed } | null], uncounted }.
   /** @param {{ session_id: string, spans: { key: string, start: string, end: string | null }[] }} body */

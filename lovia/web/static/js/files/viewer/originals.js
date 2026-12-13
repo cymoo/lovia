@@ -24,12 +24,15 @@ import { isRemote, scopeRoot } from '../../core/workspaces.js';
  * @typedef {{ version: Version, ids: string[], turn: boolean }} Item One
  *   menu row: a run of neighbours holding the same content.
  * @typedef {{ vid: string, value?: any, error?: Error }} Got
- * @typedef {{ entry: Entry, items: Item[], vid: string | null,
+ * @typedef {{ entry: Entry, items: Item[], vid: string | null, span?: boolean,
  *   text?: Got, diff?: Got, asked?: Record<string, { vid: string }>, done?: boolean }} Orig
- *   What the viewer knows of a file's versions; `vid` null is "Now". A new
- *   one on every (re)open, so what was asked for an older one never lands
- *   here. `done`: the file was written back from it, so its diff no longer
- *   says what the file holds.
+ *   What the viewer knows of a file's versions; `vid` null is "Now". A
+ *   picked version is a state of the file (its content, its diff to now) —
+ *   or, with `span`, where one message's change starts: the diff runs to
+ *   `spanEnd`, and the file shows as that message left it. A new one on
+ *   every (re)open, so what was asked for an older one never lands here.
+ *   `done`: the file was written back from it, so its diff no longer says
+ *   what the file holds.
  */
 
 // Past this a version is a download, not a preview (as an upload's is).
@@ -76,6 +79,23 @@ export function collapseVersions(versions) {
  */
 export function baseline(items) {
   return items.find((i) => i.turn)?.version ?? null;
+}
+
+/**
+ * Where the change of the message that kept `start` ends: the version the
+ * next message to write the file kept — the chat's for a chat's, a task's for
+ * a task's, as they are listed together — else null: the file now. The one
+ * rule a reply's card, the history and the diff share.
+ * @param {Version[]} versions oldest first
+ * @param {Version} start
+ * @returns {Version | null}
+ */
+export function spanEnd(versions, start) {
+  const at = versions.findIndex((v) => v.id === start.id);
+  if (at < 0) return null;
+  return (
+    versions.slice(at + 1).find((v) => v.kind === 'before_turn' && v.task === start.task) ?? null
+  );
 }
 
 /** History's "Last commit": the picked "version" that is git's HEAD (view only). */
@@ -170,24 +190,43 @@ export function lastTurns(entries, root) {
  * What the viewer keeps for `entry`: the version `prev` (the same file's
  * last) had picked, if it is still there, else "Now".
  * @param {Entry} entry
- * @param {Pick<Orig, 'vid' | 'text'> | null | undefined} prev
+ * @param {Pick<Orig, 'vid' | 'span' | 'text'> | null | undefined} prev
  * @returns {Orig}
  */
 export function originalState(entry, prev) {
   const items = collapseVersions(entry.versions);
-  const kept = prev?.vid ? items.find((i) => i.ids.includes(/** @type {string} */ (prev.vid))) : null;
+  // A message's change starts at its own version, not at the row it folds into.
+  const span = !!prev?.span && entry.versions.some((v) => v.id === prev.vid);
+  const kept =
+    prev?.vid && !span ? items.find((i) => i.ids.includes(/** @type {string} */ (prev.vid))) : null;
   return {
     entry,
     items,
-    vid: kept ? kept.version.id : prev?.vid === LAST_COMMIT ? LAST_COMMIT : null,
+    vid: span ? prev.vid : kept ? kept.version.id : prev?.vid === LAST_COMMIT ? LAST_COMMIT : null,
+    span,
     // A version's bytes never change: what was fetched for it still holds
     // (a failure is asked again).
     text: prev?.text?.error ? undefined : prev?.text,
   };
 }
 
+/** @param {Orig} o @param {string | null} id */
+export const versionById = (o, id) => o.entry.versions.find((v) => v.id === id) ?? null;
+
 /** @param {Orig} o @returns {Version | null} The picked version; null is "Now". */
-export const pickedVersion = (o) => o.items.find((i) => i.version.id === o.vid)?.version ?? null;
+export const pickedVersion = (o) => versionById(o, o.vid);
+
+/**
+ * The version whose content stands for the file: the picked one — of a
+ * message's change, the one it ends at. Null: the file now.
+ * @param {Orig} o
+ * @returns {string | null}
+ */
+export function shownVersion(o) {
+  if (!o.span) return o.vid;
+  const start = pickedVersion(o);
+  return (start && spanEnd(o.entry.versions, start)?.id) ?? null;
+}
 
 /**
  * The version the diff runs from, to the file now: the picked one; at "Now",
@@ -213,14 +252,15 @@ export function diffAgainst(o, base) {
  * @param {number | null} [size] The file's size now, when the change list has it.
  */
 export function canCompare(o, kind, base, size) {
-  const id = diffAgainst(o, base);
-  const ver = o.items.find((i) => i.version.id === id)?.version;
+  const ver = versionById(o, diffAgainst(o, base));
+  // A message's change ends at a version, whatever the file holds now.
+  const end = o.span && ver ? spanEnd(o.entry.versions, ver) : null;
   return (
     kind !== 'image' &&
     kind !== 'pdf' &&
     !!ver?.kept &&
     (ver.size ?? 0) <= DIFF_MAX_BYTES &&
-    (size ?? 0) <= DIFF_MAX_BYTES
+    ((end ? end.size : size) ?? 0) <= DIFF_MAX_BYTES
   );
 }
 
@@ -240,42 +280,81 @@ export function versionName(items, ver) {
 }
 
 /**
- * The versions the history lists, newest first: every message's, and the
- * newest restore — picked from the records before folding: when it folded
- * into a message's row, or holds what a listed version holds (an undo
- * keeps a copy of the version just restored), there is no restore row.
+ * What the history lists. `turns`: the messages that changed the file,
+ * newest first — each picks its own change. `states`: the file as it once
+ * was, to look at and restore — before the chat first changed it (when it
+ * was there), and before the newest restore, picked from the records before
+ * folding: when it folded into a message's row, or holds what a message's
+ * version holds (an undo keeps a copy of the version just restored), there
+ * is no restore row.
  * @param {Item[]} items
  * @param {Version[]} versions The records `items` were folded from.
- * @returns {Version[]}
+ * @returns {{ turns: Version[], states: Version[] }}
  */
 export function menuVersions(items, versions) {
-  const turns = items.filter((i) => i.turn).map((i) => i.version);
+  // Every message's own record, not the folded rows: two that began from
+  // the same content (the first changed nothing, or was put back by hand)
+  // are two changes still.
+  const turns = versions.filter((v) => v.kind === 'before_turn');
   const newest = [...versions].reverse().find((v) => v.kind === 'before_restore');
   const row = newest ? items.find((i) => i.ids.includes(newest.id)) : null;
   const last = row && !row.turn ? row.version : null;
   const shas = new Set(turns.filter((v) => v.kept).map((v) => v.sha));
-  const rows = last && !(last.kept && shas.has(last.sha)) ? [...turns, last] : turns;
-  return rows.sort((a, b) => b.at - a.at);
+  const first = baseline(items);
+  return {
+    turns: turns.sort((a, b) => b.at - a.at),
+    states: [
+      ...(last && !(last.kept && shas.has(last.sha)) ? [last] : []),
+      ...(first?.existed ? [first] : []),
+    ],
+  };
 }
+
+/**
+ * A message's change by name: its own words, a task's title.
+ * @param {Version} ver The version it kept before changing the file.
+ */
+export function changeName(ver) {
+  return ver.label ? t('originals.changeOf', { label: ver.label }) : t('originals.changeOfMessage');
+}
+
+/**
+ * A message's row in the history: when, its words, and the lines it added
+ * and removed — or that it made the file.
+ * @param {Version} ver
+ * @param {{ added?: number | null, removed?: number | null } | null | undefined} n
+ */
+export function turnLabel(ver, n) {
+  const parts = [formatTimeSmart(ver.at), ver.label || t('originals.aMessage')];
+  if (ver.task) parts.push(t('files.byTask'));
+  if (!ver.existed) parts.push(t('originals.made'));
+  else if (!ver.kept) parts.push(t('originals.unkept'));
+  if ((ver.kept || !ver.existed) && (n?.added || n?.removed)) parts.push(statText(n));
+  return parts.join(' · ');
+}
+
+/** "+3 −2", as far as either is there. @param {{ added?: number | null, removed?: number | null }} n */
+const statText = (n) =>
+  [n.added ? `+${n.added}` : '', n.removed ? `−${n.removed}` : ''].filter(Boolean).join(' ');
 
 /** @param {Item[]} items @param {Version} ver */
 function versionLabel(items, ver) {
   const parts = [formatTimeSmart(ver.at), versionName(items, ver)];
-  if (ver.task) parts.push(t('files.byTask'));
-  if (!ver.existed) parts.push(t('originals.absent'));
-  else if (!ver.kept) parts.push(t('originals.unkept'));
+  if (!ver.kept) parts.push(t('originals.unkept'));
   return parts.join(' · ');
 }
 
 /**
- * What the bar says of the picked version: its name, or why it holds
- * nothing. The time is the header button's.
+ * What the bar says of the picked version: its name — a message's change by
+ * the message (`span`) — or why it holds nothing. The time is the header
+ * button's.
  * @param {Item[]} items
  * @param {Version} ver
+ * @param {boolean} [span]
  */
-export function versionNote(items, ver) {
-  const name = versionName(items, ver);
-  if (!ver.existed) return `${name} · ${t('originals.absent')}`;
+export function versionNote(items, ver, span = false) {
+  const name = span ? changeName(ver) : versionName(items, ver);
+  if (!ver.existed) return `${name} · ${t(span ? 'originals.made' : 'originals.absent')}`;
   if (!ver.kept) {
     const why = t(`originals.reason.${ver.reason || 'read_error'}`);
     return `${name} · ${t('originals.unkeptWhy', { why })}`;
@@ -349,7 +428,12 @@ export function fetched(o, diff, vid, done) {
   // By identity, not by version: A asked, then B, then A again are three asks.
   const mine = (o.asked[slot] = { vid });
   const where = { session_id: store.sessionId, key: o.entry.key, version: vid };
-  const ask = diff ? api.originalDiff(where) : textOf(api.originalUrl({ ...where, download: true }));
+  // A message's change runs to where it ends; any other diff, to the file now.
+  const start = diff && o.span && o.vid === vid ? pickedVersion(o) : null;
+  const end = (start && spanEnd(o.entry.versions, start)?.id) ?? undefined;
+  const ask = diff
+    ? api.originalDiff({ ...where, end })
+    : textOf(api.originalUrl({ ...where, download: true }));
   ask
     .then((value) => ({ vid, value }), (error) => ({ vid, error }))
     .then((got) => {
@@ -386,7 +470,7 @@ export const versionUrl = (o, vid) => contentUrl(o, vid, true);
 export function mediaUrl(v) {
   const o = /** @type {Orig} */ (v.orig);
   // An SVG is served only as a download — inert in an <img> all the same.
-  return contentUrl(o, /** @type {string} */ (o.vid), v.path.toLowerCase().endsWith('.svg'));
+  return contentUrl(o, /** @type {string} */ (shownVersion(o)), v.path.toLowerCase().endsWith('.svg'));
 }
 
 /**
@@ -411,10 +495,10 @@ export function undoTarget(o) {
 // ---- The history button, "Undo changes" and the bar ---------------------------
 
 /**
- * @typedef {{ changed: () => void, now: () => void, restored: (path: string) => void,
- *   diffLanded: (vid: string) => void }} Hooks What files.js does when a
- *   version is picked, "Now" is, a file is written back, the diff from
- *   `vid` has come.
+ * @typedef {{ changed: (view?: 'file' | 'diff') => void, now: () => void,
+ *   restored: (path: string) => void, diffLanded: (vid: string) => void }} Hooks
+ *   What files.js does when a version is picked (shown on `view`), "Now"
+ *   is, a file is written back, the diff from `vid` has come.
  * @typedef {{ path: string, orig: Orig | null }} Viewed The viewer's file, as far as this module reads it.
  */
 
@@ -457,42 +541,93 @@ export function undoChanges() {
   if (v && target) void writeBack(v.path, v.orig, target, true);
 }
 
-/** The bar's "Restore": the picked version, written back. */
+/**
+ * The bar's "Restore": the picked version, written back — from a message's
+ * change, the file from before it, which takes the later messages' changes
+ * back too (the notice says so).
+ */
 export function restorePicked() {
   const v = viewing();
-  const ver = v?.orig ? pickedVersion(v.orig) : null;
-  if (v && ver?.kept) void writeBack(v.path, v.orig, ver, false);
+  const o = v?.orig;
+  const ver = o ? pickedVersion(o) : null;
+  if (!v || !o || !ver?.kept) return;
+  const later = !!o.span && !!spanEnd(o.entry.versions, ver);
+  void writeBack(v.path, o, ver, false, later);
 }
 
 /**
- * The history menu, under `anchor`.
- * @param {HTMLElement} anchor
- * @param {boolean} lastCommit Offer "Last commit" (git's HEAD diff) too.
+ * The lines each of `turns` changed, as a reply's card counts them; none
+ * where the server has no count, or could not be asked.
+ * @param {Orig} o
+ * @param {Version[]} turns
+ * @returns {Promise<({ added: number, removed: number } | null)[]>}
  */
-export function openPicker(anchor, lastCommit) {
+async function turnCounts(o, turns) {
+  const spans = turns.map((v) => ({
+    key: o.entry.key,
+    start: v.id,
+    end: spanEnd(o.entry.versions, v)?.id ?? null,
+  }));
+  try {
+    return (await api.originalCounts({ session_id: store.sessionId, spans })).counts;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The history menu, under `anchor`: everything the chat changed, then each
+ * message's own change, then the file as it once was.
+ * @param {HTMLElement} anchor
+ * @param {{ lastCommit: boolean, total?: { added?: number | null, removed?: number | null } | null }} opts
+ *   `lastCommit`: offer "Last commit" (git's HEAD diff) too. `total`: the
+ *   lines the chat changed, as the change list counts them.
+ */
+export async function openPicker(anchor, { lastCommit, total }) {
   const o = viewing()?.orig;
   if (!o || !hooks) return;
   const { changed, now } = hooks;
-  const pick = (/** @type {string | null} */ vid) => () => {
-    if (o.vid === vid) return;
+  const menus = menuVersions(o.items, o.entry.versions);
+  const states = menus.states;
+  const every = menus.turns.length ? await turnCounts(o, menus.turns) : [];
+  if (viewing()?.orig !== o) return; // another file, or this one read anew, meanwhile
+  // A message that kept a version and changed nothing (an edit that found
+  // no match) has no row — unless it is the one picked.
+  const rows = menus.turns
+    .map((version, i) => ({ version, n: every[i] }))
+    .filter(({ version: v, n }) => !n || n.added || n.removed || (o.span && v.id === o.vid));
+  const turns = rows.map((r) => r.version);
+  const counts = rows.map((r) => r.n);
+  const pick = (/** @type {string | null} */ vid, span = false) => () => {
+    if (o.vid === vid && !!o.span === span) return;
     o.vid = vid;
-    if (vid) changed();
-    else now();
+    o.span = span;
+    // One version starts two diffs — its message's change, and all since:
+    // the one here, or still on its way, is not the one picked now.
+    o.diff = undefined;
+    if (o.asked) delete o.asked.diff;
+    // A message is picked for its change; a state of the file, for the file.
+    if (!vid) now();
+    else changed(vid === LAST_COMMIT ? undefined : span ? 'diff' : 'file');
   };
+  const all = [t('originals.now'), total?.added || total?.removed ? statText(total) : ''];
   const head = { label: t('originals.lastCommit'), checked: o.vid === LAST_COMMIT, onSelect: pick(LAST_COMMIT) };
-  const close = openMenu(
-    anchor,
-    [
-      { label: t('originals.now'), checked: !o.vid, onSelect: pick(null) },
-      ...(lastCommit ? [head] : []),
-      null,
-      ...menuVersions(o.items, o.entry.versions).map((version) => ({
-        label: versionLabel(o.items, version),
-        checked: version.id === o.vid,
-        onSelect: pick(version.id),
-      })),
-    ],
-  );
+  const close = openMenu(anchor, [
+    { label: all.filter(Boolean).join(' · '), checked: !o.vid, onSelect: pick(null) },
+    ...(lastCommit ? [head] : []),
+    ...(turns.length ? [null] : []),
+    ...turns.map((version, i) => ({
+      label: turnLabel(version, counts[i]),
+      checked: !!o.span && version.id === o.vid,
+      onSelect: pick(version.id, true),
+    })),
+    ...(states.length ? [null] : []),
+    ...states.map((version) => ({
+      label: versionLabel(o.items, version),
+      checked: !o.span && version.id === o.vid,
+      onSelect: pick(version.id),
+    })),
+  ]);
   menu = { o, close };
 }
 
@@ -502,13 +637,15 @@ export function openPicker(anchor, lastCommit) {
  * the chat asks first, naming where it is. Then the viewer is back at "Now"
  * on the written file, and a notice offers the way back. `latest`: this is
  * "Undo changes" (its notice offers "Redo"), else a picked version's
- * "Restore" (its notice offers "Undo").
+ * "Restore" (its notice offers "Undo") — `later`: which took later
+ * messages' changes back with it.
  * @param {string} path
  * @param {Orig} o
  * @param {Version} ver
  * @param {boolean} latest
+ * @param {boolean} [later]
  */
-async function writeBack(path, o, ver, latest) {
+async function writeBack(path, o, ver, latest, later = false) {
   const session = store.sessionId;
   const { restored } = hooks ?? {};
   if (!session || !restored) return;
@@ -536,12 +673,12 @@ async function writeBack(path, o, ver, latest) {
   if (undo === undefined) return;
   const [done, back, backDone] = latest
     ? ['originals.undid', 'originals.redo', 'originals.redid']
-    : ['originals.restored', 'originals.undo', 'originals.unrestored'];
+    : [later ? 'originals.restoredEarlier' : 'originals.restored', 'originals.undo', 'originals.unrestored'];
   // No undo: the file was gone, and is there again. Undo's notice stays until
   // dismissed: it also took back edits made after the chat's, and Redo is the
   // obvious way to get them back.
   toast(t(undo ? done : 'originals.madeAgain', { file }), {
-    timeout: latest && undo ? 0 : 10_000,
+    timeout: (latest || later) && undo ? 0 : 10_000,
     action: undo
       ? {
           label: t(back),

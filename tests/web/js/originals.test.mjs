@@ -14,17 +14,18 @@ const source = readFileSync(
   new URL('../../../lovia/web/static/js/files/viewer/originals.js', import.meta.url),
   'utf8',
 )
-  .replace(/^import .*;$/gm, '')
+  .replace(/^import [^;]*;$/gm, '')
   .replace(/^export /gm, '');
 
 const context = {
   t: (key) => key,
   store: {},
+  formatTimeSmart: (at) => `t${at}`,
   normalizeRel,
   isRemote: (root) => /^(ssh|docker|docker\+ssh|remote):\/\//.test(root || ''),
 };
 runInNewContext(
-  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, keptPaths, lastTurns, originalState, menuVersions, versionName, undoTarget, canCompare, fetched };`,
+  `${source}\nglobalThis.exported = { collapseVersions, diffAgainst, findEntry, taskPaths, keptPaths, lastTurns, originalState, menuVersions, versionName, undoTarget, canCompare, fetched, spanEnd, shownVersion, turnLabel, versionNote };`,
   context,
 );
 const {
@@ -40,6 +41,10 @@ const {
   menuVersions,
   versionName,
   undoTarget,
+  spanEnd,
+  shownVersion,
+  turnLabel,
+  versionNote,
 } = context.exported;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -122,22 +127,69 @@ test('a file opens at "Now"; a picked version stays picked across a reload, even
 
 const restored = (over) => ver({ kind: 'before_restore', label: '', turn: null, ...over });
 
-test('the history lists every message and only the newest restore, newest first', () => {
+test('a message’s change ends at the next message’s version of its own kind, else at the file now', () => {
+  const a = ver({ sha: 'a' });
+  const job = ver({ sha: 'j', task: true });
+  const r = restored({ sha: 'r' });
+  const b = ver({ sha: 'b' });
+  const vs = [a, job, r, b];
+  assert.equal(spanEnd(vs, a).id, b.id); // past a task's and a restore's
+  assert.equal(spanEnd(vs, b), null);
+  assert.equal(spanEnd(vs, job), null); // a task's runs to a task's next
+  // As a message's change, the file shows as that message left it.
+  const o = { entry: { versions: vs }, items: collapseVersions(vs), vid: a.id };
+  assert.equal(shownVersion(o), a.id); // a state of the file: itself
+  assert.equal(shownVersion({ ...o, span: true }), b.id);
+  assert.equal(shownVersion({ ...o, span: true, vid: b.id }), null); // the file now
+});
+
+test('a message’s change stays picked by its own version across a reload', () => {
+  const a = ver({ sha: 'x' });
+  const a2 = ver({ sha: 'x' }); // folds into one row with `a`
+  const entry = { key: 'k', workspace: '/w', path: 'f.md', versions: [a, a2] };
+  const next = originalState(entry, { vid: a.id, span: true });
+  assert.deepEqual([next.vid, next.span], [a.id, true]);
+  // As a state it follows the row; gone, back to "Now" with no span left.
+  assert.equal(originalState(entry, { vid: a.id }).vid, a2.id);
+  const gone = originalState({ ...entry, versions: [a2] }, { vid: a.id, span: true });
+  assert.deepEqual([gone.vid, gone.span], [null, false]);
+});
+
+test('a message’s row: when, its words, what it changed', () => {
+  const v = ver({ label: 'fix typos' });
+  assert.match(turnLabel(v, { added: 2, removed: 1 }), / · fix typos · \+2 −1$/);
+  assert.match(turnLabel(v, { added: 0, removed: 3 }), / · fix typos · −3$/);
+  assert.match(turnLabel(v, null), / · fix typos$/);
+  assert.match(turnLabel(ver({ label: '' }), null), / · originals\.aMessage$/);
+  assert.match(turnLabel(ver({ task: true }), null), / · files\.byTask$/);
+  assert.match(turnLabel(ver({ existed: false, kept: false }), { added: 5 }), / · originals\.made · \+5$/);
+  assert.equal(versionNote([], v, true), 'originals.changeOf');
+  assert.equal(versionNote([], ver({ label: '' }), true), 'originals.changeOfMessage');
+});
+
+test('the history lists every message, then the original and only the newest restore', () => {
   const a = ver({ sha: 'a', at: 100 });
   const b = ver({ sha: 'b', at: 200 });
   const r1 = restored({ sha: 'c', at: 300 });
   const r2 = restored({ sha: 'd', at: 310 });
   const ids = (rows) => plain(rows.map((v) => v.id));
-  const menu = (vs) => ids(menuVersions(collapseVersions(vs), vs));
-  assert.deepEqual(menu([a, b, r1, r2]), [r2.id, b.id, a.id]);
+  const menu = (vs) => {
+    const { turns, states } = menuVersions(collapseVersions(vs), vs);
+    return [ids(turns), ids(states)];
+  };
+  // Messages newest first; the states end on the file from before the chat.
+  assert.deepEqual(menu([a, b, r1, r2]), [[b.id, a.id], [r2.id, a.id]]);
   // Restore then undo: the undo's copy is what a listed version holds — gone.
   const undo = restored({ sha: 'a', at: 320 });
-  assert.deepEqual(menu([a, b, r1, undo]), [b.id, a.id]);
+  assert.deepEqual(menu([a, b, r1, undo]), [[b.id, a.id], [a.id]]);
   // The newest restore folded into a message's row: no restore row — an
   // older, unrelated one never takes the name.
   const c = ver({ sha: 'c2', at: 400 });
   const folded = restored({ sha: 'c2', at: 410 });
-  assert.deepEqual(menu([a, r1, c, folded]), [c.id, a.id]);
+  assert.deepEqual(menu([a, r1, c, folded]), [[c.id, a.id], [a.id]]);
+  // A file the chat made has no original to look at.
+  const made = ver({ existed: false, kept: false, sha: null, at: 50 });
+  assert.deepEqual(menu([made, b]), [[b.id, made.id], []]);
 });
 
 test('messages that brought earlier content back keep their rows', () => {
@@ -145,7 +197,10 @@ test('messages that brought earlier content back keep their rows', () => {
   const b = ver({ sha: 'b' });
   const a2 = ver({ sha: 'a' });
   const vs = [a, b, a2];
-  assert.equal(menuVersions(collapseVersions(vs), vs).length, 3);
+  assert.equal(menuVersions(collapseVersions(vs), vs).turns.length, 3);
+  // Two in a row that began from the same content are two messages still.
+  const twice = [a, ver({ sha: 'a' })];
+  assert.equal(menuVersions(collapseVersions(twice), twice).turns.length, 2);
 });
 
 test('names: the first is the original, later ones name their message', () => {
@@ -181,12 +236,16 @@ test('Undo: back to the baseline at "Now", once its diff shows a change', () => 
 
 test('a file that grew past the diff limit opens on the file, not on its diff', () => {
   const a = ver({ size: 10 });
-  const o = { items: collapseVersions([a]), vid: null };
+  const o = { entry: { versions: [a] }, items: collapseVersions([a]), vid: null };
   assert.equal(canCompare(o, 'text', 'version', 10), true);
   assert.equal(canCompare(o, 'text', 'version', undefined), true); // no size known: as before
   assert.equal(canCompare(o, 'text', 'version', 2 * 1024 * 1024), false);
   assert.equal(canCompare(o, 'image', 'version', 10), false);
   assert.equal(canCompare(o, 'text', null, 10), false); // the list could not compare it
+  // A message's change that ends at a version goes by that version's size.
+  const b = ver({ size: 10 });
+  const span = { entry: { versions: [a, b] }, items: collapseVersions([a, b]), vid: a.id, span: true };
+  assert.equal(canCompare(span, 'text', 'version', 2 * 1024 * 1024), true);
 });
 
 test('of two versions asked for, only the newest one asked is kept, whatever lands last', async () => {

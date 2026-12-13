@@ -13,7 +13,7 @@ import { isAbsolutePath, normalizeRel } from '../../../lovia/web/static/js/core/
 
 const read = (name) =>
   readFileSync(new URL(`../../../lovia/web/static/js/${name}`, import.meta.url), 'utf8')
-    .replace(/^import .*;$/gm, '')
+    .replace(/^import [^;]*;$/gm, '')
     .replace(/^export /gm, '');
 
 const context = {
@@ -220,7 +220,7 @@ test('"Last commit" picked: the HEAD diff alone, lit history, said to be since t
   assert.equal(c.toggle, null);
   assert.equal(c.head, true);
   assert.equal(c.noCopy, false); // a version was kept: picked to look, not stood in
-  assert.deepEqual(c.bar, { text: 'originals.lastCommit', download: null }); // × back, no Restore
+  assert.deepEqual(c.bar, { text: 'originals.lastCommit', restore: null, download: null }); // × back only
   assert.deepEqual(c.history, { at: null, active: true });
   assert.deepEqual(c.counts, { added: 1, removed: 1 }); // its diff's, not the list's
 });
@@ -232,7 +232,7 @@ test('a picked version: the history button shows its time, the bar names it', ()
   const orig = { entry: { versions: [a, now] }, items, vid: a.id };
   const c = chrome(file({ orig }));
   assert.deepEqual(c.history, { at: a.at, active: true });
-  assert.deepEqual(c.bar, { text: 'originals.first', download: `version:${a.id}` });
+  assert.deepEqual(c.bar, { text: 'originals.first', restore: 'version', download: `version:${a.id}` });
   assert.deepEqual(c.toggle, { pressed: false }); // its diff, one press away
   assert.equal(c.head, false); // named by the history button, not git's
   // Its text still on its way: no Copy; once there, as the file's own would show.
@@ -248,7 +248,36 @@ test('a version that kept nothing: the bar says so, with nothing to download or 
   const orig = { entry: { versions: [gone] }, items: collapseVersions([gone]), vid: gone.id };
   const c = chrome(file({ orig }));
   assert.equal(c.bar.download, null);
+  assert.equal(c.bar.restore, null);
   assert.match(c.bar.text, /originals\.unkeptWhy/);
+});
+
+test('a message’s change: named by the message, restored to before it, shown as it left the file', () => {
+  const a = ver({ label: 'one' });
+  const b = ver({ label: 'two' });
+  const orig = (over) => ({ entry: { versions: [a, b] }, items: collapseVersions([a, b]), span: true, ...over });
+  // An earlier message's ends at the next one's version: that is the file it left.
+  const first = chrome(file({ orig: orig({ vid: a.id }), view: 'diff' }));
+  assert.deepEqual(first.bar, { text: 'originals.changeOf', restore: 'before', download: `version:${b.id}` });
+  assert.deepEqual(first.toggle, { pressed: true });
+  assert.equal(first.undo, false);
+  // Its file tab reads the end version's text, not the picked one's.
+  const read = { vid: b.id, value: 'after one' };
+  assert.equal(chrome(file({ orig: orig({ vid: a.id, text: read }) })).copy, true);
+  assert.equal(chrome(file({ orig: orig({ vid: a.id, text: { vid: a.id, value: 'x' } }) })).copy, false);
+  // The latest runs to the file now: the file's own content and download.
+  const last = chrome(file({ orig: orig({ vid: b.id }), content: 'now' }));
+  assert.equal(last.bar.download, null);
+  assert.equal(last.bar.restore, 'before');
+  assert.equal(last.copy, true);
+});
+
+test('a message that made the file, or whose copy went: no diff to switch to', () => {
+  const made = ver({ existed: false, kept: false, sha: null });
+  const orig = { entry: { versions: [made] }, items: collapseVersions([made]), vid: made.id, span: true };
+  const c = chrome(file({ orig, content: 'new' }));
+  assert.equal(c.toggle, null);
+  assert.deepEqual(c.bar, { text: 'originals.changeOf · originals.made', restore: null, download: null });
 });
 
 test('at "Now", a file with versions: the history button, no bar', () => {

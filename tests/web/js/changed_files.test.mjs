@@ -16,12 +16,12 @@ const load = (path) =>
 // The originals helpers the card shares with the viewer, as they are.
 const viewer = { store: { on() {} } };
 runInNewContext(
-  `${load('files/viewer/originals.js')}\nglobalThis.exported = { collapseVersions, baseline };`,
+  `${load('files/viewer/originals.js')}\nglobalThis.exported = { spanEnd };`,
   viewer,
 );
 const context = { t: (key) => key, store: { emit() {}, on() {} }, icon: () => '', ...viewer.exported };
 runInNewContext(
-  `${load('chat/changed-files.js')}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels, replySpan, openOn, cutVersion };`,
+  `${load('chat/changed-files.js')}\nglobalThis.exported = { visiblePaths, splitPath, changedFile, canUndo, lineTotals, rowLabels, replySpan, cutVersion };`,
   context,
 );
 const {
@@ -32,7 +32,6 @@ const {
   lineTotals,
   rowLabels,
   replySpan,
-  openOn,
   cutVersion,
 } = context.exported;
 // Arrays cross the vm realm: compare them as plain JSON.
@@ -122,18 +121,6 @@ test('a reply’s change runs from its own version to the next message’s, else
   // A message that kept none (it only restored the file).
   assert.equal(replySpan(versions, 'q:0'), null);
   assert.equal(replySpan([], null), null);
-});
-
-test('a row opens from its reply’s version only when an earlier one changed the file', () => {
-  const versions = [ver('v1', 'r:0'), ver('v2', 'r:1')];
-  assert.equal(openOn(versions, { start: versions[0], end: versions[1] }), null);
-  assert.equal(openOn(versions, { start: versions[1], end: null }), 'v2');
-  // A later message that found the file as the first did: the same row.
-  const same = [ver('v1', 'r:0'), ver('v2', 'r:1', { sha: 'v1' })];
-  assert.equal(openOn(same, { start: same[1], end: null }), null);
-  // Nothing to show it from: made by the reply, or not kept.
-  const made = [ver('v1', 'r:0'), ver('v2', 'r:1', { existed: false, kept: false })];
-  assert.equal(openOn(made, { start: made[1], end: null }), null);
 });
 
 test('Undo puts back where the latest reply found a file, unless it holds that already', () => {

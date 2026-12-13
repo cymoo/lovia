@@ -22,6 +22,9 @@ PLAIN, REPO, BUDGET = "1" * 32, "2" * 32, "3" * 32
 TASK = "4" * 32  # a task of REPO's
 NOHEAD = "5" * 32
 QUIET = "6" * 32  # another chat in PLAIN's folder, which changed nothing
+TWICE = "7" * 32  # two messages, each changing t.md, in a folder of its own
+# t.md before each of TWICE's messages, then now: +1, then +1 −1.
+TWICE_TEXTS = ("a\nb\n", "a\nb\nc\n", "a\nB\nc\n")
 
 # path: (what the chat first saw — None: not there —, what it holds now — None: gone)
 PLAIN_FILES = {
@@ -110,6 +113,21 @@ def seed(home: str, plain: str, repo: str, big: str) -> None:
             )
             where = Path(plain).resolve().as_posix()
             assert await kept.add(PLAIN, where, path, version, before.encode())
+        twice = Path(big).with_name("twice").resolve().as_posix()
+        for i, (words, before) in enumerate(
+            zip(("Add a line", "Shout b"), TWICE_TEXTS)
+        ):
+            args = json.dumps({"path": "t.md", "content": "x"})
+            turn = [
+                InputEntry(role="user", content=words),
+                ToolCallEntry(call_id=f"t{i}", name="write_file", arguments=args),
+                ToolResultEntry(call_id=f"t{i}", output="updated t.md (1 bytes)"),
+                AssistantTextEntry(content="Done."),
+            ]
+            await store.session.append(TWICE, turn, run_id=f"run-{TWICE}-{i}")
+            version = Version(turn=f"run-{TWICE}-{i}:0", label=words, at=1.7e9 + i)
+            assert await kept.add(TWICE, twice, "t.md", version, before.encode())
+        await store.upsert(TWICE, agent="lovia", title="Twice", workspace_root=twice)
         await store.upsert(TASK, agent="lovia", title="A task", parent_id=REPO)
         for path, (before, _) in TASK_FILES.items():
             version = Version(turn=f"run-{TASK}:0", label="A task", task=True)
@@ -167,6 +185,7 @@ class Site:
                     (root / path).unlink(missing_ok=True)
                 else:
                     (root / path).write_text(now)
+        (self.big.with_name("twice") / "t.md").write_text(TWICE_TEXTS[2])
         (self.plain / "plain.txt").write_text("plain\n")
         (self.repo / "head.txt").write_text("head\nmore\n")
         (self.repo / "pic.bin").write_bytes(b"\x00\x02")  # git: a binary change
@@ -187,6 +206,7 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
     for i, name in enumerate(BIG):  # the newest last: counted first
         (big / name).write_text(BIG_TEXT + "changed\n")
         os.utime(big / name, (1_700_000_000 + i, 1_700_000_000 + i))
+    (root / "twice").mkdir()
     (root / "nohead").mkdir()
     (root / "nohead" / "n.txt").write_text("n\nm\n")
     _git(root / "nohead", "init", "-q")
@@ -519,10 +539,69 @@ def test_history_offers_the_last_commit_in_git_to_view_only(
     expect(bar).to_contain_text("Last commit")
     expect(bar.locator("button.lv-btn")).to_have_count(0)  # no Restore
     expect(page.locator(UNDO)).to_have_count(0)
-    bar.get_by_role("button", name="Back to now").click()
+    bar.get_by_role("button", name="Back to all changes").click()
     expect(bar).to_have_count(0)
     expect(page.locator(BASE)).to_be_hidden()
     expect(page.locator(f"{BODY} .lv-diff-line.lv-add")).to_have_count(1)
+
+
+def test_a_message_shows_its_own_change_wherever_it_is_opened(
+    page: Any, site: Site
+) -> None:
+    # Two messages changed t.md: +1, then +1 −1. A reply's card, the history
+    # and the diff say the same of each — never the later one's lines too.
+    open_changes(page, site, TWICE)
+    adds, dels = (page.locator(f"{BODY} .lv-diff-line.lv-{k}") for k in ("add", "del"))
+    bar = page.locator(".lv-files-version-bar")
+    cards = page.locator("#transcript .lv-changed")
+    expect(cards.nth(0).locator(".lv-changed-path")).to_have_text(counts("t.md+1"))
+    cards.nth(0).locator(".lv-changed-path").click()
+    expect(bar).to_contain_text("Changes from “Add a line”")
+    expect(page.locator(COUNTS)).to_have_text(counts("+1"))
+    expect(adds).to_have_text([re.compile(r"\+c$")])
+    expect(dels).to_have_count(0)
+    # The whole file is as that message left it, not as it is now.
+    more_action(page, "Show the whole file")
+    expect(page.locator(BODY)).to_contain_text("b")
+    expect(page.locator(BODY)).not_to_contain_text("B")
+    # The history: all of it, each message's own, then the original.
+    page.click(HISTORY)
+    items = page.locator(".lv-popup-menu [role^=menuitem]")
+    expect(items).to_have_text(
+        [
+            re.compile(r"^All changes · \+2 −1$"),
+            re.compile(r" · Shout b · \+1 −1$"),
+            re.compile(r" · Add a line · \+1$"),
+            re.compile(r" · Original version$"),
+        ]
+    )
+    items.nth(1).click()
+    expect(bar).to_contain_text("Changes from “Shout b”")
+    expect(page.locator(COUNTS)).to_have_text(counts("+1 −1"))
+    expect(adds).to_have_text([re.compile(r"\+B$")])
+    # Back to all the chat changed.
+    bar.get_by_role("button", name="Back to all changes").click()
+    expect(bar).to_have_count(0)
+    expect(page.locator(COUNTS)).to_have_text(counts("+2 −1"))
+
+
+def test_restoring_to_before_a_message_says_later_changes_went_too(
+    page: Any, site: Site
+) -> None:
+    open_changes(page, site, TWICE)
+    first = page.locator("#transcript .lv-changed .lv-changed-path").first
+    expect(first).to_have_text(counts("t.md+1"))  # counted: it knows its change
+    first.click()
+    bar = page.locator(".lv-files-version-bar")
+    bar.get_by_role("button", name="Restore to before").click()
+    toast = page.locator(".lv-toast").filter(has_text="later changes")
+    expect(toast).to_be_visible()
+    assert (site.big.with_name("twice") / "t.md").read_text() == TWICE_TEXTS[0]
+    toast.get_by_role("button", name="Undo").click()
+    expect(
+        page.locator(".lv-toast").filter(has_text="Undid the restore")
+    ).to_be_visible()
+    assert (site.big.with_name("twice") / "t.md").read_text() == TWICE_TEXTS[2]
 
 
 def test_history_has_no_last_commit_outside_git(page: Any, site: Site) -> None:
@@ -530,7 +609,7 @@ def test_history_has_no_last_commit_outside_git(page: Any, site: Site) -> None:
     open_row(page, "notes.md")
     page.click(HISTORY)
     menu = page.locator(".lv-popup-menu")
-    expect(menu.get_by_text("Now")).to_be_visible()
+    expect(menu.get_by_text("All changes")).to_be_visible()
     expect(menu.get_by_text("Last commit")).to_have_count(0)
 
 
@@ -542,7 +621,7 @@ def test_history_has_no_last_commit_before_the_first_commit(
     expect(page.locator(COUNTS)).to_have_text("+1")  # counted from its version
     page.click(HISTORY)
     menu = page.locator(".lv-popup-menu")
-    expect(menu.get_by_text("Now")).to_be_visible()
+    expect(menu.get_by_text("All changes")).to_be_visible()
     expect(menu.get_by_text("Last commit")).to_have_count(0)
 
 
@@ -630,7 +709,7 @@ def test_narrow_a_head_diff_without_counts_still_says_its_baseline(
         context.close()
 
 
-def test_narrow_history_folds_into_more(
+def test_narrow_history_stays_in_the_header(
     browser: Any,  # noqa: F811  (the fixture)
     site: Site,
 ) -> None:
@@ -644,12 +723,16 @@ def test_narrow_history_folds_into_more(
         open_changes(page, site, PLAIN)
         open_row(page, "notes.md")
         expect(page.locator(UNDO)).to_be_visible()
-        expect(page.locator(HISTORY)).to_be_hidden()  # folded at this width
-        page.click("#files-more")
-        page.locator(".lv-popup-menu").get_by_text("Version history").click()
+        # What each message changed is one click away at any width.
+        page.click(HISTORY)
         expect(
             page.locator(".lv-popup-menu").get_by_text("Original version")
         ).to_be_visible()
+        page.keyboard.press("Escape")
+        page.click("#files-more")
+        expect(
+            page.locator(".lv-popup-menu").get_by_text("Change history")
+        ).to_have_count(0)
     finally:
         context.close()
 

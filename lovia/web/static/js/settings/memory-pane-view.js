@@ -169,7 +169,7 @@ function MemoryPane({ agent, pick, layers, projects }) {
         }}
       />
       <${Select}
-        className="lv-dialog-input lv-settings-select"
+        className="lv-input lv-settings-select"
         label=${t('memory.project')}
         options=${projects.map((p) => /** @type {[string, string]} */ ([p.root ?? '', p.name]))}
         value=${root ?? ''}
@@ -193,7 +193,7 @@ function MemoryPane({ agent, pick, layers, projects }) {
     </label>
     <textarea
       id="memory-editor"
-      class="lv-dialog-input lv-memory-editor"
+      class="lv-input lv-memory-editor"
       spellcheck=${false}
       disabled=${busy || !active}
       placeholder=${t(project ? 'memory.placeholderProject' : 'memory.placeholder')}

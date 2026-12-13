@@ -53,8 +53,9 @@ with its own job:
 | [`data-i18n` keys](#wording-and-languages) | Wording and languages |
 | [`window.lovia`](web-extensions.md#extension-scripts) | Your scripts; talking to the API |
 
-Everything else — class names, element ids, the JavaScript modules — is
-internal and may change between releases. `lovia web contract` prints these
+Everything else — class names (the [form controls](web-extensions.md#form-controls)
+aside), element ids, the JavaScript modules — is internal and may change
+between releases. `lovia web contract` prints these
 surfaces' names as JSON; [Stability](stability.md#covered) says which of them
 1.0 keeps.
 
@@ -179,7 +180,8 @@ To target a region, select its `data-part`:
 The page's own class names all start with `lv-` and its tokens with `--lv-`, so
 a utility framework in your extension (Tailwind's `.table` or `--radius-sm`,
 say) can't restyle the page by accident. The class names themselves stay
-internal; select regions by `data-part`.
+internal, the [form controls](web-extensions.md#form-controls) aside; select
+regions by `data-part`.
 
 The structural parts are [covered](stability.md#covered) by the 1.0 contract.
 The finer ones follow the page's features and may be renamed or removed in

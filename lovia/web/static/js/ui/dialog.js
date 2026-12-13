@@ -183,7 +183,7 @@ export function promptDialog(message, defaultValue = '') {
         <input
           ref=${(/** @type {HTMLInputElement | null} */ el) => (input = el)}
           type="text"
-          class="lv-dialog-input"
+          class="lv-input"
           value=${defaultValue}
           aria-label=${message}
           onKeyDown=${(/** @type {KeyboardEvent} */ e) => e.key === 'Enter' && submit()}

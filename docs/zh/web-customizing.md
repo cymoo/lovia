@@ -50,7 +50,8 @@ lovia 把这个目录挂在 `<app>/ui/` 下。除模板（`*.html`）和以点�
 | [`data-i18n` key](#文案与语言) | 文案与语言 |
 | [`window.lovia`](web-extensions.md#扩展脚本) | 你的脚本；调用 API |
 
-其余一切——CSS 类名、元素 id、JavaScript 模块——都属于内部实现，可能随版本变化。
+其余一切——CSS 类名（[表单控件](web-extensions.md#表单控件)除外）、元素 id、JavaScript 模块——都属于内部实现，
+可能随版本变化。
 `lovia web contract` 以 JSON 输出这些接口的名字；其中哪些由 1.0 保持不变，见[稳定性](stability.md#承诺范围)。
 
 两个可运行的示例把这些串了起来：`examples/32_web_branding.py` 给页面换上品牌（logo、设计变量、
@@ -156,7 +157,8 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 ```
 
 页面自己的类名都以 `lv-` 开头、变量都以 `--lv-` 开头，所以扩展里的工具类框架（比如 Tailwind 的
-`.table`、`--radius-sm`）不会误改页面样式。类名本身仍是内部实现，定位区域请用 `data-part`。
+`.table`、`--radius-sm`）不会误改页面样式。类名本身仍是内部实现（[表单控件](web-extensions.md#表单控件)除外），
+定位区域请用 `data-part`。
 
 结构性的 part 在 1.0 的[承诺范围](stability.md#承诺范围)内。更细的 part 跟着页面功能走，任何版本都可能
 改名或移除：`lovia web contract` 会把它们全部列出，升级时比对一下就知道哪些变了。

@@ -133,7 +133,7 @@ export function AddWorkspace({ actions, close, onAdded }) {
           <input
             ref=${host}
             type="text"
-            class="lv-dialog-input lv-ws-where-host"
+            class="lv-input lv-ws-where-host"
             spellcheck=${false}
             autocomplete="off"
             autocapitalize="off"
@@ -146,7 +146,7 @@ export function AddWorkspace({ actions, close, onAdded }) {
           <input
             ref=${dockerHost}
             type="text"
-            class="lv-dialog-input lv-ws-where-host lv-ws-where-docker-host"
+            class="lv-input lv-ws-where-host lv-ws-where-docker-host"
             spellcheck=${false}
             autocomplete="off"
             autocapitalize="off"

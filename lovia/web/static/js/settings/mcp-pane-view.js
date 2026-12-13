@@ -361,7 +361,7 @@ function ScopeRow({ pick, projects, onPick }) {
       projects.length > 1 &&
       html`
         <select
-          class="lv-dialog-input lv-settings-select"
+          class="lv-input lv-settings-select"
           aria-label=${t('pmcp.project')}
           value=${pick.root ?? ''}
           onChange=${(/** @type {any} */ e) => onPick({ ...pick, root: e.currentTarget.value || undefined })}
@@ -724,7 +724,7 @@ function McpForm({ config, view, projectName, onBack, onSaved, loadListing }) {
         <${Field} label=${t('mcp.json')} id=${id} hint=${hint} aside=${reveal}>
           <textarea
             ref=${area}
-            class=${cls('lv-dialog-input lv-cfg-input lv-mono lv-mcp-json', syntax.invalid && 'lv-invalid')}
+            class=${cls('lv-input lv-cfg-input lv-mono lv-mcp-json', syntax.invalid && 'lv-invalid')}
             spellcheck=${false}
             wrap="off"
             autocapitalize="off"

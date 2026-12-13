@@ -51,7 +51,9 @@ frames in [HTTP API](http-api.md), except the routes it marks **UI-internal**
 **The web page** — these surfaces from
 [Customizing the page](web-customizing.md):
 
-- The template blocks, the `--lv-` design tokens and all of `window.lovia`.
+- The template blocks, the `--lv-` design tokens, the
+  [form controls'](web-extensions.md#form-controls) class names and all of
+  `window.lovia`.
 - The structural `data-part` names: `sidebar`, `sidebar-header`,
   `sidebar-nav`, `topbar`, `topbar-actions`, `transcript`, `turn`, `tool`,
   `composer`, `welcome`, `view`, `sessions`, `new-chat` and `language`. The
@@ -107,8 +109,8 @@ These may change in any release:
   model configuration), `lovia.web.builder` and the rest. Only what
   `lovia.web` itself exports is covered.
 - Any name starting with `_`.
-- The page's DOM structure, CSS class names, element ids and JavaScript
-  modules, `api.js` among them.
+- The page's DOM structure, CSS class names (but the form controls'),
+  element ids and JavaScript modules, `api.js` among them.
 - The page's `data-part` names outside the structural set above, and its
   i18n key names.
 - The routes that serve the built-in page alone (**UI-internal** in

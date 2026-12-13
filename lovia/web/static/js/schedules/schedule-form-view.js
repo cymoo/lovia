@@ -354,7 +354,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
           <${Field} label=${t('sched.name')} id=${ids.name} optional=${true}>
             <input
               ref=${bind.name}
-              class="lv-dialog-input"
+              class="lv-input"
               type="text"
               maxlength="200"
               placeholder=${t('sched.namePlaceholder')}
@@ -366,7 +366,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
           <${Field} label=${t('sched.instruction')} id=${ids.input} hint=${t('sched.promptHint')}>
             <textarea
               ref=${bind.input}
-              class="lv-dialog-input lv-sched-input"
+              class="lv-input lv-sched-input"
               rows="5"
               placeholder=${t('sched.promptPlaceholder')}
               id=${ids.input}
@@ -398,7 +398,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
                     <${CardRow} label=${t('sched.date')}>
                       <input
                         ref=${bind.once}
-                        class="lv-dialog-input"
+                        class="lv-input"
                         type="datetime-local"
                         value=${d.once}
                         onInput=${typed('once')}
@@ -461,7 +461,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
                     <${CardRow} label=${t('sched.at')}>
                       <input
                         ref=${bind.time}
-                        class="lv-dialog-input"
+                        class="lv-input"
                         type="time"
                         step="60"
                         value=${d.time}
@@ -476,7 +476,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
                     <${CardRow} label=${t('sched.everyLabel')}>
                       <input
                         ref=${bind.every}
-                        class="lv-dialog-input"
+                        class="lv-input"
                         type="number"
                         min="1"
                         step="1"
@@ -501,7 +501,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
                     <${CardRow} label=${t('sched.expr')}>
                       <input
                         ref=${bind.cron}
-                        class="lv-dialog-input lv-mono"
+                        class="lv-input lv-mono"
                         type="text"
                         placeholder="0 9 * * 1-5"
                         spellcheck=${false}
@@ -600,7 +600,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
             >
               <input
                 ref=${bind.until}
-                class="lv-dialog-input"
+                class="lv-input"
                 type="text"
                 maxlength="2000"
                 placeholder=${t('sched.untilPlaceholder')}
@@ -613,7 +613,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
               <${Field} label=${t('sched.maxFires')} id=${ids.maxFires} optional=${true}>
                 <input
                   ref=${bind.maxFires}
-                  class="lv-dialog-input"
+                  class="lv-input"
                   type="number"
                   min="1"
                   step="1"
@@ -626,7 +626,7 @@ function ScheduleForm({ editing, preset, onSaved, dialog }) {
               <${Field} label=${t('sched.expires')} id=${ids.expires} optional=${true}>
                 <input
                   ref=${bind.expires}
-                  class="lv-dialog-input"
+                  class="lv-input"
                   type="datetime-local"
                   id=${ids.expires}
                   value=${d.expires}

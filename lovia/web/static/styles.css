@@ -1217,7 +1217,7 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
   min-height: 35px;
 }
 /* A container and its Docker host share the room: "api on [user@box]". */
-.lv-ws-where-host.lv-dialog-input {
+.lv-ws-where-host.lv-input {
   flex: 1 1 0;
   width: auto;
   min-width: 0;
@@ -1233,7 +1233,7 @@ dialog.lv-custom-dialog:has(.lv-ws-where) {
 .lv-ws-path {
   position: relative;
 }
-.lv-ws-path .lv-dialog-input {
+.lv-ws-path .lv-input {
   font-family: var(--lv-mono);
   font-size: 13px;
 }
@@ -4763,6 +4763,8 @@ button.lv-question-option:hover {
 }
 
 /* ---- Buttons ------------------------------------------------------------------------- */
+/* .lv-btn and its -primary, -danger, -ghost and -sm modifiers, .lv-input and
+   .lv-switch are public (web-extensions.md#form-controls): keep their names. */
 .lv-btn {
   display: inline-flex;
   align-items: center;
@@ -4808,12 +4810,12 @@ button.lv-question-option:hover {
   background: var(--lv-surface-2);
   color: var(--lv-ink);
 }
-/* A Settings action not offered (a read-only config's, say) looks it. */
-.lv-cfg-pane .lv-btn:disabled {
+/* An action not offered (a read-only config's, say) looks it. */
+.lv-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
-.lv-cfg-pane .lv-btn-ghost:disabled:hover {
+.lv-btn-ghost:disabled:hover {
   background: none;
   color: var(--lv-muted);
 }
@@ -4960,10 +4962,10 @@ dialog.lv-custom-dialog::backdrop {
 .lv-dialog-body .lv-dialog-ask {
   margin: 0;
 }
-.lv-dialog-ask + .lv-dialog-input {
+.lv-dialog-ask + .lv-input {
   margin-top: 8px;
 }
-.lv-dialog-input {
+.lv-input {
   width: 100%;
   padding: 9px 13px;
   border: 1px solid var(--lv-border);
@@ -4978,10 +4980,10 @@ dialog.lv-custom-dialog::backdrop {
     box-shadow var(--lv-t-fast),
     background var(--lv-t-fast);
 }
-.lv-dialog-input:hover {
+.lv-input:hover {
   border-color: var(--lv-border-strong);
 }
-.lv-dialog-input:focus {
+.lv-input:focus {
   background-color: var(--lv-surface);
   border-color: var(--lv-muted);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv-ink) 8%, transparent);
@@ -4989,7 +4991,7 @@ dialog.lv-custom-dialog::backdrop {
 /* A select draws its own chevron, inset as far from the edge as the text
    is: the native one hugs the border. --lv-select-chevron is the muted ink
    of each theme (an image can't read a custom property). */
-select.lv-dialog-input {
+select.lv-input {
   --lv-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23666660' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   appearance: none;
   -webkit-appearance: none;
@@ -5001,11 +5003,10 @@ select.lv-dialog-input {
   text-overflow: ellipsis;
   cursor: pointer;
 }
-[data-theme="dark"] select.lv-dialog-input {
+[data-theme="dark"] select.lv-input {
   --lv-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239e9e98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
-select.lv-dialog-input:disabled,
-.lv-cfg-input:disabled {
+.lv-input:disabled {
   cursor: default;
   opacity: 0.6;
 }
@@ -5542,7 +5543,7 @@ details[open] > summary.lv-sched-group-head svg {
   font-size: 12.5px;
   color: var(--lv-muted);
 }
-.lv-sched-form .lv-dialog-input {
+.lv-sched-form .lv-input {
   margin-top: 0;
 }
 .lv-sched-input {
@@ -5605,7 +5606,7 @@ details[open] > summary.lv-sched-group-head svg {
   font-size: 12.5px;
   color: var(--lv-muted);
 }
-.lv-sched-card .lv-dialog-input {
+.lv-sched-card .lv-input {
   width: auto;
   padding: 6px 10px;
   background: var(--lv-surface);

@@ -176,7 +176,7 @@ function AssistantForm({ config: c, draft, onRefused }) {
           >
             <textarea
               ref=${area}
-              class="lv-dialog-input lv-cfg-input"
+              class="lv-input lv-cfg-input"
               rows="5"
               placeholder=${t('cfg.instructionsPlaceholder')}
               id=${id}

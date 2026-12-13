@@ -134,7 +134,7 @@ function GeneralPane() {
         part="language"
       >
         <${Select}
-          className="lv-dialog-input lv-settings-select"
+          className="lv-input lv-settings-select"
           options=${[['auto', t('settings.langAuto')], ...languages()]}
           value=${langPref()}
           onPick=${(/** @type {string} */ v) => {

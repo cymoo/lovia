@@ -414,7 +414,8 @@ lovia.registerView('counter', {
 Keep the tree inside the element lovia hands you, and unmount it in the
 cleanup. Style it with classes of your own and the
 [design tokens](web-customizing.md#styling) — `.acme-count { border: 1px solid
-var(--lv-border); }` — not with the page's `lv-` classes, which are internal.
+var(--lv-border); }` — and the page's [form controls](#form-controls), not
+with its other `lv-` classes, which are internal.
 While installable extensions are in beta this member is too: a new
 Preact major would change it ([Stability](stability.md#not-covered)).
 
@@ -529,6 +530,25 @@ import './main';
 [lovia-react](https://github.com/cymoo/lovia-react) is the worked example:
 React views styled with Tailwind and shadcn/ui, and a `--dev` flag that loads
 them from Vite.
+
+## Form controls
+
+A view's form can take the page's own controls, so it looks like Settings
+and follows the theme and palette. These class names are kept stable like
+the rest of the documented surface; the page's other `lv-` classes are
+internal.
+
+| Class | On | Looks |
+| --- | --- | --- |
+| `lv-btn` | `<button>` | A button; add one of `lv-btn-primary` (filled), `lv-btn-danger` (red outline), `lv-btn-ghost` (quiet), and `lv-btn-sm` for the small size |
+| `lv-input` | `<input>`, `<select>`, `<textarea>` | A full-width field; a select gets the page's chevron |
+| `lv-switch` | `<button type="button" role="switch" aria-checked="true">` with `<span class="lv-switch-knob"></span>` inside | An on/off switch; it shows `aria-checked`, so set that when it flips |
+
+```html
+<input class="lv-input" placeholder="Name"> <button class="lv-btn lv-btn-primary lv-btn-sm">Save</button>
+```
+
+Each looks unavailable while `disabled`.
 
 ## Palettes
 

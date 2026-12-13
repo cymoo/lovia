@@ -1251,6 +1251,23 @@ def test_the_official_list_is_fetched_once_a_day_and_empty_offline(
         assert answers == []
 
 
+def test_a_catalog_source_is_an_https_url_or_a_pypi_name() -> None:
+    sources = [
+        "lovia-todos",
+        "Lovia_Snake.x",
+        "https://github.com/cymoo/lovia-extensions/tree/main/todos",
+        "-r",
+        "../todos",
+        "lovia-todos ",
+        "lovia-todos==0.1",
+        "file:///etc",
+    ]
+    offered = ext._catalog(
+        {"extensions": [{"id": f"x{i}", "source": s} for i, s in enumerate(sources)]}
+    )
+    assert [o.source for o in offered] == sources[:3]
+
+
 def test_a_catalog_of_another_shape_offers_nothing() -> None:
     assert ext._catalog([]) == []
     assert ext._catalog({"extensions": "todos"}) == []

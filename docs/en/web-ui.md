@@ -518,8 +518,8 @@ yet — to-dos, bookmarks, usage, phone notifications, themes, WeChat, Telegram,
 a game — each with **Install**, which takes the same steps as a source typed
 in. The list is that repository's `catalog.json`, which the server fetches
 when the tab opens (through lovia's proxy settings) and keeps for a day;
-where GitHub can't be reached, nor could an install from it, and the section
-is left out. An installed row says what it is — an official one in the
+where GitHub can't be reached, the section is left out. Each entry installs
+from PyPI, by its package's name. An installed row says what it is — an official one in the
 catalog's words, in the page's language; any other in its package's one-line
 `description` — and where it came from on hover. Installs, updates and
 removals asked for together run one after another: the row at work shows a

@@ -10,7 +10,8 @@ Each server is opened the same way (docs/design/coding-features.md §6):
   unless the workspace runs any shell command unasked ("full access"): a
   shell free to ``curl`` or ``gh`` reaches the same outside systems, so a
   prompt there would protect nothing (:func:`_permission`);
-- one connection per run, closed when the run ends;
+- a chat keeps its own connections between its runs (below); never another
+  chat's, as a server's state — a browser's pages and logins — is the chat's;
 - with ``defer``, its tools wait behind ``search_mcp_tools`` /
   ``call_mcp_tool`` (core :func:`~lovia.plugins.mcp.deferred_tools`), only
   their names in the prompt — asked and granted as themselves;
@@ -20,8 +21,19 @@ Unlike the core :class:`~lovia.plugins.mcp.MCP` plugin, a server that cannot
 be reached within :data:`CONNECT_TIMEOUT` does not fail the run: the run goes
 on without its tools, the chat says which server it was (an
 ``mcp_unavailable`` frame), the model is told, and Settings shows it as that
-server's last connection. Servers open one after another — the known cost
-of connecting per run.
+server's last connection. A run's servers open at the same time; what they
+give the run is put together in the order they are configured in.
+
+**Kept connections** (:class:`MCPBook`, with ``idle``). A run leaves its
+connections open for the chat's next run, which asks each for its tools
+again: an answer means the connection is used as it is, anything else that
+it is closed and opened anew — never a call sent again. A kept connection
+closes when the chat's next run no longer has the server as it was connected
+(edited, removed, turned off), :data:`IDLE_CLOSE` seconds after the chat's
+last run, when the chat is deleted, and when the app shuts down. A
+background task's run keeps none: its work is one run, and a finished task
+would only hold the processes. Nor does a run outside a chat, or one on a
+book without ``idle`` — those close theirs as they end.
 """
 
 from __future__ import annotations
@@ -31,7 +43,7 @@ import logging
 import re
 import sys
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -52,16 +64,26 @@ from ..run_context import RunContext
 from ..tools import Tool
 from .config.schema import MCPServerConfig
 from .project_mcp import ProjectMCP
-from .run_deps import chat_project
+from .run_deps import chat_project, is_task_run
 from .workspaces import WorkspaceRef
 
-__all__ = ["CONNECT_TIMEOUT", "MCPBook", "MCPStatus", "SettingsMCP", "probe"]
+__all__ = [
+    "CONNECT_TIMEOUT",
+    "IDLE_CLOSE",
+    "MCPBook",
+    "MCPStatus",
+    "SettingsMCP",
+    "probe",
+]
 
 log = logging.getLogger("lovia.web.mcp")
 
 # How long one server may take to start and list its tools. Generous for an
 # ``npx`` server's first download; a dead host fails long before it.
 CONNECT_TIMEOUT = 30.0
+
+# How long after a chat's last run its connections stay open.
+IDLE_CLOSE = 600.0
 
 
 @dataclass(frozen=True)
@@ -77,6 +99,8 @@ class MCPStatus:
 # What a run reports when it started without some servers: (name, why).
 Unavailable = Callable[[RunContext[Any], list[tuple[str, str]]], None]
 
+_Kept = dict[str, tuple[MCPServerConfig, MCPConnection]]
+
 
 @dataclass
 class MCPBook:
@@ -87,10 +111,19 @@ class MCPBook:
     A status counts for the server only as it was then: a run still on the
     agents built before an edit may report after it, and an edited server
     must not show how its old command fared. Switching it on or off is no
-    such change."""
+    such change.
+
+    With ``idle`` it also holds each chat's connections between its runs,
+    for that many seconds after the last one (the module docstring has the
+    rules) — for an owner that calls :meth:`close` as the app shuts down."""
 
     unavailable: Unavailable | None = None
+    idle: float | None = None
     _status: dict[str, tuple[MCPServerConfig, MCPStatus]] = field(default_factory=dict)
+    # chat -> server name -> (the server as it was connected, its connection)
+    _kept: dict[str, _Kept] = field(default_factory=dict)
+    _timers: dict[str, asyncio.TimerHandle] = field(default_factory=dict)
+    _closing: set[asyncio.Task[None]] = field(default_factory=set)
 
     def record(self, cfg: MCPServerConfig, status: MCPStatus) -> None:
         self._status[cfg.name] = (_as_connected(cfg), status)
@@ -98,6 +131,42 @@ class MCPBook:
     def get(self, cfg: MCPServerConfig) -> MCPStatus | None:
         seen = self._status.get(cfg.name)
         return seen[1] if seen is not None and seen[0] == _as_connected(cfg) else None
+
+    async def close(self, chat: str | None = None) -> None:
+        """Close the connections kept for ``chat`` — for every chat, without."""
+        for key in [chat] if chat is not None else list(self._kept):
+            if (timer := self._timers.pop(key, None)) is not None:
+                timer.cancel()
+            await _close(conn for _, conn in self._kept.pop(key, {}).values())
+
+    def _resume(self, chat: str) -> _Kept:
+        """``chat``'s connections, for a run of it that starts."""
+        if (timer := self._timers.pop(chat, None)) is not None:
+            timer.cancel()
+        return self._kept.setdefault(chat, {})
+
+    def _rest(self, chat: str) -> None:
+        """A run of ``chat`` ended: its connections close if none follows."""
+        if not self._kept.get(chat):
+            self._kept.pop(chat, None)
+            return
+        assert self.idle is not None
+
+        def close() -> None:
+            task = asyncio.ensure_future(self.close(chat))
+            self._closing.add(task)  # held: the loop keeps only a weak one
+            task.add_done_callback(self._closing.discard)
+
+        loop = asyncio.get_running_loop()
+        self._timers[chat] = loop.call_later(self.idle, close)
+
+
+async def _close(conns: Iterable[MCPConnection]) -> None:
+    for conn in conns:
+        try:
+            await conn.close()
+        except Exception:  # noqa: BLE001 — best-effort teardown
+            log.debug("closing MCP server %s failed", conn.prefix, exc_info=True)
 
 
 def _as_connected(cfg: MCPServerConfig) -> MCPServerConfig:
@@ -334,46 +403,82 @@ class SettingsMCP:
         named = {s.name for s in mine}
         return [*mine, *(s for s in on if s.name not in named)]
 
+    async def _connection(
+        self, cfg: MCPServerConfig, kept: _Kept | None
+    ) -> MCPConnection:
+        """``cfg``'s connection: the one in ``kept`` if it still answers,
+        else a new one, which goes there."""
+        if kept is not None and (seen := kept.get(cfg.name)) is not None:
+            conn = seen[1]
+            try:
+                async with deadline(self.timeout):
+                    await conn.refresh()
+                return conn
+            except Exception:  # noqa: BLE001 — gone, whatever it says: reopened
+                log.info("MCP server %s: kept connection lost, reopening", cfg.name)
+                del kept[cfg.name]
+                await _close([conn])
+        # The System proxy as it is now; a kept connection stays on its own.
+        conn = await connect(cfg, self.timeout)
+        if kept is not None:
+            kept[cfg.name] = (_as_connected(cfg), conn)
+        return conn
+
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         tools: list[Tool] = []
         deferred: list[tuple[str | None, list[Tool]]] = []
         taken: dict[str, str] = {}  # full tool name -> its server
-        opened: list[MCPConnection] = []
         failed: list[str] = []  # the servers' names
+        book = self.book
+        servers = list(self.servers_for(ctx))
+        # The chat whose connections these are; None for a run that closes
+        # its own as it ends.
+        chat = ctx.session_id if book.idle is not None and not is_task_run() else None
+        kept = book._resume(chat) if chat is not None else None
+        mine: list[MCPConnection] = []  # this run's own, when none are kept
 
         async def aclose() -> None:
-            for conn in reversed(opened):
-                try:
-                    await conn.close()
-                except Exception:  # noqa: BLE001 — best-effort teardown
-                    log.debug(
-                        "closing MCP server %s failed", conn.prefix, exc_info=True
-                    )
+            if chat is not None:
+                book._rest(chat)
+            else:
+                await _close(reversed(mine))
+
+        async def reach(cfg: MCPServerConfig) -> MCPConnection | None:
+            try:
+                conn = await self._connection(cfg, kept)
+            except Exception as exc:  # noqa: BLE001 — skipped, and said so
+                why = describe(exc, self.timeout, cfg)
+                log.warning("MCP server %s unavailable: %s", cfg.name, why)
+                book.record(cfg, MCPStatus(ok=False, at=time.time(), error=why))
+                # Said now, not after the rest: one that hangs costs the
+                # whole timeout, and the chat should know meanwhile.
+                if book.unavailable is not None:
+                    book.unavailable(ctx, [(cfg.name, why)])
+                return None
+            if kept is None:
+                mine.append(conn)
+            return conn
 
         try:
-            for cfg in self.servers_for(ctx):
-                try:
-                    conn = await connect(cfg, self.timeout)
-                except Exception as exc:  # noqa: BLE001 — skipped, and said so
-                    why = describe(exc, self.timeout, cfg)
-                    log.warning("MCP server %s unavailable: %s", cfg.name, why)
+            if kept:
+                # Kept for a server this run doesn't have, or has otherwise.
+                now = {s.name: _as_connected(s) for s in servers}
+                gone = [n for n, (was, _) in kept.items() if now.get(n) != was]
+                await _close([kept.pop(n)[1] for n in gone])
+            # At once — and put together in the servers' own order, so which
+            # of two tools of one name stays is not who connected first.
+            conns = await asyncio.gather(*map(reach, servers))
+            for cfg, conn in zip(servers, conns):
+                if conn is None:
                     failed.append(cfg.name)
-                    self.book.record(
-                        cfg, MCPStatus(ok=False, at=time.time(), error=why)
-                    )
-                    # Said now, not after the rest: one that hangs costs
-                    # the whole timeout, and the chat should know meanwhile.
-                    if self.book.unavailable is not None:
-                        self.book.unavailable(ctx, [(cfg.name, why)])
                     continue
-                opened.append(conn)
                 usable = _usable(conn, taken)
                 mounted = [replace(t, permission=_permission(t.name)) for t in usable]
                 if cfg.defer:
                     deferred.append((conn.prefix, mounted))
                 else:
                     tools.extend(mounted)
-                self.book.record(
+                book.record(
                     cfg,
                     MCPStatus(ok=True, at=time.time(), tools=_raw_names(conn, usable)),
                 )

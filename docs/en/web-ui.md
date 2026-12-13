@@ -371,7 +371,7 @@ rewrites its key in the JSON, and writing the key by hand works the same:
   definition to the model each time; "On demand" (`"defer": true`) lists
   only the tool names in the prompt, and the model looks a definition up
   with `search_mcp_tools` before calling it through `call_mcp_tool`. For
-  servers with many tools: each run still connects and lists them — what it
+  servers with many tools: each run still lists them — what it
   saves is the definitions of the tools it doesn't use. Approvals and
   "always allow" count per tool, as for a direct call.
 - **System proxy** (a url only): "Use proxy" / "Direct" (`"trustEnv": true`
@@ -379,9 +379,15 @@ rewrites its key in the JSON, and writing the key by hand works the same:
   General says for the rest; "Default" leaves the key out. A failed
   connection says when a proxy was skipped or in the way.
 
-- **Connected per message.** Each run connects to the servers as it starts,
-  one after another, and closes them when it ends — an `npx` server makes
-  every message start a little later. Nothing stays running between runs.
+- **A chat keeps its connections.** A chat's first message starts the
+  servers, all at once, and they stay running for its next ones — so a
+  browser server keeps its pages and logins through the chat, and only the
+  first message waits for an `npx` server to start. Each chat has its own;
+  nothing is shared between chats. They close 10 minutes after the chat's
+  last run, when the chat is deleted, and when lovia web stops; a server
+  edited, removed or turned off closes at the chat's next message, and one
+  that stopped answering is started again then. A background task closes
+  its own as it ends.
 - **Every tool call asks first**, except in **Full access**: View only and
   Edit in workspace govern files and the shell, not what an MCP tool does to an
   outside system, while a Full access shell already reaches those systems

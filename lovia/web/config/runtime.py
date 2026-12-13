@@ -78,11 +78,13 @@ class ConfigRuntime:
         # clear_scope) on the new ones must share the one instance.
         self._memory: Memory | None = None
         # Each MCP server's last connection (Settings shows it), and where a
-        # run reports one it started without: kept across ``apply`` too.
-        from ..mcp import MCPBook
+        # run reports one it started without: kept across ``apply`` too. It
+        # holds each chat's connections between runs; the app's lifespan
+        # closes them.
+        from ..mcp import IDLE_CLOSE, MCPBook
         from ..project_mcp import ProjectMCP
 
-        self.mcp = MCPBook(unavailable=self._mcp_unavailable)
+        self.mcp = MCPBook(unavailable=self._mcp_unavailable, idle=IDLE_CLOSE)
         # The files' earlier versions, when the deployment keeps them: one
         # plugin across ``apply``, as its store's locks must be one.
         self.originals: FileOriginals | None = None

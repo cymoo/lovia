@@ -52,6 +52,13 @@ def test_the_title_is_optional() -> None:
     assert not _run({"columns": ["a"], "rows": [[1]]})["is_error"]
 
 
+def test_a_column_may_carry_a_number_format() -> None:
+    columns = ["city", {"name": "share", "format": {"style": "percent"}}]
+    assert not _run({"columns": columns, "rows": [["Tokyo", 0.25]]})["is_error"]
+    # A heading object needs its name.
+    assert _run({"columns": [{"format": {}}], "rows": [[1]]})["is_error"]
+
+
 @pytest.mark.parametrize(
     ("args", "match"),
     [

@@ -7890,6 +7890,13 @@ body > .lv-toast-container {
 .lv-data-table tbody tr:hover {
   background: var(--lv-surface-2);
 }
+.lv-data-table tr.lv-row-action {
+  cursor: pointer;
+}
+.lv-data-table tr.lv-row-action:focus-visible {
+  background: var(--lv-surface-2);
+  outline-offset: -2px; /* inside the scroll box, which would clip it */
+}
 .lv-data-table .lv-table-empty {
   max-width: none;
   color: var(--lv-muted);

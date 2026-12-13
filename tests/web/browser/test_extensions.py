@@ -294,6 +294,34 @@ def test_a_view_draws_the_built_in_chart_and_table_without_a_context(
     assert cell.evaluate("(td) => getComputedStyle(td).paddingLeft") == "10px"
 
 
+def test_a_table_drawn_by_a_view_formats_numbers_and_opens_rows(page: Any) -> None:
+    page.evaluate(
+        """() => lovia.registerView('picks', {
+          title: 'Picks',
+          render(el) {
+            window.picked = [];
+            return lovia.getRenderer('table').render(el, {
+              columns: ['city', { name: 'pop', format: {} }],
+              rows: [['Tokyo', 37400068], ['Osaka', 19000000]],
+              onRow: (row, index) => window.picked.push([row[0], index]),
+            });
+          },
+        })"""
+    )
+    page.evaluate("() => lovia.openView('picks')")
+    view = page.locator('[data-part="view"]')
+    expect(view.locator("tbody tr").first).to_contain_text("37,400,068")
+    view.locator("th button").last.click()  # sorted by the number, not its text
+    view.locator("tbody tr").first.click()
+    view.locator("tbody tr").last.focus()
+    page.keyboard.press("Enter")
+    assert page.evaluate("() => window.picked") == [["Osaka", 1], ["Tokyo", 0]]
+    assert (
+        view.locator("tbody tr").first.evaluate("(tr) => getComputedStyle(tr).cursor")
+        == "pointer"
+    )
+
+
 def test_a_draft_set_by_a_script_waits_in_the_composer(page: Any) -> None:
     page.evaluate("() => lovia.setDraft('a draft to edit')")
     expect(page.locator('[data-part="composer"] textarea')).to_have_value(

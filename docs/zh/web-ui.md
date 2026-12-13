@@ -668,6 +668,25 @@ option 的 `dataset`），先用 `validate_chart_option(option)` 检查：它抛
 给模型看的信息，比如总行数或生成这些数据的 SQL。结果很大时，可以用 `put_ui_data` 把行数据挡在
 模型上下文之外：模型只看预览，表格仍显示全部行（见[大块数据](web-extensions.md#大块数据)）。
 
+**数字格式。** `columns` 里的一项可以写成 `{"name": ..., "format": {...}}`，这一列的数字就按
+`format` 显示——它就是浏览器 `Intl.NumberFormat` 的参数：`{}` 加千分位，`{"style": "percent"}`
+把 0.25 显示为 25%，`{"style": "currency", "currency": "USD"}`、`{"notation": "compact"}`、
+`{"maximumFractionDigits": 1}` 等等。只作用于数字单元格；浏览器不接受的参数按原值显示。排序、复制和
+CSV 用原始数字，筛选时显示的写法和原始数字都能匹配，导出的 HTML 用显示的写法。模型调用
+`show_table` 时也可以这样写。
+
+**行点击。** 在扩展页面里用 `lovia.getRenderer('table').render(el, props)` 画表格时，props 可以带
+`onRow(row, index)`：点击某一行，或用 Tab 选中后按回车或空格，就会调用它，`row` 是这一行的值，
+`index` 是它在 `rows` 里的位置（与排序、筛选无关）。函数只能从页面脚本传入，模型或工具给出的表格没有这项。
+
+```js
+lovia.getRenderer('table').render(el, {
+  columns: ['城市', { name: '人口', format: {} }],
+  rows,
+  onRow: (row) => lovia.openView(`cities/${row[0]}`),
+});
+```
+
 ## 页面
 
 `show_html` 工具可以在聊天中直接显示一个交互式页面：计算器、模拟、自定义可视化，凡是图表和表格

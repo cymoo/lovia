@@ -1012,6 +1012,31 @@ result, keep the rows out of the model's context with `put_ui_data`: the
 model reads a preview, and the table shows every row (see
 [Bulk data](web-extensions.md#bulk-data)).
 
+**Number formats.** A column given as `{"name": ..., "format": {...}}` shows
+its numbers with `format`, the browser's `Intl.NumberFormat` options: `{}`
+groups digits, `{"style": "percent"}` shows 0.25 as 25%, `{"style":
+"currency", "currency": "USD"}`, `{"notation": "compact"}`,
+`{"maximumFractionDigits": 1}` and so on. Only number cells change; options
+the browser refuses leave them as given. Sorting, copying and CSV use the
+numbers themselves, the filter matches either form, and the HTML export
+shows the formatted one. The model can write columns this way in
+`show_table` too.
+
+**Row clicks.** A table a page script draws with
+`lovia.getRenderer('table').render(el, props)` may carry `onRow(row, index)`
+in its props: clicking a row, or Enter or Space on one reached with Tab,
+calls it with the row's values and its position in `rows` (whatever the
+sort or filter). A function can only come from a page script, so a table from
+the model or a tool has none.
+
+```js
+lovia.getRenderer('table').render(el, {
+  columns: ['city', { name: 'population', format: {} }],
+  rows,
+  onRow: (row) => lovia.openView(`cities/${row[0]}`),
+});
+```
+
 ## Pages
 
 The `show_html` tool shows an interactive page inline: a calculator, a

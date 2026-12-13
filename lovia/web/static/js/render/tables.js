@@ -23,10 +23,14 @@ const PAGE_SIZE = 20;
 const FILTER_MIN_ROWS = 10;
 
 /** @typedef {string | number | boolean | null} Cell */
-/** @typedef {{ title: string, columns: string[], rows: unknown[][] }} Table */
+/**
+ * @typedef {{ title: string, columns: string[], formats: (object | null)[], rows: unknown[][],
+ *   onRow: ((row: unknown[], index: number) => void) | null }} Table
+ */
 
 /**
- * Check and square up the props: string headings, one cell per column (short
+ * Check and square up the props: string headings, each column's number
+ * `format` (a heading may be `{name, format}`), one cell per column (short
  * rows padded with null, long ones cut), or a thrown Error saying why not.
  * @param {unknown} props
  * @returns {Table}
@@ -37,12 +41,43 @@ export function normalizeTable(props) {
     throw new Error('the table has no columns');
   }
   if (!Array.isArray(p.rows)) throw new Error('the table has no rows array');
-  const columns = p.columns.map((/** @type {unknown} */ c) => String(c ?? ''));
+  const named = p.columns.map((/** @type {any} */ c) => (c && typeof c === 'object' && !Array.isArray(c) ? c : null));
+  const columns = p.columns.map((/** @type {any} */ c, /** @type {number} */ i) =>
+    String((named[i] ? named[i].name : c) ?? ''),
+  );
+  const formats = named.map((/** @type {any} */ c) => {
+    const f = c?.format;
+    return f && typeof f === 'object' && !Array.isArray(f) ? f : null;
+  });
   const rows = p.rows.map((/** @type {unknown} */ r) => {
     const cells = Array.isArray(r) ? r : [r];
     return columns.map((_, i) => cells[i] ?? null);
   });
-  return { title: typeof p.title === 'string' ? p.title : '', columns, rows };
+  const onRow = typeof p.onRow === 'function' ? p.onRow : null;
+  return { title: typeof p.title === 'string' ? p.title : '', columns, formats, rows, onRow };
+}
+
+/**
+ * Each cell as displayed: a number in a column with a `format` through
+ * `Intl.NumberFormat` with those options (options it refuses: as given),
+ * anything else as `cellText` has it.
+ * @param {(object | null)[]} formats
+ * @param {string | undefined} lang
+ * @returns {(v: unknown, col: number) => string}
+ */
+export function cellFormatter(formats, lang) {
+  const fmts = formats.map((f) => {
+    if (!f) return null;
+    try {
+      return new Intl.NumberFormat(lang, /** @type {Intl.NumberFormatOptions} */ (f));
+    } catch {
+      return null;
+    }
+  });
+  return (v, col) => {
+    const fmt = fmts[col];
+    return fmt && typeof v === 'number' ? fmt.format(v) : cellText(v);
+  };
 }
 
 /**
@@ -103,15 +138,18 @@ export function sortRows(rows, col, dir, collator) {
 }
 
 /**
- * Rows with a cell containing `query`, case-insensitively.
+ * Rows with a cell containing `query`, case-insensitively, as given or as
+ * `shown` displays it.
  * @param {unknown[][]} rows
  * @param {string} query
+ * @param {(v: unknown, col: number) => string} [shown]
  * @returns {unknown[][]}
  */
-export function filterRows(rows, query) {
+export function filterRows(rows, query, shown = cellText) {
   const q = query.trim().toLocaleLowerCase();
   if (!q) return rows;
-  return rows.filter((r) => r.some((v) => cellText(v).toLocaleLowerCase().includes(q)));
+  const has = (/** @type {string} */ s) => s.toLocaleLowerCase().includes(q);
+  return rows.filter((r) => r.some((v, i) => has(cellText(v)) || has(shown(v, i))));
 }
 
 /**
@@ -158,8 +196,9 @@ const LABELS = {
 
 /** @type {LoviaRenderer['render']} */
 function renderTable(el, props, ctx = pageContext('table')) {
-  const { title, columns, rows } = normalizeTable(props); // throws → the failure notice
+  const { title, columns, formats, rows, onRow } = normalizeTable(props); // throws → the failure notice
   const L = LABELS[ctx.lang] || LABELS.en;
+  const shown = cellFormatter(formats, ctx.lang);
   const numeric = numericColumns(rows, columns.length);
   const collator = new Intl.Collator(ctx.lang, { numeric: true, sensitivity: 'base' });
   const { fig, body, tool, filename } = figure(el, {
@@ -260,7 +299,7 @@ function renderTable(el, props, ctx = pageContext('table')) {
 
   const fmt = new Intl.NumberFormat(ctx.lang);
   const update = () => {
-    const filtered = filterRows(rows, query);
+    const filtered = filterRows(rows, query, shown);
     view = sortCol < 0 ? filtered : sortRows(filtered, sortCol, sortDir, collator);
     const pages = Math.max(1, Math.ceil(view.length / PAGE_SIZE));
     page = Math.min(Math.max(page, 0), pages - 1);
@@ -282,8 +321,19 @@ function renderTable(el, props, ctx = pageContext('table')) {
           r.forEach((v, i) => {
             const td = tr.insertCell();
             if (numeric[i]) td.className = 'lv-num';
-            td.textContent = cellText(v);
+            td.textContent = shown(v, i);
           });
+          if (onRow) {
+            tr.className = 'lv-row-action';
+            tr.tabIndex = 0;
+            const act = () => onRow(r, rows.indexOf(r));
+            tr.addEventListener('click', act);
+            tr.addEventListener('keydown', (e) => {
+              if (e.target !== tr || (e.key !== 'Enter' && e.key !== ' ')) return;
+              e.preventDefault();
+              act();
+            });
+          }
           return tr;
         }),
       );
@@ -317,13 +367,14 @@ function renderTable(el, props, ctx = pageContext('table')) {
  * away.
  * @type {NonNullable<LoviaRenderer['snapshot']>}
  */
-export function tableSnapshot(props) {
-  const { title, columns, rows } = normalizeTable(props);
+export function tableSnapshot(props, ctx) {
+  const { title, columns, formats, rows } = normalizeTable(props);
   const numeric = numericColumns(rows, columns.length);
+  const shown = cellFormatter(formats, ctx?.lang);
   const cell = (/** @type {string} */ tag, /** @type {string} */ text, /** @type {number} */ i) =>
     `<${tag}${numeric[i] ? ' class="lv-num"' : ''}>${escapeHtml(text)}</${tag}>`;
   const head = columns.map((c, i) => cell('th', c, i)).join('');
-  const body = rows.map((r) => `<tr>${r.map((v, i) => cell('td', cellText(v), i)).join('')}</tr>`);
+  const body = rows.map((r) => `<tr>${r.map((v, i) => cell('td', shown(v, i), i)).join('')}</tr>`);
   const table = `<table><thead><tr>${head}</tr></thead><tbody>${body.join('')}</tbody></table>`;
   return staticFigure('table', title ? { text: title } : null, table);
 }

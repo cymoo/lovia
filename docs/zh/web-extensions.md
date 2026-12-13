@@ -209,7 +209,7 @@ lovia.registerMessageAction('rate-up', {
 | `label` | 悬停提示和无障碍名称 |
 | `icon` | 你自己的 SVG 标记、emoji 之类的文字，或内置图标名（`copy`、`list`、`braces` 等）；不提供时显示 `label`。全小写的单词如果不是内置图标名，会被当作拼错的名字：抛出错误，错误信息里列出全部名字 |
 | `when(msg)` | 这条消息是否显示该操作；不提供时所有消息都显示 |
-| `pressed(msg)` | 按钮是否画成按下状态（`aria-pressed`），比如已经给过的评分 |
+| `pressed(msg)` | 按钮是否画成按下状态（`aria-pressed`），比如已经给过的评分。按下的按钮一直显示，排在这一行的边上（回复在最左，你的消息在最右） |
 | `run(msg)` | 点击时调用；可以是 async，结束前按钮处于禁用状态。抛出的错误以提示框显示 |
 
 - `msg` 是冻结的快照：`sessionId`、`role`（`user` 或 `assistant`）、`text`（Markdown，即复制得到的

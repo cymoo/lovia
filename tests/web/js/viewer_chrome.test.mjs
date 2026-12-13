@@ -272,6 +272,18 @@ test('a message’s change: named by the message, restored to before it, shown a
   assert.equal(last.copy, true);
 });
 
+test('a message that deleted the file has only its change; an earlier one still shows the file it left', () => {
+  const a = ver({ label: 'one' });
+  const b = ver({ label: 'rm it' });
+  const orig = (vid) => ({ entry: { versions: [a, b] }, items: collapseVersions([a, b]), span: true, vid });
+  const change = { status: 'deleted', base: 'version', removed: 4 };
+  const gone = chrome(file({ orig: orig(b.id), view: 'diff' }), { change });
+  assert.equal(gone.toggle, null);
+  assert.equal(gone.attach, false);
+  assert.equal(gone.bar.restore, 'before');
+  assert.deepEqual(chrome(file({ orig: orig(a.id), view: 'diff' }), { change }).toggle, { pressed: true });
+});
+
 test('a message that made the file, or whose copy went: no diff to switch to', () => {
   const made = ver({ existed: false, kept: false, sha: null });
   const orig = { entry: { versions: [made] }, items: collapseVersions([made]), vid: made.id, span: true };

@@ -470,6 +470,8 @@ React 视图，以及一个从 Vite 加载它们的 `--dev` 参数。
 <input class="lv-input" placeholder="名称"> <button class="lv-btn lv-btn-primary lv-btn-sm">保存</button>
 ```
 
+带 `disabled` 时，它们都显示为不可用。
+
 ## 配色
 
 配色是一整套颜色，用户可以在设置 → 外观里选它，和 lovia 自己的并列。在脚本里登记它的名字，

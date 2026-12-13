@@ -548,6 +548,8 @@ internal.
 <input class="lv-input" placeholder="Name"> <button class="lv-btn lv-btn-primary lv-btn-sm">Save</button>
 ```
 
+Each looks unavailable while `disabled`.
+
 ## Palettes
 
 A palette is a whole set of colors a person can pick in Settings →

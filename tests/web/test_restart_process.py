@@ -123,11 +123,12 @@ def test_restart_loads_what_waits_in_the_same_process(
     assert served.rows() == {"later": "pending", "probe": "running"}
 
     # A stream an open page holds: the restart must not wait for it.
-    ended = threading.Event()
+    connected, ended = threading.Event(), threading.Event()
 
     def follow() -> None:
         try:
             with urllib.request.urlopen(served.base + "/api/events") as stream:
+                connected.set()  # its headers are in: the old process holds it
                 while stream.read(1024):
                     pass
         except (OSError, ValueError):
@@ -135,7 +136,9 @@ def test_restart_loads_what_waits_in_the_same_process(
         ended.set()
 
     threading.Thread(target=follow, daemon=True).start()
-    time.sleep(0.3)  # connected, or not: either way it must not hold things up
+    # Connected to the old process before the restart, not to the new one,
+    # whose stream would never end.
+    assert connected.wait(SLOW)
 
     assert served.ask("/api/extensions/restart", "POST") is None
     served.until(

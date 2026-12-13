@@ -61,10 +61,10 @@ What the loop gives you, each a few lines away:
   and can [report progress](https://cymoo.github.io/lovia/tools/#reporting-progress)
   while they run; and [**structured output**](https://cymoo.github.io/lovia/structured-output/)
   validated into Pydantic models.
-- [**Multi-agent**](https://cymoo.github.io/lovia/multi-agent/) by
-  agent-as-tool, or background subagents that report back, message their
-  parent mid-run when it must know, and take follow-ups — fresh, or forked from the conversation so far, on a model
-  picked per task.
+- [**Multi-agent**](https://cymoo.github.io/lovia/multi-agent/): background
+  subagents that report back, message their parent mid-run when it must know,
+  and take follow-ups — started fresh or forked from the conversation so far,
+  each on the model its task needs.
 - [**Approvals**](https://cymoo.github.io/lovia/tools/#tool-approval) for
   sensitive tools: answer from any UI, or suspend the run until someone does.
 - [**Sessions and checkpoints**](https://cymoo.github.io/lovia/sessions-and-checkpoints/):
@@ -94,47 +94,35 @@ pip install "lovia[web]"
 lovia web
 ```
 
-Open `http://127.0.0.1:5683` and add a model on first launch. New chats work in
-the directory you started from; `lovia web ~/code/app` picks another. It checks
-PyPI for a newer lovia every few hours and shows the upgrade command, never
-installing anything; `LOVIA_UPDATE_CHECK=0` turns that off.
+Open `http://127.0.0.1:5683`, add a model, and it is working in the folder you
+started from (`lovia web ~/code/app` picks another).
 
 ![The lovia web UI](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 
 *A profile charted in the chat, the fix it wrote, and on the right what is
 still running in the background: two tasks and two commands.*
 
-- **It works in your folders.** It reads and edits files, runs commands,
-  searches the web, keeps a plan, and hands independent work to background
-  subagents — when one reports, or a background command exits, the chat picks
-  the work up again on its own. `/goal` holds it to a goal until that is met;
-  `/worktree` starts a task in a git worktree of its own. The Files panel
-  shows the folder beside the chat, and the files each message changed.
-- **Many projects at once.** Chats are grouped by workspace. Each has its own
-  folder, model and permission mode — on this machine, an SSH host, or in a
+- **It does the work, not just the talking.** It edits your files, runs
+  commands, searches the web and keeps a plan. Independent work goes to
+  background subagents; when one reports back, or a long command finishes, the
+  chat picks the work up again on its own.
+- **Its edits can be undone.** A file it edits keeps what it held before each
+  message: compare, and restore it in one click. Irreversible commands ask
+  first and say why; dangerous ones are refused in every permission mode.
+- **Many projects, anywhere.** Chats are grouped by workspace, each with its
+  own folder, model and permissions — on this machine, over SSH, or in a
   container.
-- **You stay in control.** Permission modes range from read-only to full
-  access. By default, irreversible commands ask first and say why; dangerous
-  ones are refused in every mode. A file the assistant edits keeps what it
-  held before each message: the Files panel shows that version, compares it
-  with the file now, and restores it in one click, undoably — or ask the
-  assistant to put it back.
-- **A complete chat.** Streaming, branching, steering a run while it works
-  (or cutting its current step to read the steer now), attachments, scheduled runs, long-term memory you can edit, and a
-  search that finds a chat by what was said in it and opens it at that
-  message. A run keeps
-  going when you close the tab; Stop ends a running command at once.
-- **Extensions (beta).** Settings → Extensions installs one from a GitHub
-  repository, a PyPI name or a local path, or one of the official ones it
-  lists. An extension can add pages, give
-  the assistant tools, connect a chat app, or make model calls of its own on
-  the configured model. It runs as lovia itself, so
+- **Runs outlive the tab.** Close it and the work goes on. Steer a run while
+  it works, branch a conversation, schedule runs, keep a memory you can edit,
+  and find any chat by what was said in it.
+- **Extensions (beta).** Settings → Extensions installs the official ones in a
+  click: talk to your assistant from WeChat or Telegram, get a notification on
+  your phone when a reply is ready or it needs you, collect the to-dos from every chat. Others
+  install from PyPI, GitHub or a local path; they run as lovia itself, so
   install only ones you trust.
 
-It keeps everything in `~/.lovia` — those earlier versions of files too —
-never in your repository; the Agent's scratch files go in the system's temp
-directory. On `127.0.0.1` no
-credentials are needed; binding any other address requires a token.
+Everything stays in `~/.lovia`, never in your repository. On `127.0.0.1` no
+credentials are needed; any other address requires a token.
 
 **→ [Web UI guide](https://cymoo.github.io/lovia/web-ui/)**
 

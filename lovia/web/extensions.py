@@ -66,6 +66,8 @@ log = logging.getLogger("lovia.web.extensions")
 GROUP = "lovia.web.extensions"
 #: An extension's id: its entry point's name, and its directory's.
 _ID = re.compile(r"[a-z0-9][a-z0-9-]*")
+#: A package's name on PyPI (PEP 508), the other source a catalog may give.
+_PACKAGE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
 _META = "extension.json"
 # A process imports an extension's code from its directory, maybe lazily,
 # and on Windows holds a loaded native module's file for as long as it lives
@@ -241,7 +243,9 @@ def _catalog(data: Any) -> list[Official]:
             item = Official.model_validate(entry)
         except ValueError:
             continue
-        if _ID.fullmatch(item.id) and item.source.startswith("https://"):
+        if _ID.fullmatch(item.id) and (
+            item.source.startswith("https://") or _PACKAGE.fullmatch(item.source)
+        ):
             found.append(item)
     return found
 

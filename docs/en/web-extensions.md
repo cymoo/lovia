@@ -239,7 +239,7 @@ lovia.registerMessageAction('rate-up', {
 | `label` | The tooltip and accessible name |
 | `icon` | SVG markup of your own, text such as an emoji, or the name of a built-in icon (`copy`, `list`, `braces`, …); the label when absent. A lower-case word that names no built-in icon is taken for a mistyped name: it throws, and the error lists the names |
 | `when(msg)` | Whether `msg` shows the action; every message when absent |
-| `pressed(msg)` | Draw the button pressed (`aria-pressed`), e.g. a rating already given |
+| `pressed(msg)` | Draw the button pressed (`aria-pressed`), e.g. a rating already given. A pressed button stays in view, at the edge of its row (the left of a reply's, the right of your message's) |
 | `run(msg)` | Called on a click; may be async, and the button is disabled until it settles. An error it throws shows as a toast |
 
 - `msg` is a frozen snapshot: `sessionId`, `role` (`user` or `assistant`),

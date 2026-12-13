@@ -113,6 +113,29 @@ def test_a_message_action_shows_runs_and_goes_when_undone(page: Any) -> None:
     expect(star).to_have_count(0)
 
 
+def test_a_pressed_action_sits_at_the_edge_of_its_row(page: Any) -> None:
+    page.evaluate(
+        """() => { lovia.registerMessageAction('pin', {
+            label: 'Pinned', icon: '★', pressed: () => true, run: () => {},
+        }); lovia.registerMessageAction('note', { label: 'Note', run: () => {} }); }"""
+    )
+
+    def xs(turn: Any) -> list[str]:  # the footer's buttons, left to right
+        turn.hover()
+        return turn.evaluate(
+            """(t) => [...t.querySelectorAll('.lv-turn-footer button')]
+                .filter((b) => b.getClientRects().length)
+                .sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x)
+                .map((b) => b.getAttribute('aria-label'))"""
+        )
+
+    reply = xs(page.locator('[data-part="turn"].lv-assistant').last)
+    assert reply[0] == "Pinned"  # first in a reply's row, which starts on the left
+    mine = xs(page.locator('[data-part="turn"].lv-user').first)
+    assert mine[-1] == "Pinned"  # last in a message's, which ends on the right
+    assert "Note" in reply and "Note" in mine
+
+
 def test_state_events_follow_the_page_and_keep_one_snapshot(page: Any) -> None:
     page.evaluate(
         """() => {

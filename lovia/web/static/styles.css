@@ -8951,6 +8951,17 @@ body > .lv-toast-container {
 .lv-msg-action[aria-pressed="true"] {
   color: var(--lv-accent);
 }
+/* A pressed one sits at the row's edge (the left of a reply's, the right of a
+   message's), not after the buttons hidden until hover, whose room would
+   leave it adrift. Placed for good, so it doesn't move when they show. */
+.lv-turn-footer > .lv-msg-actions:has(> [aria-pressed="true"]),
+.lv-msg-actions > .lv-msg-action[aria-pressed="true"] {
+  order: -1;
+}
+.lv-turn.lv-user .lv-turn-footer > .lv-msg-actions:has(> [aria-pressed="true"]),
+.lv-turn.lv-user .lv-msg-actions > .lv-msg-action[aria-pressed="true"] {
+  order: 2;
+}
 .lv-msg-action:disabled {
   cursor: progress;
 }

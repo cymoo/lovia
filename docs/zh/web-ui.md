@@ -348,7 +348,7 @@ MCP 支持随 `web` 扩展一起安装。服务器保存在 `config.json` 的 `m
 | `lovia web` 所在机器上的路径 | 项目目录、`.zip` / `.tar.gz`、`.whl` |
 | pip 认得的其他单个依赖写法 | `git+ssh://git@github.com/owner/private.git` |
 
-已安装的下面是**官方扩展**：[lovia-extensions](https://github.com/cymoo/lovia-extensions) 里还没装的那些——待办、书签、用量、手机通知、配色、微信、Telegram、一个小游戏——每个都有**安装**，和输入来源安装走的是同样的步骤。已安装的每一行显示包自己的一句 `description`，鼠标悬停时显示来源。
+已安装的下面是**官方扩展**：[lovia-extensions](https://github.com/cymoo/lovia-extensions) 里还没装的那些——待办、书签、用量、手机通知、配色、微信、Telegram、一个小游戏——每个都有**安装**，和输入来源安装走的是同样的步骤。这个列表就是那个仓库的 `catalog.json`：打开这个标签页时由服务端去取（走 lovia 的代理设置），保留一天；连不上 GitHub 时，从那里安装也不会成功，这一块就不显示。已安装的每一行显示包自己的一句 `description`，鼠标悬停时显示来源。
 
 - **它以 lovia 自己的身份运行。** 扩展能读你的文件、API key 和聊天记录，没有沙箱。下载前的确认框会显示将要安装的确切来源——只装你信任的。
 - **重启后生效。** 安装、更新、卸载都只改磁盘；下次启动 `lovia web` 时才加载、换上或移除。每个扩展的包装在 `~/.lovia/extensions/<id>/` 里，从不进 lovia 自己的环境；它自己的数据在那里的 `data/`，更新时保留。

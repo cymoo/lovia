@@ -7,18 +7,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  OFFICIAL,
+  about,
   canOpen,
   metaLine,
   notInstalled,
-  officialSource,
   pill,
   restartOwed,
   rowActions,
 } from '../../../lovia/web/static/js/settings/extensions-pane.js';
 import { tabGroups, tabLabel } from '../../../lovia/web/static/js/settings/settings-model.js';
 import { EN as en } from '../../../lovia/web/static/js/core/i18n/en.js';
-import { ZH as zh } from '../../../lovia/web/static/js/core/i18n/zh.js';
 
 /** @param {object} over */
 const row = (over = {}) => ({
@@ -54,18 +52,20 @@ test('the line under the name is why it failed, else what it is, else its source
   assert.equal(metaLine(row({ status: 'pending', error: null })), row().source);
 });
 
-test('the official extensions not installed are offered, each with its words', () => {
-  assert.deepEqual(notInstalled([]), OFFICIAL);
-  const left = notInstalled([row({ id: 'todos' }), row({ id: 'snake', status: 'removed' })]);
-  assert.deepEqual(
-    left,
-    OFFICIAL.filter((id) => id !== 'todos' && id !== 'snake'),
-  );
-  for (const id of OFFICIAL) {
-    assert.ok(en[`ext.about.${id}`], id);
-    assert.ok(zh[`ext.about.${id}`], id);
-    assert.equal(officialSource(id), `https://github.com/cymoo/lovia-extensions/tree/main/${id}`);
-  }
+test('the official extensions not installed are offered, in the catalog order', () => {
+  const entry = (/** @type {string} */ id) => ({ id, source: `https://x/${id}`, description: {} });
+  const official = ['todos', 'snake', 'usage'].map(entry);
+  assert.deepEqual(notInstalled(official, []), official);
+  const left = notInstalled(official, [row({ id: 'todos' }), row({ id: 'snake', status: 'removed' })]);
+  assert.deepEqual(left, [entry('usage')]);
+  assert.deepEqual(notInstalled([], [row()]), []);
+});
+
+test("an official extension's line is in the page's language, else English", () => {
+  const entry = { id: 'todos', source: 'https://x', description: { en: 'To-dos', zh: '待办' } };
+  assert.equal(about(entry, 'zh'), '待办');
+  assert.equal(about(entry, 'fr'), 'To-dos');
+  assert.equal(about({ ...entry, description: {} }, 'zh'), '');
 });
 
 test('a restart is owed for what was installed, updated or removed', () => {

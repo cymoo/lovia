@@ -46,6 +46,16 @@ ROWS = [
     _row("no-page"),
     _row("later", "pending"),
 ]
+FOLDER = "https://github.com/cymoo/lovia-extensions/tree/main/{}"
+# GET /api/extensions/official: the catalog as the server fetched it.
+CATALOG = [
+    {"id": i, "source": FOLDER.format(i), "description": {"en": en, "zh": zh}}
+    for i, en, zh in [
+        ("todos", "To-dos on one page", "待办，集中在一页"),
+        ("notify", "Phone notifications", "手机通知"),
+        ("snake", "A game", "小游戏"),
+    ]
+]
 
 
 @pytest.fixture(scope="module")
@@ -58,6 +68,7 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
 def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (the fixture)
     with settings_page(browser, site) as fresh:
         fresh.route("**/api/extensions", lambda r: r.fulfill(json=ROWS))
+        fresh.route("**/api/extensions/official", lambda r: r.fulfill(json=CATALOG))
         yield fresh
 
 
@@ -109,13 +120,26 @@ def test_a_row_says_what_it_is_and_official_ones_install_from_their_folder(
     # Without a description, the source as before.
     expect(row(page, "no-page").locator(".lv-model-row-meta")).to_have_text("gh")
 
-    official = pane(page).locator(".lv-ext-official")
-    expect(official.locator("[data-official]")).to_have_count(7)
-    expect(official.locator('[data-official="notify"]')).to_have_count(0)  # installed
-    todos = official.locator('[data-official="todos"]')
-    expect(todos).to_contain_text("To-dos")
+    official = pane(page).locator(".lv-ext-official [data-official]")
+    # The catalog's, less what is installed (notify), in its order.
+    expect(official).to_have_count(2)
+    assert official.evaluate_all("rows => rows.map(r => r.dataset.official)") == [
+        "todos",
+        "snake",
+    ]
+    todos = official.first
+    expect(todos).to_contain_text("To-dos on one page")
     todos.get_by_role("button", name="Install").click()
-    folder = "https://github.com/cymoo/lovia-extensions/tree/main/todos"
     # The same confirmation as a typed source, before anything is downloaded.
-    expect(page.get_by_text(folder)).to_be_visible()
-    assert asked == [folder]
+    expect(page.get_by_text(FOLDER.format("todos"))).to_be_visible()
+    assert asked == [FOLDER.format("todos")]
+
+
+def test_without_the_catalog_there_is_no_official_section(
+    page: Any, site: Site
+) -> None:
+    page.route("**/api/extensions/official", lambda r: r.fulfill(json=[]))
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    expect(row(page, "notify")).to_be_visible()
+    expect(pane(page).get_by_text("Official extensions")).to_have_count(0)

@@ -5,7 +5,7 @@
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
-import { t } from '../core/i18n.js';
+import { currentLang, t } from '../core/i18n.js';
 import { hasView, openView } from '../core/views.js';
 import { confirmDialog, showDialog } from '../ui/dialog.js';
 import { Notice, TextInput, cls, message } from '../ui/form-view.js';
@@ -13,9 +13,10 @@ import { glyph } from '../ui/glyph.js';
 import { openMenu } from '../ui/menu.js';
 import { html } from '../ui/preact-html.js';
 import { toast } from '../ui/toast.js';
-import { canOpen, metaLine, notInstalled, officialSource, pill, restartOwed, rowActions } from './extensions-pane.js';
+import { about, canOpen, metaLine, notInstalled, pill, restartOwed, rowActions } from './extensions-pane.js';
 
 /** @typedef {import('./extensions-pane.js').ExtensionRow} ExtensionRow */
+/** @typedef {import('./extensions-pane.js').OfficialExtension} OfficialExtension */
 /**
  * What the pane shows: a wait, why the list could not be read, or the list.
  * @typedef {{ name: 'loading' } | { name: 'failed', error: string }
@@ -66,6 +67,12 @@ function ExtensionsPane() {
     }
   }
   useLayoutEffect(() => void read(), []);
+  // Fetched online by the server: the list doesn't wait for it, and a
+  // failure leaves the section out.
+  const [official, setOfficial] = useState(/** @type {OfficialExtension[]} */ ([]));
+  useLayoutEffect(() => {
+    api.officialExtensions().then(setOfficial, () => {});
+  }, []);
 
   /**
    * One change at a time: the server refuses a second while one runs.
@@ -121,7 +128,7 @@ function ExtensionsPane() {
   if (view.name === 'loading') return html`<div class="lv-cfg-hint">…</div>`;
   if (view.name === 'failed') return html`<div class="lv-cfg-error">${view.error}</div>`;
   const { rows } = view;
-  const offered = notInstalled(rows);
+  const offered = notInstalled(official, rows);
   return html`
     <div class="lv-cfg-pane-title lv-ext-title">
       ${t('settings.tabExtensions')}
@@ -175,17 +182,17 @@ function ExtensionsPane() {
       <div class="lv-ext-heading">${t('ext.officialHeading')}</div>
       <div class="lv-model-list lv-ext-list lv-ext-official">
         ${offered.map(
-          (id) => html`
-            <div class="lv-model-row lv-ext-row" data-official=${id} key=${id}>
+          (/** @type {OfficialExtension} */ o) => html`
+            <div class="lv-model-row lv-ext-row" data-official=${o.id} key=${o.id}>
               <div class="lv-model-row-info">
-                <div class="lv-model-row-name"><span>${id}</span></div>
-                <div class="lv-model-row-meta lv-ext-about">${t(`ext.about.${id}`)}</div>
+                <div class="lv-model-row-name"><span>${o.id}</span></div>
+                <div class="lv-model-row-meta lv-ext-about" title=${o.source}>${about(o, currentLang())}</div>
               </div>
               <button
                 class="lv-btn lv-btn-sm"
                 type="button"
                 disabled=${!!busy}
-                onClick=${() => void installFrom(officialSource(id))}
+                onClick=${() => void installFrom(o.source)}
               >
                 ${t('ext.install')}
               </button>

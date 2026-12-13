@@ -211,6 +211,47 @@ class SourceOut(BaseModel):
     source: str
 
 
+class Official(BaseModel):
+    """An official extension, as lovia-extensions' ``catalog.json`` lists it."""
+
+    id: str
+    source: str
+    description: dict[str, str] = {}
+    """A line in each language it has, by code (``en``, ``zh``)."""
+
+
+CATALOG_URL = (
+    "https://raw.githubusercontent.com/cymoo/lovia-extensions/main/catalog.json"
+)
+CATALOG_EVERY = 24 * 3600.0
+"""Seconds an answer from :data:`CATALOG_URL` is kept."""
+
+
+def _catalog(data: Any) -> list[Official]:
+    """The well-formed entries of a ``catalog.json``; the rest are skipped."""
+    found: list[Official] = []
+    entries = data.get("extensions") if isinstance(data, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        try:
+            item = Official.model_validate(entry)
+        except ValueError:
+            continue
+        if _ID.fullmatch(item.id) and item.source.startswith("https://"):
+            found.append(item)
+    return found
+
+
+async def fetch_catalog() -> list[Official]:
+    """The official extensions, through the proxy and TLS settings every
+    client lovia builds follows. Raises when they can't be had."""
+    from ..http_config import client_options
+
+    async with httpx.AsyncClient(timeout=5.0, **client_options()) as client:
+        response = await client.get(CATALOG_URL)
+        response.raise_for_status()
+        return _catalog(response.json())
+
+
 # ------------------------------------------------------------------ sources -
 
 
@@ -397,6 +438,8 @@ class Extensions:
         self.lock: str | None = None
         # One install, update or removal at a time.
         self._busy = asyncio.Lock()
+        # The last catalog fetched, and when (time.monotonic()).
+        self._official: tuple[float, list[Official]] | None = None
 
     # --------------------------------------------------------------- loading -
 
@@ -563,6 +606,10 @@ class Extensions:
         async def list_extensions() -> list[ExtensionInfo]:
             return self.list()
 
+        @router.get("/official", response_model=list[Official])
+        async def official() -> list[Official]:
+            return await self.official()
+
         @router.post("/resolve", response_model=SourceOut)
         async def resolve(body: SourceIn) -> SourceOut:
             # What the confirmation shows, before anything is downloaded.
@@ -618,6 +665,21 @@ class Extensions:
                 raise WebError.from_exc(400, "invalid_request", exc) from exc
 
     # ------------------------------------------------------------- listing -
+
+    async def official(self) -> list[Official]:
+        """The official extensions (:data:`CATALOG_URL`), asked for at most
+        once per :data:`CATALOG_EVERY`. ``[]`` while it can't be reached —
+        nor could an install from there; a failure is not kept."""
+        now = time.monotonic()
+        if self._official is not None and now - self._official[0] < CATALOG_EVERY:
+            return self._official[1]
+        try:
+            found = await fetch_catalog()
+        except Exception as exc:  # offline, a proxy, a changed answer
+            log.debug("extension catalog not fetched: %s", exc)
+            return self._official[1] if self._official is not None else []
+        self._official = (now, found)
+        return found
 
     def list(self) -> list[ExtensionInfo]:
         """Every extension on disk or still running, by id."""

@@ -850,3 +850,56 @@ def test_the_assistant_cannot_write_into_installed_extensions() -> None:
         assert write.action == "deny" and "extensions" in write.reason
     read = WorkspacePolicy.trusted().decide_path(rel=None, abs_posix=target, op="read")
     assert read.action != "deny"
+
+
+# ---------------------------------------------------------------- catalog -
+
+
+def test_the_official_list_is_fetched_once_a_day_and_empty_offline(
+    serve: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers: list[Any] = [
+        OSError("offline"),
+        {
+            "extensions": [
+                {
+                    "id": "todos",
+                    "source": "https://github.com/cymoo/lovia-extensions/tree/main/todos",
+                    "description": {"en": "To-dos", "zh": "待办"},
+                },
+                {"id": "Bad Id", "source": "https://x"},  # skipped
+                {"id": "plain", "source": "file:///etc"},  # skipped
+                {"id": "no-source"},  # skipped
+            ]
+        },
+        OSError("gone again"),
+    ]
+
+    async def fetch() -> list[ext.Official]:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return ext._catalog(answer)
+
+    monkeypatch.setattr(ext, "fetch_catalog", fetch)
+    with _client(serve()) as c:
+        # Can't be reached: nothing offered, and asked again next time.
+        assert c.get("/api/extensions/official").json() == []
+        todos = {
+            "id": "todos",
+            "source": "https://github.com/cymoo/lovia-extensions/tree/main/todos",
+            "description": {"en": "To-dos", "zh": "待办"},
+        }
+        assert c.get("/api/extensions/official").json() == [todos]
+        assert c.get("/api/extensions/official").json() == [todos]  # not asked
+        assert len(answers) == 1
+        monkeypatch.setattr(ext, "CATALOG_EVERY", 0.0)  # a day on
+        # A day on, a failed ask keeps the last list.
+        assert c.get("/api/extensions/official").json() == [todos]
+        assert answers == []
+
+
+def test_a_catalog_of_another_shape_offers_nothing() -> None:
+    assert ext._catalog([]) == []
+    assert ext._catalog({"extensions": "todos"}) == []
+    assert ext._catalog({}) == []

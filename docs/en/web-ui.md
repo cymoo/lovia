@@ -516,8 +516,11 @@ Below the installed ones, **Official extensions** lists those from
 [lovia-extensions](https://github.com/cymoo/lovia-extensions) not installed
 yet — to-dos, bookmarks, usage, phone notifications, themes, WeChat, Telegram,
 a game — each with **Install**, which takes the same steps as a source typed
-in. An installed row shows its package's one-line `description`, and where it
-came from on hover.
+in. The list is that repository's `catalog.json`, which the server fetches
+when the tab opens (through lovia's proxy settings) and keeps for a day;
+where GitHub can't be reached, nor could an install from it, and the section
+is left out. An installed row shows its package's one-line `description`, and
+where it came from on hover.
 
 - **It runs as lovia itself.** An extension can read your files, API keys
   and chats; there is no sandbox. The confirmation before the download shows

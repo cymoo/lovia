@@ -629,6 +629,9 @@ export const api = {
   // no extensions (404). Every change waits for the server's restart.
   listExtensions: () =>
     request('/api/extensions').then((res) => (res.status === 404 ? null : _json(res))),
+  // [{ id, source, description: { en, zh, … } }]: lovia-extensions' catalog,
+  // as the server last fetched it; [] when it can't be reached.
+  officialExtensions: () => request('/api/extensions/official').then(_json),
   // { source }: what the installer would be given — shown before installing.
   /** @param {string} source */
   resolveExtension: (source) =>

@@ -17,6 +17,7 @@ the read-only diagnosis. The user-facing contract is the ``--help`` text:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import errno
 import json
 import logging
@@ -27,6 +28,7 @@ import socket
 import subprocess
 import sys
 from collections.abc import Mapping
+from contextlib import suppress
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
@@ -609,6 +611,21 @@ def _listen(
             await super().startup(sockets)
             if self.started:
                 _print_banner(banner)
+
+        async def _wait_tasks_to_complete(self) -> None:
+            # uvicorn ends this with asyncio's Server.wait_closed(), which on
+            # Windows never returns once a reset connection has leaked its
+            # transport (python/cpython#160429; no fix on 3.13). Its own
+            # connections and tasks are done by then: allow a second, move on.
+            servers, self.servers = self.servers, []
+            try:
+                await super()._wait_tasks_to_complete()
+            finally:
+                self.servers = servers
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.gather(*(s.wait_closed() for s in servers)), 1
+                )
 
     server = Server(
         uvicorn.Config(

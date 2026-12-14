@@ -20,7 +20,7 @@ const NAV_FIELDS = new Set(['icon', 'label', 'pinned']);
 // The views the user keeps in the sidebar (ids), once they have chosen.
 const NAV_KEY = 'lovia-nav-pinned';
 // The rows views get in the sidebar; past it, the last row is "More".
-const NAV_ROWS = 4;
+const NAV_ROWS = 3;
 
 /** @type {Registry<LoviaView>} */
 const views = new Registry();

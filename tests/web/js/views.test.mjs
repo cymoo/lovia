@@ -137,14 +137,15 @@ test('registerView checks `nav`', () => {
 
 test('navShown: all while they fit, then three and "More"; the user’s pick decides', () => {
   const shown = (entries, chosen = null) => [...views.navShown(entries, chosen)];
-  assert.deepEqual(shown([['a', true], ['b', true], ['c', true], ['d', true]]), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(shown([['a', true], ['b', true], ['c', true]]), ['a', 'b', 'c']);
+  assert.deepEqual(shown([['a', true], ['b', true], ['c', true], ['d', true]]), ['a', 'b']);
   // One that asked to start under More does, even alone: its place is stable.
   assert.deepEqual(shown([['a', false]]), []);
   const four = [['a', true], ['b', false], ['c', true], ['d', true]];
-  assert.deepEqual(shown(four), ['a', 'c', 'd']);
+  assert.deepEqual(shown(four), ['a', 'c']); // "More" has the third row
   const six = [...four, ['e', true], ['f', false]];
-  assert.deepEqual(shown(six), ['a', 'c', 'd']); // "More" has the fourth row
-  assert.deepEqual(shown([['a', false], ['b', false], ['c', false], ['d', false], ['e', true]]), ['e']);
+  assert.deepEqual(shown(six), ['a', 'c']);
+  assert.deepEqual(shown([['a', false], ['b', false], ['c', false], ['d', true]]), ['d']);
   // A pick names what shows, in registration order; a view gone since is skipped,
   // one registered since starts under More.
   assert.deepEqual(shown(six, ['f', 'gone', 'b']), ['b', 'f']);
@@ -158,16 +159,15 @@ test('views past the sidebar’s rows go under "More"; a pin is kept', () => {
     configurable: true,
     value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
   });
-  const offs = ['a', 'b', 'c', 'd'].map((id) => registerView(id, { nav: {}, render() {} }));
+  const offs = ['a', 'b', 'c'].map((id) => registerView(id, { nav: {}, render() {} }));
   const rows = () => page.sidebar.children.map((a) => [a.href ?? 'more', a.className]);
-  assert.deepEqual(rows().map((r) => r[1]), ['', '', '', '']);
+  assert.deepEqual(rows().map((r) => r[1]), ['', '', '']);
   offs.push(registerView('setup', { nav: { pinned: false }, render() {} }));
   // Every view keeps its link (the rail shows them all); two are marked hidden.
   assert.deepEqual(rows(), [
     ['?view=a', ''],
     ['?view=b', ''],
-    ['?view=c', ''],
-    ['?view=d', 'lv-nav-overflow'],
+    ['?view=c', 'lv-nav-overflow'],
     ['?view=setup', 'lv-nav-overflow'],
     ['more', 'lv-sidebar-nav-item lv-nav-more'],
   ]);
@@ -180,7 +180,6 @@ test('views past the sidebar’s rows go under "More"; a pin is kept', () => {
   registerView('e', { nav: {}, render() {} })(); // any change redraws
   assert.deepEqual(rows().map((r) => r[1]), [
     '',
-    'lv-nav-overflow',
     'lv-nav-overflow',
     'lv-nav-overflow',
     '',

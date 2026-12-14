@@ -185,7 +185,7 @@ interface LoviaView {
    * throws, listing them) — an item without one is left out of the collapsed
    * sidebar.
    *
-   * The sidebar holds four such links; with more, three show and the rest
+   * The sidebar holds three such links; with more, two show and the rest
    * wait under "More". `pinned: false` starts the view under "More" however
    * few there are (a page opened once in a while). The user's own pick, kept
    * in the browser, decides after that.

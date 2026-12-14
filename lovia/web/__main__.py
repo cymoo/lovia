@@ -17,7 +17,6 @@ the read-only diagnosis. The user-facing contract is the ``--help`` text:
 from __future__ import annotations
 
 import argparse
-import asyncio
 import errno
 import json
 import logging
@@ -28,7 +27,6 @@ import socket
 import subprocess
 import sys
 from collections.abc import Mapping
-from contextlib import suppress
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
@@ -606,26 +604,13 @@ def _listen(
     bound, so a port in use never shows a link that doesn't work."""
     import uvicorn
 
-    class Server(uvicorn.Server):
+    from . import _uvicorn
+
+    class Server(_uvicorn.Server):
         async def startup(self, sockets: list[socket.socket] | None = None) -> None:
             await super().startup(sockets)
             if self.started:
                 _print_banner(banner)
-
-        async def _wait_tasks_to_complete(self) -> None:
-            # uvicorn ends this with asyncio's Server.wait_closed(), which on
-            # Windows never returns once a reset connection has leaked its
-            # transport (python/cpython#160429; no fix on 3.13). Its own
-            # connections and tasks are done by then: allow a second, move on.
-            servers, self.servers = self.servers, []
-            try:
-                await super()._wait_tasks_to_complete()
-            finally:
-                self.servers = servers
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(
-                    asyncio.gather(*(s.wait_closed() for s in servers)), 1
-                )
 
     server = Server(
         uvicorn.Config(
@@ -678,19 +663,23 @@ def _serve_reloading(
     The workers bind, so the banner goes out before they start."""
     import uvicorn
 
+    from . import _uvicorn
+
     _print_banner(banner)
     os.environ[_RELOAD_ENV] = json.dumps(
         {"argv": argv, "app": app_target, "token": _served_token(app)}
     )
-    uvicorn.run(
-        "lovia.web.__main__:_reload_app",
-        factory=True,
-        reload=True,
-        reload_dirs=args.reload_dir or None,
-        host=host,
-        port=port,
-        log_level=log_level,
-        root_path=root_path,
+    _uvicorn.run(
+        uvicorn.Config(
+            "lovia.web.__main__:_reload_app",
+            factory=True,
+            reload=True,
+            reload_dirs=args.reload_dir or None,
+            host=host,
+            port=port,
+            log_level=log_level,
+            root_path=root_path,
+        )
     )
 
 

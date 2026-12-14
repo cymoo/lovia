@@ -796,16 +796,20 @@ def test_reload_hands_the_worker_what_it_rebuilds_the_app_from(
         "from lovia.testing import ScriptedProvider\n"
         "agent = Agent(name='r', model=ScriptedProvider([]))\n",
     )
-    run: dict[str, object] = {}
-    monkeypatch.setattr(uvicorn, "run", lambda app, **k: run.update(app=app, **k))
+    from lovia.web import _uvicorn
+
+    run: list[uvicorn.Config] = []
+    monkeypatch.setattr(_uvicorn, "run", run.append)
     monkeypatch.setenv(cli._RELOAD_ENV, "")  # restored after the test
+    (tmp_path / "src").mkdir()  # uvicorn drops a --reload-dir that isn't there
     argv = ["--app", "agentmod_reload:agent", "--host", "0.0.0.0", "--port", "9200"]
     argv += ["--title", "Dev", "--db", "chats.db", "--reload", "--reload-dir", "src"]
     assert cli.main(argv) == 0
-    assert run["app"] == "lovia.web.__main__:_reload_app"
-    assert run["factory"] is True and run["reload"] is True
-    assert run["reload_dirs"] == ["src"]
-    assert (run["host"], run["port"]) == ("0.0.0.0", 9200)
+    [config] = run
+    assert config.app == "lovia.web.__main__:_reload_app"
+    assert config.factory is True and config.should_reload
+    assert config.reload_dirs == [(tmp_path / "src").resolve()]
+    assert (config.host, config.port) == ("0.0.0.0", 9200)
     out = capsys.readouterr().out
     # Generated, announced and linked once, in the parent, before the workers
     # bind; the app's module is not printed.

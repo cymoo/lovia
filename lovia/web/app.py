@@ -766,8 +766,9 @@ def serve(
     ``target`` is an app from :func:`create_app` — every serving option is
     configured there — or an agent (or ``{name: agent}`` mapping) to serve
     with ``create_app``'s defaults. Remaining keyword arguments go to
-    ``uvicorn.run`` (e.g. ``log_level``, ``ssl_certfile``, ``workers``, or
-    ``root_path`` behind a proxy that serves the app under a path prefix).
+    ``uvicorn.Config`` (e.g. ``log_level``, ``ssl_certfile``, or ``root_path``
+    behind a proxy that serves the app under a path prefix). The app runs in
+    this process: ``reload`` and ``workers`` need uvicorn and an import string.
 
     Safe by default off-loopback: agents get a generated token, printed with
     a ready ``/?token=...`` UI link, and an app built with neither ``token``
@@ -780,6 +781,8 @@ def serve(
     """
     try:
         import uvicorn
+
+        from . import _uvicorn
     except ImportError as exc:  # pragma: no cover - depends on optional env
         from ._deps import raise_missing_web_extra
 
@@ -790,6 +793,11 @@ def serve(
         raise TypeError(
             f"serve() got create_app() options {misplaced}; build the app with "
             f"them: serve(create_app(agent, {misplaced[0]}=...), host=...)"
+        )
+    if uvicorn_kwargs.get("reload") or (uvicorn_kwargs.get("workers") or 1) > 1:
+        raise TypeError(
+            "serve() runs the app in this one process: for reload or workers, "
+            "give uvicorn an import string (uvicorn.run('mod:app', workers=...))"
         )
     app = (
         target
@@ -805,7 +813,7 @@ def serve(
     )
     if link:
         print(f"web API auth enabled — UI: {link}", flush=True)
-    uvicorn.run(app, host=host, port=port, **uvicorn_kwargs)
+    _uvicorn.run(uvicorn.Config(app, host=host, port=port, **uvicorn_kwargs))
 
 
 def _admit(

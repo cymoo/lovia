@@ -9,12 +9,18 @@
 // No DOM access at import time (the pure helpers are unit-tested under node).
 
 import { glyphKind, icon } from '../ui/icons.js';
+import { openMenu } from '../ui/menu.js';
 import { t } from './i18n.js';
 import { Registry, frozenCopy } from './registry.js';
+import { escapeHtml } from './util.js';
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const VIEW_FIELDS = new Set(['title', 'nav', 'render']);
-const NAV_FIELDS = new Set(['icon', 'label']);
+const NAV_FIELDS = new Set(['icon', 'label', 'pinned']);
+// The views the user keeps in the sidebar (ids), once they have chosen.
+const NAV_KEY = 'lovia-nav-pinned';
+// The rows views get in the sidebar; past it, the last row is "More".
+const NAV_ROWS = 4;
 
 /** @type {Registry<LoviaView>} */
 const views = new Registry();
@@ -27,8 +33,10 @@ let announced = null;
 let gen = 0;
 /** @type {(() => void) | null} */
 let cleanup = null;
-/** The sidebar links drawn for views with `nav`. @type {HTMLElement[]} */
+/** What drawNav put in the sidebar: the views' links, then "More". @type {HTMLElement[]} */
 let navLinks = [];
+/** The "More" row and the views under it. @type {{ el: HTMLElement, ids: Set<string> } | null} */
+let navMore = null;
 
 const host = {
   /** @param {string | null} _view */
@@ -114,7 +122,7 @@ export function registerView(id, view) {
 /** @param {NonNullable<LoviaView['nav']>} nav */
 function navCopy(nav) {
   if (!nav || typeof nav !== 'object') {
-    throw new TypeError('lovia.registerView: `nav` must be an object ({ icon, label })');
+    throw new TypeError('lovia.registerView: `nav` must be an object ({ icon, label, pinned })');
   }
   const copy = frozenCopy('registerView', nav, NAV_FIELDS);
   if (copy.label !== undefined && (typeof copy.label !== 'string' || !copy.label.trim())) {
@@ -126,7 +134,62 @@ function navCopy(nav) {
     }
     glyphKind(copy.icon, 'lovia.registerView: `nav.icon`');
   }
+  if (copy.pinned !== undefined && typeof copy.pinned !== 'boolean') {
+    throw new TypeError('lovia.registerView: `nav.pinned` must be a boolean');
+  }
   return copy;
+}
+
+/**
+ * The views whose links sit in the sidebar; the others wait under "More".
+ * The user's choice decides once there is one. Until then a view that asked
+ * to start under "More" (`nav.pinned: false`) does, however few there are: its
+ * place doesn't move as others come and go. The rest show while they fit in
+ * NAV_ROWS; when "More" is needed it takes the last row.
+ * @param {[id: string, pinned: boolean][]} entries In registration order.
+ * @param {string[] | null} chosen
+ * @returns {Set<string>}
+ */
+export function navShown(entries, chosen) {
+  const ids = entries.map(([id]) => id);
+  if (chosen) return new Set(ids.filter((id) => chosen.includes(id)));
+  const wanted = entries.filter(([, pinned]) => pinned).map(([id]) => id);
+  if (wanted.length === ids.length && ids.length <= NAV_ROWS) return new Set(ids);
+  return new Set(wanted.slice(0, NAV_ROWS - 1));
+}
+
+/** @returns {string[] | null} */
+function chosenNav() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(NAV_KEY) ?? 'null');
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : null;
+  } catch {
+    return null; // no storage, or not ours
+  }
+}
+
+/** @returns {[string, LoviaView][]} */
+const navViews = () => [...views.entries()].filter(([, view]) => view.nav);
+
+const shownNav = () =>
+  navShown(
+    navViews().map(([id, view]) => [id, view.nav?.pinned !== false]),
+    chosenNav(),
+  );
+
+/** Keep a view in the sidebar, or move it under "More". @param {string} id @param {boolean} on */
+function pinNav(id, on) {
+  // From the stored choice when there is one: it also names views that are
+  // not registered right now (an extension that failed to load).
+  const ids = new Set(chosenNav() ?? shownNav());
+  if (on) ids.add(id);
+  else ids.delete(id);
+  try {
+    localStorage.setItem(NAV_KEY, JSON.stringify([...ids]));
+  } catch {
+    return;
+  }
+  drawNav();
 }
 
 /**
@@ -295,22 +358,32 @@ function markCurrent() {
     if (open && target && parseTarget(target).id === open.id) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
+  // "More" stands for the links under it.
+  if (navMore) {
+    const current = !!open && navMore.ids.has(open.id);
+    navMore.el.className = `lv-sidebar-nav-item lv-nav-more${current ? ' lv-current' : ''}`;
+  }
 }
 
 // The sidebar's links to the views that asked for one (`nav`): after the
 // page's own items and the template's, in the order the ids were registered.
+// Every view gets its link; the ones under "More" show only in the collapsed
+// rail, which has room for each icon (styles.css).
 function drawNav() {
   for (const a of navLinks) a.remove();
   navLinks = [];
+  navMore = null;
   const nav = document.querySelector('[data-part="sidebar-nav"]');
   if (!nav) return;
-  for (const [id, view] of views.entries()) {
-    if (!view.nav) continue;
-    const label = view.nav.label ?? view.title ?? id;
+  const entries = navViews();
+  const shown = shownNav();
+  for (const [id, view] of entries) {
+    const label = navLabel(id, view);
     const a = document.createElement('a');
     a.href = `?view=${id}`;
     a.title = label;
-    const glyph = view.nav.icon;
+    if (!shown.has(id)) a.className = 'lv-nav-overflow';
+    const glyph = view.nav?.icon;
     if (glyph) {
       const kind = glyphKind(glyph, 'lovia.registerView');
       // SVG markup comes from the deployer's own script, as a message action's does.
@@ -327,10 +400,56 @@ function drawNav() {
     const text = document.createElement('span');
     text.textContent = label;
     a.append(text);
+    a.oncontextmenu = (e) => {
+      e.preventDefault();
+      const pinned = shownNav().has(id);
+      openMenu({ x: e.clientX, y: e.clientY }, [
+        { label: t(pinned ? 'nav.unpin' : 'nav.pin'), onSelect: () => pinNav(id, !pinned) },
+      ]);
+    };
     nav.append(a);
     navLinks.push(a);
   }
+  const rest = entries.filter(([id]) => !shown.has(id));
+  if (rest.length) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.title = t('nav.more');
+    more.setAttribute('aria-haspopup', 'menu');
+    more.innerHTML =
+      `${icon('ellipsis', { size: 16 })}<span>${escapeHtml(t('nav.more'))}</span>` +
+      `<span class="lv-nav-count">${rest.length}</span>`;
+    more.onclick = () => openMenu(more, rest.map(moreItem), { align: 'start' });
+    nav.append(more);
+    navLinks.push(more);
+    navMore = { el: more, ids: new Set(rest.map(([id]) => id)) };
+  }
   markCurrent();
+}
+
+/** @param {string} id @param {LoviaView} view */
+const navLabel = (id, view) => view.nav?.label ?? view.title ?? id;
+
+/**
+ * A view's row in the "More" menu, with a pin at its end.
+ * @param {[string, LoviaView]} entry
+ * @returns {import('../ui/menu.js').MenuAction}
+ */
+function moreItem([id, view]) {
+  const glyph = view.nav?.icon;
+  let mark = '';
+  if (glyph) {
+    const kind = glyphKind(glyph, 'lovia.registerView');
+    if (kind === 'svg') mark = glyph;
+    else if (kind === 'icon') mark = icon(glyph, { size: 16 });
+    else mark = `<span class="lv-nav-glyph" aria-hidden="true">${escapeHtml(glyph)}</span>`;
+  }
+  return {
+    label: navLabel(id, view),
+    icon: mark,
+    onSelect: () => show({ id, path: '' }),
+    aside: { label: t('nav.pin'), icon: icon('pin', { size: 14 }), onSelect: () => pinNav(id, true) },
+  };
 }
 
 function announce() {

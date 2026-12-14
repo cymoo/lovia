@@ -12,7 +12,7 @@ import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, filesSince, noteChanged, undoFiles } from './changed-files.js';
 import { icon } from '../ui/icons.js';
-import { bindAskLinks } from './ask-links.js';
+import { bindAskLinks, markRecommended } from './ask-links.js';
 import { frameErrorCode, humanizeError, waitingErrorCode } from './run-errors.js';
 import {
   addMessageActions,
@@ -69,7 +69,7 @@ import {
 } from './approvals/approvals.js';
 import { BlockStream } from './stream-blocks.js';
 import { createSendQueue } from './composer/send-queue.js';
-import { isStep, removeStep } from './activity.js';
+import { isStep, relabelStep, removeStep } from './activity.js';
 import { initReadOnlyComposer, viewOnly } from './read-only.js';
 import {
   fillPlanRow,
@@ -196,8 +196,18 @@ function cancelRender() {
   _lastFlushMs = 0;
 }
 
+// Whether anything on the page is selected, as `selectionchange` last said.
+// The guards below run on every streamed delta, and asking the selection
+// itself brings the page's style up to date first: with nothing selected —
+// nearly always — they must not ask.
+let _selected = false;
+document.addEventListener('selectionchange', () => {
+  _selected = !document.getSelection()?.isCollapsed;
+});
+
 // True while the user has an active (non-collapsed) selection inside `node`.
 function selectionInside(node) {
+  if (!_selected) return false;
   const sel = document.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
   return node.contains(sel.getRangeAt(0).commonAncestorContainer);
@@ -205,6 +215,7 @@ function selectionInside(node) {
 
 // True while an active selection touches any of `nodes`.
 function selectionIntersects(nodes) {
+  if (!_selected) return false;
   const sel = document.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
   const range = sel.getRangeAt(0);
@@ -290,6 +301,7 @@ function flushRender(force = false) {
   // be re-highlighted whole. Committed blocks were highlighted once, when
   // they were committed; these passes skip them (data-highlighted, an
   // existing copy button, a swapped-in diagram).
+  markRecommended(body.parentElement);
   highlightCode(body, { skip: force ? null : body.lastElementChild });
   renderMermaid(body);
   // Layout is the largest part of a flush and would otherwise be paid in the
@@ -528,6 +540,7 @@ function appendAnswerBody(bubble, text) {
   body.dataset.raw = text; // store raw markdown for copy
   renderMarkdownInto(body, text, { agent: store.agent });
   appendBubbleContent(bubble, body);
+  markRecommended(bubble);
   highlightCode(body);
   renderMermaid(body);
   return body;
@@ -579,6 +592,7 @@ function finalizeReasoning() {
   // reading it: that stays as they left it.
   if (!store.reasoningNode.closest('details.lv-activity')?.open) store.reasoningNode.open = false;
   store.reasoningNode.classList.add('lv-done');
+  relabelStep(store.reasoningNode); // its group may have nothing at work now
   const end = store.reasoningEnd || Date.now();
   const start = store.reasoningStart || end;
   const elapsed = (end - start) / 1000;
@@ -1468,6 +1482,8 @@ function showLanded(at) {
   holdInView(el, node);
   _flash?.cancel(); // its own cleanup unmarks the node it flashed
   node.classList.add('lv-flash'); // draws the wash (styles.css); the animation fades it
+  const turn = node.closest('.lv-turn');
+  turn?.classList.add('lv-landed'); // stops clipping its paint meanwhile
   // Reduced motion: shown, held, gone — no fade.
   const fade = matchMedia('(prefers-reduced-motion: reduce)').matches
     ? { opacity: [1, 1] }
@@ -1475,6 +1491,7 @@ function showLanded(at) {
   const flash = node.animate(fade, { duration: 1500, easing: 'ease', pseudoElement: '::after' });
   const done = () => {
     node.classList.remove('lv-flash');
+    turn?.classList.remove('lv-landed');
     if (_flash === flash) _flash = null;
   };
   flash.finished.then(done, done);

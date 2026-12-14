@@ -80,10 +80,10 @@ export function popoverRows(usage, model, window_, t) {
 }
 
 /**
- * What the card a compaction leaves says, from its `context_compacted` data.
- * Policy-agnostic: the token counts ride at the top level and the policy
- * authors its own `detail` bullets; each part is null when its fields are
- * absent, and the card leaves it out.
+ * What the line a compaction leaves says, from its `context_compacted` data:
+ * one sentence, and what unfolds under it. Policy-agnostic: the token counts
+ * ride at the top level and the policy authors its own `detail` bullets;
+ * each part is null when its fields are absent, and the line leaves it out.
  * @param {any} data
  * @param {Translate} t
  */
@@ -94,21 +94,26 @@ export function compactionFace(data, t) {
     before && after && data.tokens_before > 0
       ? Math.round((1 - data.tokens_after / data.tokens_before) * 100)
       : 0;
-  const detail = Array.isArray(data.detail) ? data.detail : [];
+  // Reactive: recovered from the provider's context overflow. Freed only
+  // when it shrank: a view that grew is just compacted.
+  const text = data.reactive
+    ? pct > 0
+      ? t('context.overflowFreed', { pct })
+      : t('context.overflow')
+    : pct > 0
+      ? t('context.compactedFreed', { pct })
+      : t('context.compacted');
+  const meta = [
+    ...(before && after ? [`${before} → ${after} tokens`] : []),
+    ...(Array.isArray(data.detail) ? data.detail : []),
+  ];
   return {
-    title: t('context.compacted'),
-    /** The card's title attribute. */
+    text,
+    /** The line's title attribute. */
     reason: data.reason ? `reason: ${data.reason}` : null,
-    // Reactive: recovered from the provider's context overflow; proactive:
-    // fired at the high-water mark.
-    trigger: data.reactive
-      ? { tone: 'reactive', text: t('context.reactive') }
-      : { tone: 'proactive', text: t('context.proactive') },
-    flow: before && after ? `${before} → ${after} tokens` : null,
-    /** The change, when it rounds to a whole percent: a shrink, or a growth. */
-    badge: pct === 0 ? null : { text: pct < 0 ? `+${-pct}%` : `-${pct}%`, grow: pct < 0 },
-    detail: detail.length ? detail.join(' · ') : null,
-    /** The summary itself, folded under its label. */
+    /** The summary itself, unfolded under its label. */
     summary: data.summary ? { label: t('context.summary'), text: String(data.summary) } : null,
+    /** One muted line under it: the tokens before and after, then the policy's own words. */
+    meta: meta.length ? meta.join(' · ') : null,
   };
 }

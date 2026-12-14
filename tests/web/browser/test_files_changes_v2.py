@@ -329,10 +329,13 @@ def test_the_chats_files_list_under_the_message_that_last_changed_them(
     # saying how many files it holds and when it began.
     task, edit = heads.nth(0), heads.nth(1)
     expect(task).to_have_attribute("aria-expanded", "true")
-    expect(task).to_contain_text("Task “A task”")
+    expect(task.locator(".lv-files-msg-words")).to_have_text("Task: A task")
     expect(row(page, "task.md")).to_be_visible()
     expect(edit).to_have_attribute("aria-expanded", "false")
-    expect(edit).to_contain_text(re.compile(r"“Edit them”\s*2 files · \d\d:\d\d"))
+    expect(edit.locator(".lv-files-msg-words")).to_have_text("Edit them")
+    expect(edit.locator(".lv-files-msg-when")).to_have_text(
+        re.compile(r"^2 files · \d\d:\d\d$")
+    )
     expect(row(page, "app.py")).to_have_count(0)
     # No version names head.txt: it stands alone, not under either.
     expect(row(page, "head.txt")).not_to_have_class(re.compile(r"\blv-in-group\b"))

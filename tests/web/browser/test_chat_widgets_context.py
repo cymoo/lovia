@@ -231,22 +231,19 @@ def test_a_compaction_leaves_a_card_in_its_run(page: Any, site: Site) -> None:
         }
     )
     open_app(page, site.url, ids["Compacted"])
-    card = page.locator("#transcript .lv-turn.lv-assistant .lv-context-notice")
+    card = page.locator("#transcript .lv-turn.lv-assistant details.lv-compaction")
     expect(card).to_have_count(1)
-    expect(card.locator(".lv-context-title")).to_have_text("Context compacted")
-    expect(card.locator(".lv-context-trigger")).to_have_text("Proactive")
-    expect(card.locator(".lv-context-flow")).to_have_text("12.0k → 3.0k tokens")
-    expect(card.locator(".lv-context-badge")).to_have_text("-75%")
-    expect(card.locator(".lv-context-detail")).to_have_text(
-        "dropped 8 turns · kept the last 2"
-    )
+    expect(card.locator("summary")).to_have_text("Context compacted, 75% freed")
     expect(card).to_have_attribute("title", "reason: high-water mark")
-    summary = card.locator("details.lv-context-summary")
-    expect(summary.locator("summary")).to_have_text("Summary")
-    expect(summary.locator(".lv-context-summary-body")).to_be_hidden()
-    summary.locator("summary").click()
-    expect(summary.locator(".lv-context-summary-body")).to_have_text(
+    body = card.locator(".lv-compaction-body")
+    expect(body).to_be_hidden()
+    card.locator("summary").click()
+    expect(card.locator(".lv-compaction-label")).to_have_text("What the model keeps")
+    expect(card.locator(".lv-compaction-summary")).to_have_text(
         "We talked about the build."
+    )
+    expect(card.locator(".lv-compaction-meta")).to_have_text(
+        "12.0k → 3.0k tokens · dropped 8 turns · kept the last 2"
     )
 
 
@@ -267,8 +264,10 @@ def test_an_overflow_recovery_card_says_so(page: Any, site: Site) -> None:
         }
     )
     open_app(page, site.url, ids["Grew"])
-    card = page.locator("#transcript .lv-context-notice")
-    expect(card.locator(".lv-context-trigger")).to_have_text("Overflow recovery")
-    expect(card.locator(".lv-context-badge")).to_have_text("+10%")
-    expect(card.locator(".lv-context-detail")).to_have_count(0)
-    expect(card.locator("details.lv-context-summary")).to_have_count(0)
+    card = page.locator("#transcript .lv-compaction")
+    # It grew: nothing freed to claim.
+    expect(card.locator(".lv-compaction-text")).to_have_text(
+        "Context over the limit, compacted"
+    )
+    expect(card.locator(".lv-compaction-meta")).to_have_text("3.0k → 3.3k tokens")
+    expect(card.locator(".lv-compaction-summary")).to_have_count(0)

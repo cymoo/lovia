@@ -42,7 +42,7 @@ from ._toast_pmcp_site import (
 )
 
 pytestmark = pytest.mark.browser
-CARD = "#transcript .lv-context-notice"
+CARD = "#transcript .lv-compaction"
 REPLIES = "#transcript .lv-turn.lv-assistant"
 NOTE = "#mcp-pending"
 NOTE_TEXT = "#mcp-pending .lv-composer-note-text"
@@ -88,7 +88,7 @@ def layout(page: Any, reply: int = -1) -> list:
     bubble = page.locator(REPLIES).nth(reply).locator(".lv-bubble")
     return bubble.evaluate(
         """b => [...b.children].map(c =>
-            c.matches('.lv-context-notice') ? 'card'
+            c.matches('.lv-compaction') ? 'card'
             : c.matches('.lv-body') ? 'text'
             : c.matches('.lv-activity, .lv-tool') ? 'steps'
             : null).filter(Boolean)"""

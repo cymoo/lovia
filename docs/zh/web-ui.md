@@ -397,6 +397,24 @@ async def follow() -> None:
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
 
+### 在自己的应用里
+
+[`default_app()`](web-server.md#三个入口) 自己不加载扩展，是 `lovia web` 在它外面加载的。自己写代码提供 `default_app()` 的应用，照同样三步做：
+
+```python
+from lovia.web import default_app
+from lovia.web.extensions import Extensions, api_base_url
+
+HOME = "~/.lovia"
+extensions = Extensions(HOME, base_url=api_base_url("127.0.0.1", 8000)).load()
+app = default_app(**extensions.app_options(), home=HOME)
+extensions.mount(app)  # 然后在 127.0.0.1:8000 上提供 app
+```
+
+- `base_url` 是服务监听的地址，`ctx.api` 调的就是它。带 token 时两边给同一个：`Extensions(…, token=TOKEN)`、`default_app(…, token=TOKEN)`。
+- `app_options()` 是 `default_app` 的 `ui`、`lifespan` 和 `customize`。自己也要传这几个时，和它们合起来再传。
+- Settings → Extensions 和 `lovia web` 里一样，只是没有**立即重启**：安装、更新或卸载之后，自己重启服务。`readonly=True` 或 `workspace=None` 时不安装、不更新，和 `--readonly`、`--no-workspace` 一样。home 和 `lovia web` 默认的是同一个，所以它装在那里的扩展这里也会加载。
+
 ## 加载自定义 Agent
 
 创建 `app.py`：

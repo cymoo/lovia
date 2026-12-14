@@ -143,6 +143,9 @@ class RouterDeps:
     # Whether a newer lovia is out (update.py); set by the ``lovia web`` CLI
     # only — an embedder's lock file decides its version.
     update: "UpdateCheck | None" = None
+    # The server can start itself again (POST /api/extensions/restart): set
+    # by Extensions.mount where ``lovia web`` gave it the way to.
+    restart: bool = False
     # Builds each run's ``RunContext.deps`` from a RunTrigger (see
     # run_deps.py); ``None`` runs everything without deps, like core.
     run_deps: "RunDepsFn | None" = None

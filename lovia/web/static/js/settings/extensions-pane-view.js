@@ -6,6 +6,7 @@ import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { api } from '../core/api.js';
 import { currentLang, t } from '../core/i18n.js';
+import { store } from '../core/store.js';
 import { hasView, openView } from '../core/views.js';
 import { confirmDialog, showDialog } from '../ui/dialog.js';
 import { TextInput, cls, message } from '../ui/form-view.js';
@@ -198,6 +199,8 @@ function ExtensionsPane() {
   const lang = currentLang();
   // A source typed in: its job shows under the field.
   const typed = jobOf(jobs, undefined);
+  // An app built in code (default_app) can't start itself again: its owner restarts it.
+  const canRestart = !!store.serverInfo?.features?.restart;
   return html`
     <div class="lv-cfg-pane-title lv-ext-title">
       ${t('settings.tabExtensions')}
@@ -210,8 +213,9 @@ function ExtensionsPane() {
         class=${cls('lv-cfg-notice lv-ext-restart', restart === 'failed' && 'lv-ext-restart-failed')}
         role=${restart === 'failed' ? 'alert' : 'note'}
       >
-        <span>${t(RESTART_LINES[restart])}</span>
-        ${restart !== 'failed' &&
+        <span>${t(canRestart ? RESTART_LINES[restart] : 'ext.restartServerNote')}</span>
+        ${canRestart &&
+        restart !== 'failed' &&
         html`
           <button
             class="lv-btn lv-btn-sm"

@@ -25,7 +25,7 @@ export const EN = {
   'nav.showLess': 'Show less',
   'nav.more': 'More',
   'nav.pin': 'Pin to sidebar',
-  'nav.unpin': 'Move to More',
+  'nav.unpin': 'Unpin',
   'nav.resize': 'Resize sidebar (arrow keys; double-click resets)',
   'nav.view': 'View',
   'nav.view.groupBy': 'Group by',

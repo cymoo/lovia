@@ -269,7 +269,7 @@ def test_views_past_three_wait_under_more_until_pinned(page: Any) -> None:
     )
     # A right-click moves one back.
     setup.click(button="right")
-    page.locator(".lv-popup-menu").get_by_role("menuitem", name="Move to More").click()
+    page.locator(".lv-popup-menu").get_by_role("menuitem", name="Unpin").click()
     expect(setup).to_be_hidden()
     expect(more).to_have_text("More2")
     # The collapsed sidebar has room for every icon, and no "More".

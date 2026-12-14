@@ -404,7 +404,11 @@ function drawNav() {
       e.preventDefault();
       const pinned = shownNav().has(id);
       openMenu({ x: e.clientX, y: e.clientY }, [
-        { label: t(pinned ? 'nav.unpin' : 'nav.pin'), onSelect: () => pinNav(id, !pinned) },
+        {
+          label: t(pinned ? 'nav.unpin' : 'nav.pin'),
+          icon: icon('pin', { size: 14 }),
+          onSelect: () => pinNav(id, !pinned),
+        },
       ]);
     };
     nav.append(a);

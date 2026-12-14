@@ -223,18 +223,27 @@ class LocalWorkspace:
         """Render the workspace fragment appended to the system prompt."""
         root = Path(self.root).expanduser().resolve()
         writes = self.policy.write != "deny"
-        return render_instructions(self.policy, root_facts(root, writes=writes))
+        return render_instructions(
+            self.policy,
+            root_facts(root, writes=writes),
+            minimal_env=not self.inherit_env,
+        )
 
 
 def render_instructions(
-    policy: WorkspacePolicy, facts: RootFacts, *, host: str | None = None
+    policy: WorkspacePolicy,
+    facts: RootFacts,
+    *,
+    host: str | None = None,
+    minimal_env: bool = False,
 ) -> str:
     """The workspace fragment of the system prompt.
 
     Derived from the policy so the prompt states what is actually enforced —
     it must never promise more than the session delivers — plus the few
     ``facts`` about the root that come from its filesystem. ``host`` names
-    the remote machine the workspace lives on, if any.
+    the remote machine the workspace lives on, if any; ``minimal_env``: its
+    shell commands get the scrubbed environment (no ``inherit_env``).
     """
     lines = [
         "## Workspace",
@@ -344,6 +353,21 @@ def render_instructions(
             lines.append(
                 f"Shell commands run under /bin/sh on "
                 f"{_SYSTEM_NAMES.get(facts.system, facts.system)}."
+            )
+        if minimal_env:
+            # Unsaid, a model reads a missing JAVA_HOME or token as a broken
+            # install and goes looking for one.
+            inline = (
+                ""
+                if facts.system == "Windows"
+                else " ('JAVA_HOME=... ./gradlew build')"
+            )
+            lines.append(
+                "Shell commands get a minimal environment (PATH, HOME, locale "
+                "and the like): variables the user exports in their shell "
+                "profile are not set. When a tool needs one, set it in the "
+                f"command itself{inline}, or ask the user for a value only "
+                "they have."
             )
         # True whether or not a venv exists yet: the shell re-detects it on
         # every command (LocalWorkspaceSession's env).

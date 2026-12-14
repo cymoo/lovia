@@ -149,7 +149,8 @@ def test_general_shows_this_browsers_rows_then_the_servers_proxy(
         "When a run you aren't watching finishes or waits on you"
     )
     expect(hint(page, "System proxy")).to_have_text(
-        "Whether requests go through this machine's proxy settings"
+        "Whether requests, and the assistant's commands, go through this "
+        "machine's proxy settings"
     )
     # Nothing picked yet: the defaults.
     expect(language(page)).to_have_value("auto")

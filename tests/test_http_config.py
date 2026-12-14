@@ -9,6 +9,7 @@ import pytest
 
 from lovia.http_config import (
     client_options,
+    proxy_env,
     proxy_note,
     resolve_timeout,
     resolve_trust_env,
@@ -256,3 +257,27 @@ def test_proxy_note_is_quiet_when_no_proxy_applies(
     assert proxy_note("http://plain.example/", True) is None
     monkeypatch.delenv("HTTPS_PROXY")
     assert proxy_note("https://api.openai.com/v1", False) is None
+
+
+def test_proxy_env_spells_the_proxy_for_shell_commands(
+    no_proxy_env: pytest.MonkeyPatch,
+) -> None:
+    # A system proxy (macOS, Windows) is in no variable: commands get it as
+    # both spellings, with loopback going direct.
+    no_proxy_env.setattr(
+        "urllib.request.getproxies", lambda: {"https": "127.0.0.1:7890"}
+    )
+    env = proxy_env()
+    assert env["HTTPS_PROXY"] == env["https_proxy"] == "http://127.0.0.1:7890"
+    assert "HTTP_PROXY" not in env
+    assert env["NO_PROXY"] == env["no_proxy"] == "localhost,127.0.0.1,::1"
+    # ALL_PROXY fills both schemes; a NO_PROXY of the user's is kept.
+    no_proxy_env.setattr(
+        "urllib.request.getproxies",
+        lambda: {"all": "socks5://proxy:1080", "no": ".corp.example"},
+    )
+    env = proxy_env()
+    assert env["http_proxy"] == env["HTTPS_PROXY"] == "socks5://proxy:1080"
+    assert env["NO_PROXY"] == ".corp.example"
+    no_proxy_env.setattr("urllib.request.getproxies", lambda: {})
+    assert proxy_env() == {}

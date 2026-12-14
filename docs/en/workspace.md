@@ -293,9 +293,12 @@ profile (`USERPROFILE`, `USERNAME`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`,
 In particular, Winsock needs `SYSTEMROOT` to load its provider DLLs; removing
 it can cause `WinError 10106` even when creating a socket. Foreground and
 background commands use the same environment rules. API keys, proxy settings,
-and custom CA variables still require explicit `env=` configuration;
-lovia's System proxy setting only routes lovia's own HTTP requests, not the
-shell's.
+and custom CA variables still require explicit `env=` configuration
+(`lovia.http_config.proxy_env()` spells the machine's proxy as those
+variables). `lovia web` passes it for you: while Settings → General → System
+proxy is on, its commands get `HTTP(S)_PROXY` and `NO_PROXY` — the variables
+as set, or the OS's system proxy — and go the way its own requests do. The
+workspace prompt tells the model its commands run in this minimal environment.
 
 ## Background processes
 

@@ -281,11 +281,13 @@ def test_token_is_stripped() -> None:
 
 
 def _fake_uvicorn(monkeypatch: pytest.MonkeyPatch) -> dict:
-    import uvicorn
+    from lovia.web import _uvicorn
 
     captured: dict = {}
     monkeypatch.setattr(
-        uvicorn, "run", lambda app, **kw: captured.update(app=app, **kw)
+        _uvicorn,
+        "run",
+        lambda config: captured.update(app=config.app, root_path=config.root_path),
     )
     return captured
 
@@ -402,8 +404,8 @@ def test_serve_answers_the_names_a_proxy_forwards_under(
 
     captured = _fake_uvicorn(monkeypatch)
     app = default_app(home=tmp_path / "home", workspace=None)
+    # serve()'s own, not uvicorn's: uvicorn.Config would refuse it.
     serve(app, allowed_hosts=["Chat.Example.com", "10.0.0.5:8443"])
-    assert "allowed_hosts" not in captured  # serve()'s own, not uvicorn's
     client = TestClient(captured["app"])
     for name in ("chat.example.com", "chat.example.com:443", "10.0.0.5"):
         headers = {"host": name}

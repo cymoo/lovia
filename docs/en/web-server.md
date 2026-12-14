@@ -196,9 +196,9 @@ and pass `settings_dir=`.
 `serve(target, *, host="127.0.0.1", port=5683, allowed_hosts=(), **uvicorn_kwargs)` runs an app
 from `create_app()`, or builds one with the defaults when given an Agent (or a
 `{name: agent}` mapping) directly — `serve(agent)` is the quickest start.
-Server options such as `log_level`, `ssl_certfile`, `workers`, and `root_path`
-([behind a proxy](web-security.md#serving-under-a-path-prefix)) pass through to uvicorn. To
-run the app under another ASGI server, skip `serve()`.
+Server options such as `log_level`, `ssl_certfile`, and `root_path`
+([behind a proxy](web-security.md#serving-under-a-path-prefix)) pass through to uvicorn. The
+app runs in this one process: for `reload` or `workers`, or another ASGI server, skip `serve()`.
 
 `create_app(agent_or_agents, ...)` options:
 

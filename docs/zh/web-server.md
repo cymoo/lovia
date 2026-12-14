@@ -155,9 +155,9 @@ serve(create_app(agent, settings_dir="~/.my-app"))
 
 `serve(target, *, host="127.0.0.1", port=5683, allowed_hosts=(), **uvicorn_kwargs)` 运行由 `create_app()`
 构建的应用；直接传入 Agent（或 `{name: agent}` 映射）时，则按默认选项构建应用，
-`serve(agent)` 是最快的启动方式。`log_level`、`ssl_certfile`、`workers`、`root_path`
-（[部署在代理后面时](web-security.md#部署在路径前缀下)）等选项会原样传给 uvicorn。改用其他 ASGI 服务器时，
-不必经过 `serve()`。
+`serve(agent)` 是最快的启动方式。`log_level`、`ssl_certfile`、`root_path`
+（[部署在代理后面时](web-security.md#部署在路径前缀下)）等选项会原样传给 uvicorn。应用只在当前这一个进程里运行：
+需要 `reload`、`workers` 或其他 ASGI 服务器时，不必经过 `serve()`。
 
 `create_app(agent_or_agents, ...)` 的选项：
 

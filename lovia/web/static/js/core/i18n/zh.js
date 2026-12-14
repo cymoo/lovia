@@ -26,7 +26,7 @@ export const ZH = {
   'nav.showLess': '收起',
   'nav.more': '更多',
   'nav.pin': '固定到侧栏',
-  'nav.unpin': '移到“更多”',
+  'nav.unpin': '取消固定',
   'nav.resize': '调整侧栏宽度（方向键；双击还原）',
   'nav.view': '显示方式',
   'nav.view.groupBy': '分组方式',

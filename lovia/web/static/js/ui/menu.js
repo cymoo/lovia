@@ -8,9 +8,11 @@ import { html } from './preact-html.js';
 
 /**
  * @typedef {{ label: string, icon?: string, danger?: boolean, checked?: boolean,
+ *   aside?: { label: string, icon: string, onSelect: () => void },
  *   onSelect: () => void }} MenuAction `icon`: markup from icons.js's `icon()`.
  *   `checked` (either way) makes it one of a set of choices; the one in effect
- *   shows a check.
+ *   shows a check. `aside`: a second action on the item itself, an icon button
+ *   at the end of its row.
  * @typedef {MenuAction | { heading: string }} MenuItem A `heading` names the
  *   items under it. `null` in an item list draws a separator.
  */
@@ -27,7 +29,8 @@ function MenuItems({ items, choose }) {
     if ('heading' in item) return html`<div class="lv-popup-menu-heading">${item.heading}</div>`;
     // A choice among several: the one in effect carries the check.
     const choice = item.checked !== undefined;
-    return html`
+    const aside = item.aside;
+    const button = html`
       <button
         type="button"
         class=${cls('lv-popup-menu-item', item.danger && 'lv-danger')}
@@ -40,6 +43,24 @@ function MenuItems({ items, choose }) {
         <span class="lv-popup-menu-label">${item.label}</span>
         ${item.checked && glyph('check', 15)}
       </button>
+    `;
+    if (!aside) return button;
+    // A menu item of its own, so the arrow keys reach it after its row's.
+    return html`
+      <div class="lv-popup-menu-row" role="none">
+        ${button}
+        <button
+          type="button"
+          class="lv-popup-menu-item lv-popup-menu-aside"
+          tabindex="-1"
+          role="menuitem"
+          title=${aside.label}
+          aria-label=${aside.label}
+          onClick=${() => choose({ label: aside.label, onSelect: aside.onSelect })}
+        >
+          <span class="lv-popup-menu-icon" dangerouslySetInnerHTML=${{ __html: aside.icon }} />
+        </button>
+      </div>
     `;
   });
 }

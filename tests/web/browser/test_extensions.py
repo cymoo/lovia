@@ -232,6 +232,54 @@ def test_a_view_with_nav_gets_a_sidebar_link_that_opens_it(page: Any) -> None:
     expect(page.locator('[data-part="view"]')).to_be_hidden()
 
 
+def test_views_past_three_wait_under_more_until_pinned(page: Any) -> None:
+    page.evaluate(
+        """() => {
+          const view = (id, nav = {}) => lovia.registerView(id, {
+            title: id, nav: { icon: 'list', ...nav },
+            render: (el) => { el.textContent = `${id} here`; },
+          });
+          // Four: one more than the sidebar's rows for views.
+          for (const id of ['one', 'two', 'three']) view(id);
+          view('setup', { pinned: false });
+        }"""
+    )
+    nav = page.locator('[data-part="sidebar-nav"]')
+    more = nav.locator(".lv-nav-more")
+    setup = nav.locator('a[href="?view=setup"]')
+    three = nav.locator('a[href="?view=three"]')
+    expect(more).to_have_text("More2")
+    expect(nav.locator('a[href="?view=two"]')).to_be_visible()
+    expect(three).to_be_hidden()
+    expect(setup).to_be_hidden()
+    # The menu opens a view; "More" then stands for it as the current page.
+    more.click()
+    menu = page.locator(".lv-popup-menu")
+    expect(menu.locator(".lv-popup-menu-label")).to_have_text(["three", "setup"])
+    menu.get_by_role("menuitem", name="setup", exact=True).click()
+    expect(page.locator('[data-part="view"]')).to_have_text("setup here")
+    expect(more).to_have_class(re.compile(r"\blv-current\b"))
+    # Its pin puts the view in the sidebar, and a reload keeps it there.
+    more.click()
+    menu.get_by_role("menuitem", name="Pin to sidebar").last.click()
+    expect(setup).to_be_visible()
+    expect(more).to_have_text("More1")
+    assert page.evaluate("() => localStorage.getItem('lovia-nav-pinned')") == (
+        '["one","two","setup"]'
+    )
+    # A right-click moves one back.
+    setup.click(button="right")
+    page.locator(".lv-popup-menu").get_by_role("menuitem", name="Move to More").click()
+    expect(setup).to_be_hidden()
+    expect(more).to_have_text("More2")
+    # The collapsed sidebar has room for every icon, and no "More".
+    page.click('[data-part="sidebar-toggle"]')
+    expect(setup).to_be_visible()
+    expect(three).to_be_visible()
+    expect(more).to_be_hidden()
+    page.evaluate("() => localStorage.removeItem('lovia-nav-pinned')")
+
+
 def test_a_view_drawn_with_the_pages_preact_updates_and_cleans_up(page: Any) -> None:
     page.evaluate(
         """() => {

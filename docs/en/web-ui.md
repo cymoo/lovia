@@ -566,7 +566,7 @@ configured with, and `events()`: what happens on it, both below) and returns an 
 
 | Field | What it adds |
 | --- | --- |
-| `static`, `scripts` | A directory served at `/ext/<id>/static/`, and the ES modules in it the page loads — where a page calls [`lovia.registerView`](web-extensions.md#views). A view registered under the extension's own id gets **Open** in Settings → Extensions, so a page opened once in a while (a setup page) can do without a sidebar link (`nav`) |
+| `static`, `scripts` | A directory served at `/ext/<id>/static/`, and the ES modules in it the page loads — where a page calls [`lovia.registerView`](web-extensions.md#views). A view registered under the extension's own id gets **Open** in Settings → Extensions, so a page opened once in a while (a setup page) can do without a sidebar link (`nav`), or start under the sidebar's More with `nav: { pinned: false }` |
 | `styles` | Stylesheets in `static`, linked in the page's head after lovia's own (extensions in id order), so a view never draws unstyled |
 | `router` | A FastAPI `APIRouter` at `/ext/<id>/`, behind the same check as the API |
 | `lifespan` | Runs while the server does: a chat app's connection lives here ([Chat bridges](web-bridges.md)) |

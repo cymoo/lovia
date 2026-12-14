@@ -184,8 +184,13 @@ interface LoviaView {
    * as an emoji, or a built-in icon name (a lower-case word that names none
    * throws, listing them) — an item without one is left out of the collapsed
    * sidebar.
+   *
+   * The sidebar holds three such links; with more, two show and the rest
+   * wait under "More". `pinned: false` starts the view under "More" however
+   * few there are (a page opened once in a while). The user's own pick, kept
+   * in the browser, decides after that.
    */
-  nav?: { icon?: string; label?: string };
+  nav?: { icon?: string; label?: string; pinned?: boolean };
   /**
    * Draw the view into `el`, on each opening and each change of its path.
    * May be async. A returned function is called before the view closes,

@@ -20,6 +20,7 @@ const el = (tag = 'div') => ({
   append(...kids) {
     this.children.push(...kids);
   },
+  setAttribute() {},
   remove() {
     page.sidebar.children = page.sidebar.children.filter((kid) => kid !== this);
   },
@@ -131,6 +132,62 @@ test('registerView checks `nav`', () => {
   bad({ icon: 1 }, /`nav.icon` must be a string/);
   // A lower-case word that names no icon is a typo: the error lists the names.
   bad({ icon: 'no-such-icon' }, /`nav.icon`: no built-in icon "no-such-icon" .* one of: .*\bbraces\b/);
+  bad({ pinned: 'no' }, /`nav.pinned` must be a boolean/);
+});
+
+test('navShown: all while they fit, then three and "More"; the user’s pick decides', () => {
+  const shown = (entries, chosen = null) => [...views.navShown(entries, chosen)];
+  assert.deepEqual(shown([['a', true], ['b', true], ['c', true]]), ['a', 'b', 'c']);
+  assert.deepEqual(shown([['a', true], ['b', true], ['c', true], ['d', true]]), ['a', 'b']);
+  // One that asked to start under More does, even alone: its place is stable.
+  assert.deepEqual(shown([['a', false]]), []);
+  const four = [['a', true], ['b', false], ['c', true], ['d', true]];
+  assert.deepEqual(shown(four), ['a', 'c']); // "More" has the third row
+  const six = [...four, ['e', true], ['f', false]];
+  assert.deepEqual(shown(six), ['a', 'c']);
+  assert.deepEqual(shown([['a', false], ['b', false], ['c', false], ['d', true]]), ['d']);
+  // A pick names what shows, in registration order; a view gone since is skipped,
+  // one registered since starts under More.
+  assert.deepEqual(shown(six, ['f', 'gone', 'b']), ['b', 'f']);
+  assert.deepEqual(shown(four, []), []);
+});
+
+test('views past the sidebar’s rows go under "More"; a pin is kept', () => {
+  const store = new Map();
+  // Defined, not assigned: newer node has a read-only `localStorage` of its own.
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
+  });
+  const offs = ['a', 'b', 'c'].map((id) => registerView(id, { nav: {}, render() {} }));
+  const rows = () => page.sidebar.children.map((a) => [a.href ?? 'more', a.className]);
+  assert.deepEqual(rows().map((r) => r[1]), ['', '', '']);
+  offs.push(registerView('setup', { nav: { pinned: false }, render() {} }));
+  // Every view keeps its link (the rail shows them all); two are marked hidden.
+  assert.deepEqual(rows(), [
+    ['?view=a', ''],
+    ['?view=b', ''],
+    ['?view=c', 'lv-nav-overflow'],
+    ['?view=setup', 'lv-nav-overflow'],
+    ['more', 'lv-sidebar-nav-item lv-nav-more'],
+  ]);
+  // "More" is marked while a view under it is open.
+  openView('setup');
+  assert.equal(page.sidebar.children.at(-1).className, 'lv-sidebar-nav-item lv-nav-more lv-current');
+  closeView();
+  // A stored pick decides (pinning itself is clicked through in the browser tests).
+  store.set('lovia-nav-pinned', JSON.stringify(['a', 'setup', 'gone']));
+  registerView('e', { nav: {}, render() {} })(); // any change redraws
+  assert.deepEqual(rows().map((r) => r[1]), [
+    '',
+    'lv-nav-overflow',
+    'lv-nav-overflow',
+    '',
+    'lv-sidebar-nav-item lv-nav-more',
+  ]);
+  for (const off of offs) off();
+  assert.deepEqual(rows(), []);
+  store.clear();
 });
 
 test('views with `nav` get sidebar links, in registration order, until undone', () => {

@@ -246,3 +246,34 @@ def test_reasoning_folds_away_once_the_answer_begins_and_comes_back_folded(
     assert is_open(line)
     assert is_open(fold)
     expect(fold.locator(":scope > summary")).to_be_hidden()
+
+
+def test_a_folded_line_flags_a_failed_step_and_a_read_file_is_coloured_once_opened(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    (site.root / "ws" / "app.py").write_text("def main():\n    return 1\n")
+    model.script(
+        [("tool", "read_file", {"path": "app.py"})],
+        [("tool", "read_file", {"path": "missing.py"})],
+        [("content", "Read.")],
+    )
+    open_app(page, site.url)
+    send(page, "Read the app")
+    reply = replies(page).first
+    expect(reply.locator(".lv-body")).to_have_text("Read.")
+    line = reply.locator("details.lv-activity")
+    cards = line.locator("details.lv-tool")
+    expect(cards).to_have_count(2)
+    # One step failed: the folded line says so.
+    expect(line.locator(":scope > summary .lv-activity-icon")).to_be_visible()
+    # Nobody has opened the card: the file is there as plain text, no span
+    # per token (most of a long chat's page, once).
+    code = cards.first.locator(".lv-tool-result code")
+    expect(code).to_contain_text("def main")
+    expect(code.locator("[class^='hljs-']")).to_have_count(0)
+
+    line.locator(":scope > summary").click()
+    cards.first.locator(":scope > summary").click()
+    expect(code.locator(".hljs-keyword").first).to_have_text("def")

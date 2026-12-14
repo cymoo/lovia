@@ -1806,22 +1806,22 @@ body.lv-view-open #files-btn {
    the moment the first message replaces it. Phones keep the composer at the
    bottom, by the keyboard. The setup hero has its own call to action. */
 @media (min-width: 721px) {
-  .lv-chat-main:has(#empty-state:not(.lv-setup-hero)) {
+  .lv-chat-main:has(> .lv-chat-region > .lv-transcript > #empty-state:not(.lv-setup-hero)) {
     justify-content: center;
     padding-bottom: 10vh;
   }
-  .lv-chat-main:has(#empty-state:not(.lv-setup-hero)) > .lv-chat-region {
+  .lv-chat-main:has(> .lv-chat-region > .lv-transcript > #empty-state:not(.lv-setup-hero)) > .lv-chat-region {
     flex: 0 1 auto;
   }
-  .lv-chat-main:has(#empty-state:not(.lv-setup-hero)) .lv-transcript {
+  .lv-chat-main:has(> .lv-chat-region > .lv-transcript > #empty-state:not(.lv-setup-hero)) .lv-transcript {
     padding-bottom: 20px;
   }
-  .lv-chat-main:has(#empty-state:not(.lv-setup-hero)) .lv-empty-state {
+  .lv-chat-main:has(> .lv-chat-region > .lv-transcript > #empty-state:not(.lv-setup-hero)) .lv-empty-state {
     margin-top: 0;
   }
   /* Nothing scrolls under the pill yet, and its fade is taller than the room
      left above it: it would dim the welcome's last line. */
-  .lv-chat-main:has(#empty-state:not(.lv-setup-hero)) .lv-composer::before {
+  .lv-chat-main:has(> .lv-chat-region > .lv-transcript > #empty-state:not(.lv-setup-hero)) .lv-composer::before {
     display: none;
   }
 }
@@ -2634,7 +2634,7 @@ body.lv-view-open #files-btn {
   flex-shrink: 0;
   color: var(--lv-danger);
 }
-.lv-activity:has(.lv-tool.lv-error) .lv-activity-icon {
+.lv-activity.lv-failed .lv-activity-icon {
   display: inline-flex;
 }
 /* The chevron follows the words, not the far edge of the column. */
@@ -2677,11 +2677,11 @@ body.lv-view-open #files-btn {
 .lv-activity-tail {
   display: none;
 }
-.lv-turn.lv-streaming .lv-bubble > .lv-activity:not([open], :has(~ .lv-body)) > summary:has(> .lv-activity-tail:not(:empty)) {
+.lv-turn.lv-streaming .lv-bubble > .lv-activity.lv-tailed:not([open], :has(~ .lv-body)) > summary {
   flex-wrap: wrap;
   row-gap: 0;
 }
-.lv-turn.lv-streaming .lv-bubble > .lv-activity:not([open], :has(~ .lv-body)) > summary:has(> .lv-activity-tail:not(:empty)) .lv-activity-now {
+.lv-turn.lv-streaming .lv-bubble > .lv-activity.lv-tailed:not([open], :has(~ .lv-body)) > summary .lv-activity-now {
   max-width: calc(100% - 7em);
 }
 .lv-turn.lv-streaming .lv-bubble > .lv-activity:not([open], :has(~ .lv-body)) .lv-activity-tail:not(:empty) {
@@ -2713,7 +2713,7 @@ body.lv-view-open #files-btn {
 }
 /* Still working: the reply is streaming and a step hasn't settled, or the
    line is still the reply's tail (between steps, the model is called again). */
-.lv-turn.lv-streaming .lv-activity:is(:has([data-status="running"], [data-status="awaiting"], .lv-reasoning:not(.lv-done)), :not(:has(~ :not(.lv-awaiting, .lv-turn-footer)))) :is(.lv-activity-label, .lv-activity-now)::before {
+.lv-turn.lv-streaming .lv-activity:is(.lv-working, :not(:has(~ :not(.lv-awaiting, .lv-turn-footer)))) :is(.lv-activity-label, .lv-activity-now)::before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -8256,26 +8256,14 @@ body > .lv-toast-container {
 /* The recommended one, a darker outline and ink text — a step up from the
    rest, not a primary button — only the first: one marked after it (in its
    list, loose or tight, its paragraph, a later block or a later text of the
-   reply) is drawn as the rest. On hover it takes the accent as they do. */
-.lv-turn.lv-assistant
-  .lv-body
-  a[href="#ask!"]:not(
-    a[href="#ask!"] ~ *,
-    li:has(a[href="#ask!"]) ~ li *,
-    .lv-body > :has(a[href="#ask!"]) ~ * *,
-    .lv-body:has(a[href="#ask!"]) ~ * *
-  ) {
+   reply) is drawn as the rest. On hover it takes the accent as they do.
+   ask-links.js marks it: said here with `:has()`, every change in a long
+   reply asked it of the whole reply again. */
+.lv-turn.lv-assistant .lv-body a[href="#ask!"].lv-ask-first {
   color: var(--lv-ink);
   border-color: var(--lv-muted-2);
 }
-.lv-turn.lv-assistant
-  .lv-body
-  a[href="#ask!"]:not(
-    a[href="#ask!"] ~ *,
-    li:has(a[href="#ask!"]) ~ li *,
-    .lv-body > :has(a[href="#ask!"]) ~ * *,
-    .lv-body:has(a[href="#ask!"]) ~ * *
-  ):hover {
+.lv-turn.lv-assistant .lv-body a[href="#ask!"].lv-ask-first:hover {
   color: var(--lv-accent-text);
   border-color: color-mix(in srgb, var(--lv-accent) 35%, transparent);
 }
@@ -8874,7 +8862,7 @@ body > .lv-toast-container {
    hit): a rounded wash past its edges, behind it, so nothing moves. chat.js
    (showLanded) fades it in and out. The landed turn stops clipping its paint
    for that (see above), or the wash would be cut square at the text. */
-.lv-transcript .lv-turn:has(.lv-flash) {
+.lv-transcript .lv-turn.lv-landed {
   content-visibility: visible;
 }
 .lv-transcript .lv-flash {

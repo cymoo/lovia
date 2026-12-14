@@ -117,9 +117,7 @@ function relabel(group) {
   // thinking after it: the line would flip back to "Thinking…" every model
   // turn. The spinner says the run still works.
   const calls = kids.filter((n) => /** @type {HTMLElement} */ (n).dataset.tool).reverse();
-  const latest =
-    calls.find((n) => ['running', 'awaiting'].includes(/** @type {HTMLElement} */ (n).dataset.status ?? '')) ??
-    calls[0] ??
+  const latest = calls.find(working) ?? calls[0] ??
     kids[kids.length - 1];
   if (now && latest) now.textContent = stepLine(latest);
   const own = (/** @type {string} */ part) => latest?.querySelector(`:scope > summary > .lv-tool-${part}`);
@@ -133,11 +131,25 @@ function relabel(group) {
     tail.classList.toggle('lv-activity-tail--cut', !!lines?.classList.contains('lv-tool-tail--cut'));
     tail.replaceChildren(...[...(lines?.children ?? [])].map((row) => row.cloneNode(true)));
   }
+  // How the group stands, for styles.css, as classes: a `:has()` over the
+  // steps is asked again on every change inside them, and a long run's steps
+  // hold most of the page.
+  const c = group.classList;
+  c.toggle('lv-working', kids.some(working));
+  c.toggle('lv-failed', kids.some((n) => n.classList.contains('lv-error')));
+  c.toggle('lv-tailed', !!tail?.childElementCount);
+}
+
+/** A step that has not settled: a call running or waiting on the user, thinking under way. */
+function working(/** @type {Element} */ node) {
+  if (node.classList.contains('lv-reasoning')) return !node.classList.contains('lv-done');
+  return ['running', 'awaiting'].includes(/** @type {HTMLElement} */ (node).dataset.status ?? '');
 }
 
 /**
  * Refresh the line of the group holding `node`: the step's own line changed
- * (a tool card's summary follows the call's status and result).
+ * (a tool card's summary follows the call's status and result), or how it
+ * stands did (it settled, it failed).
  * @param {Element} node
  */
 export function relabelStep(node) {

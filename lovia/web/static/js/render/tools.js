@@ -291,10 +291,13 @@ export function buildToolNode(call) {
     node.querySelector('summary')?.appendChild(sub);
   }
   fillParams(node.querySelector('.lv-tool-params'), call.arguments);
-  // Opened while its command runs, the card shows the newest output.
+  // Opened while its command runs, the card shows the newest output; and a
+  // file it read gets its colours now (setToolResult).
   node.addEventListener('toggle', () => {
+    if (!isOpen(node)) return;
     const pre = /** @type {HTMLElement | null} */ (node.querySelector('.lv-tool-result'));
-    if (isOpen(node) && pre && 'live' in pre.dataset) pre.scrollTop = pre.scrollHeight;
+    if (pre && 'live' in pre.dataset) pre.scrollTop = pre.scrollHeight;
+    highlightIn(node);
   });
   node.dataset.tool = call.name;
   // Identity, so a card already on screen can be recognised rather than drawn
@@ -883,12 +886,17 @@ export function setToolResult(node, result, isError, images, live = false, task)
     code.className = `language-${lang}`;
     code.textContent = text;
     pre.replaceChildren(code);
-    highlightIn(node);
+    // Coloured once the card is opened (buildToolNode): a span per token of
+    // every file read was most of a long chat's page, in cards nobody opened.
+    if (isOpen(node)) highlightIn(node);
   } else {
     pre.innerHTML = linkifyText(text);
   }
   if (running) pre.scrollTop = followed ? pre.scrollHeight : top;
-  if (isError) node.classList.add('lv-error');
+  if (isError) {
+    node.classList.add('lv-error');
+    relabelStep(node); // its group's line raises the alert
+  }
 
   const box = node.querySelector('.lv-tool-result-box');
   if (!box) return;

@@ -17,6 +17,7 @@ from typing import Any, Literal, cast, get_args
 
 from ..agent import Agent, InstructionsFn
 from ..exceptions import UserError
+from ..http_config import proxy_env, resolve_trust_env
 from ..plugins import Memory, Plugin, Skills, Subagents, Todo
 from ..plugins.skills import DEFAULT_USAGE_RULES
 from ..providers import Provider, provider_from_string
@@ -454,13 +455,16 @@ def resolve_workspace(
     if not path.is_dir():
         raise UserError(f"workspace directory not found: {path}")
     denied = _home_secrets(deployment)
+    # Commands follow Settings → System proxy as lovia's own requests do:
+    # the scrubbed shell environment would otherwise drop the proxy.
+    env = proxy_env() if resolve_trust_env(None) else None
     if mode != "coding":
         return Workspace.local(
-            str(path), mode=cast(WorkspaceMode, mode), denied_paths=denied
+            str(path), mode=cast(WorkspaceMode, mode), denied_paths=denied, env=env
         )
     rules = tuple(rule for name in spec.auto_allow for rule in AUTO_ALLOW_BUNDLES[name])
     return Workspace.local(
-        str(path), mode="coding", command_rules=rules, denied_paths=denied
+        str(path), mode="coding", command_rules=rules, denied_paths=denied, env=env
     )
 
 

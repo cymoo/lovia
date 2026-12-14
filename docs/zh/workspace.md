@@ -204,8 +204,11 @@ Windows 下还会保留宿主环境中已有的以下变量：系统路径（`SY
 （`PROGRAMDATA`、`PROGRAMFILES`、`PROGRAMFILES(X86)`），相当于 POSIX 下的 `HOME`/`USER`。
 其中 Winsock 需要 `SYSTEMROOT` 才能加载 provider DLL；缺少它时，
 仅创建 socket 就可能报 `WinError 10106`。前台和后台命令遵循相同的环境规则。
-API key、代理配置和自定义 CA 变量仍需通过 `env=` 显式传入；
-lovia 的系统代理设置只决定 lovia 自己发出的 HTTP 请求怎么走，不影响 shell。
+API key、代理配置和自定义 CA 变量仍需通过 `env=` 显式传入
+（`lovia.http_config.proxy_env()` 会把本机代理写成这些变量）。`lovia web` 会替你传：
+设置 → 通用 → 系统代理开着时，命令会拿到 `HTTP(S)_PROXY` 和 `NO_PROXY`——
+取已设置的变量，没有就取系统代理——和 lovia 自己的请求走同一条路。
+工作区提示词会告诉模型，命令跑在这个最小环境里。
 
 ## 后台进程
 

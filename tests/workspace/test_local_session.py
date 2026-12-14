@@ -1425,6 +1425,27 @@ def test_workspace_instructions_name_cmd_exe_where_it_runs_commands() -> None:
     assert local_module.root_facts(Path.cwd()).system == platform.system()
 
 
+def test_workspace_instructions_say_the_shell_env_is_minimal(tmp_path) -> None:
+    # Unsaid, a missing JAVA_HOME reads as a broken install, not as lovia's
+    # scrubbed environment; with inherit_env it would be untrue.
+    scrubbed = Workspace.local(str(tmp_path), mode="coding").instructions()
+    assert "minimal environment" in scrubbed
+    assert "JAVA_HOME=" in scrubbed or platform.system() == "Windows"
+    full = Workspace.local(str(tmp_path), mode="coding", inherit_env=True)
+    assert "minimal environment" not in full.instructions()
+    # No shell, nothing to say; on Windows no POSIX inline assignment.
+    assert (
+        "minimal environment"
+        not in Workspace.local(str(tmp_path), mode="readonly").instructions()
+    )
+    windows = render_instructions(
+        WorkspacePolicy.coding(),
+        RootFacts(name="ws", system="Windows"),
+        minimal_env=True,
+    )
+    assert "minimal environment" in windows and "JAVA_HOME=" not in windows
+
+
 async def test_workspace_instructions_default_to_pip_guidance(tmp_path) -> None:
     # No lockfile/marker: the plain pip + 'python -m venv' story, and neither
     # the uv nor the poetry guidance block.

@@ -990,7 +990,7 @@ export const ZH = {
   'settings.keepAwake': '运行时保持唤醒',
   'settings.keepAwakeHint':
     '任务进行中，这台电脑不会自动休眠；等你批准或回答时除外。合上盖子仍会休眠。',
-  'settings.proxyHint': '联网请求是否走本机的代理设置',
+  'settings.proxyHint': '联网请求和助手运行的命令是否走本机的代理设置',
   'cfg.extraBody': '额外请求参数',
   'cfg.extraBodyHint':
     '原样合并进发给该端点的每个请求（如 reasoning_effort、thinking、vLLM 的 chat_template_kwargs）；null 表示删除该字段。按端点自己的写法填，不做转换',

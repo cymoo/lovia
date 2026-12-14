@@ -309,6 +309,25 @@ def test_resolve_workspace_default_mode_is_coding(tmp_path: Path) -> None:
     assert ws.policy.write == "allow"
 
 
+@pytest.mark.parametrize("mode", ["readonly", "coding"])
+def test_resolve_workspace_commands_follow_the_system_proxy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    # Settings → System proxy covers the shell too: on, commands get the
+    # machine's proxy the scrubbed environment would drop; off, none.
+    monkeypatch.setattr(
+        "urllib.request.getproxies", lambda: {"https": "http://127.0.0.1:7890"}
+    )
+    deployment = builder.Deployment(workspace=str(tmp_path))
+    monkeypatch.setenv("LOVIA_HTTP_TRUST_ENV", "1")
+    ws = builder.resolve_workspace(deployment, _ws_config(mode=mode))
+    assert ws is not None and ws.env is not None
+    assert ws.env["HTTPS_PROXY"] == "http://127.0.0.1:7890"
+    monkeypatch.setenv("LOVIA_HTTP_TRUST_ENV", "0")
+    ws = builder.resolve_workspace(deployment, _ws_config(mode=mode))
+    assert ws is not None and ws.env is None
+
+
 async def test_no_mode_reads_the_api_keys_of_a_home_inside_the_workspace(
     tmp_path: Path,
 ) -> None:

@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 __all__ = [
     "DEFAULT_TIMEOUT",
     "client_options",
+    "proxy_env",
     "proxy_note",
     "resolve_timeout",
     "resolve_trust_env",
@@ -199,6 +200,25 @@ def _proxies() -> dict[str, str]:
             if _usable(proxy):
                 proxies[scheme] = proxy
     return proxies
+
+
+def proxy_env() -> dict[str, str]:
+    """The machine's proxy as the variables a shell command reads, so a
+    command goes the way lovia's own requests do: ``HTTP(S)_PROXY`` as set,
+    else the OS proxy (a macOS or Windows system proxy is in no variable),
+    in both spellings — curl reads only the lowercase ``http_proxy``.
+    ``NO_PROXY`` as set, else loopback: the OS's own bypass list is not
+    carried over. Empty when the machine names no proxy."""
+    found = urllib.request.getproxies()
+    env: dict[str, str] = {}
+    for scheme in ("http", "https"):
+        if proxy := found.get(scheme) or found.get("all"):
+            proxy = proxy if "://" in proxy else f"http://{proxy}"
+            env[f"{scheme}_proxy"] = env[f"{scheme.upper()}_PROXY"] = proxy
+    if env:
+        bypass = found.get("no") or "localhost,127.0.0.1,::1"
+        env["no_proxy"] = env["NO_PROXY"] = bypass
+    return env
 
 
 def _usable(proxy: str) -> bool:

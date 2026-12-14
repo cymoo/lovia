@@ -985,7 +985,7 @@ export const EN = {
   'settings.keepAwake': 'Keep awake while working',
   'settings.keepAwakeHint':
     "This computer won't sleep on its own while a task is running, except one waiting on you. Closing the lid still puts it to sleep.",
-  'settings.proxyHint': "Whether requests go through this machine's proxy settings",
+  'settings.proxyHint': "Whether requests, and the assistant's commands, go through this machine's proxy settings",
   'cfg.extraBody': 'Extra request fields',
   'cfg.extraBodyHint':
     "Merged verbatim into every request to this endpoint (reasoning_effort, thinking, vLLM's chat_template_kwargs…); null removes a field. Written in the endpoint's own dialect — nothing is translated",

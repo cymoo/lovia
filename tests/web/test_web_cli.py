@@ -733,6 +733,43 @@ def test_main_port_in_use_is_an_error_without_a_banner(
     )
 
 
+def test_listen_stops_past_a_connection_asyncio_never_let_go(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # What Windows' proactor loop leaves when a reset connection's cleanup
+    # raises (python/cpython#160429): a client that never detaches, so
+    # asyncio's Server.wait_closed() waits for ever.
+    import threading
+
+    import uvicorn
+    from fastapi import FastAPI
+
+    class Leaked:
+        pass
+
+    leaked = Leaked()  # held here: the server keeps its clients weakly
+
+    async def leak_then_stop(self: uvicorn.Server) -> None:
+        self.servers[0]._clients.add(leaked)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(uvicorn.Server, "main_loop", leak_then_stop)
+    monkeypatch.setitem(sys.modules, "uvloop", None)  # asyncio's loop, as on Windows
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    served = threading.Thread(
+        target=cli._listen,
+        args=(FastAPI(),),
+        kwargs=dict(
+            host="127.0.0.1", port=port, root_path="", log_level="warning", banner=""
+        ),
+        daemon=True,
+    )
+    served.start()
+    served.join(10)
+    assert not served.is_alive()
+
+
 def test_reload_needs_app(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

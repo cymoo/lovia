@@ -11,6 +11,7 @@ import {
   canOpen,
   jobOf,
   metaLine,
+  newerOf,
   notInstalled,
   pill,
   restartOwed,
@@ -106,6 +107,15 @@ test('the restart is over once the list answers with nothing waiting', () => {
   assert.equal(restarted([row({ status: 'removed' })]), false);
   assert.equal(restarted([row(), row({ status: 'error' })]), true); // failed to load: it says so
   assert.equal(restarted([]), true);
+});
+
+test('a row offers the newer release until it holds it or is removed', () => {
+  const latest = { 'reading-list': '0.2.0' };
+  assert.equal(newerOf(row(), latest), '0.2.0');
+  assert.equal(newerOf(row(), {}), '');
+  // Updated, waiting for the restart: the row already has that version.
+  assert.equal(newerOf(row({ status: 'pending', version: '0.2.0' }), latest), '');
+  assert.equal(newerOf(row({ status: 'removed' }), latest), '');
 });
 
 test('a removed row has no menu; one placed by hand cannot be updated', () => {

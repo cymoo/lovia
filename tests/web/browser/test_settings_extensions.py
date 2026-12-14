@@ -72,6 +72,7 @@ def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (the fixture
     with settings_page(browser, site) as fresh:
         fresh.route("**/api/extensions", lambda r: r.fulfill(json=ROWS))
         fresh.route("**/api/extensions/official", lambda r: r.fulfill(json=CATALOG))
+        fresh.route("**/api/extensions/updates", lambda r: r.fulfill(json={}))
         yield fresh
 
 
@@ -103,6 +104,34 @@ def test_open_leaves_settings_for_the_extensions_own_view(
     expect(dialog(page)).to_be_hidden()
     expect(page.get_by_text("page of notify")).to_be_visible()
     assert "view=notify" in page.url
+
+
+def test_a_row_with_a_newer_release_says_so_and_updates_from_the_row(
+    page: Any, site: Site
+) -> None:
+    rows = {"now": ROWS}
+    page.route("**/api/extensions", lambda r: r.fulfill(json=rows["now"]))
+    page.route(
+        "**/api/extensions/updates", lambda r: r.fulfill(json={"notify": "0.2.0"})
+    )
+
+    def update(route: Any) -> None:
+        updated = {**ROWS[0], "version": "0.2.0", "status": "pending"}
+        rows["now"] = [updated, *ROWS[1:]]
+        route.fulfill(json=updated)
+
+    page.route("**/api/extensions/notify/update", update)
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    notify = row(page, "notify")
+    expect(notify.locator(".lv-ext-newer")).to_have_text("→ 0.2.0")
+    expect(row(page, "no-page").locator(".lv-ext-newer")).to_have_count(0)
+    expect(row(page, "no-page").locator(".lv-ext-update")).to_have_count(0)
+    notify.locator(".lv-ext-update").click()
+    # Updated: the row holds that version and waits for the restart.
+    expect(notify).to_have_attribute("data-status", "pending")
+    expect(notify.locator(".lv-ext-newer")).to_have_count(0)
+    expect(notify.locator(".lv-ext-update")).to_have_count(0)
 
 
 def test_a_row_says_what_it_is_and_official_ones_install_from_their_folder(

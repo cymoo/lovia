@@ -137,8 +137,8 @@ function clock(at) {
 
 /**
  * A message's heading over the files it last changed: its words, and when
- * it began — with how many files, while they are folded away. A click (or
- * Enter, → and ←) folds or unfolds them.
+ * it began — with how many files, while they are folded away — then the
+ * fold's chevron. A click (or Enter, → and ←) folds or unfolds them.
  * @param {Row} row
  * @param {string | null} stop
  * @param {ListActions} on
@@ -160,7 +160,7 @@ function messageHead(row, stop, on) {
       title=${`${words}\n${formatDateTime(group.at)}`}
       onClick=${() => on.open(row)}
     >
-      ${glyph('chevron-right', 12)}
+      ${glyph('message-circle', 13, { cls: 'lv-files-msg-icon' })}
       <span class="lv-files-msg-words">${words}</span>
       <span class="lv-files-msg-when">
         ${row.open
@@ -170,6 +170,7 @@ function messageHead(row, stop, on) {
               time: when,
             })}
       </span>
+      ${glyph('chevron-down', 12, { cls: 'lv-files-msg-fold' })}
     </button>
   `;
 }

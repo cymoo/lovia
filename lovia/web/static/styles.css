@@ -1716,21 +1716,22 @@ body.lv-view-open #files-btn {
   background: var(--lv-surface-2);
   color: var(--lv-ink);
 }
-/* A run streams below the fold: a breathing accent ring says the tail is live. */
+/* A run streams below the fold: an accent arc turns on the button's own
+   border, so it stays one circle; the arrow holds still. */
 .lv-scroll-bottom-btn.lv-live::after {
   content: "";
   position: absolute;
-  inset: -4px;
-  border: 1.5px solid var(--lv-accent);
+  inset: -1px;
+  border: 1.5px solid transparent;
+  border-top-color: var(--lv-accent);
   border-radius: 50%;
-  opacity: 0.25;
-  animation: lv-scroll-live 1.6s var(--lv-ease) infinite;
+  animation: lv-spin 1s linear infinite;
   pointer-events: none;
 }
-@keyframes lv-scroll-live {
-  50% {
-    opacity: 0.8;
-    transform: scale(1.06);
+@media (prefers-reduced-motion: reduce) {
+  .lv-scroll-bottom-btn.lv-live::after {
+    border-color: var(--lv-accent);
+    animation: none;
   }
 }
 
@@ -3498,6 +3499,92 @@ button.lv-question-option:hover {
   gap: 7px;
 }
 
+/* A compaction: one quiet line across the reply between hairlines; a click
+   unfolds the summary and the numbers under it. */
+.lv-compaction {
+  margin: 14px 0;
+  font-size: 12px;
+  color: var(--lv-muted);
+}
+.lv-compaction-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  list-style: none;
+}
+.lv-compaction-what {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  text-align: center;
+  border-radius: var(--lv-radius-xs);
+}
+.lv-compaction-line::-webkit-details-marker {
+  display: none;
+}
+.lv-compaction-line::before,
+.lv-compaction-line::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 24px;
+  height: 1px;
+  background: var(--lv-border);
+}
+summary.lv-compaction-line {
+  cursor: pointer;
+  transition: color var(--lv-t-fast);
+}
+summary.lv-compaction-line:hover {
+  color: var(--lv-ink-2);
+}
+/* The ring hugs the words, not the hairlines either side. */
+summary.lv-compaction-line:focus-visible {
+  outline: none;
+}
+summary.lv-compaction-line:focus-visible .lv-compaction-what {
+  outline: var(--lv-focus-ring);
+  outline-offset: 3px;
+}
+.lv-compaction-icon,
+.lv-compaction-chevron {
+  flex-shrink: 0;
+  color: var(--lv-muted-2);
+}
+.lv-compaction-chevron {
+  transition: transform var(--lv-t-fast) var(--lv-ease);
+}
+.lv-compaction[open] .lv-compaction-chevron {
+  transform: rotate(180deg);
+}
+.lv-compaction-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.lv-compaction-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--lv-muted);
+}
+.lv-compaction-summary {
+  max-height: 320px;
+  padding: 9px 12px;
+  overflow-y: auto;
+  background: var(--lv-surface-2);
+  border: 1px solid var(--lv-border);
+  border-radius: var(--lv-radius-sm);
+  line-height: 1.6;
+  color: var(--lv-ink-2);
+  white-space: pre-wrap;
+}
+.lv-compaction-meta {
+  font-size: 11.5px;
+  color: var(--lv-muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The files a reply edited, at its end: a header with Undo, a row per file
    with its counts, and "View changes" with the sum. */
 .lv-changed {
@@ -3642,82 +3729,15 @@ button.lv-question-option:hover {
   color: var(--lv-accent-text);
   background: var(--lv-accent-soft);
 }
-.lv-context-trigger--reactive {
-  color: var(--lv-warn);
-  background: var(--lv-warn-soft);
-  border-color: var(--lv-warn-border);
-}
 /* A failed task or command: the Background tab's red for the same thing. */
 .lv-context-trigger--failed {
   color: var(--lv-danger);
   background: var(--lv-danger-soft);
   border-color: var(--lv-danger-border);
 }
-.lv-context-stats {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.lv-context-flow {
-  font-family: var(--lv-mono);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-.lv-context-badge {
-  padding: 0.5px 7px;
-  border-radius: 999px;
-  background: var(--lv-accent-soft);
-  color: var(--lv-accent-text);
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.lv-context-badge--grow {
-  background: var(--lv-warn-soft);
-  color: var(--lv-warn);
-}
 .lv-context-detail {
   font-size: 11.5px;
   color: var(--lv-muted-2);
-}
-.lv-context-summary {
-  margin-top: 2px;
-}
-.lv-context-summary > summary {
-  width: fit-content;
-  cursor: pointer;
-  list-style: none;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--lv-muted-2);
-  transition: color var(--lv-t-fast);
-}
-.lv-context-summary > summary::-webkit-details-marker {
-  display: none;
-}
-.lv-context-summary > summary::before {
-  content: "▸ ";
-}
-.lv-context-summary[open] > summary::before {
-  content: "▾ ";
-}
-.lv-context-summary > summary:hover {
-  color: var(--lv-ink-2);
-}
-.lv-context-summary-body {
-  margin-top: 6px;
-  max-height: 320px;
-  padding: 9px 12px;
-  overflow-y: auto;
-  background: var(--lv-surface-2);
-  border: 1px solid var(--lv-border);
-  border-radius: var(--lv-radius-sm);
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--lv-muted);
-  white-space: pre-wrap;
 }
 
 /* A background task's report: a user turn no one typed, drawn as a notice
@@ -5650,10 +5670,7 @@ details[open] > summary.lv-sched-group-head svg {
   flex: 1;
   min-width: 0;
 }
-.lv-sched-card .lv-files-tabs {
-  background: var(--lv-surface-3);
-}
-/* The weekdays: the tab strip's track and raised pill, any number raised. */
+/* The weekdays: a track and raised pills, any number raised. */
 .lv-sched-days {
   display: inline-flex;
   gap: 2px;
@@ -6025,12 +6042,6 @@ details[open] > summary.lv-sched-group-head svg {
 .lv-files-search .lv-search-input:not(:focus):hover {
   background: var(--lv-sidebar-active);
 }
-.lv-files-head .lv-files-tabs {
-  background: var(--lv-sidebar-active);
-}
-[data-theme="dark"] .lv-files-head .lv-files-tabs {
-  background: var(--lv-surface-2); /* the dark active tab is sidebar-active's tone */
-}
 
 /* Divider on the panel's left edge: drag to resize, arrow keys to nudge,
    double-click to reset. The visible accent line lights up on hover/drag. */
@@ -6111,34 +6122,30 @@ body.lv-files-resizing {
   padding: 12px 10px 10px 14px;
   flex-shrink: 0;
 }
+/* Flat: no track, plain muted tabs; the picked one has the selected row's fill.
+   The padding a track had stays, so nothing moves. */
 .lv-files-tabs {
   display: inline-flex;
   gap: 2px;
   padding: 3px;
-  background: var(--lv-surface-2);
-  border-radius: 999px;
 }
 .lv-files-tab {
   padding: 4px 13px;
-  border-radius: 999px;
+  border-radius: var(--lv-radius-xs);
   font-size: 12px;
   font-weight: 600;
   color: var(--lv-muted);
   transition:
     background var(--lv-t-fast),
-    color var(--lv-t-fast),
-    box-shadow var(--lv-t-fast);
+    color var(--lv-t-fast);
 }
 .lv-files-tab:hover {
   color: var(--lv-ink-2);
+  background: var(--lv-sidebar-hover);
 }
 .lv-files-tab.lv-active {
-  background: var(--lv-surface);
+  background: var(--lv-sidebar-active);
   color: var(--lv-ink);
-  box-shadow: var(--lv-shadow-xs);
-}
-[data-theme="dark"] .lv-files-tab.lv-active {
-  background: var(--lv-surface-3);
 }
 /* Three tabs beside three buttons, on a panel 300px wide. */
 .lv-files-head .lv-files-tabs {
@@ -8314,27 +8321,32 @@ body > .lv-toast-container {
 .lv-files-group-toggle[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
-/* A message's heading over the chat's files it last changed: its words,
-   dimmed, and when it began — a row of the list, so the arrows reach it. */
+/* A message's heading over the chat's files it last changed: a section label
+   (its words, dimmed, and when it began), not a file — a row of the list, so
+   the arrows reach it. The chevron at its end says whether it is folded. */
 .lv-files-msg {
-  gap: 6px;
+  gap: 7px;
   color: var(--lv-muted);
 }
 .lv-files-msg:hover {
   color: var(--lv-ink-2);
 }
-.lv-files-msg svg {
+.lv-files-msg-icon,
+.lv-files-msg-fold {
   flex-shrink: 0;
   color: var(--lv-muted-2);
+}
+.lv-files-msg-fold {
+  margin-left: -3px;
   transition: transform var(--lv-t-fast) var(--lv-ease);
 }
-.lv-files-msg[aria-expanded="true"] svg {
-  transform: rotate(90deg);
+.lv-files-msg[aria-expanded="false"] .lv-files-msg-fold {
+  transform: rotate(-90deg);
 }
 .lv-files-msg-words {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8347,9 +8359,23 @@ body > .lv-toast-container {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* Its files, in under it. */
+/* Its files, in under it, right of a guide line down from its icon; their
+   names a step darker than its words: the files are what the list is for. */
 .lv-file-row.lv-in-group {
-  padding-left: 26px;
+  width: calc(100% - 22px);
+  margin-left: 22px;
+}
+.lv-file-row.lv-in-group::after {
+  content: "";
+  position: absolute;
+  left: -8px; /* under the heading's icon */
+  inset-block: 0;
+  width: 1px;
+  background: var(--lv-border);
+  pointer-events: none;
+}
+.lv-file-row.lv-in-group .lv-file-row-name {
+  color: var(--lv-ink);
 }
 .lv-file-change {
   flex-shrink: 0;

@@ -41,10 +41,9 @@ from ._toast_pmcp_site import (
 )
 
 pytestmark = pytest.mark.browser
-CARD = "#transcript .lv-context-notice"
+CARD = "#transcript .lv-compaction"
 REPLIES = "#transcript .lv-turn.lv-assistant"
-FLOW = re.compile(r"^\d+\.\dk → \d+\.\dk tokens$")
-SHRANK = re.compile(r"^-\d+%$")
+FLOW = r"\d+\.\dk → \d+\.\dk tokens"
 
 
 @pytest.fixture(scope="module")
@@ -74,20 +73,20 @@ def card_text(page: Any) -> list:
     """Each card's title attribute and its parts' text, summary included."""
     return page.locator(CARD).evaluate_all(
         """cs => cs.map(c => [c.title, ...[...c.querySelectorAll(
-            '.lv-context-title, .lv-context-trigger, .lv-context-stats,'
-            + ' .lv-context-detail, details summary, .lv-context-summary-body'
+            '.lv-compaction-text, .lv-compaction-label, .lv-compaction-summary,'
+            + ' .lv-compaction-meta'
         )].map(e => e.textContent)])"""
     )
 
 
 def check_summary(card: Any) -> None:
-    """The summary is folded under "Summary" and opens on a click."""
-    details = card.locator("details.lv-context-summary")
-    expect(details).not_to_have_attribute("open", "")
-    expect(details.locator("summary")).to_have_text("Summary")
-    body = details.locator(".lv-context-summary-body")
+    """The summary is folded under the line, and opens on a click."""
+    expect(card).to_have_js_property("tagName", "DETAILS")
+    expect(card).not_to_have_attribute("open", "")
+    body = card.locator(".lv-compaction-summary")
     expect(body).to_be_hidden()
-    details.locator("summary").click()
+    card.locator("summary").click()
+    expect(card.locator(".lv-compaction-label")).to_have_text("What the model keeps")
     expect(body).to_be_visible()
     for heading in SECTIONS:
         expect(body).to_contain_text(heading)
@@ -108,27 +107,24 @@ def test_a_run_over_the_mark_draws_a_proactive_card_and_a_reload_keeps_it(
     card = page.locator(CARD)
     expect(card).to_have_count(1)
     # In the reply of the run that compacted: the last one.
-    expect(page.locator(REPLIES).last.locator(".lv-context-notice")).to_have_count(1)
+    expect(page.locator(REPLIES).last.locator(".lv-compaction")).to_have_count(1)
     expect(card).to_have_attribute("title", "reason: summary")
-    expect(card.locator(".lv-context-title")).to_have_text("Context compacted")
-    trigger = card.locator(".lv-context-trigger")
-    expect(trigger).to_have_text("Proactive")
-    expect(trigger).to_have_class(re.compile(r"\blv-context-trigger--proactive\b"))
-    expect(card.locator(".lv-context-flow")).to_have_text(FLOW)
-    badge = card.locator(".lv-context-badge")
-    expect(badge).to_have_text(SHRANK)
-    expect(badge).not_to_have_class(re.compile(r"--grow"))
+    expect(card.locator(".lv-compaction-text")).to_have_text(
+        re.compile(r"^Context compacted, \d+% freed$")
+    )
     # The view was over the stub's window before sending, and fixed before
     # it was sent: no percentage past 100.
-    expect(card.locator(".lv-context-detail")).to_have_text(
-        re.compile(r"^context was over the limit · summary covers \d+ messages$")
+    expect(card.locator(".lv-compaction-meta")).to_have_text(
+        re.compile(
+            rf"^{FLOW} · context was over the limit · summary covers \d+ messages$"
+        )
     )
     live = card_text(page)
     check_summary(card)
 
     open_app(page, site.url, chat_id)
     expect(page.locator(CARD)).to_have_count(1)
-    expect(page.locator(REPLIES).last.locator(".lv-context-notice")).to_have_count(1)
+    expect(page.locator(REPLIES).last.locator(".lv-compaction")).to_have_count(1)
     assert card_text(page) == live
     check_summary(page.locator(CARD))
 
@@ -150,19 +146,17 @@ def test_a_call_refused_as_over_the_window_draws_an_overflow_recovery_card(
     expect(page.locator(REPLIES).last.locator(".lv-body")).to_have_text("Recovered.")
     card = page.locator(CARD)
     expect(card).to_have_count(1)
-    expect(page.locator(REPLIES).last.locator(".lv-context-notice")).to_have_count(1)
+    expect(page.locator(REPLIES).last.locator(".lv-compaction")).to_have_count(1)
     expect(card).to_have_attribute("title", "reason: reactive_summary+truncate")
-    trigger = card.locator(".lv-context-trigger")
-    expect(trigger).to_have_text("Overflow recovery")
-    expect(trigger).to_have_class(re.compile(r"\blv-context-trigger--reactive\b"))
-    expect(card.locator(".lv-context-flow")).to_have_text(FLOW)
-    expect(card.locator(".lv-context-badge")).to_have_text(SHRANK)
+    expect(card.locator(".lv-compaction-text")).to_have_text(
+        re.compile(r"^Context over the limit, compacted, \d+% freed$")
+    )
     # Every bullet the policy wrote, in its order. Refused as over the
     # window: no percentage (it read "231% full", of half the 8K the
     # refusal named).
-    expect(card.locator(".lv-context-detail")).to_have_text(
+    expect(card.locator(".lv-compaction-meta")).to_have_text(
         re.compile(
-            r"^context was over the limit · summary covers \d+ messages"
+            rf"^{FLOW} · context was over the limit · summary covers \d+ messages"
             r" · older messages dropped without a summary$"
         )
     )
@@ -206,38 +200,33 @@ NOTICE = {
 
 
 @pytest.mark.parametrize(
-    ("before", "after", "flow", "badge"),
+    ("before", "after", "flow", "freed"),
     [
-        (3000, 3000, "3.0k → 3.0k tokens", None),  # 0%: no badge
+        (3000, 3000, "3.0k → 3.0k tokens", None),  # 0%: nothing freed
         (3000, 2990, "3.0k → 3.0k tokens", None),  # rounds to 0%
         (0, 500, "0 → 500 tokens", None),  # nothing before: no percentage
-        (900, 450, "900 → 450 tokens", "-50%"),
-        (4000, 5000, "4.0k → 5.0k tokens", "+25%"),
-        (250_000, 1_500_000, "250k → 1.5M tokens", "+500%"),
+        (900, 450, "900 → 450 tokens", 50),
+        (4000, 5000, "4.0k → 5.0k tokens", None),  # it grew
+        (250_000, 1_500_000, "250k → 1.5M tokens", None),
     ],
 )
-def test_the_stats_show_before_after_and_the_change(
+def test_the_line_says_what_was_freed_and_unfolds_before_and_after(
     page: Any,
     site: Site,
     before: int,
     after: int,
     flow: str,
-    badge: Optional[str],
+    freed: Optional[int],
 ) -> None:
     card = saved_notice(
         site, page, {**NOTICE, "tokens_before": before, "tokens_after": after}
     )
-    expect(card.locator(".lv-context-flow")).to_have_text(flow)
-    shown = card.locator(".lv-context-badge")
-    if badge is None:
-        expect(shown).to_have_count(0)
-        return
-    expect(shown).to_have_text(badge)
-    grows = re.compile(r"\blv-context-badge--grow\b")
-    if badge.startswith("+"):
-        expect(shown).to_have_class(grows)
-    else:
-        expect(shown).not_to_have_class(grows)
+    expect(card.locator(".lv-compaction-text")).to_have_text(
+        f"Context compacted, {freed}% freed" if freed else "Context compacted"
+    )
+    expect(card.locator(".lv-compaction-meta")).to_be_hidden()
+    card.locator("summary").click()
+    expect(card.locator(".lv-compaction-meta")).to_have_text(flow)
 
 
 @pytest.mark.parametrize(
@@ -248,16 +237,15 @@ def test_the_stats_show_before_after_and_the_change(
         {"tokens_before": None, "tokens_after": 3000},
     ],
 )
-def test_without_both_counts_there_are_no_stats(
+def test_without_both_counts_only_the_detail_unfolds(
     page: Any, site: Site, counts: dict
 ) -> None:
     card = saved_notice(site, page, {**NOTICE, **counts, "detail": ["kept 2 turns"]})
-    expect(card.locator(".lv-context-stats")).to_have_count(0)
-    expect(card.locator(".lv-context-title")).to_have_text("Context compacted")
-    expect(card.locator(".lv-context-detail")).to_have_text("kept 2 turns")
+    expect(card.locator(".lv-compaction-text")).to_have_text("Context compacted")
+    expect(card.locator(".lv-compaction-meta")).to_have_text("kept 2 turns")
 
 
-def test_a_bare_notice_shows_only_its_title_and_trigger(page: Any, site: Site) -> None:
+def test_a_bare_notice_is_one_line_that_does_not_unfold(page: Any, site: Site) -> None:
     card = saved_notice(
         site,
         page,
@@ -271,9 +259,9 @@ def test_a_bare_notice_shows_only_its_title_and_trigger(page: Any, site: Site) -
         },
     )
     expect(card).not_to_have_attribute("title", re.compile(r"."))
-    expect(card.locator(".lv-context-title")).to_have_text("Context compacted")
-    expect(card.locator(".lv-context-trigger")).to_have_text("Proactive")
-    for gone in (".lv-context-stats", ".lv-context-detail", "details"):
+    expect(card).to_have_js_property("tagName", "DIV")
+    expect(card).to_have_text("Context compacted")
+    for gone in ("summary", ".lv-compaction-chevron", ".lv-compaction-body"):
         expect(card.locator(gone)).to_have_count(0)
 
 
@@ -287,5 +275,7 @@ def test_a_run_with_no_reply_puts_its_card_in_a_reply_of_its_own(
         entries=[{"user": "Long talk"}],
     )
     expect(page.locator(REPLIES)).to_have_count(1)
-    expect(page.locator(REPLIES).locator(".lv-context-notice")).to_have_count(1)
-    expect(card.locator(".lv-context-detail")).to_have_text("one · two · three")
+    expect(page.locator(REPLIES).locator(".lv-compaction")).to_have_count(1)
+    expect(card.locator(".lv-compaction-meta")).to_have_text(
+        "3.0k → 3.0k tokens · one · two · three"
+    )

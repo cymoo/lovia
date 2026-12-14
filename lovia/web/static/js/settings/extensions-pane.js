@@ -93,6 +93,15 @@ export const RESTARTED_KEY = 'lovia-ext-restarted';
 export const canOpen = (row, hasView) => row.status === 'running' && hasView(row.id);
 
 /**
+ * The later release a row can update to, '' for none: what GET
+ * /api/extensions/updates said, until the row holds that version (updated,
+ * waiting for the restart) or is gone.
+ * @param {ExtensionRow} row @param {Record<string, string>} latest
+ */
+export const newerOf = (row, latest) =>
+  row.status !== 'removed' && latest[row.id] !== row.version ? (latest[row.id] ?? '') : '';
+
+/**
  * What a row's menu offers: nothing once removed, no Update for one whose
  * source nobody recorded (placed by hand).
  * @param {ExtensionRow} row

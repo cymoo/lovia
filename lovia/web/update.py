@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 CHECK_EVERY = 8 * 3600.0
 """Seconds between two questions to PyPI."""
-PYPI_URL = "https://pypi.org/pypi/lovia/json"
+PYPI_URL = "https://pypi.org/pypi/{package}/json"
 OPT_OUT_ENV = "LOVIA_UPDATE_CHECK"
 _CACHE = "update.json"
 
@@ -102,24 +102,32 @@ def _editable() -> bool:
         return False
 
 
+def opted_out() -> bool:
+    """Whether :data:`OPT_OUT_ENV` says to ask PyPI nothing."""
+    return os.environ.get(OPT_OUT_ENV, "").strip().lower() in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+
+
 def enabled() -> bool:
     """Whether this process should check: not opted out, not a checkout,
     not a pre-release (whose user follows the repository instead)."""
-    if os.environ.get(OPT_OUT_ENV, "").strip().lower() in {"0", "false", "no", "off"}:
-        return False
-    return _release(__version__) is not None and not _editable()
+    return not opted_out() and _release(__version__) is not None and not _editable()
 
 
-async def fetch_latest() -> str | None:
-    """PyPI's latest lovia, through the proxy and TLS settings every client
-    lovia builds follows."""
+async def fetch_latest(package: str = "lovia") -> str | None:
+    """PyPI's latest release of ``package``, through the proxy and TLS
+    settings every client lovia builds follows."""
     import httpx
 
     from ..http_config import client_options
 
     try:
         async with httpx.AsyncClient(timeout=10.0, **client_options()) as client:
-            response = await client.get(PYPI_URL)
+            response = await client.get(PYPI_URL.format(package=package))
             response.raise_for_status()
             version = response.json()["info"]["version"]
     except Exception as exc:  # offline, a proxy, a changed answer: try later

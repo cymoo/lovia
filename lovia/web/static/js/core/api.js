@@ -633,6 +633,9 @@ export const api = {
   // [{ id, source, description: { en, zh, … } }]: lovia-extensions' catalog,
   // as the server last fetched it; [] when it can't be reached.
   officialExtensions: () => request('/api/extensions/official').then(_json),
+  // { id: version }: the newer release PyPI has of each extension installed
+  // from there, as the server last asked.
+  extensionUpdates: () => request('/api/extensions/updates').then(_json),
   // { source }: what the installer would be given — shown before installing.
   /** @param {string} source */
   resolveExtension: (source) =>

@@ -9362,6 +9362,10 @@ body > .lv-toast-container {
   font-weight: 400;
   color: var(--lv-muted);
 }
+/* A later release is out: the version to update to. */
+.lv-ext-newer {
+  color: var(--lv-accent-text);
+}
 .lv-ext-reason {
   color: var(--lv-danger);
 }

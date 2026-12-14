@@ -795,6 +795,7 @@ export const EN = {
   'ext.installedHeading': 'Installed',
   'ext.officialHeading': 'Official extensions',
   'ext.restartNote': 'Restart lovia web to apply',
+  'ext.restartServerNote': 'Restart the server to apply',
   'ext.restart': 'Restart now',
   'ext.restarting': 'Restarting…',
   'ext.restartAsk': 'Restart now? Running chats will pause and continue after. Background tasks stop.',

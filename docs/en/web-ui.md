@@ -613,6 +613,33 @@ async def follow() -> None:
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list)
 is a whole one: the assistant saves links with a tool, a page lists them.
 
+### In an app of your own
+
+[`default_app()`](web-server.md#three-ways-in) loads no extension by
+itself; `lovia web` loads them around it. An app of your own that serves it
+takes the same three steps:
+
+```python
+from lovia.web import default_app
+from lovia.web.extensions import Extensions, api_base_url
+
+HOME = "~/.lovia"
+extensions = Extensions(HOME, base_url=api_base_url("127.0.0.1", 8000)).load()
+app = default_app(**extensions.app_options(), home=HOME)
+extensions.mount(app)  # then serve app on 127.0.0.1:8000
+```
+
+- `base_url` is where the server listens: `ctx.api` calls it. With a token,
+  give both the same one: `Extensions(…, token=TOKEN)`, `default_app(…,
+  token=TOKEN)`.
+- `app_options()` is `default_app`'s `ui`, `lifespan` and `customize`. To pass
+  your own as well, combine yours with those.
+- Settings → Extensions works as in `lovia web`, without **Restart now**:
+  after an install, update or removal, restart the server yourself.
+  `readonly=True` or `workspace=None` installs and updates none, as
+  `--readonly` and `--no-workspace` do. The home is the one `lovia web` uses
+  by default, so what it installed there loads here too.
+
 ## Serve your own Agent
 
 Create `app.py`:

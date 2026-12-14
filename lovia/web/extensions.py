@@ -488,7 +488,7 @@ class Extensions:
         token: str | None = None,
         restart: Callable[[], None] | None = None,
     ) -> None:
-        self.root = Path(home) / "extensions"
+        self.root = Path(home).expanduser().absolute() / "extensions"
         self._base_url = base_url
         self._token = token
         # Stops the server for whoever started it to start it again; None
@@ -645,7 +645,10 @@ class Extensions:
         """Serve each extension's ``static`` (public, like ``/static``) and
         ``router`` (behind the API's guard), and the management routes."""
         guard = [Depends(app.state.lovia_serving.guard)]
-        self._deps = app.state.deps
+        self._deps = deps = app.state.deps
+        deps.restart = self._restart is not None
+        if deps.config_runtime is not None:
+            self.lock = deps.config_runtime.deployment.workspace_lock()
         for item, extension in self._running():
             try:
                 if extension.static is not None:

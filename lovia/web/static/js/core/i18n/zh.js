@@ -807,6 +807,7 @@ export const ZH = {
   'ext.installedHeading': '已安装',
   'ext.officialHeading': '官方扩展',
   'ext.restartNote': '重启 lovia web 后生效',
+  'ext.restartServerNote': '重启服务后生效',
   'ext.restart': '立即重启',
   'ext.restarting': '正在重启…',
   'ext.restartAsk': '现在重启？正在运行的对话会中断，之后继续；后台任务会停止。',

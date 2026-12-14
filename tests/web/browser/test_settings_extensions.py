@@ -269,6 +269,23 @@ def test_restart_now_waits_for_the_server_then_reopens_the_tab(
     expect(dialog(page)).to_have_count(0)
 
 
+def test_a_server_that_cannot_restart_offers_no_restart_now(
+    page: Any, site: Site
+) -> None:
+    # An app that mounts extensions in code (default_app): its owner restarts it.
+    def info(route: Any) -> None:
+        body = route.fetch().json()
+        body["features"]["restart"] = False
+        route.fulfill(json=body)
+
+    page.route("**/api/info", info)
+    page.route("**/api/extensions", lambda r: r.fulfill(json=ROWS))
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    expect(restart_note(page)).to_have_text("Restart the server to apply")
+    expect(restart_note(page).get_by_role("button")).to_have_count(0)
+
+
 def test_restart_asks_first_while_chats_run(page: Any, site: Site) -> None:
     def run(status: str) -> dict[str, Any]:
         return {"session_id": status, "run_id": status, "status": status}

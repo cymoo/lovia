@@ -1046,6 +1046,7 @@ def test_restart_is_accepted_and_stops_the_server(serve: Any) -> None:
     app = serve()
     restart = app.state.listen["restart"]
     assert restart.server is None and not restart.asked  # _listen attaches it
+    assert _client(app).get("/api/info").json()["features"]["restart"] is True
     assert _client(app).post("/api/extensions/restart").status_code == 202
     assert restart.asked
 
@@ -1057,6 +1058,32 @@ def test_restart_is_accepted_and_stops_the_server(serve: Any) -> None:
     )
     bare = ext.Extensions(serve.home, base_url="http://127.0.0.1:9")._router()
     assert "/api/extensions/restart" not in [r.path for r in bare.routes]  # type: ignore[attr-defined]
+
+
+def test_an_app_built_in_code_loads_them_as_lovia_web_does(
+    serve: Any, tmp_path: Path
+) -> None:
+    # The recipe in docs/en/web-ui.md#in-an-app-of-your-own.
+    from lovia.web import default_app
+
+    _place(serve.home, "hello", PAGE.replace("{tool}", "greet"))
+    extensions = ext.Extensions(serve.home, base_url="http://127.0.0.1:9").load()
+    app = default_app(
+        **extensions.app_options(), home=serve.home, workspace=tmp_path, readonly=True
+    )
+    extensions.mount(app)
+    with _client(app) as c:
+        assert _rows(c)["hello"]["status"] == "running"
+        assert c.get("/ext/hello/hello").json() == {"data": "data"}
+        # No way to start it again: the page offers no Restart now.
+        assert c.get("/api/info").json()["features"]["restart"] is False
+        assert c.post("/api/extensions/restart").status_code != 202
+        # mount() took the deployment's lock: readonly installs none.
+        res = c.post("/api/extensions", json={"source": str(tmp_path)})
+        assert (res.status_code, res.json()["detail"]["code"]) == (
+            403,
+            "workspace_locked",
+        )
 
 
 async def test_restart_waits_for_an_install(tmp_path: Path) -> None:

@@ -16,13 +16,13 @@ lovia.registerView('{{id}}', {
       const notes = await res.json();
       if (!notes.length) {
         const empty = document.createElement('p');
-        empty.className = '{{id}}-empty';
+        empty.className = '{{css}}-empty';
         empty.textContent = 'Nothing yet. Ask the assistant to add a note.';
         el.replaceChildren(empty);
         return;
       }
       const list = document.createElement('ul');
-      list.className = '{{id}}-notes';
+      list.className = '{{css}}-notes';
       for (const note of notes) {
         const item = document.createElement('li');
         item.textContent = note; // text, never HTML: a note is the model's words

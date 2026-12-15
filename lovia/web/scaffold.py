@@ -306,6 +306,8 @@ def init_extension(directory: Path, id: str | None = None) -> list[Path]:
         "package": package,
         "dist": f"lovia-{id}",
         "prefix": id.replace("-", "_"),
+        # A CSS class starts with a letter: 2notes-empty would not select.
+        "css": id if id[0].isalpha() else f"ext-{id}",
         "title": id.replace("-", " ").capitalize(),
         "lovia": __version__,
     }
@@ -347,7 +349,7 @@ def extension_main(argv: list[str], *, prog: str, serve: str) -> int:
         "letters, digits and '-'",
     )
     args = parser.parse_args(argv)
-    directory = Path(args.directory)
+    directory = Path(args.directory).expanduser()  # as written, for `cd`
     try:
         init_extension(directory, args.id)
     except UserError as exc:
@@ -356,6 +358,8 @@ def extension_main(argv: list[str], *, prog: str, serve: str) -> int:
     # This interpreter: the one with lovia, which a bare `python` (beside a
     # `uv tool` or pipx install of lovia) often is not.
     test = _command(sys.executable, "-m", "unittest", "discover", "-s", "tests")
+    if sys.platform == "win32" and test.startswith('"'):
+        test = f"& {test}"  # PowerShell runs a quoted program only after `&`
     cd = "" if directory == Path(".") else f"    cd {_command(str(directory))}\n"
     print(
         f"Created {directory.as_posix().rstrip('/')}/\n\n"

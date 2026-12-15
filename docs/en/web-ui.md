@@ -711,7 +711,7 @@ notes/
 The id is lowercase letters and digits, words joined by single `-`, and
 doesn't start with `lovia`: the package is `lovia-<id>`, the module
 `lovia_<id>`, and the tool, the URLs, the view and the CSS classes all take
-the id. A directory with anything in it is refused. After upgrading lovia,
+the id (the classes after `ext-` when it starts with a digit). A directory with anything in it is refused. After upgrading lovia,
 `lovia web init-ui notes --types` refreshes `lovia.d.ts`.
 
 ### Run from source
@@ -829,9 +829,12 @@ dependencies = []  # what lovia lacks, and only that
 host = ["lovia[web]>=0.9.491"]
 ```
 
-- **Checked before its code runs.** An install or update, each start, and a
-  test or preview from source compare the range with the lovia that runs; one
-  outside it is refused, saying the range, this lovia and what to do. A
+- **Checked before it is kept and before it is imported.** An install or
+  update checks what the installer staged before anything is replaced; each
+  start, and a test or preview from source, check before importing it. One
+  outside the range is refused, saying the range, this lovia and what to do.
+  Installing a project directory or an sdist builds it first, so its build
+  backend has run by the time of the check. A
   failed update leaves the installed release and its `data/` as they were; a
   start after lovia changed shows the row as an error and starts the rest. A
   prerelease of lovia counts as in a range it falls in.
@@ -846,11 +849,12 @@ host = ["lovia[web]>=0.9.491"]
   lower it once the tests pass on an older one. An upper bound such as `<1`
   turns the extension off on that release's first day: add one only for a
   release you know it breaks on.
-- **Only this shape.** One entry, `lovia` or `lovia[web]` with a range: a
-  URL, no range, or another package beside it is refused. An entry with a
-  marker (`; python_version …`) is no declaration, and an extension without a
-  `host` extra is not checked. Nor is any by a lovia from before the
-  convention, which doesn't know it.
+- **Only this shape.** A `host` extra holds one entry, `lovia` or
+  `lovia[web]` with a range: an empty one, a URL, no range, or another
+  package beside it is refused, and an entry with a marker (`; python_version
+  …`) doesn't count as that one. An extension without a `host` extra is not
+  checked. Nor is any by a lovia from before the convention, which doesn't
+  know it.
 
 ### In an app of your own
 

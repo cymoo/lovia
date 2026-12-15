@@ -48,8 +48,9 @@ Extensions** (a path on the machine it runs on), then restart it.
 host = ["lovia[web]>={{lovia}}"]
 ```
 
-lovia web checks it before installing the extension and before each load,
-and refuses a lovia outside the range, saying why. No install asks for the
+lovia web checks it before an install or update is kept (installing this
+directory or an sdist builds it first, so the build has run by then) and
+before each import, and refuses a lovia outside the range, saying why. No install asks for the
 extra: lovia, and what it brings (`fastapi`, `httpx`, `pydantic`), come from
 the lovia web that loads the extension, so never list them in
 `dependencies`. List there what lovia lacks.

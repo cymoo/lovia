@@ -17,9 +17,10 @@ updating and removing change the disk only: the running process keeps what
 it loaded until it restarts.
 
 The lovia an extension runs on is declared in its ``host`` extra (``host =
-["lovia[web]>=X.Y.Z"]``), which no install asks for: installing, each start
-and loading from source check it before any of its code runs, and an install
-that brings a lovia of its own is refused.
+["lovia[web]>=X.Y.Z"]``), which no install asks for: an install checks what
+it staged before anything is replaced (a source build has run by then), each
+start and loading from source check it before import, and an install that
+brings a lovia of its own is refused.
 
 One can also be loaded from its project's source, uninstalled
 (:meth:`Extensions.load_project`, which ``lovia.web.testing`` serves): the
@@ -452,12 +453,16 @@ def _check_id(name: str) -> None:
 _HOST = 'extra == "host"'
 
 
-def _check_host(package: str, requirements: Iterable[str], *, built: bool) -> None:
+def _check_host(
+    package: str, requirements: Iterable[str], *, built: bool, present: bool
+) -> None:
     """Refuse ``package`` if the lovia its ``host`` extra declares is not
     this one. ``requirements`` are its wheel's ``Requires-Dist`` (``built``)
     or the extra's entries in its pyproject: the declaration is those marked
-    exactly ``extra == "host"`` (unmarked, in the pyproject), and an
-    extension without one is not checked."""
+    exactly ``extra == "host"`` (unmarked, in the pyproject). ``present``:
+    it has the extra (``Provides-Extra``, the pyproject's key), which then
+    holds one lovia range, even if empty. An extension with neither is not
+    checked."""
     declared: list[Requirement] = []
     for line in requirements:
         try:
@@ -469,19 +474,20 @@ def _check_host(package: str, requirements: Iterable[str], *, built: bool) -> No
         marker = str(requirement.marker) if requirement.marker else None
         if marker == (_HOST if built else None):
             declared.append(requirement)
-    if not declared:
+    if not declared and not present:
         return
-    need = declared[0]
+    need = declared[0] if declared else None
     if (
-        len(declared) > 1
+        need is None
+        or len(declared) > 1
         or canonicalize_name(need.name) != "lovia"
         or need.url
         or not need.specifier
-        or not need.extras <= {"web"}
+        or not {canonicalize_name(e) for e in need.extras} <= {"web"}
     ):
         raise UserError(
             f"{package}: its host extra is not one lovia version range: "
-            + ", ".join(map(str, declared)),
+            + (", ".join(map(str, declared)) or "it is empty"),
             hint='write host = ["lovia[web]>=X.Y.Z"], X.Y.Z the lovia it was '
             "tested on; what else it needs goes in dependencies",
         )
@@ -496,7 +502,10 @@ def _check_host(package: str, requirements: Iterable[str], *, built: bool) -> No
 
 
 def _check_dist(dist: Distribution) -> None:
-    _check_host(f"{dist.name} {dist.version}", dist.requires or (), built=True)
+    extras = dist.metadata.get_all("Provides-Extra") or []
+    present = "host" in {canonicalize_name(e) for e in extras}
+    label = f"{dist.name} {dist.version}"
+    _check_host(label, dist.requires or (), built=True, present=present)
 
 
 @dataclass(frozen=True)
@@ -577,10 +586,12 @@ def _read_project(directory: Path) -> _Project:
             "otherwise is tested from its wheel, installed",
         )
     extras = project.get("optional-dependencies")
-    host = extras.get("host", []) if isinstance(extras, dict) else []
+    extras = extras if isinstance(extras, dict) else {}
+    present, host = "host" in extras, extras.get("host", [])
     if not isinstance(host, list) or not all(isinstance(r, str) for r in host):
         raise UserError(f"{path}: the host extra is not a list of requirements")
-    _check_host(f"{project['name']} {project['version']}", host, built=False)
+    label = f"{project['name']} {project['version']}"
+    _check_host(label, host, built=False, present=present)
     description = project.get("description")
     return _Project(
         entry_point=entry_point,

@@ -22,8 +22,7 @@ def _adds(note: str) -> ScriptedProvider:
 
 class ExtensionTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        # unittest runs the loop in debug mode, which logs each step over
-        # 0.1 s: starting a server takes a few.
+        # A debug-mode loop (unittest's) logs the synchronous app build as slow.
         asyncio.get_running_loop().slow_callback_duration = 5.0
 
     async def test_the_assistant_adds_a_note_and_the_page_lists_it(self) -> None:

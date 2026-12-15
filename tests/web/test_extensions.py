@@ -94,7 +94,12 @@ PLACED = "site-1"
 
 
 def _package(
-    site: Path, name: str, code: str, version: str, requires: tuple[str, ...] = ()
+    site: Path,
+    name: str,
+    code: str,
+    version: str,
+    requires: tuple[str, ...] = (),
+    provides: tuple[str, ...] = (),
 ) -> None:
     """What ``pip install --target site`` leaves of the extension ``name``,
     without the network."""
@@ -106,6 +111,7 @@ def _package(
     (info / "METADATA").write_text(
         f"Metadata-Version: 2.1\nName: {module}\nVersion: {version}\n"
         f"Summary: {name} for lovia web\n"
+        + "".join(f"Provides-Extra: {extra}\n" for extra in provides)
         + "".join(f"Requires-Dist: {line}\n" for line in requires),
         "utf-8",
     )
@@ -1791,6 +1797,7 @@ def test_a_project_checks_the_lovia_it_needs_before_its_code(tmp_path: Path) -> 
         ("1.0.0", f"lovia>=0.9.478,<1; {HOST}", False),  # an upper bound the author set
         ("0.9.491", f"LOVIA[web] >= 0.9.478 ; {HOST}", True),  # as normalized
         ("0.9.491", "lovia>=0.9.478; extra == 'host'", True),  # as hatchling quotes
+        ("0.9.491", f"lovia[WEB]>=0.9.478; {HOST}", True),  # extras as normalized
     ],
 )
 def test_a_declared_range_holds_the_running_lovia(
@@ -1798,15 +1805,17 @@ def test_a_declared_range_holds_the_running_lovia(
 ) -> None:
     monkeypatch.setattr(ext, "_lovia_version", running)
     if ok:
-        ext._check_host("x 1", [requires], built=True)
+        ext._check_host("x 1", [requires], built=True, present=True)
     else:
         with pytest.raises(UserError, match=f"this is lovia {running}"):
-            ext._check_host("x 1", [requires], built=True)
+            ext._check_host("x 1", [requires], built=True, present=True)
 
 
 @pytest.mark.parametrize(
     "requires",
     [
+        [],  # the extra, empty
+        [f'lovia>=0.1; {HOST} and python_version >= "3"'],  # nothing in its shape
         [f"lovia>=0.1; {HOST}", f"lovia<99; {HOST}"],  # two
         [f"lovia>=0.1; {HOST}", f"requests; {HOST}"],  # something else besides
         [f"requests>=1; {HOST}"],
@@ -1817,12 +1826,12 @@ def test_a_declared_range_holds_the_running_lovia(
 )
 def test_a_host_extra_is_one_lovia_range(requires: list[str]) -> None:
     with pytest.raises(UserError, match="not one lovia version range") as refused:
-        ext._check_host("x 1", requires, built=True)
+        ext._check_host("x 1", requires, built=True, present=True)
     assert 'host = ["lovia[web]>=X.Y.Z"]' in (refused.value.hint or "")
 
 
 def test_only_the_host_extra_declares_the_lovia() -> None:
-    # Not declared, so not checked: any other marker, or none in a wheel.
+    # No host extra, so not checked: any other marker, or none in a wheel.
     for requires in (
         [],
         ["lovia>=99"],
@@ -1830,13 +1839,41 @@ def test_only_the_host_extra_declares_the_lovia() -> None:
         ['lovia>=99; "host" == extra'],
         ["not a requirement ("],  # the installer took it: not judged here
     ):
-        ext._check_host("x 1", requires, built=True)
-    # A pyproject's host extra is its entries, unmarked.
-    ext._check_host("x 1", ['lovia>=99; python_version >= "3"'], built=False)
+        ext._check_host("x 1", requires, built=True, present=False)
+    # A pyproject's host extra is its entries, unmarked; present, even empty,
+    # it holds one range.
+    ext._check_host("x 1", [], built=False, present=False)
+    for empty in ([], ['lovia>=0.1; python_version >= "3"']):
+        with pytest.raises(UserError, match="not one lovia version range"):
+            ext._check_host("x 1", empty, built=False, present=True)
     with pytest.raises(UserError, match="needs lovia>=99"):
-        ext._check_host("x 1", ["lovia>=99"], built=False)
+        ext._check_host("x 1", ["lovia>=99"], built=False, present=True)
     with pytest.raises(UserError, match="not a requirement"):
-        ext._check_host("x 1", ["lovia >>> 1"], built=False)
+        ext._check_host("x 1", ["lovia >>> 1"], built=False, present=True)
+
+
+def test_an_empty_host_extra_is_refused_in_a_project_and_an_installed_one(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "hello"
+    (project / "lovia_hello").mkdir(parents=True)
+    (project / "lovia_hello" / "__init__.py").write_text(BARE)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "lovia-hello"\nversion = "0.1.0"\n'
+        "[project.optional-dependencies]\nhost = []\n"
+        '[project.entry-points."lovia.web.extensions"]\n'
+        'hello = "lovia_hello:extension"\n',
+        "utf-8",
+    )
+    with pytest.raises(UserError, match="host extra is not one lovia version range"):
+        ext._read_project(project)
+
+    # A wheel that provides the extra and declares nothing in it.
+    home = tmp_path / "extensions" / "hello"
+    _package(home / "site-1", "hello", BARE, "1.0", provides=("host",))
+    (home / "extension.json").write_text(json.dumps({"site": "site-1"}), "utf-8")
+    (row,) = _started(tmp_path).list()
+    assert row.status == "error" and "it is empty" in (row.error or "")
 
 
 async def test_a_scaffolded_project_installs_with_its_host_extra_and_loads(

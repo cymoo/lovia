@@ -222,6 +222,40 @@ def test_init_extension_writes_a_project_that_tests_on_its_own(
         assert lint.returncode == 0, lint.stdout + lint.stderr
 
 
+def test_an_id_starting_with_a_digit_gets_css_classes_that_select(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "2notes"
+    assert web_main(["init-extension", str(project)]) == 0
+    static = project / "src" / "lovia_2notes" / "static"
+    css, js = (static / "view.css").read_text(), (static / "view.js").read_text()
+    classes = set(re.findall(r"^\.([\w-]+)", css, re.M))
+    assert classes == {"ext-2notes-notes", "ext-2notes-empty"}
+    for name in classes:
+        assert f"className = '{name}'" in js
+    assert "registerView('2notes'" in js  # the id itself stays as it is
+
+
+def test_init_extension_prints_where_it_wrote_and_a_command_that_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    assert web_main(["init-extension", "~/notes"]) == 0
+    assert (tmp_path / "notes" / "pyproject.toml").is_file()
+    out = capsys.readouterr().out
+    assert f"Created {(tmp_path / 'notes').as_posix()}/" in out and "~" not in out
+
+    # PowerShell, Windows' shell, runs a quoted program only after `&`.
+    python = r"C:\Program Files\Python\python.exe"
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", python)
+    assert web_main(["init-extension", str(tmp_path / "other")]) == 0
+    assert (
+        f'    & "{python}" -m unittest discover -s tests\n' in capsys.readouterr().out
+    )
+
+
 def test_init_extension_takes_an_id_for_any_directory(tmp_path: Path) -> None:
     project = tmp_path / "My Notes"
     project.mkdir()  # empty is as good as new

@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from .. import events
-from ..approvals import Approval, _Suspension
+from ..approvals import Approval, ApprovalChannel, Verdict, _Suspension
 from ..checkpointer import CheckpointOptions
 from ..exceptions import RunSuspended
 from ..log_config import CURRENT_AGENT
@@ -126,6 +126,17 @@ NOT_APPROVED_FOR_MESSAGE = "a new message arrived before anyone answered"
 
 # Who settled a waiting approval when no person did.
 _SettledBy = Literal["policy", "stop", "message"]
+
+# How long the agent's approval_handler may take to review a request before
+# its card goes out anyway (seconds): long enough for a model call.
+REVIEW_TIMEOUT = 10.0
+
+
+def _by_mode(verdict: Verdict) -> Approval:
+    """The answer a permission mode gives a request it no longer asks about."""
+    if verdict.action == "allow":
+        return Approval(True)
+    return Approval(False, verdict.reason or "denied by the permission mode")
 
 
 @dataclass(frozen=True)
@@ -636,12 +647,8 @@ class RunController:
             or not self.deps.approvals.claim(self.session_id, call_id)
         ):
             return
-        allowed = verdict.action == "allow"
         self._settled_by = (asked.request, "policy")
-        reason = "" if allowed else verdict.reason or "denied by the permission mode"
-        await self.deps.approvals.resolve(
-            self.session_id, call_id, Approval(allowed, reason)
-        )
+        await self.deps.approvals.resolve(self.session_id, call_id, _by_mode(verdict))
 
     def _set_status(self, status: LiveStatus) -> None:
         """Change the live status and say so on ``/api/events``: a chat's page
@@ -663,6 +670,157 @@ class RunController:
         if owner == self.session_id or owner_agent is None:
             owner_agent = self.agent_name  # its own approvals
         return agent_grant_context(owner_agent, self.agent)
+
+    async def _answer_approval(
+        self, ev: events.ApprovalRequired, approvals: ApprovalChannel
+    ) -> None:
+        """Settle ``ev`` here, or put it to a person on a card and wait.
+
+        In order: a resume's answer to the card it was suspended on; then,
+        once the lookups below are done, a stop or send now; remembered
+        approvals; the agent's ``approval_handler`` as a reviewer, whose yes
+        approves this one call; else the card. The chat's permission mode
+        may switch (``RunSupervisor.retune``) during any await here, before
+        there is a card for ``recheck_pending`` to judge again: then what was
+        looked up or advised under the old mode is dropped, and the request
+        is judged again until the mode holds still.
+        """
+        answer = self._answers.pop(ev.call.id, None)
+        if answer is not None:
+            # The card this run was suspended on, answered while it waited:
+            # asked again by the resume (core judges a dangling call afresh),
+            # settled here, before any reviewer.
+            if answer.approved:
+                ev.approve()
+            else:
+                ev.reject(answer.reason)
+            await self._settled(
+                ev, ApprovalResolved(ev.call.id, answer.approved, "user", answer.reason)
+            )
+            return
+        binding = self.binding
+        granted = await self._granted(ev)
+        reviewed = False
+        if (
+            not granted
+            and self.agent.approval_handler is not None
+            and self.binding is binding
+            and not self.cancel.is_cancelled
+            and not self.mailbox._interrupting()
+        ):
+            reviewed = await self._reviewed(ev)
+        verdict = None
+        while True:
+            if not approvals.is_pending(ev.call.id):
+                return  # settled meanwhile, out of band: nothing to say
+            if self.cancel.is_cancelled:
+                # A stop landed during the lookups, before the approval was
+                # registered for ``deny_pending`` to find: answer it here or
+                # the run parks forever. First: a stopped call is neither
+                # remembered nor left for a newer message — nor judged again.
+                ev.reject("the run was cancelled")
+                return
+            if self.mailbox._interrupting():
+                # Send now came before the card or during the lookups: the
+                # call will not run, granted or not, so nobody is asked.
+                ev.reject(NOT_APPROVED_FOR_MESSAGE)
+                await self._settled(
+                    ev,
+                    ApprovalResolved(
+                        ev.call.id,
+                        False,
+                        "cancel",
+                        NOT_APPROVED_FOR_MESSAGE,
+                        superseded=True,
+                    ),
+                )
+                return
+            if self.binding is binding:
+                break
+            binding, granted, reviewed = self.binding, False, False
+            verdict = await ev.recheck()
+        if verdict is not None:
+            if verdict.action != "ask":
+                decided = _by_mode(verdict)
+                approvals.resolve(ev.call.id, decided)
+                await self._settled(
+                    ev,
+                    ApprovalResolved(
+                        ev.call.id, decided.approved, "policy", decided.reason
+                    ),
+                )
+                return
+            # Asked as the new mode asks: its reason, its scopes to remember.
+            ev = replace(ev, reason=verdict.reason, scopes=verdict.scopes)
+        if granted:
+            # Remembered: answer it here and publish a note in the card's
+            # place. Never for a deny — a verdict with a scope is an ask by
+            # construction.
+            ev.approve()
+            await self._settled(ev, ApprovalAsked(ev, granted=True))
+            return
+        if reviewed:
+            # This call only: nothing is remembered, and no card went out.
+            ev.approve()
+            await self._settled(ev, ApprovalResolved(ev.call.id, True, "reviewer"))
+            return
+        # The awaiter is THIS task, not the HTTP request, so a detach can't
+        # release it. The card goes out with its deadline and is settled by a
+        # frame naming who decided — or, left unanswered, said to wait while
+        # the run suspends.
+        after = self.deps.suspend_after
+        asked = ApprovalAsked(
+            ev, expires_at=None if after is None else time.time() + after
+        )
+        self._publish_frame(asked)
+        self.pending_approval = asked
+        self._set_status("blocked_on_approval")
+        try:
+            resolved = await self._await_approval(ev)
+        finally:
+            self.pending_approval = None
+            self._set_status("running")
+        if resolved is None:
+            self._suspended = asked
+            self._publish_frame(Suspended(ev.call.id))
+        else:
+            await self._settled(ev, resolved)
+
+    async def _reviewed(self, ev: events.ApprovalRequired) -> bool:
+        """Whether the agent's ``approval_handler``, asked first
+        (``ev.review()``), approves ``ev``. Waits at most
+        :data:`REVIEW_TIMEOUT`, and a stop or send now ends the wait at
+        once. A late answer is dropped: the review settles nothing itself.
+        A sync handler runs inline, as core runs it, so the limit holds only
+        for an async one."""
+        loop = asyncio.get_running_loop()
+        review = asyncio.ensure_future(ev.review())
+        woken: asyncio.Future[None] = loop.create_future()
+
+        def wake() -> None:
+            if not woken.done():
+                woken.set_result(None)
+
+        def on_signal() -> None:  # any thread; may come after the wait
+            with contextlib.suppress(RuntimeError):  # the loop has closed
+                loop.call_soon_threadsafe(wake)
+
+        unregister = self.cancel._on_cancel(on_signal)
+        unwake = self.mailbox._on_interrupt(on_signal)
+        try:
+            done, _ = await asyncio.wait(
+                (review, woken),
+                timeout=REVIEW_TIMEOUT,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            unregister()
+            unwake()
+            review.cancel()
+            woken.cancel()
+        if review not in done or review.cancelled() or review.exception():
+            return False
+        return review.result() == "allow"
 
     async def _granted(self, ev: events.ApprovalRequired) -> bool:
         """Whether remembered approvals cover every one of ``ev.scopes``."""
@@ -1293,82 +1451,12 @@ class RunController:
                         # finishing in the background can't store first.
                         await asyncio.shield(self._frozen)
                     if isinstance(ev, events.ApprovalRequired):
-                        if not self.await_approvals:
-                            # Left undecided, the call goes to the agent's
-                            # approval_handler, else is denied.
-                            continue
-                        answer = self._answers.pop(ev.call.id, None)
-                        if answer is not None:
-                            # The card this run was suspended on, answered
-                            # while it waited: asked again by the resume (core
-                            # judges a dangling call afresh), settled here.
-                            if answer.approved:
-                                ev.approve()
-                            else:
-                                ev.reject(answer.reason)
-                            await self._settled(
-                                ev,
-                                ApprovalResolved(
-                                    ev.call.id, answer.approved, "user", answer.reason
-                                ),
-                            )
-                            continue
-                        granted = await self._granted(ev)
-                        if self.cancel.is_cancelled:
-                            # A stop landed during the grant lookup, before the
-                            # approval was registered for ``deny_pending`` to
-                            # find: answer it here or the run parks forever.
-                            # First: a stopped call is neither remembered nor
-                            # left for a newer message.
-                            ev.reject("the run was cancelled")
-                            continue
-                        if self.mailbox._interrupting():
-                            # Send now came before the card or during the
-                            # lookup: the call will not run, granted or not,
-                            # so nobody is asked about it.
-                            ev.reject(NOT_APPROVED_FOR_MESSAGE)
-                            await self._settled(
-                                ev,
-                                ApprovalResolved(
-                                    ev.call.id,
-                                    False,
-                                    "cancel",
-                                    NOT_APPROVED_FOR_MESSAGE,
-                                    superseded=True,
-                                ),
-                            )
-                            continue
-                        if granted:
-                            # Remembered: answer it here and publish a note in
-                            # the card's place. Never for a deny — a verdict
-                            # with a scope is an ask by construction.
-                            ev.approve()
-                            await self._settled(ev, ApprovalAsked(ev, granted=True))
-                            continue
-                        # The loop gates on the consumer: do not advance the
-                        # iterator until the decision lands. The awaiter is
-                        # THIS task, not the HTTP request, so a detach can't
-                        # release it. The card goes out with its deadline and
-                        # is settled by a frame naming who decided — or, left
-                        # unanswered, said to wait while the run suspends.
-                        after = self.deps.suspend_after
-                        asked = ApprovalAsked(
-                            ev,
-                            expires_at=None if after is None else time.time() + after,
-                        )
-                        self._publish_frame(asked)
-                        self.pending_approval = asked
-                        self._set_status("blocked_on_approval")
-                        try:
-                            resolved = await self._await_approval(ev)
-                        finally:
-                            self.pending_approval = None
-                            self._set_status("running")
-                        if resolved is None:
-                            self._suspended = asked
-                            self._publish_frame(Suspended(ev.call.id))
-                        else:
-                            await self._settled(ev, resolved)
+                        # The loop gates on the consumer: the iterator does
+                        # not advance until the request is settled here.
+                        # Without someone to ask (a blocking /api/chat), it
+                        # goes to the agent's approval_handler, else is denied.
+                        if self.await_approvals:
+                            await self._answer_approval(ev, handle.approvals)
                         continue
                     if isinstance(ev, events.RunFailed):
                         error_seen = True

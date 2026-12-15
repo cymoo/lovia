@@ -599,6 +599,25 @@ async def test_an_approval_is_denied(
     assert len(chat_app.cards("denied")) == 1
 
 
+async def test_an_approval_the_reviewer_gave_sends_no_card(
+    connect: Any, chat_app: App, script: list[Any], until: Until
+) -> None:
+    async def review(request: Any, ctx: Any) -> str:
+        return "allow"
+
+    served, bridge = await connect(
+        customize=lambda agent: agent.clone(approval_handler=review)
+    )
+    (served.workspace / "build").mkdir()
+    script += [RM, text("removed")]
+    bridge.receive(PEER, "clean up")
+    await until(lambda: chat_app.texts() == ["removed"])
+    assert not (served.workspace / "build").exists()
+    # Nothing to answer, and nothing sent and taken back.
+    assert [o for o in chat_app.sent if isinstance(o, Ask)] == []
+    assert bridge.asks(PEER) == []
+
+
 async def test_a_question_is_answered_by_an_option_or_the_next_reply(
     connect: Any, chat_app: App, script: list[Any], until: Until
 ) -> None:

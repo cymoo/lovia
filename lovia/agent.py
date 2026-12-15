@@ -55,15 +55,18 @@ InstructionsFn = Callable[["RunContext[Any]"], "str | Awaitable[str]"]
 
 # A programmatic approval decision: ``True``/``"allow"`` permits the call,
 # ``False``/``"deny"`` blocks it, ``Approval(False, reason)`` blocks it and
-# tells the model why, and ``"ask"`` defers to the streaming consumer (the
-# call is denied if nobody resolves it — fail closed).
+# tells the model why, and ``"ask"`` makes no decision: whoever asked goes on
+# with its own approval flow, and with no other approver the call is denied
+# (fail closed).
 ApprovalDecision = Union[bool, Decision, Approval]
 
 # A programmatic approval handler consulted for tools whose permission
 # verdict is ``ask``. Receives the pending ``ApprovalRequired`` event (the
 # call plus the verdict's ``reason`` / ``scopes``) and the live run context,
 # like hooks and guardrails. May be sync or async (the runner awaits the
-# result either way).
+# result either way). A consumer may ask it first, for advice only
+# (``ApprovalRequired.review``), on a copy of the request that settles
+# nothing.
 ApprovalHandler = Callable[
     ["ApprovalRequired", "RunContext[Any]"],
     "ApprovalDecision | Awaitable[ApprovalDecision]",
@@ -160,9 +163,13 @@ class Agent(Generic[TDeps]):
     """Programmatic answer to a tool's ``ask`` verdict, called as
     ``handler(request, ctx)`` with the pending ``ApprovalRequired`` event:
     return ``True``/``"allow"`` to permit, ``False``/``"deny"`` or
-    ``Approval(False, reason)`` to block, ``"ask"`` to defer to the streaming
-    consumer. With ``None``, the streaming consumer decides — and an
-    unresolved request is denied, so runs never hang."""
+    ``Approval(False, reason)`` to block, ``"ask"`` to make no decision (the
+    asker goes on with its own approval flow; with no other approver the call
+    is denied). Called once per request: after the streaming consumer left it
+    undecided, or by the consumer itself through
+    :meth:`~lovia.events.ApprovalRequired.review`. With ``None``, the
+    streaming consumer decides — and an unresolved request is denied, so runs
+    never hang."""
 
     input_guardrails: list["InputGuardrail"] = field(default_factory=list)
     """Checks called as ``fn(message, ctx)`` for each ``user`` message before

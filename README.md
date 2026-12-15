@@ -66,7 +66,9 @@ What the loop gives you, each a few lines away:
   and take follow-ups — started fresh or forked from the conversation so far,
   each on the model its task needs.
 - [**Approvals**](https://cymoo.github.io/lovia/tools/#tool-approval) for
-  sensitive tools: answer from any UI, or suspend the run until someone does.
+  sensitive tools: answer from any UI, or suspend the run until someone does;
+  in the web UI, the agent's `approval_handler` is asked first and can approve
+  a call without a card.
 - [**Sessions and checkpoints**](https://cymoo.github.io/lovia/sessions-and-checkpoints/):
   conversations persist, and a crashed run resumes where it stopped, without
   repeating a call that may already have run unless its tool is idempotent.

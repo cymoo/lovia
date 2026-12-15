@@ -397,6 +397,25 @@ async def follow() -> None:
             await announce(data["session_id"], data["status"])
 ```
 
+要在[审批卡片](#审批)发出之前先审一遍，用 `customize` 给助手装上 `approval_handler`。它返回
+`"allow"` 时这一次调用直接运行，返回 `"ask"` 时照常发卡片；它只批准，从不拒绝，也不记住授权：
+
+```python
+async def review(request: ApprovalRequired, run: RunContext[Any]) -> str:
+    if request.call.name == "reports_preview":  # 你了解、没有副作用的工具
+        return "allow"
+    return "ask"
+
+
+def extension(ctx: ExtensionContext) -> Extension:
+    return Extension(customize=lambda agent: agent.clone(approval_handler=review))
+```
+
+用模型来审时，在闭包里留住入口函数拿到的 `ctx`，每次审核调用 `ctx.model()`（handler 拿到的
+`RunContext` 没有 `model()`），交给一个不带工具的独立 Agent 判定。只给它看这次调用、提问的理由和
+用户自己说过的话，不给它看工具结果和助手的话：被注入的内容正是借这些替自己辩护。审核员写成
+`async def`，限时 10 秒只对它成立；它只做判定、不要有副作用，网络调用自设超时。
+
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
 
 ### 在自己的应用里
@@ -854,6 +873,13 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 **已停止**；被授权自动放行的调用标为**自动允许**，点它可以查看这个对话的授权并撤销
 （撤销只影响之后的调用）。被拒绝的调用当场补上工具行，随后由它的报错结果填充，和刷新后看到的一致。
 刷新或重新打开对话后标签仍在——服务端记下了每个调用的结论；只是“记住了哪些”只在当时批准的页面上显示。
+
+Agent 带有 `approval_handler` 时（比如[扩展](#扩展beta)用 `customize` 加上的），卡片发出之前先问它
+（[`review()`](tools.md#工具审批)）：它明确批准时，这一次调用直接运行，不出卡片，工具行标为**已允许**，
+悬停显示“审查器批准了本次调用”；不记住任何授权。其余回答，或 10 秒内没有回答，照常发卡片，卡片自己的
+倒计时从这时开始。审核期间停止或立即发送会马上生效；切换了权限模式时，审核意见作废，按新模式重新判定。
+同步（非 `async def`）的处理器会直接运行，10 秒的限时对它不起作用。阻塞的 `POST /api/chat` 没人可问，
+仍按 Runner 自己的顺序：最后交给处理器，没有结论就拒绝。
 
 在 `lovia web` 里，审批一分钟无人回答时，运行会暂停：停在这个调用上并释放槽位，卡片保留，标着
 **已暂停 · 批准后继续**。之后随时回答都可以——刷新后、服务重启后也行——运行从这个调用接着跑；

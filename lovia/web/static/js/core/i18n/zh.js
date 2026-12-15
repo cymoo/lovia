@@ -269,6 +269,7 @@ export const ZH = {
   'approval.timeout': '超时 {n} 秒',
   'approval.background': '后台运行',
   'approval.byMode': '切换权限模式后，由新模式决定',
+  'approval.byReviewer': '审查器批准了本次调用',
   'grants.title': '已允许的规则',
   'grants.hint': '勾选“总是允许”记下的范围，只在这个对话里生效。撤销只影响之后的调用。',
   'grants.empty': '这个对话还没有记住任何授权。',

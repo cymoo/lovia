@@ -375,7 +375,8 @@ result = await handle.result()
 1. 流式消费者调用 `event.approve()` 或 `event.reject(reason)`。理由会以
    `Tool refund was not approved: <理由>` 的形式到达模型，让它换做法而不是重试。
 2. Agent 的 `approval_handler(request, ctx)`——参数是待决的 `ApprovalRequired`——返回
-   `True` / `"allow"`、`False` / `"deny"`、`Approval(False, reason)`，或 `"ask"` 交给消费者。
+   `True` / `"allow"`、`False` / `"deny"`、`Approval(False, reason)`，或 `"ask"`：本处理器不作决定。
+   每个请求只调用它一次：在这里，或者更早，由先用它审核的消费者调用（见下文）。
 3. 没有任何一方决定时拒绝调用；审批始终 fail closed。
 
 如果决定来自 Web 端点、机器人或另一个异步任务，可使用 `RunHandle` 的带外通道：
@@ -393,6 +394,25 @@ handle.approvals.release(decision=False)  # 拒绝所有仍在等待的调用
 消费者在请求等待期间改了权限（比如服务层切换了对话的模式）时，可以让它重新判定：`await request.recheck()`
 用调用的参数再跑一次工具自己的检查，返回新的 `Verdict`——`allow` 或 `deny` 可以用 `approve()` / `reject()`
 结算，`ask` 表示仍需人来决定。
+
+有自己审批流程的消费者（聊天页面、机器人、命令行程序）可以在给人看任何东西之前，先问一下 Agent 的
+`approval_handler`：`await request.review()` 返回 `"allow"`（批准这一次调用）或 `"ask"`（继续自己的流程）。
+它只给建议，不结算任何东西，之后照常调用 `approve()` 或去问人：
+
+```python
+async for event in handle:
+    if isinstance(event, events.ApprovalRequired):
+        if await event.review() == "allow":
+            event.approve()
+        else:
+            await show_my_card(event)  # approve() / reject() / suspend()
+```
+
+处理器拿到的是这个 run 自己的上下文，以及一份不带通道的请求副本：在副本上调用 `approve()`、`reject()`
+或 `suspend()` 会报错。只有明确的批准才是 `"allow"`——`True`、`"allow"`，或表示批准的 `Approval`；
+拒绝、`"ask"`、非法值、异常、没有处理器，一律是 `"ask"`。审核过的请求不会再交给处理器：没人结算时按默认规则拒绝。
+审核员只做判定、不要有副作用，调用外部服务时自设超时；`lovia web` 对 `async def` 审核员最多等 10 秒，
+之后照样发卡片（见[审批](web-ui.md#审批)）。
 
 “记住批准”（“本对话中总是允许 `git push`”）是消费者的事，以 `request.scopes` 为键；
 程序化版本就是五行 `approval_handler`：

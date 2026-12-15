@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from .transcript import TranscriptEntry
 from .messages import ToolCall, Usage
@@ -289,10 +289,13 @@ class ApprovalRequired(ToolEvent):
     callers can resolve by ``ToolCall.id`` via the
     :class:`~lovia.approvals.ApprovalChannel` accessible from
     :attr:`RunHandle.approvals`. Setting ``Agent.approval_handler`` provides
-    a programmatic policy as a third option.
+    a programmatic policy as a third option. A consumer with an approval
+    flow of its own can first ask that handler for advice with
+    :meth:`review`.
 
     If none of those paths resolve the request, the runner defaults to
-    **deny** so the run cannot hang.
+    **deny** so the run cannot hang. Resolve or suspend the request before
+    pulling the stream again.
 
     While the stream is suspended at this event, other tool calls of the same
     turn may still be executing; their events are delivered after the
@@ -310,6 +313,32 @@ class ApprovalRequired(ToolEvent):
     _judge: "Callable[[], Verdict | Awaitable[Verdict]] | None" = field(
         default=None, repr=False
     )
+    # The agent's approval_handler on a detached copy of this request, bound
+    # by the runner when the agent has one.
+    _review: "Callable[[], Awaitable[Literal['allow', 'ask']]] | None" = field(
+        default=None, repr=False
+    )
+
+    async def review(self) -> "Literal['allow', 'ask']":
+        """Ask the agent's ``approval_handler`` about this request, for advice
+        only: ``"allow"`` means approve this one call, ``"ask"`` leave it to
+        a person. Settles nothing — the caller then calls :meth:`approve`, or
+        asks in its own way.
+
+        The handler gets the run's context and a copy of the request with no
+        channel: calling ``approve()``, ``reject()`` or ``suspend()`` on it
+        raises. Only an explicit yes (``True``, ``"allow"``, an ``Approval``
+        that approves) is ``"allow"``; a denial, ``"ask"``, an invalid
+        answer, an error, or no handler at all is ``"ask"``. The handler is
+        asked once per request: a later or concurrent ``review()`` (a hook's
+        and the consumer's, say) gets the same answer, and the runner does
+        not ask it again — left unresolved, the request is denied."""
+        if self._review is None:
+            return "ask"
+        try:
+            return await self._review()
+        except Exception:  # noqa: BLE001 — advice only: a person decides
+            return "ask"
 
     async def recheck(self) -> "Verdict":
         """Judge the call again by its tool's permission, as things stand
@@ -352,8 +381,9 @@ class ApprovalRequired(ToolEvent):
     def _require_channel(self) -> "ApprovalChannel":
         if self._channel is None:
             raise RuntimeError(
-                "ApprovalRequired event has no channel attached. "
-                "This event was likely constructed outside the runner."
+                "ApprovalRequired event has no channel attached. It was built "
+                "outside the runner, or is the copy review() hands an "
+                "approval_handler, which only advises."
             )
         return self._channel
 

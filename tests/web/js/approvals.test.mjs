@@ -132,6 +132,8 @@ test('a frame settles the request by who decided', () => {
   assert.equal(approvalOutcome({ approved: true, cause: 'policy' }), 'approve');
   assert.equal(approvalOutcome({ approved: false, cause: 'policy' }), 'deny');
   assert.match(outcomeText('cancel'), /stopped/);
+  // The agent's reviewer approved it before anyone was asked.
+  assert.equal(approvalOutcome({ approved: true, cause: 'reviewer' }), 'approve');
 });
 
 test('the badge names the outcome; only a call that ran gets its own row', () => {
@@ -162,6 +164,13 @@ test('a kept outcome reads as the badge the live page drew', () => {
     'Not run: a new message came first',
   );
   assert.match(rec('deny', { cause: 'policy' }).title, /permission mode/);
+  // Approved, but not by you: the tooltip names who.
+  assert.deepEqual(rec('approve', { cause: 'reviewer' }), {
+    name: 'shell',
+    arguments: null,
+    outcome: 'approve',
+    title: 'The reviewer approved this call',
+  });
   assert.match(rec('auto', { scopes: ['shell:git push'] }).title, /git push.*allowed/);
   assert.match(rec('auto').title, /^shell is allowed/);
 });

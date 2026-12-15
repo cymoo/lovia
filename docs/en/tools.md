@@ -443,7 +443,9 @@ this order:
    of retrying.
 2. The Agent's `approval_handler(request, ctx)` — called with the pending
    `ApprovalRequired` — returns `True` / `"allow"`, `False` / `"deny"`,
-   `Approval(False, reason)`, or `"ask"` to defer to the consumer.
+   `Approval(False, reason)`, or `"ask"`: this handler makes no decision.
+   It is called once per request — here, or earlier by a consumer that
+   reviews with it (below).
 3. If nobody decides, the call is denied. Approval always fails closed.
 
 For a web endpoint, bot, or another task, use the Run Handle's out-of-band
@@ -465,6 +467,31 @@ layer switching a conversation's mode) can ask for it to be judged again:
 `await request.recheck()` runs the tool's own check with the call's
 arguments and returns a fresh `Verdict` — `allow` or `deny` to settle with
 `approve()` / `reject()`, `ask` if a person still has to decide.
+
+A consumer with an approval flow of its own (a chat page, a bot, a command
+line) can ask the Agent's `approval_handler` first, before it shows a person
+anything: `await request.review()` returns `"allow"` (approve this one call)
+or `"ask"` (go on with your own flow). It is advice only — it settles nothing,
+so call `approve()` or ask as usual:
+
+```python
+async for event in handle:
+    if isinstance(event, events.ApprovalRequired):
+        if await event.review() == "allow":
+            event.approve()
+        else:
+            await show_my_card(event)  # approve() / reject() / suspend()
+```
+
+The handler gets the run's own context and a copy of the request that has
+no channel: calling `approve()`, `reject()` or `suspend()` on it raises.
+Only an explicit yes is `"allow"` — `True`, `"allow"`, or an `Approval` that
+approves; a denial, `"ask"`, an invalid answer, an error, or no handler at
+all is `"ask"`. A reviewed request is not handed to the handler again: left
+unresolved, it is denied. A reviewer should only judge — no side effects —
+and set its own timeouts on anything it calls; `lovia web` waits 10 seconds
+for an `async def` one before it shows the card anyway
+([Approvals](web-ui.md#approvals)).
 
 Remembering approvals ("always allow `git push` in this chat") is the
 consumer's job, keyed by `request.scopes`; a programmatic version is a

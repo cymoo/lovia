@@ -29,11 +29,12 @@ batch that reuses an id runs serially, so its results pair as requested).
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import logging
 from dataclasses import dataclass, field, replace
-from typing import Any, AsyncGenerator, AsyncIterator
+from typing import TYPE_CHECKING, Any, AsyncGenerator, AsyncIterator, Literal
 
 from .. import events
 from ..approvals import (
@@ -59,6 +60,9 @@ from ..tools.base import (
 )
 from ..tracing import Tracer, tool_call_span
 from ..transcript import ToolCallEntry, ToolResultEntry
+
+if TYPE_CHECKING:
+    from ..agent import ApprovalHandler
 
 logger = logging.getLogger(__name__)
 
@@ -338,8 +342,24 @@ class ToolCallProcessor:
         if verdict.action == "ask":
             # Fail-closed approval. Resolution order: the streaming consumer
             # (while suspended at the ApprovalRequired yield, or out-of-band
-            # via the channel), then ``agent.approval_handler``, then deny.
+            # via the channel), then ``agent.approval_handler`` (unless the
+            # consumer already asked it, by ``review()``), then deny.
             fut = self.approvals.register(call.id)
+            handler = state.agent.approval_handler
+            reviewing: asyncio.Task[Literal["allow", "ask"]] | None = None
+
+            async def review() -> Literal["allow", "ask"]:
+                # Asked once per request: every review() (a hook's, the
+                # consumer's, at once or later) awaits the first one's answer,
+                # and the fallback below does not ask the handler again.
+                # Shielded: one caller giving up does not cancel the others'.
+                nonlocal reviewing
+                if reviewing is None:
+                    reviewing = asyncio.ensure_future(
+                        self._review(handler, call, verdict, state)
+                    )
+                return await asyncio.shield(reviewing)
+
             request = events.ApprovalRequired(
                 call=call,
                 reason=verdict.reason,
@@ -348,14 +368,17 @@ class ToolCallProcessor:
                 # The same check, for a consumer that changes the permissions
                 # while the request waits (ApprovalRequired.recheck).
                 _judge=judge,
+                _review=review if handler is not None else None,
             )
-            yield request
-            handler = state.agent.approval_handler
-            if handler is not None and not fut.done():
+            try:
+                yield request
+            finally:
+                if reviewing is not None:
+                    # The consumer moved on: a review still going is moot.
+                    reviewing.cancel()
+            if handler is not None and reviewing is None and not fut.done():
                 try:
-                    decision = handler(request, state.run_ctx)
-                    if inspect.isawaitable(decision):
-                        decision = await decision
+                    decision = await _consult(handler, request, state)
                 except Exception as exc:
                     # ``Runner.run`` callers never see events, so the log is the
                     # only durable signal that the handler failed (and the call
@@ -368,7 +391,9 @@ class ToolCallProcessor:
                     )
                     yield events.ToolCallFailed(error=exc, call=call)
                     decision = Approval(False, "the approval handler failed")
-                self._apply_handler_decision(call.id, decision)
+                answer = _as_decision(decision)
+                if answer is not None:
+                    self.approvals.resolve(call.id, answer)
             if not fut.done():
                 # Nobody decided — deny so the run cannot hang.
                 self.approvals.reject(call.id, reason="no approver available")
@@ -619,24 +644,70 @@ class ToolCallProcessor:
             call=call, result=err, is_error=True, output=err
         )
 
-    def _apply_handler_decision(self, call_id: str, decision: object) -> None:
-        # The declared ``ApprovalDecision`` contract: ``bool``, ``"allow"`` /
-        # ``"deny"`` / ``"ask"``, or an ``Approval``. ``"ask"`` defers to the
-        # default-deny check; anything unrecognized resolves to deny with a
-        # reason, matching the run's fail-closed posture.
-        if isinstance(decision, (bool, Approval)):
-            self.approvals.resolve(call_id, decision)
-            return
-        if isinstance(decision, str):
-            token = decision.strip().lower()
-            if token == "ask":
-                return
-            if token in ("allow", "deny"):
-                self.approvals.resolve(call_id, token == "allow")
-                return
-        self.approvals.reject(
-            call_id, reason="the approval handler returned an invalid decision"
+    async def _review(
+        self,
+        handler: "ApprovalHandler | None",
+        call: ToolCall,
+        verdict: Verdict,
+        state: RunState,
+    ) -> Literal["allow", "ask"]:
+        """The handler's advice on ``call`` (``ApprovalRequired.review``). It
+        sees a copy of the request with no channel, so it can settle nothing:
+        whoever asked decides. Only an explicit approval is ``"allow"``."""
+        if handler is None:
+            return "ask"
+        view = events.ApprovalRequired(
+            call=replace(call), reason=verdict.reason, scopes=verdict.scopes
         )
+        try:
+            decision = await _consult(handler, view, state)
+        except Exception as exc:
+            logger.warning(
+                "approval_handler.error: call_id=%s, on review (%s: %s)",
+                call.id,
+                type(exc).__name__,
+                exc,
+            )
+            return "ask"
+        answer = _as_decision(decision)
+        if answer is _INVALID_DECISION:
+            logger.warning(
+                "approval_handler.invalid: call_id=%s, on review (%s)",
+                call.id,
+                truncate_repr(decision),
+            )
+        return "allow" if answer is not None and answer.approved is True else "ask"
+
+
+async def _consult(
+    handler: "ApprovalHandler", request: events.ApprovalRequired, state: RunState
+) -> object:
+    decision = handler(request, state.run_ctx)
+    if inspect.isawaitable(decision):
+        decision = await decision
+    return decision
+
+
+def _as_decision(decision: object) -> Approval | None:
+    """A handler's answer as an approval, None for ``"ask"`` (no decision).
+    The declared ``ApprovalDecision`` contract: ``bool``, ``"allow"`` /
+    ``"deny"`` / ``"ask"``, or an ``Approval``; anything else is a denial
+    with a reason, matching the run's fail-closed posture."""
+    if isinstance(decision, Approval):
+        # Not by truthiness: Approval("deny") must not approve.
+        return decision if isinstance(decision.approved, bool) else _INVALID_DECISION
+    if isinstance(decision, bool):
+        return Approval(decision)
+    if isinstance(decision, str):
+        token = decision.strip().lower()
+        if token == "ask":
+            return None
+        if token in ("allow", "deny"):
+            return Approval(token == "allow")
+    return _INVALID_DECISION
+
+
+_INVALID_DECISION = Approval(False, "the approval handler returned an invalid decision")
 
 
 def _with_reason(text: str, reason: str) -> str:

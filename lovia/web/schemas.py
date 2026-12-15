@@ -692,8 +692,9 @@ class ApprovalOut(BaseModel):
     # ``superseded``: denied by send now (cause ``cancel``), a new message
     # came first.
     outcome: Literal["approve", "deny", "cancel", "superseded", "auto"]
-    # The frame's ``cause``; null for ``auto``.
-    cause: Literal["user", "cancel", "policy"] | None = None
+    # The frame's ``cause``; null for ``auto``. ``reviewer``: the agent's
+    # approval_handler approved it before anyone was asked.
+    cause: Literal["user", "cancel", "policy", "reviewer"] | None = None
     # A person's reason for a denial; empty otherwise.
     reason: str = ""
     # What the request asked to be allowed (``["shell:git push"]``).

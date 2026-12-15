@@ -1,0 +1,6 @@
+[project]
+name = "lovia-test-flat"
+version = "0.2.0"
+
+[project.entry-points."lovia.web.extensions"]
+flat = "lovia_test_flat.app:extension"

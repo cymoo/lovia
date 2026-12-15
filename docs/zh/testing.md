@@ -44,7 +44,7 @@ async def test_calc_uses_the_tool():
 | `batch(("a", {...}), ("b", {...}))` | 同一轮请求多个调用，用来测试[并发执行](tools.md#并发执行与屏障) |
 
 脚本耗尽会抛 `AssertionError("ScriptedProvider ran out of canned responses")`，轮次数不对会明确失败，
-而不是卡住。
+而不是卡住。`provider.extend([...])` 把轮次加到脚本末尾：已经在跑的测试（一个服务、一段长对话）接下来就用它们回答。
 
 ## 断言 Agent 收到了哪些内容
 
@@ -63,6 +63,8 @@ assert "回答要简短。" in first_prompt[0].content
 `provider.calls[i]` 是第 *i* 轮输入的 chat 格式视图。它非常适合测试
 [动态指令](agents.md#编写指令)、[视图注入器](plugins.md#视图注入器为每轮添加临时内容)，以及
 [compaction](context.md) 行为，比如“被清理的结果确实已经离开 view 了吗？”。
+`provider.entries[i]` 是同一份输入、未经折叠的样子：provider 收到的[模型视图](concepts.md#运行记录与模型视图)里那个
+`TranscriptEntry` 列表，每条输入的 `origin`、内容片段和工具结果都原样保留。
 
 ## 按测试目标选择方法
 
@@ -72,6 +74,7 @@ assert "回答要简短。" in first_prompt[0].content
   [agent-as-tool](multi-agent.md) 子运行从自己的 agent provider 消费脚本；
   请给每个 agent 自己的 script。
 - **事件消费者 / UI**：脚本化一次运行并迭代 `Runner.stream(...)`；delta 按字符流出，消费者会看到实际的碎片化输出。
+- **`lovia web` 扩展**：`lovia.web.testing.serve_extension()` 从扩展的项目目录起一个真实服务，用你的脚本回答；见[测试扩展](web-ui.md#测试扩展)。
 - **行为质量**（“答得好吗？”）：脚本化回复测不出来。对真实模型多次采样，再用普通的
   断言或另一个 Agent 当评审给 `RunResult` 打分。
 - **在线冒烟测试**：加标记，默认跳过，按需运行。本仓库使用 `pytest -m live_provider`，

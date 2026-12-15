@@ -418,6 +418,36 @@ def extension(ctx: ExtensionContext) -> Extension:
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
 
+### 测试扩展
+
+`lovia.web.testing.serve_extension()` 直接从扩展的项目目录（有 `pyproject.toml` 的那个）起一个真实的 `lovia web`，监听 `127.0.0.1`，背后是[脚本模型](testing.md)。不用安装，也不依赖 pytest：
+
+```python
+from pathlib import Path
+
+from lovia.testing import ScriptedProvider, call, text
+from lovia.web.testing import serve_extension
+
+PROJECT = Path(__file__).parents[1]  # the directory with pyproject.toml
+
+
+async def test_a_note_is_kept(tmp_path: Path) -> None:
+    model = ScriptedProvider([call("notes_add", {"text": "buy milk"}), text("Noted.")])
+    async with serve_extension(PROJECT, model=model, root=tmp_path) as web:
+        res = await web.client.post("/api/chat", json={"message": "Note: buy milk"})
+        assert res.json()["output"] == "Noted."
+        notes = await web.client.get("/ext/notes/notes")
+        assert notes.json() == ["buy milk"]
+```
+
+- **拿到什么。** `web.client` 是已登录这个服务的 `httpx.AsyncClient`：[HTTP API](http-api.md) 和扩展的 `/ext/<id>/` 都能调，流式响应也能读。`web.url` 是它的地址，给浏览器用；自己传 `token=`，页面就能用 `?token=` 登录。`web.workspace` 是助手工作的目录，`web.data` 是扩展的 `ctx.data`。
+- **从源码加载。** 包从 `src/` 或 `pyproject.toml` 旁边导入；`pyproject.toml` 里要写明包名、版本和唯一的入口。如果会导入另一份同名的包（比如以前装过的），测试在执行它的任何代码之前就停下。
+- **所有调用共用一个模型。** `model` 回答助手、选了别的模型的对话，以及 `ctx.model()`。对话不生成标题，脚本里每一轮都是对话的。不给 `model` 时，运行在第一次调用模型时失败：测页面和路由足够了。
+- **独立的 home，离线。** 这个服务不读这台机器上 lovia 的任何东西：home、已安装的扩展、全局 skills、模型都不读，也不联网。扩展自己发出的外部请求由你替换。
+- **重启。** `root`（默认是临时目录，结束时删除）放 home 和工作区；用同一个 `root` 再进入一次，服务就带着上次留下的东西重新启动。`prepare(data)` 在扩展的入口函数之前运行，用来放好它启动时要读的东西（比如账号）。
+- **失败会抛出。** 扩展加载、挂载、定制助手或进入 lifespan 失败时，进入时就抛 `UserError`，写明是哪一步，原因串在后面。
+- 一个进程同一时间只跑一个这样的服务。`unittest.IsolatedAsyncioTestCase` 和 pytest 一样能用。
+
 ### 在自己的应用里
 
 [`default_app()`](web-server.md#三个入口) 自己不加载扩展，是 `lovia web` 在它外面加载的。自己写代码提供 `default_app()` 的应用，照同样三步做：

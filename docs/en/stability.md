@@ -126,8 +126,10 @@ These may change in any release:
 - Installable extensions, while they are in beta: `lovia.web.extensions`
   (`Extension`, `ExtensionContext`), the `lovia.web.extensions` entry point
   group, the `/ext/<id>/` paths, the `/api/extensions` routes, the
-  `<home>/extensions/` layout and `--no-extensions`; and `window.lovia.preact`,
-  which follows the page's Preact major.
+  `<home>/extensions/` and `<home>/dev-extensions/` layouts, `--no-extensions`
+  and their test server, `lovia.web.testing` (`serve_extension`,
+  `ServedExtension`); and `window.lovia.preact`, which follows the page's
+  Preact major.
 - [Chat bridges](web-bridges.md), while they are in beta: `lovia.web.bridge`
   (`Bridge`, `File`, `Folder`, `Text`, `Ask`, `Notice`, `Typing`) and the `bridge.json`
   it keeps.

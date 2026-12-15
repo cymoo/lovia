@@ -648,6 +648,59 @@ own timeouts on network calls.
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list)
 is a whole one: the assistant saves links with a tool, a page lists them.
 
+### Testing one
+
+`lovia.web.testing.serve_extension()` serves an extension straight from its
+project directory (the one with its `pyproject.toml`) on a real `lovia web`,
+listening on `127.0.0.1`, with a [scripted model](testing.md) behind it.
+Nothing needs installing, and it needs no pytest:
+
+```python
+from pathlib import Path
+
+from lovia.testing import ScriptedProvider, call, text
+from lovia.web.testing import serve_extension
+
+PROJECT = Path(__file__).parents[1]  # the directory with pyproject.toml
+
+
+async def test_a_note_is_kept(tmp_path: Path) -> None:
+    model = ScriptedProvider([call("notes_add", {"text": "buy milk"}), text("Noted.")])
+    async with serve_extension(PROJECT, model=model, root=tmp_path) as web:
+        res = await web.client.post("/api/chat", json={"message": "Note: buy milk"})
+        assert res.json()["output"] == "Noted."
+        notes = await web.client.get("/ext/notes/notes")
+        assert notes.json() == ["buy milk"]
+```
+
+- **What you get.** `web.client` is an `httpx.AsyncClient` signed in to the
+  server: the [HTTP API](http-api.md) and the extension's `/ext/<id>/`,
+  streams included. `web.url` is its address, for a browser; pass your own
+  `token=` to sign a page in with `?token=`. `web.workspace` is where the
+  assistant works, `web.data` the extension's `ctx.data`.
+- **The project, from source.** The package is imported from `src/` or from
+  beside `pyproject.toml`, which names it, its version and its one entry
+  point. Another copy of it that would be imported instead (an earlier
+  install, say) stops the test before any of its code runs.
+- **One model for every call.** `model` answers the assistant, a chat that
+  picks another model, and `ctx.model()`. Chats get no generated title, so
+  every turn of the script is the chat's. Without `model`, a run fails at its
+  first model call: enough to test pages and routes.
+- **Its own home, offline.** The server reads nothing of this machine's
+  lovia: not its home, its installed extensions, its global skills or its
+  models, and it asks nothing online. Outbound calls of the extension's own
+  are yours to replace.
+- **A restart.** `root` (a temporary directory by default, removed at the
+  end) holds the home and the workspace; enter again with the same `root`
+  and the server starts again with what the last one left. `prepare(data)`
+  runs before the extension's function, to put in place what it reads at
+  start (an account, say).
+- **Failures raise.** An extension that doesn't load, mount, customize the
+  assistant or enter its lifespan raises `UserError` on entry, naming the
+  stage, with the cause chained.
+- One such server per process at a time. `unittest.IsolatedAsyncioTestCase`
+  runs it as well as pytest does.
+
 ### In an app of your own
 
 [`default_app()`](web-server.md#three-ways-in) loads no extension by

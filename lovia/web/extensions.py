@@ -15,6 +15,11 @@ across updates) and ``extension.json`` (where it came from, and which
 updating and removing change the disk only: the running process keeps what
 it loaded until it restarts.
 
+One can also be loaded from its project's source, uninstalled
+(:meth:`Extensions.load_project`, which ``lovia.web.testing`` serves): the
+same factory call, checks and mounting, its data in
+``<home>/dev-extensions/<id>/``.
+
 Design: ``docs/design/web-installable-extensions.md``.
 """
 
@@ -79,6 +84,8 @@ _META = "extension.json"
 _REMOVED = ".removed"
 #: Where an extension installed before ``site-<n>/`` has its code.
 _LEGACY = "site"
+#: Beside ``extensions/`` in a home: the data of each loaded from source.
+_DEV = "dev-extensions"
 _TIMEOUT = 600.0
 _GITHUB = re.compile(
     r"https://github\.com/(?P<repo>[\w.-]+/[\w.-]+?)(?:\.git)?"
@@ -186,6 +193,12 @@ class _Loaded:
     error: str | None = None
     #: By agent name: the assistant and its child are customized apart.
     customize_errors: dict[str, str] = field(default_factory=dict)
+    #: The exception behind the last failure, for a test to chain.
+    cause: BaseException | None = None
+    #: Its ``ctx.data``, once there is one.
+    data: Path | None = None
+    #: Loaded from a project directory's source, not from an install.
+    from_source: bool = False
 
     def problem(self) -> str | None:
         if self.error is not None:
@@ -195,6 +208,7 @@ class _Loaded:
     def fail(self, where: str, exc: BaseException) -> str:
         said = f"{where}: {type(exc).__name__}: {exc}"
         log.error("extension %s: %s", self.id, said, exc_info=exc)
+        self.cause = exc
         return said
 
 
@@ -400,6 +414,115 @@ def _check_id(name: str) -> None:
         )
 
 
+@dataclass(frozen=True)
+class _Project:
+    """An extension's project directory, as its ``pyproject.toml`` says,
+    read without building or importing anything."""
+
+    entry_point: EntryPoint
+    version: str
+    description: str
+    #: What its package imports from: ``src/``, or the directory itself.
+    source: Path
+
+    @property
+    def id(self) -> str:
+        return self.entry_point.name
+
+    @property
+    def package(self) -> str:
+        return self.entry_point.module.split(".")[0]
+
+
+def _read_project(directory: Path) -> _Project:
+    """The extension of the project at ``directory``: its static name,
+    version and one entry point, and where its package is (``src/`` or flat).
+    Raises :class:`UserError` for what it can't read without a build."""
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:  # pragma: no cover - Python 3.10
+        import tomli as tomllib
+
+    directory = Path(directory).expanduser().resolve()
+    path = directory / "pyproject.toml"
+    try:
+        project = tomllib.loads(path.read_text("utf-8")).get("project")
+    except FileNotFoundError:
+        raise UserError(
+            f"no pyproject.toml in {directory}",
+            hint="give the extension's project directory, the one with its "
+            "pyproject.toml",
+        ) from None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise UserError(f"cannot read {path}: {exc}") from exc
+    project = project if isinstance(project, dict) else {}
+    named = all(isinstance(project.get(key), str) for key in ("name", "version"))
+    if not named or {"name", "version"} & set(project.get("dynamic") or ()):
+        raise UserError(
+            f"{path} has no static [project] name and version",
+            hint="write both in [project]; a project whose metadata is built "
+            "(dynamic) is tested from its wheel, installed",
+        )
+    groups = project.get("entry-points")
+    group = groups.get(GROUP) if isinstance(groups, dict) else None
+    found = list(group.items()) if isinstance(group, dict) else []
+    if len(found) != 1 or not all(isinstance(v, str) for _, v in found):
+        raise UserError(
+            f"not a lovia extension: {path} "
+            + ("declares several" if found else "declares none"),
+            hint=f'an extension has one entry point, in [project.entry-points."{GROUP}"]',
+        )
+    name, value = found[0]
+    _check_id(name)
+    entry_point = EntryPoint(name=name, value=value.strip(), group=GROUP)
+    top = entry_point.module.split(".")[0]
+    for source in (directory / "src", directory):
+        if (source / top).is_dir() or (source / f"{top}.py").is_file():
+            break
+    else:
+        raise UserError(
+            f"{directory} has no {top!r} package, in src/ or beside pyproject.toml",
+            hint=f"the entry point names {value!r}; a project laid out "
+            "otherwise is tested from its wheel, installed",
+        )
+    description = project.get("description")
+    return _Project(
+        entry_point=entry_point,
+        version=project["version"],
+        description=description if isinstance(description, str) else "",
+        source=source.resolve(),
+    )
+
+
+def _from_source(project: _Project) -> None:
+    """Make ``project``'s package importable from its source and nowhere
+    else — checked before any of its code runs. Its directory goes last on
+    ``sys.path``, like an install's: what lovia runs on wins."""
+    if str(project.source) not in sys.path:
+        sys.path.append(str(project.source))
+    importlib.invalidate_caches()
+    top = project.package
+    held = sys.modules.get(top)
+    spec = held.__spec__ if held is not None else importlib.util.find_spec(top)
+    places: list[str] = []
+    if spec is not None:
+        if spec.origin and Path(spec.origin).is_file():
+            places = [spec.origin]
+        else:  # a namespace package: every part of it
+            places = list(spec.submodule_search_locations or ())
+    elsewhere = [
+        p for p in places if not Path(p).resolve().is_relative_to(project.source)
+    ]
+    if not places or elsewhere:
+        where = f"from {elsewhere[0]}" if elsewhere else "from elsewhere"
+        raise UserError(
+            f"{top} would be imported {where}, not from {project.source}",
+            hint=f"another copy of {top} is installed or already imported: "
+            "uninstall it (or install this project editable), or run in an "
+            "environment without it",
+        )
+
+
 def _meta(directory: Path) -> dict[str, Any]:
     try:
         found = json.loads((directory / _META).read_text("utf-8"))
@@ -495,6 +618,7 @@ class Extensions:
         base_url: str,
         token: str | None = None,
         restart: Callable[[], None] | None = None,
+        online: bool = True,
     ) -> None:
         self.root = Path(home).expanduser().absolute() / "extensions"
         self._base_url = base_url
@@ -502,6 +626,8 @@ class Extensions:
         # Stops the server for whoever started it to start it again; None
         # where nobody would (no ``POST /api/extensions/restart`` then).
         self._restart = restart
+        # Whether the official catalog and PyPI are asked anything.
+        self._online = online
         self.loaded: dict[str, _Loaded] = {}
         # The app's, once mounted: where ``ctx.model()`` finds the models.
         self._deps: RouterDeps | None = None
@@ -548,27 +674,63 @@ class Extensions:
             # Last: what lovia itself runs on wins over an extension's copy.
             if str(site) not in sys.path:
                 sys.path.append(str(site))
-            factory = entry_point.load()
-            data = directory / "data"
-            data.mkdir(exist_ok=True)
-            item.api = self._client()
-            ctx = ExtensionContext(data=data, api=item.api, _deps=lambda: self._deps)
-            extension = factory(ctx)
-            if not isinstance(extension, Extension):
-                raise UserError(
-                    f"{entry_point.value} returned {type(extension).__name__}, "
-                    "not an Extension"
-                )
-            if (extension.scripts or extension.styles) and extension.static is None:
-                raise UserError(
-                    "scripts and styles are files in static, and static is not set"
-                )
-            if extension.static is not None and not Path(extension.static).is_dir():
-                raise UserError(f"static is not a directory: {extension.static}")
-            item.extension = extension
+            item.data = directory / "data"
+            self._start(item, entry_point)
         except Exception as exc:  # an extension's code: anything can leave it
             item.error = item.fail("load", exc)
         return item
+
+    def load_project(
+        self, directory: Path, *, prepare: Callable[[Path], None] | None = None
+    ) -> _Loaded:
+        """Load the extension of the project at ``directory`` from its
+        source, as an install would be loaded: its ``ctx.data`` is
+        ``<home>/dev-extensions/<id>/``, which ``prepare`` is handed before
+        the factory runs. What can't be read, or would be imported from
+        another copy, raises before any of its code runs; what its code
+        raises is recorded like an installed one's."""
+        project = _read_project(directory)
+        _from_source(project)
+        item = _Loaded(
+            id=project.id,
+            version=project.version,
+            description=project.description,
+            source=str(Path(directory).expanduser().resolve()),
+            from_source=True,
+            data=self.root.parent / _DEV / project.id,
+        )
+        assert item.data is not None
+        item.data.mkdir(parents=True, exist_ok=True)
+        if prepare is not None:
+            prepare(item.data)
+        try:
+            self._start(item, project.entry_point)
+        except Exception as exc:  # an extension's code
+            item.error = item.fail("load", exc)
+        self.loaded[item.id] = item
+        return item
+
+    def _start(self, item: _Loaded, entry_point: EntryPoint) -> None:
+        """Import ``entry_point`` and call its factory: ``item``'s extension,
+        or the error why there is none."""
+        assert item.data is not None
+        factory = entry_point.load()
+        item.data.mkdir(exist_ok=True)
+        item.api = self._client()
+        ctx = ExtensionContext(data=item.data, api=item.api, _deps=lambda: self._deps)
+        extension = factory(ctx)
+        if not isinstance(extension, Extension):
+            raise UserError(
+                f"{entry_point.value} returned {type(extension).__name__}, "
+                "not an Extension"
+            )
+        if (extension.scripts or extension.styles) and extension.static is None:
+            raise UserError(
+                "scripts and styles are files in static, and static is not set"
+            )
+        if extension.static is not None and not Path(extension.static).is_dir():
+            raise UserError(f"static is not a directory: {extension.static}")
+        item.extension = extension
 
     def _client(self) -> httpx.AsyncClient:
         headers = {"Authorization": f"Bearer {self._token}"} if self._token else None
@@ -769,6 +931,8 @@ class Extensions:
         """The official extensions (:data:`CATALOG_URL`), asked for at most
         once per :data:`CATALOG_EVERY`. ``[]`` while it can't be reached —
         nor could an install from there; a failure is not kept."""
+        if not self._online:
+            return []
         now = time.monotonic()
         if self._official is not None and now - self._official[0] < CATALOG_EVERY:
             return self._official[1]
@@ -788,7 +952,7 @@ class Extensions:
         from . import update
 
         rows = [row for row in self.list() if _PACKAGE.fullmatch(row.source)]
-        if update.opted_out() or not rows:
+        if not self._online or update.opted_out() or not rows:
             return {}
         if time.monotonic() - self._latest[0] >= update.CHECK_EVERY:
             names = sorted({row.source for row in rows})
@@ -810,7 +974,7 @@ class Extensions:
     def _info(self, name: str, on_disk: dict[str, Path] | None = None) -> ExtensionInfo:
         on_disk = _installed(self.root) if on_disk is None else on_disk
         item = self.loaded.get(name)
-        if name not in on_disk:
+        if name not in on_disk and not (item is not None and item.from_source):
             assert item is not None
             return ExtensionInfo(
                 id=name,
@@ -819,8 +983,11 @@ class Extensions:
                 source=item.source,
                 status="removed",
             )
-        meta = _meta(on_disk[name])
-        if item is not None and meta.get("installed_at") == item.installed_at:
+        meta = _meta(on_disk[name]) if name in on_disk else {}
+        # One from source has no install to compare: it is what runs.
+        if item is not None and (
+            item.from_source or meta.get("installed_at") == item.installed_at
+        ):
             problem = item.problem()
             return ExtensionInfo(
                 id=name,

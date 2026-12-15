@@ -1,0 +1,7 @@
+[project]
+name = "lovia-test-notes"
+version = "0.1.0"
+description = "A test extension: notes the assistant takes, a page and a route."
+
+[project.entry-points."lovia.web.extensions"]
+notes = "lovia_test_notes:extension"

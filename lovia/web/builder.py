@@ -59,6 +59,7 @@ from .config import (
     config_path,
     resolve_skills_dirs,
 )
+from .config.models import ProviderFactory
 from .config.skills import skill_source
 from .config.storage import protected_trees
 from .html import show_html
@@ -209,6 +210,7 @@ def resolve_vision_tool(
     provider: Provider,
     workspace: LocalWorkspace | None,
     profile: ModelProfile | None,
+    make: ProviderFactory | None = None,
 ) -> Tool | None:
     """The ``describe_image`` tool, when a distinct vision model is configured.
 
@@ -234,14 +236,18 @@ def resolve_vision_tool(
         )
         return None
     try:
-        vision_provider = provider_from_string(
-            profile.spec(),
-            api_key=profile.api_key,
-            base_url=profile.base_url,
-            supports_vision=profile.vision_override(),
-            extra_body=profile.extra_body,
-            trust_env=profile.trust_env,
-            max_tokens=profile.max_tokens,
+        vision_provider = (
+            make(profile)
+            if make is not None
+            else provider_from_string(
+                profile.spec(),
+                api_key=profile.api_key,
+                base_url=profile.base_url,
+                supports_vision=profile.vision_override(),
+                extra_body=profile.extra_body,
+                trust_env=profile.trust_env,
+                max_tokens=profile.max_tokens,
+            )
         )
     except (UserError, ValueError) as exc:
         log.warning(
@@ -254,7 +260,9 @@ def resolve_vision_tool(
     return make_describe_image_tool(vision_provider)
 
 
-def resolve_aux_model(profile: ModelProfile | None) -> Provider | None:
+def resolve_aux_model(
+    profile: ModelProfile | None, make: ProviderFactory | None = None
+) -> Provider | None:
     """The aux-role model for titles, if assigned.
 
     ``None`` falls back to the agent's own model. An unusable profile must
@@ -269,6 +277,8 @@ def resolve_aux_model(profile: ModelProfile | None) -> Provider | None:
             " or ".join(missing),
         )
         return None
+    if make is not None:
+        return make(profile)
     try:
         return provider_from_string(
             profile.spec(),
@@ -518,6 +528,7 @@ def build_agent(
     project_mcp: ProjectMCP | None = None,
     customize: Customize | None = None,
     originals: Plugin | None = None,
+    make_provider: ProviderFactory | None = None,
 ) -> Agent[Any]:
     """The agent ``lovia web`` serves, from ``config`` on ``provider``.
 
@@ -531,6 +542,7 @@ def build_agent(
     agent and its background child alike.
     ``customize`` (``default_app``'s) has the last word on the agent and on
     its background child, each under the name it was built with.
+    ``make_provider`` builds the vision model, if one is configured.
     The core ``Agent.name`` is :data:`DEFAULT_AGENT_ID`: what chats store.
     """
     config = config or WebConfig()
@@ -570,7 +582,9 @@ def build_agent(
         book = mcp if mcp is not None else MCPBook()
         plugins.append(SettingsMCP(config.mcp, book, project=project_mcp))
     tools = resolve_tools(config.search, web_search=spec.search)
-    vision_tool = resolve_vision_tool(provider, workspace, config.vision_profile())
+    vision_tool = resolve_vision_tool(
+        provider, workspace, config.vision_profile(), make_provider
+    )
     if vision_tool is not None:
         tools.append(vision_tool)
     if spec.subagents:

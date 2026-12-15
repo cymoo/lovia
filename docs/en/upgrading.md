@@ -7,6 +7,20 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.494
+
+A `customize` hook that changed what `lovia web` rebuilds for every chat
+used to be dropped without a word; it is now refused, and an extension can
+ship skills. See [Extensions](web-ui.md#extensions-beta).
+
+| Before | Now |
+| --- | --- |
+| A `customize` that replaced the base `instructions`, the workspace or the `Skills` plugin was served, and the change lost on the next chat | It is refused: an extension's is skipped and its row says why, `default_app(customize=)`'s raises `UserError`. Add a fragment with `agent.with_instructions(fn)`; ship skills with `Extension(skills=...)` or add the directory in Settings → Skills |
+| An extension's `customize` could repeat Settings' MCP plugin's name, or replace an earlier extension's `approval_handler` | Refused, with a hint: give your `MCP(...)` a `name=`; an agent keeps the first extension's handler |
+| A `customize` that appended to `agent.tools` and then raised left the tool on the agent the next extension got | Each extension's gets lists of its own: a failure changes nothing |
+| `scripts` and `styles` names were not checked; `"/view.js"` was read as `"view.js"` | Each must be a file in `static`, by its relative path inside it, or the extension fails to load |
+| `app_options()` gave `ui`, `lifespan` and `customize` | It also gives `extension_skills`, a `default_app` argument: keep passing `**extensions.app_options()` whole |
+
 ## v0.9.493
 
 An extension installed by lovia before 0.9.465 no longer loads. See

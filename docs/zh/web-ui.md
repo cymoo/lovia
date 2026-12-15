@@ -120,7 +120,7 @@ API Key 只写不读：服务端只返回是否已设置及脱敏提示，不会
 
 ## Skills
 
-技能从两处加载；每个 skill 是含 `SKILL.md` 的子目录（详见 [Skills](skills.md)）：
+技能从三处加载；每个 skill 是含 `SKILL.md` 的子目录（详见 [Skills](skills.md)）：
 
 - **项目自己的** `.agents/skills`，位于对话所在目录的根下。它和 `AGENTS.md` 一样是约定，
   不是配置项：在该项目的每个对话里自动加载，重名时优先。远程工作区里的对话暂时拿不到项目的技能。
@@ -128,14 +128,16 @@ API Key 只写不读：服务端只返回是否已设置及脱敏提示，不会
   对所有对话都一样；重名时靠前的目录优先。默认是 `~/.agents/skills`；移除它即禁用，
   也可以添加任意其他目录。相对路径会被拒绝，因为它在每个对话里指向不同的目录
   （已保存文件里旧的 `.agents/skills` 条目会被丢掉：它本来就会加载）。
+- **已安装[扩展](#扩展beta)自带的目录**，排在最后，按扩展 id 排序：重名时项目和全局目录里的优先。
 
 远程工作区里的对话从服务器磁盘加载全局技能，但工具在主机上运行，够不到技能的文件：
 这类对话的技能规则会告诉模型用 `read_skill_file` 读取，技能自带的脚本要先复制到主机上再运行（#824）。
 
-面板只列全局目录，并展示每个目录的贡献——发现的 skills、解析问题、被遮蔽的重名项；
+面板列出全局目录，并展示每个目录的贡献——发现的 skills、解析问题、被遮蔽的重名项；
+之后是各扩展的目录，以扩展名标出，没有「移除」（它随扩展去留，在设置 → 扩展里管理）。
 不存在的目录会被直接跳过，过期条目不会阻止服务启动。列表变更立即生效；向已配置的目录里
-新增 skill 则无需任何操作。lovia 的[扩展目录](#扩展beta)里的东西一概不加载，按链接实际指向的位置判断：
-位于那里的目录标为未使用，链接过去的 skill 列为问题。
+新增 skill 则无需任何操作。除此之外，lovia 的[扩展目录](#扩展beta)里的东西一概不加载，按链接实际指向的位置判断：
+位于那里的目录标为未使用，链接过去的 skill（包括扩展自己目录里链接出去的）列为问题。
 
 在输入框的最开头打 `/`，会弹出这个对话能用的技能，边打边过滤；↑/↓ 选择，Enter 或 Tab 插入
 `/名字 `，Esc 关闭。列表和这个对话的 run 实际加载的完全一致：项目技能和同名优先级
@@ -374,7 +376,20 @@ reading-list = "lovia_reading_list:extension"
 | `styles` | `static` 里的样式表，页面在 head 里链接，排在 lovia 自己的样式之后（多个扩展按 id 排序），视图不会先以无样式的样子出现 |
 | `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查，被拒绝的请求不会读取请求体 |
 | `lifespan` | 随服务运行：聊天应用的连接放在这里（见[聊天桥](web-bridges.md)） |
-| `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行 |
+| `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行。做不到的改动会被拒绝，见下文 |
+| `skills` | 包里的技能目录（`Path(__file__).parent / "skills"`，或者 `"skills"`，从包所在目录算起），每个目录下是 `<name>/SKILL.md` 子目录：成为助手的[技能](#skills)，排在所有其他目录之后 |
+
+页面用到的文件必须在 wheel 里：`scripts`、`styles` 里的每一项都得是 `static` 里的文件，`skills` 目录得在包里，否则扩展加载失败，那一行会写明是哪一项。源码里有、安装后却没有的文件，是构建时漏掉的 package data，去看 `pyproject.toml` 打包了哪些文件。
+
+`customize` 只往 agent 上加东西；lovia web 每个对话都要重建的部分不要动。每个扩展的 `customize` 拿到的是各自的列表，中途抛错不会留下半截修改；返回的 agent 遇到下面这些情况会被拒绝——那个扩展的一行写明原因，其余扩展照常：
+
+- 替换了基础 `instructions`：它来自设置和项目的 `AGENTS.md`，要追加就用 `agent.with_instructions(fn)`；
+- 替换、添加或移除了工作区插件；
+- 添加、移除或替换了 `Skills` 插件：技能用 `skills` 字段提供；
+- 两个工具或两个插件同名：给自己的加上扩展 id 作前缀。设置里的 MCP 服务器已经占用了插件名 `mcp`，自己的 `MCP(...)` 要传 `name=`；
+- 替换了前面某个扩展设置的 `approval_handler`：一个 agent 只有一个。
+
+扩展的技能放在它的安装目录里，助手的文件和 shell 工具读不到，所以对话的技能规则会告诉模型用 `read_skill_file` 读取这些技能的文件，要运行自带的脚本先用文件工具复制进工作区。只有工具大小上限以内的文本文件能这样复制，技能附带的文件请控制在这个范围内。
 
 扩展自己要调一次模型（翻译、摘要、分类）时，`ctx.model()` 给出生成对话标题用的模型（Settings → Models 里的辅助模型，没设就是对话模型）；`ctx.model("chat")` 给出助手用的模型。把它交给扩展自己的小 agent，侧栏里不会多出对话；和生成标题一样，这次调用不记到任何地方：
 
@@ -478,7 +493,7 @@ extensions.mount(app)  # 然后在 127.0.0.1:8000 上提供 app
 ```
 
 - `base_url` 是服务监听的地址，`ctx.api` 调的就是它。带 token 时两边给同一个：`Extensions(…, token=TOKEN)`、`default_app(…, token=TOKEN)`。
-- `app_options()` 是 `default_app` 的 `ui`、`lifespan` 和 `customize`。自己也要传这几个时，和它们合起来再传。
+- `app_options()` 是 `default_app` 的 `ui`、`lifespan`、`customize` 和 `extension_skills`（扩展自带的技能目录）。自己也要传 `ui`、`lifespan` 或 `customize` 时，和它们合起来再传。
 - Settings → Extensions 和 `lovia web` 里一样，只是没有**立即重启**：安装、更新或卸载之后，自己重启服务。`readonly=True` 或 `workspace=None` 时不安装、不更新，和 `--readonly`、`--no-workspace` 一样。home 和 `lovia web` 默认的是同一个，所以它装在那里的扩展这里也会加载。
 
 ## 加载自定义 Agent

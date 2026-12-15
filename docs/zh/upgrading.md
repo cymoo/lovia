@@ -6,6 +6,18 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.494
+
+`customize` 改动了 `lovia web` 每个对话都要重建的部分时，以前会被悄悄丢掉，现在直接拒绝；扩展可以自带技能。见[扩展](web-ui.md#扩展beta)。
+
+| 以前 | 现在 |
+| --- | --- |
+| `customize` 替换了基础 `instructions`、工作区或 `Skills` 插件，照样提供服务，换个对话改动就丢了 | 拒绝：扩展的 `customize` 被跳过，那一行写明原因；`default_app(customize=)` 的抛 `UserError`。指令用 `agent.with_instructions(fn)` 追加；技能用 `Extension(skills=...)` 提供，或在设置 → 技能里添加目录 |
+| 扩展的 `customize` 可以和设置里的 MCP 插件重名，也可以替换前一个扩展的 `approval_handler` | 拒绝并给出提示：自己的 `MCP(...)` 传 `name=`；agent 保留第一个扩展设置的处理器 |
+| `customize` 往 `agent.tools` 里追加之后抛错，下一个扩展拿到的 agent 上仍有这个工具 | 每个扩展拿到各自的列表：失败不留下任何改动 |
+| 不检查 `scripts`、`styles` 里的名字；`"/view.js"` 当作 `"view.js"` | 每一项都必须是 `static` 里的文件，按它在 `static` 里的相对路径写，否则扩展加载失败 |
+| `app_options()` 给出 `ui`、`lifespan` 和 `customize` | 还给出 `extension_skills`，是 `default_app` 的参数：继续整个传 `**extensions.app_options()` |
+
 ## v0.9.493
 
 0.9.465 之前的 lovia 安装的扩展不再加载。见[扩展](web-ui.md#扩展beta)。

@@ -123,14 +123,9 @@ def test_running_counts_and_only_a_task_at_work_shimmers(page: Any, site: Site) 
     expect(strip(page)).to_have_text("3 background tasks running")
     expect(strip(page)).to_have_attribute("data-tone", "running")
     assert shimmers(page)
+    # Work still going keeps moving under reduced motion: stopped, it reads as stuck.
     page.emulate_media(reduced_motion="reduce")
-    assert not shimmers(page)
-    # Still readable without the sweep (once the near-instant transition that
-    # reduced motion leaves has run).
-    page.wait_for_function(
-        "sel => getComputedStyle(document.querySelector(sel)).color !== 'rgba(0, 0, 0, 0)'",
-        arg=f"{BUTTON} .lv-bg-strip-text",
-    )
+    assert shimmers(page)
     gate.set()
 
 

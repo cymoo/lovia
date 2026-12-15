@@ -5,10 +5,16 @@
 /**
  * A row of GET /api/extensions. `pending`: installed or updated since the
  * server started; `removed`: deleted, and running until it restarts.
- * `description`: the package's own line, '' without one.
+ * `description`: the package's own line, '' without one. `from_source`:
+ * loaded from its project directory (`lovia web --dev-extension`), on a
+ * server that lists it alone and installs nothing.
  * @typedef {{ id: string, version: string, description?: string, source: string,
- *   status: 'running' | 'error' | 'pending' | 'removed', error: string | null }} ExtensionRow
+ *   status: 'running' | 'error' | 'pending' | 'removed', error: string | null,
+ *   from_source?: boolean }} ExtensionRow
  */
+
+/** Whether the server runs an extension from its source, and so manages none. @param {ExtensionRow[]} rows */
+export const fromSource = (rows) => rows.some((r) => r.from_source);
 
 /**
  * An entry of GET /api/extensions/official: lovia-extensions' catalog.json.
@@ -102,12 +108,12 @@ export const newerOf = (row, latest) =>
   row.status !== 'removed' && latest[row.id] !== row.version ? (latest[row.id] ?? '') : '';
 
 /**
- * What a row's menu offers: nothing once removed, no Update for one whose
- * source nobody recorded (placed by hand).
+ * What a row's menu offers: nothing once removed or when run from source,
+ * no Update for one whose source nobody recorded (placed by hand).
  * @param {ExtensionRow} row
  * @returns {('update' | 'remove')[]}
  */
 export function rowActions(row) {
-  if (row.status === 'removed') return [];
+  if (row.status === 'removed' || row.from_source) return [];
   return row.source ? ['update', 'remove'] : ['remove'];
 }

@@ -90,6 +90,7 @@ ErrorCode = Literal[
     "file_moved",
     "file_changing",
     "extension_busy",
+    "extensions_from_source",
     "attachment_io_error",
     "launch_failed",
     "file_too_large",

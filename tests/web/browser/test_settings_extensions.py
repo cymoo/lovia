@@ -346,3 +346,18 @@ def test_a_catalog_that_comes_late_still_shows(page: Any, site: Site) -> None:
     open_settings(page, "Extensions")
     expect(row(page, "notify")).to_be_visible()
     expect(pane(page).locator('[data-official="todos"]')).to_be_visible(timeout=8000)
+
+
+def test_a_server_running_one_from_source_offers_no_management(
+    page: Any, site: Site
+) -> None:
+    # lovia web --dev-extension: its one row, and the catalog never fetched.
+    dev = {**_row("notes"), "source": "/src/notes", "from_source": True}
+    page.route("**/api/extensions", lambda r: r.fulfill(json=[dev]))
+    load(page, site.url)
+    open_settings(page, "Extensions")
+    expect(row(page, "notes")).to_have_attribute("data-status", "running")
+    expect(pane(page).locator(".lv-ext-dev")).to_contain_text("--dev-extension")
+    expect(pane(page).get_by_text("From source", exact=True)).to_be_visible()
+    for gone in (".lv-ext-add", ".lv-ext-official", ".lv-ext-more", ".lv-ext-restart"):
+        expect(pane(page).locator(gone)).to_have_count(0)

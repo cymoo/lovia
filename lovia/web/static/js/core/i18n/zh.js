@@ -806,6 +806,8 @@ export const ZH = {
   'ext.hint': 'GitHub 仓库、PyPI 包名或本地路径（目录、.zip、.whl）',
   'ext.none': '还没有安装扩展',
   'ext.installedHeading': '已安装',
+  'ext.fromSourceHeading': '来自源码',
+  'ext.fromSourceNote': '正从源码运行（--dev-extension）。安装和卸载扩展，请在平时的 lovia web 里进行。',
   'ext.officialHeading': '官方扩展',
   'ext.restartNote': '重启 lovia web 后生效',
   'ext.restartServerNote': '重启服务后生效',

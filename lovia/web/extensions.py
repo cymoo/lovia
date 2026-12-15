@@ -82,8 +82,8 @@ _META = "extension.json"
 # marked. A start deletes what is marked or no longer named, as far as it
 # can; a later one goes on.
 _REMOVED = ".removed"
-#: Where an extension installed before ``site-<n>/`` has its code.
-_LEGACY = "site"
+#: What each ``site-<n>/`` is named from.
+_SITE = "site"
 #: Beside ``extensions/`` in a home: the data of each loaded from source.
 _DEV = "dev-extensions"
 #: An entry point's value: ``package.module:function``.
@@ -224,6 +224,10 @@ class ExtensionInfo(BaseModel):
     source: str
     status: Status
     error: str | None = None
+    from_source: bool = False
+    """Loaded from its project's source (``lovia web --dev-extension``):
+    ``source`` is that directory. A server that runs one lists it alone and
+    installs, updates and removes nothing."""
 
 
 class SourceIn(BaseModel):
@@ -291,11 +295,10 @@ def resolve_source(source: str) -> str:
     resolved, it comes back unchanged.
     """
     source = source.strip()
-    if not source or source.startswith("-") or any(c.isspace() for c in source):
+    if not source or source.startswith("-"):
         raise UserError(
             f"not an extension source: {source!r}",
-            hint="give one GitHub repository URL, PyPI name or local path, "
-            "without spaces",
+            hint="give one GitHub repository URL, PyPI name or local path",
         )
     github = _GITHUB.fullmatch(source)
     if github is not None:
@@ -314,7 +317,16 @@ def resolve_source(source: str) -> str:
                 f"no such file or directory: {source}",
                 hint="a local path is read on the machine lovia web runs on",
             )
+        # A path may hold spaces: the installer gets it as one argument.
         return str(path.resolve())
+    if any(c.isspace() for c in source):
+        if Path(source).expanduser().is_dir():  # a bare "my notes" here
+            return str(Path(source).expanduser().resolve())
+        raise UserError(
+            f"not an extension source: {source!r}",
+            hint="give one GitHub repository URL, PyPI name or local path; "
+            "a name or URL has no spaces",
+        )
     return source
 
 
@@ -372,9 +384,10 @@ def _pip_index() -> list[str]:
 _UV_INDEX = ("DEFAULT_INDEX", "INDEX", "INDEX_URL", "EXTRA_INDEX_URL")
 
 
-async def _run(command: list[str]) -> None:
+async def _run(command: list[str], *, cwd: Path | None = None) -> None:
     proc = await asyncio.create_subprocess_exec(
         *command,
+        cwd=cwd,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
@@ -541,18 +554,20 @@ def _meta(directory: Path) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
-def _site(directory: Path, meta: dict[str, Any]) -> Path:
-    """The ``pip install --target`` directory ``directory`` loads from."""
-    return directory / str(meta.get("site") or _LEGACY)
+def _site(directory: Path, meta: dict[str, Any]) -> Path | None:
+    """The ``pip install --target`` directory ``directory`` loads from, as
+    its ``extension.json`` names it."""
+    site = meta.get("site")
+    return directory / site if isinstance(site, str) and site else None
 
 
-def _prune(directory: Path, keep: Path) -> None:
+def _prune(directory: Path, keep: Path | None) -> None:
     """Delete the site directories an update left behind. One with a file
     still held open stays, maybe in part: nothing loads from it again."""
-    if not keep.is_dir():  # nothing to load: leave what there is
+    if keep is None or not keep.is_dir():  # nothing to load: leave what there is
         return
     for entry in directory.iterdir():
-        if entry.name.startswith(_LEGACY) and entry != keep:
+        if entry.name.startswith(_SITE) and entry != keep:
             shutil.rmtree(entry, ignore_errors=True)
 
 
@@ -638,6 +653,9 @@ class Extensions:
         self._restart = restart
         # Whether the official catalog and PyPI are asked anything.
         self._online = online
+        # Serving a project from source (load_project): the install tree is
+        # neither listed nor changed.
+        self._from_source = False
         self.loaded: dict[str, _Loaded] = {}
         # The app's, once mounted: where ``ctx.model()`` finds the models.
         self._deps: RouterDeps | None = None
@@ -677,6 +695,13 @@ class Extensions:
         )
         try:
             site = _site(directory, meta)
+            if site is None:
+                raise UserError(
+                    f"{directory / _META} names no site directory: installed by "
+                    "lovia before 0.9.465, or by hand",
+                    hint='to keep it as it is, add "site": "site" to that file; '
+                    "or update it in Settings → Extensions, which keeps its data/",
+                )
             found = [e for e in _entry_points(site) if e[0].name == name]
             if not found:
                 raise UserError(f"no {GROUP} entry point named {name!r} in {site}")
@@ -698,9 +723,11 @@ class Extensions:
         ``<home>/dev-extensions/<id>/``, which ``prepare`` is handed before
         the factory runs. What can't be read, or would be imported from
         another copy, raises before any of its code runs; what its code
-        raises is recorded like an installed one's."""
+        raises is recorded like an installed one's. From then on this
+        manager lists what it loaded alone, and installs nothing."""
         project = _read_project(directory)
         _from_source(project)
+        self._from_source = True
         item = _Loaded(
             id=project.id,
             version=project.version,
@@ -715,6 +742,22 @@ class Extensions:
             prepare(item.data)
         try:
             self._start(item, project.entry_point)
+        except ModuleNotFoundError as exc:
+            # Nothing installs a source project's dependencies but its author.
+            # A dotted name is a module missing from a package that is there.
+            missing = exc.name or ""
+            if not missing or "." in missing or missing == project.package:
+                item.error = item.fail("load", exc)
+            else:
+                said = UserError(
+                    f"{project.package} imports {missing!r}, which is not installed "
+                    "where lovia runs",
+                    hint=f"install it there, e.g. `{sys.executable} -m pip install "
+                    f"{missing}` (its package may be named otherwise): a project "
+                    "loaded from source gets no dependencies installed",
+                )
+                said.__cause__ = exc
+                item.error = item.fail("load", said)
         except Exception as exc:  # an extension's code
             item.error = item.fail("load", exc)
         self.loaded[item.id] = item
@@ -876,17 +919,20 @@ class Extensions:
 
         @router.post("", response_model=ExtensionInfo, status_code=201)
         async def install(body: SourceIn) -> ExtensionInfo:
+            self._managed()
             self._unlocked()
             return self._info(await self._changing(self.install(body.source)))
 
         @router.post("/{name}/update", response_model=ExtensionInfo)
         async def update(name: str) -> ExtensionInfo:
+            self._managed()
             self._known(name)
             self._unlocked()
             return self._info(await self._changing(self.update(name)))
 
         @router.delete("/{name}", status_code=204)
         async def remove(name: str) -> None:
+            self._managed()
             self._known(name)
             await self._changing(self.remove(name))
 
@@ -900,6 +946,16 @@ class Extensions:
                 restart()
 
         return router
+
+    def _managed(self) -> None:
+        if self._from_source:
+            raise WebError(
+                403,
+                "extensions_from_source",
+                "this server runs an extension from its source: it installs, "
+                "updates and removes none",
+                hint="manage extensions in a lovia web started without --dev-extension",
+            )
 
     def _unlocked(self) -> None:
         # New code is a new command: refused as Settings → MCP refuses one.
@@ -977,12 +1033,16 @@ class Extensions:
         }
 
     def list(self) -> list[ExtensionInfo]:
-        """Every extension on disk or still running, by id."""
-        on_disk = _installed(self.root)
+        """Every extension on disk or still running, by id; serving one from
+        source, that one alone."""
+        on_disk = self._disk()
         return [self._info(name, on_disk) for name in sorted({*on_disk, *self.loaded})]
 
+    def _disk(self) -> dict[str, Path]:
+        return {} if self._from_source else _installed(self.root)
+
     def _info(self, name: str, on_disk: dict[str, Path] | None = None) -> ExtensionInfo:
-        on_disk = _installed(self.root) if on_disk is None else on_disk
+        on_disk = self._disk() if on_disk is None else on_disk
         item = self.loaded.get(name)
         if name not in on_disk and not (item is not None and item.from_source):
             assert item is not None
@@ -1006,9 +1066,11 @@ class Extensions:
                 source=item.source,
                 status="error" if problem else "running",
                 error=problem,
+                from_source=item.from_source,
             )
         # Installed or updated since the start: what the next start loads.
-        found = _entry_points(_site(on_disk[name], meta))
+        site = _site(on_disk[name], meta)
+        found = _entry_points(site) if site is not None else []
         return ExtensionInfo(
             id=name,
             version=found[0][1] if found else "",
@@ -1032,8 +1094,15 @@ class Extensions:
             # A name no earlier install of it has; the time is for whoever
             # looks into the directory.
             now = time.time()
-            site = f"{_LEGACY}-{int(now)}-{os.urandom(3).hex()}"
-            await _run(install_command(staging / site, constraints, source))
+            site = f"{_SITE}-{int(now)}-{os.urandom(3).hex()}"
+            pins, cwd = constraints, None
+            if any(c.isspace() for c in str(constraints)):
+                # uv splits a --constraint at its spaces: named from beside
+                # it instead. The one corner where the installer doesn't run
+                # from the launch directory, so a uv.toml or pyproject index
+                # found from there is missed.
+                pins, cwd = Path(constraints.name), staging
+            await _run(install_command(staging / site, pins, source), cwd=cwd)
             constraints.unlink()
             names = [ep.name for ep, *_ in _entry_points(staging / site)]
             if len(names) != 1:

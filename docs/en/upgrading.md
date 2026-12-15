@@ -7,6 +7,15 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.493
+
+An extension installed by lovia before 0.9.465 no longer loads. See
+[Extensions](web-ui.md#extensions-beta).
+
+| Before | Now |
+| --- | --- |
+| `<home>/extensions/<id>/site/` loaded where `extension.json` named no site directory (installed before 0.9.465, or placed by hand) | The row says it failed to load. To keep it as it is, add `"site": "site"` to its `extension.json`; or **Update** it in Settings → Extensions, which installs it again from its recorded source. Both keep its `data/`. Don't remove it: removing deletes its data |
+
 ## v0.9.492
 
 The extension contract settles before 1.0: the connection signals take the

@@ -78,11 +78,16 @@ def _own_imports() -> Iterator[None]:
 
 
 def _place(home: Path, name: str, code: str, version: str = "0.1.0") -> Path:
-    """Install ``code`` as the extension ``name`` by hand, in the layout
-    without an ``extension.json``: a bare ``site/``."""
-    site = home / "extensions" / name / "site"
-    _package(site, name, code, version)
-    return site.parent
+    """Install ``code`` as the extension ``name`` by hand: its ``site-1/``,
+    and an ``extension.json`` that names it and no source."""
+    directory = home / "extensions" / name
+    _package(directory / PLACED, name, code, version)
+    (directory / "extension.json").write_text(json.dumps({"site": PLACED}), "utf-8")
+    return directory
+
+
+#: The site directory :func:`_place` puts an extension in.
+PLACED = "site-1"
 
 
 def _package(site: Path, name: str, code: str, version: str) -> None:
@@ -154,6 +159,7 @@ def test_an_extension_adds_its_page_routes_and_tool(serve: Any) -> None:
             "source": "",
             "status": "running",
             "error": None,
+            "from_source": False,
         }
         assert c.get("/ext/hello/hello").json() == {"data": "data"}
         script = c.get("/ext/hello/static/view.js")
@@ -733,12 +739,18 @@ def test_a_source_is_resolved_to_what_the_installer_gets(tmp_path: Path) -> None
     archive = tmp_path / "ext.zip"
     archive.touch()
     assert ext.resolve_source(str(archive)) == str(archive.resolve())
+    # A path may have spaces; a name or a URL can't.
+    spaced = tmp_path / "my extensions" / "notes"
+    spaced.mkdir(parents=True)
+    assert ext.resolve_source(f" {spaced} ") == str(spaced.resolve())
     for bad in (
         "",
         "-r requirements.txt",
         "--index-url=x",
         "a b",
+        "https://example.com/a b.zip",
         "./nowhere",
+        "./no where",
         "x.zip",
     ):
         with pytest.raises(UserError):
@@ -795,7 +807,7 @@ def test_constraints_pin_the_environment_not_other_extensions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     root = tmp_path / "extensions"
-    site = _place(tmp_path, "hello", "") / "site"
+    site = _place(tmp_path, "hello", "") / PLACED
     monkeypatch.syspath_prepend(str(site))
     pins = ext._constraints(root).splitlines()
     assert any(pin.startswith("httpx==") for pin in pins)
@@ -835,6 +847,61 @@ def _installer() -> None:
         pytest.skip("neither pip nor uv here")
 
 
+def test_a_bare_directory_name_with_spaces_is_a_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "my notes").mkdir()
+    monkeypatch.chdir(tmp_path)
+    assert ext.resolve_source("my notes") == str((tmp_path / "my notes").resolve())
+    with pytest.raises(UserError, match="not an extension source"):
+        ext.resolve_source("my other notes")  # no such directory: a bad name
+
+
+@pytest.mark.parametrize("spaced", [False, True])
+async def test_the_installer_runs_from_the_launch_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spaced: bool
+) -> None:
+    """Where a uv.toml or a project's index is found from. Only a home with
+    spaces moves it beside the constraints, which uv would split."""
+    seen: list[tuple[list[str], Path | None]] = []
+
+    async def fake_run(command: list[str], *, cwd: Path | None = None) -> None:
+        seen.append((command, cwd))
+        site = Path(command[command.index("--target") + 1])
+        if cwd is not None:
+            site = cwd / site
+        _package(site, "hello", BARE, "1.0")
+
+    monkeypatch.setattr(ext, "_run", fake_run)
+    home = tmp_path / ("a home" if spaced else "home")
+    assert await ext.Extensions(home, base_url="http://x").install("hello") == "hello"
+    [(command, cwd)] = seen
+    pins = command[command.index("--constraint") + 1]
+    if spaced:
+        assert pins == "constraints.txt"
+        assert cwd is not None and cwd.parent == home / "extensions"
+    else:
+        assert cwd is None and Path(pins).is_absolute()
+        assert Path(pins).name == "constraints.txt"
+
+
+async def test_a_local_path_with_spaces_installs(tmp_path: Path) -> None:
+    _installer()
+    spaced = tmp_path / "my downloads"
+    spaced.mkdir()
+    wheel = _wheel(spaced)
+    home = tmp_path / "a home"
+    assert await ext.Extensions(home, base_url="http://x").install(str(wheel)) == (
+        "reading-list"
+    )
+    [row] = ext.Extensions(home, base_url="http://x").load().list()
+    assert (row.id, row.status, row.source) == (
+        "reading-list",
+        "running",
+        str(wheel.resolve()),
+    )
+
+
 def test_install_restart_use_update_remove(serve: Any, tmp_path: Path) -> None:
     """The reading-list example from a local wheel, through the routes
     Settings calls: installed, loaded by the next start, used, updated,
@@ -855,6 +922,7 @@ def test_install_restart_use_update_remove(serve: Any, tmp_path: Path) -> None:
             "source": str(wheel.resolve()),
             "status": "pending",
             "error": None,
+            "from_source": False,
         }
         # On disk only: this process serves nothing of it yet.
         assert c.get("/ext/reading-list/links").status_code == 404
@@ -947,7 +1015,7 @@ def test_what_is_not_an_extension_is_not_kept(
 ) -> None:
     commands: list[list[str]] = []
 
-    async def fake_run(command: list[str]) -> None:
+    async def fake_run(command: list[str], **_: Any) -> None:
         commands.append(command)
         site = Path(command[command.index("--target") + 1])
         (site / "plain-1.0.dist-info").mkdir(parents=True)
@@ -1000,7 +1068,7 @@ def release(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     ``release["version"]``."""
     release = {"version": "1.0"}
 
-    async def fake_run(command: list[str]) -> None:
+    async def fake_run(command: list[str], **_: Any) -> None:
         site = Path(command[command.index("--target") + 1])
         _package(site, "hello", BARE, release["version"])
 
@@ -1100,24 +1168,54 @@ async def test_a_replaced_site_directory_still_in_use_is_left_for_a_later_start(
     assert _on_disk(home) == (two, [two])
 
 
-async def test_an_extension_installed_before_site_directories_had_names(
-    tmp_path: Path, release: dict[str, str]
-) -> None:
-    home = _place(tmp_path, "hello", BARE, "0.9")
-    (home / "extension.json").write_text(
+def _before_named_sites(home: Path) -> Path:
+    """``hello`` 0.9 as lovia before 0.9.465 installed it: a bare ``site/``,
+    an ``extension.json`` naming none, its data beside them."""
+    directory = home / "extensions" / "hello"
+    _package(directory / "site", "hello", BARE, "0.9")
+    (directory / "extension.json").write_text(
         json.dumps({"source": "hello", "installed_at": 1.0}), "utf-8"
     )
-    (home / "site.next").mkdir()  # an update that waited for its swap
-    started = _started(tmp_path)
-    assert _row(started) == ("running", "0.9")
-    assert sorted(d.name for d in home.glob("site*")) == ["site"]
+    (directory / "data").mkdir()
+    (directory / "data" / "kept.json").write_text("{}", "utf-8")
+    return directory
 
+
+async def test_an_extension_installed_before_site_directories_had_names_is_not_loaded(
+    tmp_path: Path, release: dict[str, str]
+) -> None:
+    home = _before_named_sites(tmp_path)
+    started = _started(tmp_path)
+    item = started.loaded["hello"]
+    assert item.extension is None and "names no site directory" in str(item.error)
+    assert '"site": "site"' in str(item.error)  # the hint: how to keep it
+    (row,) = started.list()
+    assert row.status == "error" and row.source == "hello"
+    # Nothing of it is deleted.
+    assert sorted(d.name for d in home.iterdir()) == [
+        "data",
+        "extension.json",
+        "site",
+    ]
+
+    # Updated, it is a site directory of its own; its data stays.
     await started.update("hello")
     assert _row(started) == ("pending", "1.0")
-    assert (home / "site" / "ext_hello").is_dir()
     assert _row(_started(tmp_path)) == ("running", "1.0")
     named, sites = _on_disk(home)
     assert named.startswith("site-") and sites == [named]
+    assert (home / "data" / "kept.json").is_file()
+
+
+def test_an_extension_installed_before_site_directories_had_names_kept_by_hand(
+    tmp_path: Path,
+) -> None:
+    # The upgrade note's way: name its site/ in extension.json.
+    home = _before_named_sites(tmp_path)
+    meta = json.loads((home / "extension.json").read_text("utf-8"))
+    (home / "extension.json").write_text(json.dumps({**meta, "site": "site"}))
+    assert _row(_started(tmp_path)) == ("running", "0.9")
+    assert (home / "data" / "kept.json").is_file()
 
 
 async def test_a_removed_extension_still_in_use_stays_removed_until_it_can_go(

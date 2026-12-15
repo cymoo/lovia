@@ -57,6 +57,8 @@ from .default import SUSPEND_AFTER, default_app
 if TYPE_CHECKING:
     import uvicorn
 
+    from .extensions import Extensions
+
 log = logging.getLogger("lovia.web.cli")
 
 LOG_LEVELS: tuple[str, ...] = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -80,6 +82,7 @@ examples:
   lovia web --app myagents:assistant       # serve your own agent
   lovia web --app myserver:app             # ... or your own create_app() app
   lovia web --app myserver:app --reload    # ... restarted on code changes
+  lovia web --dev-extension ./notes --reload   # an extension, from its source
   lovia web init myapp                     # start a project: app.py, test_app.py, ui/
   lovia web init-ui ui                     # scaffold a UI directory for ChatUI(assets=)
   lovia web contract                       # the page's and extensions' public names, as JSON
@@ -206,6 +209,13 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         help="load no installed extension, and offer none to install "
         "(beta: <home>/extensions)",
     )
+    agent.add_argument(
+        "--dev-extension",
+        metavar="DIR",
+        help="run the extension of the project DIR from its source, and no "
+        "installed one: the home's config and models, chats of its own "
+        "(<home>/dev-extensions/); with --reload, restarted on its changes",
+    )
 
     server = p.add_argument_group("server")
     server.add_argument(
@@ -241,15 +251,16 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     server.add_argument(
         "--reload",
         action="store_true",
-        help="with --app: restart on code changes, for development (a restart "
-        "cuts a streaming answer)",
+        help="with --app or --dev-extension: restart on code changes, for "
+        "development (a restart cuts a streaming answer)",
     )
     server.add_argument(
         "--reload-dir",
         action="append",
         default=[],
         metavar="DIR",
-        help="a directory --reload watches (repeatable; default: the current one)",
+        help="a directory --reload watches (repeatable; default: the current "
+        "one, or the --dev-extension project)",
     )
     server.add_argument("--title", help="page title (env LOVIA_TITLE, default lovia)")
     server.add_argument(
@@ -547,6 +558,112 @@ def _build_custom(
     return built_app
 
 
+def _build_default(
+    args: argparse.Namespace,
+    home: Path,
+    *,
+    host: str,
+    port: int,
+    token: str | None,
+    restart: _Restart | None = None,
+    notes: list[str] | None = None,
+) -> FastAPI:
+    """The default agent's app, with the installed extensions, the
+    ``--dev-extension`` project or none; ``notes`` gets what the banner says
+    about it. ``restart`` is "Restart now"'s, where installed ones load."""
+    from .extensions import Extensions, api_base_url
+
+    notes = [] if notes is None else notes
+    db_path: str | Path | None = _first(args.db, os.getenv("LOVIA_DB"))
+    general = Deployment(home=home).general_workspace()
+    extensions = None
+    # Before the app: their scripts, lifespans and customize hooks are
+    # default_app's arguments.
+    if args.dev_extension:
+        extensions = Extensions(
+            home, base_url=api_base_url(host, port), token=token, online=False
+        )
+        db_path = _dev_extension(args, home, extensions, notes)
+    elif not args.no_extensions:
+        extensions = Extensions(
+            home, base_url=api_base_url(host, port), token=token, restart=restart
+        ).load()
+    built_app = default_app(
+        **(extensions.app_options() if extensions else {}),
+        home=home,
+        workspace=None if args.no_workspace else _launch_dir(args, general),
+        readonly=args.readonly,
+        lock_workspace=args.lock_workspace,
+        db_path=db_path,
+        title=_first(args.title, os.getenv("LOVIA_TITLE")) or "lovia",
+        token=token,
+    )
+    _add_health_alias(built_app)
+    if extensions is not None:
+        extensions.mount(built_app)
+        if (failed := extensions.failures()) and not args.dev_extension:
+            notes.append(
+                f"extensions failed to load: {', '.join(failed)} — see "
+                "Settings → Extensions"
+            )
+    if not built_app.state.deps.config_runtime.configured:
+        notes.append("no model yet — connect one on the page")
+    if update.enabled():
+        check = update.UpdateCheck(home)
+        built_app.state.deps.update = check
+        found = check.cached()  # what the last check found: no wait
+        if found is not None:
+            notes.append(f"update available: {found.latest} — {found.command}")
+    return built_app
+
+
+def _dev_extension(
+    args: argparse.Namespace, home: Path, extensions: Extensions, notes: list[str]
+) -> Path:
+    """Load the ``--dev-extension`` project into ``extensions``; the chat
+    history it gets. The home's config and models are shared, its chats
+    never: a server starting on a history settles the runs left in it, which
+    would be another server's still running."""
+    from .extensions import _DEV
+
+    # Not LOVIA_DB, which names the history of the servers this one is not.
+    # Beside the history go its attachments/ and process-logs/: in a
+    # directory no extension id (lowercase, digits, '-') can name.
+    db_path = (
+        Path(args.db).expanduser() if args.db else home / _DEV / "_chats" / "lovia.db"
+    )
+    normal = [home / "lovia.db"]
+    if env_db := os.getenv("LOVIA_DB"):
+        normal.append(Path(env_db).expanduser())
+    if db_path.resolve() in {p.resolve() for p in normal}:
+        raise CliError(
+            f"--dev-extension can't keep its chats in {webconfig.display_path(db_path)}",
+            hint="the dev server keeps its own chats so it can't interrupt the "
+            "runs of the normal server: drop --db, or name another file",
+        )
+    # Its ctx.data is made in the home: owner-only before any of its code runs.
+    webconfig.protect_home(home)
+    item = extensions.load_project(Path(args.dev_extension))
+    shown = webconfig.display_path
+    notes.append(
+        f"extension {item.id} {item.version}, from source: {shown(Path(item.source))}"
+    )
+    if problem := item.problem():
+        notes.append(
+            f"it failed to load: {problem.splitlines()[0]} — see Settings → Extensions"
+        )
+    notes.append(
+        f"chats in {shown(db_path)}; Settings change "
+        f"{shown(webconfig.config_path(home))}, as every lovia web on this home"
+    )
+    if args.reload:
+        notes.append(
+            "--reload runs each change saved there: whoever can write to it "
+            "runs code in this server"
+        )
+    return db_path
+
+
 def _served_token(app: FastAPI) -> str | None:
     serving = getattr(app.state, "lovia_serving", None)
     return serving.token if isinstance(serving, _Serving) else None
@@ -647,7 +764,7 @@ _RELOAD_ENV = "LOVIA_WEB_RELOAD"
 
 def _serve_reloading(
     app: FastAPI,
-    app_target: str,
+    app_target: str | None,
     argv: list[str],
     args: argparse.Namespace,
     *,
@@ -657,14 +774,21 @@ def _serve_reloading(
     log_level: str,
     banner: str,
 ) -> None:
-    """Serve ``--app`` under uvicorn's reloader. It restarts a worker from an
-    import string, never a built app: :func:`_reload_app` rebuilds this one
-    there, which this process built first to check and announce it once.
-    The workers bind, so the banner goes out before they start."""
+    """Serve ``--app`` or ``--dev-extension`` under uvicorn's reloader. It
+    restarts a worker from an import string, never a built app:
+    :func:`_reload_app` rebuilds this one there, which this process built
+    first to check and announce it once — so an extension's factory runs
+    here too, and its lifespan in the workers alone. The workers bind, so the
+    banner goes out before they start."""
     import uvicorn
 
     from . import _uvicorn
 
+    dirs, includes = list(args.reload_dir), []
+    if args.dev_extension:
+        # Its source and its pyproject.toml, which uvicorn's *.py skips.
+        dirs.append(str(Path(args.dev_extension).expanduser().resolve()))
+        includes.append("pyproject.toml")
     _print_banner(banner)
     os.environ[_RELOAD_ENV] = json.dumps(
         {"argv": argv, "app": app_target, "token": _served_token(app)}
@@ -674,7 +798,8 @@ def _serve_reloading(
             "lovia.web.__main__:_reload_app",
             factory=True,
             reload=True,
-            reload_dirs=args.reload_dir or None,
+            reload_dirs=dirs or None,
+            reload_includes=includes or None,
             host=host,
             port=port,
             log_level=log_level,
@@ -691,8 +816,14 @@ def _reload_app() -> FastAPI:
     args = build_parser().parse_args(handoff["argv"])
     _setup(args)
     host, port, root_path = _address(args)
-    app = _build_custom(
-        args, handoff["app"], host=host, token=handoff["token"], announce=False
+    app = (
+        _build_custom(
+            args, handoff["app"], host=host, token=handoff["token"], announce=False
+        )
+        if handoff["app"]
+        else _build_default(
+            args, _home(args), host=host, port=port, token=handoff["token"]
+        )
     )
     _admit(
         app, host=host, port=port, allowed_hosts=args.allowed_host, root_path=root_path
@@ -761,16 +892,36 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     fresh: str | None = None
     try:
         app_target = _first(args.app, os.getenv("LOVIA_APP"))
+        if args.dev_extension and app_target:
+            raise CliError(
+                "--dev-extension serves the default assistant, and "
+                + ("--app" if args.app else "LOVIA_APP")
+                + " your own",
+                hint="drop one of them"
+                if args.app
+                else "unset LOVIA_APP for this command",
+            )
+        if args.dev_extension and args.no_extensions:
+            raise CliError(
+                "--dev-extension loads an extension, and --no-extensions none",
+                hint="drop one of them: --dev-extension loads no installed one",
+            )
         if args.reload_dir and not args.reload:
             raise CliError("--reload-dir works with --reload", hint="add --reload")
-        if args.reload and not app_target:
+        if args.reload and not (app_target or args.dev_extension):
             raise CliError(
-                "--reload works with --app MODULE:ATTR alone",
+                "--reload works with --app MODULE:ATTR or --dev-extension DIR",
                 hint="the default agent reloads its settings without a restart; "
-                "--reload restarts your own --app on code changes",
+                "--reload restarts on code changes",
             )
         level = _setup(args)
         host, port, root_path = _address(args)
+        if args.dev_extension and not is_loopback(host):
+            raise CliError(
+                f"--dev-extension listens on this machine alone, not on {host}",
+                hint="drop --host (and LOVIA_HOST) for 127.0.0.1: the code it "
+                "runs is a preview, not for others to reach",
+            )
         # A wildcard bind is not a browsable address: show one that is.
         url = f"http://{_display_host(host)}:{port}"
         if root_path:
@@ -792,7 +943,6 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                 args, app_target, host=host, token=token or fresh, announce=True
             )
         else:
-            db_path = _first(args.db, os.getenv("LOVIA_DB"))
             home = _home(args)
             if args.check:
                 # Read-only diagnosis: report, probe, exit — never serves.
@@ -802,48 +952,20 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                     # Routed as it is when served: by Settings → General.
                     conn.trust_env = loaded.config.trust_env
                 return webconfig.run_check(conn, version=__version__, path=loaded.path)
-            general = Deployment(home=home).general_workspace()
-            extensions = None
-            if not args.no_extensions:
-                from .extensions import Extensions, api_base_url
-
-                # Before the app: their scripts, lifespans and customize
-                # hooks are default_app's arguments.
+            if not args.no_extensions and not args.dev_extension:
                 restart = _Restart()
-                extensions = Extensions(
-                    home,
-                    base_url=api_base_url(host, port),
-                    token=token or fresh,
-                    restart=restart,
-                ).load()
-            built_app = default_app(
-                **(extensions.app_options() if extensions else {}),
-                home=home,
-                workspace=None if args.no_workspace else _launch_dir(args, general),
-                readonly=args.readonly,
-                lock_workspace=args.lock_workspace,
-                db_path=db_path,
-                title=_first(args.title, os.getenv("LOVIA_TITLE")) or "lovia",
+            built_app = _build_default(
+                args,
+                home,
+                host=host,
+                port=port,
                 token=token or fresh,
+                restart=restart,
+                notes=notes,
             )
-            _add_health_alias(built_app)
-            if extensions is not None:
-                extensions.mount(built_app)
-                if failed := extensions.failures():
-                    notes.append(
-                        f"extensions failed to load: {', '.join(failed)} — see "
-                        "Settings → Extensions"
-                    )
-            runtime = built_app.state.deps.config_runtime
-            _warn_if_remote_capable(host, runtime.deployment)
-            if not runtime.configured:
-                notes.append("no model yet — connect one on the page")
-            if update.enabled():
-                check = update.UpdateCheck(home)
-                built_app.state.deps.update = check
-                found = check.cached()  # what the last check found: no wait
-                if found is not None:
-                    notes.append(f"update available: {found.latest} — {found.command}")
+            _warn_if_remote_capable(
+                host, built_app.state.deps.config_runtime.deployment
+            )
         link = _admit(
             built_app,
             host=host,
@@ -861,7 +983,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
             notes=notes,
             color=supports_color(sys.stdout),
         )
-        if app_target and args.reload:
+        if args.reload:
             _serve_reloading(
                 built_app,
                 app_target,

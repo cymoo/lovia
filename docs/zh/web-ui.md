@@ -418,6 +418,21 @@ def extension(ctx: ExtensionContext) -> Extension:
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
 
+### 从源码运行
+
+```bash
+lovia web --dev-extension ./notes --reload
+```
+
+直接从源码提供一个项目目录（有 `pyproject.toml` 的那个）里的扩展，配上你平时用的助手，方便亲手试。什么都不安装。
+
+- **从源码加载。** 和[测试服务](#测试扩展)读法一样：包从 `src/` 或 `pyproject.toml` 旁边导入，包名、版本和唯一的入口写在那里。如果会导入另一份同名的包，启动在执行它的任何代码之前就停下。不安装它的依赖：缺哪个，它那一行会写明，并说怎样装进 lovia 所在的环境。
+- **沿用你的设置，对话单独存。** 模型和 Settings 都是 home（`~/.lovia` 或 `--home`）里的：在 Settings 里保存，改的就是那份 `config.json`。对话、运行记录和定时任务存在 `<home>/dev-extensions/_chats/lovia.db`（`--db` 可以另指，但不能是 `<home>/lovia.db`，也不能是 `LOVIA_DB` 指的那个文件；不读 `LOVIA_DB`），所以不会打断已经在这个 home 上运行的 `lovia web`，它的定时任务也不会跑两遍；这里也看不到它的对话。`ctx.data` 是 `<home>/dev-extensions/<id>/`，不是同 id 的已安装扩展的数据；两个同 id 的项目共用这一份。
+- **只有这一个扩展。** 不加载任何已安装的扩展，也不清理它们的任何东西。Settings → Extensions 只列出这个项目、它的版本，以及失败时的原因；不安装、不更新、不卸载，也没有「立即重启」。它照常监听自己的端口：平时那个占着默认端口时，加上 `--port`。它只监听本机回环地址：其他机器能访问到的 `--host`（或 `LOVIA_HOST`）会被拒绝。
+- **`--reload` 会重启它**：项目里的 `.py` 文件或 `pyproject.toml` 一改就重启（`--reload-dir` 可以多监视几个目录），并重新读项目；重启会打断正在流式输出的回答。JS 和 CSS 改了刷新页面即可。**它会执行保存在那里的任何改动：**能写这个目录的人，或在里面工作的助手，都能在 lovia 的进程里运行代码。
+- **入口函数可能被调用不止一次。** 用 `--reload` 时，第一个进程先构建一次应用，用来检查并打印地址，之后每次重启再构建一次。入口函数只构造 `Extension`：后台任务、外部连接和数据迁移都放进 `lifespan`，只有真正提供服务的进程才会进入它。
+- 不能和 `--app`（或 `LOVIA_APP`）、`--no-extensions` 一起用。
+
 ### 测试扩展
 
 `lovia.web.testing.serve_extension()` 直接从扩展的项目目录（有 `pyproject.toml` 的那个）起一个真实的 `lovia web`，监听 `127.0.0.1`，背后是[脚本模型](testing.md)。不用安装，也不依赖 pytest：
@@ -862,7 +877,8 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 | `--allowed-host` | — | 无；反向代理转发时用的域名或 IP，可重复（[详见](web-security.md#认证)） |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | 创建默认 Agent（或使用自己的 Agent、映射或应用） |
-| `--reload` / `--reload-dir DIR` | — | 关闭 / 当前目录。只能和 `--app` 一起用：监视目录（`--reload-dir` 可重复）里的代码一改就重启服务，用同样的选项和令牌重建应用。用于开发：重启会打断正在流式输出的回答 |
+| `--dev-extension DIR` | — | 关闭。开启时从源码提供项目 `DIR` 的扩展，不加载已安装的扩展；沿用 home 的设置，对话单独存（[详见](#从源码运行)） |
+| `--reload` / `--reload-dir DIR` | — | 关闭 / 当前目录。和 `--app` 或 `--dev-extension`（它还会监视自己的项目）一起用：监视目录（`--reload-dir` 可重复）里的代码一改就重启服务，用同样的选项和令牌重建应用。用于开发：重启会打断正在流式输出的回答 |
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`；一次模型请求最长可用的时间 |
 | — | `LOVIA_HTTP_TRUST_ENV` | 开启：出站请求（模型、MCP、网页读取）经 `HTTP(S)_PROXY` 或系统代理，遵守其绕过列表；设为 `0` 则直连。设置 → 通用 → 系统代理 优先于它（[详情](providers.md#网络超时代理tls)） |
@@ -877,8 +893,8 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 自定义的 `--app` Agent 使用 CLI 默认值，要调整上限请在代码里用
 `create_app(max_turns=…, retry=…, followups=…)`。完整列表以 `lovia web --help` 为准。
 
-表中的参数和环境变量在 1.0 的[承诺范围](stability.md#承诺范围)内，`--reload` / `--reload-dir` 和
-`--check` 输出的文字除外。上传和进程日志的限制（`LOVIA_MAX_UPLOAD_MB`、`LOVIA_UPLOAD_ALLOWED_EXT`、
+表中的参数和环境变量在 1.0 的[承诺范围](stability.md#承诺范围)内，`--dev-extension`（随扩展处于 Beta）、
+`--reload` / `--reload-dir` 和 `--check` 输出的文字除外。上传和进程日志的限制（`LOVIA_MAX_UPLOAD_MB`、`LOVIA_UPLOAD_ALLOWED_EXT`、
 `LOVIA_MAX_PROCESS_LOGS_MB`）也不在承诺范围内。
 
 ## 审批

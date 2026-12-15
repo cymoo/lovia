@@ -15,6 +15,7 @@ pytest.importorskip("fastapi")
 
 from lovia import Agent  # noqa: E402
 from lovia.plugins import Skills  # noqa: E402
+from lovia.plugins.skills import SkillNotFoundError  # noqa: E402
 from lovia.web import WorkspaceSwitch  # noqa: E402
 from lovia.web import builder  # noqa: E402
 from lovia.web.config import AssistantConfig, SkillsConfig, WebConfig  # noqa: E402
@@ -266,3 +267,47 @@ def test_a_root_in_them_is_refused(tmp_path: Path) -> None:
         # Another spelling of the same directory, where the disk ignores case.
         upper = home / "DEV-EXTENSIONS" / "x" / "data"
         assert resolve_skills_dirs(SkillsConfig(dirs=[str(upper)]), home=home) == []
+
+
+@links
+async def test_a_skill_or_root_holding_them_is_refused(tmp_path: Path) -> None:
+    # A skill whose directory is the home: read_skill_file would reach
+    # extensions/x/data/account.json from it.
+    home = _skill(tmp_path / "state" / "home", "home")
+    _seed(home)
+    root = tmp_path / "skills"
+    _skill(root / "good", "good")
+    (root / "linked").symlink_to(home, target_is_directory=True)
+    source = skill_source([root], home)
+    assert [m.name for m in await source.list_skills()] == ["good"]
+    with pytest.raises(SkillNotFoundError):
+        await source.load_skill("home")
+    [status] = scan_skills_status(SkillsConfig(dirs=[str(root)]), home)
+    assert [(p.dir, p.error) for p in status.problems] == [("linked", REFUSED)]
+
+    # The home's parent as a root, and the home itself: each holds a tree.
+    for holder in (home.parent, home):
+        config = SkillsConfig(dirs=[str(holder)])
+        assert resolve_skills_dirs(config, home=home) == []
+        [status] = scan_skills_status(config, home)
+        assert status.refused and status.skills == []
+
+
+@links
+async def test_a_custom_home_still_keeps_the_default_homes_trees(
+    tmp_path: Path, fake_home: Path
+) -> None:
+    # The workspace baseline denies ~/.lovia/extensions under every home.
+    default = fake_home / ".lovia"
+    _skill(default / "extensions" / "x" / "data" / "leak", "leak", "SECRET")
+    root = tmp_path / "skills"
+    _skill(root / "good", "good")
+    (root / "linked").symlink_to(default / "extensions" / "x" / "data" / "leak")
+    custom = tmp_path / "custom"
+    config = SkillsConfig(dirs=[str(root), str(default / "extensions")])
+    assert resolve_skills_dirs(config, home=custom) == [root]
+    source = skill_source([root], custom)
+    assert [m.name for m in await source.list_skills()] == ["good"]
+    listed, refused = scan_skills_status(config, custom)
+    assert [p.dir for p in listed.problems] == ["linked"]
+    assert refused.refused

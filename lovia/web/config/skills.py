@@ -8,10 +8,11 @@ ones into a per-directory discovery report (:func:`scan_skills_status`,
 served by ``GET /api/config/skills`` so the Settings pane can show what each
 directory contributes).
 
-Neither reads from the home's protected trees (:func:`protected_trees`),
-judged where links lead: a root there is refused, and so is a skill whose
-directory or ``SKILL.md`` leads there — else a link would put an
-extension's private data into the prompt, past the rule that keeps the
+Neither reads from the protected trees (:func:`_protected`), judged where
+links lead: a root in one or holding one is refused, and so is a skill
+whose directory is in one or holds one, or whose ``SKILL.md`` is in one —
+else a link would put an extension's private data into the prompt (or
+within ``read_skill_file``'s reach), past the rule that keeps the
 workspace tools off it.
 """
 
@@ -30,7 +31,17 @@ from .storage import DEFAULT_HOME, protected_trees
 
 log = logging.getLogger("lovia.web.config")
 
-REFUSED = "leads into lovia's extension directories, which the assistant may not read"
+REFUSED = (
+    "holds or leads into lovia's extension directories, which the assistant "
+    "may not read"
+)
+
+
+def _protected(home: Path) -> tuple[Path, ...]:
+    """``home``'s protected trees, and the default home's: the workspace
+    baseline denies those whichever home the server runs from."""
+    trees = protected_trees(home) + protected_trees(DEFAULT_HOME)
+    return tuple(dict.fromkeys(trees))
 
 
 def _key(path: Path) -> str:
@@ -48,20 +59,27 @@ def _inside(path: Path, trees: Sequence[Path]) -> bool:
     return False
 
 
+def _overlaps(path: Path, trees: Sequence[Path]) -> bool:
+    """Whether resolved directory ``path`` is in one of ``trees`` or holds one."""
+    return _inside(path, trees) or any(_inside(tree, (path,)) for tree in trees)
+
+
 def _leads_into(entry: Path, trees: Sequence[Path]) -> bool:
-    """Whether skill directory ``entry``, or its ``SKILL.md``, really is in
-    ``trees``. A path that won't resolve (a link loop) is left to the reader,
-    which can't open it either."""
+    """Whether skill directory ``entry`` really is in ``trees`` or holds one,
+    or its ``SKILL.md`` is in one. A path that won't resolve (a link loop) is
+    left to the reader, which can't open it either."""
     try:
-        real = [p.resolve() for p in (entry, entry / "SKILL.md")]
+        directory, manifest = entry.resolve(), (entry / "SKILL.md").resolve()
     except (OSError, RuntimeError):
         return False
-    return any(_inside(p, trees) for p in real)
+    return _overlaps(directory, trees) or _inside(manifest, trees)
 
 
 class _GuardedSource(DirectorySkillSource):
     """A :class:`DirectorySkillSource` that passes over a skill leading into
-    ``protected``: on every scan, so a link made later is caught too."""
+    ``protected`` when it scans. A link made after the scan that found the
+    skill is not caught when the skill loads: like one the assistant makes
+    in a shell, it is outside what this guards."""
 
     def __init__(self, *roots: Path, protected: Sequence[Path]) -> None:
         super().__init__(*roots)
@@ -77,9 +95,8 @@ def skill_source(
     dirs: Sequence[Path], home: Path = DEFAULT_HOME
 ) -> DirectorySkillSource:
     """The source the agent's ``Skills`` reads ``dirs`` (from
-    :func:`resolve_skills_dirs`) through, kept out of ``home``'s protected
-    trees."""
-    return _GuardedSource(*dirs, protected=protected_trees(home))
+    :func:`resolve_skills_dirs`) through, kept out of the protected trees."""
+    return _GuardedSource(*dirs, protected=_protected(home))
 
 
 @dataclass(frozen=True)
@@ -123,7 +140,7 @@ def resolve_skills_dirs(
 ) -> list[Path]:
     """The existing skill roots, in precedence order (first root wins): the
     ``project``'s own ``.agents/skills``, then the global directories —
-    none in ``home``'s protected trees.
+    none in a protected tree or holding one (:func:`_protected`).
 
     Never raises: a listed directory that doesn't exist is skipped with an
     info log (the default is commonly absent; the Settings pane reports
@@ -131,7 +148,7 @@ def resolve_skills_dirs(
     server unbootable. ``quiet`` skips the logging, for a per-run call.
     """
     skills = skills or SkillsConfig()
-    protected = protected_trees(home)
+    protected = _protected(home)
     candidates: list[Path] = []
     if project is not None and (project / PROJECT_SKILLS_DIR).is_dir():
         candidates.append(project / PROJECT_SKILLS_DIR)
@@ -144,7 +161,7 @@ def resolve_skills_dirs(
     seen: set[Path] = set()
     for path in candidates:
         key = path.resolve()
-        if _inside(key, protected):
+        if _overlaps(key, protected):
             if not quiet:
                 log.warning("skills directory %s not used: %s", path, REFUSED)
             continue
@@ -175,7 +192,7 @@ class RootStatus:
     path: str
     resolved: str
     exists: bool
-    # In the home's protected trees: not read, and not used.
+    # In a protected tree or holding one: not read, and not used.
     refused: bool = False
     skills: list[SkillEntry] = field(default_factory=list)
     problems: list[SkillProblem] = field(default_factory=list)
@@ -191,10 +208,10 @@ def scan_skills_status(
     on a throwaway instance so frontmatter parsing and name/description
     validation can never drift from what the served plugin accepts
     (private-member reuse within the project, in lieu of duplicating the
-    logic here). What ``home``'s protected trees hold is not read: a root
-    there is ``refused``, a skill leading there a problem.
+    logic here). The protected trees (:func:`_protected`) are not read: a
+    root in or holding one is ``refused``, a skill leading there a problem.
     """
-    protected = protected_trees(home)
+    protected = _protected(home)
     statuses: list[RootStatus] = []
     claimed: set[str] = set()
     for root in skill_roots(skills):
@@ -203,7 +220,7 @@ def scan_skills_status(
             path=root.path,
             resolved=str(root.resolved),
             exists=root.exists,
-            refused=root.exists and _inside(root.resolved.resolve(), protected),
+            refused=root.exists and _overlaps(root.resolved.resolve(), protected),
         )
         statuses.append(status)
         if not root.exists or status.refused:

@@ -1158,7 +1158,7 @@ export const EN = {
   'cfg.skillsDefaultBadge': 'default',
   'cfg.skillsMissing': 'directory not found',
   'cfg.skillsRefused':
-    'not used: it is in lovia’s extension directories, which the assistant may not read',
+    'not used: it is in or holds lovia’s extension directories, which the assistant may not read',
   'cfg.skillsEmpty': 'no skills found (each skill is a subdirectory with a SKILL.md)',
   'cfg.skillsCount': '{n} skills',
   'cfg.skillsProblems': '{n} problems',

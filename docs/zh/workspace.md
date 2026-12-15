@@ -45,7 +45,8 @@ agent = Agent(
 | `trusted` | allow | allow | allow | allow |
 
 每种模式之下都有一条**底线**（baseline）：危险命令拒绝（`git push --force`、`rm -rf /`、`mkfs` 等），
-凭据库禁止读写（`~/.ssh`、`~/.aws`、`*.pem`、lovia 自己的 `~/.lovia/config.*`、`/proc/*/environ` 等），写 `.git`、`.github/workflows`、`.vscode`、`.husky`、
+凭据库禁止读写（`~/.ssh`、`~/.aws`、`*.pem`、lovia 自己的 `~/.lovia/config.*`、`/proc/*/environ` 等），
+`lovia web` 的扩展目录（`~/.lovia/extensions`、`~/.lovia/dev-extensions`：lovia 以自己身份运行的代码，以及存着扩展 token 的数据）同样禁止读写，写 `.git`、`.github/workflows`、`.vscode`、`.husky`、
 `.lovia` 每次都问，`.env*` 文件不论在工作区内外，读取前都会问。所有*保护*都在底线里——它只会加严，用户层的
 任何规则都不会无意间撤掉一条；底线内部也是集合而非顺序表，命中的每条规则都算、最严者胜，所以
 规则包怎么拼都不会互相遮蔽。

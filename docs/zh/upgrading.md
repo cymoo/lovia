@@ -6,6 +6,16 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.489
+
+助手的工具不再能读取 `lovia web` 的扩展目录。见[工作区](workspace.md#模式)和[扩展](web-ui.md#扩展beta)。
+
+| 以前 | 现在 |
+| --- | --- |
+| 助手能读 `<home>/extensions/`（写入被拒绝） | 任何模式下读写都拒绝，自定义的 `--home` 也一样；`<home>/dev-extensions/` 同样如此。要改扩展的代码，打开它的源码项目 |
+| `PROTECTED_CONFIG` 里有 `~/.lovia/extensions` 的写入规则 | 改放在 `CREDENTIAL_PATHS` 里，读写都拒绝，并加上 `~/.lovia/dev-extensions` |
+| `project_agent(agent, root, config, policy=)` | `project_agent(agent, root, config, deployment=)`：指令读取的规则和受保护的目录都从 deployment 得出 |
+
 ## v0.9.453
 
 运行记录比对话活得久：花掉的用量留下来用于统计，对话的内容一点不留。见

@@ -138,6 +138,9 @@ serve(app, root_path="/lovia")           # 或：lovia web --root-path /lovia
   `deny`，密钥不要放在 agent 够得着的文件系统上（见[工作区](workspace.md#模式)）。
 - 文件面板能读的就是对话模式不经询问能读的：`coding` 和 `trusted` 下包括根目录之外的文件（基线保护的凭据目录和
   `denied_paths` 除外），所以能用这个页面的人能在面板里打开它们，就像让 agent 去读一样。
+- 不论哪种模式、`--home` 放在哪里，lovia 的 home 里有三样东西 agent 的文件工具碰不到：`config.json`（API 密钥）、
+  哪些项目 MCP 服务已开启的记录，以及扩展目录（`extensions/`、`dev-extensions/`：lovia 以自己身份运行的代码，
+  和存着扩展 token 的数据）。它们既不能读也不能写；链接到其中的 `AGENTS.md` 不会加载，指向扩展目录的技能也不会。
 - 用 [`create_app(settings_dir=)`](web-server.md#模型在设置里配) 时，那个目录里的 `config.json` 以明文保存
   API 密钥，而且能用这个页面的人都能改模型配置。启动时只拒绝位于某个 Agent 本地工作区里的 `settings_dir`。
   工作区的基线只保护 `~/.lovia/config.*`，放在别处的这个文件和工作区外的其它文件没有区别：`coding`

@@ -7,6 +7,17 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.489
+
+The assistant's tools can no longer read `lovia web`'s extension trees. See
+[Workspace](workspace.md#modes) and [Extensions](web-ui.md#extensions-beta).
+
+| Before | Now |
+| --- | --- |
+| The assistant could read `<home>/extensions/` (writes were denied) | Reads and writes are denied in every mode, for a `--home` of your own too; `<home>/dev-extensions/` likewise. To work on an extension's code, open its source project |
+| `PROTECTED_CONFIG` held the `~/.lovia/extensions` write rule | It is in `CREDENTIAL_PATHS`, as a read and write deny, with `~/.lovia/dev-extensions` |
+| `project_agent(agent, root, config, policy=)` | `project_agent(agent, root, config, deployment=)`: the instructions' rules and the protected trees both come from the deployment |
+
 ## v0.9.453
 
 A run's record outlives its chat: what was spent is kept for usage

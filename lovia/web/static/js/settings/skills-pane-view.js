@@ -167,7 +167,7 @@ function SkillsList({ scan, config, save }) {
 /** `off`: the config is read-only. @param {{ root: SkillRoot, off: boolean, onRemove: () => void }} props */
 function SkillRootRow({ root, off, onRemove }) {
   return html`
-    <div class=${cls('lv-model-row lv-skills-root', !root.exists && 'lv-off')}>
+    <div class=${cls('lv-model-row lv-skills-root', (!root.exists || root.refused) && 'lv-off')}>
       <div class="lv-model-row-info">
         <div class="lv-model-row-name">
           <code class="lv-skills-path">${root.path}</code>

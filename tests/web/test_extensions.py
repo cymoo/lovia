@@ -1359,14 +1359,23 @@ def test_leftovers_are_cleared_at_the_next_start(serve: Any) -> None:
 # ---------------------------------------------------------------- baseline -
 
 
-def test_the_assistant_cannot_write_into_installed_extensions() -> None:
+def test_the_assistant_can_neither_read_nor_write_installed_extensions() -> None:
+    # The baseline, for any workspace: the code and the data beside it.
+    # Custom homes and the web's own readers: tests/web/test_extension_trees.py.
     home = Path("~").expanduser().as_posix()
-    for policy in (WorkspacePolicy.coding(), WorkspacePolicy.trusted()):
-        target = f"{home}/.lovia/extensions/x/site/mod.py"
-        write = policy.decide_path(rel=None, abs_posix=target, op="write")
-        assert write.action == "deny" and "extensions" in write.reason
-    read = WorkspacePolicy.trusted().decide_path(rel=None, abs_posix=target, op="read")
-    assert read.action != "deny"
+    policies = (
+        WorkspacePolicy.readonly(),
+        WorkspacePolicy.coding(),
+        WorkspacePolicy.trusted(),
+    )
+    for policy in policies:
+        for tree in ("extensions", "dev-extensions"):
+            for name in ("site/mod.py", "data/account.json"):
+                target = f"{home}/.lovia/{tree}/x/{name}"
+                for op in ("read", "write"):
+                    verdict = policy.decide_path(rel=None, abs_posix=target, op=op)
+                    assert verdict.action == "deny", (policy, target, op)
+                    assert "extensions" in verdict.reason
 
 
 # ---------------------------------------------------------------- updates -

@@ -96,8 +96,9 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
   `lovia.web.transcribe`。
 - 仍处于 Beta 阶段的可安装扩展：`lovia.web.extensions`（`Extension`、
   `ExtensionContext`）、entry point 组 `lovia.web.extensions`、`/ext/<id>/` 路径、
-  `/api/extensions` 路由、`<home>/extensions/` 的目录结构和 `--no-extensions`；以及
-  `window.lovia.preact`，它随页面所用 Preact 的大版本变化。
+  `/api/extensions` 路由、`<home>/extensions/` 和 `<home>/dev-extensions/` 的目录结构、
+  `--no-extensions`，以及它们的测试服务 `lovia.web.testing`（`serve_extension`、
+  `ServedExtension`）；以及 `window.lovia.preact`，它随页面所用 Preact 的大版本变化。
 - 仍处于 Beta 阶段的[聊天桥](web-bridges.md)：`lovia.web.bridge`（`Bridge`、`File`、`Folder`、`Text`、
   `Ask`、`Notice`、`Typing`）以及它保存的 `bridge.json`。
 - 仍处于 Beta 阶段的「打开到某条消息」：`lovia.openChat` 的 `entry` 选项、搜索结果的 `entry`，

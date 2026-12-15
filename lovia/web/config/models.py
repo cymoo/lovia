@@ -43,6 +43,10 @@ log = logging.getLogger("lovia.web.config")
 # (``None``: the agent's own).
 Built = tuple[dict[str, Agent[Any]], Provider | None]
 
+# A profile's provider, made in place of each role's own construction (which
+# a ``None`` keeps): only ``lovia.web.testing`` gives one.
+ProviderFactory = Callable[[ModelProfile], Provider]
+
 
 def _text(path: Path) -> str | None:
     """The config file as it is on disk; ``None`` when there is none. One
@@ -72,7 +76,9 @@ def profile_provider(profile: ModelProfile) -> Provider:
     )
 
 
-def default_model(config: WebConfig) -> tuple[ModelProfile, Provider]:
+def default_model(
+    config: WebConfig, make: ProviderFactory | None = None
+) -> tuple[ModelProfile, Provider]:
     """The default profile of ``config`` and its provider: what a build
     serves. :class:`UserError` when ``config`` cannot serve, ``ValueError``
     for an unknown vendor prefix."""
@@ -84,13 +90,14 @@ def default_model(config: WebConfig) -> tuple[ModelProfile, Provider]:
         )
     profile = config.default_profile()
     assert profile is not None  # serveable() checked it
-    return profile, profile_provider(profile)
+    return profile, (make or profile_provider)(profile)
 
 
 def chat_model(
     profile: ModelProfile,
     workspace: "LocalWorkspace | None",
     vision: ModelProfile | None,
+    make: ProviderFactory | None = None,
 ) -> tuple[Provider, Tool | None]:
     """A ``chat_model`` for :class:`ModelRuntime`: ``profile``'s provider,
     and the ``describe_image`` tool it needs on an agent with ``workspace``
@@ -98,12 +105,12 @@ def chat_model(
     from ..builder import resolve_vision_tool
 
     try:
-        provider = profile_provider(profile)
+        provider = (make or profile_provider)(profile)
     except ValueError as exc:
         raise UserError(
             str(exc), hint="fix the model's name in Settings → Models"
         ) from exc
-    return provider, resolve_vision_tool(provider, workspace, vision)
+    return provider, resolve_vision_tool(provider, workspace, vision, make)
 
 
 # How long a retired provider may wait for its last run to finish before we
@@ -356,9 +363,12 @@ class ModelRuntime:
                     retired.add(id(agent.model))
                     self._retire(agent.model)
             # Chats on their own model: built for the configuration that
-            # was, so the next run builds anew.
+            # was, so the next run builds anew — unless one is still served
+            # (a factory may hand back the same instance for every profile).
             for provider, _vision in self._chat_models.values():
-                self._retire(provider)
+                if id(provider) not in served | retired:
+                    retired.add(id(provider))
+                    self._retire(provider)
             self._chat_models.clear()
             # The aux provider only ever serves transient title calls, which no supervisor entry holds — the retire grace
             # period is what covers one caught mid-swap. A provider factory

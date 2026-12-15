@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lovia"
-version = "0.9.490"
+version = "0.9.491"
 description = "A lightweight and elegant Agent framework"
 readme = "README.md"
 license = { text = "MIT" }
@@ -42,6 +42,9 @@ web = [
     # returned without completing response"); it needs Python 3.11.
     "sse-starlette>=3.7.1; python_version >= '3.11'",
     "sse-starlette>=2.1; python_version < '3.11'",
+    # An extension project's pyproject.toml, read from source (tomllib's
+    # backport).
+    "tomli>=1.1; python_version < '3.11'",
     "truststore>=0.9",
     "tzdata; platform_system == 'Windows'",
     "uvicorn[standard]>=0.27",
@@ -71,6 +74,7 @@ dev = [
     # returned without completing response"); it needs Python 3.11.
     "sse-starlette>=3.7.1; python_version >= '3.11'",
     "sse-starlette>=2.1; python_version < '3.11'",
+    "tomli>=1.1; python_version < '3.11'",
     "twine>=5.0",
     "uvicorn[standard]>=0.27",
 ]
@@ -91,5 +95,5 @@ files = ["lovia"]
 # warn_unused_ignores, so prefer module-level suppression here over inline
 # ``# type: ignore`` comments that go stale when the dep is installed.
 [[tool.mypy.overrides]]
-module = ["croniter.*", "pypdf.*", "truststore.*"]
+module = ["croniter.*", "pypdf.*", "tomli.*", "truststore.*"]
 ignore_missing_imports = true

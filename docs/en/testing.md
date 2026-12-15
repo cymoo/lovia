@@ -47,7 +47,9 @@ approval gates, structured-output parsing, session persistence.
 
 A script that runs dry raises
 `AssertionError("ScriptedProvider ran out of canned responses")` — a wrong
-turn count fails loudly instead of hanging.
+turn count fails loudly instead of hanging. `provider.extend([...])` adds
+turns to its end: what a test that is already running (a server, a long
+chat) answers next.
 
 ## Asserting on what the agent saw
 
@@ -67,7 +69,10 @@ assert "Be terse." in first_prompt[0].content
 sharpest tool for testing [dynamic instructions](agents.md#write-instructions),
 [view injectors](plugins.md#view-injectors-the-per-turn-seam), and
 [compaction](context.md) behavior ("did the cleared result really leave
-the view?").
+the view?"). `provider.entries[i]` is the same input unflattened: the
+`TranscriptEntry` list of [the view](concepts.md#transcript-vs-view) a
+provider receives, each input's `origin`, content parts and tool results as
+they are.
 
 ## What to test, and with what
 
@@ -80,6 +85,9 @@ the view?").
 - **Event consumers / UIs** — script a run and iterate
   `Runner.stream(...)`; deltas stream character-by-character so consumers
   see realistic fragmentation.
+- **A `lovia web` extension** — `lovia.web.testing.serve_extension()` runs
+  it from its project on a real server with your script; see
+  [Testing one](web-ui.md#testing-one).
 - **Behavioral quality** ("does it *answer well*?") — canned replies cannot
   show it. Sample the real model several times and score each `RunResult`
   with plain assertions, or with another Agent as the judge.

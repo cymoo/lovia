@@ -18,6 +18,7 @@ concurrency-safe. Build a fresh instance (and agent) per run.
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
@@ -53,16 +54,23 @@ class ScriptedProvider:
     supports_json_schema = False
 
     def __init__(self, script: list[AssistantTurn]) -> None:
-        # ``calls`` records the flattened Message form received on each
-        # turn so tests can assert on what the agent actually saw. We accept
-        # the new TranscriptEntry-based interface but flatten internally for
-        # backwards test ergonomics.
+        #: What each call was sent, flattened to chat-shaped :class:`Message`.
         self.calls: list[list[Message]] = []
+        #: What each call was sent, as the :class:`TranscriptEntry` list
+        #: itself (each entry a shallow copy): origins, parts and tool
+        #: results exactly as a provider receives them.
+        self.entries: list[list[TranscriptEntry]] = []
         self._script = list(script)
+
+    def extend(self, turns: list[AssistantTurn]) -> None:
+        """Add ``turns`` to the end of the script: what a test that is
+        already running (a server, a long chat) answers next."""
+        self._script.extend(turns)
 
     def _pop(self, input: list[TranscriptEntry]) -> AssistantTurn:
         messages = entries_to_messages(input)
         self.calls.append([_copy(m) for m in messages])
+        self.entries.append([copy.copy(e) for e in input])
         if not self._script:
             raise AssertionError("ScriptedProvider ran out of canned responses")
         return self._script.pop(0)

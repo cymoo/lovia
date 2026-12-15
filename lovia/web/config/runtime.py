@@ -12,6 +12,7 @@ class.
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,7 +24,7 @@ from ...run_context import RunContext
 from ...tools import HumanChannel, Tool
 from ...workspace import LocalWorkspace
 from ..transcribe import TranscribeFn, openai_transcriber
-from .models import ModelRuntime, chat_model, default_model
+from .models import ModelRuntime, ProviderFactory, chat_model, default_model
 from .schema import ModelProfile, WebConfig
 from .storage import LoadedConfig
 
@@ -35,6 +36,13 @@ if TYPE_CHECKING:
 
 # The switch every client reads (lovia.http_config.resolve_trust_env).
 _TRUST_ENV = "LOVIA_HTTP_TRUST_ENV"
+
+# What every model of a runtime built while it is set comes from, whichever
+# profile and role: lovia.web.testing's scripted one. Read once, so a save in
+# Settings, a chat's own model, vision and aux all keep to it.
+models_from: ContextVar[ProviderFactory | None] = ContextVar(
+    "lovia_web_models_from", default=None
+)
 
 
 class ConfigRuntime:
@@ -62,6 +70,7 @@ class ConfigRuntime:
         from ..builder import Deployment
 
         self.deployment = deployment if deployment is not None else Deployment()
+        self._make = models_from.get()
         self.models = ModelRuntime(
             loaded,
             build=self.build,
@@ -179,7 +188,7 @@ class ConfigRuntime:
         from ..builder import build_agent, resolve_aux_model, resolve_memory
 
         config = config if config is not None else self.config
-        _profile, provider = default_model(config)
+        _profile, provider = default_model(config, self._make)
         memory = None
         if config.assistant.memory:
             if self._memory is None:
@@ -196,8 +205,9 @@ class ConfigRuntime:
             project_mcp=self.project_mcp,
             customize=self.customize,
             originals=self.originals,
+            make_provider=self._make,
         )
-        return {agent.name: agent}, resolve_aux_model(config.aux_profile())
+        return {agent.name: agent}, resolve_aux_model(config.aux_profile(), self._make)
 
     def max_turns(self) -> int:
         """The turn limit — ``create_app(max_turns=)`` — for every agent this
@@ -238,7 +248,10 @@ class ConfigRuntime:
         from ..builder import resolve_workspace
 
         return chat_model(
-            profile, resolve_workspace(self.deployment), self.config.vision_profile()
+            profile,
+            resolve_workspace(self.deployment),
+            self.config.vision_profile(),
+            self._make,
         )
 
     def transcriber(self) -> TranscribeFn | None:

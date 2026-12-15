@@ -133,10 +133,12 @@ class ApprovalRequiredData(TypedDict):
 class _ApprovalResolvedRequired(TypedDict):
     id: str
     approved: bool
-    # Who decided: the user (from any tab), a stop or send now, or the chat's
-    # permission mode, switched while the request waited. (Nobody in time:
-    # the run suspends instead, see ``suspended``.)
-    cause: Literal["user", "cancel", "policy"]
+    # Who decided: the user (from any tab), a stop or send now, the chat's
+    # permission mode, switched while the request waited, or the agent's
+    # approval_handler as a reviewer, approving this one call before anyone
+    # was asked (no ``approval_required`` came first). (Nobody in time: the
+    # run suspends instead, see ``suspended``.)
+    cause: Literal["user", "cancel", "policy", "reviewer"]
 
 
 class ApprovalResolvedData(_ApprovalResolvedRequired, total=False):
@@ -292,11 +294,12 @@ class ApprovalAsked:
 class ApprovalResolved:
     """How a card's request was settled — by whichever tab answered, the
     timeout, or a stop — so every attached client (and a replay of the
-    current turn) stops offering a decision that is already made."""
+    current turn) stops offering a decision that is already made. Also how
+    a reviewer approved a request no card was drawn for."""
 
     call_id: str
     approved: bool
-    cause: Literal["user", "cancel", "policy"]
+    cause: Literal["user", "cancel", "policy", "reviewer"]
     # The decision's reason: kept with the outcome (a person's, for a
     # denial's badge), not sent.
     reason: str = ""

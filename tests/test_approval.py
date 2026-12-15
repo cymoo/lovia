@@ -303,6 +303,132 @@ async def test_handler_literal_ask_defers_to_streaming_consumer() -> None:
     assert result.output == "done"
 
 
+# ---------- Reviewing a request before asking ----------
+
+
+async def _reviewed(handler, *, settle=None, deps=None):  # type: ignore[no-untyped-def]
+    """Run one asking call whose consumer reviews it, then settles it with
+    ``settle(event, advice)`` (or leaves it). Returns the advice and the
+    call's result."""
+    provider = ScriptedProvider([call("sensitive", {}, call_id="c1"), text("done")])
+    agent = Agent(name="t", model=provider, tools=[sensitive], approval_handler=handler)
+    handle = Runner.stream(agent, "go", deps=deps)
+    advice: list[str] = []
+    async for ev in handle:
+        if isinstance(ev, events.ApprovalRequired):
+            advice.append(await ev.review())
+            # Advice only: the request still waits on whoever reviewed.
+            assert handle.approvals.is_pending(ev.call.id)
+            if settle is not None:
+                settle(ev, advice[-1])
+    result = await handle.result()
+    tool_msg = next(m for m in result.messages if m.role == "tool")
+    return advice, tool_msg.content
+
+
+async def _raises(_request, _ctx):  # type: ignore[no-untyped-def]
+    raise RuntimeError("reviewer down")
+
+
+async def _suspends(request, _ctx):  # type: ignore[no-untyped-def]
+    request.suspend("later")  # the copy has no channel: raises
+
+
+@pytest.mark.parametrize(
+    ("answer", "advice"),
+    [
+        (lambda r, c: True, "allow"),
+        (lambda r, c: "allow", "allow"),
+        (lambda r, c: " Allow ", "allow"),
+        (lambda r, c: Approval(True), "allow"),
+        (lambda r, c: False, "ask"),
+        (lambda r, c: "deny", "ask"),
+        (lambda r, c: "ask", "ask"),
+        (lambda r, c: Approval(False, "no"), "ask"),
+        (lambda r, c: "maybe", "ask"),
+        (lambda r, c: 1, "ask"),  # truthy is not a yes
+        (lambda r, c: object(), "ask"),
+        (lambda r, c: None, "ask"),
+        (_raises, "ask"),
+        (_suspends, "ask"),
+    ],
+)
+async def test_review_reads_only_an_explicit_yes_as_allow(answer, advice) -> None:  # type: ignore[no-untyped-def]
+    calls: list[object] = []
+
+    def handler(request, ctx):  # type: ignore[no-untyped-def]
+        calls.append(request)
+        return answer(request, ctx)
+
+    async def async_handler(request, ctx):  # type: ignore[no-untyped-def]
+        out = handler(request, ctx)
+        return await out if hasattr(out, "__await__") else out
+
+    for h in (handler, async_handler):
+        calls.clear()
+        got, _ = await _reviewed(
+            h, settle=lambda ev, a: ev.approve() if a == "allow" else ev.reject()
+        )
+        assert got == [advice]
+        assert len(calls) == 1  # asked once, never again by the fallback
+
+
+async def test_review_hands_the_handler_a_detached_copy_and_the_run_context() -> None:
+    seen: list[tuple[events.ApprovalRequired, object]] = []
+    raised: list[str] = []
+
+    def handler(request, ctx):  # type: ignore[no-untyped-def]
+        seen.append((request, ctx))
+        for settle in (request.approve, request.reject, request.suspend):
+            try:
+                settle()
+            except RuntimeError:
+                raised.append(settle.__name__)
+        return "allow"
+
+    events_seen: list[events.ApprovalRequired] = []
+
+    def settle(ev, advice):  # type: ignore[no-untyped-def]
+        events_seen.append(ev)
+        ev.approve()
+
+    advice, output = await _reviewed(handler, settle=settle, deps={"user": "u1"})
+    assert advice == ["allow"] and output == "did it"
+    ((copy, ctx),) = seen
+    (real,) = events_seen
+    assert copy is not real and copy.call is not real.call
+    assert (copy.call, copy.reason, copy.scopes) == (
+        real.call,
+        real.reason,
+        real.scopes,
+    )
+    assert copy._channel is None and copy._judge is None and copy._review is None
+    assert raised == ["approve", "reject", "suspend"]
+    assert ctx.deps == {"user": "u1"}  # the run's own context
+
+
+async def test_a_reviewed_request_left_undecided_is_denied() -> None:
+    calls: list[object] = []
+
+    def handler(request, ctx):  # type: ignore[no-untyped-def]
+        calls.append(request)
+        return "allow"
+
+    advice, output = await _reviewed(handler)  # reviewed, then left alone
+    assert advice == ["allow"]
+    assert calls and len(calls) == 1  # the fallback did not ask again
+    assert output == "Tool sensitive was not approved: no approver available"
+
+
+async def test_review_without_a_handler_asks() -> None:
+    from lovia.messages import ToolCall
+
+    advice, output = await _reviewed(None, settle=lambda ev, a: ev.approve())
+    assert advice == ["ask"] and output == "did it"
+    built = events.ApprovalRequired(call=ToolCall(id="c", name="t", arguments="{}"))
+    assert await built.review() == "ask"
+
+
 # ---------- Out-of-band ApprovalChannel ----------
 
 

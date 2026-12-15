@@ -668,7 +668,7 @@ class ApprovalRow:
     name: str
     arguments: str | None
     outcome: ApprovalOutcome
-    cause: Literal["user", "cancel", "policy"] | None
+    cause: Literal["user", "cancel", "policy", "reviewer"] | None
     reason: str
     scopes: tuple[str, ...]
     decided_at: float

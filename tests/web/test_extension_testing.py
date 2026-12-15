@@ -4,6 +4,7 @@ source, on a real loopback ``lovia web`` with a scripted model."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import socket
@@ -198,9 +199,14 @@ async def test_a_stream_still_open_ends_with_the_server(tmp_path: Path) -> None:
 
         async def watch(url: str, token: str) -> None:
             headers = {"Authorization": f"Bearer {token}"}
-            async with page.stream("GET", f"{url}/api/events", headers=headers) as res:
-                async for _ in res.aiter_lines():
-                    pass
+            # Ended either way: sse-starlette before 3.8 (Python 3.10) drops
+            # the stream at exit without its closing chunk.
+            with contextlib.suppress(httpx.RemoteProtocolError):
+                async with page.stream(
+                    "GET", f"{url}/api/events", headers=headers
+                ) as res:
+                    async for _ in res.aiter_lines():
+                        pass
 
         async def served() -> asyncio.Task[None]:
             async with serve_extension(NOTES, root=tmp_path, token="t") as web:

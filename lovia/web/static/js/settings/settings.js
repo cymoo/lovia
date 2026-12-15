@@ -11,12 +11,22 @@
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
 import { showDialog } from '../ui/dialog.js';
+import { copyToClipboard } from '../ui/copy.js';
+import { icon } from '../ui/icons.js';
 import { t, languages, langPref, setLangPref } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
 import { store } from '../core/store.js';
 import { glyph } from '../ui/glyph.js';
-import { api } from '../core/api.js';
-import { Segmented, Select, SettingsGroup, SettingsRow, Switch, message } from '../ui/form-view.js';
+import { api, pairingLink } from '../core/api.js';
+import {
+  GhostButton,
+  Segmented,
+  Select,
+  SettingsGroup,
+  SettingsRow,
+  Switch,
+  message,
+} from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
 import { TabStrip } from '../ui/tab-strip.js';
 import { cfg, loadConfig } from './config.js';
@@ -183,6 +193,59 @@ function GeneralPane() {
       <//>
     <//>
     ${store.canConfigure && html`<${ServerRows} />`}
+    ${store.serverInfo?.features?.pairing && html`<${PairingRows} />`}
+  `;
+}
+
+/** Pair another browser: a server on loopback without a token. */
+function PairingRows() {
+  const [link, setLink] = useState(/** @type {string | null} */ (null));
+  const [copied, setCopied] = useState(false);
+  useLayoutEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const [expiresIn, setExpiresIn] = useState(0);
+  // Gone with its code: when the server says it expires.
+  useLayoutEffect(() => {
+    if (!link) return;
+    const timer = setTimeout(() => setLink(null), expiresIn * 1000);
+    return () => clearTimeout(timer);
+  }, [link, expiresIn]);
+  const newLink = () =>
+    api.pairingCode().then(
+      (/** @type {{ code: string, expires_in: number }} */ made) => {
+        setExpiresIn(made.expires_in);
+        setLink(pairingLink(made.code));
+      },
+      (err) => toast(message(err), { type: 'error' }),
+    );
+  const copyLabel = t(copied ? 'chat.copied' : 'chat.copyCode');
+  return html`
+    <${SettingsGroup}>
+      <div class="lv-settings-row lv-pair-row">
+        <span class="lv-settings-text">
+          <span class="lv-settings-label">${t('settings.pairBrowser')}</span>
+          <span class="lv-settings-hint">${t('settings.pairBrowserHint')}</span>
+          ${link &&
+          html`
+            <span class="lv-cfg-update-cmd lv-pair-link">
+              <code>${link}</code>
+              <button
+                type="button"
+                class="lv-cfg-update-copy"
+                title=${copyLabel}
+                aria-label=${copyLabel}
+                onClick=${() => copyToClipboard(link).then(setCopied)}
+                dangerouslySetInnerHTML=${{ __html: icon(copied ? 'check' : 'copy', { size: 14 }) }}
+              ></button>
+            </span>
+          `}
+        </span>
+        <${GhostButton} label=${t('settings.pairBrowserButton')} onClick=${newLink} />
+      </div>
+    <//>
   `;
 }
 

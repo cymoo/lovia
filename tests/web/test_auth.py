@@ -287,9 +287,19 @@ def _fake_uvicorn(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(
         _uvicorn,
         "run",
-        lambda config: captured.update(app=config.app, root_path=config.root_path),
+        lambda config, on_start=None: captured.update(
+            app=config.app, root_path=config.root_path
+        ),
     )
     return captured
+
+
+def _paired(app: object) -> dict[str, str]:
+    """What a caller serve() admits on loopback sends: here ctx.api's
+    token, which passes where a paired browser's secret does
+    (test_pairing.py)."""
+    token = app.state.lovia_serving.pairing.extension_token  # type: ignore[attr-defined]
+    return {"authorization": f"Bearer {token}"}
 
 
 def _agent() -> Agent:
@@ -353,7 +363,7 @@ def test_blank_token_fails_fast() -> None:
         _app(token="   ")
 
 
-def test_serve_loopback_stays_open(
+def test_serve_loopback_pairs_rather_than_takes_a_token(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from lovia.web import serve
@@ -362,7 +372,11 @@ def test_serve_loopback_stays_open(
     serve(_app())
     assert "web API token" not in capsys.readouterr().out
     local = TestClient(captured["app"], base_url="http://127.0.0.1:8000")
-    assert local.get("/api/agents").status_code == 200
+    res = local.get("/api/agents")
+    assert res.status_code == 401
+    assert res.json()["detail"]["code"] == "pairing_required"
+    headers = _paired(captured["app"])
+    assert local.get("/api/agents", headers=headers).status_code == 200
 
 
 def test_serve_loopback_answers_this_machines_address_only(
@@ -375,7 +389,7 @@ def test_serve_loopback_answers_this_machines_address_only(
     captured = _fake_uvicorn(monkeypatch)
     serve(_app())
     app = captured["app"]
-    client = TestClient(app)
+    client = TestClient(app, headers=_paired(app))
     # Every loopback address serve() binds without a token, as a literal.
     local = "localhost:8000", "127.0.0.1:8000", "127.1.2.3", "[::1]:8000", "x.localhost"
     for name in local:
@@ -385,7 +399,7 @@ def test_serve_loopback_answers_this_machines_address_only(
     for name in ("127.evil.example", "localhost.evil.example", ""):
         res = client.get("/api/agents", headers={"host": name})
         assert res.status_code == 403, name
-    rebound = TestClient(app, base_url="http://evil.example:8000")
+    rebound = TestClient(app, base_url="http://evil.example:8000", headers=_paired(app))
     # Every API route, reads and writes alike, before any body is read.
     for method, path in (("GET", "/api/agents"), ("POST", "/api/chat")):
         res = rebound.request(method, path, json={})
@@ -406,7 +420,7 @@ def test_serve_answers_the_names_a_proxy_forwards_under(
     app = default_app(home=tmp_path / "home", workspace=None)
     # serve()'s own, not uvicorn's: uvicorn.Config would refuse it.
     serve(app, allowed_hosts=["Chat.Example.com", "10.0.0.5:8443"])
-    client = TestClient(captured["app"])
+    client = TestClient(captured["app"], headers=_paired(captured["app"]))
     for name in ("chat.example.com", "chat.example.com:443", "10.0.0.5"):
         headers = {"host": name}
         assert client.get("/api/agents", headers=headers).status_code == 200, name

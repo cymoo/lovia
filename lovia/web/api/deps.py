@@ -146,6 +146,9 @@ class RouterDeps:
     # The server can start itself again (POST /api/extensions/restart): set
     # by Extensions.mount where ``lovia web`` gave it the way to.
     restart: bool = False
+    # Browsers pair to use the API (lovia/web/pairing.py): set by
+    # Pairing.mount, ``lovia web`` on loopback without a token only.
+    pairing: bool = False
     # Builds each run's ``RunContext.deps`` from a RunTrigger (see
     # run_deps.py); ``None`` runs everything without deps, like core.
     run_deps: "RunDepsFn | None" = None

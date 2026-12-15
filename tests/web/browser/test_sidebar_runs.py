@@ -21,6 +21,7 @@ from typing import Any, Iterator
 import pytest
 
 from ._harness import (
+    AUTH,
     browser,  # noqa: F401  (a fixture)
     expect,
     new_page,
@@ -148,7 +149,7 @@ class Sent:
             site.url + "api/chat",
             data=body,
             method="POST",
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **AUTH},
         )
         self._thread = threading.Thread(target=self._send, daemon=True)
         self._thread.start()

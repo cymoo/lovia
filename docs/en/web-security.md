@@ -6,11 +6,11 @@ running it in production — workers, backups, reverse-proxy limits — see
 
 ## Authentication
 
-Loopback binds need no credentials. `serve()` is safe by default beyond that:
-an Agent served on a non-loopback host gets a generated token, printed once
-together with a ready `/?token=...` UI link, and an app built with neither
-`token` nor `auth` is refused there. The business API is never exposed
-anonymously on a non-loopback address.
+`serve()` is safe by default: an Agent served on a non-loopback host gets a
+generated token, printed once together with a ready `/?token=...` UI link,
+and an app built with neither `token` nor `auth` is refused there. The
+business API is never exposed anonymously on a non-loopback address. On
+loopback such an app answers paired browsers alone (below).
 
 On loopback with no token, the API answers this machine's own address alone:
 a request whose `Host` is not `localhost`, a loopback address or a
@@ -29,7 +29,7 @@ serve(app, allowed_hosts=["chat.example.com"])   # or: lovia web --allowed-host 
 This is not authentication: anyone who reaches the proxy under that name gets
 in, so the proxy signs people in. An app with a `token` or `auth` is not
 checked at all. The check is `serve()`'s (and `lovia web`'s): an unguarded app
-you run or mount yourself is not checked either.
+you run or mount yourself is not checked either, nor paired.
 
 ```python
 serve(create_app(agent, token="s3cret"), host="0.0.0.0")   # fixed token
@@ -121,6 +121,68 @@ pass `token` or `auth` yourself. `serve()` only judges apps built by
 `create_app()` — an app of your own, one that mounts a lovia app say, keeps
 its own middleware and is run as is.
 
+### lovia web on this machine
+
+The Host check stops a foreign web page, not a program on this machine — and
+the agent's own `shell` is one. So an app lovia serves on loopback with
+neither `token` nor `auth` answers a **paired browser** alone: `lovia web`,
+`lovia web --app module:agent` or `--app module:app`, and `serve(app)`.
+
+- The first start opens this machine's browser on a one-time link,
+  `http://127.0.0.1:5683/#pair=<code>`, good for a minute and one browser:
+  the page hands the code to `POST /auth/pair`, gets two secrets, and the
+  chat opens. From then on the plain address works, a bookmark too, across
+  restarts; a pairing doesn't expire. Every later start opens nothing.
+- It prints the link instead (good for five minutes) with `--no-open` or
+  `LOVIA_WEB_NO_OPEN=1`, over SSH, on a Linux without a display, behind a
+  `--root-path`, under `--reload`, or when no browser opens. Only to a
+  terminal: started by a service, or with its output redirected to a log,
+  it prints the address and a reminder to start it in a terminal.
+- The page keeps one secret in `localStorage` and sends it with every
+  request; everything but the next item needs it. The other is an
+  `HttpOnly`, `SameSite=Strict` cookie, which reads only what a page can't
+  add a header to: the event stream, and the files, attachments, images and
+  logs it shows or downloads by URL — never chats, settings or secrets.
+  Cookies don't tell ports apart, so a page on another port of this machine
+  can make the browser send it, but `localStorage` belongs to this port
+  alone.
+- A browser that isn't paired sees only "This browser isn't paired yet";
+  its other tabs follow once one of them pairs. Settings → General →
+  **Pair another browser** gives a paired browser a fresh link for another
+  one.
+- The server keeps each browser's SHA-256 digests in a file per listener,
+  `<home>/web-pairings-<host>-<port>.json` (`<home>`: the app's lovia home,
+  `--home` say, else `~/.lovia`): reading it opens nothing, and no agent tool may open or write
+  it, nor any browser's profile. To forget every browser, delete
+  `<home>/web-pairings-*.json` and restart: the next start pairs anew. A
+  file that can't be read pairs no browser.
+- `POST /auth/pair` takes a code from this server's own page alone (its
+  `Origin`). Other requests without a secret answer `401`
+  (`pairing_required`).
+- [Extensions'](web-ui.md#extensions-beta) `ctx.api` carries a token of its
+  own, made at each start, kept in memory, never printed.
+
+Scripts and tools that call the API set a token: start `lovia web` with
+`LOVIA_WEB_TOKEN` and send it as `Authorization: Bearer <token>`. A token
+turns pairing off (the browser then asks for the token), as do `auth=` and a
+non-loopback `--host`, which keep the rules above. An app served by plain
+uvicorn, or mounted into an app of your own, is not paired: give it a
+`token` or `auth`, or any program on the machine can call it.
+
+This closes the API to a program that only makes HTTP requests, and keeps
+it from changing anything with a cookie it got a browser to send. It is not
+isolation between programs of one OS user: one that can read your browser's
+profile, or change lovia's files, has the browser's access. The agent's file
+tools may not read the common browsers' profiles; for more, run the agent as
+another user or in a VM.
+
+Behind a reverse proxy (below), name the address people open with
+`--allowed-host`: a browser pairs from that page, and its `Origin` names it.
+The proxy forwards either nginx's default `Host` (the upstream's) or the
+public one with its port (`proxy_set_header Host $http_host;`), and the
+scheme (`proxy_set_header X-Forwarded-Proto $scheme;`), so the cookie is
+`Secure` over HTTPS.
+
 ## Serving under a path prefix
 
 Behind a reverse proxy that serves the app at `/lovia/` and strips the prefix
@@ -129,6 +191,7 @@ before forwarding, tell uvicorn the prefix:
 ```nginx
 location /lovia/ {
     proxy_pass http://127.0.0.1:5683/;   # the trailing slash strips /lovia
+    proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
 
@@ -148,6 +211,10 @@ way.
 
 ## Security checklist
 
+- An unguarded app on loopback answers every program on the machine, the
+  agent's shell included; `lovia web` and `serve()` pair browsers for that
+  reason. Give an app you run otherwise a `token` or `auth` before its agent
+  may run commands.
 - Keep `host="127.0.0.1"` for personal use; non-loopback binds are
   token-guarded automatically, but the token then protects everything —
   treat it like a password.

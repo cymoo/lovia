@@ -160,6 +160,10 @@ serve(create_app(agent, settings_dir="~/.my-app"))
 `serve(agent)` 是最快的启动方式。`log_level`、`ssl_certfile`、`root_path`
 （[部署在代理后面时](web-security.md#部署在路径前缀下)）等选项会原样传给 uvicorn。应用只在当前这一个进程里运行：
 需要 `reload`、`workers` 或其他 ASGI 服务器时，不必经过 `serve()`。
+在回环地址上，既没有 `token` 也没有 `auth` 的应用和 `lovia web` 一样只应答已配对的浏览器：
+首次启动会在浏览器里打开配对链接（`LOVIA_WEB_NO_OPEN=1` 改为打印），配对记录存在应用的
+lovia 主目录或 `~/.lovia` 里（[详情](web-security.md#本机上的-lovia-web)）。用其他方式运行时
+不配对：请给它配上 `token` 或 `auth`。
 
 `create_app(agent_or_agents, ...)` 的选项：
 

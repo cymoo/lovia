@@ -10,7 +10,9 @@ pip install "lovia[web]"
 lovia web
 ```
 
-Open `http://127.0.0.1:5683` and configure one model on first launch. Later,
+The first start opens your browser, paired, and you configure one model. From
+then on `http://127.0.0.1:5683` is enough, a bookmark too; later starts open
+nothing. Another browser pairs through a link from Settings → General. Later,
 `lovia web --check` validates the configuration and probes the endpoint without
 starting the server.
 
@@ -74,7 +76,9 @@ auxiliary work to a cheaper model or turn it **Off** in **Settings → Models**
 
 !!! danger "Local use by default"
 
-    Loopback `127.0.0.1` requires no credentials. Binding another address
+    On loopback `127.0.0.1` each browser pairs once, the first through the
+    link the first start opens, and a script uses a token
+    ([details](web-security.md#lovia-web-on-this-machine)). Binding another address
     requires `--token` or `LOVIA_WEB_TOKEN`; the server generates one when none
     is supplied. A client holding that token can use every Agent capability,
     including file edits, shell execution, other directories and remote
@@ -750,7 +754,9 @@ every day, to try it by hand. Nothing is installed.
 - **`--reload` restarts it** when a `.py` file or the `pyproject.toml` in the
   project changes (`--reload-dir` watches more), reading the project again;
   a restart cuts off an answer that is streaming. For JS and CSS, reload the
-  page. **It runs whatever is saved there:** whoever can write to the
+  page. Until a browser is paired, each restart prints a new one-time
+  [pairing link](web-security.md#lovia-web-on-this-machine) (it opens
+  none); a browser paired once stays paired. **It runs whatever is saved there:** whoever can write to the
   directory — a person, or an assistant working in it — can run code in
   lovia's process.
 - **The function may run more than once.** Under `--reload`, the first
@@ -1471,7 +1477,8 @@ Each resolves as flag, environment variable, then default.
 | `--lock-workspace` | — | Off. On, every chat works in `DIR`: the browser can't open another, on this machine or a remote one |
 | `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `5683` |
 | `--root-path` | `LOVIA_ROOT_PATH` | None; the prefix a proxy serves the app under ([details](web-security.md#serving-under-a-path-prefix)) |
-| `--token` | `LOVIA_WEB_TOKEN` | Not needed on loopback; generated otherwise |
+| `--token` | `LOVIA_WEB_TOKEN` | None: on loopback browsers pair instead ([details](web-security.md#lovia-web-on-this-machine)); generated otherwise. Set one for scripts that call the API |
+| `--no-open` | `LOVIA_WEB_NO_OPEN` | Off: a start with no browser paired yet opens one on a one-time pairing link. On, it prints the link instead (also over SSH or without a display) |
 | `--allowed-host` | — | None; a name or address a reverse proxy forwards under, repeatable ([details](web-security.md#authentication)) |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | Build the default Agent (or: an Agent, mapping, or app of your own) |

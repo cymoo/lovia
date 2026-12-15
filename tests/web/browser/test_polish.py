@@ -18,7 +18,7 @@ from typing import Any, Iterator
 import pytest
 
 from . import test_model_picker
-from ._harness import expect, held, load, server_python
+from ._harness import AUTH, expect, held, load, server_python
 from .test_mcp_pane import (  # noqa: F401  (browser, page: fixtures)
     SERVERS,
     _config_file,
@@ -75,7 +75,7 @@ def url(site: Any) -> Iterator[str]:
         f"{site.url}api/sessions/{CHAT}",
         data=json.dumps({"model": None}).encode(),
         method="PATCH",
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **AUTH},
     )
     with urllib.request.urlopen(req, timeout=10):
         pass

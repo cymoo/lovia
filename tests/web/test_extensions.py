@@ -142,7 +142,12 @@ def serve(
 
 
 def _client(app: Any) -> TestClient:
-    return TestClient(app, base_url="http://localhost")
+    """A client of ``app``; of a server that pairs browsers, with the
+    credential ``ctx.api`` carries."""
+    serving = getattr(app.state, "lovia_serving", None)
+    pairing = serving.pairing if serving is not None else None
+    headers = {"Authorization": f"Bearer {pairing.extension_token}"} if pairing else {}
+    return TestClient(app, base_url="http://localhost", headers=headers)
 
 
 def _rows(client: TestClient, **headers: str) -> dict[str, dict[str, Any]]:
@@ -413,6 +418,8 @@ async def test_a_refused_requests_body_is_not_read(serve: Any) -> None:
     tokenless = serve()
     for path in DEEP_ROUTES:
         assert await _status_unread(tokenless, path, host="evil.example") == 403
+        # A local Host alone is not enough: the browser pairs first.
+        assert await _status_unread(tokenless, path) == 401, path
 
 
 def test_an_admitted_request_reaches_the_authors_routes_whole(serve: Any) -> None:
@@ -430,9 +437,13 @@ def test_an_admitted_request_reaches_the_authors_routes_whole(serve: Any) -> Non
         assert refused.json()["detail"]["code"] == "server_token"
         assert refused.headers["www-authenticate"] == "Bearer"
         assert c.get("/ext/deep/static/view.js").status_code == 200
-    with _client(serve()) as c:  # loopback, no token: a local Host is enough
+    with _client(serve()) as c:  # loopback, no token: ctx.api's token
         res = c.post("/ext/deep/inner/note", json={"text": "hi"})
         assert (res.status_code, res.json()) == (200, {"note": "hi"})
+        refused = c.post(
+            "/ext/deep/inner/note", json={"text": "hi"}, headers={"Authorization": ""}
+        )
+        assert refused.json()["detail"]["code"] == "pairing_required"
 
 
 def test_a_guard_that_reads_the_body_leaves_it_for_the_route(

@@ -203,6 +203,25 @@ def test_customize_may_not_replace_what_each_chat_rebuilds(
         assert said in str(caught.value)
 
 
+def test_customize_that_changes_its_input_in_place_is_checked_too(
+    tmp_path: Path, write_config: Callable[..., Path]
+) -> None:
+    home = tmp_path / "home"
+    write_config(home=home)
+
+    def in_place(agent: Agent[Any]) -> Agent[Any]:
+        agent.instructions = "LOST"
+        return agent
+
+    def appended(agent: Agent[Any]) -> Agent[Any]:
+        agent.plugins.append(Skills(tmp_path))
+        return agent
+
+    for change, said in ((in_place, "with_instructions"), (appended, "Skills")):
+        with pytest.raises(UserError, match=said):
+            default_app(home=home, workspace=tmp_path, customize=change)
+
+
 def test_a_home_that_is_a_repository_is_refused(tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     with pytest.raises(UserError, match="Git repository"):

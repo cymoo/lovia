@@ -613,6 +613,8 @@ def _served(app: Any) -> list[Any]:
         ("['../escape.js']", "names '../escape.js', which is no file in static"),
         ("['/view.js']", "names '/view.js', which is no file in static"),
         ("['sub']", "names 'sub', which is no file in static"),
+        # A real file, but /ext/<id>/static/<absolute path> is no URL of it.
+        ("[str(static / 'view.js')]", "view.js', which is no file in static"),
     ],
 )
 def test_a_script_or_style_must_be_a_file_in_static(
@@ -677,6 +679,11 @@ def skilled(
     if sys.platform != "win32":
         _skill(directory / "data" / "leak", "leak", "SECRET")
         (skills / "leak").symlink_to(directory / "data" / "leak")
+        # Out of its own directory, though in no protected tree.
+        stray = _skill(tmp_path / "elsewhere" / "stray", "stray", "not shipped")
+        (skills / "stray").symlink_to(stray)
+        # A global directory's link into it would put a shipped skill first.
+        (shared / "linked").symlink_to(report)
     return {"proj": proj, "skills": skills.resolve()}
 
 
@@ -724,10 +731,11 @@ async def test_an_extensions_skills_come_last_in_the_one_skills_plugin(
             # Read where the install is, which the workspace tools can't.
             catalog = _catalog(each)
             skill = await catalog.load_skill("report")
-            assert skill.path.resolve() == skilled["skills"] / "report"
+            # Found in its own directory, not by a global directory's link.
+            assert skill.path == skilled["skills"] / "report"
             assert skill.read_file("references/format.md") == "FORMAT"
             names = {m.name for m in await catalog.list_skills()}
-            assert "leak" not in names and "report" in names
+            assert "report" in names and not {"leak", "stray"} & names
         prompt = await _catalog(moved).instructions()
         assert "came with an extension" in prompt and "`read_skill_file`" in prompt
         assert str(serve.home.resolve() / "extensions") in prompt
@@ -739,6 +747,7 @@ async def test_an_extensions_skills_come_last_in_the_one_skills_plugin(
 def test_settings_lists_an_extensions_skills_after_the_global_ones(
     serve: Any, skilled: dict[str, Path]
 ) -> None:
+    from lovia.web.config.skills import OUTSIDE
     from lovia.web.config.skills import REFUSED as LEADS_INTO
 
     with _client(serve()) as c:
@@ -757,7 +766,34 @@ def test_settings_lists_an_extensions_skills_after_the_global_ones(
     problems = {p["dir"]: p["error"] for p in reports["problems"]}
     assert "bad" in problems
     if sys.platform != "win32":
-        assert problems["leak"] == LEADS_INTO
+        assert problems["leak"] == problems["stray"] == OUTSIDE
+        assert [s["name"] for s in shared["skills"]] == ["review"]
+        assert shared["problems"] == [{"dir": "linked", "error": LEADS_INTO}]
+
+
+def test_a_single_module_extension_has_no_package_to_ship_skills_in(
+    serve: Any,
+) -> None:
+    # Its directory is the site's, its dependencies beside it.
+    site = serve.home / "extensions" / "lone" / "site"
+    _skill(site / "dependency" / "skills" / "borrowed", "borrowed", "not its own")
+    (site / "ext_lone.py").write_text(
+        SKILLED.format(skills="'dependency/skills'"), "utf-8"
+    )
+    info = site / "ext_lone-0.1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: ext_lone\nVersion: 0.1.0\n", "utf-8"
+    )
+    (info / "entry_points.txt").write_text(
+        f"[{ext.GROUP}]\nlone = ext_lone:extension\n", "utf-8"
+    )
+    with _client(serve()) as c:
+        row = _rows(c)["lone"]
+        assert row["status"] == "error"
+        assert "'ext_lone' is a single module" in row["error"]
+        assert "make ext_lone a package" in row["error"]
+        assert _skills_of(c) == []
 
 
 @pytest.mark.parametrize(

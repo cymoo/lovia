@@ -593,7 +593,7 @@ configured with, and `events()`: what happens on it, both below) and returns an 
 | `router` | A FastAPI `APIRouter` at `/ext/<id>/`, behind the same check as the API, which refuses a request before its body is read |
 | `lifespan` | Runs while the server does: a chat app's connection lives here ([Chat bridges](web-bridges.md)) |
 | `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant and its background child alike; [`is_task_run()`](web-server.md#three-ways-in) tells a task's run. What it can't do is refused, below |
-| `skills` | Skill directories in the package (`Path(__file__).parent / "skills"`, or `"skills"`, taken from the package's directory), each holding `<name>/SKILL.md` subdirectories: the assistant's [skills](#skills), after every other directory's |
+| `skills` | Skill directories in the package — a package directory, not a single-module extension — (`Path(__file__).parent / "skills"`, or `"skills"`, taken from the package's directory), each holding `<name>/SKILL.md` subdirectories: the assistant's [skills](#skills), after every other directory's |
 
 The page's files must be in the wheel: each name in `scripts` and `styles`
 is a file in `static`, and a `skills` directory is in the package, or the

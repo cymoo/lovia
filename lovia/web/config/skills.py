@@ -39,6 +39,7 @@ REFUSED = (
     "holds or leads into lovia's extension directories, which the assistant "
     "may not read"
 )
+OUTSIDE = "leads out of the extension's skill directory"
 
 
 class ExtensionSkills(NamedTuple):
@@ -81,37 +82,44 @@ def _holds(path: Path, trees: Sequence[Path]) -> bool:
     return any(_inside(tree, (path,)) for tree in trees)
 
 
-def _leads_into(
-    entry: Path, trees: Sequence[Path], admitted: Sequence[Path] = ()
-) -> bool:
-    """Whether skill directory ``entry`` really is in ``trees`` or holds one,
-    or its ``SKILL.md`` is in one — where it is not wholly in ``admitted``
-    (extensions' skill roots). A path that won't resolve (a link loop) is
-    left to the reader, which can't open it either."""
+def _refusal(entry: Path, trees: Sequence[Path], own: Path | None) -> str | None:
+    """Why skill directory ``entry`` is not read, or ``None``. One in an
+    extension's skill root (``own``, resolved) must stay in it, directory
+    and ``SKILL.md``, and hold no protected tree; one in any other root may
+    not be in ``trees``, hold one, or have its ``SKILL.md`` in one. A path
+    that won't resolve (a link loop) is left to the reader, which can't
+    open it either."""
     try:
         directory, manifest = entry.resolve(), (entry / "SKILL.md").resolve()
     except (OSError, RuntimeError):
-        return False
-    if _inside(directory, admitted) and _inside(manifest, admitted):
-        return _holds(directory, trees)
-    return _overlaps(directory, trees) or _inside(manifest, trees)
+        return None
+    if own is not None:
+        if not (_inside(directory, (own,)) and _inside(manifest, (own,))):
+            return OUTSIDE
+        return REFUSED if _holds(directory, trees) else None
+    if _overlaps(directory, trees) or _inside(manifest, trees):
+        return REFUSED
+    return None
 
 
 class _GuardedSource(DirectorySkillSource):
-    """A :class:`DirectorySkillSource` that passes over a skill leading into
-    ``protected`` (outside ``admitted``) when it scans. A link made after the
-    scan that found the skill is not caught when the skill loads: like one
-    the assistant makes in a shell, it is outside what this guards."""
+    """A :class:`DirectorySkillSource` that passes over a skill
+    :func:`_refusal` refuses when it scans; ``admitted`` are the roots that
+    are extensions' own. A link made after the scan that found the skill is
+    not caught when the skill loads: like one the assistant makes in a
+    shell, it is outside what this guards."""
 
     def __init__(
         self, *roots: Path, protected: Sequence[Path], admitted: Sequence[Path] = ()
     ) -> None:
         super().__init__(*roots)
         self._protected = tuple(protected)
-        self._admitted = tuple(admitted)
+        self._admitted = {_key(p): p for p in admitted}
 
     def _read_metadata(self, entry: Path) -> SkillMetadata | None:
-        if _leads_into(entry, self._protected, self._admitted):
+        # The roots are resolved, so an entry's parent is the one it is in.
+        own = self._admitted.get(_key(entry.parent))
+        if _refusal(entry, self._protected, own) is not None:
             return None
         return super()._read_metadata(entry)
 
@@ -248,10 +256,9 @@ def scan_skills_status(
     (private-member reuse within the project, in lieu of duplicating the
     logic here). The protected trees (:func:`_protected`) are not read: a
     root in or holding one is ``refused``, a skill leading there a problem —
-    but for what lies wholly in an extension's own directory.
+    but in an extension's own directory, where a skill leading out of it is.
     """
     protected = _protected(home)
-    admitted = [e.root for e in extensions]
     statuses: list[RootStatus] = []
     for root in skill_roots(skills):
         statuses.append(
@@ -278,19 +285,17 @@ def scan_skills_status(
     claimed: set[str] = set()
     for status in statuses:
         if status.exists and not status.refused:
-            _scan_root(status, protected, admitted, claimed)
+            _scan_root(status, protected, claimed)
     return statuses
 
 
 def _scan_root(
-    status: RootStatus,
-    protected: Sequence[Path],
-    admitted: Sequence[Path],
-    claimed: set[str],
+    status: RootStatus, protected: Sequence[Path], claimed: set[str]
 ) -> None:
     """Fill in what ``status``'s directory holds; a name in ``claimed`` (an
     earlier root's) is shadowed. Adds this root's names to ``claimed``."""
     root = Path(status.resolved)
+    own = root.resolve() if status.kind == "extension" else None
     source = DirectorySkillSource(root)
     try:
         entries = sorted(root.iterdir())
@@ -298,8 +303,8 @@ def _scan_root(
         status.problems.append(SkillProblem(dir=".", error=str(exc)))
         return
     for entry in entries:
-        if _leads_into(entry, protected, admitted):
-            status.problems.append(SkillProblem(dir=entry.name, error=REFUSED))
+        if (refusal := _refusal(entry, protected, own)) is not None:
+            status.problems.append(SkillProblem(dir=entry.name, error=refusal))
             continue
         try:
             meta = source._read_metadata(entry)

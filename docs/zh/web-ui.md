@@ -377,7 +377,7 @@ reading-list = "lovia_reading_list:extension"
 | `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查，被拒绝的请求不会读取请求体 |
 | `lifespan` | 随服务运行：聊天应用的连接放在这里（见[聊天桥](web-bridges.md)） |
 | `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行。做不到的改动会被拒绝，见下文 |
-| `skills` | 包里的技能目录（`Path(__file__).parent / "skills"`，或者 `"skills"`，从包所在目录算起），每个目录下是 `<name>/SKILL.md` 子目录：成为助手的[技能](#skills)，排在所有其他目录之后 |
+| `skills` | 包里的技能目录，扩展须是一个包目录而不是单个模块（`Path(__file__).parent / "skills"`，或者 `"skills"`，从包所在目录算起），每个目录下是 `<name>/SKILL.md` 子目录：成为助手的[技能](#skills)，排在所有其他目录之后 |
 
 页面用到的文件必须在 wheel 里：`scripts`、`styles` 里的每一项都得是 `static` 里的文件，`skills` 目录得在包里，否则扩展加载失败，那一行会写明是哪一项。源码里有、安装后却没有的文件，是构建时漏掉的 package data，去看 `pyproject.toml` 打包了哪些文件。
 

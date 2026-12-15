@@ -742,9 +742,22 @@ def on_model(
 def _customized(agent: Agent[Any], customize: Customize | None) -> Agent[Any]:
     if customize is None:
         return agent
-    out = customize(agent)
+    # Checked against ``agent`` as built, whatever the hook did to its input.
+    out = customize(own_lists(agent))
     check_customized(agent, out)
     return out
+
+
+def own_lists(agent: Agent[Any]) -> Agent[Any]:
+    """A clone of ``agent`` with lists of its own, for code that may set a
+    field on it or append to one: ``agent`` stays as it was."""
+    return agent.clone(
+        tools=list(agent.tools),
+        plugins=list(agent.plugins),
+        input_guardrails=list(agent.input_guardrails),
+        output_guardrails=list(agent.output_guardrails),
+        tool_guardrails=list(agent.tool_guardrails),
+    )
 
 
 def check_customized(given: Agent[Any], out: Any) -> None:

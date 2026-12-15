@@ -60,7 +60,7 @@ from ..providers import Provider, provider_from_string
 from ._events import follow
 from .api.routing import GuardedRoute, guard_first
 from .app import Lifespan
-from .builder import Customize, check_customized
+from .builder import Customize, check_customized, own_lists
 from .config.skills import ExtensionSkills
 from .errors import WebError, workspace_locked
 from .ui import ChatUI
@@ -859,7 +859,7 @@ class Extensions:
                 try:
                     # Lists of its own: one that appends and then fails
                     # leaves ``agent`` as it was.
-                    out = extension.customize(_copy(agent))
+                    out = extension.customize(own_lists(agent))
                     _check_agent(agent, out, handler_by)
                 except Exception as exc:  # an extension's code
                     item.customize_errors[agent.name] = item.fail("customize", exc)
@@ -1225,9 +1225,14 @@ def _checked(extension: Any, entry_point: EntryPoint) -> tuple[Path, ...]:
         top = static.resolve()
         for kind in ("scripts", "styles"):
             for name in getattr(extension, kind):
-                # One rule for an absolute path, a ``..`` and a directory.
+                # A name is a URL path under /ext/<id>/static/ too: never
+                # absolute. One rule then for a ``..``, a link and a directory.
                 path = (top / name).resolve()
-                if not (path.is_relative_to(top) and path.is_file()):
+                if (
+                    name.startswith(("/", "\\"))
+                    or Path(name).is_absolute()
+                    or not (path.is_relative_to(top) and path.is_file())
+                ):
                     raise UserError(
                         f"{kind} names {name!r}, which is no file in static ({top})",
                         hint="name a file by its path inside static; one an "
@@ -1270,26 +1275,18 @@ def _skill_roots(
 
 
 def _package_dirs(entry_point: EntryPoint) -> list[Path]:
-    """Where the top-level package of ``entry_point``'s module (already
-    imported) is: its directories, or a lone module's own directory."""
+    """The directories of the top-level package ``entry_point``'s module
+    (already imported) is in. A lone module has none to ship skills in: the
+    directory it sits in holds its dependencies too."""
     top = entry_point.module.split(".")[0]
     module = sys.modules.get(top)
     spec = module.__spec__ if module is not None else importlib.util.find_spec(top)
     if spec is not None and spec.submodule_search_locations:
         return [Path(p).resolve() for p in spec.submodule_search_locations]
-    if spec is not None and spec.origin and Path(spec.origin).is_file():
-        return [Path(spec.origin).resolve().parent]
-    raise UserError(f"cannot tell where the package {top!r} is")
-
-
-def _copy(agent: Agent[Any]) -> Agent[Any]:
-    """``agent`` with lists of its own, for code that may append to them."""
-    return agent.clone(
-        tools=list(agent.tools),
-        plugins=list(agent.plugins),
-        input_guardrails=list(agent.input_guardrails),
-        output_guardrails=list(agent.output_guardrails),
-        tool_guardrails=list(agent.tool_guardrails),
+    raise UserError(
+        f"skills are directories in a package, and {top!r} is a single module",
+        hint=f"make {top} a package (a {top}/ directory with __init__.py) and "
+        "ship the skills in it",
     )
 
 

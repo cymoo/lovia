@@ -6,6 +6,17 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.490
+
+网页界面在发审批卡片之前，先问 Agent 的 `approval_handler`。见[审批](web-ui.md#审批)和
+[`review()`](tools.md#工具审批)。
+
+| 以前 | 现在 |
+| --- | --- |
+| 网页对话里从不调用 Agent 的 `approval_handler`，总是由卡片决定 | 先问它（`async def` 的最多等 10 秒）；它明确批准时这一次调用不出卡片直接运行，其余回答照常发卡片。拿不准时返回 `"ask"`——`"deny"` 和 `False` 也只是发卡片。阻塞的 `POST /api/chat` 不变 |
+| `approval_resolved.cause` 只有 `user`、`cancel`、`policy` | 还可能是 `reviewer`（搭配 `approved: true`），之前没有 `approval_required`；对话的 `approvals` 里 `cause` 也会是这个值。按先前卡片记状态的客户端要为这个 id 新建一条记录 |
+| 查已记住的授权期间切换了权限模式，旧模式下的授权仍可能批准这次调用 | 按新模式重新判定：新模式允许或拒绝时按 `policy` 结算，否则按新模式的问法发卡片 |
+
 ## v0.9.489
 
 助手的工具不再能读取 `lovia web` 的扩展目录。见[工作区](workspace.md#模式)和[扩展](web-ui.md#扩展beta)。

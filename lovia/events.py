@@ -329,9 +329,10 @@ class ApprovalRequired(ToolEvent):
         channel: calling ``approve()``, ``reject()`` or ``suspend()`` on it
         raises. Only an explicit yes (``True``, ``"allow"``, an ``Approval``
         that approves) is ``"allow"``; a denial, ``"ask"``, an invalid
-        answer, an error, or no handler at all is ``"ask"``. Once reviewed,
-        the runner does not call the handler again for this request: left
-        unresolved, it is denied."""
+        answer, an error, or no handler at all is ``"ask"``. The handler is
+        asked once per request: a later or concurrent ``review()`` (a hook's
+        and the consumer's, say) gets the same answer, and the runner does
+        not ask it again — left unresolved, the request is denied."""
         if self._review is None:
             return "ask"
         try:

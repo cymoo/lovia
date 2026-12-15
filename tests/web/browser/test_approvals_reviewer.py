@@ -112,3 +112,48 @@ def test_a_reused_call_id_gets_a_badge_of_its_own(
         expect(badge(rows(page).nth(1))).to_have_attribute("title", BY_REVIEWER)
     finally:
         model.ids = itertools.count(1000)
+
+
+def test_a_call_a_mode_switch_refused_before_its_card_gets_a_row_of_its_own(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    # While the reviewer thinks, the chat goes View only: the new mode
+    # refuses the call, settled with no card ever drawn — under the id an
+    # earlier, approved call already used.
+    model.ids = itertools.repeat(0)
+    try:
+        opener = model.fresh()
+        model.script(
+            shell("touch mine.txt"),
+            Turn(text="First."),
+            shell("touch slowly.txt"),
+            Turn(text="Second."),
+        )
+        open_app(page, site.url)
+        send(page, opener)
+        card(page).get_by_role("button", name="Approve").click()
+        expect(reply(page)).to_have_text("First.")
+        idle(page)
+        send(page, "again")
+        expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
+        page.click("#mode-chip")
+        menu = page.locator(".lv-mode-menu", has_text="Permission mode")
+        menu.get_by_role("menuitemradio", name="View only").click()
+        expect(reply(page)).to_have_text("Second.", timeout=10_000)
+        expect(page.locator("#transcript .lv-approval")).to_have_count(0)
+        expect(rows(page)).to_have_count(2)
+        first, second = rows(page).nth(0), rows(page).nth(1)
+        # The refused call's own row, with its own details and badge.
+        expect(second.locator("summary")).to_contain_text("touch slowly.txt")
+        expect(second.locator(".lv-tool-result")).to_contain_text("not approved")
+        expect(badge(second)).to_have_text("Denied")
+        expect(badge(second)).to_have_attribute(
+            "title", "Decided by the permission mode the chat was switched to"
+        )
+        # The person's approval of the earlier call stays as it was.
+        expect(badge(first)).to_have_text("Approved")
+        expect(badge(first)).not_to_have_attribute("title", re.compile("."))
+    finally:
+        model.ids = itertools.count(2000)

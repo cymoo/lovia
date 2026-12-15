@@ -29,6 +29,7 @@ batch that reuses an id runs serially, so its results pair as requested).
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import logging
@@ -345,14 +346,19 @@ class ToolCallProcessor:
             # consumer already asked it, by ``review()``), then deny.
             fut = self.approvals.register(call.id)
             handler = state.agent.approval_handler
-            reviewed = False
+            reviewing: asyncio.Task[Literal["allow", "ask"]] | None = None
 
             async def review() -> Literal["allow", "ask"]:
-                # Asked once: the consumer that reviewed decides, and the
-                # fallback below does not ask the handler a second time.
-                nonlocal reviewed
-                reviewed = True
-                return await self._review(handler, call, verdict, state)
+                # Asked once per request: every review() (a hook's, the
+                # consumer's, at once or later) awaits the first one's answer,
+                # and the fallback below does not ask the handler again.
+                # Shielded: one caller giving up does not cancel the others'.
+                nonlocal reviewing
+                if reviewing is None:
+                    reviewing = asyncio.ensure_future(
+                        self._review(handler, call, verdict, state)
+                    )
+                return await asyncio.shield(reviewing)
 
             request = events.ApprovalRequired(
                 call=call,
@@ -364,8 +370,13 @@ class ToolCallProcessor:
                 _judge=judge,
                 _review=review if handler is not None else None,
             )
-            yield request
-            if handler is not None and not reviewed and not fut.done():
+            try:
+                yield request
+            finally:
+                if reviewing is not None:
+                    # The consumer moved on: a review still going is moot.
+                    reviewing.cancel()
+            if handler is not None and reviewing is None and not fut.done():
                 try:
                     decision = await _consult(handler, request, state)
                 except Exception as exc:
@@ -665,7 +676,7 @@ class ToolCallProcessor:
                 call.id,
                 truncate_repr(decision),
             )
-        return "allow" if answer is not None and answer.approved else "ask"
+        return "allow" if answer is not None and answer.approved is True else "ask"
 
 
 async def _consult(
@@ -683,7 +694,8 @@ def _as_decision(decision: object) -> Approval | None:
     ``"deny"`` / ``"ask"``, or an ``Approval``; anything else is a denial
     with a reason, matching the run's fail-closed posture."""
     if isinstance(decision, Approval):
-        return decision
+        # Not by truthiness: Approval("deny") must not approve.
+        return decision if isinstance(decision.approved, bool) else _INVALID_DECISION
     if isinstance(decision, bool):
         return Approval(decision)
     if isinstance(decision, str):

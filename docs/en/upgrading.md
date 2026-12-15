@@ -7,6 +7,18 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.490
+
+The web UI asks the Agent's `approval_handler` before it shows an approval
+card. See [Approvals](web-ui.md#approvals) and
+[`review()`](tools.md#tool-approval).
+
+| Before | Now |
+| --- | --- |
+| In a web chat, an Agent's `approval_handler` was never consulted: the card always decided | It is asked first (for at most 10 s, if `async def`); its yes approves that one call with no card, anything else puts the card up. Return `"ask"` when unsure — `"deny"` and `False` also show the card. A blocking `POST /api/chat` is unchanged |
+| `approval_resolved.cause` was `user`, `cancel` or `policy` | It can also be `reviewer` (with `approved: true`), sent without an `approval_required` first; the same value appears as `cause` in a chat's `approvals`. A client keying its state on a prior card must start a fresh record for the id |
+| A permission mode switched while remembered approvals were looked up could let a grant from the old mode approve the call | The call is judged again under the new mode: settled as `policy` if it allows or denies, else its card asks as the new mode does |
+
 ## v0.9.489
 
 The assistant's tools can no longer read `lovia web`'s extension trees. See

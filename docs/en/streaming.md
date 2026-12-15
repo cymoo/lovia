@@ -86,7 +86,7 @@ turns.
 | `ToolCallProgress` | `call`, `message`, `progress`, `total` | the running call [reported progress](tools.md#reporting-progress); replaces its previous one |
 | `ToolCallCompleted` | `call`, `result`, `is_error`, `output`, `interrupted` | the call reached a terminal outcome |
 | `ToolCallFailed` | `error`, `call` | a non-terminal error scoped to one call (the run continues) |
-| `ApprovalRequired` | `call`, `.approve()` / `.reject()` | a gated tool is waiting for a decision |
+| `ApprovalRequired` | `call`, `.approve()` / `.reject()`, `.review()` ([advice](tools.md#tool-approval) from the agent's `approval_handler`) | a gated tool is waiting for a decision |
 
 The fine print that UIs get wrong:
 

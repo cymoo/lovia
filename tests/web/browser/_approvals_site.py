@@ -12,7 +12,8 @@ a chat and its task are scripted apart. A lane with no turn left says
     python _approvals_site.py --serve SUSPEND_AFTER REVIEWER ARGS…   (the server)
 
 ``REVIEWER`` 1 gives the assistant an ``approval_handler`` that approves a
-call whose arguments say "reviewed" and leaves the rest to the card.
+call whose arguments say "reviewed" (or, after 3 s, "slowly") and leaves
+the rest to the card.
 """
 
 from __future__ import annotations
@@ -29,6 +30,11 @@ if __name__ == "__main__":  # the server, under the server's interpreter
         built = cli.default_app
 
         async def review(request, ctx):  # type: ignore[no-untyped-def]
+            if "slowly" in request.call.arguments:
+                import asyncio
+
+                await asyncio.sleep(3)  # time for a test to switch the mode
+                return "allow"
             return "allow" if "reviewed" in request.call.arguments else "ask"
 
         def reviewed(**kw):  # type: ignore[no-untyped-def]

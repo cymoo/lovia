@@ -61,7 +61,8 @@ print(agent.run_sync("我的订单 A-1042 到哪了？").output)
   必要时中途给父 Agent 发消息、还能被追问的子 Agent——从零开始，或从当前对话 fork 出来，
   每个任务用适合它的模型。
 - [**审批**](https://cymoo.github.io/lovia/zh/tools/#工具审批)：敏感工具的调用可以由任意 UI
-  决定，也可以挂起运行，等有人回来再答。
+  决定，也可以挂起运行，等有人回来再答；在网页界面里，会先问 agent 的 `approval_handler`，
+  它可以不出卡片直接批准一次调用。
 - [**Session 与 Checkpoint**](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/)：
   对话持久化，崩溃的运行从中断处续跑；可能已经执行过的调用不会重复，除非工具声明了幂等。
 - [**上下文压缩**](https://cymoo.github.io/lovia/zh/context/)：从不改写 transcript，

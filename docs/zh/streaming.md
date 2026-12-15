@@ -81,7 +81,7 @@ transcript 不受影响；它只由已完成轮次组装出来。
 | `ToolCallProgress` | `call`, `message`, `progress`, `total` | 运行中的调用[报告了进度](tools.md#报告进度)；取代它的上一条 |
 | `ToolCallCompleted` | `call`, `result`, `is_error`, `output`, `interrupted` | 调用结束 |
 | `ToolCallFailed` | `error`, `call` | 某个调用范围内的非终止错误（运行继续） |
-| `ApprovalRequired` | `call`, `.approve()` / `.reject()` | 一个带门禁的工具正在等待决策 |
+| `ApprovalRequired` | `call`, `.approve()` / `.reject()`, `.review()`（agent 的 `approval_handler` 给出的[建议](tools.md#工具审批)） | 一个带门禁的工具正在等待决策 |
 
 UI 最容易写错的地方：
 

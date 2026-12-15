@@ -710,33 +710,35 @@ class RunController:
         ):
             reviewed = await self._reviewed(ev)
         verdict = None
-        while self.binding is not binding:
+        while True:
+            if not approvals.is_pending(ev.call.id):
+                return  # settled meanwhile, out of band: nothing to say
+            if self.cancel.is_cancelled:
+                # A stop landed during the lookups, before the approval was
+                # registered for ``deny_pending`` to find: answer it here or
+                # the run parks forever. First: a stopped call is neither
+                # remembered nor left for a newer message — nor judged again.
+                ev.reject("the run was cancelled")
+                return
+            if self.mailbox._interrupting():
+                # Send now came before the card or during the lookups: the
+                # call will not run, granted or not, so nobody is asked.
+                ev.reject(NOT_APPROVED_FOR_MESSAGE)
+                await self._settled(
+                    ev,
+                    ApprovalResolved(
+                        ev.call.id,
+                        False,
+                        "cancel",
+                        NOT_APPROVED_FOR_MESSAGE,
+                        superseded=True,
+                    ),
+                )
+                return
+            if self.binding is binding:
+                break
             binding, granted, reviewed = self.binding, False, False
             verdict = await ev.recheck()
-        if not approvals.is_pending(ev.call.id):
-            return  # settled meanwhile, out of band: nothing to say
-        if self.cancel.is_cancelled:
-            # A stop landed during the lookups, before the approval was
-            # registered for ``deny_pending`` to find: answer it here or the
-            # run parks forever. First: a stopped call is neither remembered
-            # nor left for a newer message.
-            ev.reject("the run was cancelled")
-            return
-        if self.mailbox._interrupting():
-            # Send now came before the card or during the lookups: the call
-            # will not run, granted or not, so nobody is asked about it.
-            ev.reject(NOT_APPROVED_FOR_MESSAGE)
-            await self._settled(
-                ev,
-                ApprovalResolved(
-                    ev.call.id,
-                    False,
-                    "cancel",
-                    NOT_APPROVED_FOR_MESSAGE,
-                    superseded=True,
-                ),
-            )
-            return
         if verdict is not None:
             if verdict.action != "ask":
                 decided = _by_mode(verdict)

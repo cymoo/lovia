@@ -937,13 +937,15 @@ function noteRemembered(id, text) {
 
 /** @param {{ id: string, approved: boolean, cause: 'user' | 'cancel' | 'policy' | 'reviewer', superseded?: boolean }} data */
 function resolveApproval(data) {
-  if (data.cause === 'reviewer') {
-    approvedByReviewer(data.id);
-    return;
-  }
   // The server's word: a click's failed send (its response lost after the
   // server acted) must not offer this request again.
   let entry = store.approvals.get(data.id);
+  // Settled before any card for it: by the reviewer, or by a mode switched
+  // while the reviewer was asked. A spent record is an earlier call's.
+  if (data.cause === 'reviewer' || (data.cause === 'policy' && (!entry || entry.spent))) {
+    settledWithoutCard(data);
+    return;
+  }
   if (!entry) {
     // Asked before this view began: a run resumed with the answer to the card
     // it was suspended on settles it as it replays the call. Its row (from
@@ -962,23 +964,25 @@ function resolveApproval(data) {
 }
 
 /**
- * The agent's reviewer approved call `id` before anyone was asked: no card
- * came first. So a fresh record, as a card's request gets — one an earlier
- * call under the same id left (spent, its row on screen) must neither stand
- * in for it nor take the badge. The call has yet to start; its own row takes
- * the badge as it does (appendTool).
- * @param {string} id
+ * A request settled before anyone was asked (the reviewer approved it, or a
+ * mode switched during its review decided it): no card came first. So a
+ * fresh record, as a card's request gets — one an earlier call under the
+ * same id left (spent, its row on screen) must neither stand in for it nor
+ * take the badge. Nothing is drawn yet: the call's own row comes with its
+ * details — its `tool_call` if it runs, its error `tool_result` if refused
+ * (drawRejected) — and takes the badge then (appendTool).
+ * @param {{ id: string, approved: boolean, cause: 'user' | 'cancel' | 'policy' | 'reviewer', superseded?: boolean }} data
  */
-function approvedByReviewer(id) {
-  store.approvals.get(id)?.card?.remove();
+function settledWithoutCard(data) {
+  const outcome = approvalOutcome(data);
   const entry = {
-    call: { id, name: '', arguments: '' },
+    call: { id: data.id, name: '', arguments: '' },
     settled: true,
-    outcome: /** @type {const} */ ('approve'),
-    title: t('approval.byReviewer'),
+    outcome,
+    title: t(data.cause === 'reviewer' ? 'approval.byReviewer' : 'approval.byMode'),
   };
-  store.approvals.set(id, entry);
-  keepBadge(id, entry);
+  store.approvals.set(data.id, entry);
+  keepBadge(data.id, entry);
 }
 
 // Focus the card so keyboard and screen-reader users land on the decision —

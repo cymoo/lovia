@@ -162,12 +162,8 @@ async def test_a_slow_reviewer_is_dropped_and_its_late_yes_ignored(
     late: list[str] = []
 
     async def review(request, ctx):  # type: ignore[no-untyped-def]
-        try:
-            await asyncio.sleep(0.3)
-        except asyncio.CancelledError:
-            late.append("cancelled")
-            raise
-        late.append("answered")  # pragma: no cover — it is cancelled first
+        await asyncio.sleep(0.3)
+        late.append("answered")  # while the card is up: too late to count
         return "allow"
 
     async with _client(_app(_agent(review, runs))) as ac:
@@ -178,7 +174,7 @@ async def test_a_slow_reviewer_is_dropped_and_its_late_yes_ignored(
         assert run["status"] == "blocked_on_approval" and runs == []
         await _approve(ac, "deny")
         await asyncio.wait_for(task, timeout=5)
-    assert late == ["cancelled"]
+    assert late == ["answered"]
     assert len(_frames(lines, "approval_required")) == 1
     assert _frames(lines, "approval_resolved") == [
         {"id": "c1", "approved": False, "cause": "user"}
@@ -421,6 +417,43 @@ async def test_a_switch_that_still_asks_puts_up_the_card_the_new_mode_asks(
     assert _frames(lines, "approval_resolved") == [
         {"id": "c1", "approved": True, "cause": "user"}
     ]
+
+
+async def test_a_stop_with_a_switch_during_the_review_judges_nothing_again() -> None:
+    # Stopped: the call will not run whatever the new mode says, so it is not
+    # judged again before the stop answers it.
+    app: Any = None
+    judged: list[str] = []
+    runs: list[str] = []
+
+    def permission(args, ctx):  # type: ignore[no-untyped-def]
+        judged.append("judged")
+        return Verdict("ask", "Asks.")
+
+    @tool(permission=permission)
+    async def push() -> str:
+        """Push."""
+        runs.append("push")  # pragma: no cover
+        return "pushed"
+
+    async def review(request, ctx):  # type: ignore[no-untyped-def]
+        ctrl = app.state.deps.supervisor.get("s1")
+        ctrl.binding = replace(ctrl.binding)
+        ctrl.cancel_run(user=True)
+        return "allow"
+
+    agent = Agent(
+        name="bot",
+        model=ScriptedProvider([call("push", {}, call_id="c1"), text("done")]),
+        tools=[push],
+        approval_handler=review,
+    )
+    app = _app(agent)
+    async with _client(app) as ac:
+        task, lines = _start(ac)
+        await asyncio.wait_for(task, timeout=5)
+    assert judged == ["judged"] and runs == []
+    assert _frames(lines, "approval_resolved") == []
 
 
 # --------------------------------------------------- a reused call id ---

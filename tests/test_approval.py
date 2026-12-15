@@ -420,6 +420,72 @@ async def test_a_reviewed_request_left_undecided_is_denied() -> None:
     assert output == "Tool sensitive was not approved: no approver available"
 
 
+@pytest.mark.parametrize("approved", ["deny", "false", 1, None])
+async def test_a_malformed_approval_never_approves(approved: object) -> None:
+    # Approval.approved read by truthiness would let Approval("deny") through.
+    def handler(request, ctx):  # type: ignore[no-untyped-def]
+        return Approval(approved)  # type: ignore[arg-type]
+
+    advice, _ = await _reviewed(handler, settle=lambda ev, a: ev.reject())
+    assert advice == ["ask"]
+    # The runner's own fallback: denied as an invalid decision.
+    provider = ScriptedProvider([call("sensitive", {}, call_id="c1"), text("ok")])
+    agent = Agent(name="t", model=provider, tools=[sensitive], approval_handler=handler)
+    result = await Runner.run(agent, "go")
+    tool_msg = next(m for m in result.messages if m.role == "tool")
+    assert "invalid decision" in tool_msg.content
+
+
+async def test_one_review_per_request_whoever_asks() -> None:
+    # A hook reviews before the consumer, and the consumer twice, at once:
+    # the handler is asked one time, and everyone gets its answer.
+    import asyncio
+
+    from lovia.hooks import AgentHooks
+
+    calls: list[object] = []
+
+    async def handler(request, ctx):  # type: ignore[no-untyped-def]
+        calls.append(request)
+        await asyncio.sleep(0.01)
+        return "allow"
+
+    hooks = AgentHooks()
+    heard: list[str] = []
+
+    @hooks.on(events.ApprovalRequired)
+    async def early(ev, ctx):  # type: ignore[no-untyped-def]
+        heard.append(await ev.review())
+
+    provider = ScriptedProvider([call("sensitive", {}, call_id="c1"), text("done")])
+    agent = Agent(
+        name="t",
+        model=provider,
+        tools=[sensitive],
+        approval_handler=handler,
+        hooks=hooks,
+    )
+    handle = Runner.stream(agent, "go")
+    async for ev in handle:
+        if isinstance(ev, events.ApprovalRequired):
+            heard.extend(await asyncio.gather(ev.review(), ev.review()))
+            ev.approve()
+    await handle.result()
+    assert heard == ["allow", "allow", "allow"] and len(calls) == 1
+
+    # Two at once, with nobody before them: still one call.
+    calls.clear()
+    provider = ScriptedProvider([call("sensitive", {}, call_id="c1"), text("done")])
+    agent = Agent(name="t", model=provider, tools=[sensitive], approval_handler=handler)
+    handle = Runner.stream(agent, "go")
+    async for ev in handle:
+        if isinstance(ev, events.ApprovalRequired):
+            assert await asyncio.gather(ev.review(), ev.review()) == ["allow", "allow"]
+            ev.approve()
+    await handle.result()
+    assert len(calls) == 1
+
+
 async def test_review_without_a_handler_asks() -> None:
     from lovia.messages import ToolCall
 

@@ -164,27 +164,39 @@ function SkillsList({ scan, config, save }) {
   `;
 }
 
-/** `off`: the config is read-only. @param {{ root: SkillRoot, off: boolean, onRemove: () => void }} props */
+/**
+ * `off`: the config is read-only. An extension's directory is named by the
+ * extension and has no Remove: it goes with the extension.
+ * @param {{ root: SkillRoot, off: boolean, onRemove: () => void }} props
+ */
 function SkillRootRow({ root, off, onRemove }) {
+  const shipped = root.kind === 'extension';
   return html`
     <div class=${cls('lv-model-row lv-skills-root', (!root.exists || root.refused) && 'lv-off')}>
       <div class="lv-model-row-info">
         <div class="lv-model-row-name">
-          <code class="lv-skills-path">${root.path}</code>
-          ${root.kind !== 'custom' &&
+          ${shipped
+            ? html`<span class="lv-skills-extension" title=${root.path}>
+                ${t('cfg.skillsExtension', { id: root.extension_id ?? '' })}
+              </span>`
+            : html`<code class="lv-skills-path">${root.path}</code>`}
+          ${root.kind === 'default' &&
           html`<span class="lv-badge lv-badge-plain">${t('cfg.skillsDefaultBadge')}</span>`}
         </div>
         <div class="lv-model-row-meta">${rootMeta(root, t)}</div>
         ${(root.skills.length > 0 || root.problems.length > 0) && html`<${SkillDetails} root=${root} />`}
       </div>
-      <div class="lv-model-row-actions">
-        <${GhostButton}
-          label=${t('cfg.skillsRemove')}
-          danger=${true}
-          disabled=${off}
-          onClick=${onRemove}
-        />
-      </div>
+      ${!shipped &&
+      html`
+        <div class="lv-model-row-actions">
+          <${GhostButton}
+            label=${t('cfg.skillsRemove')}
+            danger=${true}
+            disabled=${off}
+            onClick=${onRemove}
+          />
+        </div>
+      `}
     </div>
   `;
 }

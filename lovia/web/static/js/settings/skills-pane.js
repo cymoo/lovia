@@ -2,7 +2,10 @@
 // directory's row says, and the list a change saves.
 
 /**
+ * `kind`: "default" | "custom" | "extension" (one an extension ships, after
+ * the others; `extension_id` names it).
  * @typedef {{ path: string, kind: string, exists: boolean, refused: boolean,
+ *   extension_id?: string | null,
  *   skills: { name: string, description: string, shadowed: boolean }[],
  *   problems: { dir: string, error: string }[] }} SkillRoot
  */

@@ -387,3 +387,56 @@ def test_a_read_only_config_says_so_and_offers_nothing_to_change(
         expect(row(page, dirs.first).locator(".lv-skills-item-name")).to_have_text(
             ["notes", "review"]
         )
+
+
+EXTENSION = """
+from lovia.web.extensions import Extension
+
+def extension(ctx):
+    return Extension(skills="skills")
+"""
+
+
+def test_an_extensions_skills_come_last_under_its_name_without_remove(
+    browser: Any,  # noqa: F811  (the fixture)
+    tmp_path: Path,
+    dirs: Dirs,
+) -> None:
+    # Installed by hand, as pip install --target would leave it.
+    directory = tmp_path / "home" / "extensions" / "reports"
+    site_dir = directory / "site-1"
+    package = site_dir / "ext_reports"
+    package.mkdir(parents=True)
+    (directory / "extension.json").write_text('{"site": "site-1"}')
+    (package / "__init__.py").write_text(EXTENSION)
+    (package / "skills").mkdir()
+    skill(package / "skills", "notes", "The extension's notes.")
+    skill(package / "skills", "monthly", "A monthly report.")
+    info = site_dir / "ext_reports-0.1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: ext_reports\nVersion: 0.1.0\n"
+    )
+    (info / "entry_points.txt").write_text(
+        "[lovia.web.extensions]\nreports = ext_reports:extension\n"
+    )
+    config = config_file(skills={"dirs": [str(dirs.first)]})
+    with serve(tmp_path, config) as s, settings_page(browser, s) as page:
+        load(page, s.url)
+        open_skills(page, 2)
+        shipped = rows(page).nth(1)
+        expect(shipped.locator(".lv-skills-extension")).to_have_text(
+            "Extension · reports"
+        )
+        expect(shipped.locator(".lv-skills-extension")).to_have_attribute(
+            "title", str((package / "skills").resolve())
+        )
+        expect(shipped.get_by_role("button", name="Remove")).to_have_count(0)
+        expect(rows(page).nth(0).get_by_role("button", name="Remove")).to_be_visible()
+        expect(shipped.locator(".lv-model-row-meta")).to_have_text("2 skills")
+        shipped.locator("details summary").click()
+        notes = shipped.locator(".lv-skills-item").filter(
+            has=page.locator(".lv-skills-item-name", has_text="notes")
+        )
+        # The global directory's "notes" wins over the extension's.
+        expect(notes.locator(".lv-badge")).to_have_text("shadowed")

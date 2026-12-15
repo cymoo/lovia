@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import glob
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
@@ -60,7 +60,7 @@ from .config import (
     resolve_skills_dirs,
 )
 from .config.models import ProviderFactory
-from .config.skills import skill_source
+from .config.skills import ExtensionSkills, skill_source
 from .config.storage import protected_trees
 from .html import show_html
 from .goal import GOAL_ROUNDS, Goal
@@ -397,33 +397,65 @@ def project_agent(
     root: Path,
     config: WebConfig,
     deployment: Deployment | None = None,
+    extensions: Sequence[ExtensionSkills] = (),
 ) -> Agent[Any]:
     """``agent`` for a chat working in ``root`` — ``WorkspaceSwitch.agent_for``
     for the CLI: that project's ``AGENTS.md`` files (read under
     ``deployment``'s rules, :func:`instructions_policy`) and the directory's
-    ``.agents/skills`` (ahead of the global skill directories) in place of
-    the launch directory's. Read on every run; nothing is cached."""
+    ``.agents/skills`` (ahead of the global skill directories, and those of
+    ``extensions``) in place of the launch directory's. Read on every run;
+    nothing is cached."""
     deployment = deployment or Deployment()
     policy = instructions_policy(deployment)
-    dirs = resolve_skills_dirs(config.skills, root, home=deployment.home, quiet=True)
+    home = deployment.home
+    dirs = resolve_skills_dirs(
+        config.skills, root, home=home, quiet=True, extensions=extensions
+    )
     return agent.clone(
         instructions=resolve_instructions(config.assistant.instructions, root, policy),
-        plugins=_with_skills(agent, dirs, deployment.home),
+        plugins=_with_skills(agent, _skills(dirs, home, extensions)),
     )
 
 
-def _with_skills(
-    agent: Agent[Any], dirs: list[Path], home: Path, usage_rules: str | None = None
-) -> list[Plugin]:
-    """``agent``'s plugins with its skills read from ``dirs`` instead: ahead
-    of the others, after the workspace (which stays first)."""
+def _skills(
+    dirs: list[Path],
+    home: Path,
+    extensions: Sequence[ExtensionSkills] = (),
+    usage_rules: str | None = None,
+) -> Skills | None:
+    """The one ``Skills`` plugin, reading ``dirs`` (from
+    :func:`resolve_skills_dirs`); ``None`` without any. Where one of
+    ``extensions``' directories is among them and no ``usage_rules`` are
+    given, the rules say how to use what is out of the tools' reach."""
+    if not dirs:
+        return None
+    used = {d.resolve() for d in dirs}
+    if usage_rules is None and any(e.root in used for e in extensions):
+        usage_rules = DEFAULT_USAGE_RULES + EXTENSION_SKILL_RULES.format(
+            tree=protected_trees(home)[0]
+        )
+    return Skills(skill_source(dirs, home, extensions), usage_rules=usage_rules)
+
+
+def _with_skills(agent: Agent[Any], skills: Skills | None) -> list[Plugin]:
+    """``agent``'s plugins with ``skills`` in place of its own: ahead of the
+    others, after the workspace (which stays first)."""
     plugins: list[Plugin] = [p for p in agent.plugins if not isinstance(p, Skills)]
-    if dirs:
+    if skills is not None:
         first = bool(plugins) and plugins[0] is workspace_of(agent)
-        skills = Skills(skill_source(dirs, home), usage_rules=usage_rules)
         plugins.insert(1 if first else 0, skills)
     return plugins
 
+
+# An extension's skills sit in its install, which the workspace tools can't
+# read (the protected trees): only the skill tools reach their files.
+EXTENSION_SKILL_RULES = (
+    "\n- A skill whose `path` is under `{tree}` came with an extension, and"
+    " your file and shell tools can't read there. Read its files with"
+    " `read_skill_file`. To run a bundled script, read it and write it into"
+    " the workspace with your file tools first; only text files within that"
+    " tool's size limit can be copied this way."
+)
 
 REMOTE_SKILL_RULES = (
     DEFAULT_USAGE_RULES
@@ -436,20 +468,28 @@ REMOTE_SKILL_RULES = (
 
 
 def remote_agent(
-    agent: Agent[Any], config: WebConfig, home: Path = DEFAULT_HOME
+    agent: Agent[Any],
+    config: WebConfig,
+    home: Path = DEFAULT_HOME,
+    extensions: Sequence[ExtensionSkills] = (),
 ) -> Agent[Any]:
     """``agent`` for a chat on a remote host — ``WorkspaceSwitch.agent_for_remote``
     for the CLI. The served agent was built for the launch directory; a
     project on another machine gets neither that directory's ``AGENTS.md``
     nor its skills. It gets the configured prompt with its own ``AGENTS.md``
-    files (:func:`remote_instructions`), and the global skill directories,
-    with :data:`REMOTE_SKILL_RULES`: the skills plugin reads this machine's
-    disk, so the host's tools can't reach a skill's files, and the project's
-    own skills stay unloaded (#824). None from ``home``'s protected trees."""
-    dirs = resolve_skills_dirs(config.skills, home=home, quiet=True)
+    files (:func:`remote_instructions`), and the global skill directories
+    and ``extensions``', with :data:`REMOTE_SKILL_RULES`: the skills plugin
+    reads this machine's disk, so the host's tools can't reach a skill's
+    files, and the project's own skills stay unloaded (#824). None from
+    ``home``'s protected trees, but for an extension's own directory."""
+    dirs = resolve_skills_dirs(
+        config.skills, home=home, quiet=True, extensions=extensions
+    )
     return agent.clone(
         instructions=remote_instructions(config.assistant.instructions),
-        plugins=_with_skills(agent, dirs, home, REMOTE_SKILL_RULES),
+        plugins=_with_skills(
+            agent, _skills(dirs, home, extensions, REMOTE_SKILL_RULES)
+        ),
     )
 
 
@@ -529,6 +569,7 @@ def build_agent(
     customize: Customize | None = None,
     originals: Plugin | None = None,
     make_provider: ProviderFactory | None = None,
+    extension_skills: Sequence[ExtensionSkills] = (),
 ) -> Agent[Any]:
     """The agent ``lovia web`` serves, from ``config`` on ``provider``.
 
@@ -543,6 +584,7 @@ def build_agent(
     ``customize`` (``default_app``'s) has the last word on the agent and on
     its background child, each under the name it was built with.
     ``make_provider`` builds the vision model, if one is configured.
+    ``extension_skills`` are skill directories read after every other.
     The core ``Agent.name`` is :data:`DEFAULT_AGENT_ID`: what chats store.
     """
     config = config or WebConfig()
@@ -556,12 +598,15 @@ def build_agent(
     instructions = resolve_instructions(
         spec.instructions, root, instructions_policy(deployment)
     )
-    skills_dirs = resolve_skills_dirs(config.skills, root, home=deployment.home)
+    skills_dirs = resolve_skills_dirs(
+        config.skills, root, home=deployment.home, extensions=extension_skills
+    )
     workspace = resolve_workspace(deployment, spec)
     # The workspace first: a plugin's setup may read the session it opens.
     plugins: list[Plugin] = [] if workspace is None else [workspace]
-    if skills_dirs:
-        plugins.append(Skills(skill_source(skills_dirs, deployment.home)))
+    skills = _skills(skills_dirs, deployment.home, extension_skills)
+    if skills is not None:
+        plugins.append(skills)
         log.debug("loaded skills from %s", ", ".join(str(d) for d in skills_dirs))
     plugins.append(Todo())
     # Let the model create Scheduled runs from chat (gated by approval). Closes
@@ -697,11 +742,53 @@ def on_model(
 def _customized(agent: Agent[Any], customize: Customize | None) -> Agent[Any]:
     if customize is None:
         return agent
-    out = customize(agent)
+    # Checked against ``agent`` as built, whatever the hook did to its input.
+    out = customize(own_lists(agent))
+    check_customized(agent, out)
+    return out
+
+
+def own_lists(agent: Agent[Any]) -> Agent[Any]:
+    """A clone of ``agent`` with lists of its own, for code that may set a
+    field on it or append to one: ``agent`` stays as it was."""
+    return agent.clone(
+        tools=list(agent.tools),
+        plugins=list(agent.plugins),
+        input_guardrails=list(agent.input_guardrails),
+        output_guardrails=list(agent.output_guardrails),
+        tool_guardrails=list(agent.tool_guardrails),
+    )
+
+
+def check_customized(given: Agent[Any], out: Any) -> None:
+    """Refuse what a ``customize`` hook returned for ``given`` where it
+    changed what lovia web rebuilds for every chat — a change that would
+    silently not stick — or where it is no agent to serve under that name."""
     # Chats, schedules and the turn limits all find the agent by this name.
-    if not isinstance(out, Agent) or out.name != agent.name:
+    if not isinstance(out, Agent) or out.name != given.name:
         raise UserError(
-            f"customize must return the agent it was given, as {agent.name!r}",
+            f"customize must return the agent it was given, as {given.name!r}",
             hint="return agent.clone(...) with the changes, keeping its name",
         )
-    return out
+    if out.instructions != given.instructions:
+        raise UserError(
+            "customize replaced the agent's instructions, which each chat "
+            "rebuilds from Settings and the project's AGENTS.md",
+            hint="add to them instead: agent.with_instructions(fn)",
+        )
+    if workspace_of(out) is not workspace_of(given):
+        raise UserError(
+            "customize replaced, added or removed the agent's workspace, which "
+            "each chat rebuilds where it works",
+            hint="keep the workspace plugin it was given; an app with a "
+            "workspace of its own serves its agent with create_app()",
+        )
+    if [id(p) for p in out.plugins if isinstance(p, Skills)] != [
+        id(p) for p in given.plugins if isinstance(p, Skills)
+    ]:
+        raise UserError(
+            "customize changed the agent's Skills plugin, which each chat "
+            "rebuilds from the skill directories",
+            hint="an extension ships its skills with Extension(skills=...); "
+            "any other directory is added in Settings → Skills",
+        )

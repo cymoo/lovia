@@ -444,3 +444,64 @@ async def test_another_copy_of_the_package_is_refused_before_import(
     with pytest.raises(UserError, match="would be imported from"):
         extensions.load_project(project)
     assert sys.path == path
+
+
+def _skilled(root: Path, package: str, returns: str) -> Path:
+    """A project whose package ships ``skills/report`` and whose factory
+    returns ``Extension(<returns>)``."""
+    entry = f'skilled = "{package}:extension"\n'
+    project = _project(root, f'[project]\nname = "x"\nversion = "1"\n{_ENTRY}{entry}')
+    source = project / "src" / package
+    (source / "skills" / "report").mkdir(parents=True)
+    (source / "skills" / "report" / "SKILL.md").write_text(
+        "---\nname: report\ndescription: monthly report\n---\nbody\n", "utf-8"
+    )
+    (source / "static").mkdir()
+    (source / "__init__.py").write_text(
+        "from lovia.web.extensions import Extension\n\n"
+        f"def extension(ctx):\n    return Extension({returns})\n",
+        "utf-8",
+    )
+    return project
+
+
+async def test_a_project_from_source_ships_its_skills(tmp_path: Path) -> None:
+    project = _skilled(tmp_path / "project", "lovia_test_skilled", "skills='skills'")
+    async with serve_extension(project, root=tmp_path / "root") as web:
+        res = await web.client.get("/api/skills", params={"agent": "lovia"})
+        assert [(s["name"], s["description"]) for s in res.json()] == [
+            ("report", "monthly report")
+        ]
+        res = await web.client.get("/api/config/skills")
+        last = res.json()["roots"][-1]
+        assert (last["kind"], last["extension_id"]) == ("extension", "skilled")
+        assert last["path"] == str(
+            (project / "src" / "lovia_test_skilled" / "skills").resolve()
+        )
+
+
+@pytest.mark.parametrize(
+    ("package", "returns", "said"),
+    [
+        ("lovia_test_skilled_out", "skills='..'", "is outside the package"),
+        (
+            "lovia_test_skilled_js",
+            "static=__path__[0] + '/static', scripts=['view.js']",
+            "which is no file in static",
+        ),
+        (
+            "lovia_test_skilled_prompt",
+            "customize=lambda agent: agent.clone(instructions='mine')",
+            "customize replaced the agent's instructions",
+        ),
+    ],
+)
+async def test_a_project_from_source_gets_the_installs_checks(
+    tmp_path: Path, package: str, returns: str, said: str
+) -> None:
+    project = _skilled(tmp_path / "project", package, returns)
+    with pytest.raises(UserError, match="failed to start") as caught:
+        async with serve_extension(project, root=tmp_path / "root"):
+            raise AssertionError("served")
+    assert said in str(caught.value)
+    assert caught.value.hint

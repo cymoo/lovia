@@ -76,17 +76,20 @@ serve(default_app(workspace=".", customize=customize))
 lock_workspace=False, db_path=None, originals=True, customize=None, ...)`: the
 first five are the command line's own switches (`--home`, `DIR` or
 `--no-workspace` for `None`, `--readonly`, `--lock-workspace`, `--db`).
-`originals=False` keeps no earlier versions of the files a chat changes. The
-rest — `title`, `budget`, `max_background_runs`,
+`originals=False` keeps no earlier versions of the files a chat changes.
+`extension_skills` is part of what [`Extensions.app_options()`](web-ui.md#in-an-app-of-your-own)
+hands over. The rest — `title`, `budget`, `max_background_runs`,
 `token`, `auth`, `desktop`, `ui`, `cors_origins`, `lifespan`, `run_deps`, `tracer` — are
 `create_app`'s, with the same meaning; a save in Settings leaves them as given.
 
 `customize(agent)` is handed each agent the configuration builds — the
 assistant and its background child alike — and returns the one to serve,
 under the same name. It runs at start and again after every save in Settings.
-Add tools, plugins, hooks or instruction fragments; the base `instructions`
-are rebuilt for each chat from Settings and the project's `AGENTS.md`, so
-replacing that text doesn't stick.
+Add tools, plugins, hooks or instruction fragments. The base
+`instructions` (from Settings and the project's `AGENTS.md`), the workspace
+and the `Skills` plugin are rebuilt for each chat, so an agent that replaced
+any of them is refused with a `UserError`: add instructions with
+`agent.with_instructions(fn)`, and skill directories in Settings → Skills.
 
 To keep something out of the tasks the assistant hands off, ask the run, not
 the agent: a fork runs the assistant itself. `is_task_run()` is true while a

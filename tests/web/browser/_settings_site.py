@@ -110,7 +110,7 @@ def serve(
     ``root/ws``; with ``second_project``, ``root/ws2`` is on its list of
     directories too."""
     home, ws = root / "home", root / "ws"
-    home.mkdir()
+    home.mkdir(exist_ok=True)  # a test may have put an extension there
     ws.mkdir()
     path = home / "config.json"
     if config is not None:

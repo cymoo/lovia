@@ -66,12 +66,14 @@ serve(default_app(workspace=".", customize=customize))
 
 `default_app(*, home="~/.lovia", workspace=".", readonly=False, lock_workspace=False, db_path=None,
 originals=True, customize=None, ...)`：前五个就是命令行的开关（`--home`、`DIR`（`None` 即 `--no-workspace`）、`--readonly`、
-`--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。其余的——`title`、`budget`、`max_background_runs`、`token`、`auth`、`desktop`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
+`--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。`extension_skills` 由
+[`Extensions.app_options()`](web-ui.md#在自己的应用里) 给出。其余的——`title`、`budget`、`max_background_runs`、`token`、`auth`、`desktop`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
 `tracer`——就是 `create_app` 的同名选项；在设置页保存不会改动它们。
 
 `customize(agent)` 会拿到配置构建出的每个 Agent——助手和它的后台子 Agent 都一样——并返回要托管的那个，
-名字不能变。启动时调用一次，之后每次在设置页保存都会再调用。用它加工具、插件、hook 或指令片段；基础的 `instructions`
-每个对话都会按设置页和项目的 `AGENTS.md` 重新生成，所以替换那段文字不会保留。
+名字不能变。启动时调用一次，之后每次在设置页保存都会再调用。用它加工具、插件、hook 或指令片段；基础的 `instructions`、
+工作区和 `Skills` 插件每个对话都会重新生成（指令来自设置页和项目的 `AGENTS.md`），所以替换其中任何一个都会被拒绝，抛
+`UserError`：指令用 `agent.with_instructions(fn)` 追加，技能目录在设置 → 技能里添加。
 
 有些东西不想给助手交出去的任务，就问这次运行，而不是问 Agent：fork 跑的就是助手本身。`is_task_run()` 在后台任务对话里的运行中为真
 （子 Agent 的任务，新开的或 fork 的，包括发给它的消息、继续它的后续消息和恢复），在用户自己的对话里、以及不是服务启动的运行里为假。

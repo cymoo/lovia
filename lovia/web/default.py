@@ -26,6 +26,7 @@ from . import awake
 from . import config as webconfig
 from .app import Lifespan, _around, create_app
 from .builder import Customize, Deployment
+from .config.skills import ExtensionSkills
 from .originals import originals_root, sweeping
 from .run_deps import RunDepsFn
 from .store import ChatStore
@@ -89,6 +90,7 @@ def default_app(
     lifespan: Lifespan | None = None,
     run_deps: RunDepsFn | None = None,
     tracer: Tracer | None = None,
+    extension_skills: Sequence[ExtensionSkills] = (),
 ) -> FastAPI:
     """Build the app ``lovia web`` serves: its assistant, Settings and all.
 
@@ -113,10 +115,13 @@ def default_app(
     configuration builds — the assistant, ``lovia``, and its background
     child, ``lovia.sub`` — and returns the one to serve, under the same
     name (``agent.clone(tools=[*agent.tools, mine])``). It runs at start and
-    again after every save in Settings. Its base ``instructions`` are
-    rebuilt for each chat from Settings and the project's ``AGENTS.md``, so
-    add tools, plugins, hooks or instruction fragments rather than replace
-    that text.
+    again after every save in Settings. Its base ``instructions``, its
+    workspace and its ``Skills`` are rebuilt for each chat, so add tools,
+    plugins, hooks or instruction fragments: an agent that replaced one of
+    those three is refused (:class:`UserError`).
+
+    ``extension_skills`` is what ``Extensions.app_options()`` hands over:
+    the skill directories extensions ship, read after every other.
 
     The remaining arguments are :func:`~lovia.web.create_app`'s, unchanged:
     ``budget`` and ``max_background_runs`` cap spend and concurrency, and
@@ -147,6 +152,7 @@ def default_app(
         store=store,
         question_channel=question_channel,
         customize=customize,
+        extension_skills=extension_skills,
     )
     workspaces: WorkspaceSwitch | None = None
     if deployment.workspace is not None:

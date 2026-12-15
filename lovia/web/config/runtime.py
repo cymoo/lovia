@@ -12,6 +12,7 @@ class.
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -26,6 +27,7 @@ from ...workspace import LocalWorkspace
 from ..transcribe import TranscribeFn, openai_transcriber
 from .models import ModelRuntime, ProviderFactory, chat_model, default_model
 from .schema import ModelProfile, WebConfig
+from .skills import ExtensionSkills
 from .storage import LoadedConfig
 
 if TYPE_CHECKING:
@@ -66,11 +68,15 @@ class ConfigRuntime:
         store: "ChatStore",
         question_channel: HumanChannel | None = None,
         customize: "Customize | None" = None,
+        extension_skills: Sequence[ExtensionSkills] = (),
     ) -> None:
         from ..builder import Deployment
 
         self.deployment = deployment if deployment is not None else Deployment()
         self._make = models_from.get()
+        # The skill directories extensions ship, read after every other:
+        # what this process loaded, for every build, chat and Settings scan.
+        self.extension_skills = tuple(extension_skills)
         self.models = ModelRuntime(
             loaded,
             build=self.build,
@@ -206,6 +212,7 @@ class ConfigRuntime:
             customize=self.customize,
             originals=self.originals,
             make_provider=self._make,
+            extension_skills=self.extension_skills,
         )
         return {agent.name: agent}, resolve_aux_model(config.aux_profile(), self._make)
 
@@ -233,14 +240,18 @@ class ConfigRuntime:
         ``AGENTS.md`` and skills, by the current settings."""
         from ..builder import project_agent
 
-        return project_agent(agent, root, self.config, self.deployment)
+        return project_agent(
+            agent, root, self.config, self.deployment, self.extension_skills
+        )
 
     def agent_for_remote(self, agent: Agent[Any], ref: Any) -> Agent[Any]:
         """``WorkspaceSwitch.agent_for_remote`` for the CLI: the served
         agent without the launch directory's ``AGENTS.md`` and skills."""
         from ..builder import remote_agent
 
-        return remote_agent(agent, self.config, self.deployment.home)
+        return remote_agent(
+            agent, self.config, self.deployment.home, self.extension_skills
+        )
 
     def _chat_model(self, profile: ModelProfile) -> tuple[Provider, Tool | None]:
         """``ModelRuntime``'s ``chat_model``: the provider and vision tool

@@ -6,7 +6,8 @@ taking an :class:`ExtensionContext` and returning an :class:`Extension`.
 Each of its fields is a seam the app already has: ``static`` + ``scripts``
 / ``styles`` are ``ChatUI(scripts=, styles=)``, ``router`` is
 ``app.include_router``, ``lifespan``
-and ``customize`` are ``default_app``'s.
+and ``customize`` are ``default_app``'s, and ``skills`` are skill directories
+after Settings' own.
 
 One lives in ``<home>/extensions/<id>/`` — ``site-<n>/`` (``pip install
 --target``: the package and its dependencies), ``data/`` (its own, kept
@@ -59,7 +60,8 @@ from ..providers import Provider, provider_from_string
 from ._events import follow
 from .api.routing import GuardedRoute, guard_first
 from .app import Lifespan
-from .builder import Customize
+from .builder import Customize, check_customized, own_lists
+from .config.skills import ExtensionSkills
 from .errors import WebError, workspace_locked
 from .ui import ChatUI
 
@@ -117,6 +119,10 @@ class Extension:
     customize: Customize | None = None
     """``default_app(customize=)``'s: the assistant in, the one to serve out.
     Runs at start and after every save in Settings."""
+    skills: Path | str | Sequence[Path | str] | None = None
+    """Skill directories in the package (a relative one is taken from the
+    package's directory), each holding ``<name>/SKILL.md`` subdirectories:
+    the assistant's, after the project's and Settings' own."""
 
 
 @dataclass(frozen=True)
@@ -201,6 +207,8 @@ class _Loaded:
     data: Path | None = None
     #: Loaded from a project directory's source, not from an install.
     from_source: bool = False
+    #: ``extension.skills``, resolved.
+    skills: tuple[Path, ...] = ()
 
     def problem(self) -> str | None:
         if self.error is not None:
@@ -772,17 +780,7 @@ class Extensions:
         item.api = self._client()
         ctx = ExtensionContext(data=item.data, api=item.api, _deps=lambda: self._deps)
         extension = factory(ctx)
-        if not isinstance(extension, Extension):
-            raise UserError(
-                f"{entry_point.value} returned {type(extension).__name__}, "
-                "not an Extension"
-            )
-        if (extension.scripts or extension.styles) and extension.static is None:
-            raise UserError(
-                "scripts and styles are files in static, and static is not set"
-            )
-        if extension.static is not None and not Path(extension.static).is_dir():
-            raise UserError(f"static is not a directory: {extension.static}")
+        item.skills = _checked(extension, entry_point)
         item.extension = extension
 
     def _client(self) -> httpx.AsyncClient:
@@ -813,11 +811,12 @@ class Extensions:
     # ----------------------------------------------------- default_app's -
 
     def app_options(self) -> dict[str, Any]:
-        """``default_app``'s ``ui``, ``lifespan`` and ``customize``."""
+        """``default_app``'s ``ui``, ``lifespan``, ``customize`` and
+        ``extension_skills``."""
 
         def files(field: str) -> list[str]:
             return [
-                f"/ext/{item.id}/static/{name.lstrip('/')}"
+                f"/ext/{item.id}/static/{name}"
                 for item, extension in self._running()
                 for name in getattr(extension, field)
             ]
@@ -826,6 +825,11 @@ class Extensions:
             "ui": ChatUI(scripts=files("scripts"), styles=files("styles")),
             "lifespan": self._lifespan,
             "customize": self._customize(),
+            "extension_skills": [
+                ExtensionSkills(item.id, root)
+                for item, _ in self._running()
+                for root in item.skills
+            ],
         }
 
     @asynccontextmanager
@@ -841,21 +845,27 @@ class Extensions:
 
     def _customize(self) -> Customize | None:
         """Every extension's ``customize``, in load order. One that raises or
-        returns an agent that cannot serve is skipped and marked: a save in
-        Settings never fails because of an extension."""
+        returns an agent that cannot serve (:func:`_check_agent`) is skipped
+        and marked, the agent before it kept: a save in Settings never fails
+        because of an extension."""
         if not any(extension.customize for _, extension in self._running()):
             return None
 
         def customize(agent: Agent[Any]) -> Agent[Any]:
+            handler_by: str | None = None
             for item, extension in self._running():
                 if extension.customize is None:
                     continue
                 try:
-                    out = extension.customize(agent)
-                    _check_agent(agent, out)
+                    # Lists of its own: one that appends and then fails
+                    # leaves ``agent`` as it was.
+                    out = extension.customize(own_lists(agent))
+                    _check_agent(agent, out, handler_by)
                 except Exception as exc:  # an extension's code
                     item.customize_errors[agent.name] = item.fail("customize", exc)
                     continue
+                if out.approval_handler is not agent.approval_handler:
+                    handler_by = item.id
                 item.customize_errors.pop(agent.name, None)
                 agent = out
             return agent
@@ -1199,20 +1209,116 @@ async def _contained(
             item.fail("lifespan exit", exc)
 
 
-def _check_agent(given: Agent[Any], out: Any) -> None:
-    """Refuse a customized agent no run could start on."""
-    if not isinstance(out, Agent) or out.name != given.name:
+def _checked(extension: Any, entry_point: EntryPoint) -> tuple[Path, ...]:
+    """Refuse what ``entry_point``'s factory returned unless it is an
+    :class:`Extension` whose files are where it says; its skill roots."""
+    if not isinstance(extension, Extension):
         raise UserError(
-            f"customize must return the agent it was given, as {given.name!r}",
-            hint="return agent.clone(...) with the changes, keeping its name",
+            f"{entry_point.value} returned {type(extension).__name__}, not an Extension"
         )
+    if (extension.scripts or extension.styles) and extension.static is None:
+        raise UserError("scripts and styles are files in static, and static is not set")
+    if extension.static is not None:
+        static = Path(extension.static)
+        if not static.is_dir():
+            raise UserError(f"static is not a directory: {static}")
+        top = static.resolve()
+        for kind in ("scripts", "styles"):
+            for name in getattr(extension, kind):
+                # A name is a URL path under /ext/<id>/static/ too: never
+                # absolute. One rule then for a ``..``, a link and a directory.
+                path = (top / name).resolve()
+                if (
+                    name.startswith(("/", "\\"))
+                    or Path(name).is_absolute()
+                    or not (path.is_relative_to(top) and path.is_file())
+                ):
+                    raise UserError(
+                        f"{kind} names {name!r}, which is no file in static ({top})",
+                        hint="name a file by its path inside static; one an "
+                        "install lacks is package data the build left out — see "
+                        "what pyproject.toml ships",
+                    )
+    return _skill_roots(extension.skills, entry_point)
+
+
+def _skill_roots(
+    skills: Path | str | Sequence[Path | str] | None, entry_point: EntryPoint
+) -> tuple[Path, ...]:
+    """``Extension.skills``, resolved: directories in the package the entry
+    point's function is in — not its data, nor the rest of its install,
+    which the assistant may not read."""
+    if skills is None:
+        return ()
+    given = [skills] if isinstance(skills, (str, os.PathLike)) else list(skills)
+    if not given:
+        return ()
+    packages = _package_dirs(entry_point)
+    roots: list[Path] = []
+    for raw in given:
+        root = (packages[0] / Path(raw).expanduser()).resolve()
+        if not root.is_dir():
+            raise UserError(
+                f"skills is not a directory: {raw}",
+                hint="ship it in the package, as package data, and give "
+                'Path(__file__).parent / "skills"',
+            )
+        if not any(root.is_relative_to(p) for p in packages):
+            raise UserError(
+                f"skills directory {root} is outside the package {packages[0]}",
+                hint="an extension's skills are directories in its package; "
+                "its data and the rest of its install stay out of the "
+                "assistant's reach",
+            )
+        roots.append(root)
+    return tuple(dict.fromkeys(roots))
+
+
+def _package_dirs(entry_point: EntryPoint) -> list[Path]:
+    """The directories of the top-level package ``entry_point``'s module
+    (already imported) is in. A lone module has none to ship skills in: the
+    directory it sits in holds its dependencies too."""
+    top = entry_point.module.split(".")[0]
+    module = sys.modules.get(top)
+    spec = module.__spec__ if module is not None else importlib.util.find_spec(top)
+    if spec is not None and spec.submodule_search_locations:
+        return [Path(p).resolve() for p in spec.submodule_search_locations]
+    raise UserError(
+        f"skills are directories in a package, and {top!r} is a single module",
+        hint=f"make {top} a package (a {top}/ directory with __init__.py) and "
+        "ship the skills in it",
+    )
+
+
+def _check_agent(given: Agent[Any], out: Any, handler_by: str | None = None) -> None:
+    """Refuse a customized agent no run could start on, or one that changed
+    what lovia web owns (:func:`check_customized`) or what an earlier
+    extension, ``handler_by``, already set: ``approval_handler``."""
+    check_customized(given, out)
     for kind, names in (
         ("tool", [t.name for t in out.tools]),
         ("plugin", [p.name for p in out.plugins]),
     ):
         twice = sorted({n for n in names if names.count(n) > 1})
         if twice:
-            raise UserError(f"{kind} name already taken: {', '.join(twice)}")
+            hint = "prefix the name with the extension's id, or reuse the one there"
+            if kind == "plugin" and "mcp" in twice:
+                hint = (
+                    "Settings' MCP servers are the plugin 'mcp' already: give "
+                    "your MCP(...) a name= of its own"
+                )
+            raise UserError(
+                f"{kind} name already taken: {', '.join(twice)}, "
+                f"on the agent {given.name!r}",
+                hint=hint,
+            )
+    held = given.approval_handler
+    if held is not None and out.approval_handler is not held:
+        by = f" by the extension {handler_by!r}" if handler_by else ""
+        raise UserError(
+            f"approval_handler is set already{by}: {getattr(held, '__qualname__', held)!r}",
+            hint="an agent has one approval handler; leave it in place",
+        )
 
 
 # An author's names only: ``Extensions`` and ``api_base_url`` are an

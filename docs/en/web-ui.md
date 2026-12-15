@@ -174,7 +174,7 @@ directly.
 
 ## Skills
 
-Skills load from two places; each skill is a subdirectory with a `SKILL.md`
+Skills load from three places; each skill is a subdirectory with a `SKILL.md`
 (see [Skills](skills.md)):
 
 - **The project's own** `.agents/skills`, in the root of the directory a chat
@@ -187,20 +187,26 @@ Skills load from two places; each skill is a subdirectory with a `SKILL.md`
   it, or add any other directory. A relative entry is refused, since it
   would name a different directory in every chat (an old `.agents/skills`
   entry in a saved file is dropped: it loads anyway).
+- **The installed [extensions'](#extensions-beta)** own directories, last,
+  in extension-id order: on a duplicate name the project's and the global
+  directories' win.
 
 A chat on a remote workspace loads the global skills from the server's disk,
 while its tools run on the host, so a skill's files are out of their reach:
 the chat's skill rules tell the model to read them with `read_skill_file`, and
 to copy a bundled script onto the host before running it (#824).
 
-The pane lists only the global directories, with what each contributes —
-discovered skills, parse problems, shadowed duplicates — and a directory that
-does not exist is simply skipped, so a stale entry never prevents the server
-from starting. Changing the list applies immediately; adding a skill inside
-an already-listed directory needs no action at all. Nothing loads from lovia's
-[extension directories](#extensions-beta), judged where links lead: a
-directory there is marked as not used, and a skill that links there is listed
-as a problem.
+The pane lists the global directories, with what each contributes —
+discovered skills, parse problems, shadowed duplicates — and then each
+extension's, under its name and without **Remove** (it goes with the
+extension, in Settings → Extensions). A directory that does not exist is
+simply skipped, so a stale entry never prevents the server from starting.
+Changing the list applies immediately; adding a skill inside an
+already-listed directory needs no action at all. Nothing else loads from
+lovia's [extension directories](#extensions-beta), judged where links lead: a
+directory there is marked as not used, and a skill that links there —
+including one in an extension's own directory that links out of it — is
+listed as a problem.
 
 Type `/` at the very start of the composer and it lists the skills this chat
 can use, filtered as you type; ↑/↓ move, Enter or Tab inserts `/name `, Esc
@@ -586,7 +592,34 @@ configured with, and `events()`: what happens on it, both below) and returns an 
 | `styles` | Stylesheets in `static`, linked in the page's head after lovia's own (extensions in id order), so a view never draws unstyled |
 | `router` | A FastAPI `APIRouter` at `/ext/<id>/`, behind the same check as the API, which refuses a request before its body is read |
 | `lifespan` | Runs while the server does: a chat app's connection lives here ([Chat bridges](web-bridges.md)) |
-| `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant and its background child alike; [`is_task_run()`](web-server.md#three-ways-in) tells a task's run |
+| `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant and its background child alike; [`is_task_run()`](web-server.md#three-ways-in) tells a task's run. What it can't do is refused, below |
+| `skills` | Skill directories in the package — a package directory, not a single-module extension — (`Path(__file__).parent / "skills"`, or `"skills"`, taken from the package's directory), each holding `<name>/SKILL.md` subdirectories: the assistant's [skills](#skills), after every other directory's |
+
+The page's files must be in the wheel: each name in `scripts` and `styles`
+is a file in `static`, and a `skills` directory is in the package, or the
+extension fails to load and its row says which. A file the source has and an
+install lacks is package data the build left out; see what `pyproject.toml`
+ships.
+
+`customize` adds to the agent; what lovia web rebuilds for every chat it
+leaves alone. Each extension's gets lists of its own, so one that raises
+half-way changes nothing, and what it returns is refused — the extension's
+row says why, and the others go on — when it:
+
+- replaces the base `instructions`, which come from Settings and the
+  project's `AGENTS.md`: add a fragment with `agent.with_instructions(fn)`;
+- replaces, adds or removes the workspace plugin;
+- adds, removes or replaces the `Skills` plugin: ship skills with `skills`;
+- gives two tools or two plugins one name: prefix yours with the
+  extension's id. Settings' MCP servers are the plugin `mcp` already, so an
+  `MCP(...)` of your own takes a `name=`;
+- replaces an `approval_handler` an earlier extension set: an agent has one.
+
+An extension's skills sit in its install, which the assistant's file and
+shell tools can't read, so the chat's skill rules tell it to read their files
+with `read_skill_file`, and to copy a bundled script into the workspace with
+its file tools before running it. Only text files within that tool's size
+limit copy that way, so keep what a skill bundles to those.
 
 For a model call of the extension's own (translate, summarize, classify),
 `ctx.model()` hands over the model chat titles use (Settings → Models' aux
@@ -769,8 +802,9 @@ extensions.mount(app)  # then serve app on 127.0.0.1:8000
 - `base_url` is where the server listens: `ctx.api` calls it. With a token,
   give both the same one: `Extensions(…, token=TOKEN)`, `default_app(…,
   token=TOKEN)`.
-- `app_options()` is `default_app`'s `ui`, `lifespan` and `customize`. To pass
-  your own as well, combine yours with those.
+- `app_options()` is `default_app`'s `ui`, `lifespan`, `customize` and
+  `extension_skills` (the skill directories they ship). To pass your own
+  `ui`, `lifespan` or `customize` as well, combine yours with those.
 - Settings → Extensions works as in `lovia web`, without **Restart now**:
   after an install, update or removal, restart the server yourself.
   `readonly=True` or `workspace=None` installs and updates none, as

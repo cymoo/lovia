@@ -11,7 +11,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from lovia import Agent, Subagents, tool  # noqa: E402
+from lovia import Agent, Skills, Subagents, tool  # noqa: E402
 from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import default_app  # noqa: E402
 from lovia.web import __main__ as cli  # noqa: E402
@@ -183,6 +183,43 @@ def test_customize_must_return_the_agent_it_was_given(
         )
     with pytest.raises(UserError, match="customize must return"):
         default_app(home=home, workspace=tmp_path, customize=lambda a: None)  # type: ignore[arg-type,return-value]
+
+
+def test_customize_may_not_replace_what_each_chat_rebuilds(
+    tmp_path: Path, write_config: Callable[..., Path]
+) -> None:
+    home = tmp_path / "home"
+    write_config(home=home)
+    for change, said in (
+        (lambda a: a.clone(instructions="LOST"), "with_instructions"),
+        (lambda a: a.clone(plugins=a.plugins[1:]), "create_app()"),
+        (
+            lambda a: a.clone(plugins=[*a.plugins, Skills(tmp_path)]),
+            "Settings → Skills",
+        ),
+    ):
+        with pytest.raises(UserError, match="customize") as caught:
+            default_app(home=home, workspace=tmp_path, customize=change)
+        assert said in str(caught.value)
+
+
+def test_customize_that_changes_its_input_in_place_is_checked_too(
+    tmp_path: Path, write_config: Callable[..., Path]
+) -> None:
+    home = tmp_path / "home"
+    write_config(home=home)
+
+    def in_place(agent: Agent[Any]) -> Agent[Any]:
+        agent.instructions = "LOST"
+        return agent
+
+    def appended(agent: Agent[Any]) -> Agent[Any]:
+        agent.plugins.append(Skills(tmp_path))
+        return agent
+
+    for change, said in ((in_place, "with_instructions"), (appended, "Skills")):
+        with pytest.raises(UserError, match=said):
+            default_app(home=home, workspace=tmp_path, customize=change)
 
 
 def test_a_home_that_is_a_repository_is_refused(tmp_path: Path) -> None:

@@ -1,0 +1,74 @@
+"""{{title}}, an extension for lovia web.
+
+The assistant adds notes with a tool, and a page in the sidebar lists them.
+It shows four of an extension's fields: ``customize`` (the tool),
+``router`` (the page's data, behind lovia's sign-in), and ``static`` with
+``scripts`` and ``styles`` (the page). Each is optional.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+from lovia import Agent, tool
+from lovia.web.extensions import Extension, ExtensionContext
+
+_SCHEMA = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT)"
+
+
+def extension(ctx: ExtensionContext) -> Extension:
+    """The entry point. It may run more than once (``--reload`` does), so it
+    only builds: what keeps running (a connection, a task) goes in a
+    ``lifespan``."""
+    notes = Notes(ctx.data / "notes.db")  # ctx.data: kept across updates
+
+    # Named after the extension, so no other's tool takes the name.
+    @tool(name="{{prefix}}_add_note")
+    def add_note(text: str) -> str:
+        """Add a note to the user's notes page."""
+        notes.add(text)
+        return "Noted."
+
+    def customize(agent: Agent[Any]) -> Agent[Any]:
+        return agent.clone(tools=[*agent.tools, add_note])
+
+    router = APIRouter()  # at /ext/{{id}}/
+
+    @router.get("/notes")
+    def list_notes() -> list[str]:
+        return notes.all()
+
+    return Extension(
+        static=Path(__file__).parent / "static",
+        scripts=["view.js"],
+        styles=["view.css"],
+        router=router,
+        customize=customize,
+    )
+
+
+class Notes:
+    """The notes, in SQLite: each write is a transaction of its own, so runs
+    and requests at the same time lose none (a JSON file read, changed and
+    written back would)."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    def _open(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self._path)
+        db.execute(_SCHEMA)
+        return db
+
+    def add(self, text: str) -> None:
+        with closing(self._open()) as db, db:
+            db.execute("INSERT INTO notes (text) VALUES (?)", (text,))
+
+    def all(self) -> list[str]:
+        with closing(self._open()) as db:
+            rows = db.execute("SELECT text FROM notes ORDER BY id").fetchall()
+        return [text for (text,) in rows]

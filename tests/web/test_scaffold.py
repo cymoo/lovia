@@ -1,4 +1,5 @@
-"""``lovia web init`` / ``init-ui``: a starter project, a starter UI directory."""
+"""``lovia web init`` / ``init-ui`` / ``init-extension``: a starter project, a
+starter UI directory, a standalone extension project."""
 
 from __future__ import annotations
 
@@ -12,12 +13,18 @@ from pathlib import Path
 
 import pytest
 
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # pragma: no cover - Python 3.10
+    import tomli as tomllib
+
 pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia import Agent, __version__  # noqa: E402
 from lovia.web import ChatUI, create_app  # noqa: E402
+from lovia.web import extensions as ext  # noqa: E402
 from lovia.web.__main__ import main as web_main  # noqa: E402
 from lovia.web.scaffold import FILES, _TYPES, _parts, contract, init_ui  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
@@ -148,6 +155,111 @@ def test_init_refuses_to_overwrite(
     assert web_main(["init", str(tmp_path)]) == 1
     assert "refusing to overwrite" in capsys.readouterr().err
     assert [p.name for p in tmp_path.rglob("*")] == ["ui", "theme.css"]
+
+
+def test_init_extension_writes_a_project_that_tests_on_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "reading-list"
+    assert web_main(["init-extension", str(project)], prog="lovia web") == 0
+    files = sorted(p.relative_to(project).as_posix() for p in project.rglob("*"))
+    assert [f for f in files if (project / f).is_file()] == [
+        ".gitignore",
+        "README.md",
+        "lovia.d.ts",
+        "pyproject.toml",
+        "src/lovia_reading_list/__init__.py",
+        "src/lovia_reading_list/static/view.css",
+        "src/lovia_reading_list/static/view.js",
+        "tests/test_extension.py",
+    ]
+    for name in files:
+        if (project / name).is_file():
+            assert "{{" not in (project / name).read_text("utf-8"), name
+    assert (project / "lovia.d.ts").read_text() == _TYPES.read_text()
+    # The command this interpreter runs the tests with, and the preview.
+    out = capsys.readouterr().out
+    assert f"{sys.executable} -m unittest discover -s tests" in out
+    assert "lovia web --dev-extension . --reload" in out
+
+    # What lovia reads of it from source: the id, the package, this lovia as
+    # the lower bound of its host extra, and nothing else in that extra.
+    read = ext._read_project(project)
+    assert (read.id, read.package) == ("reading-list", "lovia_reading_list")
+    assert read.source == (project / "src").resolve()
+    meta = tomllib.loads((project / "pyproject.toml").read_text("utf-8"))["project"]
+    assert meta["optional-dependencies"] == {"host": [f"lovia[web]>={__version__}"]}
+    assert meta["dependencies"] == []
+    view = (project / "src/lovia_reading_list/static/view.js").read_text()
+    assert '/// <reference path="../../../lovia.d.ts" />' in view
+    assert "registerView('reading-list'" in view
+
+    # Its tests pass from its own directory, on the lovia of this checkout:
+    # the tool, the route, the page's files, a restart.
+    env = {**os.environ, "PYTHONPATH": str(_ROOT)}
+    run = subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests"],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "Ran 2 tests" in run.stderr and "OK" in run.stderr
+    assert "took" not in run.stderr  # no slow-callback noise from debug mode
+
+    # And it is clean under its own ruff settings.
+    if importlib.util.find_spec("ruff") is None:
+        return
+    for check in (["check"], ["format", "--check"]):
+        lint = subprocess.run(
+            [sys.executable, "-m", "ruff", *check, "."],
+            cwd=project,
+            capture_output=True,
+            text=True,
+        )
+        assert lint.returncode == 0, lint.stdout + lint.stderr
+
+
+def test_init_extension_takes_an_id_for_any_directory(tmp_path: Path) -> None:
+    project = tmp_path / "My Notes"
+    project.mkdir()  # empty is as good as new
+    assert web_main(["init-extension", str(project), "--id", "notes"]) == 0
+    assert ext._read_project(project).id == "notes"
+    assert (project / "src" / "lovia_notes" / "static" / "view.js").is_file()
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (["My Notes"], "or pass --id"),  # the directory's name, not an id
+        (["x", "--id", "Notes"], "lowercase"),
+        (["x", "--id", "lovia-notes"], "not starting with 'lovia'"),
+        (["x", "--id", "notes-"], "single '-'"),  # lovia-notes- is no package
+        (["x", "--id", "my--notes"], "single '-'"),  # one name with my-notes
+    ],
+)
+def test_init_extension_refuses_what_is_not_an_id(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], given: list[str], said: str
+) -> None:
+    given[0] = str(tmp_path / given[0])
+    assert web_main(["init-extension", *given]) == 1
+    err = capsys.readouterr().err
+    assert "not an extension id" in err and said in err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_init_extension_refuses_a_directory_with_anything_in_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "notes"
+    project.mkdir()
+    (project / "notes.txt").write_text("mine")
+    assert web_main(["init-extension", str(project)]) == 1
+    err = capsys.readouterr().err
+    assert "is not empty" in err and "new directory" in err
+    assert [p.name for p in project.iterdir()] == ["notes.txt"]
 
 
 _COVERED_PARTS = {

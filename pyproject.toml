@@ -36,6 +36,8 @@ web = [
     "fastapi>=0.110",
     "jinja2>=3.1",
     "mcp>=1.18,<3",
+    # An extension's declared lovia (its `host` extra), checked.
+    "packaging>=22",
     "pypdf>=5.0",
     "python-multipart>=0.0.9",
     # 3.7.1 ends a stream cleanly when the server stops (no "ASGI callable
@@ -64,6 +66,7 @@ dev = [
     "jinja2>=3.1",
     "markdown-it-py>=3.0",
     "mypy>=1.10",
+    "packaging>=22",
     "pypdf>=5.0",
     "pytest>=8.0",
     "pytest-asyncio>=0.23",

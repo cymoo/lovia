@@ -1,0 +1,61 @@
+# {{dist}}
+
+{{title}}, an extension for [lovia web](https://github.com/cymoo/lovia): the
+assistant adds notes with a tool (`{{prefix}}_add_note`), and a page in the
+sidebar lists them.
+
+| File | What it is |
+| --- | --- |
+| `src/{{package}}/__init__.py` | The entry point: the tool, the page's route (`/ext/{{id}}/notes`), the page's files |
+| `src/{{package}}/static/` | The page: `view.js` (`lovia.registerView`) and `view.css` |
+| `tests/test_extension.py` | A real lovia web serving this project, offline, its model scripted |
+| `lovia.d.ts` | `window.lovia`'s types, for your editor |
+
+## Test
+
+With the Python that has `lovia[web]`:
+
+```bash
+python -m unittest discover -s tests   # or: pytest
+```
+
+## Preview
+
+```bash
+lovia web --dev-extension . --reload
+```
+
+It runs this project's source in a lovia web of its own, with your models
+and settings: changing the Python restarts it, changing `static/` takes a
+reload of the page. Whoever can change this directory while it runs can run
+code in that lovia.
+
+## Package and hand over
+
+```bash
+python -m pip wheel --no-deps -w dist .   # or: uv build
+```
+
+Install the wheel, or this directory, in lovia web's **Settings →
+Extensions** (a path on the machine it runs on), then restart it.
+
+## The lovia it runs on
+
+`pyproject.toml` declares it in the `host` extra:
+
+```toml
+[project.optional-dependencies]
+host = ["lovia[web]>={{lovia}}"]
+```
+
+lovia web checks it before installing the extension and before each load,
+and refuses a lovia outside the range, saying why. No install asks for the
+extra: lovia, and what it brings (`fastapi`, `httpx`, `pydantic`), come from
+the lovia web that loads the extension, so never list them in
+`dependencies`. List there what lovia lacks.
+
+`{{lovia}}` is the lovia this project was made with: lower it once the
+tests pass on an older one. Add an upper bound only when you know a release
+it breaks on.
+
+After upgrading lovia, `lovia web init-ui . --types` refreshes `lovia.d.ts`.

@@ -7,6 +7,8 @@ design token with its default, commented out), ``extension.js`` (a
 type-checked ``window.lovia`` skeleton) and a copy of ``lovia.d.ts`` it
 references. ``lovia web contract`` — the same surface as JSON, to snapshot and
 diff on upgrade. Both read the installed page, so they always match it.
+``lovia web init-extension DIR`` — a standalone extension project, from the
+files in ``extension_template/``.
 """
 
 from __future__ import annotations
@@ -14,11 +16,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from .. import __version__
+from ..exceptions import UserError
 
 _HERE = Path(__file__).parent
 _PAGE = _HERE / "templates" / "index.html"
@@ -265,6 +270,97 @@ def project_main(argv: list[str], *, prog: str) -> int:
         f"\nNext:\n\n{cd}"
         "    pytest\n"
         "    LOVIA_MODEL=<model> lovia web --app app:app --reload\n"
+    )
+    return 0
+
+
+_EXTENSION = _HERE / "extension_template"
+_EXTENSION_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def init_extension(directory: Path, id: str | None = None) -> list[Path]:
+    """Write a standalone extension project into ``directory``, a new or an
+    empty one: the extension ``id`` (default: the directory's name), its
+    package ``lovia_<id>`` in ``src/``, a page, a tool, a test on
+    :func:`lovia.web.testing.serve_extension`, and its declared lovia (this
+    one, as the lower bound)."""
+    directory = Path(directory).expanduser().absolute()
+    named = id is not None
+    id = id if id is not None else directory.name
+    # An installed one's rule (extensions._check_id), and no '-' at the end or
+    # twice in a row: its package, lovia-<id>, has one spelling.
+    if not _EXTENSION_ID.fullmatch(id) or id.startswith("lovia"):
+        raise UserError(
+            f"not an extension id: {id!r}",
+            hint="lowercase letters and digits, words joined by single '-', "
+            "not starting with 'lovia'" + ("" if named else "; or pass --id"),
+        )
+    if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
+        raise UserError(
+            f"{directory} is not empty",
+            hint="give a new directory, or an empty one",
+        )
+    package = "lovia_" + id.replace("-", "_")
+    fill = {
+        "id": id,
+        "package": package,
+        "dist": f"lovia-{id}",
+        "prefix": id.replace("-", "_"),
+        "title": id.replace("-", " ").capitalize(),
+        "lovia": __version__,
+    }
+    files: dict[Path, str] = {directory / "lovia.d.ts": types()}
+    for template in sorted(_EXTENSION.rglob("*.tmpl")):
+        parts = list(template.relative_to(_EXTENSION).with_suffix("").parts)
+        if parts[:2] == ["src", "package"]:
+            parts[1] = package
+        if parts[-1] == "gitignore":  # a dotfile no package build would keep
+            parts[-1] = ".gitignore"
+        text = template.read_text(encoding="utf-8")
+        for key, value in fill.items():
+            text = text.replace(f"{{{{{key}}}}}", value)
+        files[directory.joinpath(*parts)] = text
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return sorted(files)
+
+
+def _command(*argv: str) -> str:
+    """``argv`` as this platform's shell takes it."""
+    if sys.platform == "win32":
+        return subprocess.list2cmdline(argv)
+    return shlex.join(argv)
+
+
+def extension_main(argv: list[str], *, prog: str, serve: str) -> int:
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Write a standalone lovia web extension project: a tool, "
+        "a page, a test on a real lovia web with a scripted model, and the "
+        "lovia it needs. It installs, tests and builds on its own.",
+    )
+    parser.add_argument("directory", help="where to write: a new or empty directory")
+    parser.add_argument(
+        "--id",
+        help="the extension's id (default: the directory's name): lowercase "
+        "letters, digits and '-'",
+    )
+    args = parser.parse_args(argv)
+    directory = Path(args.directory)
+    try:
+        init_extension(directory, args.id)
+    except UserError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    # This interpreter: the one with lovia, which a bare `python` (beside a
+    # `uv tool` or pipx install of lovia) often is not.
+    test = _command(sys.executable, "-m", "unittest", "discover", "-s", "tests")
+    cd = "" if directory == Path(".") else f"    cd {_command(str(directory))}\n"
+    print(
+        f"Created {directory.as_posix().rstrip('/')}/\n\n"
+        f"Test:\n\n{cd}    {test}\n\n"
+        f"Preview:\n\n    {serve} --dev-extension . --reload\n"
     )
     return 0
 

@@ -433,6 +433,28 @@ def extension(ctx: ExtensionContext) -> Extension:
 
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
 
+### 新建项目
+
+```bash
+lovia web init-extension notes          # 写到 notes/，id 就是目录名
+lovia web init-extension . --id notes   # 或写进当前这个空目录
+```
+
+它生成一个独立的项目，只需要装着 `lovia[web]` 的环境：一个工具（`notes_add_note`）、一个路由（`/ext/notes/notes`）和侧栏里的一个页面（`view.js`、`view.css`），笔记用 SQLite 存在 `ctx.data` 里；一个在真实 `lovia web` 上、用脚本模型运行它的测试（见下文）；给页面的 `window.lovia` 提供类型的 `lovia.d.ts`；以及讲测试、预览和交付的 README。最后打印用当前这个 Python 跑测试的命令——也就是装着 lovia 的那个；用 `uv tool` 或 pipx 装的 lovia，往往和终端里的 `python` 不在同一个环境。
+
+```text
+notes/
+├── pyproject.toml      包 lovia-notes、它的入口和 host extra
+├── README.md
+├── lovia.d.ts
+├── src/lovia_notes/
+│   ├── __init__.py
+│   └── static/view.js, view.css
+└── tests/test_extension.py
+```
+
+id 由小写字母和数字组成，单词之间用单个 `-` 连接，不以 `lovia` 开头：包名是 `lovia-<id>`，模块名是 `lovia_<id>`，工具、URL、视图和 CSS 类名都带上这个 id。目录里已有任何东西时拒绝生成。升级 lovia 后，`lovia web init-ui notes --types` 刷新 `lovia.d.ts`。
+
 ### 从源码运行
 
 ```bash
@@ -477,6 +499,23 @@ async def test_a_note_is_kept(tmp_path: Path) -> None:
 - **重启。** `root`（默认是临时目录，结束时删除）放 home 和工作区；用同一个 `root` 再进入一次，服务就带着上次留下的东西重新启动。`prepare(data)` 在扩展的入口函数之前运行，用来放好它启动时要读的东西（比如账号）。
 - **失败会抛出。** 扩展加载、挂载、定制助手或进入 lifespan 失败时，进入时就抛 `UserError`，写明是哪一步，原因串在后面。
 - 一个进程同一时间只跑一个这样的服务：已有一个在跑时再进入一个，会抛 `UserError`。`unittest.IsolatedAsyncioTestCase` 和 pytest 一样能用。
+
+### 声明需要的 lovia 版本
+
+扩展在一个名为 `host` 的 extra 里写明它运行在哪个 lovia 上：一条带版本范围的 `lovia`（或 `lovia[web]`）依赖：
+
+```toml
+[project]
+dependencies = []  # 只写 lovia 没有的
+
+[project.optional-dependencies]
+host = ["lovia[web]>=0.9.491"]
+```
+
+- **在它的代码运行之前检查。** 安装或更新、每次启动、从源码测试或预览时，都拿这个范围和正在运行的 lovia 比较；不在范围内就拒绝，并说明范围、当前的 lovia 和怎么办。更新失败时，已安装的版本和它的 `data/` 原样保留；lovia 升级后不再兼容的扩展，启动时那一行显示错误，其他扩展照常启动。lovia 的预发行版只要落在范围里就算满足。
+- **从不随扩展安装。** 安装时不会请求这个 extra，所以它不会带进另一份 lovia：lovia 以及它带来的包（`fastapi`、`httpx`、`pydantic`……）都由加载扩展的那个 `lovia web` 提供。`dependencies` 里只写 lovia 没有的。如果安装结果里仍然多出一份 lovia——写在 `dependencies` 里，或者来自某个依赖——安装会被拒绝。在扩展自己的开发环境里，`pip install -e ".[host]"` 能装上那个 lovia。
+- **只写下限。** `init-extension` 写的是生成它的 lovia 版本；在更早的版本上跑通测试后可以放宽。`<1` 这样的上限会让扩展在那个版本发布当天就失效：只在确知某个版本不兼容时才加。
+- **只认这种写法。** 只有一条，`lovia` 或 `lovia[web]` 加版本范围：写成 URL、不写范围，或旁边还有别的包，都会被拒绝。带环境条件（`; python_version …`）的那条不算声明；没有 `host` extra 的扩展不做检查。不认识这个约定的旧版 lovia 也不检查。
 
 ### 在自己的应用里
 

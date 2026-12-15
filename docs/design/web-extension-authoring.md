@@ -178,7 +178,7 @@ own = [
 
 新增 `lovia.web.testing`。和已有的 `lovia.testing` 分开，后者继续保持 core 可用。
 
-```python
+```py
 from pathlib import Path
 
 from lovia.testing import ScriptedProvider, call, text
@@ -988,7 +988,7 @@ async for event, data in ctx.events():
 
 从 `lovia` 顶层导出这个函数。它本来就在 core（`lovia/http_config.py:130`），provider 和工具作者和扩展一样需要它；从 `lovia.web` 再导出，等于给一个 core 名字安了个 web 的家。
 
-```python
+```py
 from lovia import client_options
 
 async with httpx.AsyncClient(

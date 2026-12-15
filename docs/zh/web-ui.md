@@ -370,7 +370,7 @@ reading-list = "lovia_reading_list:extension"
 | --- | --- |
 | `static`、`scripts` | 在 `/ext/<id>/static/` 提供的目录，以及页面要加载的其中的 ES module——页面在这里调用 [`lovia.registerView`](web-extensions.md#视图)。以扩展自己的 id 注册的视图，会在设置 → 扩展里多一个**打开**，所以不常打开的页面（比如配置页）可以不在侧栏放链接（`nav`），或者用 `nav: { pinned: false }` 先待在侧栏的“更多”里 |
 | `styles` | `static` 里的样式表，页面在 head 里链接，排在 lovia 自己的样式之后（多个扩展按 id 排序），视图不会先以无样式的样子出现 |
-| `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查 |
+| `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查，被拒绝的请求不会读取请求体 |
 | `lifespan` | 随服务运行：聊天应用的连接放在这里（见[聊天桥](web-bridges.md)） |
 | `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行 |
 

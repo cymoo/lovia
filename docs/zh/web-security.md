@@ -61,6 +61,7 @@ serve(create_app(agent, auth=my_auth), host="0.0.0.0")
   UI 页面和 `/api/docs` 仍然公开；如需保护整个站点，请使用中间件或反向代理。
 - **它在读取请求体之前运行**，被拒绝的请求不会读取请求体。依赖需要请求体时（例如验签），
   请使用 `await request.body()`，不要用 `request.stream()` 或 `Body()` 参数。
+  在[扩展](web-ui.md#扩展beta)的路由上它会运行两次：一次在读取请求体之前，一次作为这些路由自己的依赖。
 - **跨域前端使用 cookie 认证时**，需要允许携带凭据的 CORS，而 `cors_origins` 不会开启这一项
   （见下文）。
 

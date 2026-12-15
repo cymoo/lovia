@@ -1,4 +1,5 @@
-"""The API's route class: the auth guard runs before the body is read."""
+"""The auth guard runs before the body is read: the API's route class, and a
+check in front of routes that class can't reach."""
 
 from __future__ import annotations
 
@@ -6,8 +7,10 @@ from collections.abc import Callable, Coroutine
 from typing import Any
 
 try:
-    from fastapi import Request, Response, routing
+    from fastapi import Depends, FastAPI, Request, Response, routing
     from fastapi.routing import APIRoute
+    from starlette.middleware import Middleware
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
 except ImportError as exc:  # pragma: no cover - depends on optional env
     from .._deps import raise_missing_web_extra
 
@@ -77,3 +80,74 @@ class GuardedRoute(APIRoute):
             dependency_overrides_provider=route.dependency_overrides_provider,
             response_model=None,
         ).get_route_handler()
+
+
+_ADMITTED = "lovia.admitted"
+_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"]
+
+
+def guard_first(
+    app: FastAPI, guard: Callable[..., Any], covers: Callable[[str], bool]
+) -> None:
+    """Answer an HTTP request ``guard`` refuses before any route reads its body.
+
+    For routes of someone else's router, where neither ``GuardedRoute`` nor
+    an include's ``dependencies=`` runs ahead of the body. A request whose
+    path (under any ``root_path``) ``covers`` goes through ``guard`` alone
+    first: a refusal is answered as ``app`` answers errors; an admitted one
+    passes on unchanged, with any body the guard read. This only answers
+    sooner: the routes keep their own ``dependencies=[Depends(guard)]``.
+    Call it before ``app`` starts.
+    """
+    check = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    # The same dicts, not copies: what is added to the app later counts too.
+    check.exception_handlers = app.exception_handlers
+    check.dependency_overrides = app.dependency_overrides
+
+    @check.api_route("/{path:path}", methods=_METHODS, dependencies=[Depends(guard)])
+    async def admitted(request: Request) -> None:
+        request.scope[_ADMITTED] = True
+
+    # Innermost, below CORS and the deployer's own middleware, as routes are.
+    app.user_middleware.append(Middleware(_GuardFirst, check=check, covers=covers))
+
+
+class _GuardFirst:
+    def __init__(
+        self, app: ASGIApp, *, check: ASGIApp, covers: Callable[[str], bool]
+    ) -> None:
+        self.app, self.check, self.covers = app, check, covers
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not self.covers(_route_path(scope)):
+            await self.app(scope, receive, send)
+            return
+        read: list[Message] = []
+
+        async def recorded() -> Message:
+            read.append(await receive())
+            return read[-1]
+
+        checked = dict(scope)  # what the check's routing adds stays there
+
+        async def refusal(message: Message) -> None:
+            if _ADMITTED not in checked:
+                await send(message)
+
+        await self.check(checked, recorded, refusal)
+        if _ADMITTED not in checked:
+            return
+
+        async def replayed() -> Message:
+            return read.pop(0) if read else await receive()
+
+        await self.app(scope, replayed, send)
+
+
+def _route_path(scope: Scope) -> str:
+    # As Starlette routes: a path may or may not carry the root_path.
+    path: str = scope["path"]
+    root: str = scope.get("root_path", "").rstrip("/")
+    if root and (path == root or path.startswith(root + "/")):
+        return path[len(root) :]
+    return path

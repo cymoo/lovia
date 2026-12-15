@@ -52,7 +52,7 @@ from ..agent import Agent
 from ..exceptions import UserError
 from ..providers import Provider, provider_from_string
 from ._events import follow
-from .api.routing import GuardedRoute
+from .api.routing import GuardedRoute, guard_first
 from .app import Lifespan
 from .builder import Customize
 from .errors import WebError, workspace_locked
@@ -471,6 +471,14 @@ class _Files(StaticFiles):
         return response
 
 
+def _routed(path: str, ids: set[str]) -> bool:
+    """Whether ``path`` reaches an extension's router, not its public static."""
+    if not path.startswith("/ext/"):
+        return False
+    name, _, rest = path[len("/ext/") :].partition("/")
+    return name in ids and rest != "static" and not rest.startswith("static/")
+
+
 class Extensions:
     """The extensions of one home: what this process loaded, and the
     directory behind it.
@@ -643,12 +651,15 @@ class Extensions:
 
     def mount(self, app: FastAPI) -> None:
         """Serve each extension's ``static`` (public, like ``/static``) and
-        ``router`` (behind the API's guard), and the management routes."""
-        guard = [Depends(app.state.lovia_serving.guard)]
+        ``router`` (behind the API's guard, before the body), and the
+        management routes."""
+        check = app.state.lovia_serving.guard
+        guard = [Depends(check)]
         self._deps = deps = app.state.deps
         deps.restart = self._restart is not None
         if deps.config_runtime is not None:
             self.lock = deps.config_runtime.deployment.workspace_lock()
+        routed: set[str] = set()
         for item, extension in self._running():
             try:
                 if extension.static is not None:
@@ -658,11 +669,14 @@ class Extensions:
                         name=f"ext-{item.id}",
                     )
                 if extension.router is not None:
+                    routed.add(item.id)
                     app.include_router(
                         extension.router, prefix=f"/ext/{item.id}", dependencies=guard
                     )
             except Exception as exc:  # an extension's router
                 item.error = item.fail("mount", exc)
+        if routed:
+            guard_first(app, check, lambda path: _routed(path, routed))
         app.include_router(self._router(), dependencies=guard)
 
     def _router(self) -> APIRouter:

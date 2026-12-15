@@ -19,6 +19,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+from fastapi import HTTPException, Request  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from lovia.exceptions import UserError  # noqa: E402
@@ -321,6 +322,143 @@ def test_without_a_token_only_a_local_host_is_answered(serve: Any) -> None:
         assert c.get("/ext/hello/hello", headers=foreign).status_code == 403
         res = c.post("/api/extensions", json={"source": "x"}, headers=foreign)
         assert res.json()["detail"]["code"] == "local_origin_required"
+
+
+# A router of the author's own: plain APIRoutes, a router dependency that
+# reads the body, a nested router and a route at the prefix itself.
+DEEP = """
+from pathlib import Path
+from fastapi import APIRouter, Body, Depends, Request
+from lovia.web.extensions import Extension
+
+async def text(text: str = Body(embed=True)) -> str:
+    return text
+
+def extension(ctx):
+    router = APIRouter(dependencies=[Depends(text)])
+    inner = APIRouter()
+
+    @inner.post("/note")
+    async def note(said: str = Depends(text)) -> dict:
+        return {"note": said}
+
+    @router.post("")
+    async def root(request: Request) -> dict:
+        return await request.json()
+
+    router.include_router(inner, prefix="/inner")
+    static = Path(__file__).parent / "static"
+    static.mkdir(exist_ok=True)
+    (static / "view.js").write_text("// page")
+    return Extension(router=router, static=static)
+"""
+
+DEEP_ROUTES = ("/ext/deep", "/ext/deep/inner/note", "/ext/deep/missing")
+
+
+async def _signed(request: Request) -> None:
+    """A custom ``auth=`` that checks a "signature" over the body."""
+    if request.headers.get("x-signature") != str(len(await request.body())):
+        raise HTTPException(401)
+
+
+async def _status_unread(
+    app: Any, path: str, *, host: str = "localhost", root_path: str = ""
+) -> int:
+    """The answer to a POST whose body must not be read."""
+
+    async def receive() -> dict[str, object]:
+        raise AssertionError("the body was read")
+
+    sent: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": root_path + path,
+        "raw_path": (root_path + path).encode(),
+        "root_path": root_path,
+        "query_string": b"",
+        "headers": [(b"host", host.encode()), (b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 1),
+        "server": ("127.0.0.1", 80),
+    }
+    await app(scope, receive, send)
+    return sent[0]["status"]
+
+
+async def test_a_refused_requests_body_is_not_read(serve: Any) -> None:
+    _place(serve.home, "deep", DEEP)
+    app = serve("--token", "s3cret")
+    for path in DEEP_ROUTES:
+        assert await _status_unread(app, path) == 401, path
+        assert await _status_unread(app, path, root_path="/lovia") == 401, path
+    tokenless = serve()
+    for path in DEEP_ROUTES:
+        assert await _status_unread(tokenless, path, host="evil.example") == 403
+
+
+def test_an_admitted_request_reaches_the_authors_routes_whole(serve: Any) -> None:
+    _place(serve.home, "deep", DEEP)
+    auth = {"Authorization": "Bearer s3cret"}
+    with _client(serve("--token", "s3cret")) as c:
+        res = c.post("/ext/deep", json={"text": "hi"}, headers=auth)
+        assert (res.status_code, res.json()) == (200, {"text": "hi"})
+        res = c.post("/ext/deep/inner/note", json={"text": "hi"}, headers=auth)
+        assert (res.status_code, res.json()) == (200, {"note": "hi"})
+        # The author's own validation still answers, after the guard.
+        res = c.post("/ext/deep/inner/note", json={}, headers=auth)
+        assert res.status_code == 422
+        refused = c.post("/ext/deep/inner/note", json={"text": "hi"})
+        assert refused.json()["detail"]["code"] == "server_token"
+        assert refused.headers["www-authenticate"] == "Bearer"
+        assert c.get("/ext/deep/static/view.js").status_code == 200
+    with _client(serve()) as c:  # loopback, no token: a local Host is enough
+        res = c.post("/ext/deep/inner/note", json={"text": "hi"})
+        assert (res.status_code, res.json()) == (200, {"note": "hi"})
+
+
+def test_a_guard_that_reads_the_body_leaves_it_for_the_route(
+    serve: Any, tmp_path: Path
+) -> None:
+    """A custom ``auth=`` may check a signature over the body
+    (docs/en/web-security.md); the route still gets the whole body. And
+    CORS, outside the check as it is outside every route, still answers a
+    preflight."""
+    from lovia.web import default_app
+
+    _place(serve.home, "deep", DEEP)
+    extensions = ext.Extensions(serve.home, base_url="http://127.0.0.1:9").load()
+    app = default_app(
+        **extensions.app_options(),
+        home=serve.home,
+        workspace=tmp_path,
+        auth=_signed,
+        cors_origins=["https://chat.example"],
+    )
+    extensions.mount(app)
+    body = b'{"text": "hi"}'
+    with _client(app) as c:
+        sign = {"x-signature": str(len(body)), "content-type": "application/json"}
+        res = c.post("/ext/deep/inner/note", content=body, headers=sign)
+        assert (res.status_code, res.json()) == (200, {"note": "hi"})
+        res = c.post("/ext/deep/inner/note", content=body, headers={"x-signature": "1"})
+        assert res.status_code == 401
+        origin = {"Origin": "https://chat.example"}
+        preflight = c.options(
+            "/ext/deep/inner/note",
+            headers={**origin, "Access-Control-Request-Method": "POST"},
+        )
+        assert preflight.status_code == 200
+        refused = c.post("/ext/deep/inner/note", content=body, headers=origin)
+        assert refused.status_code == 401
+        assert refused.headers["access-control-allow-origin"] == origin["Origin"]
 
 
 # --------------------------------------------------------------- customize -

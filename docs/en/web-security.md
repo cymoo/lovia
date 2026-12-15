@@ -165,6 +165,13 @@ way.
   `coding` and `trusted` that includes files outside the root (the baseline's
   credential stores and `denied_paths` aside), so anyone with the page can
   open them there, as they could by asking the agent.
+- lovia's home keeps three things from the agent's file tools in every mode,
+  wherever `--home` puts it: `config.json` (the API keys), the record of
+  which project MCP servers are on, and the extension trees
+  (`extensions/`, `dev-extensions/`), whose code lovia runs as itself and
+  whose data holds the extensions' tokens. They are neither read nor
+  written; an `AGENTS.md` that links into one is not loaded, nor is a skill
+  that leads into the extension trees.
 - With [`create_app(settings_dir=)`](web-server.md#models-from-settings),
   that directory's `config.json` holds the API keys in plain text, and
   anyone who can use the page can change the models. Only a `settings_dir`

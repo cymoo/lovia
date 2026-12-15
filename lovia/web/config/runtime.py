@@ -221,18 +221,16 @@ class ConfigRuntime:
     def agent_for(self, agent: Agent[Any], root: Path) -> Agent[Any]:
         """``WorkspaceSwitch.agent_for`` for the CLI: the directory's
         ``AGENTS.md`` and skills, by the current settings."""
-        from ..builder import instructions_policy, project_agent
+        from ..builder import project_agent
 
-        return project_agent(
-            agent, root, self.config, instructions_policy(self.deployment)
-        )
+        return project_agent(agent, root, self.config, self.deployment)
 
     def agent_for_remote(self, agent: Agent[Any], ref: Any) -> Agent[Any]:
         """``WorkspaceSwitch.agent_for_remote`` for the CLI: the served
         agent without the launch directory's ``AGENTS.md`` and skills."""
         from ..builder import remote_agent
 
-        return remote_agent(agent, self.config)
+        return remote_agent(agent, self.config, self.deployment.home)
 
     def _chat_model(self, profile: ModelProfile) -> tuple[Provider, Tool | None]:
         """``ModelRuntime``'s ``chat_model``: the provider and vision tool

@@ -7,18 +7,79 @@ the global directories. This module turns both into filesystem roots
 ones into a per-directory discovery report (:func:`scan_skills_status`,
 served by ``GET /api/config/skills`` so the Settings pane can show what each
 directory contributes).
+
+Neither reads from the home's protected trees (:func:`protected_trees`),
+judged where links lead: a root there is refused, and so is a skill whose
+directory or ``SKILL.md`` leads there — else a link would put an
+extension's private data into the prompt, past the rule that keeps the
+workspace tools off it.
 """
 
 from __future__ import annotations
 
 import logging
+import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ...plugins.skills import DirectorySkillSource, SkillsError
+from ...plugins.skills import DirectorySkillSource, SkillMetadata, SkillsError
+from ...workspace.paths import FOLD_CASE
 from .schema import PROJECT_SKILLS_DIR, USER_SKILLS_DIR, SkillsConfig
+from .storage import DEFAULT_HOME, protected_trees
 
 log = logging.getLogger("lovia.web.config")
+
+REFUSED = "leads into lovia's extension directories, which the assistant may not read"
+
+
+def _key(path: Path) -> str:
+    text = os.path.normcase(str(path))
+    return text.lower() if FOLD_CASE else text
+
+
+def _inside(path: Path, trees: Sequence[Path]) -> bool:
+    """Whether resolved ``path`` is one of ``trees`` or beneath one."""
+    text = _key(path)
+    for tree in trees:
+        top = _key(tree)
+        if text == top or text.startswith(top.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+def _leads_into(entry: Path, trees: Sequence[Path]) -> bool:
+    """Whether skill directory ``entry``, or its ``SKILL.md``, really is in
+    ``trees``. A path that won't resolve (a link loop) is left to the reader,
+    which can't open it either."""
+    try:
+        real = [p.resolve() for p in (entry, entry / "SKILL.md")]
+    except (OSError, RuntimeError):
+        return False
+    return any(_inside(p, trees) for p in real)
+
+
+class _GuardedSource(DirectorySkillSource):
+    """A :class:`DirectorySkillSource` that passes over a skill leading into
+    ``protected``: on every scan, so a link made later is caught too."""
+
+    def __init__(self, *roots: Path, protected: Sequence[Path]) -> None:
+        super().__init__(*roots)
+        self._protected = tuple(protected)
+
+    def _read_metadata(self, entry: Path) -> SkillMetadata | None:
+        if _leads_into(entry, self._protected):
+            return None
+        return super()._read_metadata(entry)
+
+
+def skill_source(
+    dirs: Sequence[Path], home: Path = DEFAULT_HOME
+) -> DirectorySkillSource:
+    """The source the agent's ``Skills`` reads ``dirs`` (from
+    :func:`resolve_skills_dirs`) through, kept out of ``home``'s protected
+    trees."""
+    return _GuardedSource(*dirs, protected=protected_trees(home))
 
 
 @dataclass(frozen=True)
@@ -57,10 +118,12 @@ def resolve_skills_dirs(
     skills: SkillsConfig | None,
     project: Path | None = None,
     *,
+    home: Path = DEFAULT_HOME,
     quiet: bool = False,
 ) -> list[Path]:
     """The existing skill roots, in precedence order (first root wins): the
-    ``project``'s own ``.agents/skills``, then the global directories.
+    ``project``'s own ``.agents/skills``, then the global directories —
+    none in ``home``'s protected trees.
 
     Never raises: a listed directory that doesn't exist is skipped with an
     info log (the default is commonly absent; the Settings pane reports
@@ -68,6 +131,7 @@ def resolve_skills_dirs(
     server unbootable. ``quiet`` skips the logging, for a per-run call.
     """
     skills = skills or SkillsConfig()
+    protected = protected_trees(home)
     candidates: list[Path] = []
     if project is not None and (project / PROJECT_SKILLS_DIR).is_dir():
         candidates.append(project / PROJECT_SKILLS_DIR)
@@ -80,6 +144,10 @@ def resolve_skills_dirs(
     seen: set[Path] = set()
     for path in candidates:
         key = path.resolve()
+        if _inside(key, protected):
+            if not quiet:
+                log.warning("skills directory %s not used: %s", path, REFUSED)
+            continue
         if key not in seen:
             seen.add(key)
             dirs.append(path)
@@ -107,11 +175,15 @@ class RootStatus:
     path: str
     resolved: str
     exists: bool
+    # In the home's protected trees: not read, and not used.
+    refused: bool = False
     skills: list[SkillEntry] = field(default_factory=list)
     problems: list[SkillProblem] = field(default_factory=list)
 
 
-def scan_skills_status(skills: SkillsConfig) -> list[RootStatus]:
+def scan_skills_status(
+    skills: SkillsConfig, home: Path = DEFAULT_HOME
+) -> list[RootStatus]:
     """Discover skills per global root (sync; call via ``asyncio.to_thread``).
 
     A project's own skills are not listed: they belong to wherever a chat
@@ -119,8 +191,10 @@ def scan_skills_status(skills: SkillsConfig) -> list[RootStatus]:
     on a throwaway instance so frontmatter parsing and name/description
     validation can never drift from what the served plugin accepts
     (private-member reuse within the project, in lieu of duplicating the
-    logic here).
+    logic here). What ``home``'s protected trees hold is not read: a root
+    there is ``refused``, a skill leading there a problem.
     """
+    protected = protected_trees(home)
     statuses: list[RootStatus] = []
     claimed: set[str] = set()
     for root in skill_roots(skills):
@@ -129,9 +203,10 @@ def scan_skills_status(skills: SkillsConfig) -> list[RootStatus]:
             path=root.path,
             resolved=str(root.resolved),
             exists=root.exists,
+            refused=root.exists and _inside(root.resolved.resolve(), protected),
         )
         statuses.append(status)
-        if not root.exists:
+        if not root.exists or status.refused:
             continue
         source = DirectorySkillSource(root.resolved)
         try:
@@ -140,6 +215,9 @@ def scan_skills_status(skills: SkillsConfig) -> list[RootStatus]:
             status.problems.append(SkillProblem(dir=".", error=str(exc)))
             continue
         for entry in entries:
+            if _leads_into(entry, protected):
+                status.problems.append(SkillProblem(dir=entry.name, error=REFUSED))
+                continue
             try:
                 meta = source._read_metadata(entry)
             except (OSError, UnicodeDecodeError, SkillsError) as exc:

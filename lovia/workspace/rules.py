@@ -205,8 +205,21 @@ CREDENTIAL_PATHS: tuple[PathRule, ...] = tuple(
         "*.pem",
         "id_rsa*",
     )
+) + tuple(
+    PathRule(
+        p,
+        "deny",
+        reason=(
+            "lovia web's extensions: code lovia runs as itself, and data that "
+            "holds their tokens and keys."
+        ),
+    )
+    # The whole tree, not only data/: installs, earlier versions and an
+    # install's leftovers live beside it.
+    for p in ("~/.lovia/extensions", "~/.lovia/dev-extensions")
 )
-"""Credential stores: neither read nor written under any preset."""
+"""Credential stores, and ``lovia web``'s extension trees: neither read nor
+written under any preset."""
 
 PROTECTED_CONFIG: tuple[PathRule, ...] = tuple(
     PathRule(
@@ -217,18 +230,8 @@ PROTECTED_CONFIG: tuple[PathRule, ...] = tuple(
         reason=f"Writes to {p} change how tools behave.",
     )
     for p in (".git", ".github/workflows", ".vscode", ".husky", ".lovia")
-) + (
-    # Code `lovia web` runs at its next start, outside any policy.
-    PathRule(
-        "~/.lovia/extensions",
-        "deny",
-        ops=frozenset({"write"}),
-        grant=False,
-        reason="Installed extensions run as lovia itself.",
-    ),
 )
-"""Repository and tool configuration: every write asks, none is remembered.
-Writes to ``lovia web``'s installed extensions are denied."""
+"""Repository and tool configuration: every write asks, none is remembered."""
 
 ENV_FILES: tuple[PathRule, ...] = (
     PathRule(

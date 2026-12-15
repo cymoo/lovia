@@ -101,10 +101,19 @@ test('the meter counts, and warns before a save drops a line or runs over', () =
 
 // ---- Skills ---------------------------------------------------------------------
 
-const root = (over) => ({ path: '/s', kind: 'custom', exists: true, skills: [], problems: [], ...over });
+const root = (over) => ({
+  path: '/s',
+  kind: 'custom',
+  exists: true,
+  refused: false,
+  skills: [],
+  problems: [],
+  ...over,
+});
 
 test('a directory says whether it is there and what it holds', () => {
   assert.equal(rootMeta(root({ exists: false }), t), 'cfg.skillsMissing');
+  assert.equal(rootMeta(root({ refused: true }), t), 'cfg.skillsRefused');
   assert.equal(rootMeta(root({}), t), 'cfg.skillsEmpty');
   const skill = { name: 'a', description: '', shadowed: false };
   assert.equal(rootMeta(root({ skills: [skill] }), t), 'cfg.skillsCount:{"n":"1"}');

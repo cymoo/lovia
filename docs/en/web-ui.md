@@ -197,7 +197,10 @@ The pane lists only the global directories, with what each contributes —
 discovered skills, parse problems, shadowed duplicates — and a directory that
 does not exist is simply skipped, so a stale entry never prevents the server
 from starting. Changing the list applies immediately; adding a skill inside
-an already-listed directory needs no action at all.
+an already-listed directory needs no action at all. Nothing loads from lovia's
+[extension directories](#extensions-beta), judged where links lead: a
+directory there is marked as not used, and a skill that links there is listed
+as a problem.
 
 Type `/` at the very start of the composer and it lists the skills this chat
 can use, filtered as you type; ↑/↓ move, Enter or Tab inserts `/name `, Esc
@@ -537,6 +540,14 @@ use.
   after, background tasks stop. A server that doesn't come back says why in
   its terminal. Each extension's packages go in `~/.lovia/extensions/<id>/`, never in lovia's own
   environment, and its own data in `data/` there, kept across updates.
+- **The assistant can't reach the extensions' directory.** Whatever the
+  permission mode, and in a `--home` of your own too, its tools neither read
+  nor write `<home>/extensions/` (the code lovia runs at its next start, and
+  data that holds tokens and keys), nor do project instructions or skills
+  that lead there load. To work on an extension's code, open its source
+  project instead. The rule judges the paths the agent's tools name; it is
+  not a sandbox: a program a command runs, or an installed extension, still
+  runs with your account's access.
 - **A newer release shows on the row.** For an extension installed from PyPI
   by name, the row reads `0.2.3 → 0.2.4` with an **Update** button. PyPI is
   asked when the tab opens, at most every 8 hours; `LOVIA_UPDATE_CHECK=0`

@@ -46,6 +46,14 @@ def config_path(home: Path = DEFAULT_HOME) -> Path:
     return home.expanduser() / CONFIG_NAME
 
 
+def protected_trees(home: Path = DEFAULT_HOME) -> tuple[Path, ...]:
+    """The directories in ``home`` the assistant may neither read nor write,
+    resolved: the installed extensions and the data of those served from
+    source — code lovia runs as itself, and data holding their tokens."""
+    home = home.expanduser()
+    return tuple((home / name).resolve() for name in ("extensions", "dev-extensions"))
+
+
 def display_path(path: Path) -> str:
     """``path`` for people: under the user's home directory it reads
     ``~/…`` (``~/.lovia/config.json``), anywhere else in full."""

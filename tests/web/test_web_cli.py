@@ -345,9 +345,13 @@ async def test_no_mode_reads_the_api_keys_of_a_home_inside_the_workspace(
         assert session.decide_path(".lovia/workspace/a.md").action == "allow", mode
         await session.close()
     # In the default home config.json is the workspace baseline's to name;
-    # the record is named here either way.
-    (denied,) = builder._home_secrets(builder.Deployment())
-    assert denied.endswith("/.lovia/mcp-projects.json")
+    # the record and the extension trees are named here either way.
+    denied = builder._home_secrets(builder.Deployment())
+    assert [p.rsplit("/.lovia/", 1)[1] for p in denied] == [
+        "extensions",
+        "dev-extensions",
+        "mcp-projects.json",
+    ]
 
 
 def test_resolve_workspace_mode_from_config(tmp_path: Path) -> None:

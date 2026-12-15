@@ -59,6 +59,8 @@ from .config import (
     config_path,
     resolve_skills_dirs,
 )
+from .config.skills import skill_source
+from .config.storage import protected_trees
 from .html import show_html
 from .goal import GOAL_ROUNDS, Goal
 from .introspection import Introspection
@@ -384,30 +386,32 @@ def project_agent(
     agent: Agent[Any],
     root: Path,
     config: WebConfig,
-    policy: WorkspacePolicy | None = None,
+    deployment: Deployment | None = None,
 ) -> Agent[Any]:
     """``agent`` for a chat working in ``root`` — ``WorkspaceSwitch.agent_for``
-    for the CLI: that project's ``AGENTS.md`` files (read under ``policy``'s
-    rules, :func:`resolve_instructions`) and the directory's ``.agents/skills``
-    (ahead of the global skill directories) in place of the launch
-    directory's. Read on every run; nothing is cached."""
+    for the CLI: that project's ``AGENTS.md`` files (read under
+    ``deployment``'s rules, :func:`instructions_policy`) and the directory's
+    ``.agents/skills`` (ahead of the global skill directories) in place of
+    the launch directory's. Read on every run; nothing is cached."""
+    deployment = deployment or Deployment()
+    policy = instructions_policy(deployment)
+    dirs = resolve_skills_dirs(config.skills, root, home=deployment.home, quiet=True)
     return agent.clone(
         instructions=resolve_instructions(config.assistant.instructions, root, policy),
-        plugins=_with_skills(
-            agent, resolve_skills_dirs(config.skills, root, quiet=True)
-        ),
+        plugins=_with_skills(agent, dirs, deployment.home),
     )
 
 
 def _with_skills(
-    agent: Agent[Any], dirs: list[Path], usage_rules: str | None = None
+    agent: Agent[Any], dirs: list[Path], home: Path, usage_rules: str | None = None
 ) -> list[Plugin]:
     """``agent``'s plugins with its skills read from ``dirs`` instead: ahead
     of the others, after the workspace (which stays first)."""
     plugins: list[Plugin] = [p for p in agent.plugins if not isinstance(p, Skills)]
     if dirs:
         first = bool(plugins) and plugins[0] is workspace_of(agent)
-        plugins.insert(1 if first else 0, Skills(*dirs, usage_rules=usage_rules))
+        skills = Skills(skill_source(dirs, home), usage_rules=usage_rules)
+        plugins.insert(1 if first else 0, skills)
     return plugins
 
 
@@ -421,7 +425,9 @@ REMOTE_SKILL_RULES = (
 )
 
 
-def remote_agent(agent: Agent[Any], config: WebConfig) -> Agent[Any]:
+def remote_agent(
+    agent: Agent[Any], config: WebConfig, home: Path = DEFAULT_HOME
+) -> Agent[Any]:
     """``agent`` for a chat on a remote host — ``WorkspaceSwitch.agent_for_remote``
     for the CLI. The served agent was built for the launch directory; a
     project on another machine gets neither that directory's ``AGENTS.md``
@@ -429,11 +435,11 @@ def remote_agent(agent: Agent[Any], config: WebConfig) -> Agent[Any]:
     files (:func:`remote_instructions`), and the global skill directories,
     with :data:`REMOTE_SKILL_RULES`: the skills plugin reads this machine's
     disk, so the host's tools can't reach a skill's files, and the project's
-    own skills stay unloaded (#824)."""
-    dirs = resolve_skills_dirs(config.skills, quiet=True)
+    own skills stay unloaded (#824). None from ``home``'s protected trees."""
+    dirs = resolve_skills_dirs(config.skills, home=home, quiet=True)
     return agent.clone(
         instructions=remote_instructions(config.assistant.instructions),
-        plugins=_with_skills(agent, dirs, REMOTE_SKILL_RULES),
+        plugins=_with_skills(agent, dirs, home, REMOTE_SKILL_RULES),
     )
 
 
@@ -468,12 +474,20 @@ def resolve_workspace(
     )
 
 
+def _literal(path: Path) -> str:
+    """``path`` as a rule pattern that matches itself: resolved, with a
+    ``[``, ``*`` or ``?`` in it escaped."""
+    return glob.escape(path.resolve().as_posix())
+
+
 def _home_secrets(deployment: Deployment) -> tuple[str, ...]:
     """What in lovia's home no agent tool may open, whatever the mode.
 
     ``config.json`` holds the model API keys: the workspace baseline names
     it in the default home, and a ``--home`` elsewhere — inside the
-    workspace, even — is named here. The record of which project MCP
+    workspace, even — is named here. So are the extension trees
+    (:func:`protected_trees`): code lovia runs as itself, and data holding
+    the extensions' tokens. The record of which project MCP
     servers are on is the person's decision to make: an agent that could
     write it would turn its own server on. The files' earlier versions are
     what a restore writes back: an agent that could write them would choose
@@ -481,13 +495,14 @@ def _home_secrets(deployment: Deployment) -> tuple[str, ...]:
     writes outside the workspace.
     """
     home = deployment.home.expanduser()
-    own = [(home / DECISIONS_FILE).resolve().as_posix()]
+    own = [glob.escape(p.as_posix()) for p in protected_trees(home)]
+    own.append(_literal(home / DECISIONS_FILE))
     if deployment.originals is not None:
-        # A pattern: a ``[``, ``*`` or ``?`` in the path must match itself.
-        own.append(glob.escape(deployment.originals.resolve().as_posix()))
+        own.append(_literal(deployment.originals))
     if home == DEFAULT_HOME.expanduser():
         return tuple(own)
-    return (config_path(home).resolve().with_suffix(".*").as_posix(), *own)
+    config = config_path(home).resolve().with_suffix("")
+    return (glob.escape(config.as_posix()) + ".*", *own)
 
 
 def build_agent(
@@ -528,12 +543,12 @@ def build_agent(
     instructions = resolve_instructions(
         spec.instructions, root, instructions_policy(deployment)
     )
-    skills_dirs = resolve_skills_dirs(config.skills, root)
+    skills_dirs = resolve_skills_dirs(config.skills, root, home=deployment.home)
     workspace = resolve_workspace(deployment, spec)
     # The workspace first: a plugin's setup may read the session it opens.
     plugins: list[Plugin] = [] if workspace is None else [workspace]
     if skills_dirs:
-        plugins.append(Skills(*skills_dirs))
+        plugins.append(Skills(skill_source(skills_dirs, deployment.home)))
         log.debug("loaded skills from %s", ", ".join(str(d) for d in skills_dirs))
     plugins.append(Todo())
     # Let the model create Scheduled runs from chat (gated by approval). Closes

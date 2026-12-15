@@ -53,7 +53,9 @@ model sees them and adapts).
 Under every mode the **baseline** holds: dangerous commands are denied
 (`git push --force`, `rm -rf /`, `mkfs`, …), credential stores are off-limits
 (`~/.ssh`, `~/.aws`, `*.pem`, lovia's own `~/.lovia/config.*`,
-`/proc/*/environ`, …), and writes to `.git`, `.github/workflows`,
+`/proc/*/environ`, …), so are `lovia web`'s extension trees
+(`~/.lovia/extensions`, `~/.lovia/dev-extensions`: code lovia runs as itself,
+and data holding the extensions' tokens), and writes to `.git`, `.github/workflows`,
 `.vscode`, `.husky`, `.lovia` ask every time, and `.env*` files, inside the
 workspace or out, ask before being read. Every *protection* is baseline — it only
 ever tightens, so nothing in the user layer can undo one by accident; inside

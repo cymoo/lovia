@@ -483,11 +483,11 @@ def _literal(path: Path) -> str:
 def _home_secrets(deployment: Deployment) -> tuple[str, ...]:
     """What in lovia's home no agent tool may open, whatever the mode.
 
-    ``config.json`` holds the model API keys: the workspace baseline names
-    it in the default home, and a ``--home`` elsewhere — inside the
-    workspace, even — is named here. So are the extension trees
-    (:func:`protected_trees`): code lovia runs as itself, and data holding
-    the extensions' tokens. The record of which project MCP
+    ``config.json`` holds the model API keys, and the extension trees
+    (:func:`protected_trees`) code lovia runs as itself and data holding the
+    extensions' tokens: the workspace baseline names them in the default
+    home, and a ``--home`` elsewhere — inside the workspace, even — is named
+    here. The record of which project MCP
     servers are on is the person's decision to make: an agent that could
     write it would turn its own server on. The files' earlier versions are
     what a restore writes back: an agent that could write them would choose
@@ -495,14 +495,15 @@ def _home_secrets(deployment: Deployment) -> tuple[str, ...]:
     writes outside the workspace.
     """
     home = deployment.home.expanduser()
-    own = [glob.escape(p.as_posix()) for p in protected_trees(home)]
-    own.append(_literal(home / DECISIONS_FILE))
+    own = [_literal(home / DECISIONS_FILE)]
     if deployment.originals is not None:
         own.append(_literal(deployment.originals))
     if home == DEFAULT_HOME.expanduser():
+        # The baseline names these here, with a reason the model is told.
         return tuple(own)
     config = config_path(home).resolve().with_suffix("")
-    return (glob.escape(config.as_posix()) + ".*", *own)
+    trees = [glob.escape(p.as_posix()) for p in protected_trees(home)]
+    return (glob.escape(config.as_posix()) + ".*", *trees, *own)
 
 
 def build_agent(

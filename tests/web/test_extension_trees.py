@@ -88,6 +88,11 @@ async def test_neither_read_nor_written_in_any_mode(
                 for write in (False, True):
                     verdict = session.decide_path(target.as_posix(), write=write)
                     assert verdict.action == "deny", (target, write)
+                    opened = mode == "trusted" or (mode == "coding" and not write)
+                    if kind == "default" and opened:
+                        # Where the mode would allow it, the baseline's own
+                        # words, not a generic pattern hit.
+                        assert "tokens and keys" in verdict.reason, verdict.reason
             with pytest.raises(WorkspaceError):
                 await session.read_text(str(home / tree / "x/data/account.json"))
             with pytest.raises(WorkspaceError):

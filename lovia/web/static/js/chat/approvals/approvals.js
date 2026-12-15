@@ -218,9 +218,10 @@ export function scopeList(scopes) {
 
 /**
  * How an `approval_resolved` frame settles a request. The chat's permission
- * mode (`policy`: switched while it waited) approves or denies like a person.
+ * mode (`policy`: switched while it waited) approves or denies like a person;
+ * the agent's reviewer (`reviewer`) only approves, before anyone is asked.
  * (One nobody answers in time is not settled: its run suspends on it.)
- * @param {{ approved: boolean, cause: 'user' | 'cancel' | 'policy', superseded?: boolean }} data
+ * @param {{ approved: boolean, cause: 'user' | 'cancel' | 'policy' | 'reviewer', superseded?: boolean }} data
  * @returns {ApprovalOutcome}
  */
 export function approvalOutcome(data) {
@@ -268,6 +269,7 @@ export const ranAfter = (outcome) => outcome === 'approve' || outcome === 'auto'
 export function recordedBadge({ name, arguments: args = null, outcome, cause, reason, scopes = [] }) {
   let title = ranAfter(outcome) ? '' : outcomeText(outcome);
   if (cause === 'policy') title = t('approval.byMode');
+  else if (cause === 'reviewer') title = t('approval.byReviewer');
   else if (outcome === 'auto') {
     title = t('approval.autoTitle', { scope: scopes.length ? scopeList(scopes) : name });
   } else if (outcome === 'deny' && reason) title = t('approval.deniedWhy', { reason });

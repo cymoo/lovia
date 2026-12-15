@@ -262,6 +262,7 @@ export const EN = {
   'approval.timeout': 'timeout {n}s',
   'approval.background': 'in the background',
   'approval.byMode': 'Decided by the permission mode the chat was switched to',
+  'approval.byReviewer': 'The reviewer approved this call',
   'grants.title': 'Allowed in this chat',
   'grants.hint':
     'Scopes you ticked "always allow" for. They apply to this chat only; revoking affects later calls.',

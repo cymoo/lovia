@@ -621,6 +621,30 @@ async def follow() -> None:
             await announce(data["session_id"], data["status"])
 ```
 
+To look at a call before its [approval card](#approvals) goes out, give the
+assistant an `approval_handler` with `customize`. `"allow"` runs that one
+call, `"ask"` puts the card up as usual; it only ever approves — it never
+denies, and remembers nothing:
+
+```python
+async def review(request: ApprovalRequired, run: RunContext[Any]) -> str:
+    if request.call.name == "reports_preview":  # a tool you know has no side effects
+        return "allow"
+    return "ask"
+
+
+def extension(ctx: ExtensionContext) -> Extension:
+    return Extension(customize=lambda agent: agent.clone(approval_handler=review))
+```
+
+A model as the reviewer: keep the factory's `ctx` in a closure and call
+`ctx.model()` on each review (the handler's `RunContext` has no `model()`),
+in an agent of its own with no tools. Show it the call, why it asks and what
+the user said themselves — not tool results or the assistant's words, which
+are where injected text argues its own case. Write it `async def`: the 10
+seconds hold only for one; it only judges — no side effects — and sets its
+own timeouts on network calls.
+
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list)
 is a whole one: the assistant saves links with a tool, a page lists them.
 
@@ -1305,6 +1329,18 @@ gets its row at once, filled by its error result, as a reloaded chat shows
 it. The badge stays when the chat is reloaded or reopened — the server keeps
 how each call was settled — though what was remembered shows only on the page
 that approved it.
+
+An Agent with an `approval_handler` (one an [extension](#extensions-beta)
+adds with `customize`, say) is asked before the card goes out
+([`review()`](tools.md#tool-approval)): when it says yes, that one call runs
+with no card, and its row reads **Approved** (hover: "The reviewer approved
+this call"); nothing is remembered. Any other answer, or none within 10
+seconds, puts the card up as usual, its own countdown starting then. A stop
+or Send now during the review takes effect at once; a permission mode
+switched meanwhile drops the review's advice and judges the call again. A
+sync (not `async def`) handler runs inline, so the 10 seconds don't hold for
+it. A blocking `POST /api/chat` has no one to ask and keeps the runner's own
+order: the handler last, else a denial.
 
 An approval nobody answers within a minute pauses its run in `lovia web`:
 the run stops at the call and frees its slot, and the card stays, marked

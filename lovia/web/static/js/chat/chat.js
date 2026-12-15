@@ -624,7 +624,14 @@ function appendTool(call) {
   store.toolNodes.set(call.id, node);
   // Its approval was decided before it started: show how it was allowed.
   const approval = store.approvals.get(call.id);
-  if (approval?.outcome && !approval.spent) setApprovalBadge(node, approval);
+  if (approval?.outcome && !approval.spent) {
+    if (!approval.call.name) {
+      // A reviewer's, settled before the call was seen: now it is known.
+      approval.call = call;
+      keepBadge(call.id, approval);
+    }
+    setApprovalBadge(node, approval);
+  }
   closeBody();
   scrollDown();
 }
@@ -928,8 +935,12 @@ function noteRemembered(id, text) {
   if (row) setApprovalBadge(row, entry);
 }
 
-/** @param {{ id: string, approved: boolean, cause: 'user' | 'cancel' | 'policy', superseded?: boolean }} data */
+/** @param {{ id: string, approved: boolean, cause: 'user' | 'cancel' | 'policy' | 'reviewer', superseded?: boolean }} data */
 function resolveApproval(data) {
+  if (data.cause === 'reviewer') {
+    approvedByReviewer(data.id);
+    return;
+  }
   // The server's word: a click's failed send (its response lost after the
   // server acted) must not offer this request again.
   let entry = store.approvals.get(data.id);
@@ -948,6 +959,26 @@ function resolveApproval(data) {
   // Approved elsewhere (another tab): the call runs now.
   if (data.approved) setToolStatus(findToolNode(data.id), 'running');
   else drawRefused(data.id);
+}
+
+/**
+ * The agent's reviewer approved call `id` before anyone was asked: no card
+ * came first. So a fresh record, as a card's request gets — one an earlier
+ * call under the same id left (spent, its row on screen) must neither stand
+ * in for it nor take the badge. The call has yet to start; its own row takes
+ * the badge as it does (appendTool).
+ * @param {string} id
+ */
+function approvedByReviewer(id) {
+  store.approvals.get(id)?.card?.remove();
+  const entry = {
+    call: { id, name: '', arguments: '' },
+    settled: true,
+    outcome: /** @type {const} */ ('approve'),
+    title: t('approval.byReviewer'),
+  };
+  store.approvals.set(id, entry);
+  keepBadge(id, entry);
 }
 
 // Focus the card so keyboard and screen-reader users land on the decision —

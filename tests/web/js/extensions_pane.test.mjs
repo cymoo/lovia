@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import {
   about,
   canOpen,
+  fromSource,
   jobOf,
   metaLine,
   newerOf,
@@ -123,6 +124,16 @@ test('a removed row has no menu; one placed by hand cannot be updated', () => {
   assert.deepEqual(rowActions(row({ status: 'error' })), ['update', 'remove']);
   assert.deepEqual(rowActions(row({ source: '' })), ['remove']);
   assert.deepEqual(rowActions(row({ status: 'removed' })), []);
+});
+
+test('a server running one from source manages none', () => {
+  const dev = row({ source: '/src/notes', from_source: true });
+  assert.deepEqual(rowActions(dev), []);
+  assert.deepEqual(rowActions(row({ status: 'error', from_source: true })), []);
+  assert.equal(fromSource([dev]), true);
+  assert.equal(fromSource([row()]), false);
+  assert.equal(fromSource([]), false);
+  assert.ok(en['ext.fromSourceNote'] && en['ext.fromSourceHeading']);
 });
 
 test('Open is offered for a running extension with a view of its own id', () => {

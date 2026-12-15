@@ -794,6 +794,8 @@ export const EN = {
   'ext.hint': 'GitHub repo, PyPI name or local path (folder, .zip, .whl)',
   'ext.none': 'No extensions installed',
   'ext.installedHeading': 'Installed',
+  'ext.fromSourceHeading': 'From source',
+  'ext.fromSourceNote': 'Running from source (--dev-extension). Install and remove extensions in your usual lovia web.',
   'ext.officialHeading': 'Official extensions',
   'ext.restartNote': 'Restart lovia web to apply',
   'ext.restartServerNote': 'Restart the server to apply',

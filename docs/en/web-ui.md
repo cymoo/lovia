@@ -648,6 +648,48 @@ own timeouts on network calls.
 [`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list)
 is a whole one: the assistant saves links with a tool, a page lists them.
 
+### Run from source
+
+```bash
+lovia web --dev-extension ./notes --reload
+```
+
+serves the extension of a project directory (the one with its
+`pyproject.toml`) straight from its source, beside the assistant you use
+every day, to try it by hand. Nothing is installed.
+
+- **The project, from source.** Read as the [test server](#testing-one)
+  reads it: the package from `src/` or from beside `pyproject.toml`, its
+  name, version and one entry point written there. Another copy of the
+  package that would be imported instead stops the start before any of its
+  code runs. Its dependencies are not installed: a missing one is named on
+  its row, with how to add it to the environment lovia runs in.
+- **Your settings, its own chats.** The models and Settings are the home's
+  (`~/.lovia`, or `--home`): a save in Settings changes that `config.json`.
+  Chats, run records and schedules go to `<home>/dev-extensions/lovia.db`
+  (`--db` names another; `LOVIA_DB` is not read), so a `lovia web` already
+  running on the home is never cut off, nor its schedules run twice — and its
+  chats aren't listed here. `ctx.data` is `<home>/dev-extensions/<id>/`, not
+  the data of an installed extension with the same id; two projects with the
+  same id share it.
+- **That extension alone.** No installed extension is loaded, and nothing
+  of them is cleaned up. Settings → Extensions lists the project, its
+  version and why it failed, if it did; it installs, updates and removes
+  none, and has no Restart now. It listens on its own port, as any `lovia
+  web`: give `--port` while your usual one holds the default.
+- **`--reload` restarts it** when a `.py` file or the `pyproject.toml` in the
+  project changes (`--reload-dir` watches more), reading the project again;
+  a restart cuts off an answer that is streaming. For JS and CSS, reload the
+  page. **It runs whatever is saved there:** whoever can write to the
+  directory — a person, or an assistant working in it — can run code in
+  lovia's process.
+- **The function may run more than once.** Under `--reload`, the first
+  process builds the app to check it and print where it runs, then each
+  restart builds it again. Have the function build the `Extension` and no
+  more: background work, connections and data migrations go in `lifespan`,
+  which only the process that serves enters.
+- Not with `--app` (or `LOVIA_APP`), nor with `--no-extensions`.
+
 ### Testing one
 
 `lovia.web.testing.serve_extension()` serves an extension straight from its
@@ -1322,7 +1364,8 @@ Each resolves as flag, environment variable, then default.
 | `--allowed-host` | — | None; a name or address a reverse proxy forwards under, repeatable ([details](web-security.md#authentication)) |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | Build the default Agent (or: an Agent, mapping, or app of your own) |
-| `--reload` / `--reload-dir DIR` | — | Off / the current directory. With `--app` only: restart the server when code in the watched directories (`--reload-dir` is repeatable) changes, rebuilding the app with the same options and token. For development: a restart cuts off an answer that is streaming |
+| `--dev-extension DIR` | — | Off. On, serve the extension of the project `DIR` from its source and no installed one, with the home's settings and chats of its own ([details](#run-from-source)) |
+| `--reload` / `--reload-dir DIR` | — | Off / the current directory. With `--app` or `--dev-extension` (which watches its project too): restart the server when code in the watched directories (`--reload-dir` is repeatable) changes, rebuilding the app with the same options and token. For development: a restart cuts off an answer that is streaming |
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`; how long one model request may take |
 | — | `LOVIA_HTTP_TRUST_ENV` | On: outbound requests — models, MCP, web fetch — go through `HTTP(S)_PROXY` or the OS proxy, its bypass list kept; `0` sends them direct. Settings → General → System proxy overrides it ([details](providers.md#networking-timeouts-proxies-tls)) |
@@ -1342,7 +1385,8 @@ Agent runs with the CLI defaults; set its limits with `create_app(max_turns=…,
 retry=…, followups=…)` in code. Use `lovia web --help` for the complete list.
 
 The flags and variables in this table are [covered](stability.md#covered) by
-the 1.0 contract, except `--reload` / `--reload-dir` and the text `--check`
+the 1.0 contract, except `--dev-extension` (beta, with extensions),
+`--reload` / `--reload-dir` and the text `--check`
 prints. The upload and process-log limits (`LOVIA_MAX_UPLOAD_MB`,
 `LOVIA_UPLOAD_ALLOWED_EXT`, `LOVIA_MAX_PROCESS_LOGS_MB`) are not covered
 either.

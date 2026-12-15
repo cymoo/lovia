@@ -160,7 +160,8 @@ These may change in any release:
 - Opening a chat at a message, while it is in beta: the `entry` option of
   `lovia.openChat`, the `entry` of a search hit and the `at` of a message in
   `GET /api/sessions/{id}`.
-- Of the CLI: `--reload` and `--reload-dir`, what `--check` prints, the files
+- Of the CLI: `--dev-extension` (beta, with extensions), `--reload` and
+  `--reload-dir`, what `--check` prints, the files
   `lovia web init` scaffolds, and the `LOVIA_MAX_UPLOAD_MB`,
   `LOVIA_UPLOAD_ALLOWED_EXT` and `LOVIA_MAX_PROCESS_LOGS_MB` variables.
 - Text written for the model or for people: built-in prompts, tool

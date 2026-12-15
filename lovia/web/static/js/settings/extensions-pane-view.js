@@ -18,6 +18,7 @@ import {
   RESTARTED_KEY,
   about,
   canOpen,
+  fromSource,
   jobOf,
   metaLine,
   newerOf,
@@ -195,7 +196,9 @@ function ExtensionsPane() {
   if (view.name === 'loading') return html`<div class="lv-cfg-hint">…</div>`;
   if (view.name === 'failed') return html`<div class="lv-cfg-error">${view.error}</div>`;
   const { rows } = view;
-  const offered = notInstalled(official, rows);
+  // `lovia web --dev-extension`: its one row, and nothing to manage.
+  const dev = fromSource(rows);
+  const offered = dev ? [] : notInstalled(official, rows);
   const lang = currentLang();
   // A source typed in: its job shows under the field.
   const typed = jobOf(jobs, undefined);
@@ -229,34 +232,33 @@ function ExtensionsPane() {
         `}
       </div>
     `}
-    <div class="lv-skills-add lv-ext-add">
-      <${TextInput}
-        ref=${input}
-        mono=${true}
-        placeholder=${t('ext.placeholder')}
-        value=${source}
-        onValue=${setSource}
-        disabled=${off}
-        onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
-          if (e.key !== 'Enter') return;
-          e.preventDefault();
-          void add();
-        }}
-      />
-      <button
-        class="lv-btn lv-btn-sm"
-        type="button"
-        disabled=${off}
-        onClick=${() => void add()}
-      >
-        ${t('ext.add')}
-      </button>
-    </div>
-    <div class="lv-cfg-hint" aria-live="polite">
-      ${typed ? html`<${Doing} job=${typed} />` : t('ext.hint')}
-    </div>
+    ${dev
+      ? html`<div class="lv-cfg-notice lv-ext-dev" role="note">${t('ext.fromSourceNote')}</div>`
+      : html`
+          <div class="lv-skills-add lv-ext-add">
+            <${TextInput}
+              ref=${input}
+              mono=${true}
+              placeholder=${t('ext.placeholder')}
+              value=${source}
+              onValue=${setSource}
+              disabled=${off}
+              onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                void add();
+              }}
+            />
+            <button class="lv-btn lv-btn-sm" type="button" disabled=${off} onClick=${() => void add()}>
+              ${t('ext.add')}
+            </button>
+          </div>
+          <div class="lv-cfg-hint" aria-live="polite">
+            ${typed ? html`<${Doing} job=${typed} />` : t('ext.hint')}
+          </div>
+        `}
     ${error && html`<div class="lv-cfg-error lv-ext-error" role="alert">${error}</div>`}
-    <div class="lv-ext-heading">${t('ext.installedHeading')}</div>
+    <div class="lv-ext-heading">${t(dev ? 'ext.fromSourceHeading' : 'ext.installedHeading')}</div>
     <div class="lv-model-list lv-ext-list">
       ${!rows.length && html`<div class="lv-cfg-hint">${t('ext.none')}</div>`}
       ${rows.map(

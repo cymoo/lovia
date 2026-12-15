@@ -87,7 +87,7 @@ async def test_events_reconnect_after_a_drop_and_end_with_the_client(
 ) -> None:
     ctx, deps = served
     events = ctx.events(retry=0.05)
-    assert await anext(events) == ("connected", {})
+    assert await anext(events) == ("open", {})
     await _until(lambda: bool(deps.bus._subs))
 
     res = await ctx.api.post("/api/chat", json={"message": "hi"})
@@ -105,8 +105,8 @@ async def test_events_reconnect_after_a_drop_and_end_with_the_client(
     # The server lets a reader that fell behind go: it comes back.
     for sub in list(deps.bus._subs):
         deps.bus._drop(sub)
-    assert await anext(events) == ("disconnected", {})
-    assert await anext(events) == ("connected", {})
+    assert await anext(events) == ("close", {})
+    assert await anext(events) == ("open", {})
 
     # A server that stops closes the client: the events end, mid-stream.
     async def rest() -> list[str]:
@@ -115,7 +115,7 @@ async def test_events_reconnect_after_a_drop_and_end_with_the_client(
     reading = asyncio.create_task(rest())
     await asyncio.sleep(0.1)
     await ctx.api.aclose()
-    assert await asyncio.wait_for(reading, 5) == ["disconnected"]
+    assert await asyncio.wait_for(reading, 5) == ["close"]
 
 
 async def test_a_refused_connection_is_tried_again(
@@ -139,7 +139,7 @@ async def test_breaking_out_closes_the_stream(
 ) -> None:
     ctx, deps = served
     async for name, _ in ctx.events():
-        assert name == "connected"
+        assert name == "open"
         await _until(lambda: bool(deps.bus._subs))
         break
     await _until(lambda: not deps.bus._subs)

@@ -6,6 +6,16 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.492
+
+1.0 之前把扩展的契约定下来：连接信号改用和页面一样的名字，扩展作者能依赖哪些接口见[稳定性](stability.md#承诺范围)。
+
+| 以前 | 现在 |
+| --- | --- |
+| `ctx.events()` 每次（重新）连上给出 `("connected", {})`，流结束时给出 `("disconnected", {})` | 改为 `("open", {})` 和 `("close", {})`，只发新名字：匹配 `"open"` 去读现状 |
+| `from lovia.http_config import client_options` | `from lovia import client_options`；旧路径仍能导入，但不作承诺 |
+| `from lovia.web.extensions import *` 也会带上 `Extensions` | 只有 `Extension` 和 `ExtensionContext`；`Extensions` 请按名字导入 |
+
 ## v0.9.490
 
 网页界面在发审批卡片之前，先问 Agent 的 `approval_handler`。见[审批](web-ui.md#审批)和

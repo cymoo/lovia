@@ -337,7 +337,7 @@ MCP 支持随 `web` 扩展一起安装。服务器保存在 `config.json` 的 `m
 
 !!! warning "Beta"
 
-    扩展的写法、安装和运行方式都可能调整；见[稳定性](stability.md#不作承诺)。
+    1.0 之前，扩展的写法、安装和运行方式都可能调整；1.0 会保持的名字见[稳定性](stability.md#承诺范围)。
 
 扩展是一个 Python 包，给 `lovia web` 加东西：侧栏里的页面、给助手的工具，或接入一个聊天应用（Telegram、Slack、飞书……），让你在那里和助手对话。**设置 → 扩展**可以从下面任何一种来源安装：
 
@@ -386,12 +386,12 @@ async def summarize(text: str) -> str:
 
 每次用时再调，不要在入口函数里调：在 Settings 里换了模型，不用重启就跟着换；还没配置模型时抛 `UserError`。
 
-要对服务上发生的事做出反应（运行开始或结束，对话新建、改名或回退），在 `lifespan` 启动的任务里读 `ctx.events()`：[生命周期事件](http-api.md#生命周期事件)以 `(name, data)` 给出，断了会自己重连。断开期间发生的事不会补发，所以每次（重新）连上先给出 `("connected", {})`，这时去读你要展示的数据；断开时给出 `("disconnected", {})`。服务停止时结束：
+要对服务上发生的事做出反应（运行开始或结束，对话新建、改名或回退），在 `lifespan` 启动的任务里读 `ctx.events()`：[生命周期事件](http-api.md#生命周期事件)以 `(name, data)` 给出，断了会自己重连。断开期间发生的事不会补发，所以每次（重新）连上先给出 `("open", {})`，这时去读你要展示的数据；断开时给出 `("close", {})`。服务停止时结束：
 
 ```python
 async def follow() -> None:
     async for name, data in ctx.events():
-        if name == "connected":
+        if name == "open":
             await refresh()  # 不会补发：读一遍现状
         elif name == "run_finished":
             await announce(data["session_id"], data["status"])

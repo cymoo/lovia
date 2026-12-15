@@ -44,6 +44,17 @@ classes have many more members than are promised:
   docs name. Its process methods and the names of the result classes are not
   covered.
 
+Of `client_options()`, what [Networking](providers.md#networking-timeouts-proxies-tls)
+shows is covered — splatted into an `httpx.AsyncClient`, and its `trust_env`;
+its other parameters are lovia's own.
+
+`ApprovalRequired.review()` keeps the contract
+[Tool approval](tools.md#tool-approval) gives it: advice only — `"allow"` or
+`"ask"`, settling nothing; `"allow"` for an explicit yes alone; the
+`approval_handler` asked once per request, and a request reviewed and left
+unresolved denied. `"ask"` decides nothing: a person does. A reviewer's yes
+in `lovia web` is `approval_resolved`'s `cause: "reviewer"`.
+
 **HTTP API** — the routes, request and response shapes, error codes and SSE
 frames in [HTTP API](http-api.md), except the routes it marks **UI-internal**
 ([listed below](#not-covered)).
@@ -66,10 +77,26 @@ frames in [HTTP API](http-api.md), except the routes it marks **UI-internal**
 `lovia web contract` prints the names as JSON, read from the installed page:
 the version, `blocks`, `tokens`, `parts`, `messages` (the i18n keys) and `api`
 (`window.lovia`'s members and events) — every part and key, the ones that may
-change too. A rename there would otherwise resolve to nothing, silently —
+change too — and `extensions`, an extension's names (below). A rename there would otherwise resolve to nothing, silently —
 snapshot it in your tests and diff on upgrade. Every key the page writes to
 `localStorage` and `sessionStorage` starts with `lovia-`; the individual key
 names are internal.
+
+**Web extensions** — what an extension's author uses.
+[Installable extensions](web-ui.md#extensions-beta) and
+[chat bridges](web-bridges.md) are in beta: before 1.0 they change as the
+rest does, and these are the names 1.0 keeps:
+
+| Surface | Covered |
+| --- | --- |
+| `lovia.web.extensions` | `Extension` and `ExtensionContext`, with the fields and methods the docs name |
+| The `lovia.web.extensions` entry point group | The id rule (the entry point's name: lowercase letters, digits and `-`), the function's signature (an `ExtensionContext` in, an `Extension` out), one entry point per package |
+| `ctx.events()` | lovia's lifecycle events as they are sent, between its own `("open", {})` at each (re)connection and `("close", {})` when a connected stream ends |
+| `ctx.data` | Kept across updates, deleted on removal |
+| `/ext/<id>/` | The route prefix, behind the API's authentication; `static/` under it served without |
+| `lovia.web.bridge` | `Bridge`, `File`, `Folder`, `Text`, `Ask`, `Notice`, `Typing` and `Send`, with the members [Chat bridges](web-bridges.md) names; `Bridge.folders()` is how an extension lists the folders to pick from |
+| `lovia.web.testing` | `serve_extension` and `ServedExtension`, with the arguments and fields [Testing one](web-ui.md#testing-one) names |
+| `lovia web contract` | Its `extensions` key: `entry_point`, `fields`, `context`, `bridge`, `testing` and `connection_events` |
 
 **Built-in tool names** — `read_file`, `shell`, `todo_write`, `recall_tool_result`
 and the rest. A name is stored in every transcript that called it, and tool
@@ -105,9 +132,9 @@ These may change in any release:
 - What the rule packs hold — `READ_ONLY`, `DEV_TOOLS`, `IRREVERSIBLE`,
   `DEFAULT_BASELINE`. The names are covered; the commands and paths inside
   them are not.
-- `lovia.web`'s submodules — `lovia.web.api`, `lovia.web.config` (the CLI's
-  model configuration), `lovia.web.builder` and the rest. Only what
-  `lovia.web` itself exports is covered.
+- `lovia.web`'s other submodules — `lovia.web.api`, `lovia.web.config` (the
+  CLI's model configuration), `lovia.web.builder` and the rest. Only what
+  `lovia.web` itself exports, and the extension modules above, are covered.
 - Any name starting with `_`.
 - The page's DOM structure, CSS class names (but the form controls'),
   element ids and JavaScript modules, `api.js` among them.
@@ -123,16 +150,13 @@ These may change in any release:
   `background_cleared` field of `PATCH /api/sessions/{id}`.
 - Voice input, while it is experimental: `POST /api/transcribe`,
   `create_app(transcribe=)` and `lovia.web.transcribe`.
-- Installable extensions, while they are in beta: `lovia.web.extensions`
-  (`Extension`, `ExtensionContext`), the `lovia.web.extensions` entry point
-  group, the `/ext/<id>/` paths, the `/api/extensions` routes, the
-  `<home>/extensions/` and `<home>/dev-extensions/` layouts, `--no-extensions`
-  and their test server, `lovia.web.testing` (`serve_extension`,
-  `ServedExtension`); and `window.lovia.preact`, which follows the page's
-  Preact major.
-- [Chat bridges](web-bridges.md), while they are in beta: `lovia.web.bridge`
-  (`Bridge`, `File`, `Folder`, `Text`, `Ask`, `Notice`, `Typing`) and the `bridge.json`
-  it keeps.
+- Of extensions: the `/api/extensions` routes; the `<home>/extensions/` and
+  `<home>/dev-extensions/` layouts (the `site-…` directories,
+  `extension.json`, `.removed`) and the `bridge.json` a bridge keeps; how the
+  test server is built; loading one
+  [in an app of your own](web-ui.md#in-an-app-of-your-own) (`Extensions`,
+  `api_base_url`), while it is experimental; and `window.lovia.preact`, which
+  follows the page's Preact major.
 - Opening a chat at a message, while it is in beta: the `entry` option of
   `lovia.openChat`, the `entry` of a search hit and the `at` of a message in
   `GET /api/sessions/{id}`.

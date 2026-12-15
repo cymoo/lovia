@@ -410,12 +410,21 @@ the OS trust store when the optional `truststore` package is installed
 The `LOVIA_HTTP_*` settings cover every HTTP client lovia builds — the
 providers, [MCP over HTTP](mcp.md), the [fetching tools](built-in-tools.md#fetching-urls)
 and embeddings — so one intranet-CA or proxy setting fixes every outbound
-request. Your own code gets the same options from
-`lovia.http_config.client_options()`:
+request. Your own code — a tool, a provider, a web extension — gets the same
+options from `lovia.client_options()`, splatted into an async httpx client:
 
 ```python
-httpx.AsyncClient(timeout=30, **client_options())
+import httpx
+from lovia import client_options
+
+async with httpx.AsyncClient(timeout=30, **client_options()) as client:
+    ...
 ```
+
+`client_options(trust_env=False)` goes direct whatever the machine's proxy;
+left out, it follows `LOVIA_HTTP_TRUST_ENV`. Pass your other client
+arguments (`timeout=`, `headers=`, …) beside it, not a `verify=`, `proxy=` or
+`mounts=` of your own. Its other parameters are lovia's own.
 
 Requests route the way a browser routes them: `HTTP(S)_PROXY` if set, else
 the OS proxy (Windows registry, macOS settings), and a host in that proxy's

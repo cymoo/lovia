@@ -7,6 +7,18 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.492
+
+The extension contract settles before 1.0: the connection signals take the
+page's names, and [Stability](stability.md#covered) lists what an extension's
+author can rely on.
+
+| Before | Now |
+| --- | --- |
+| `ctx.events()` yielded `("connected", {})` at each (re)connection and `("disconnected", {})` when the stream ended | `("open", {})` and `("close", {})`. Only the new names are sent: match on `"open"` to read what is |
+| `from lovia.http_config import client_options` | `from lovia import client_options`; the old path still imports, not covered |
+| `from lovia.web.extensions import *` brought `Extensions` too | Only `Extension` and `ExtensionContext`; import `Extensions` by name |
+
 ## v0.9.490
 
 The web UI asks the Agent's `approval_handler` before it shows an approval

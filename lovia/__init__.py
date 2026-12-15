@@ -74,6 +74,7 @@ from .plugins import (
 )
 from .tools import Tool, tool
 from .approvals import Approval, Verdict
+from .http_config import client_options
 from .log_config import enable_logging
 
 __all__ = [
@@ -123,6 +124,7 @@ __all__ = [
     "UserError",
     "Verdict",
     "assistant",
+    "client_options",
     "enable_logging",
     "events",
     "model_from_env",
@@ -131,4 +133,4 @@ __all__ = [
     "user",
 ]
 
-__version__ = "0.9.491"
+__version__ = "0.9.492"

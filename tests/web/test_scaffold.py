@@ -199,6 +199,35 @@ def test_the_contract_holds_what_the_docs_document(
     assert {"nav.newChat", "composer.placeholder"} <= set(data["messages"])
 
 
+def test_the_contract_names_an_extensions_surface_as_documented() -> None:
+    from lovia.web import extensions
+
+    ext = contract()["extensions"]
+    assert ext == {
+        "entry_point": "lovia.web.extensions",
+        "fields": ["customize", "lifespan", "router", "scripts", "static", "styles"],
+        "context": ["api", "data", "events", "model"],
+        "bridge": [
+            "Ask", "Bridge", "File", "Folder", "Notice", "Send", "Text", "Typing",
+        ],
+        "testing": ["ServedExtension", "serve_extension"],
+        "connection_events": ["open", "close"],
+    }  # fmt: skip
+    assert extensions.__all__ == ["Extension", "ExtensionContext"]
+
+    doc = (_ROOT / "docs" / "en" / "web-ui.md").read_text()
+    section = doc[doc.index("## Extensions (beta)") :].split("\n## ")[0]
+    fields = _doc_names("web-ui.md", "## Extensions (beta)", "| Field |", 0)
+    assert fields == set(ext["fields"])
+    told = section[section.index("receives an `ExtensionContext`") :]
+    told = told.split("\n\n")[0]
+    assert all(re.search(rf"`{n}(\(\))?`", told) for n in ext["context"])
+    assert all(f'`("{n}", {{}})`' in section for n in ext["connection_events"])
+    rows = (_ROOT / "docs" / "en" / "stability.md").read_text().splitlines()
+    row = next(r for r in rows if r.startswith("| `lovia.web.bridge`"))
+    assert set(re.findall(r"`(\w+)`", row.split(" | ")[1])) >= set(ext["bridge"])
+
+
 def test_the_documented_form_controls_are_styled() -> None:
     """web-extensions.md#form-controls: each class it names has a rule."""
     doc = (_ROOT / "docs" / "en" / "web-extensions.md").read_text()

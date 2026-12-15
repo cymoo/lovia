@@ -362,8 +362,33 @@ def _members(interface: str) -> list[str]:
     return sorted(names)
 
 
+def _extensions() -> dict[str, Any]:
+    """An extension author's names, read from the classes and exports: no
+    extension is loaded, no configuration read."""
+    from dataclasses import fields
+
+    from . import bridge, testing
+    from ._events import CLOSE, OPEN
+    from .extensions import GROUP, Extension, ExtensionContext
+
+    def public(names: Any) -> list[str]:
+        return sorted(n for n in names if not n.startswith("_"))
+
+    ctx = [f.name for f in fields(ExtensionContext)]
+    ctx += [n for n, v in vars(ExtensionContext).items() if callable(v)]
+    return {
+        "entry_point": GROUP,
+        "fields": public(f.name for f in fields(Extension)),
+        "context": public(ctx),
+        "bridge": sorted(bridge.__all__),
+        "testing": sorted(testing.__all__),
+        "connection_events": [OPEN, CLOSE],
+    }
+
+
 def contract() -> dict[str, Any]:
-    """The page's public surface (web-customizing.md, web-extensions.md)."""
+    """The page's public surface (web-customizing.md, web-extensions.md), and
+    an extension's (web-ui.md#extensions-beta)."""
     light, dark = _tokens()
     pages = [_PAGE.read_text(encoding="utf-8")]
     scripts = [p.read_text(encoding="utf-8") for p in sorted(_JS.rglob("*.js"))]
@@ -374,15 +399,18 @@ def contract() -> dict[str, Any]:
         "parts": _parts(pages + scripts),
         "messages": _messages(),
         "api": {"members": _members("LoviaApi"), "events": _members("LoviaEvents")},
+        "extensions": _extensions(),
     }
 
 
 def contract_main(argv: list[str], *, prog: str) -> int:
     argparse.ArgumentParser(
         prog=prog,
-        description="Print the page's public surface as JSON — template blocks, "
-        "design tokens, data-part names, i18n keys, window.lovia members and "
-        "events — to snapshot in your tests and diff on upgrade.",
+        description="Print the public surface as JSON — the page's template "
+        "blocks, design tokens, data-part names, i18n keys, window.lovia "
+        "members and events, and an extension's entry point group, fields, "
+        "context, bridge and testing names and connection events — to "
+        "snapshot in your tests and diff on upgrade.",
     ).parse_args(argv)
     print(json.dumps(contract(), indent=2, sort_keys=True))
     return 0

@@ -161,7 +161,7 @@ import os
 
 import httpx
 
-from lovia.http_config import client_options
+from lovia import client_options
 from lovia.tools import SearchResult, web_search
 
 

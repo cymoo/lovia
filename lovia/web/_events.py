@@ -16,6 +16,10 @@ import httpx
 
 log = logging.getLogger(__name__)
 
+#: The follower's own signals, never the server's: a stream (re)connected,
+#: and a connected one ended.
+OPEN, CLOSE = "open", "close"
+
 
 async def _sse(response: httpx.Response) -> AsyncIterator[tuple[str, dict[str, Any]]]:
     event = ""
@@ -34,21 +38,21 @@ async def _sse(response: httpx.Response) -> AsyncIterator[tuple[str, dict[str, A
 async def follow(
     api: httpx.AsyncClient, retry: float = 2.0
 ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-    """``(name, data)`` of each lifecycle event, between a ``connected`` at
-    each (re)connection and a ``disconnected`` when that stream ends. A
-    refused connection or an error status is tried again ``retry`` seconds
-    later, for as long as ``api`` is open."""
+    """``(name, data)`` of each lifecycle event, between an ``open`` at each
+    (re)connection and a ``close`` when that stream ends. A refused
+    connection or an error status is tried again ``retry`` seconds later,
+    for as long as ``api`` is open."""
     while not api.is_closed:
         connected = False
         try:
             async with api.stream("GET", "/api/events") as res:
                 if res.is_success:
                     connected = True
-                    yield "connected", {}
+                    yield OPEN, {}
                     async for event, data in _sse(res):
                         yield event, data
         except httpx.HTTPError as exc:
             log.debug("lost the server's events: %s", type(exc).__name__)
         if connected:
-            yield "disconnected", {}
+            yield CLOSE, {}
         await asyncio.sleep(retry)

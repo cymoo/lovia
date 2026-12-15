@@ -424,13 +424,13 @@ class Bridge:
         answers reach the app too. A run a person started from the page is
         the page's — unless it resumes a request this bridge still shows."""
         async for event, data in follow(self._api, self.retry_delay):
-            if event == "connected":
+            if event == "open":
                 self.watching = True
                 # The events have no replay: what started while nobody
                 # listened is in the list of runs.
                 with suppress(httpx.HTTPError):
                     await self._reconcile()
-            elif event == "disconnected":
+            elif event == "close":
                 self.watching = False
             elif event == "run_started":
                 session_id = str(data.get("session_id") or "")

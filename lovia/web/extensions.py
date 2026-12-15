@@ -140,9 +140,9 @@ class ExtensionContext:
         as long as it runs: ``async for name, data in ctx.events(): ...``.
 
         Nothing is replayed, so each (re)connection first yields
-        ``("connected", {})``: the moment to read what is (``/api/runs``,
-        ``/api/sessions?ids=``) before trusting the events. ``("disconnected",
-        {})`` comes when that stream ends. Both are this iterator's own;
+        ``("open", {})``: the moment to read what is (``/api/runs``,
+        ``/api/sessions?ids=``) before trusting the events. ``("close", {})``
+        comes when that stream ends. Both are this iterator's own;
         lovia's events are facts like ``run_started`` and ``session_rewound``,
         each ``data`` a dict. A dropped stream, a refused connection or an
         error status is tried again ``retry`` seconds later, never raised. It
@@ -1146,4 +1146,6 @@ def _check_agent(given: Agent[Any], out: Any) -> None:
             raise UserError(f"{kind} name already taken: {', '.join(twice)}")
 
 
-__all__ = ["Extension", "ExtensionContext", "Extensions"]
+# An author's names only: ``Extensions`` and ``api_base_url`` are an
+# embedder's, still experimental (stability.md).
+__all__ = ["Extension", "ExtensionContext"]

@@ -345,11 +345,20 @@ TLS 校验按顺序解析：
 
 `LOVIA_HTTP_*` 覆盖 lovia 建的所有 HTTP 客户端：provider、[HTTP 方式的 MCP](mcp.md)、
 [URL 读取等工具](built-in-tools.md#读取-url)和 embedding。所以一处内网 CA 或代理设置就能
-覆盖所有出站请求。自己的代码可以从 `lovia.http_config.client_options()` 拿到同一套选项：
+覆盖所有出站请求。自己的代码（工具、provider、web 扩展）可以从 `lovia.client_options()`
+拿到同一套选项，展开到异步 httpx 客户端里：
 
 ```python
-httpx.AsyncClient(timeout=30, **client_options())
+import httpx
+from lovia import client_options
+
+async with httpx.AsyncClient(timeout=30, **client_options()) as client:
+    ...
 ```
+
+`client_options(trust_env=False)` 不管本机代理，直接连接；不传时跟随 `LOVIA_HTTP_TRUST_ENV`。
+客户端的其他参数（`timeout=`、`headers=` 等）照常并列传入，但不要再自己传 `verify=`、`proxy=`
+或 `mounts=`。它的其他参数是 lovia 内部用的。
 
 请求的路由和浏览器一致：设了 `HTTP(S)_PROXY` 就用它，否则用系统代理（Windows 注册表、macOS
 设置）；代理绕过列表里的主机（`NO_PROXY`、注册表的 `ProxyOverride`、macOS 的例外）和本机地址直连。

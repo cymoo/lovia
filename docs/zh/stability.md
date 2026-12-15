@@ -38,6 +38,14 @@ HTTP 响应或 SSE 帧新增字段不算破坏性改动。有三个类的成员�
 - `ctx.workspace`：`read_text`、`write_text`、`edit_text`、`list_files`、`grep`、`run`、
   `decide_path`、`decide_command`，以及文档里写到的结果字段。进程相关的方法和结果类的类名不在承诺范围内。
 
+`client_options()` 承诺的是[网络](providers.md#网络超时代理tls)一节展示的用法：展开到
+`httpx.AsyncClient` 里，以及它的 `trust_env` 参数；其他参数是 lovia 内部用的。
+
+`ApprovalRequired.review()` 保持[工具审批](tools.md#工具审批)里写的契约：只给建议，返回 `"allow"`
+或 `"ask"`，本身不作决定；只有明确的同意才是 `"allow"`；每个请求只问一次 `approval_handler`，
+复核过却没有处理的请求会被拒绝。`"ask"` 不作决定，交给人。在 `lovia web` 里，复核者的同意就是
+`approval_resolved` 的 `cause: "reviewer"`。
+
 **HTTP API**：[HTTP API](http-api.md) 中列出的路由、请求与响应结构、错误码和 SSE 帧，
 标为 **UI 内部接口**的路由除外（[见下文](#不作承诺)）。
 
@@ -52,9 +60,23 @@ HTTP 响应或 SSE 帧新增字段不算破坏性改动。有三个类的成员�
 
 `lovia web contract` 从已安装的页面读出这些名字，以 JSON 输出：版本、`blocks`、`tokens`、
 `parts`、`messages`（i18n key）和 `api`（`window.lovia` 的成员和事件）——所有 part 和 key 都在，
-包括可能变化的那些。这些名字一旦改了，旧名字会悄无声息地失效——把输出存成快照放进你的测试，
+包括可能变化的那些——以及 `extensions`，即扩展用到的名字（见下文）。这些名字一旦改了，旧名字会悄无声息地失效——把输出存成快照放进你的测试，
 升级时比对差异。页面写进 `localStorage` 和 `sessionStorage` 的 key 都以 `lovia-` 开头；具体的
 key 名是内部实现。
+
+**Web 扩展**：扩展作者用到的接口。[可安装扩展](web-ui.md#扩展beta)和[聊天桥](web-bridges.md)仍处于
+Beta 阶段：1.0 之前和其他部分一样可能变化，下面这些是 1.0 会保持的：
+
+| 接口 | 承诺范围 |
+| --- | --- |
+| `lovia.web.extensions` | `Extension` 和 `ExtensionContext`，以及文档里写到的字段和方法 |
+| entry point 组 `lovia.web.extensions` | id 规则（即 entry point 的名字：小写字母、数字和 `-`）、入口函数的签名（传入 `ExtensionContext`，返回 `Extension`）、一个包一个 entry point |
+| `ctx.events()` | lovia 的生命周期事件原样给出，每次（重新）连上时先给出它自己的 `("open", {})`，已连上的流结束时给出 `("close", {})` |
+| `ctx.data` | 更新时保留，移除时删除 |
+| `/ext/<id>/` | 路由前缀，与 API 相同的鉴权；其下的 `static/` 不鉴权 |
+| `lovia.web.bridge` | `Bridge`、`File`、`Folder`、`Text`、`Ask`、`Notice`、`Typing` 和 `Send`，以及[聊天桥](web-bridges.md)里写到的成员；扩展列出可选目录只通过 `Bridge.folders()` |
+| `lovia.web.testing` | `serve_extension` 和 `ServedExtension`，以及[测试扩展](web-ui.md#测试扩展)里写到的参数和字段 |
+| `lovia web contract` | 其中的 `extensions` 键：`entry_point`、`fields`、`context`、`bridge`、`testing` 和 `connection_events` |
 
 **内置工具名**：`read_file`、`shell`、`todo_write`、`recall_tool_result` 等。工具名会写进每条调用过它的
 transcript，工具卡片、审批规则和评测也按名字匹配，所以给内置工具改名属于破坏性改动。
@@ -81,8 +103,8 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
     - 自定义工作区后端，以及 `ShellExecutor` 扩展点。
 - 规则包 `READ_ONLY`、`DEV_TOOLS`、`IRREVERSIBLE`、`DEFAULT_BASELINE` 的内容：名字在承诺范围内，
   里面的命令和路径不在。
-- `lovia.web` 的子模块：`lovia.web.api`、`lovia.web.config`（CLI 的模型配置）、
-  `lovia.web.builder` 等。只有 `lovia.web` 本身导出的名字在承诺范围内。
+- `lovia.web` 的其他子模块：`lovia.web.api`、`lovia.web.config`（CLI 的模型配置）、
+  `lovia.web.builder` 等。只有 `lovia.web` 本身导出的名字和上文的扩展模块在承诺范围内。
 - 以 `_` 开头的名字。
 - 页面的 DOM 结构、CSS 类名（表单控件的除外）、元素 id 和 JavaScript 模块（包括 `api.js`）。
 - 结构性集合之外的 `data-part` 名字，以及页面的 i18n key 名。
@@ -94,13 +116,10 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
   的 `background_cleared` 字段。
 - 仍在实验阶段的语音输入：`POST /api/transcribe`、`create_app(transcribe=)` 和
   `lovia.web.transcribe`。
-- 仍处于 Beta 阶段的可安装扩展：`lovia.web.extensions`（`Extension`、
-  `ExtensionContext`）、entry point 组 `lovia.web.extensions`、`/ext/<id>/` 路径、
-  `/api/extensions` 路由、`<home>/extensions/` 和 `<home>/dev-extensions/` 的目录结构、
-  `--no-extensions`，以及它们的测试服务 `lovia.web.testing`（`serve_extension`、
-  `ServedExtension`）；以及 `window.lovia.preact`，它随页面所用 Preact 的大版本变化。
-- 仍处于 Beta 阶段的[聊天桥](web-bridges.md)：`lovia.web.bridge`（`Bridge`、`File`、`Folder`、`Text`、
-  `Ask`、`Notice`、`Typing`）以及它保存的 `bridge.json`。
+- 扩展的这几项：`/api/extensions` 路由；`<home>/extensions/` 和 `<home>/dev-extensions/` 的目录结构
+  （`site-…` 目录、`extension.json`、`.removed`）和聊天桥保存的 `bridge.json`；测试服务的具体实现；
+  仍在实验阶段的[在自己的应用里](web-ui.md#在自己的应用里)加载扩展（`Extensions`、`api_base_url`）；
+  以及 `window.lovia.preact`，它随页面所用 Preact 的大版本变化。
 - 仍处于 Beta 阶段的「打开到某条消息」：`lovia.openChat` 的 `entry` 选项、搜索结果的 `entry`，
   以及 `GET /api/sessions/{id}` 中消息的 `at`。
 - CLI 的这几项：`--reload` 和 `--reload-dir`、`--check` 输出的文字、`lovia web init` 生成的文件，

@@ -82,7 +82,7 @@ examples:
   lovia web --app myserver:app --reload    # ... restarted on code changes
   lovia web init myapp                     # start a project: app.py, test_app.py, ui/
   lovia web init-ui ui                     # scaffold a UI directory for ChatUI(assets=)
-  lovia web contract                       # the page's public surface, as JSON
+  lovia web contract                       # the page's and extensions' public names, as JSON
 
 configuration:
   Models, web search, global skill directories, MCP servers and the

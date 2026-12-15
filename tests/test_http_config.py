@@ -157,6 +157,13 @@ def no_proxy_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     return monkeypatch
 
 
+def test_client_options_is_public_at_the_top() -> None:
+    import lovia
+
+    assert "client_options" in lovia.__all__
+    assert lovia.client_options is client_options
+
+
 def test_client_options_carry_both_settings(no_proxy_env: pytest.MonkeyPatch) -> None:
     no_proxy_env.setenv("LOVIA_HTTP_INSECURE", "1")
     # httpx's own proxy reading stays off: it would skip the bypass list.

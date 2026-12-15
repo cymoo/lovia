@@ -499,8 +499,8 @@ a switch for *this project*:
 
 !!! warning "Beta"
 
-    How extensions are written, installed and run may still change; see
-    [Stability](stability.md#not-covered).
+    How extensions are written, installed and run may still change before
+    1.0; [Stability](stability.md#covered) lists the names 1.0 keeps.
 
 An extension is a Python package that adds to `lovia web`: pages in the
 sidebar, tools for the assistant, or a connection to a chat app (Telegram,
@@ -609,13 +609,13 @@ created, retitled or rewound — read `ctx.events()` from a task the
 `lifespan` starts: the [lifecycle events](http-api.md#lifecycle-events) as
 `(name, data)`, reconnecting by itself after a drop. What happened while it
 was away is not sent again, so each (re)connection first yields
-`("connected", {})`, the moment to read what you show; a drop yields
-`("disconnected", {})`. It ends when the server stops:
+`("open", {})`, the moment to read what you show; a drop yields
+`("close", {})`. It ends when the server stops:
 
 ```python
 async def follow() -> None:
     async for name, data in ctx.events():
-        if name == "connected":
+        if name == "open":
             await refresh()  # nothing is replayed: read what is
         elif name == "run_finished":
             await announce(data["session_id"], data["status"])

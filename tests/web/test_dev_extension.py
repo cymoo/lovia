@@ -143,7 +143,7 @@ def test_a_src_layout_project_is_served_and_nothing_installed_is(
     assert "other" not in str(app.state.listen["banner"])
     banner = app.state.listen["banner"]
     assert f"extension notes 0.1.0, from source: {NOTES.resolve()}" in banner
-    assert "dev-extensions/lovia.db" in banner.replace(os.sep, "/")
+    assert "dev-extensions/_chats/lovia.db" in banner.replace(os.sep, "/")
     assert "config.json" in banner
 
 
@@ -207,7 +207,11 @@ def test_its_chats_are_kept_apart_from_the_homes(
         return row.status
 
     assert asyncio.run(status()) == "running"
-    assert (serve.home / "dev-extensions" / "lovia.db").is_file()
+    dev = serve.home / "dev-extensions"
+    # Its history, and what a store keeps beside it, under a name no
+    # extension id can be: never in an extension's ctx.data.
+    assert (dev / "_chats" / "lovia.db").is_file()
+    assert sorted(p.name for p in dev.iterdir()) == ["_chats", "flat"]
 
 
 def test_the_homes_own_history_is_refused(
@@ -221,10 +225,30 @@ def test_the_homes_own_history_is_refused(
     # Nothing of the extension ran.
     assert not (serve.home / "dev-extensions").exists()
     assert not (serve.home / "lovia.db").exists()
+    # Nor the history LOVIA_DB names: the normal server's.
+    monkeypatch.setenv("LOVIA_DB", str(serve.home.parent / "normal.db"))
+    serve("--dev-extension", str(FLAT), "--db", "../normal.db", code=2)
+    assert "can't keep its chats in" in capsys.readouterr().err
     # Another file is the caller's choice.
     with _client(serve("--dev-extension", str(FLAT), "--db", "other.db")) as c:
         assert c.get("/health").status_code == 200
     assert (serve.home / "other.db").is_file()
+    assert not (serve.home.parent / "normal.db").exists()
+
+
+def test_it_listens_on_loopback_alone(
+    serve: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    serve("--dev-extension", str(FLAT), "--host", "0.0.0.0", code=2)
+    err = capsys.readouterr().err
+    assert "listens on this machine alone" in err and "hint:" in err
+    monkeypatch.setenv("LOVIA_HOST", "192.168.1.5")
+    serve("--dev-extension", str(FLAT), code=2)
+    assert "not on 192.168.1.5" in capsys.readouterr().err
+    assert not (serve.home / "dev-extensions").exists()
+    monkeypatch.setenv("LOVIA_HOST", "localhost")
+    with _client(serve("--dev-extension", str(FLAT))) as c:
+        assert c.get("/health").status_code == 200
 
 
 def test_another_copy_of_its_package_stops_it_before_any_code_runs(
@@ -265,6 +289,22 @@ def test_a_missing_dependency_is_named_with_how_to_install_it(
     assert f"{sys.executable} -m pip install devext_no_such_dependency" in row["error"]
     assert "devext-needs 0.3.0" in app.state.listen["banner"]
     assert "it failed to load" in app.state.listen["banner"]
+
+
+def test_a_missing_module_of_an_installed_package_is_said_as_it_is(
+    serve: Any, tmp_path: Path
+) -> None:
+    # json is there: its missing submodule is no dependency to install.
+    project = _project(
+        tmp_path,
+        "devext_sub",
+        "import json.devext_nowhere\n\ndef extension(ctx): ...\n",
+    )
+    with _client(serve("--dev-extension", str(project))) as c:
+        [row] = _rows(c)
+    assert row["status"] == "error"
+    assert "No module named 'json.devext_nowhere'" in row["error"]
+    assert "pip install" not in row["error"]
 
 
 def test_a_project_that_is_no_extension_stops_the_start(

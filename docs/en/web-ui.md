@@ -666,17 +666,21 @@ every day, to try it by hand. Nothing is installed.
   its row, with how to add it to the environment lovia runs in.
 - **Your settings, its own chats.** The models and Settings are the home's
   (`~/.lovia`, or `--home`): a save in Settings changes that `config.json`.
-  Chats, run records and schedules go to `<home>/dev-extensions/lovia.db`
-  (`--db` names another, never `<home>/lovia.db`; `LOVIA_DB` is not read), so a `lovia web` already
-  running on the home is never cut off, nor its schedules run twice — and its
-  chats aren't listed here. `ctx.data` is `<home>/dev-extensions/<id>/`, not
+  Chats, run records and schedules go to
+  `<home>/dev-extensions/_chats/lovia.db` (`--db` names another, but never
+  `<home>/lovia.db` nor the file `LOVIA_DB` names, which is not read), so a
+  `lovia web` already running on the home is never cut off, nor its
+  schedules run twice — and its chats aren't listed here. `ctx.data` is
+  `<home>/dev-extensions/<id>/`, not
   the data of an installed extension with the same id; two projects with the
   same id share it.
 - **That extension alone.** No installed extension is loaded, and nothing
   of them is cleaned up. Settings → Extensions lists the project, its
   version and why it failed, if it did; it installs, updates and removes
   none, and has no Restart now. It listens on its own port, as any `lovia
-  web`: give `--port` while your usual one holds the default.
+  web`: give `--port` while your usual one holds the default. It listens on
+  loopback only: a `--host` (or `LOVIA_HOST`) other machines reach is
+  refused.
 - **`--reload` restarts it** when a `.py` file or the `pyproject.toml` in the
   project changes (`--reload-dir` watches more), reading the project again;
   a restart cuts off an answer that is streaming. For JS and CSS, reload the

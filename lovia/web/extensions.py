@@ -320,6 +320,8 @@ def resolve_source(source: str) -> str:
         # A path may hold spaces: the installer gets it as one argument.
         return str(path.resolve())
     if any(c.isspace() for c in source):
+        if Path(source).expanduser().is_dir():  # a bare "my notes" here
+            return str(Path(source).expanduser().resolve())
         raise UserError(
             f"not an extension source: {source!r}",
             hint="give one GitHub repository URL, PyPI name or local path; "
@@ -742,8 +744,9 @@ class Extensions:
             self._start(item, project.entry_point)
         except ModuleNotFoundError as exc:
             # Nothing installs a source project's dependencies but its author.
-            missing = (exc.name or "").partition(".")[0]
-            if not missing or missing == project.package:
+            # A dotted name is a module missing from a package that is there.
+            missing = exc.name or ""
+            if not missing or "." in missing or missing == project.package:
                 item.error = item.fail("load", exc)
             else:
                 said = UserError(
@@ -1092,10 +1095,14 @@ class Extensions:
             # looks into the directory.
             now = time.time()
             site = f"{_SITE}-{int(now)}-{os.urandom(3).hex()}"
-            # Named from where the installer runs: uv splits a --constraint
-            # at its spaces, and a home's path may have some.
-            pins = Path(constraints.name)
-            await _run(install_command(staging / site, pins, source), cwd=staging)
+            pins, cwd = constraints, None
+            if any(c.isspace() for c in str(constraints)):
+                # uv splits a --constraint at its spaces: named from beside
+                # it instead. The one corner where the installer doesn't run
+                # from the launch directory, so a uv.toml or pyproject index
+                # found from there is missed.
+                pins, cwd = Path(constraints.name), staging
+            await _run(install_command(staging / site, pins, source), cwd=cwd)
             constraints.unlink()
             names = [ep.name for ep, *_ in _entry_points(staging / site)]
             if len(names) != 1:

@@ -627,8 +627,15 @@ def _dev_extension(
     from .extensions import _DEV
 
     # Not LOVIA_DB, which names the history of the servers this one is not.
-    db_path = Path(args.db).expanduser() if args.db else home / _DEV / "lovia.db"
-    if db_path.resolve() == (home / "lovia.db").resolve():
+    # Beside the history go its attachments/ and process-logs/: in a
+    # directory no extension id (lowercase, digits, '-') can name.
+    db_path = (
+        Path(args.db).expanduser() if args.db else home / _DEV / "_chats" / "lovia.db"
+    )
+    normal = [home / "lovia.db"]
+    if env_db := os.getenv("LOVIA_DB"):
+        normal.append(Path(env_db).expanduser())
+    if db_path.resolve() in {p.resolve() for p in normal}:
         raise CliError(
             f"--dev-extension can't keep its chats in {webconfig.display_path(db_path)}",
             hint="the dev server keeps its own chats so it can't interrupt the "
@@ -909,6 +916,12 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
             )
         level = _setup(args)
         host, port, root_path = _address(args)
+        if args.dev_extension and not is_loopback(host):
+            raise CliError(
+                f"--dev-extension listens on this machine alone, not on {host}",
+                hint="drop --host (and LOVIA_HOST) for 127.0.0.1: the code it "
+                "runs is a preview, not for others to reach",
+            )
         # A wildcard bind is not a browsable address: show one that is.
         url = f"http://{_display_host(host)}:{port}"
         if root_path:

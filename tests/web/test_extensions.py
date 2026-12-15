@@ -847,6 +847,44 @@ def _installer() -> None:
         pytest.skip("neither pip nor uv here")
 
 
+def test_a_bare_directory_name_with_spaces_is_a_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "my notes").mkdir()
+    monkeypatch.chdir(tmp_path)
+    assert ext.resolve_source("my notes") == str((tmp_path / "my notes").resolve())
+    with pytest.raises(UserError, match="not an extension source"):
+        ext.resolve_source("my other notes")  # no such directory: a bad name
+
+
+@pytest.mark.parametrize("spaced", [False, True])
+async def test_the_installer_runs_from_the_launch_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spaced: bool
+) -> None:
+    """Where a uv.toml or a project's index is found from. Only a home with
+    spaces moves it beside the constraints, which uv would split."""
+    seen: list[tuple[list[str], Path | None]] = []
+
+    async def fake_run(command: list[str], *, cwd: Path | None = None) -> None:
+        seen.append((command, cwd))
+        site = Path(command[command.index("--target") + 1])
+        if cwd is not None:
+            site = cwd / site
+        _package(site, "hello", BARE, "1.0")
+
+    monkeypatch.setattr(ext, "_run", fake_run)
+    home = tmp_path / ("a home" if spaced else "home")
+    assert await ext.Extensions(home, base_url="http://x").install("hello") == "hello"
+    [(command, cwd)] = seen
+    pins = command[command.index("--constraint") + 1]
+    if spaced:
+        assert pins == "constraints.txt"
+        assert cwd is not None and cwd.parent == home / "extensions"
+    else:
+        assert cwd is None and Path(pins).is_absolute()
+        assert Path(pins).name == "constraints.txt"
+
+
 async def test_a_local_path_with_spaces_installs(tmp_path: Path) -> None:
     _installer()
     spaced = tmp_path / "my downloads"

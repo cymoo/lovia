@@ -22,6 +22,7 @@ from ._approvals_site import (
     card,
     coding,
     fresh_model,  # noqa: F401  (a fixture)
+    hold_review,
     model,  # noqa: F401  (a fixture)
     rows,
     serving_site,
@@ -128,7 +129,7 @@ def test_a_call_a_mode_switch_refused_before_its_card_gets_a_row_of_its_own(
         model.script(
             shell("touch mine.txt"),
             Turn(text="First."),
-            shell("touch slowly.txt"),
+            shell("touch held.txt"),
             Turn(text="Second."),
         )
         open_app(page, site.url)
@@ -137,16 +138,20 @@ def test_a_call_a_mode_switch_refused_before_its_card_gets_a_row_of_its_own(
         expect(reply(page)).to_have_text("First.")
         idle(page)
         send(page, "again")
-        expect(page.locator("#transcript")).to_have_attribute("aria-busy", "true")
-        page.click("#mode-chip")
-        menu = page.locator(".lv-mode-menu", has_text="Permission mode")
-        menu.get_by_role("menuitemradio", name="View only").click()
-        expect(reply(page)).to_have_text("Second.", timeout=10_000)
+        with hold_review(site):
+            page.click("#mode-chip")
+            menu = page.locator(".lv-mode-menu", has_text="Permission mode")
+            # The PATCH answers once the live run is on the new mode.
+            with page.expect_response(
+                lambda r: "/api/sessions/" in r.url and r.request.method == "PATCH"
+            ):
+                menu.get_by_role("menuitemradio", name="View only").click()
+        expect(reply(page)).to_have_text("Second.")
         expect(page.locator("#transcript .lv-approval")).to_have_count(0)
         expect(rows(page)).to_have_count(2)
         first, second = rows(page).nth(0), rows(page).nth(1)
         # The refused call's own row, with its own details and badge.
-        expect(second.locator("summary")).to_contain_text("touch slowly.txt")
+        expect(second.locator("summary")).to_contain_text("touch held.txt")
         expect(second.locator(".lv-tool-result")).to_contain_text("not approved")
         expect(badge(second)).to_have_text("Denied")
         expect(badge(second)).to_have_attribute(

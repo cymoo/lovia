@@ -667,7 +667,7 @@ every day, to try it by hand. Nothing is installed.
 - **Your settings, its own chats.** The models and Settings are the home's
   (`~/.lovia`, or `--home`): a save in Settings changes that `config.json`.
   Chats, run records and schedules go to `<home>/dev-extensions/lovia.db`
-  (`--db` names another; `LOVIA_DB` is not read), so a `lovia web` already
+  (`--db` names another, never `<home>/lovia.db`; `LOVIA_DB` is not read), so a `lovia web` already
   running on the home is never cut off, nor its schedules run twice — and its
   chats aren't listed here. `ctx.data` is `<home>/dev-extensions/<id>/`, not
   the data of an installed extension with the same id; two projects with the

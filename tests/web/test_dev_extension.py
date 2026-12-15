@@ -210,6 +210,23 @@ def test_its_chats_are_kept_apart_from_the_homes(
     assert (serve.home / "dev-extensions" / "lovia.db").is_file()
 
 
+def test_the_homes_own_history_is_refused(
+    serve: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(serve.home)
+    for db in (str(serve.home / "lovia.db"), "lovia.db", "./sub/../lovia.db"):
+        serve("--dev-extension", str(FLAT), "--db", db, code=2)
+        err = capsys.readouterr().err
+        assert "can't keep its chats in" in err and "hint:" in err
+    # Nothing of the extension ran.
+    assert not (serve.home / "dev-extensions").exists()
+    assert not (serve.home / "lovia.db").exists()
+    # Another file is the caller's choice.
+    with _client(serve("--dev-extension", str(FLAT), "--db", "other.db")) as c:
+        assert c.get("/health").status_code == 200
+    assert (serve.home / "other.db").is_file()
+
+
 def test_another_copy_of_its_package_stops_it_before_any_code_runs(
     serve: Any,
     tmp_path: Path,

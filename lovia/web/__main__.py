@@ -626,11 +626,17 @@ def _dev_extension(
     would be another server's still running."""
     from .extensions import _DEV
 
+    # Not LOVIA_DB, which names the history of the servers this one is not.
+    db_path = Path(args.db).expanduser() if args.db else home / _DEV / "lovia.db"
+    if db_path.resolve() == (home / "lovia.db").resolve():
+        raise CliError(
+            f"--dev-extension can't keep its chats in {webconfig.display_path(db_path)}",
+            hint="the dev server keeps its own chats so it can't interrupt the "
+            "runs of the normal server: drop --db, or name another file",
+        )
     # Its ctx.data is made in the home: owner-only before any of its code runs.
     webconfig.protect_home(home)
     item = extensions.load_project(Path(args.dev_extension))
-    # Not LOVIA_DB, which names the history of the servers this one is not.
-    db_path = Path(args.db).expanduser() if args.db else home / _DEV / "lovia.db"
     shown = webconfig.display_path
     notes.append(
         f"extension {item.id} {item.version}, from source: {shown(Path(item.source))}"

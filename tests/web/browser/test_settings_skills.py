@@ -403,9 +403,11 @@ def test_an_extensions_skills_come_last_under_its_name_without_remove(
     dirs: Dirs,
 ) -> None:
     # Installed by hand, as pip install --target would leave it.
-    site_dir = tmp_path / "home" / "extensions" / "reports" / "site"
+    directory = tmp_path / "home" / "extensions" / "reports"
+    site_dir = directory / "site-1"
     package = site_dir / "ext_reports"
     package.mkdir(parents=True)
+    (directory / "extension.json").write_text('{"site": "site-1"}')
     (package / "__init__.py").write_text(EXTENSION)
     (package / "skills").mkdir()
     skill(package / "skills", "notes", "The extension's notes.")

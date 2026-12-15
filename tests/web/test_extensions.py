@@ -669,7 +669,7 @@ def skilled(
     _skill(proj / ".agents" / "skills" / "deploy", "deploy", "project deploy")
     write_config(home=serve.home, skills={"dirs": [str(shared)]})
     directory = _place(serve.home, "reports", SKILLED.format(skills="'skills'"))
-    skills = directory / "site" / "ext_reports" / "skills"
+    skills = directory / PLACED / "ext_reports" / "skills"
     _skill(skills / "review", "review", "extension review")
     _skill(skills / "deploy", "deploy", "extension deploy")
     report = _skill(skills / "report", "report", "monthly report")
@@ -775,7 +775,10 @@ def test_a_single_module_extension_has_no_package_to_ship_skills_in(
     serve: Any,
 ) -> None:
     # Its directory is the site's, its dependencies beside it.
-    site = serve.home / "extensions" / "lone" / "site"
+    directory = serve.home / "extensions" / "lone"
+    site = directory / PLACED
+    site.mkdir(parents=True)
+    (directory / "extension.json").write_text(json.dumps({"site": PLACED}), "utf-8")
     _skill(site / "dependency" / "skills" / "borrowed", "borrowed", "not its own")
     (site / "ext_lone.py").write_text(
         SKILLED.format(skills="'dependency/skills'"), "utf-8"

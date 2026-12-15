@@ -1728,12 +1728,6 @@ body.lv-view-open #files-btn {
   animation: lv-spin 1s linear infinite;
   pointer-events: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .lv-scroll-bottom-btn.lv-live::after {
-    border-color: var(--lv-accent);
-    animation: none;
-  }
-}
 
 .lv-transcript {
   min-height: 0;
@@ -4373,13 +4367,6 @@ summary.lv-compaction-line:focus-visible .lv-compaction-what {
     background-position: 0 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .lv-bg-strip[data-tone="running"] .lv-bg-strip-text {
-    animation: none;
-    background: none;
-    color: inherit;
-  }
-}
 .lv-send-queue {
   display: flex;
   flex-direction: column;
@@ -5306,11 +5293,6 @@ details[open] > summary.lv-sched-group-head svg {
     box-shadow: 0 0 0 0 transparent;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .lv-sched-dot.lv-running {
-    animation: none;
-  }
-}
 
 /* -- empty -- */
 .lv-sched-empty {
@@ -6216,12 +6198,6 @@ body.lv-files-resizing {
    local folder's never is. */
 #files-refresh.lv-loading svg {
   animation: lv-spin 0.9s linear 0.3s infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  #files-refresh.lv-loading svg {
-    animation: none;
-    opacity: 0.5;
-  }
 }
 
 /* ---- Background tab: tasks and commands (background.js) ---- */
@@ -7212,12 +7188,6 @@ body.lv-files-resizing {
 .lv-plan-list.lv-live .lv-plan-item.lv-in_progress .lv-plan-mark svg {
   animation: lv-spin 1.2s linear infinite;
 }
-@media (prefers-reduced-motion: reduce) {
-  .lv-plan-line .lv-plan-mark svg,
-  .lv-plan-list .lv-plan-mark svg {
-    animation: none;
-  }
-}
 .lv-plan-item.lv-completed .lv-plan-mark,
 .lv-plan.lv-done .lv-plan-line .lv-plan-mark {
   color: var(--lv-ok);
@@ -7495,14 +7465,24 @@ body > .lv-toast-container {
 }
 
 /* ---- Reduced motion ---------------------------------------------------------------------------------- */
+/* Motion that only decorates — transitions, a turn, menu or dialog easing in —
+   gives way to the system's "reduce motion" (Windows' "Show animations" off,
+   among others). What says work is still going — spinners, pulses, shimmer,
+   the streaming caret — keeps moving: stopped, it reads as stuck. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .lv-turn,
+  .lv-popup-menu,
+  .lv-empty-state,
+  .lv-awaiting,
+  .lv-mermaid-lightbox,
+  dialog.lv-custom-dialog {
+    animation: none;
   }
 }
 
@@ -8311,7 +8291,9 @@ body > .lv-toast-container {
 }
 /* A message's heading over the chat's files it last changed: a section label
    (its words, dimmed, and when it began), not a file — a row of the list, so
-   the arrows reach it. The chevron at its end says whether it is folded. */
+   the arrows reach it. The chevron before its words says whether it is
+   folded: one mark per heading that does something, not an icon repeated
+   down the list. */
 .lv-files-msg {
   gap: 7px;
   color: var(--lv-muted);
@@ -8319,13 +8301,9 @@ body > .lv-toast-container {
 .lv-files-msg:hover {
   color: var(--lv-ink-2);
 }
-.lv-files-msg-icon,
 .lv-files-msg-fold {
   flex-shrink: 0;
   color: var(--lv-muted-2);
-}
-.lv-files-msg-fold {
-  margin-left: -3px;
   transition: transform var(--lv-t-fast) var(--lv-ease);
 }
 .lv-files-msg[aria-expanded="false"] .lv-files-msg-fold {
@@ -8347,7 +8325,7 @@ body > .lv-toast-container {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* Its files, in under it, right of a guide line down from its icon; their
+/* Its files, in under it, right of a guide line down from its chevron; their
    names a step darker than its words: the files are what the list is for. */
 .lv-file-row.lv-in-group {
   width: calc(100% - 22px);
@@ -8356,7 +8334,7 @@ body > .lv-toast-container {
 .lv-file-row.lv-in-group::after {
   content: "";
   position: absolute;
-  left: -8px; /* under the heading's icon */
+  left: -8px; /* under the heading's chevron */
   inset-block: 0;
   width: 1px;
   background: var(--lv-border);
@@ -9604,11 +9582,6 @@ body > .lv-toast-container {
 @keyframes lv-mcp-pulse {
   50% {
     opacity: 0.25;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lv-mcp-status-testing .lv-mcp-dot {
-    animation: none;
   }
 }
 .lv-mcp-when {

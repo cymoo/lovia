@@ -201,7 +201,7 @@ class ChatUI:
 
 - **把内置 CSS 包进 `@layer lovia { ... }`。** 不在任何 layer 里的用户样式天然优先，不管内置选择器的优先级多高，用户都不需要 `!important`。cascade layers 自 2022 年起已被主流浏览器全部支持。
 
-  反过来，layer 里带 `!important` 的规则会压过 layer 外带 `!important` 的规则。内置 CSS 里只有 6 处 `!important`：`.hidden`、手机布局下隐藏展开按钮，以及 reduced-motion。它们本来就应该总是生效，所以这个副作用正好合适。
+  反过来，layer 里带 `!important` 的规则会压过 layer 外带 `!important` 的规则。内置 CSS 里只有 4 处 `!important`：`.hidden`、手机布局下隐藏展开按钮，以及 reduced-motion。它们本来就应该总是生效，所以这个副作用正好合适。
 - **token 参考表写进文档**，由测试对照 `styles.css` 顶部，防止文档和实现脱节。
 - **文档提醒**：想让深浅主题用不同的值，要分别写在 `[data-theme="light"]` 和 `[data-theme="dark"]` 下。直接写在 `:root` 上的值，两个主题都会被覆盖（今天也是这样，不是本方案引入的问题）。
 - **`styles=`** 在内置样式之后加载。

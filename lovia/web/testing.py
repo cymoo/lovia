@@ -50,6 +50,16 @@ from .config.runtime import _TRUST_ENV, models_from
 from .default import default_app
 from .extensions import Extensions, _Loaded
 
+# Whether a server is running: sse-starlette's exit flag, which stopping one
+# sets, is the whole process's.
+_serving = False
+
+
+def _done() -> None:
+    global _serving
+    _serving = False
+
+
 _HINTS = {
     "load": "its module or factory raised, or returned no Extension",
     "customize": "customize must return agent.clone(...) under the name it was given",
@@ -98,9 +108,19 @@ async def serve_extension(
 
     An extension that fails to load, mount, customize the assistant or
     enter its lifespan raises :class:`~lovia.exceptions.UserError` here,
-    with the failure chained. One server per process at a time.
+    with the failure chained. One server per process at a time: a second
+    one entered while the first runs raises.
     """
+    global _serving
+    if _serving:
+        raise UserError(
+            "a serve_extension() server is already running in this process",
+            hint="leave the first block before entering another; run tests "
+            "that need two at once in separate processes",
+        )
+    _serving = True
     async with AsyncExitStack() as stack:
+        stack.callback(_done)
         base = _root(root, stack)
         home, workspace = base / "home", base / "workspace"
         workspace.mkdir(parents=True, exist_ok=True)
@@ -110,8 +130,11 @@ async def serve_extension(
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         stack.callback(sock.close)
         # Bound before anything is built: ctx.api knows the address, and no
-        # other process can take the port meanwhile.
+        # other process can take the port meanwhile. Listening too, so what
+        # the lifespan connects before uvicorn serves waits in the backlog
+        # instead of being refused (and missing the first events).
         sock.bind(("127.0.0.1", 0))
+        sock.listen()
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
         token = token or secrets.token_urlsafe(24)
         extensions = Extensions(home, base_url=url, token=token, online=False)

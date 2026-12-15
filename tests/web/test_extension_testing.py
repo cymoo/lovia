@@ -20,7 +20,7 @@ pytest.importorskip("uvicorn")
 from lovia.exceptions import UserError  # noqa: E402
 from lovia.testing import ScriptedProvider, call, text  # noqa: E402
 from lovia.transcript import ToolResultEntry  # noqa: E402
-from lovia.web.extensions import _read_project  # noqa: E402
+from lovia.web.extensions import Extensions, _read_project  # noqa: E402
 from lovia.web.testing import serve_extension  # noqa: E402
 
 PROJECTS = Path(__file__).parent / "extension_projects"
@@ -134,6 +134,32 @@ async def test_the_client_is_signed_in_and_others_are_not(tmp_path: Path) -> Non
             ).status_code == 200
 
 
+async def test_the_lifespan_sees_the_first_runs_events(tmp_path: Path) -> None:
+    # The lifespan connects to /api/events before uvicorn serves: the port
+    # already takes it, so a chat sent at once is one it hears of.
+    model = ScriptedProvider([text("ok")])
+    async with serve_extension(NOTES, model=model, root=tmp_path) as web:
+        assert (web.data / "accepting").read_text("utf-8") == "yes"
+        await web.client.post("/api/chat", json={"message": "a"})
+
+        async def finished() -> bool:
+            seen = (await web.client.get("/ext/notes/seen")).json()
+            return "run_finished" in seen
+
+        await _until(finished)
+
+
+async def test_one_server_at_a_time(tmp_path: Path) -> None:
+    async with serve_extension(NOTES, root=tmp_path / "a") as web:
+        with pytest.raises(UserError, match="already running"):
+            async with serve_extension(NOTES, root=tmp_path / "b"):
+                pass
+        # The refusal left the first one serving.
+        assert (await web.client.get("/ext/notes/notes")).status_code == 200
+    async with serve_extension(NOTES, root=tmp_path / "b") as web:
+        assert (await web.client.get("/ext/notes/notes")).status_code == 200
+
+
 async def test_entering_the_same_root_again_is_a_restart(tmp_path: Path) -> None:
     first = ScriptedProvider([call("notes_add", {"text": "one"}), text("ok")])
     async with serve_extension(NOTES, model=first, root=tmp_path) as web:
@@ -235,6 +261,10 @@ async def test_a_settings_save_builds_no_real_provider(
 
     monkeypatch.setattr(models, "provider_from_string", real)
     monkeypatch.setattr(builder, "provider_from_string", real)
+    retired: list[object] = []
+    monkeypatch.setattr(
+        models.ModelRuntime, "_retire", lambda _self, p: retired.append(p)
+    )
     model = ScriptedProvider([text("from the other")])
     async with serve_extension(NOTES, model=model, root=tmp_path) as web:
         res = await web.client.post(
@@ -251,6 +281,10 @@ async def test_a_settings_save_builds_no_real_provider(
         )
         assert res.status_code == 200, res.text
         assert res.json()["output"] == "from the other"
+        # The chat's own model is the served one: the next save keeps it.
+        res = await web.client.put("/api/config/roles", json={"aux": None})
+        assert res.status_code == 200, res.text
+    assert model not in retired
 
 
 async def test_nothing_goes_past_loopback(
@@ -361,6 +395,9 @@ def test_a_project_is_read_without_importing_it(tmp_path: Path) -> None:
         ),
         (f'[project]\nname = "x"\nversion = "1"\n{_ENTRY}lovia-x = "p:f"\n', "id"),
         (f'[project]\nname = "x"\nversion = "1"\n{_ENTRY}x = "nowhere:f"\n', "src/"),
+        (f'[project]\nname = "x"\nversion = "1"\n{_ENTRY}x = "lovia x"\n', "entry"),
+        (f'[project]\nname = "x"\nversion = "1"\n{_ENTRY}x = ""\n', "entry"),
+        (f'[project]\nname = "x"\nversion = "1"\n{_ENTRY}x = "pkg"\n', "entry"),
         ("not toml [", "cannot read"),
     ],
 )
@@ -395,3 +432,9 @@ async def test_another_copy_of_the_package_is_refused_before_import(
             pass
     assert str(other) in str(caught.value)
     assert "lovia_twin" not in sys.modules
+    # Refused, the project's source is not left on sys.path.
+    path = list(sys.path)
+    extensions = Extensions(tmp_path / "home", base_url="http://127.0.0.1:9")
+    with pytest.raises(UserError, match="would be imported from"):
+        extensions.load_project(project)
+    assert sys.path == path

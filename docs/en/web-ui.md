@@ -681,7 +681,9 @@ async def test_a_note_is_kept(tmp_path: Path) -> None:
 - **The project, from source.** The package is imported from `src/` or from
   beside `pyproject.toml`, which names it, its version and its one entry
   point. Another copy of it that would be imported instead (an earlier
-  install, say) stops the test before any of its code runs.
+  install, say) stops the test before any of its code runs. So does a
+  namespace package (no `__init__.py`) when another part of it is installed
+  elsewhere.
 - **One model for every call.** `model` answers the assistant, a chat that
   picks another model, and `ctx.model()`. Chats get no generated title, so
   every turn of the script is the chat's. Without `model`, a run fails at its
@@ -698,7 +700,8 @@ async def test_a_note_is_kept(tmp_path: Path) -> None:
 - **Failures raise.** An extension that doesn't load, mount, customize the
   assistant or enter its lifespan raises `UserError` on entry, naming the
   stage, with the cause chained.
-- One such server per process at a time. `unittest.IsolatedAsyncioTestCase`
+- One such server per process at a time: entering a second while one runs
+  raises `UserError`. `unittest.IsolatedAsyncioTestCase`
   runs it as well as pytest does.
 
 ### In an app of your own

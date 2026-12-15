@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -68,6 +69,14 @@ def extension(ctx: ExtensionContext) -> Extension:
         starts = ctx.data / "starts"
         count = int(starts.read_text("utf-8")) if starts.exists() else 0
         starts.write_text(str(count + 1), "utf-8")
+        # Whether the server's port takes a connection yet, this start.
+        url = ctx.api.base_url
+        try:
+            socket.create_connection((url.host, url.port), timeout=1).close()
+            accepting = "yes"
+        except OSError:
+            accepting = "no"
+        (ctx.data / "accepting").write_text(accepting, "utf-8")
 
         async def follow() -> None:
             async for name, _data in ctx.events(retry=0.1):

@@ -86,6 +86,8 @@ _REMOVED = ".removed"
 _LEGACY = "site"
 #: Beside ``extensions/`` in a home: the data of each loaded from source.
 _DEV = "dev-extensions"
+#: An entry point's value: ``package.module:function``.
+_ENTRY = re.compile(r"\w+(?:\.\w+)*\s*:\s*\w+(?:\.\w+)*")
 _TIMEOUT = 600.0
 _GITHUB = re.compile(
     r"https://github\.com/(?P<repo>[\w.-]+/[\w.-]+?)(?:\.git)?"
@@ -474,6 +476,11 @@ def _read_project(directory: Path) -> _Project:
         )
     name, value = found[0]
     _check_id(name)
+    if not _ENTRY.fullmatch(value.strip()):
+        raise UserError(
+            f"not an entry point: {name} = {value!r} in {path}",
+            hint='name the function as "package.module:function"',
+        )
     entry_point = EntryPoint(name=name, value=value.strip(), group=GROUP)
     top = entry_point.module.split(".")[0]
     for source in (directory / "src", directory):
@@ -498,7 +505,8 @@ def _from_source(project: _Project) -> None:
     """Make ``project``'s package importable from its source and nowhere
     else — checked before any of its code runs. Its directory goes last on
     ``sys.path``, like an install's: what lovia runs on wins."""
-    if str(project.source) not in sys.path:
+    added = str(project.source) not in sys.path
+    if added:
         sys.path.append(str(project.source))
     importlib.invalidate_caches()
     top = project.package
@@ -514,6 +522,8 @@ def _from_source(project: _Project) -> None:
         p for p in places if not Path(p).resolve().is_relative_to(project.source)
     ]
     if not places or elsewhere:
+        if added:
+            sys.path.remove(str(project.source))
         where = f"from {elsewhere[0]}" if elsewhere else "from elsewhere"
         raise UserError(
             f"{top} would be imported {where}, not from {project.source}",

@@ -363,9 +363,12 @@ class ModelRuntime:
                     retired.add(id(agent.model))
                     self._retire(agent.model)
             # Chats on their own model: built for the configuration that
-            # was, so the next run builds anew.
+            # was, so the next run builds anew — unless one is still served
+            # (a factory may hand back the same instance for every profile).
             for provider, _vision in self._chat_models.values():
-                self._retire(provider)
+                if id(provider) not in served | retired:
+                    retired.add(id(provider))
+                    self._retire(provider)
             self._chat_models.clear()
             # The aux provider only ever serves transient title calls, which no supervisor entry holds — the retire grace
             # period is what covers one caught mid-swap. A provider factory

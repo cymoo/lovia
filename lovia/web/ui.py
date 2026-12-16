@@ -280,6 +280,12 @@ def build_ui_router(ui: ChatUI, *, title: str) -> APIRouter:
         # upgrade, instead of a heuristically-cached shell pointing at the old,
         # now-404 prefix.
         response.headers["Cache-Control"] = "no-cache"
+        # A page that needs no credentials (serve() on loopback, app.py's
+        # _Serving.local_hosts) is not framed by another site: one could
+        # steer clicks onto its approve buttons.
+        serving = getattr(request.app.state, "lovia_serving", None)
+        if getattr(serving, "local_hosts", None) is not None:
+            response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
         return response
 
     return router

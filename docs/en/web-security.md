@@ -46,12 +46,14 @@ Nor does it answer another site's page. A page can make the browser send
 requests no CORS preflight stops — a POST without a body (stop a run, run a
 schedule now), a form upload — and the browser names the page in the
 `Origin` header. A request whose `Origin` is not this server's own address
-(scheme, host and port), nor a name below or one of the
+(host and port), nor a name below or one of the
 [`cors_origins`](web-server.md#create_app-and-serve), gets the same 403 before
 its body is read. That covers a page served from another port of this
 machine too (`http://localhost:3000`). `curl`, scripts and extensions'
 `ctx.api` send no `Origin` and are not affected. Reading an answer was never
-possible: the server sends no CORS headers.
+possible: the server sends no CORS headers. Nor can another site frame the
+page (`Content-Security-Policy: frame-ancestors 'self'`) and steer your
+clicks onto its buttons.
 
 A reverse proxy that forwards the public `Host` (Caddy by default, nginx with
 `proxy_set_header Host $host`) is told apart from such a page by naming what

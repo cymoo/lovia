@@ -32,9 +32,10 @@ API 不会在非回环地址上匿名开放。
 
 别的网站的页面它也不应答。网页能让浏览器发出不经 CORS 预检的请求——没有请求体的 POST（停止运行、
 立即执行定时任务）、表单上传——而浏览器会在 `Origin` 头里写明是哪个页面。`Origin` 既不是本服务自己的地址
-（协议、主机和端口），也不是下面声明的名字或 [`cors_origins`](web-server.md#create_app-与-serve) 之一的请求，
+（主机和端口），也不是下面声明的名字或 [`cors_origins`](web-server.md#create_app-与-serve) 之一的请求，
 同样在读取请求体之前得到 403。本机其他端口上的页面（`http://localhost:3000`）也在其中。`curl`、脚本和扩展的
-`ctx.api` 不发送 `Origin`，不受影响。读取应答本来就做不到：服务不发送 CORS 响应头。
+`ctx.api` 不发送 `Origin`，不受影响。读取应答本来就做不到：服务不发送 CORS 响应头。别的网站也不能把页面
+嵌进自己的框架里、诱导你点它的按钮（`Content-Security-Policy: frame-ancestors 'self'`）。
 
 转发公网 `Host` 的反向代理（Caddy 默认如此，nginx 配了 `proxy_set_header Host $host`
 时也是）要和这种网页区分开，只需声明它转发时用的名字——域名或 IP 都行，可重复：

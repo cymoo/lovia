@@ -472,6 +472,25 @@ def test_serve_lets_in_the_pages_a_proxy_and_cors_name(
     for origin in ("https://evil.example", "http://localhost:5174"):
         res = client.get("/api/agents", headers={"origin": origin})
         assert res.status_code == 403, origin
+    # The browser can read what it is let in to: CORS names the same origin.
+    res = client.get("/api/agents", headers={"origin": "http://localhost:5173"})
+    assert res.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_a_page_with_no_credentials_is_not_framed_by_another_site(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another site could frame it and steer clicks onto its approve buttons."""
+    from lovia.web import serve
+
+    captured = _fake_uvicorn(monkeypatch)
+    serve(_app())
+    page = TestClient(captured["app"], base_url="http://127.0.0.1:8000").get("/")
+    assert page.headers["content-security-policy"] == "frame-ancestors 'self'"
+    serve(_app(token=TOKEN))  # its own: an embedder may frame it
+    page = TestClient(captured["app"], base_url="http://127.0.0.1:8000").get("/")
+    assert "content-security-policy" not in page.headers
+    assert "content-security-policy" not in TestClient(_app()).get("/").headers
 
 
 async def test_a_foreign_pages_request_body_is_not_read(
@@ -582,9 +601,10 @@ def test_serve_custom_auth_suppresses_generation(
 
 
 def test_is_loopback() -> None:
-    for host in ("127.0.0.1", "127.1.2.3", "localhost", "::1"):
+    for host in ("127.0.0.1", "127.1.2.3", "localhost", "::1", "[::1]"):
         assert is_loopback(host)
-    for host in ("0.0.0.0", "::", "192.168.1.10", "example.com"):
+    # A name starting "127." may resolve anywhere.
+    for host in ("0.0.0.0", "::", "192.168.1.10", "example.com", "127.example.com"):
         assert not is_loopback(host)
 
 

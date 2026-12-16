@@ -42,8 +42,14 @@ TOKEN_COOKIE = "lovia_token"
 
 
 def is_loopback(host: str) -> bool:
-    """True for loopback binds. NB: "0.0.0.0" / "::" are wildcards, not loopback."""
-    return host in {"127.0.0.1", "localhost", "::1"} or host.startswith("127.")
+    """True for loopback binds. NB: "0.0.0.0" / "::" are wildcards, not loopback.
+    A name is ``localhost`` alone: ``127.example.com`` may resolve anywhere."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
 
 
 def is_local_name(value: str | None) -> bool:
@@ -86,7 +92,9 @@ def origin_allowed(
     """Whether a request's ``Origin`` is a page of this server: the ``Host``
     the request was sent to, a name the deployer declared its own (``names``,
     as :func:`host_allowed` takes), or an origin it lets in (``origins``,
-    ``create_app(cors_origins=...)``). ``Origin: null`` is none of them."""
+    ``create_app(cors_origins=...)``). ``Origin: null`` is none of them.
+    The scheme is not compared: a TLS proxy here sends ``https`` pages to
+    an ``http`` listener."""
     if "*" in origins or origin.rstrip("/") in origins:
         return True
     try:

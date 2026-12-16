@@ -645,12 +645,14 @@ def create_app(
         openapi_url="/api/openapi.json",
     )
     _document_streams(app)
-    if cors_origins:
+    # One spelling for both readers: a browser's Origin has no trailing slash.
+    cors = [origin.rstrip("/") for origin in cors_origins or ()]
+    if cors:
         from fastapi.middleware.cors import CORSMiddleware
 
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=list(cors_origins),
+            allow_origins=cors,
             allow_methods=["*"],
             allow_headers=["*"],
         )
@@ -679,7 +681,7 @@ def create_app(
     serving = _Serving(
         token=token,
         guarded=guard is not None,
-        cors_origins=frozenset(o.rstrip("/") for o in cors_origins or ()),
+        cors_origins=frozenset(cors),
     )
 
     async def local_host(request: Request) -> None:

@@ -166,6 +166,9 @@ export const ZH = {
   'toast.signedOut': '未登录，或登录已过期',
   // ---- auth
   'auth.tokenPrompt': '此服务器需要访问令牌（见服务器启动日志）：',
+  'pair.title': '这个浏览器还没有配对',
+  'pair.body': '在已配对的浏览器里打开 设置 → 通用 → 配对另一个浏览器。',
+  'pair.none': '一个也没有？删除 lovia 主目录（~/.lovia）里的 web-pairings-*.json 后重启。',
   // ---- chat body
   'chat.thinking': '思考中…',
   'chat.thought': '已思考 {s} 秒',
@@ -785,6 +788,9 @@ export const ZH = {
   'settings.soundHint': '没在看的运行结束或等你处理时',
   'settings.notifDenied': '浏览器已拒绝通知权限——请在浏览器设置中开启',
   'settings.sound': '提示音',
+  'settings.pairBrowser': '配对另一个浏览器',
+  'settings.pairBrowserHint': '一次性链接，5 分钟内有效',
+  'settings.pairBrowserButton': '获取链接',
   'settings.reloadNote': '语言更改将在刷新后生效。',
   'settings.tabGeneral': '通用',
   'settings.tabAppearance': '外观',

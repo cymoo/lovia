@@ -9,6 +9,8 @@ only ``pytest`` and ``playwright``.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -24,6 +26,27 @@ sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
 REPO = Path(__file__).resolve().parents[3]
+
+# A lovia server on loopback without a token answers paired browsers alone,
+# and a test's opens none to pair (test_pairing.py pairs through a link). So
+# every home a server is started with — its `--home`, and the `~/.lovia` of
+# the HOME it runs under — holds this browser as paired already, the way
+# lovia/web/pairing.py records it, and every page and request of a test is
+# that browser: the local app, desktop actions too.
+SECRET = "browser-tests-secret"  # what the page keeps in localStorage
+AUTH = {"Authorization": f"Bearer {SECRET}"}
+
+
+def _pair_home(home: Path, port: int) -> None:
+    def digest(secret: str) -> str:
+        return hashlib.sha256(secret.encode()).hexdigest()
+
+    cookie = digest(f"lovia-pairing-cookie\0{SECRET}")  # pairing.py's _cookie_of
+    record = {"session": digest(SECRET), "cookie": digest(cookie)}
+    home.mkdir(parents=True, exist_ok=True)
+    (home / f"web-pairings-127.0.0.1-{port}.json").write_text(  # pairings_path's
+        json.dumps({"version": 1, "browsers": [record]})
+    )
 
 
 def server_python() -> str:
@@ -46,9 +69,16 @@ def serving(command: Callable[[int], list[str]], cwd: Path) -> Iterator[str]:
     # None of the developer's own setup (LOVIA_DB, LOVIA_APP, a token…): the
     # server must open the seeded files and nothing else.
     env = {k: v for k, v in os.environ.items() if not k.startswith("LOVIA_")}
+    # Nor its ~/.lovia: an app serve() runs keeps its browsers there.
+    user = cwd / "user-home"
+    env.update(HOME=str(user), USERPROFILE=str(user), LOVIA_WEB_NO_OPEN="1")
+    _pair_home(user / ".lovia", port)
+    args = command(port)
+    if "--home" in args:
+        _pair_home(cwd / args[args.index("--home") + 1], port)
     with log.open("wb") as out:
         proc = subprocess.Popen(
-            [server_python(), *command(port)],
+            [server_python(), *args],
             cwd=cwd,
             env={**env, "BROWSER": "true", "PYTHONUNBUFFERED": "1"},
             stdout=out,
@@ -71,6 +101,28 @@ def serving(command: Callable[[int], list[str]], cwd: Path) -> Iterator[str]:
         proc.wait(timeout=10)
 
 
+def authorized(chromium: Any) -> Any:
+    """``chromium``, whose every context is the paired browser: its pages
+    hold :data:`SECRET`, and every request sends it — the event stream and
+    images too, which a real browser's cookie carries."""
+    made = chromium.new_context
+
+    def new_context(**options: Any) -> Any:
+        options["extra_http_headers"] = {
+            **AUTH,
+            **(options.get("extra_http_headers") or {}),
+        }
+        context = made(**options)
+        context.add_init_script(
+            f"try {{ localStorage.setItem('lovia.pairing:', {json.dumps(SECRET)}) }}"
+            " catch {}"  # about:blank has no storage
+        )
+        return context
+
+    chromium.new_context = new_context
+    return chromium
+
+
 @pytest.fixture(scope="module")
 def browser() -> Iterator[Any]:
     with sync_api.sync_playwright() as pw:
@@ -80,7 +132,7 @@ def browser() -> Iterator[Any]:
             if os.environ.get("CI"):
                 raise  # the job that installs Chromium must find it
             pytest.skip(f"Chromium is not installed for playwright: {exc}")
-        yield chromium
+        yield authorized(chromium)
         chromium.close()
 
 

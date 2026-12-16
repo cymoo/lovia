@@ -189,37 +189,75 @@ DANGEROUS_COMMANDS: tuple[CommandRule, ...] = DANGEROUS_COMMANDS_COMMON + (
 )
 """Commands with no legitimate agent use: denied under every preset."""
 
-CREDENTIAL_PATHS: tuple[PathRule, ...] = tuple(
-    PathRule(p, "deny", reason="Credential store.")
-    for p in (
-        "~/.ssh",
-        "~/.aws",
-        "~/.gnupg",
-        "~/.netrc",
-        "~/.config/gh",
-        # lovia's own settings hold the model API keys (`lovia web`).
-        "~/.lovia/config.*",
-        # A process's environment, the host's included: the keys the shell
-        # tool's scrubbed environment keeps from the model.
-        "/proc/*/environ",
-        "*.pem",
-        "id_rsa*",
+CREDENTIAL_PATHS: tuple[PathRule, ...] = (
+    tuple(
+        PathRule(p, "deny", reason="Credential store.")
+        for p in (
+            "~/.ssh",
+            "~/.aws",
+            "~/.gnupg",
+            "~/.netrc",
+            "~/.config/gh",
+            # lovia's own settings hold the model API keys (`lovia web`).
+            "~/.lovia/config.*",
+            # The browsers it answers (lovia/web/pairing.py): a record written
+            # there pairs a browser of the writer's own.
+            "~/.lovia/web-pairings-*",
+            # A process's environment, the host's included: the keys the shell
+            # tool's scrubbed environment keeps from the model.
+            "/proc/*/environ",
+            "*.pem",
+            "id_rsa*",
+        )
     )
-) + tuple(
-    PathRule(
-        p,
-        "deny",
-        reason=(
-            "lovia web's extensions: code lovia runs as itself, and data that "
-            "holds their tokens and keys."
-        ),
+    + tuple(
+        PathRule(
+            p,
+            "deny",
+            reason=(
+                "lovia web's extensions: code lovia runs as itself, and data that "
+                "holds their tokens and keys."
+            ),
+        )
+        # The whole tree, not only data/: installs, earlier versions and an
+        # install's leftovers live beside it.
+        for p in ("~/.lovia/extensions", "~/.lovia/dev-extensions")
     )
-    # The whole tree, not only data/: installs, earlier versions and an
-    # install's leftovers live beside it.
-    for p in ("~/.lovia/extensions", "~/.lovia/dev-extensions")
+    + tuple(
+        PathRule(
+            p,
+            "deny",
+            reason="Holds your browsers' sign-ins and lovia's pairing secret.",
+        )
+        # Where the common browsers keep their profiles: macOS, Linux, Windows.
+        for p in (
+            *(
+                f"~/Library/Application Support/{name}"
+                for name in (
+                    "Google/Chrome",
+                    "Chromium",
+                    "BraveSoftware",
+                    "Microsoft Edge",
+                    "Arc",
+                    "Firefox",
+                )
+            ),
+            "~/Library/Safari",
+            "~/Library/Containers/com.apple.Safari",
+            "~/.config/google-chrome",
+            "~/.config/chromium",
+            "~/.config/BraveSoftware",
+            "~/.config/microsoft-edge",
+            "~/.mozilla",
+            "~/AppData/Local/Google/Chrome/User Data",
+            "~/AppData/Local/Microsoft/Edge/User Data",
+            "~/AppData/Local/BraveSoftware",
+            "~/AppData/Roaming/Mozilla",
+        )
+    )
 )
-"""Credential stores, and ``lovia web``'s extension trees: neither read nor
-written under any preset."""
+"""Credential stores, ``lovia web``'s extension trees, and the browsers'
+profiles: neither read nor written under any preset."""
 
 PROTECTED_CONFIG: tuple[PathRule, ...] = tuple(
     PathRule(

@@ -98,6 +98,7 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
                 workspace_switch=deps.workspace_switch is not None,
                 originals=originals is not None,
                 restart=deps.restart,
+                pairing=deps.pairing,
             ),
             workspace_modes=_workspace_modes(deps),
             desktop=(

@@ -29,7 +29,7 @@ from typing import Any, Iterator
 
 import pytest
 
-from ._harness import expect, load, serving
+from ._harness import AUTH, expect, load, serving
 
 
 @dataclass
@@ -177,7 +177,7 @@ class Site:
                 self.url + "api/chat",
                 data=json.dumps(body).encode(),
                 method="POST",
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/json", **AUTH},
             )
             try:
                 with urllib.request.urlopen(req, timeout=30) as res:
@@ -190,7 +190,8 @@ class Site:
             time.sleep(0.05)  # setup, not a check: no page is looked at
 
     def get(self, path: str) -> Any:
-        with urllib.request.urlopen(self.url + path.lstrip("/"), timeout=10) as res:
+        req = urllib.request.Request(self.url + path.lstrip("/"), headers=AUTH)
+        with urllib.request.urlopen(req, timeout=10) as res:
             return json.loads(res.read())
 
     def processes(self, chat: str) -> list[dict[str, Any]]:
@@ -202,7 +203,10 @@ class Site:
     def cancel(self, chat: str) -> int:
         """Stop ``chat``'s run, as another tab would."""
         req = urllib.request.Request(
-            f"{self.url}api/chat/cancel?session_id={chat}", data=b"", method="POST"
+            f"{self.url}api/chat/cancel?session_id={chat}",
+            data=b"",
+            method="POST",
+            headers=AUTH,
         )
         with urllib.request.urlopen(req, timeout=10) as res:
             return int(res.status)

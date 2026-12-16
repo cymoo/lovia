@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -486,14 +488,38 @@ def to_webp(page: Any, png: bytes) -> bytes:
     return base64.b64decode(url.split(",", 1)[1])
 
 
-def shoot(url: str, out: Path) -> None:
+def pair_browser(home: Path, port: int) -> tuple[str, str]:
+    """A browser paired already, as lovia/web/pairing.py records it: this
+    server opens no browser to pair. Its page's secret and its cookie."""
+    secret = secrets.token_urlsafe(24)
+
+    def digest(value: str) -> str:
+        return hashlib.sha256(value.encode()).hexdigest()
+
+    cookie = digest(f"lovia-pairing-cookie\0{secret}")  # pairing.py's _cookie_of
+    record = {"session": digest(secret), "cookie": digest(cookie)}
+    (home / f"web-pairings-127.0.0.1-{port}.json").write_text(
+        json.dumps({"version": 1, "browsers": [record]})
+    )
+    return secret, cookie
+
+
+def shoot(url: str, out: Path, port: int, paired: tuple[str, str]) -> None:
     from playwright.sync_api import sync_playwright
 
+    secret, cookie = paired
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        page = browser.new_page(
+        context = browser.new_context(
             viewport=VIEWPORT, device_scale_factor=SCALE, locale="en-US"
         )
+        context.add_cookies(
+            [{"name": f"lovia_session_{port}", "value": cookie, "url": url}]
+        )
+        context.add_init_script(
+            f"localStorage.setItem('lovia.pairing:', {json.dumps(secret)})"
+        )
+        page = context.new_page()
         page.goto(url, wait_until="domcontentloaded")  # SSE never lets the net idle
         page.click("#new-chat")
         page.fill("#prompt", PROMPT)
@@ -590,7 +616,8 @@ def main() -> None:
         log = root / "server.log"
         with log.open("wb") as log_file:
             cmd = [args.python, "-m", "lovia.web", "--port", str(port)]
-            cmd += ["--home", str(home), "--db", str(db), str(ws)]
+            cmd += ["--home", str(home), "--db", str(db), "--no-open", str(ws)]
+            paired = pair_browser(home, port)
             proc = subprocess.Popen(
                 cmd,
                 cwd=root,
@@ -604,7 +631,7 @@ def main() -> None:
                 if not re.search(r"base URL\s+http://127\.0\.0\.1:", log.read_text()):
                     sys.exit(f"server did not load the stub config:\n{log.read_text()}")
                 args.out.mkdir(parents=True, exist_ok=True)
-                shoot(url, args.out)
+                shoot(url, args.out, port, paired)
             finally:
                 proc.terminate()
                 try:

@@ -6,6 +6,20 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.496
+
+lovia 在回环地址上托管、既没有 `token` 也没有 `auth` 的应用——`lovia web`、`lovia web --app`、
+`serve(app)`——不再应答本机上的每个程序，包括 Agent 自己的 shell。浏览器要先配对，见
+[Web 安全](web-security.md#本机上的-lovia-web)。
+
+| 以前 | 现在 |
+| --- | --- |
+| 任何浏览器打开 `http://127.0.0.1:5683` 都能用 | 首次启动会在浏览器里打开一次性配对链接，这个浏览器从此保持配对：直接打开地址或书签即可，重启后也一样。其他浏览器通过设置 → 通用 → 配对另一个浏览器 来配对。加 `--no-open`、设 `LOVIA_WEB_NO_OPEN=1` 或通过 SSH 时改为打印链接 |
+| 脚本或 `curl` 不带凭据调用本地 API | 会得到 `401 pairing_required`。启动服务时设置 `LOVIA_WEB_TOKEN`（或构建应用时传 `token=`），并发送 `Authorization: Bearer <token>`；浏览器这时改为询问这个 token |
+| 输出被重定向（作为服务运行、写入日志文件）时，打开打印的地址就能用 | 这种情况下不打印配对链接：在终端里启动一次来配对浏览器，或设置 token |
+| 扩展的页面脚本用裸 `fetch('/api/…')` 调用 API，或把 API 路由放进 `src` | 改用 `lovia.fetch`：它会带上浏览器的配对。除事件流和 lovia 自己的文件 URL（工作区文件、附件、工具图片、日志）外，每个路由都需要它 |
+| Agent 的文件工具能读浏览器的配置目录（`~/Library/Application Support/Google/Chrome`、`~/.mozilla` 等） | 和凭据存储一样被拒绝 |
+
 ## v0.9.495
 
 `lovia web init-extension DIR` 新建一个独立的扩展项目；扩展在 `host` extra 里声明它运行在哪个 lovia 上。见[新建项目](web-ui.md#新建项目)和[声明需要的 lovia 版本](web-ui.md#声明需要的-lovia-版本)。

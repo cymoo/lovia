@@ -2,7 +2,9 @@
 
 Two modes, both driving the real page in headless Chromium so DOM and layout
 cost are included. Needs ``playwright`` with Chromium (``pip install playwright
-&& playwright install chromium``) and a running ``lovia web``.
+&& playwright install chromium``) and a running ``lovia web`` started with
+``LOVIA_WEB_TOKEN`` set — without a token it answers paired browsers alone —
+whose token the ``--url`` carries (``--url 'http://127.0.0.1:8123/?token=t'``).
 
 ``render`` (default) — per-flush cost of rendering a reply of N KB the way
 ``flushRender``'s forced (end-of-turn) flush does: markdown → sanitize → DOM

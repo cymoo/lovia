@@ -7,6 +7,21 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.496
+
+An app lovia serves on loopback with neither `token` nor `auth` — `lovia
+web`, `lovia web --app`, `serve(app)` — no longer answers every program on
+the machine, the agent's own shell included. Browsers pair; see
+[Web security](web-security.md#lovia-web-on-this-machine).
+
+| Before | Now |
+| --- | --- |
+| `http://127.0.0.1:5683` opened the page in any browser | The first start opens your browser on a one-time pairing link, and that browser stays paired: the plain address and your bookmarks work, across restarts. Another browser pairs through Settings → General → Pair another browser. With `--no-open`, `LOVIA_WEB_NO_OPEN=1` or over SSH the link is printed instead |
+| A script or `curl` called the local API without credentials | It gets `401 pairing_required`. Start the server with `LOVIA_WEB_TOKEN` set (or build the app with `token=`) and send `Authorization: Bearer <token>`; the browser then asks for that token |
+| Started with its output redirected (a service, a log file), the page opened at the printed address | No pairing link is printed there: start it in a terminal once to pair a browser, or set a token |
+| An extension's page script called the API with a bare `fetch('/api/…')`, or put an API route in a `src` | Use `lovia.fetch`: it sends the browser's pairing, which every route needs but the event stream and lovia's own file URLs (workspace files, attachments, tool images, logs) |
+| An agent's file tools read the browsers' profiles (`~/Library/Application Support/Google/Chrome`, `~/.mozilla`, …) | Denied, as credential stores are |
+
 ## v0.9.495
 
 `lovia web init-extension DIR` starts a standalone extension project, and an

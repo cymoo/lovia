@@ -87,8 +87,8 @@ pip install "lovia[web]"
 lovia web
 ```
 
-打开 `http://127.0.0.1:5683`，添加一个模型，它就在你启动的目录里开始干活
-（`lovia web ~/code/app` 可以换一个目录）。
+它会打开你的浏览器（仅首次，并完成配对），添加一个模型，它就在你启动的目录里开始干活
+（`lovia web ~/code/app` 可以换一个目录）。此后直接打开 `http://127.0.0.1:5683` 即可。
 
 ![lovia web 界面](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 

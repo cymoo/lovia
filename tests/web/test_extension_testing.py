@@ -54,13 +54,15 @@ def _fail_at(stage: str) -> Callable[[Path], None]:
     return lambda data: (data / "fail").write_text(stage, "utf-8")
 
 
-# --- docs: web-ui.md's "Testing one" and zh's "测试扩展" show this test ------
+# --- docs: web-writing-extensions.md's "Testing one" shows this test ---------
 
 PROJECT = NOTES
 
 
 async def test_a_note_is_kept(tmp_path: Path) -> None:
-    model = ScriptedProvider([call("notes_add", {"text": "buy milk"}), text("Noted.")])
+    model = ScriptedProvider(
+        [call("notes_add_note", {"text": "buy milk"}), text("Noted.")]
+    )
     async with serve_extension(PROJECT, model=model, root=tmp_path) as web:
         res = await web.client.post("/api/chat", json={"message": "Note: buy milk"})
         assert res.json()["output"] == "Noted."
@@ -73,11 +75,14 @@ async def test_a_note_is_kept(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("page", "heading"),
-    [("en/web-ui.md", "### Testing one"), ("zh/web-ui.md", "### 测试扩展")],
+    [
+        ("en/web-writing-extensions.md", "## Testing one"),
+        ("zh/web-writing-extensions.md", "## 测试扩展"),
+    ],
 )
 def test_the_docs_show_this_code(page: str, heading: str) -> None:
     md = (Path(__file__).parents[2] / "docs" / page).read_text(encoding="utf-8")
-    section = md[md.index(heading) :].split("\n### ", 1)[0]
+    section = re.split(r"\n##+ ", md[md.index(heading) :], maxsplit=1)[0]
     [block] = re.findall(r"```python\n(.*?)```", section, re.S)
     here = Path(__file__).read_text(encoding="utf-8")
     # The test itself, past the imports and where the project is.
@@ -87,7 +92,9 @@ def test_the_docs_show_this_code(page: str, heading: str) -> None:
 async def test_a_chat_calls_the_extensions_tool_and_its_route_reads_it(
     tmp_path: Path,
 ) -> None:
-    model = ScriptedProvider([call("notes_add", {"text": "buy milk"}), text("Noted.")])
+    model = ScriptedProvider(
+        [call("notes_add_note", {"text": "buy milk"}), text("Noted.")]
+    )
     async with serve_extension(NOTES, model=model, root=tmp_path) as web:
         res = await web.client.post("/api/chat", json={"message": "note milk"})
         assert res.status_code == 200, res.text
@@ -164,7 +171,7 @@ async def test_one_server_at_a_time(tmp_path: Path) -> None:
 
 
 async def test_entering_the_same_root_again_is_a_restart(tmp_path: Path) -> None:
-    first = ScriptedProvider([call("notes_add", {"text": "one"}), text("ok")])
+    first = ScriptedProvider([call("notes_add_note", {"text": "one"}), text("ok")])
     async with serve_extension(NOTES, model=first, root=tmp_path) as web:
         res = await web.client.post("/api/chat", json={"message": "a"})
         session = res.json()["session_id"]
@@ -306,7 +313,7 @@ async def test_nothing_goes_past_loopback(
         return resolve(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    model = ScriptedProvider([call("notes_add", {"text": "x"}), text("ok")])
+    model = ScriptedProvider([call("notes_add_note", {"text": "x"}), text("ok")])
     async with serve_extension(NOTES, model=model, root=tmp_path) as web:
         await web.client.post("/api/chat", json={"message": "hi"})
         assert (await web.client.get("/api/extensions/official")).json() == []

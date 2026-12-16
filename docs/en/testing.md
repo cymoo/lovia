@@ -87,7 +87,7 @@ they are.
   see realistic fragmentation.
 - **A `lovia web` extension** — `lovia.web.testing.serve_extension()` runs
   it from its project on a real server with your script; see
-  [Testing one](web-ui.md#testing-one).
+  [Testing one](web-writing-extensions.md#testing-one).
 - **Behavioral quality** ("does it *answer well*?") — canned replies cannot
   show it. Sample the real model several times and score each `RunResult`
   with plain assertions, or with another Agent as the judge.

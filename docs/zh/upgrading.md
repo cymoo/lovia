@@ -22,7 +22,7 @@ lovia 在回环地址上托管、既没有 `token` 也没有 `auth` 的应用—
 
 ## v0.9.495
 
-`lovia web init-extension DIR` 新建一个独立的扩展项目；扩展在 `host` extra 里声明它运行在哪个 lovia 上。见[新建项目](web-ui.md#新建项目)和[声明需要的 lovia 版本](web-ui.md#声明需要的-lovia-版本)。
+`lovia web init-extension DIR` 新建一个独立的扩展项目；扩展在 `host` extra 里声明它运行在哪个 lovia 上。见[新建项目](web-writing-extensions.md#新建项目)和[声明需要的 lovia 版本](web-writing-extensions.md#声明需要的-lovia-版本)。
 
 | 以前 | 现在 |
 | --- | --- |
@@ -32,7 +32,7 @@ lovia 在回环地址上托管、既没有 `token` 也没有 `auth` 的应用—
 
 ## v0.9.494
 
-`customize` 改动了 `lovia web` 每个对话都要重建的部分时，以前会被悄悄丢掉，现在直接拒绝；扩展可以自带技能。见[扩展](web-ui.md#扩展beta)。
+`customize` 改动了 `lovia web` 每个对话都要重建的部分时，以前会被悄悄丢掉，现在直接拒绝；扩展可以自带技能。见[`customize` 能改什么](web-writing-extensions.md#customize-能改什么)。
 
 | 以前 | 现在 |
 | --- | --- |

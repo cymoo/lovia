@@ -74,7 +74,7 @@ assert "回答要简短。" in first_prompt[0].content
   [agent-as-tool](multi-agent.md) 子运行从自己的 agent provider 消费脚本；
   请给每个 agent 自己的 script。
 - **事件消费者 / UI**：脚本化一次运行并迭代 `Runner.stream(...)`；delta 按字符流出，消费者会看到实际的碎片化输出。
-- **`lovia web` 扩展**：`lovia.web.testing.serve_extension()` 从扩展的项目目录起一个真实服务，用你的脚本回答；见[测试扩展](web-ui.md#测试扩展)。
+- **`lovia web` 扩展**：`lovia.web.testing.serve_extension()` 从扩展的项目目录起一个真实服务，用你的脚本回答；见[测试扩展](web-writing-extensions.md#测试扩展)。
 - **行为质量**（“答得好吗？”）：脚本化回复测不出来。对真实模型多次采样，再用普通的
   断言或另一个 Agent 当评审给 `RunResult` 打分。
 - **在线冒烟测试**：加标记，默认跳过，按需运行。本仓库使用 `pytest -m live_provider`，

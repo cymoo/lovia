@@ -363,14 +363,13 @@ def test_the_contract_names_an_extensions_surface_as_documented() -> None:
     }  # fmt: skip
     assert extensions.__all__ == ["Extension", "ExtensionContext"]
 
-    doc = (_ROOT / "docs" / "en" / "web-ui.md").read_text()
-    section = doc[doc.index("## Extensions (beta)") :].split("\n## ")[0]
-    fields = _doc_names("web-ui.md", "## Extensions (beta)", "| Field |", 0)
+    page = "web-writing-extensions.md"
+    doc = (_ROOT / "docs" / "en" / page).read_text()
+    fields = _doc_names(page, "## `Extension`", "| Field |", 0)
     assert fields == set(ext["fields"])
-    told = section[section.index("receives an `ExtensionContext`") :]
-    told = told.split("\n\n")[0]
-    assert all(re.search(rf"`{n}(\(\))?`", told) for n in ext["context"])
-    assert all(f'`("{n}", {{}})`' in section for n in ext["connection_events"])
+    context = _doc_names(page, "## `ExtensionContext`", "| Member |", 0)
+    assert context == set(ext["context"])
+    assert all(f'`("{n}", {{}})`' in doc for n in ext["connection_events"])
     rows = (_ROOT / "docs" / "en" / "stability.md").read_text().splitlines()
     row = next(r for r in rows if r.startswith("| `lovia.web.bridge`"))
     assert set(re.findall(r"`(\w+)`", row.split(" | ")[1])) >= set(ext["bridge"])

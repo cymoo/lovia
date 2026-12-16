@@ -40,6 +40,7 @@ print(agent.run_sync("Why is the sky blue?").output)
 | Compose multiple agents | [Multi-agent](multi-agent.md) | [Plugins](plugins.md) |
 | Build a chat application | [Web UI](web-ui.md) | [Web server](web-server.md) · [HTTP API](http-api.md) |
 | Build my own harness on lovia web | [Build your own harness](web-tutorial.md) | [Three ways in](web-server.md#three-ways-in) · [Customizing the page](web-customizing.md) · [Extending the page](web-extensions.md) · [HTTP API](http-api.md) |
+| Add a page, tools or a chat app to lovia web | [Writing an extension](web-writing-extensions.md) | [Extending the page](web-extensions.md) · [Chat bridges](web-bridges.md) |
 | Test agent behavior | [Testing](testing.md) | [Observability](observability.md) |
 
 ## lovia's tradeoffs

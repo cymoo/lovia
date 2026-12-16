@@ -26,8 +26,8 @@ the machine, the agent's own shell included. Browsers pair; see
 
 `lovia web init-extension DIR` starts a standalone extension project, and an
 extension declares the lovia it runs on in a `host` extra. See
-[Start a project](web-ui.md#start-a-project) and
-[Declare the lovia version](web-ui.md#declare-the-lovia-version).
+[Start a project](web-writing-extensions.md#start-a-project) and
+[Declare the lovia version](web-writing-extensions.md#declare-the-lovia-version).
 
 | Before | Now |
 | --- | --- |
@@ -39,7 +39,7 @@ extension declares the lovia it runs on in a `host` extra. See
 
 A `customize` hook that changed what `lovia web` rebuilds for every chat
 used to be dropped without a word; it is now refused, and an extension can
-ship skills. See [Extensions](web-ui.md#extensions-beta).
+ship skills. See [What `customize` may change](web-writing-extensions.md#what-customize-may-change).
 
 | Before | Now |
 | --- | --- |

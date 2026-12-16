@@ -1,6 +1,6 @@
 # 聊天桥（Beta）
 
-聊天桥让人在聊天应用里和助手对话：Telegram、微信、Slack、飞书、邮件。它是一个[可安装扩展](web-ui.md#扩展beta)：
+聊天桥让人在聊天应用里和助手对话：Telegram、微信、Slack、飞书、邮件。它是一个[可安装扩展](web-writing-extensions.md)：
 在 `lifespan` 里或某条路由上收应用的消息，通过 [HTTP API](http-api.md) 和 lovia 说话。
 
 这件事里有两段每个应用都不一样：收一条消息，以及把要回的内容画出来。中间的部分对所有应用都相同，
@@ -262,6 +262,6 @@ def customize(agent: Agent[Any]) -> Agent[Any]:
 
 ## 延伸阅读
 
-- [扩展](web-ui.md#扩展beta)：安装和编写扩展
+- [编写扩展](web-writing-extensions.md)：聊天桥所在的那个包
 - [HTTP API](http-api.md)：桥调用的接口
 - [lovia-extensions](https://github.com/cymoo/lovia-extensions)：Telegram 和微信的桥

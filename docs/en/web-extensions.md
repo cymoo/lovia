@@ -392,7 +392,7 @@ components need — `html`, `h`, `render`, `Fragment`, `createContext`,
 `createRef`, `createPortal`, and the hooks `useState`, `useReducer`,
 `useEffect`, `useLayoutEffect`, `useRef`, `useMemo`, `useCallback`,
 `useContext`, `useId` — each doing what Preact's does. It works the same in a
-`ChatUI(scripts=)` script and in an [installable extension](web-ui.md#extensions-beta).
+`ChatUI(scripts=)` script and in an [installable extension](web-writing-extensions.md).
 
 ```js
 const { html, render, useState } = lovia.preact;

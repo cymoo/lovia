@@ -488,7 +488,7 @@ def _extensions() -> dict[str, Any]:
 
 def contract() -> dict[str, Any]:
     """The page's public surface (web-customizing.md, web-extensions.md), and
-    an extension's (web-ui.md#extensions-beta)."""
+    an extension's (web-writing-extensions.md)."""
     light, dark = _tokens()
     pages = [_PAGE.read_text(encoding="utf-8")]
     scripts = [p.read_text(encoding="utf-8") for p in sorted(_JS.rglob("*.js"))]

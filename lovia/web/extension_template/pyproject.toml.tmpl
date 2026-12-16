@@ -25,7 +25,9 @@ host = ["lovia[web]>={{lovia}}"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-{{package}} = ["static/*"]
+# The page's files, and skills (Extension(skills=Path(__file__).parent / "skills")),
+# none of them Python: listed, or the wheel leaves them out.
+{{package}} = ["static/*", "skills/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -157,14 +157,48 @@ def test_the_recommended_ask_link_is_outlined_and_only_the_first(
     bg = links.evaluate_all("as => as.map(a => getComputedStyle(a).backgroundColor)")
     assert edge[0] == outline  # a darker outline
     assert bg[0] == bg[1]  # not a filled button
+    arrow = links.evaluate_all(
+        "as => as.map(a => getComputedStyle(a, '::before').content)"
+    )
+    assert arrow == ['"→"', "none", "none"]  # a leading arrow, the first alone
     # A second mark is drawn as the rest.
     assert edge[1] != outline and edge[2] == edge[1]
+    # Tight or loose, a row of chips with no bullets.
+    expect(links.first.locator("xpath=ancestor::ul")).to_have_css("display", "flex")
 
     links.first.click()
     expect(users(page).nth(1).locator(".lv-body")).to_have_text("Run the tests")
     expect(replies(page).nth(1).locator(".lv-body")).to_have_text("Tests pass.")
     idle(page)
     assert "#" not in page.url
+
+
+@pytest.mark.parametrize("gap", ["\n", "\n\n"], ids=["tight", "loose"])
+def test_an_ask_link_among_other_items_is_a_chip_under_them(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+    gap: str,
+) -> None:
+    items = [
+        "- Say so and I'll try again",
+        "- Or run it yourself",
+        "- [Try again](#ask)",
+    ]
+    answer = "It was not approved. You can:\n\n" + gap.join(items) + "\n"
+    word = f"stream-mixed-{len(gap)}"
+    model.script(word, Step(text=answer))
+    open_app(page, site.url)
+    send(page, f"{word}: begin")
+    idle(page)
+    entries = replies(page).first.locator(".lv-body li")
+    expect(entries).to_have_count(3)
+    styles = entries.evaluate_all(
+        "ls => ls.map(l => getComputedStyle(l).listStyleType)"
+    )
+    assert styles == ["disc", "disc", "none"]  # the others keep their bullets
+    expect(entries.first.locator("xpath=..")).to_have_css("display", "block")
+    expect(entries.nth(2).locator("a")).to_have_css("font-size", "13px")
 
 
 def test_a_new_chat_takes_its_row_in_the_sidebar(

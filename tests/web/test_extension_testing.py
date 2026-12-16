@@ -24,6 +24,8 @@ from lovia.transcript import ToolResultEntry  # noqa: E402
 from lovia.web.extensions import Extensions, _read_project  # noqa: E402
 from lovia.web.testing import serve_extension  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("own_imports")
+
 PROJECTS = Path(__file__).parent / "extension_projects"
 NOTES = PROJECTS / "notes"
 FLAT = PROJECTS / "flat"

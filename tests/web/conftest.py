@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -93,6 +94,35 @@ def write_config(fake_home: Path):
         return target
 
     return _write
+
+
+@pytest.fixture
+def own_imports() -> Iterator[None]:
+    """An extension's ``site/`` or project source joins ``sys.path`` for
+    good, and its package ``sys.modules``: neither past the test.
+
+    Only what the original ``sys.path`` could not import goes. A library
+    imported lazily meanwhile (httpcore, at httpx's first request) stays:
+    imported again, its classes would no longer match the references
+    already taken (httpx's exception map)."""
+    path, modules = list(sys.path), set(sys.modules)
+    roots = {Path(p or ".").resolve() for p in path}
+    yield
+    sys.path[:] = path
+    for name in set(sys.modules) - modules:
+        if not _importable_from(roots, name, sys.modules[name]):
+            del sys.modules[name]
+
+
+def _importable_from(roots: set[Path], name: str, module: object) -> bool:
+    where = getattr(module, "__file__", None)
+    if where is not None:
+        file = Path(where).resolve()
+        bases = [file.parent if file.name.startswith("__init__.") else file]
+    else:  # a namespace package's parts; none for a builtin
+        bases = [Path(p).resolve() for p in getattr(module, "__path__", ())]
+    depth = name.count(".")
+    return all(depth < len(b.parents) and b.parents[depth] in roots for b in bases)
 
 
 @pytest.fixture(autouse=True)

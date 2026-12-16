@@ -9,7 +9,7 @@ import os
 import shutil
 import socket
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,14 +31,7 @@ NOTES = PROJECTS / "notes"  # src/ layout
 FLAT = PROJECTS / "flat"
 
 
-@pytest.fixture(autouse=True)
-def _own_imports() -> Iterator[None]:
-    """A project's source joins ``sys.path`` for good: not past a test."""
-    path, modules = list(sys.path), set(sys.modules)
-    yield
-    sys.path[:] = path
-    for name in set(sys.modules) - modules:
-        del sys.modules[name]
+pytestmark = pytest.mark.usefixtures("own_imports")
 
 
 def _free_port() -> int:

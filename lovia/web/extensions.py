@@ -648,6 +648,20 @@ def _site(directory: Path, meta: dict[str, Any]) -> Path | None:
     return directory / site if isinstance(site, str) and site else None
 
 
+def _name_bare_site(directory: Path, meta: dict[str, Any]) -> Path:
+    """An extension lovia before 0.9.465 installed: a bare ``site/`` its
+    ``extension.json`` doesn't name. Name it there, once, so from now on it
+    loads like any other; if the file can't be written, load it anyway."""
+    staged = directory / f"{_META}.tmp"
+    try:
+        staged.write_text(json.dumps({**meta, "site": _SITE}), "utf-8")
+        os.replace(staged, directory / _META)
+    except OSError as exc:
+        staged.unlink(missing_ok=True)
+        log.warning("extension %s: could not name its site/: %s", directory.name, exc)
+    return directory / _SITE
+
+
 def _prune(directory: Path, keep: Path | None) -> None:
     """Delete the site directories an update left behind. One with a file
     still held open stays, maybe in part: nothing loads from it again."""
@@ -782,12 +796,16 @@ class Extensions:
         )
         try:
             site = _site(directory, meta)
+            if site is None and (directory / _SITE).is_dir():
+                site = _name_bare_site(directory, meta)
             if site is None:
                 raise UserError(
-                    f"{directory / _META} names no site directory: installed by "
-                    "lovia before 0.9.465, or by hand",
-                    hint='to keep it as it is, add "site": "site" to that file; '
-                    "or update it in Settings → Extensions, which keeps its data/",
+                    f"{directory} holds no site directory to load",
+                    hint="update it in Settings → Extensions, which installs it "
+                    "again from its source and keeps its data/"
+                    if item.source
+                    else "remove it and install it again from its package "
+                    "(removing deletes its data/)",
                 )
             found = [e for e in _entry_points(site) if e[0].name == name]
             if not found:

@@ -199,7 +199,7 @@ lovia web
 | 为副作用加入审批 | [工具审批](tools.md#工具审批) | [`12_approval.py`](../../examples/12_approval.py) |
 | 添加 Skills、Todo 或 Memory | [插件](plugins.md) | [示例](../../examples/README-zh.md) |
 | 加入重试和成本限制 | [Provider 重试](retries.md) · [预算](budgets.md) | [`14_reliability.py`](../../examples/14_reliability.py) |
-| 不访问网络进行测试 | [测试](testing.md) | [`22_testing.py`](../../examples/22_testing.py) |
+| 不访问网络进行测试 | [测试](testing.md) | [`10_custom_provider.py`](../../examples/10_custom_provider.py) |
 
 ## 可选 Extra
 

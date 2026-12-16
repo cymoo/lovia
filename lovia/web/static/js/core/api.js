@@ -33,69 +33,14 @@ const url = (path) => _base + path;
 /** @returns {string} The mount prefix set by `configureApi` ('' at the root). */
 export const basePath = () => _base;
 
-// A paired browser's session secret (lovia/web/pairing.py): in localStorage,
-// which another port — another origin — can't read, unlike the cookie.
-const pairingKey = () => `lovia.pairing:${_base}`;
-
-/** @returns {string | null} This browser's pairing secret, if it has one. */
-export function pairingSecret() {
-  try {
-    return localStorage.getItem(pairingKey());
-  } catch {
-    return null; // storage blocked
-  }
-}
-
-/** @param {string | null} secret Keep it; null forgets it. */
-export function setPairingSecret(secret) {
-  try {
-    if (secret) localStorage.setItem(pairingKey(), secret);
-    else localStorage.removeItem(pairingKey());
-  } catch {
-    /* storage blocked: the browser stays unpaired */
-  }
-}
-
 /**
- * The page's link that pairs another browser with `code`.
- * @param {string} code
- */
-export const pairingLink = (code) => `${location.origin}${_base}/#pair=${code}`;
-
-/**
- * `url(path)`, refused unless it stays on this page's origin under the mount
- * prefix: `//other.host/x` is an app path to `appPath` but leaves it, and the
- * pairing secret must not go along.
- * @param {string} path
- */
-function ownUrl(path) {
-  const full = url(path);
-  const here = globalThis.location;
-  if (!here) return full; // no page (node tests): nothing to leave
-  const { origin, pathname } = new URL(full, here.href);
-  if (origin !== here.origin || (_base && pathname !== _base && !pathname.startsWith(`${_base}/`))) {
-    throw new TypeError(`not a path of this app: ${path}`);
-  }
-  return full;
-}
-
-/**
- * `fetch` for an app-relative path: the mount prefix added, a paired
- * browser's secret sent, a 401 routed. A path that resolves off this app
- * rejects with a TypeError.
+ * `fetch` for an app-relative path: the mount prefix added, a 401 routed.
  * @param {string} path
  * @param {RequestInit} [init]
  * @returns {Promise<Response>}
  */
 export async function request(path, init) {
-  const target = ownUrl(path);
-  const secret = pairingSecret();
-  if (secret) {
-    const headers = new Headers(init?.headers);
-    if (!headers.has('authorization')) headers.set('authorization', `Bearer ${secret}`);
-    init = { ...init, headers };
-  }
-  const res = await fetch(target, init);
+  const res = await fetch(url(path), init);
   if (res.status === 401 && _onUnauthorized && !_unauthorized) {
     _unauthorized = true;
     _onUnauthorized(await apiError(res.clone()));
@@ -680,9 +625,6 @@ export const api = {
     }).then(_json),
   // Per-directory discovery report (live filesystem scan) for the pane.
   getSkills: () => request('/api/config/skills').then(_json),
-  // Browser pairing, where `features.pairing`: { code, expires_in }, a fresh
-  // one-time code that pairs another browser (its link: `pairingLink`).
-  pairingCode: () => request('/api/pairing/code', { method: 'POST' }).then(_json),
   // Settings → Extensions (experimental; `lovia web` alone). The list is
   // [{ id, version, source, status, error }], or null where the server has
   // no extensions (404). Every change waits for the server's restart.

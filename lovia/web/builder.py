@@ -68,7 +68,6 @@ from .introspection import Introspection
 from .mcp import MCPBook, SettingsMCP
 from .search import search_tool
 from .processes import EXIT_WAKE_NOTE
-from .pairing import PAIRINGS_PREFIX
 from .project_mcp import DECISIONS_FILE, ProjectMCP
 from .run_deps import chat_project
 from .scheduling import Scheduling
@@ -542,19 +541,13 @@ def _home_secrets(deployment: Deployment) -> tuple[str, ...]:
     home, and a ``--home`` elsewhere — inside the workspace, even — is named
     here. The record of which project MCP
     servers are on is the person's decision to make: an agent that could
-    write it would turn its own server on; one that could write the paired
-    browsers' record would pair a browser of its own. The files' earlier
-    versions are what a restore writes back: an agent that could write them
-    would choose what a restore puts there — wherever the database is, since
-    full access writes outside the workspace.
+    write it would turn its own server on. The files' earlier versions are
+    what a restore writes back: an agent that could write them would choose
+    what a restore puts there — wherever the database is, since full access
+    writes outside the workspace.
     """
     home = deployment.home.expanduser()
-    own = [
-        _literal(home / DECISIONS_FILE),
-        # Every listener's paired browsers, and the files a save writes
-        # before the rename.
-        _literal(home / PAIRINGS_PREFIX) + "*",
-    ]
+    own = [_literal(home / DECISIONS_FILE)]
     if deployment.originals is not None:
         own.append(_literal(deployment.originals))
     if home == DEFAULT_HOME.expanduser():

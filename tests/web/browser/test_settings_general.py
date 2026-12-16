@@ -129,7 +129,7 @@ def test_general_shows_this_browsers_rows_then_the_servers_proxy(
     load(page, site.url)
     open_settings(page)
     groups = pane(page).locator(".lv-settings-group")
-    expect(groups).to_have_count(4)
+    expect(groups).to_have_count(3)
     expect(groups.nth(0).locator(".lv-settings-label")).to_have_text(
         ["Language", "Enter key"]
     )
@@ -137,10 +137,6 @@ def test_general_shows_this_browsers_rows_then_the_servers_proxy(
         ["Desktop notifications", "Sound"]
     )
     expect(groups.nth(2).locator(".lv-settings-label")).to_have_text(["System proxy"])
-    # `lovia web` on loopback pairs browsers: this one pairs others.
-    expect(groups.nth(3).locator(".lv-settings-label")).to_have_text(
-        ["Pair another browser"]
-    )
     # Each row says what it is for.
     expect(hint(page, "Language")).to_have_text(
         "Language changes apply after a reload."

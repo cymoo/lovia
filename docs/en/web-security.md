@@ -4,19 +4,56 @@ Who may reach a served app, and what to check before others use it. For
 running it in production — workers, backups, reverse-proxy limits — see
 [Deployment](deployment.md).
 
+> lovia web's authentication keeps out other web sites and other machines,
+> and with a token the machine's other users too. It does not isolate the
+> programs that run as your own OS user, and the agent's own commands are
+> among them. To keep the agent away from the server that runs it, run the
+> agent in Docker or a [remote workspace](workspace.md#remote-workspaces).
+
+## What it keeps out
+
+| Who | Default (loopback, no token) | `--token` / `LOVIA_WEB_TOKEN` | `auth=` |
+| --- | --- | --- | --- |
+| Another machine | Kept out: only loopback is bound, and a non-loopback bind without credentials refuses to start | Kept out | Yours to decide |
+| Another web site in your browser (DNS rebinding, a cross-site POST) | Kept out: the `Host` and `Origin` checks below | Kept out: the token's cookie is `SameSite=Strict` | Yours to decide |
+| Another OS user on this machine | **Not kept out**: anyone on the machine can connect to a loopback port | Kept out. On a shared machine set `LOVIA_WEB_TOKEN`, not `--token`: every user can read a command line in `ps` | Yours to decide |
+| A program running as you, the agent's own shell included | **Not kept out** | **Not kept out**: it can read the command line, `/proc/<pid>/environ` and the browser's cookies | **Not kept out** |
+
+Approval cards and the [workspace modes](workspace.md#modes) are there to
+catch the agent's mistakes. They are features of the product, not a security
+boundary against the agent: a model set on it can reach this server's API
+from its own shell, as any program of yours can. The workspace baseline keeps
+the agent's file tools out of the common browsers' profiles and lovia's own
+secrets, which raises the bar, but like every such rule it can be worked
+around. For real isolation, run the agent's commands elsewhere: in Docker or
+on another machine ([remote workspaces](workspace.md#remote-workspaces)).
+
 ## Authentication
 
-`serve()` is safe by default: an Agent served on a non-loopback host gets a
-generated token, printed once together with a ready `/?token=...` UI link,
-and an app built with neither `token` nor `auth` is refused there. The
-business API is never exposed anonymously on a non-loopback address. On
-loopback such an app answers paired browsers alone (below).
+Loopback binds need no credentials. `serve()` is safe by default beyond that:
+an Agent served on a non-loopback host gets a generated token, printed once
+together with a ready `/?token=...` UI link, and an app built with neither
+`token` nor `auth` is refused there. The business API is never exposed
+anonymously on a non-loopback address.
 
 On loopback with no token, the API answers this machine's own address alone:
 a request whose `Host` is not `localhost`, a loopback address or a
 `*.localhost` name gets a 403 (`local_origin_required`). That is what stops a
 web page whose domain was pointed at `127.0.0.1` (DNS rebinding) from
 starting runs or reading files.
+
+Nor does it answer another site's page. A page can make the browser send
+requests no CORS preflight stops — a POST without a body (stop a run, run a
+schedule now), a form upload — and the browser names the page in the
+`Origin` header. A request whose `Origin` is not this server's own address
+(host and port), nor a name below or one of the
+[`cors_origins`](web-server.md#create_app-and-serve), gets the same 403 before
+its body is read. That covers a page served from another port of this
+machine too (`http://localhost:3000`). `curl`, scripts and extensions'
+`ctx.api` send no `Origin` and are not affected. Reading an answer was never
+possible: the server sends no CORS headers. Nor can another site frame the
+page (`Content-Security-Policy: frame-ancestors 'self'`) and steer your
+clicks onto its buttons.
 
 A reverse proxy that forwards the public `Host` (Caddy by default, nginx with
 `proxy_set_header Host $host`) is told apart from such a page by naming what
@@ -26,10 +63,12 @@ it forwards under — a domain or an address, repeatable:
 serve(app, allowed_hosts=["chat.example.com"])   # or: lovia web --allowed-host chat.example.com
 ```
 
-This is not authentication: anyone who reaches the proxy under that name gets
-in, so the proxy signs people in. An app with a `token` or `auth` is not
-checked at all. The check is `serve()`'s (and `lovia web`'s): an unguarded app
-you run or mount yourself is not checked either, nor paired.
+Name it under nginx's default too (which forwards the upstream's `Host`):
+the browser's `Origin` is still the public name, and the page's changes need
+it. This is not authentication: anyone who reaches the proxy under that name
+gets in, so the proxy signs people in. An app with a `token` or `auth` is not
+checked at all. The checks are `serve()`'s (and `lovia web`'s): an unguarded
+app you run or mount yourself is not checked either.
 
 ```python
 serve(create_app(agent, token="s3cret"), host="0.0.0.0")   # fixed token
@@ -123,65 +162,23 @@ its own middleware and is run as is.
 
 ### lovia web on this machine
 
-The Host check stops a foreign web page, not a program on this machine — and
-the agent's own `shell` is one. So an app lovia serves on loopback with
-neither `token` nor `auth` answers a **paired browser** alone: `lovia web`,
-`lovia web --app module:agent` or `--app module:app`, and `serve(app)`.
+`lovia web` with no token, `lovia web --app`, and `serve(app)` on loopback
+answer any browser at `http://127.0.0.1:5683`, and any script or `curl`
+without credentials. Nothing is asked and nothing is stored: no cookie, no
+pairing. That is the first two rows of the table above, and no more: every
+program you run can call the API too.
 
-- The first start opens this machine's browser on a one-time link,
-  `http://127.0.0.1:5683/#pair=<code>`, good for a minute and one browser:
-  the page hands the code to `POST /auth/pair`, gets two secrets, and the
-  chat opens. From then on the plain address works, a bookmark too, across
-  restarts; a pairing doesn't expire. Every later start opens nothing.
-- It prints the link instead (good for five minutes) with `--no-open` or
-  `LOVIA_WEB_NO_OPEN=1`, over SSH, on a Linux without a display, behind a
-  `--root-path`, under `--reload`, or when no browser opens. Only to a
-  terminal: started by a service, or with its output redirected to a log,
-  it prints the address and a reminder to start it in a terminal.
-- The page keeps one secret in `localStorage` and sends it with every
-  request; everything but the next item needs it. The other is an
-  `HttpOnly`, `SameSite=Strict` cookie, which reads only what a page can't
-  add a header to: the event stream, and the files, attachments, images and
-  logs it shows or downloads by URL — never chats, settings or secrets.
-  Cookies don't tell ports apart, so a page on another port of this machine
-  can make the browser send it, but `localStorage` belongs to this port
-  alone.
-- A browser that isn't paired sees only "This browser isn't paired yet";
-  its other tabs follow once one of them pairs. Settings → General →
-  **Pair another browser** gives a paired browser a fresh link for another
-  one.
-- The server keeps each browser's SHA-256 digests in a file per listener,
-  `<home>/web-pairings-<host>-<port>.json` (`<home>`: the app's lovia home,
-  `--home` say, else `~/.lovia`): reading it opens nothing, and no agent tool may open or write
-  it, nor any browser's profile. To forget every browser, delete
-  `<home>/web-pairings-*.json` and restart: the next start pairs anew. A
-  file that can't be read pairs no browser.
-- `POST /auth/pair` takes a code from this server's own page alone (its
-  `Origin`). Other requests without a secret answer `401`
-  (`pairing_required`).
-- [Extensions'](web-ui.md#extensions-beta) `ctx.api` carries a token of its
-  own, made at each start, kept in memory, never printed.
-
-Scripts and tools that call the API set a token: start `lovia web` with
-`LOVIA_WEB_TOKEN` and send it as `Authorization: Bearer <token>`. A token
-turns pairing off (the browser then asks for the token), as do `auth=` and a
-non-loopback `--host`, which keep the rules above. An app served by plain
-uvicorn, or mounted into an app of your own, is not paired: give it a
-`token` or `auth`, or any program on the machine can call it.
-
-This closes the API to a program that only makes HTTP requests, and keeps
-it from changing anything with a cookie it got a browser to send. It is not
-isolation between programs of one OS user: one that can read your browser's
-profile, or change lovia's files, has the browser's access. The agent's file
-tools may not read the common browsers' profiles; for more, run the agent as
-another user or in a VM.
-
-Behind a reverse proxy (below), name the address people open with
-`--allowed-host`: a browser pairs from that page, and its `Origin` names it.
-The proxy forwards either nginx's default `Host` (the upstream's) or the
-public one with its port (`proxy_set_header Host $http_host;`), and the
-scheme (`proxy_set_header X-Forwarded-Proto $scheme;`), so the cookie is
-`Secure` over HTTPS.
+- **On a machine others use too**, set a token, and set it in the
+  environment: `LOVIA_WEB_TOKEN=… lovia web`. A `--token` is on the command
+  line, which every user of the machine can read in `ps`. The browser asks
+  for it once (or opens through the `/?token=…` link) and keeps it in a
+  `SameSite=Strict` cookie; scripts send `Authorization: Bearer <token>`.
+- **Behind a reverse proxy** with no token, name the address people open:
+  `--allowed-host chat.example.com` (above). The proxy is what signs people
+  in.
+- **To keep the agent out of the API**, run its commands in Docker or on
+  another machine: neither a token nor `auth=` stops a program running as
+  you.
 
 ## Serving under a path prefix
 
@@ -191,7 +188,6 @@ before forwarding, tell uvicorn the prefix:
 ```nginx
 location /lovia/ {
     proxy_pass http://127.0.0.1:5683/;   # the trailing slash strips /lovia
-    proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
 
@@ -212,9 +208,10 @@ way.
 ## Security checklist
 
 - An unguarded app on loopback answers every program on the machine, the
-  agent's shell included; `lovia web` and `serve()` pair browsers for that
-  reason. Give an app you run otherwise a `token` or `auth` before its agent
-  may run commands.
+  agent's shell included, and every user of it: on a shared machine set
+  `LOVIA_WEB_TOKEN`. Neither a token nor `auth=` keeps out a program running
+  as the server's user; run the agent's commands in Docker or a remote
+  workspace for that.
 - Keep `host="127.0.0.1"` for personal use; non-loopback binds are
   token-guarded automatically, but the token then protects everything —
   treat it like a password.

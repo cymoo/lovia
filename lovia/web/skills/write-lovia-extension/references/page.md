@@ -37,10 +37,10 @@ Extensions. `?view=<id>` in the URL opens it at start.
 
 ## Rules
 
-- Call routes and the API with `lovia.fetch(path)`, never a bare `fetch`: it
-  signs the request in and adds the path prefix. A URL the browser loads by
-  itself (`<img src>`, a link) gets no sign-in: serve it from `static/`, or
-  fetch it and show a blob URL; `lovia.url(path)` adds the prefix.
+- Call routes and the API with `lovia.fetch(path)`: it adds the path prefix
+  and hands a 401 to the page's sign-in. A bare `fetch('/api/…')` works too,
+  but misses the prefix behind a proxy. For a URL the browser loads by itself
+  (`<img src>`, a link), `lovia.url(path)` adds the prefix.
 - On the `open` lifecycle event (a reconnect), read again what the view
   shows: missed events are not replayed.
 - Style with the `--lv-` tokens (`var(--lv-ink)`, `var(--lv-muted)`,

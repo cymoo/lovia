@@ -70,10 +70,9 @@ app.mount("/lovia", lovia_app)            # API 位于 /lovia/api/...
 服务端返回 `401`，错误码为 `server_token`；模型 Provider 拒绝 API Key 则是另一回事，
 会以运行错误 `provider_auth` 出现。
 
-`lovia web` 或 `serve()` 在回环地址上运行、既没有 `token` 也没有 `auth` 的应用改用浏览器配对（见
-[Web 安全](web-security.md#本机上的-lovia-web)）：没有已配对浏览器密钥的请求得到 `401`，
-错误码为 `pairing_required`（只带它的 cookie 只能读事件流和页面按 URL 加载的文件）。脚本要访问这样的服务，就在启动时设置 `LOVIA_WEB_TOKEN`，
-再按上面的方式发送 token。
+`lovia web` 或 `serve()` 在回环地址上运行、既没有 `token` 也没有 `auth` 的应用不要求凭据：脚本直接调用即可。
+`Host` 不是本机的请求，以及别的网站或端口上的页面发来的请求（看 `Origin`），会得到 `403`
+`local_origin_required`；见 [Web 安全](web-security.md#本机上的-lovia-web)。
 
 `/api/docs` 和 `/api/openapi.json` 由 FastAPI 本身提供，不属于上述业务路由，默认保持
 公开；其中只包含接口定义，不包含会话或工作区数据。如需限制访问，请在应用层另行处理。
@@ -95,8 +94,7 @@ API 路由抛出的错误都使用同一种响应体：
 | --- | --- | --- |
 | `invalid_request` | 400 / 422 | 输入格式错误或为空，被路由拒绝 |
 | `server_token` | 401 | 缺少 server token，或 token 无效 |
-| `pairing_required` | 401 | 回环地址上的 `lovia web` 或 `serve()`：浏览器还没有配对（或配对链接已用过、已过期） |
-| `local_origin_required` | 403 | 服务绑定回环地址且未配置认证时，来自非本机 `Host` 的请求；或交来配对码的请求，其 `Origin` 不是本服务的页面 |
+| `local_origin_required` | 403 | 服务绑定回环地址且未配置认证时，来自非本机 `Host` 或别的 Origin 页面的请求 |
 | `path_denied` | 403 | 工作区策略拒绝访问该路径 |
 | `agent_not_found` | 404 | 没有以该名称提供服务的 Agent |
 | `session_not_found` | 404 | 聊天不存在 |
@@ -204,7 +202,6 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET` / `PUT` / `DELETE /api/memory?agent=&layer=&session_id=&root=` | **UI 内部接口**（不属于[稳定 API](stability.md)）：读取 / 替换 / 清空 [Memory Notes](memory.md#记忆如何写入) → `{content, used, budget, layer, scope_key}`。`layer` 取 `user`（默认：Agent 记住的关于用户的内容）或 `project`：`session_id` 指定的对话所在的项目（用的是该对话的 Agent 的记忆，与 `agent` 无关），或即将在 `root` 打开的草稿的项目（按新对话的规则校验），都不带则是 Agent 自己目录的项目；`scope_key` 是这个项目的键（`user` 层为 `null`）。`PUT` 接收 `{content}`，返回实际存下的内容。`DELETE` 彻底忘掉一个项目——它的 Notes 和对话归档，不可恢复——并返回清空后的 Notes；只能用于 `layer=project`（否则 400 `invalid_request`）。Agent 没有记忆、或它的记忆不按项目划分却请求 `layer=project` 时返回 404 `feature_unavailable`；对话不属于任何项目时返回 400 `invalid_request`；对话不存在时返回 404 `session_not_found` |
 | `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI 内部接口**，服务于 CLI 内置的设置界面，不属于[稳定 API](stability.md)：CLI 的[模型配置](web-ui.md#模型配置与切换)、[Skill 目录](web-ui.md#skills)、[MCP 服务器](web-ui.md#mcp-服务器)与[助手的设置](web-ui.md#助手)。`GET /api/config` 以及 `models`、`roles`、`test` 这几条路由在 `/api/info` 报告 `features.chat_model` 时存在，其余的仅当它报告 `features.settings` 时存在。密钥只写不读（`null` 保留、`""` 清除；读取返回 `{set, hint}`）；MCP 的 `env` 和 `headers` 值读取时打码，原样发回的打码值保留已存的值；`…/secrets` 返回单个服务器未打码的值（设置里的“显示密钥”），需本机访问或带令牌。写入会整体校验、持久化并热切换所服务的 Agent。`GET /api/config/skills` 返回逐目录的发现报告 |
 | `GET`/`POST /api/extensions` · `POST /api/extensions/resolve` · `POST /api/extensions/{id}/update` · `DELETE /api/extensions/{id}` · `POST /api/extensions/restart` | **UI 内部接口**，Beta（不属于[稳定 API](stability.md)）：设置 → [扩展](web-ui.md#扩展beta)——列表（`[{id, version, source, status, error, from_source}]`，`status` 为 `running` / `error` / `pending` / `removed`）、安装器实际收到的来源、安装、更新、卸载、重启。仅在未带 `--no-extensions` 启动的 `lovia web` 上存在，或[自己的应用](web-writing-extensions.md#在自己的应用里)挂上了它们时（那里没有 `restart`，见 `features.restart`）；一次只做一个（`409 extension_busy`）；都在下次启动时生效。用 [`--dev-extension`](web-writing-extensions.md#从源码运行) 启动时，列表只有那个项目的一行（`from_source: true`，`source` 是它的目录），安装、更新和卸载都答 `403 extensions_from_source`。`restart` 答 `202`，随后服务像 Ctrl+C 那样收尾，再用自己的命令行重新启动（正在安装时答 `409 extension_busy`） |
-| `POST /auth/pair` · `POST /api/pairing/code` | **UI 内部接口**（不属于[稳定 API](stability.md)），在 `features.pairing` 时存在：页面交出 `/#pair=<code>` 链接里的配对码（`{code}` → `{secret}`，即 Bearer 密钥，并设置只读 cookie；调用者已配对时 `secret` 为 null；公开，但 `Origin` 必须是本服务的页面）；设置 → 通用生成新的一次性配对码（`{code, expires_in}`） |
 
 `POST /api/chat` 和 `/api/chat/stream` 的请求体为 `{message, session_id?, agent?, attachments?, context?}`，
 `POST /api/schedules` 同样接受 `context`。`context` 是一个不超过 64 KB 的 JSON 对象，即
@@ -247,7 +244,6 @@ API 路由抛出的错误都使用同一种响应体：
 | `workspace_switch` | 对话可以选目录和权限模式（`create_app(workspaces=)`）：`/api/workspaces`，以及聊天请求里的 `workspace_root` / `workspace_mode` |
 | `originals` | 存在 `/api/originals` 路由：对话改过的文件之前的版本 |
 | `restart` | 服务能自己重新启动：存在 `POST /api/extensions/restart`（仅 `lovia web`） |
-| `pairing` | 浏览器配对后 API 才回应它：存在 `/auth/pair` 和 `/api/pairing/*` 路由（仅限 `lovia web` 或 `serve()` 在回环地址上运行、既没有 `token` 也没有 `auth` 的应用） |
 
 定时任务（`/api/schedules`）和生命周期事件（`/api/events`）每个服务端都有，没有对应的开关。
 

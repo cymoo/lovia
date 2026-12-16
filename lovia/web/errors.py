@@ -46,7 +46,6 @@ from ..exceptions import (
 ErrorCode = Literal[
     "invalid_request",
     "server_token",
-    "pairing_required",
     "local_origin_required",
     "path_denied",
     "agent_not_found",

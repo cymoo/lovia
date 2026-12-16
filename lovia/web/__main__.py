@@ -23,9 +23,10 @@ import logging
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
@@ -43,7 +44,6 @@ from .app import (
     DEFAULT_PORT,
     _admit,
     _display_host,
-    _greet,
     _Serving,
     create_app,
 )
@@ -53,7 +53,6 @@ from .api import RouterDeps
 from .auth import generate_token, is_loopback
 from .builder import Deployment
 from .default import SUSPEND_AFTER, default_app
-from .pairing import Pairing
 
 if TYPE_CHECKING:
     import uvicorn
@@ -237,16 +236,9 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     server.add_argument(
         "--token",
         metavar="TOKEN",
-        help="API auth token, for scripts: without one, browsers on loopback "
-        "pair (the first start opens a pairing link in your browser), and "
-        "elsewhere one is generated and printed (env LOVIA_WEB_TOKEN — "
-        "preferred: flags are visible in the process list)",
-    )
-    server.add_argument(
-        "--no-open",
-        action="store_true",
-        help="don't open your browser to pair it at the first start: print "
-        "the one-time link instead (env LOVIA_WEB_NO_OPEN=1)",
+        help="API auth token; not needed on loopback, generated and printed "
+        "otherwise (env LOVIA_WEB_TOKEN — preferred: flags are visible in the "
+        "process list)",
     )
     server.add_argument(
         "--allowed-host",
@@ -573,7 +565,6 @@ def _build_default(
     *,
     host: str,
     port: int,
-    root_path: str,
     token: str | None,
     restart: _Restart | None = None,
     notes: list[str] | None = None,
@@ -586,25 +577,17 @@ def _build_default(
     notes = [] if notes is None else notes
     db_path: str | Path | None = _first(args.db, os.getenv("LOVIA_DB"))
     general = Deployment(home=home).general_workspace()
-    # Loopback without a token: any local process — the agent's shell too —
-    # reaches the port, so browsers pair first.
-    pairing = (
-        Pairing(home, host=host, port=port, prefix=root_path)
-        if not token and is_loopback(host)
-        else None
-    )
-    api_token = token or (pairing.extension_token if pairing else None)
     extensions = None
     # Before the app: their scripts, lifespans and customize hooks are
     # default_app's arguments.
     if args.dev_extension:
         extensions = Extensions(
-            home, base_url=api_base_url(host, port), token=api_token, online=False
+            home, base_url=api_base_url(host, port), token=token, online=False
         )
         db_path = _dev_extension(args, home, extensions, notes)
     elif not args.no_extensions:
         extensions = Extensions(
-            home, base_url=api_base_url(host, port), token=api_token, restart=restart
+            home, base_url=api_base_url(host, port), token=token, restart=restart
         ).load()
     built_app = default_app(
         **(extensions.app_options() if extensions else {}),
@@ -617,8 +600,6 @@ def _build_default(
         token=token,
     )
     _add_health_alias(built_app)
-    if pairing is not None:
-        pairing.mount(built_app)
     if extensions is not None:
         extensions.mount(built_app)
         if (failed := extensions.failures()) and not args.dev_extension:
@@ -736,25 +717,23 @@ def _listen(
     log_level: str,
     banner: str,
     restart: _Restart | None = None,
-    opener: Callable[[], None] | None = None,
 ) -> None:
-    """Serve ``app`` until stopped; the banner is printed (and ``opener``
-    run) once the port is bound, so a port in use never shows a link that
-    doesn't work."""
+    """Serve ``app`` until stopped; the banner is printed once the port is
+    bound, so a port in use never shows a link that doesn't work."""
     import uvicorn
 
     from . import _uvicorn
 
-    def started() -> None:
-        _print_banner(banner)
-        if opener is not None:
-            opener()
+    class Server(_uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets)
+            if self.started:
+                _print_banner(banner)
 
-    server = _uvicorn.Server(
+    server = Server(
         uvicorn.Config(
             app, host=host, port=port, log_level=log_level, root_path=root_path
-        ),
-        on_start=started,
+        )
     )
     if restart is not None:
         restart.server = server
@@ -844,24 +823,12 @@ def _reload_app() -> FastAPI:
         )
         if handoff["app"]
         else _build_default(
-            args,
-            _home(args),
-            host=host,
-            port=port,
-            root_path=root_path,
-            token=handoff["token"],
+            args, _home(args), host=host, port=port, token=handoff["token"]
         )
     )
     _admit(
         app, host=host, port=port, allowed_hosts=args.allowed_host, root_path=root_path
     )
-    # A worker's codes are its own, kept in memory: it prints the link, and
-    # opens none (each restart would open another tab).
-    link, _ = _greet(
-        app, host=host, port=port, root_path=root_path, notes=[], may_open=False
-    )
-    if link is not None:
-        _print_banner(f"pair a browser (one-time, 5 min): {link}")
     return app
 
 
@@ -998,7 +965,6 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                 home,
                 host=host,
                 port=port,
-                root_path=root_path,
                 token=token or fresh,
                 restart=restart,
                 notes=notes,
@@ -1017,17 +983,6 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
             notes.append(
                 "token generated for this run — set LOVIA_WEB_TOKEN to keep one"
             )
-        opener = None
-        if not args.reload:  # else the workers serve, and greet: _reload_app
-            pairing_link, opener = _greet(
-                built_app,
-                host=host,
-                port=port,
-                root_path=root_path,
-                notes=notes,
-                may_open=not args.no_open,
-            )
-            link = pairing_link or link
         banner = webconfig.format_banner(
             link or url,
             version=__version__,
@@ -1055,7 +1010,6 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
                 log_level=level.lower(),
                 banner=banner,
                 restart=restart,
-                opener=opener,
             )
     except UserError as exc:
         print(f"error: {exc}", file=sys.stderr)

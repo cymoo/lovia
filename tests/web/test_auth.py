@@ -133,8 +133,11 @@ def test_custom_auth_dependency() -> None:
 # ------------------------------------------------- guard before the body -
 
 
-async def _statuses_unread(app: FastAPI) -> dict[str, int]:
+async def _statuses_unread(
+    app: FastAPI, headers: dict[str, str] | None = None
+) -> dict[str, int]:
     """Each API route's answer to a request whose body must not be read."""
+    extra = [(k.encode(), v.encode()) for k, v in (headers or {}).items()]
 
     async def receive() -> dict[str, object]:
         raise AssertionError("the body was read")
@@ -156,7 +159,7 @@ async def _statuses_unread(app: FastAPI) -> dict[str, int]:
             "raw_path": path.encode(),
             "root_path": "",
             "query_string": b"",
-            "headers": [(b"content-type", b"application/json")],
+            "headers": [(b"content-type", b"application/json"), *extra],
             "client": ("127.0.0.1", 1),
             "server": ("127.0.0.1", 80),
         }
@@ -287,19 +290,9 @@ def _fake_uvicorn(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(
         _uvicorn,
         "run",
-        lambda config, on_start=None: captured.update(
-            app=config.app, root_path=config.root_path
-        ),
+        lambda config: captured.update(app=config.app, root_path=config.root_path),
     )
     return captured
-
-
-def _paired(app: object) -> dict[str, str]:
-    """What a caller serve() admits on loopback sends: here ctx.api's
-    token, which passes where a paired browser's secret does
-    (test_pairing.py)."""
-    token = app.state.lovia_serving.pairing.extension_token  # type: ignore[attr-defined]
-    return {"authorization": f"Bearer {token}"}
 
 
 def _agent() -> Agent:
@@ -363,7 +356,7 @@ def test_blank_token_fails_fast() -> None:
         _app(token="   ")
 
 
-def test_serve_loopback_pairs_rather_than_takes_a_token(
+def test_serve_loopback_stays_open(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from lovia.web import serve
@@ -372,11 +365,7 @@ def test_serve_loopback_pairs_rather_than_takes_a_token(
     serve(_app())
     assert "web API token" not in capsys.readouterr().out
     local = TestClient(captured["app"], base_url="http://127.0.0.1:8000")
-    res = local.get("/api/agents")
-    assert res.status_code == 401
-    assert res.json()["detail"]["code"] == "pairing_required"
-    headers = _paired(captured["app"])
-    assert local.get("/api/agents", headers=headers).status_code == 200
+    assert local.get("/api/agents").status_code == 200
 
 
 def test_serve_loopback_answers_this_machines_address_only(
@@ -389,7 +378,7 @@ def test_serve_loopback_answers_this_machines_address_only(
     captured = _fake_uvicorn(monkeypatch)
     serve(_app())
     app = captured["app"]
-    client = TestClient(app, headers=_paired(app))
+    client = TestClient(app)
     # Every loopback address serve() binds without a token, as a literal.
     local = "localhost:8000", "127.0.0.1:8000", "127.1.2.3", "[::1]:8000", "x.localhost"
     for name in local:
@@ -399,7 +388,7 @@ def test_serve_loopback_answers_this_machines_address_only(
     for name in ("127.evil.example", "localhost.evil.example", ""):
         res = client.get("/api/agents", headers={"host": name})
         assert res.status_code == 403, name
-    rebound = TestClient(app, base_url="http://evil.example:8000", headers=_paired(app))
+    rebound = TestClient(app, base_url="http://evil.example:8000")
     # Every API route, reads and writes alike, before any body is read.
     for method, path in (("GET", "/api/agents"), ("POST", "/api/chat")):
         res = rebound.request(method, path, json={})
@@ -420,7 +409,7 @@ def test_serve_answers_the_names_a_proxy_forwards_under(
     app = default_app(home=tmp_path / "home", workspace=None)
     # serve()'s own, not uvicorn's: uvicorn.Config would refuse it.
     serve(app, allowed_hosts=["Chat.Example.com", "10.0.0.5:8443"])
-    client = TestClient(captured["app"], headers=_paired(captured["app"]))
+    client = TestClient(captured["app"])
     for name in ("chat.example.com", "chat.example.com:443", "10.0.0.5"):
         headers = {"host": name}
         assert client.get("/api/agents", headers=headers).status_code == 200, name
@@ -433,18 +422,107 @@ def test_serve_answers_the_names_a_proxy_forwards_under(
         assert res.status_code == 403, name
 
 
+def test_serve_loopback_answers_its_own_pages_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A page of another site, or of another port here, can send what no
+    preflight stops (a bodiless POST, a form upload); the browser names it
+    in Origin. Scripts send none."""
+    from lovia.web import serve
+
+    captured = _fake_uvicorn(monkeypatch)
+    serve(_app())
+    client = TestClient(captured["app"], base_url="http://127.0.0.1:8000")
+    assert client.get("/api/agents").status_code == 200  # curl, ctx.api
+    own = {
+        "127.0.0.1:8000": "http://127.0.0.1:8000",
+        "localhost": "http://localhost",
+        "localhost:443": "https://localhost",
+        "[::1]:8000": "http://[::1]:8000",
+    }
+    for host, origin in own.items():
+        headers = {"host": host, "origin": origin}
+        assert client.get("/api/agents", headers=headers).status_code == 200, origin
+    for origin in (
+        "http://evil.example",
+        "http://127.0.0.1:3000",  # another server on this machine
+        "http://localhost:8000",  # another origin, though the same port
+        "null",  # a sandboxed frame, a file:// page
+        "http://127.0.0.1:bad",
+    ):
+        for method, path in (("GET", "/api/agents"), ("POST", "/api/schedules/x/run")):
+            res = client.request(method, path, headers={"origin": origin})
+            assert res.status_code == 403, (origin, path)
+            detail = res.json()["detail"]
+            assert detail["code"] == "local_origin_required" and detail["hint"]
+
+
+def test_serve_lets_in_the_pages_a_proxy_and_cors_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lovia.web import serve
+
+    captured = _fake_uvicorn(monkeypatch)
+    serve(_app(cors_origins=["http://localhost:5173/"]), allowed_hosts=["chat.example"])
+    # nginx by default forwards its own upstream's Host, not the public one.
+    client = TestClient(captured["app"], base_url="http://127.0.0.1:8000")
+    for origin in ("https://chat.example", "http://localhost:5173"):
+        res = client.get("/api/agents", headers={"origin": origin})
+        assert res.status_code == 200, origin
+    for origin in ("https://evil.example", "http://localhost:5174"):
+        res = client.get("/api/agents", headers={"origin": origin})
+        assert res.status_code == 403, origin
+    # The browser can read what it is let in to: CORS names the same origin.
+    res = client.get("/api/agents", headers={"origin": "http://localhost:5173"})
+    assert res.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_a_page_with_no_credentials_is_not_framed_by_another_site(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another site could frame it and steer clicks onto its approve buttons."""
+    from lovia.web import serve
+
+    captured = _fake_uvicorn(monkeypatch)
+    serve(_app())
+    page = TestClient(captured["app"], base_url="http://127.0.0.1:8000").get("/")
+    assert page.headers["content-security-policy"] == "frame-ancestors 'self'"
+    serve(_app(token=TOKEN))  # its own: an embedder may frame it
+    page = TestClient(captured["app"], base_url="http://127.0.0.1:8000").get("/")
+    assert "content-security-policy" not in page.headers
+    assert "content-security-policy" not in TestClient(_app()).get("/").headers
+
+
+async def test_a_foreign_pages_request_body_is_not_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: FilePath
+) -> None:
+    from lovia.web import serve
+
+    captured = _fake_uvicorn(monkeypatch)
+    (tmp_path / "ws").mkdir()
+    serve(default_app(home=tmp_path / "home", workspace=tmp_path / "ws"))
+    headers = {"host": "127.0.0.1:8000", "origin": "http://evil.example"}
+    statuses = await _statuses_unread(captured["app"], headers)
+    assert len(statuses) > 10 and set(statuses.values()) == {403}, statuses
+
+
 def test_the_host_check_is_serves_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unguarded app run or mounted by other code keeps its own front
     door, and a guarded one is told apart by its token or auth."""
     from lovia.web import serve
 
     foreign = "http://chat.example"
-    assert TestClient(_app(), base_url=foreign).get("/api/agents").status_code == 200
+    evil = {"origin": "http://evil.example"}
+    loose = TestClient(_app(), base_url=foreign)
+    assert loose.get("/api/agents", headers=evil).status_code == 200
     captured = _fake_uvicorn(monkeypatch)
     serve(_app(token=TOKEN))
     proxied = TestClient(captured["app"], base_url=foreign)
-    headers = {"Authorization": f"Bearer {TOKEN}"}
+    headers = {"Authorization": f"Bearer {TOKEN}", **evil}
     assert proxied.get("/api/agents", headers=headers).status_code == 200
+    serve(_app(auth=lambda: None))
+    custom = TestClient(captured["app"], base_url=foreign)
+    assert custom.get("/api/agents", headers=evil).status_code == 200
 
 
 def test_serve_refuses_an_unauthenticated_app_off_loopback(
@@ -523,9 +601,10 @@ def test_serve_custom_auth_suppresses_generation(
 
 
 def test_is_loopback() -> None:
-    for host in ("127.0.0.1", "127.1.2.3", "localhost", "::1"):
+    for host in ("127.0.0.1", "127.1.2.3", "localhost", "::1", "[::1]"):
         assert is_loopback(host)
-    for host in ("0.0.0.0", "::", "192.168.1.10", "example.com"):
+    # A name starting "127." may resolve anywhere.
+    for host in ("0.0.0.0", "::", "192.168.1.10", "example.com", "127.example.com"):
         assert not is_loopback(host)
 
 

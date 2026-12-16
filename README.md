@@ -96,9 +96,8 @@ pip install "lovia[web]"
 lovia web
 ```
 
-It opens your browser (paired, the first time only), you add a model, and it
-is working in the folder you started from (`lovia web ~/code/app` picks
-another). After that `http://127.0.0.1:5683` is enough.
+Open `http://127.0.0.1:5683`, add a model, and it is working in the folder you
+started from (`lovia web ~/code/app` picks another).
 
 ![The lovia web UI](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 

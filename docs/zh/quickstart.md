@@ -188,8 +188,7 @@ pip install "lovia[web]"
 lovia web
 ```
 
-首次启动会打开你的浏览器并完成配对，此后直接访问 `http://127.0.0.1:5683` 即可。
-详见 [Web UI](web-ui.md)。
+访问 `http://127.0.0.1:5683`。详见 [Web UI](web-ui.md)。
 
 ## 选择下一步
 

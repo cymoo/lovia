@@ -70,7 +70,6 @@ if __name__ == "__main__":  # the seeding half, under the server's interpreter
 import pytest  # noqa: E402  (not needed by the seeding half)
 
 from ._harness import (  # noqa: E402
-    AUTH,
     browser,  # noqa: F401  (a fixture)
     expect,
     held,
@@ -106,7 +105,7 @@ class Site:
             self.url + path.lstrip("/"),
             data=data,
             method=method,
-            headers={"Content-Type": "application/json", **AUTH},
+            headers={"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=10) as res:
             return json.loads(res.read() or b"null")

@@ -7,6 +7,24 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.500
+
+Browser pairing (v0.9.496) is gone again: it cost every browser a step and
+still didn't keep out a program running as you, the agent's shell included.
+`lovia web` on loopback answers any browser and any script, as before
+v0.9.496, and now refuses a page of another site or port: see
+[Web security](web-security.md#what-it-keeps-out) for what each mode keeps
+out.
+
+| Before | Now |
+| --- | --- |
+| A browser paired once, through the link the first start opened or Settings → General → Pair another browser | Open `http://127.0.0.1:5683` in any browser; nothing to pair. `~/.lovia/web-pairings-*.json` can be deleted |
+| `lovia web --no-open`, `LOVIA_WEB_NO_OPEN=1` | Gone, as is opening the browser at the first start: drop the flag (it is now an unknown argument) |
+| A script on this machine sent `LOVIA_WEB_TOKEN`, or got `401 pairing_required` | No credentials needed while the server has no token; one started with `LOVIA_WEB_TOKEN` still needs it |
+| Behind a reverse proxy without a token, `--allowed-host` named the address for pairing | It is needed for every change the page makes: under nginx's default `Host`, a POST from the page gets `403 local_origin_required` (its `Origin` is the public name) until `--allowed-host NAME` names it |
+| An extension's page script had to use `lovia.fetch` | `lovia.fetch` still adds the path prefix and handles a 401, and a bare `fetch('/api/…')` works again on a server with no token; `lovia.fetch('//other.host/…')` no longer throws. `ctx.api` is unchanged |
+| `serve(app)` on loopback paired browsers and opened one | It does neither; `token=` and `auth=` are unchanged |
+
 ## v0.9.498
 
 An extension installed by lovia before 0.9.465 loads again (v0.9.493 had
@@ -29,8 +47,8 @@ assistant knows how to write, test and hand over one. See
 
 An app lovia serves on loopback with neither `token` nor `auth` — `lovia
 web`, `lovia web --app`, `serve(app)` — no longer answers every program on
-the machine, the agent's own shell included. Browsers pair; see
-[Web security](web-security.md#lovia-web-on-this-machine).
+the machine, the agent's own shell included. Browsers pair. (Taken out
+again in [v0.9.500](#v09500).)
 
 | Before | Now |
 | --- | --- |

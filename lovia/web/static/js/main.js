@@ -1,8 +1,7 @@
 // Entry point — wires together all modules.
 import { applyStaticI18n, currentLang, t } from './core/i18n.js';
 import { store } from './core/store.js';
-import { api, configureApi, pairingSecret, request, setPairingSecret } from './core/api.js';
-import { render } from '../vendor/preact.js';
+import { api, configureApi } from './core/api.js';
 import { promptDialog, showDialog } from './ui/dialog.js';
 import { closeSidebar, initSidebarToggle, toggleSidebar } from './ui/layout.js';
 import { initTheme } from './ui/theme.js';
@@ -79,12 +78,7 @@ function adoptTokenFromURL() {
   const url = new URL(location.href);
   if (!url.searchParams.has('token')) return;
   const token = (url.searchParams.get('token') || '').trim();
-  if (token) {
-    // A token server now on this origin: a pairing secret kept from before
-    // would be sent in the token's place.
-    setPairingSecret(null);
-    saveToken(token); // a blank param is stripped, never stored
-  }
+  if (token) saveToken(token); // a blank param is stripped, never stored
   url.searchParams.delete('token'); // keep the credential out of the URL bar
   history.replaceState({}, '', url);
 }
@@ -99,62 +93,10 @@ async function promptForToken() {
   location.reload();
 }
 
-// `lovia web` on loopback without a token pairs browsers instead (see
-// lovia/web/pairing.py): its one-time link carries the code in the fragment,
-// taken off the URL and handed over before any other request. What comes
-// back is the secret every request sends (api.js) and an HttpOnly cookie for
-// the reads that can't carry a header (the event stream, images).
-async function pairFromURL() {
-  const code = new URLSearchParams(location.hash.slice(1)).get('pair');
-  if (code === null) return;
-  history.replaceState(history.state, '', location.pathname + location.search);
-  const res = await request('/auth/pair', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code }),
-  }).catch(() => null);
-  const secret = res?.ok ? (await res.json().catch(() => null))?.secret : null;
-  if (secret) setPairingSecret(secret); // null: paired already
-}
-
-// A link pasted into an open page changes the fragment alone: no load.
-window.addEventListener('hashchange', () => {
-  if (!new URLSearchParams(location.hash.slice(1)).has('pair')) return;
-  void pairFromURL().then(() => location.reload());
-});
-
-// Over the whole page: nothing else works until this browser is paired.
-function showUnpaired() {
-  if (document.querySelector('.lv-unpaired')) return;
-  const screen = document.createElement('div');
-  screen.className = 'lv-unpaired';
-  screen.setAttribute('role', 'alert');
-  render(
-    html`
-      <div class="lv-unpaired-box">
-        <h1>${t('pair.title')}</h1>
-        <p>${t('pair.body')}</p>
-        <p class="lv-unpaired-hint">${t('pair.none')}</p>
-      </div>
-    `,
-    screen,
-  );
-  document.body.append(screen);
-  // Another tab of this browser pairs: this one follows, no click needed.
-  addEventListener('storage', () => {
-    if (pairingSecret()) location.reload();
-  });
-}
-
 // The first 401 only (api.js dedupes a burst of them). `server_token` is the
-// built-in token check, `pairing_required` the pairing; anything else is a
-// custom auth= dependency.
+// built-in token check; anything else is a custom auth= dependency.
 function onUnauthorized(err) {
-  if (err.code === 'pairing_required') {
-    setPairingSecret(null); // not known here, or never had
-    showUnpaired();
-  } else if (err.code === 'server_token') {
-    setPairingSecret(null); // a token server now: a pairing secret would win
+  if (err.code === 'server_token') {
     promptForToken(); // reloads on success
   } else if (loginUrl) {
     const next = encodeURIComponent(location.pathname + location.search);
@@ -342,7 +284,6 @@ window.lovia = lovia;
 (async function () {
   configureApi({ base: basePath, onUnauthorized });
   adoptTokenFromURL(); // before the first API call
-  await pairFromURL(); // … as is this
   if (pageConfig.unknown_blocks?.length) {
     console.warn(
       `lovia: index.html fills blocks the page doesn't have: ${pageConfig.unknown_blocks.join(', ')}`,
@@ -376,8 +317,6 @@ window.lovia = lovia;
   document.getElementById('prompt')?.focus();
 
   const info = await infoPromise;
-  // The cookie alone reads, but no change would go through: unpaired.
-  if (info?.features?.pairing && !pairingSecret()) return showUnpaired();
   if (info) enableSchedules(); // every server has schedules
   if (info) store.canRewind = !!info.features?.rewind;
   if (info) {

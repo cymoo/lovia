@@ -160,9 +160,6 @@ export const EN = {
   'toast.signedOut': 'Not signed in, or your sign-in has expired',
   'auth.tokenPrompt':
     'This server requires an access token (see the server startup log):',
-  'pair.title': "This browser isn't paired yet",
-  'pair.body': 'In a browser that is, open Settings → General → Pair another browser.',
-  'pair.none': "None is? Delete web-pairings-*.json in lovia's home (~/.lovia) and restart.",
   'chat.thinking': 'Thinking…',
   'chat.thought': 'Thought for {s}s',
   'chat.thoughtDone': 'Thought',
@@ -776,9 +773,6 @@ export const EN = {
   'settings.notifDenied':
     'The browser has blocked notifications — enable them in browser settings',
   'settings.sound': 'Sound',
-  'settings.pairBrowser': 'Pair another browser',
-  'settings.pairBrowserHint': 'A one-time link, good for 5 minutes',
-  'settings.pairBrowserButton': 'Get link',
   'settings.reloadNote': 'Language changes apply after a reload.',
   'settings.tabGeneral': 'General',
   'settings.tabAppearance': 'Appearance',

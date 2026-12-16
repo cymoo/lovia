@@ -142,12 +142,7 @@ def serve(
 
 
 def _client(app: Any) -> TestClient:
-    """A client of ``app``; of a server that pairs browsers, with the
-    credential ``ctx.api`` carries."""
-    serving = getattr(app.state, "lovia_serving", None)
-    pairing = serving.pairing if serving is not None else None
-    headers = {"Authorization": f"Bearer {pairing.extension_token}"} if pairing else {}
-    return TestClient(app, base_url="http://localhost", headers=headers)
+    return TestClient(app, base_url="http://localhost")
 
 
 def _rows(client: TestClient, **headers: str) -> dict[str, dict[str, Any]]:
@@ -383,9 +378,17 @@ async def _signed(request: Request) -> None:
 
 
 async def _status_unread(
-    app: Any, path: str, *, host: str = "localhost", root_path: str = ""
+    app: Any,
+    path: str,
+    *,
+    host: str = "localhost",
+    root_path: str = "",
+    origin: str | None = None,
 ) -> int:
     """The answer to a POST whose body must not be read."""
+    headers = [(b"host", host.encode()), (b"content-type", b"application/json")]
+    if origin is not None:
+        headers.append((b"origin", origin.encode()))
 
     async def receive() -> dict[str, object]:
         raise AssertionError("the body was read")
@@ -405,7 +408,7 @@ async def _status_unread(
         "raw_path": (root_path + path).encode(),
         "root_path": root_path,
         "query_string": b"",
-        "headers": [(b"host", host.encode()), (b"content-type", b"application/json")],
+        "headers": headers,
         "client": ("127.0.0.1", 1),
         "server": ("127.0.0.1", 80),
     }
@@ -422,8 +425,9 @@ async def test_a_refused_requests_body_is_not_read(serve: Any) -> None:
     tokenless = serve()
     for path in DEEP_ROUTES:
         assert await _status_unread(tokenless, path, host="evil.example") == 403
-        # A local Host alone is not enough: the browser pairs first.
-        assert await _status_unread(tokenless, path) == 401, path
+        # Another site's page, though the Host is this machine's.
+        foreign = await _status_unread(tokenless, path, origin="http://evil.example")
+        assert foreign == 403, path
 
 
 def test_an_admitted_request_reaches_the_authors_routes_whole(serve: Any) -> None:
@@ -441,13 +445,9 @@ def test_an_admitted_request_reaches_the_authors_routes_whole(serve: Any) -> Non
         assert refused.json()["detail"]["code"] == "server_token"
         assert refused.headers["www-authenticate"] == "Bearer"
         assert c.get("/ext/deep/static/view.js").status_code == 200
-    with _client(serve()) as c:  # loopback, no token: ctx.api's token
+    with _client(serve()) as c:  # loopback, no token: a local Host is enough
         res = c.post("/ext/deep/inner/note", json={"text": "hi"})
         assert (res.status_code, res.json()) == (200, {"note": "hi"})
-        refused = c.post(
-            "/ext/deep/inner/note", json={"text": "hi"}, headers={"Authorization": ""}
-        )
-        assert refused.json()["detail"]["code"] == "pairing_required"
 
 
 def test_a_guard_that_reads_the_body_leaves_it_for_the_route(

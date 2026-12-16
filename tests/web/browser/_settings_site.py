@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ._harness import AUTH, expect, new_page, serving, sync_api
+from ._harness import expect, new_page, serving, sync_api
 from .test_models_pane import record_toasts
 
 CLOSED = "http://127.0.0.1:9/v1"
@@ -86,10 +86,7 @@ class Site:
 def _ask(method: str, url: str, body: Any = None) -> Any:
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(
-        url,
-        data=data,
-        method=method,
-        headers={"Content-Type": "application/json", **AUTH},
+        url, data=data, method=method, headers={"Content-Type": "application/json"}
     )
     with urllib.request.urlopen(req, timeout=10) as answer:
         return json.loads(answer.read() or b"null")

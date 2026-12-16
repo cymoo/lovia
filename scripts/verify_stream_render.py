@@ -13,9 +13,7 @@ model and checks the layers the parse-layer corpus can't reach:
 * **fallback** — a reply with a raw HTML block renders in full and stays
   equivalent.
 
-Setup (see .claude/skills/verify/SKILL.md for the server side; start it
-with ``LOVIA_WEB_TOKEN=t`` — without a token it answers paired browsers
-alone — and pass ``--url 'http://127.0.0.1:8123/?token=t'``)::
+Setup (see .claude/skills/verify/SKILL.md for the server side)::
 
     python3 scripts/verify_stream_render.py --emit-reply main > /tmp/main.json
     python3 .claude/skills/verify/stub_model.py --stall 15 --script "$(cat /tmp/main.json)" &

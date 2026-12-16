@@ -902,7 +902,6 @@ def test_baseline_keeps_lovias_own_keys_and_process_environments() -> None:
     for policy in (WorkspacePolicy.coding(), WorkspacePolicy.trusted()):
         for path in (
             f"{home}/.lovia/config.json",
-            f"{home}/.lovia/web-pairings-127.0.0.1-5683.json",
             "/proc/4242/environ",
         ):
             verdict = policy.decide_path(rel=None, abs_posix=path, op="read")
@@ -916,8 +915,8 @@ def test_baseline_keeps_lovias_own_keys_and_process_environments() -> None:
 
 
 def test_baseline_keeps_the_browsers_profiles() -> None:
-    # Their cookies and storage hold the person's sign-ins, and the secret a
-    # paired browser sends lovia web: an agent that read it could call the API.
+    # Their cookies and storage hold the person's sign-ins (a lovia web
+    # token's cookie among them).
     home = Path.home().resolve().as_posix()
     for policy in (WorkspacePolicy.coding(), WorkspacePolicy.trusted()):
         for rel in (
@@ -930,6 +929,7 @@ def test_baseline_keeps_the_browsers_profiles() -> None:
             path = f"{home}/{rel}"
             verdict = policy.decide_path(rel=None, abs_posix=path, op="read")
             assert verdict.action == "deny" and "browsers" in verdict.reason, rel
+            assert "pairing" not in verdict.reason
             write = policy.decide_path(rel=None, abs_posix=path, op="write")
             assert write.action == "deny", rel
     trusted = WorkspacePolicy.trusted()

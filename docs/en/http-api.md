@@ -80,13 +80,10 @@ return `401` with code `server_token` — distinct from a model provider
 rejecting its API key, which arrives as a run error (`provider_auth`).
 
 An app `lovia web` or `serve()` runs on loopback with neither `token` nor
-`auth` pairs browsers instead (see
-[Web security](web-security.md#lovia-web-on-this-machine)): a request
-without a paired browser's secret gets `401` with code `pairing_required`
-(its cookie alone reads only the event stream and the files a page loads
-by URL).
-A script talks to that server by starting it with `LOVIA_WEB_TOKEN` set and
-sending the token as above.
+`auth` asks no credentials: a script calls it as is. It refuses, with `403`
+`local_origin_required`, a request whose `Host` is not this machine's and
+one a page of another site or port sends (its `Origin`); see
+[Web security](web-security.md#lovia-web-on-this-machine).
 
 `/api/docs` and `/api/openapi.json` are FastAPI's own and remain public by
 default.
@@ -109,8 +106,7 @@ normalizes all three.
 | --- | --- | --- |
 | `invalid_request` | 400 / 422 | a malformed or empty input the route rejected |
 | `server_token` | 401 | missing or invalid server token |
-| `pairing_required` | 401 | `lovia web` or `serve()` on loopback: the browser isn't paired (or its pairing link was used or expired) |
-| `local_origin_required` | 403 | a request without auth from a non-local `Host`, on a server bound to loopback; or a pairing code whose `Origin` is not this server's page |
+| `local_origin_required` | 403 | a request without auth, on a server bound to loopback, from a non-local `Host` or a page of another origin (`Origin`) |
 | `path_denied` | 403 | the workspace policy refuses the path |
 | `agent_not_found` | 404 | no served agent by that name |
 | `session_not_found` | 404 | no such chat |
@@ -218,7 +214,6 @@ normalizes all three.
 | `GET` / `PUT` / `DELETE /api/memory?agent=&layer=&session_id=&root=` | **UI-internal** (not part of the [stable API](stability.md)): read / replace / clear the [Memory notes](memory.md#how-memories-get-written) → `{content, used, budget, layer, scope_key}`. `layer` is `user` (the default: what the agent remembers about the user) or `project` — the project of the chat `session_id` names (its agent's memory, whatever `agent` says), of a draft about to open in `root` (checked like a new chat's), else of the agent's own directory; `scope_key` names that project (`null` for `user`). `PUT` takes `{content}` and answers with the notes as stored. `DELETE` forgets a project for good — its notes and its conversation archive — and answers with the now-empty notes; only with `layer=project` (400 `invalid_request` otherwise). 404 `feature_unavailable` when the agent has no memory, or for `layer=project` when its memory is not kept per project; 400 `invalid_request` when the chat belongs to no project; 404 `session_not_found` |
 | `GET /api/config` · `POST /api/config/models` · `PUT`/`DELETE /api/config/models/{id}` · `PUT /api/config/roles` · `PUT /api/config/search` · `PUT`/`GET /api/config/skills` · `PUT /api/config/assistant` · `PUT /api/config/voice` · `POST /api/config/test` · `POST /api/config/mcp` · `PUT`/`DELETE /api/config/mcp/{name}` · `PUT /api/config/mcp/{name}/enabled` · `GET /api/config/mcp/{name}/secrets` · `GET`/`PUT /api/config/project/mcp` · `POST /api/config/mcp/test` | **UI-internal**, serving the CLI's built-in settings UI and not part of the [stable API](stability.md): the CLI's [model configuration](web-ui.md#models-and-switching), [skill directories](web-ui.md#skills), [MCP servers](web-ui.md#mcp-servers) and [assistant settings](web-ui.md#the-assistant). `GET /api/config` and the `models`, `roles` and `test` routes are present when `/api/info` reports `features.chat_model`, the others only when it reports `features.settings`. Keys are write-only (`null` keeps, `""` clears; reads carry `{set, hint}`); MCP `env` and `headers` values read back masked, and a mask sent back unchanged keeps the stored value; `…/secrets` returns one server's values unmasked (Settings' Show secrets), to a local origin or with the token. Writes validate the whole document, persist it, and hot-swap the served agents. `GET /api/config/skills` reports per-directory discovery |
 | `GET`/`POST /api/extensions` · `POST /api/extensions/resolve` · `POST /api/extensions/{id}/update` · `DELETE /api/extensions/{id}` · `POST /api/extensions/restart` | **UI-internal**, beta (not part of the [stable API](stability.md)): Settings → [Extensions](web-ui.md#extensions-beta) — list (`[{id, version, source, status, error, from_source}]`, `status` one of `running` / `error` / `pending` / `removed`), the source as the installer receives it, install, update, remove, restart. Present on a `lovia web` server started without `--no-extensions`, or on [an app of your own](web-writing-extensions.md#in-an-app-of-your-own) that mounts them (with no `restart` there: `features.restart`); one change at a time (`409 extension_busy`); each takes effect at the next start. Under [`--dev-extension`](web-writing-extensions.md#run-from-source) the list is that one project's row (`from_source: true`, `source` its directory), and install, update and remove answer `403 extensions_from_source`. `restart` answers `202`, then the server shuts down as on Ctrl+C and starts again from its own command line (`409 extension_busy` while an install runs) |
-| `POST /auth/pair` · `POST /api/pairing/code` | **UI-internal** (not part of the [stable API](stability.md)), where `features.pairing`: the page hands over the code of its `/#pair=<code>` link (`{code}` → `{secret}`, the bearer secret, and the read-only cookie; `secret` is null when the caller is paired already; public, its `Origin` must be this server's page); Settings → General makes a fresh one-time code (`{code, expires_in}`) |
 
 `POST /api/chat` and `/api/chat/stream` take
 `{message, session_id?, agent?, attachments?, context?}`, and `POST /api/schedules`
@@ -277,7 +272,6 @@ and always present:
 | `workspace_switch` | chats pick a directory and a permission mode (`create_app(workspaces=)`): `/api/workspaces`, and `workspace_root` / `workspace_mode` on a chat request |
 | `originals` | the `/api/originals` routes exist: the earlier versions of the files a chat changed |
 | `restart` | the server can start itself again: `POST /api/extensions/restart` exists (`lovia web` only) |
-| `pairing` | browsers pair before the API answers them: the `/auth/pair` and `/api/pairing/*` routes exist (an app `lovia web` or `serve()` runs on loopback with neither `token` nor `auth` only) |
 
 Schedules (`/api/schedules`) and lifecycle events (`/api/events`) are part of
 every server and have no flag.

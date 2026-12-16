@@ -10,9 +10,7 @@ pip install "lovia[web]"
 lovia web
 ```
 
-The first start opens your browser, paired, and you configure one model. From
-then on `http://127.0.0.1:5683` is enough, a bookmark too; later starts open
-nothing. Another browser pairs through a link from Settings → General. Later,
+Open `http://127.0.0.1:5683` and configure one model on first launch. Later,
 `lovia web --check` validates the configuration and probes the endpoint without
 starting the server.
 
@@ -76,8 +74,9 @@ auxiliary work to a cheaper model or turn it **Off** in **Settings → Models**
 
 !!! danger "Local use by default"
 
-    On loopback `127.0.0.1` each browser pairs once, the first through the
-    link the first start opens, and a script uses a token
+    Loopback `127.0.0.1` requires no credentials: any browser and any program
+    on this machine reaches it, the agent's own shell included; on a machine
+    others use, set `LOVIA_WEB_TOKEN`
     ([details](web-security.md#lovia-web-on-this-machine)). Binding another address
     requires `--token` or `LOVIA_WEB_TOKEN`; the server generates one when none
     is supplied. A client holding that token can use every Agent capability,
@@ -1174,8 +1173,7 @@ Each resolves as flag, environment variable, then default.
 | `--lock-workspace` | — | Off. On, every chat works in `DIR`: the browser can't open another, on this machine or a remote one |
 | `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `5683` |
 | `--root-path` | `LOVIA_ROOT_PATH` | None; the prefix a proxy serves the app under ([details](web-security.md#serving-under-a-path-prefix)) |
-| `--token` | `LOVIA_WEB_TOKEN` | None: on loopback browsers pair instead ([details](web-security.md#lovia-web-on-this-machine)); generated otherwise. Set one for scripts that call the API |
-| `--no-open` | `LOVIA_WEB_NO_OPEN` | Off: a start with no browser paired yet opens one on a one-time pairing link. On, it prints the link instead (also over SSH or without a display) |
+| `--token` | `LOVIA_WEB_TOKEN` | Not needed on loopback ([details](web-security.md#lovia-web-on-this-machine)); generated otherwise. Prefer the variable: a flag shows in the process list |
 | `--allowed-host` | — | None; a name or address a reverse proxy forwards under, repeatable ([details](web-security.md#authentication)) |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | Build the default Agent (or: an Agent, mapping, or app of your own) |

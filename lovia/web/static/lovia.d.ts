@@ -414,7 +414,7 @@ interface LoviaApi {
     },
   ): void;
 
-  /** `fetch` for an app route: `path` (starting with '/') gets the mount prefix, the request the browser's pairing (which the API needs), and a 401 the page's sign-in handling. Rejects with a TypeError when `path` resolves off this app (`//other.host/…`). */
+  /** `fetch` for an app route: `path` (starting with '/') gets the mount prefix, and a 401 the page's sign-in handling. */
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** The URL of an app path (starting with '/'), mount prefix included: for `<img src>`, `EventSource`, links. */
   url(path: string): string;

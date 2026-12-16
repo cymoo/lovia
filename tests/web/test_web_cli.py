@@ -342,20 +342,12 @@ async def test_no_mode_reads_the_api_keys_of_a_home_inside_the_workspace(
         # Which project MCP servers are on is the person's to decide: an
         # agent that could write the record would turn its own server on.
         assert session.decide_path(".lovia/mcp-projects.json").action == "deny", mode
-        # Nor the paired browsers, or the file a save renames into place:
-        # one written by the agent would pair a browser of its own.
-        for name in (
-            "web-pairings-127.0.0.1-5683.json",
-            "web-pairings-__1-5683.json.x1.tmp",
-        ):
-            assert session.decide_path(f".lovia/{name}").action == "deny", mode
         assert session.decide_path(".lovia/workspace/a.md").action == "allow", mode
         await session.close()
     # In the default home config.json and the extension trees are the
-    # workspace baseline's to name; the records are named here either way.
-    decisions, pairings = builder._home_secrets(builder.Deployment())
-    assert decisions.endswith("/.lovia/mcp-projects.json")
-    assert pairings.endswith("/.lovia/web-pairings*")
+    # workspace baseline's to name; the record is named here either way.
+    (denied,) = builder._home_secrets(builder.Deployment())
+    assert denied.endswith("/.lovia/mcp-projects.json")
 
 
 def test_resolve_workspace_mode_from_config(tmp_path: Path) -> None:
@@ -577,12 +569,6 @@ def _capture_serving(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     monkeypatch.setattr(default, "create_app", fake_create_app)  # default_app
     # The stand-in app has no routes to mount an extension's beside.
     monkeypatch.setattr("lovia.web.extensions.Extensions.mount", lambda self, app: None)
-    monkeypatch.setattr(
-        "lovia.web.pairing.Pairing.mount",
-        lambda self, app: setattr(
-            app.state, "lovia_serving", SimpleNamespace(pairing=self)
-        ),
-    )
     monkeypatch.setattr(cli, "_admit", lambda app, **kwargs: captured.update(kwargs))
     monkeypatch.setattr(cli, "_listen", lambda app, **kwargs: captured.update(kwargs))
     return captured
@@ -741,10 +727,7 @@ def test_main_prints_the_banner_once_bound_and_keeps_uvicorn_quiet(
 
     assert cli.main([*argv, "appmod_quiet:app"]) == 0
     out, err = capsys.readouterr()
-    assert out == (
-        f"  ◆ lovia {__version__} is running at http://127.0.0.1:{port}\n"
-        "    to pair a browser, start this in a terminal\n"
-    )
+    assert out == f"  ◆ lovia {__version__} is running at http://127.0.0.1:{port}\n"
     # The default level: no start/stop lines, no line per request.
     assert err == ""
     assert not access.isEnabledFor(logging.INFO)
@@ -933,6 +916,11 @@ def test_parser_has_no_bind_dependent_workspace_flag() -> None:
     # The bind address changes nothing, so there is nothing to opt out of.
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["--allow-workspace-switch"])
+
+
+def test_parser_opens_no_browser_so_has_no_flag_against_it() -> None:
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["--no-open"])
 
 
 def test_parser_takes_the_workspace_as_dir() -> None:
@@ -1252,7 +1240,6 @@ def test_main_missing_model_serves_the_setup_ui(
     assert runtime is not None and not runtime.configured  # type: ignore[union-attr]
     assert captured["banner"] == (
         f"  ◆ lovia {__version__} is running at http://127.0.0.1:5683\n"
-        "    to pair a browser, start this in a terminal\n"
         "    no model yet — connect one on the page"
     )
     assert capsys.readouterr().out == ""  # printed by _listen, once bound
@@ -1596,10 +1583,8 @@ def test_main_configured_run_prints_the_short_banner_and_skips_wizard(
     served = _capture_banner(monkeypatch)
     assert cli.main([]) == 0
     # The model, workspace and home are on the page's Settings, not here.
-    # Not a terminal (captured): the address, and no pairing code.
     assert served["banner"] == (
-        f"  ◆ lovia {__version__} is running at http://127.0.0.1:5683\n"
-        "    to pair a browser, start this in a terminal"
+        f"  ◆ lovia {__version__} is running at http://127.0.0.1:5683"
     )
     assert served["log_level"] == "warning"
 
@@ -1687,10 +1672,8 @@ def test_main_app_prints_the_same_banner(
     )
     served = _capture_banner(monkeypatch)
     assert cli.main(["--app", "agentmod_sum:agent"]) == 0
-    # Paired as `lovia web`'s own agent is.
     assert served["banner"] == (
-        f"  ◆ lovia {__version__} is running at http://127.0.0.1:5683\n"
-        "    to pair a browser, start this in a terminal"
+        f"  ◆ lovia {__version__} is running at http://127.0.0.1:5683"
     )
 
 

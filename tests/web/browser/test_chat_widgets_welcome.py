@@ -166,6 +166,10 @@ def test_a_server_with_no_model_shows_the_setup_instead(page: Any, bare: Site) -
     expect(dialog.get_by_role("tab", name="Models")).to_have_attribute(
         "aria-selected", "true"
     )
+    # On the form at once; Escape is its Back, the next one closes Settings.
+    expect(dialog.get_by_label("Base URL", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_contain_text("No models configured yet.")
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     # Still no model: a new chat is the setup again.

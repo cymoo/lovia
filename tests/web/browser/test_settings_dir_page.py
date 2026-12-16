@@ -21,7 +21,7 @@ from ._harness import (
     serving,
 )
 from ._settings_site import CLOSED, SLOW, close_settings, open_settings, pane
-from .test_models_pane import CHIP, add_model, button, labelled
+from .test_models_pane import CHIP, button, form_title, labelled
 from .test_settings_shell import rail, selected
 
 pytestmark = pytest.mark.browser
@@ -53,7 +53,8 @@ def test_the_first_model_starts_the_agent_and_settings_has_models_only(
         hero.get_by_role("button", name="Configure a model").click()
         expect(selected(page)).to_have_text("Models")
         assert rail(page) == TABS
-        add_model(page)
+        # No model yet: the pane starts on the form, not on an empty list.
+        expect(form_title(page)).to_have_text("New model")
         labelled(page, "Base URL").fill(CLOSED)
         labelled(page, "Model ID").fill("first-1")
         labelled(page, "Display name").fill("First")

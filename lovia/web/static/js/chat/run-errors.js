@@ -4,7 +4,12 @@
 import { t } from '../core/i18n.js';
 
 // The error codes a person fixes in the model settings, not by waiting.
-const SETTINGS_FIXABLE = new Set(['provider_auth', 'network', 'images_refused']);
+const SETTINGS_FIXABLE = new Set([
+  'provider_auth',
+  'provider_not_found',
+  'network',
+  'images_refused',
+]);
 // lovia's own hint on a refused request that carried images, by its first
 // sentence (runtime/model_turn.py): shown as `images_refused`, a code of this
 // page's, so it is said in the reader's language.
@@ -58,6 +63,7 @@ const ERROR_CODE_HINTS = {
   server_token: t('err.serverToken'),
   rate_limited: t('err.rateLimit'),
   provider_auth: t('err.auth'),
+  provider_not_found: t('err.notFound'),
   overloaded: t('err.overloaded'),
   timeout: t('err.timeout'),
   // The server's `network` is lovia → provider; err.network (below) is the

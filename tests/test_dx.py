@@ -15,6 +15,7 @@ from lovia import (
     RunBudget,
     RunContext,
     Runner,
+    Todo,
     tool,
 )
 from lovia.exceptions import (
@@ -312,6 +313,23 @@ async def test_run_context_exposes_budget_instance() -> None:
     budget = RunBudget(max_tool_calls=10)
     await Runner.run(agent, "go", budget=budget)
     assert captured["budget"] is budget
+
+
+def test_a_function_without_the_tool_decorator_is_named() -> None:
+    def lookup(x: str) -> str:
+        return x
+
+    agent = Agent(name="a", model=ScriptedProvider([text("ok")]), tools=[lookup])  # type: ignore[list-item]
+    with pytest.raises(UserError, match="lookup in agent.tools is not a Tool") as exc:
+        agent.run_sync("hi")
+    assert "@tool" in (exc.value.hint or "")
+
+
+def test_a_plugin_class_in_place_of_an_instance_is_named() -> None:
+    agent = Agent(name="a", model=ScriptedProvider([text("ok")]), plugins=[Todo])  # type: ignore[list-item]
+    with pytest.raises(UserError, match="Plugin Todo on agent 'a' is a class") as exc:
+        agent.run_sync("hi")
+    assert "plugins=[Todo(...)]" in (exc.value.hint or "")
 
 
 def test_run_result_repr_is_compact() -> None:

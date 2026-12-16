@@ -314,7 +314,7 @@ export function probeBody(d, stored) {
  * A connection test's answer as its result line says it.
  * @param {{ outcome: string, detail: string, context_window?: number | null }} res
  * @param {Translate} t
- * @returns {{ text: string, good: boolean }}
+ * @returns {{ text: string, good: boolean | null }} good: null when the test could not tell.
  */
 export function probeResult(res, t) {
   const labels = {
@@ -323,8 +323,11 @@ export function probeResult(res, t) {
     unreachable: t('cfg.testUnreachable'),
     unverifiable: t('cfg.testUnverifiable'),
   };
-  const good = res.outcome === 'ok' || res.outcome === 'unverifiable';
-  const bits = [`${good ? '✓' : '✗'} ${labels[res.outcome]} (${res.detail})`];
+  const unsure = res.outcome === 'unverifiable';
+  const good = unsure ? null : res.outcome === 'ok';
+  const mark = unsure ? '?' : good ? '✓' : '✗';
+  const bits = [`${mark} ${labels[res.outcome]} (${res.detail})`];
+  if (unsure) bits.push(t('cfg.testUnverifiableHint'));
   if (res.context_window) bits.push(t('cfg.testWindow', { n: res.context_window.toLocaleString() }));
   return { text: bits.join(' · '), good };
 }

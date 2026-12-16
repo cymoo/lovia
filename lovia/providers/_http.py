@@ -66,7 +66,7 @@ async def raise_for_provider_status(
             f"{label}: prompt exceeds the model's context window: {text}",
             reported_window=window_from_body(text) if window_from_body else None,
         )
-    note = None
+    note = _setup_hint(response, model)
     if route and route.trust_env and response.status_code in _PROXY_STATUSES:
         note = proxy_note(str(response.request.url), True, switch=route.switch)
     raise ProviderError(
@@ -79,6 +79,20 @@ async def raise_for_provider_status(
         body=text,
         hint=note,
     )
+
+
+def _setup_hint(response: httpx.Response, model: str | None) -> str | None:
+    """What to check when the status says the endpoint is set up wrong."""
+    status = response.status_code
+    if status not in (401, 403, 404):
+        return None
+    # Without what a base URL may carry besides the address: credentials, a query.
+    sent = response.request.url
+    url = f"{sent.scheme}://{sent.netloc.decode('ascii')}{sent.path}"
+    if status == 404:
+        prefix = "" if "/v1" in sent.path else " (many base URLs end in /v1)"
+        return f"Check the model name {model!r} and the base URL{prefix}: the request went to {url}."
+    return f"Check that the API key is valid for this endpoint and model: the request went to {url}."
 
 
 def retry_after_seconds(headers: httpx.Headers) -> float | None:

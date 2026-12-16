@@ -83,7 +83,7 @@ snapshot it in your tests and diff on upgrade. Every key the page writes to
 names are internal.
 
 **Web extensions** — what an extension's author uses.
-[Installable extensions](web-ui.md#extensions-beta) and
+[Installable extensions](web-writing-extensions.md) and
 [chat bridges](web-bridges.md) are in beta: before 1.0 they change as the
 rest does, and these are the names 1.0 keeps:
 
@@ -95,7 +95,7 @@ rest does, and these are the names 1.0 keeps:
 | `ctx.data` | Kept across updates, deleted on removal |
 | `/ext/<id>/` | The route prefix, behind the API's authentication; `static/` under it served without |
 | `lovia.web.bridge` | `Bridge`, `File`, `Folder`, `Text`, `Ask`, `Notice`, `Typing` and `Send`, with the members [Chat bridges](web-bridges.md) names; `Bridge.folders()` is how an extension lists the folders to pick from |
-| `lovia.web.testing` | `serve_extension` and `ServedExtension`, with the arguments and fields [Testing one](web-ui.md#testing-one) names |
+| `lovia.web.testing` | `serve_extension` and `ServedExtension`, with the arguments and fields [Testing one](web-writing-extensions.md#testing-one) names |
 | `lovia web contract` | Its `extensions` key: `entry_point`, `fields`, `context`, `bridge`, `testing` and `connection_events` |
 
 **Built-in tool names** — `read_file`, `shell`, `todo_write`, `recall_tool_result`
@@ -154,7 +154,7 @@ These may change in any release:
   `<home>/dev-extensions/` layouts (the `site-…` directories,
   `extension.json`, `.removed`) and the `bridge.json` a bridge keeps; how the
   test server is built; loading one
-  [in an app of your own](web-ui.md#in-an-app-of-your-own) (`Extensions`,
+  [in an app of your own](web-writing-extensions.md#in-an-app-of-your-own) (`Extensions`,
   `api_base_url`), while it is experimental; and `window.lovia.preact`, which
   follows the page's Preact major.
 - Opening a chat at a message, while it is in beta: the `entry` option of

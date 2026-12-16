@@ -1930,7 +1930,7 @@ def test_restart_is_accepted_and_stops_the_server(serve: Any) -> None:
 def test_an_app_built_in_code_loads_them_as_lovia_web_does(
     serve: Any, tmp_path: Path
 ) -> None:
-    # The recipe in docs/en/web-ui.md#in-an-app-of-your-own.
+    # The recipe in docs/en/web-writing-extensions.md#in-an-app-of-your-own.
     from lovia.web import default_app
 
     _place(serve.home, "hello", PAGE.replace("{tool}", "greet"))

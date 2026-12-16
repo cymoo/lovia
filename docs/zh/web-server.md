@@ -67,7 +67,7 @@ serve(default_app(workspace=".", customize=customize))
 `default_app(*, home="~/.lovia", workspace=".", readonly=False, lock_workspace=False, db_path=None,
 originals=True, customize=None, ...)`：前五个就是命令行的开关（`--home`、`DIR`（`None` 即 `--no-workspace`）、`--readonly`、
 `--lock-workspace`、`--db`）。`originals=False` 不保存对话改过的文件之前的版本。`extension_skills` 由
-[`Extensions.app_options()`](web-ui.md#在自己的应用里) 给出。其余的——`title`、`budget`、`max_background_runs`、`token`、`auth`、`desktop`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
+[`Extensions.app_options()`](web-writing-extensions.md#在自己的应用里) 给出。其余的——`title`、`budget`、`max_background_runs`、`token`、`auth`、`desktop`、`ui`、`cors_origins`、`lifespan`、`run_deps`、
 `tracer`——就是 `create_app` 的同名选项；在设置页保存不会改动它们。
 
 `customize(agent)` 会拿到配置构建出的每个 Agent——助手和它的后台子 Agent 都一样——并返回要托管的那个，

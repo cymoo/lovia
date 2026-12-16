@@ -2,7 +2,7 @@
 
 A chat bridge lets a person talk to the assistant from a chat app — Telegram,
 WeChat, Slack, Feishu, e-mail. It is an [installable
-extension](web-ui.md#extensions-beta): it receives the app's messages in its
+extension](web-writing-extensions.md): it receives the app's messages in its
 `lifespan` or on a route, and talks to lovia over the [HTTP API](http-api.md).
 
 Two halves of that job differ for every app: receiving a message, and drawing
@@ -295,6 +295,6 @@ it. The file is read with the run's own file permissions.
 
 ## See also
 
-- [Extensions](web-ui.md#extensions-beta) — installing and writing an extension
+- [Writing an extension](web-writing-extensions.md) — the package a bridge ships in
 - [HTTP API](http-api.md) — what the bridge calls
 - [lovia-extensions](https://github.com/cymoo/lovia-extensions) — the Telegram and WeChat bridges

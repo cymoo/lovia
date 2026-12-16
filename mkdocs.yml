@@ -101,6 +101,7 @@ plugins:
             Build your own harness: 搭建你自己的 harness
             Customizing the page: 定制页面
             Extending the page: 扩展页面
+            Writing an extension: 编写扩展
             Chat bridges: 聊天桥
             Authentication and security: 认证与安全
             Web UI modules: Web UI 模块
@@ -178,6 +179,7 @@ nav:
       - Build your own harness: web-tutorial.md
       - Customizing the page: web-customizing.md
       - Extending the page: web-extensions.md
+      - Writing an extension: web-writing-extensions.md
       - Chat bridges: web-bridges.md
       - Authentication and security: web-security.md
       - Web UI modules: web-js-layout.md

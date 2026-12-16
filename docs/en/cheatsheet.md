@@ -434,7 +434,7 @@ schedules and subagents (`pip install "lovia[web]"`).
 | `lovia web --app app:agent` | Serve your own Agent, `{name: agent}` mapping, or app |
 | `lovia web init myapp` | Start a project: `app.py`, `test_app.py`, `ui/` |
 | `lovia web init-ui ui` | Scaffold a page customization directory |
-| `lovia web init-extension notes` | Start a standalone extension project, tested offline ([Extensions](web-ui.md#start-a-project)) |
+| `lovia web init-extension notes` | Start a standalone extension project, tested offline ([Writing an extension](web-writing-extensions.md#start-a-project)) |
 | `lovia web contract` | Print the page's and extensions' public names as JSON, to diff on upgrade |
 
 - **Settings, not flags.** Models, MCP servers, skills, web search and the

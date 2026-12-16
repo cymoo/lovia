@@ -34,7 +34,7 @@ def extension(ctx: ExtensionContext) -> Extension:
         return json.loads(notes.read_text("utf-8")) if notes.exists() else []
 
     @tool
-    def notes_add(text: str) -> str:
+    def notes_add_note(text: str) -> str:
         """Note ``text`` down."""
         notes.write_text(json.dumps([*read(), text]), "utf-8")
         return "noted"
@@ -42,7 +42,7 @@ def extension(ctx: ExtensionContext) -> Extension:
     def customize(agent: Agent[Any]) -> Agent[Any]:
         if stage == "customize":
             raise ValueError("customize broke")
-        return agent.clone(tools=[*agent.tools, notes_add])
+        return agent.clone(tools=[*agent.tools, notes_add_note])
 
     router = APIRouter()
 

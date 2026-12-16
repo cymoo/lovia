@@ -64,7 +64,7 @@ HTTP 响应或 SSE 帧新增字段不算破坏性改动。有三个类的成员�
 升级时比对差异。页面写进 `localStorage` 和 `sessionStorage` 的 key 都以 `lovia-` 开头；具体的
 key 名是内部实现。
 
-**Web 扩展**：扩展作者用到的接口。[可安装扩展](web-ui.md#扩展beta)和[聊天桥](web-bridges.md)仍处于
+**Web 扩展**：扩展作者用到的接口。[可安装扩展](web-writing-extensions.md)和[聊天桥](web-bridges.md)仍处于
 Beta 阶段：1.0 之前和其他部分一样可能变化，下面这些是 1.0 会保持的：
 
 | 接口 | 承诺范围 |
@@ -75,7 +75,7 @@ Beta 阶段：1.0 之前和其他部分一样可能变化，下面这些是 1.0 
 | `ctx.data` | 更新时保留，移除时删除 |
 | `/ext/<id>/` | 路由前缀，与 API 相同的鉴权；其下的 `static/` 不鉴权 |
 | `lovia.web.bridge` | `Bridge`、`File`、`Folder`、`Text`、`Ask`、`Notice`、`Typing` 和 `Send`，以及[聊天桥](web-bridges.md)里写到的成员；扩展列出可选目录只通过 `Bridge.folders()` |
-| `lovia.web.testing` | `serve_extension` 和 `ServedExtension`，以及[测试扩展](web-ui.md#测试扩展)里写到的参数和字段 |
+| `lovia.web.testing` | `serve_extension` 和 `ServedExtension`，以及[测试扩展](web-writing-extensions.md#测试扩展)里写到的参数和字段 |
 | `lovia web contract` | 其中的 `extensions` 键：`entry_point`、`fields`、`context`、`bridge`、`testing` 和 `connection_events` |
 
 **内置工具名**：`read_file`、`shell`、`todo_write`、`recall_tool_result` 等。工具名会写进每条调用过它的
@@ -118,7 +118,7 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
   `lovia.web.transcribe`。
 - 扩展的这几项：`/api/extensions` 路由；`<home>/extensions/` 和 `<home>/dev-extensions/` 的目录结构
   （`site-…` 目录、`extension.json`、`.removed`）和聊天桥保存的 `bridge.json`；测试服务的具体实现；
-  仍在实验阶段的[在自己的应用里](web-ui.md#在自己的应用里)加载扩展（`Extensions`、`api_base_url`）；
+  仍在实验阶段的[在自己的应用里](web-writing-extensions.md#在自己的应用里)加载扩展（`Extensions`、`api_base_url`）；
   以及 `window.lovia.preact`，它随页面所用 Preact 的大版本变化。
 - 仍处于 Beta 阶段的「打开到某条消息」：`lovia.openChat` 的 `entry` 选项、搜索结果的 `entry`，
   以及 `GET /api/sessions/{id}` 中消息的 `at`。

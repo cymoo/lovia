@@ -363,179 +363,7 @@ MCP 支持随 `web` 扩展一起安装。服务器保存在 `config.json` 的 `m
 - **加载失败的会被跳过。** 列表里那一行写明原因；服务的其余部分和其他扩展照常启动。`lovia web --no-extensions` 一个也不加载，也不提供安装。
 - 能改设置的人就能装扩展：在回环地址且没有 token 时，是这台机器自己的页面；否则是持有 token 的人。用 `--readonly` 或 `--no-workspace` 启动的服务不能安装或更新扩展；已经装好的照常运行，也可以卸载。
 
-**写一个扩展。** 包在 entry point 组 `lovia.web.extensions` 里登记一个函数——entry point 的名字就是扩展的 id：
-
-```toml
-[project.entry-points."lovia.web.extensions"]
-reading-list = "lovia_reading_list:extension"
-```
-
-这个函数接收 `ExtensionContext`（`data`：扩展自己的目录；`api`：已登录本服务 [HTTP API](http-api.md) 的 `httpx.AsyncClient`，能读流式响应；`model()`：本服务配置的模型；`events()`：服务上发生的事；都见下文），返回一个 `Extension`，字段都可选：
-
-| 字段 | 加的是什么 |
-| --- | --- |
-| `static`、`scripts` | 在 `/ext/<id>/static/` 提供的目录，以及页面要加载的其中的 ES module——页面在这里调用 [`lovia.registerView`](web-extensions.md#视图)。以扩展自己的 id 注册的视图，会在设置 → 扩展里多一个**打开**，所以不常打开的页面（比如配置页）可以不在侧栏放链接（`nav`），或者用 `nav: { pinned: false }` 先待在侧栏的“更多”里 |
-| `styles` | `static` 里的样式表，页面在 head 里链接，排在 lovia 自己的样式之后（多个扩展按 id 排序），视图不会先以无样式的样子出现 |
-| `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查，被拒绝的请求不会读取请求体 |
-| `lifespan` | 随服务运行：聊天应用的连接放在这里（见[聊天桥](web-bridges.md)） |
-| `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行。做不到的改动会被拒绝，见下文 |
-| `skills` | 包里的技能目录，扩展须是一个包目录而不是单个模块（`Path(__file__).parent / "skills"`，或者 `"skills"`，从包所在目录算起），每个目录下是 `<name>/SKILL.md` 子目录：成为助手的[技能](#skills)，排在所有其他目录之后 |
-
-页面用到的文件必须在 wheel 里：`scripts`、`styles` 里的每一项都得是 `static` 里的文件，`skills` 目录得在包里，否则扩展加载失败，那一行会写明是哪一项。源码里有、安装后却没有的文件，是构建时漏掉的 package data，去看 `pyproject.toml` 打包了哪些文件。
-
-`customize` 只往 agent 上加东西；lovia web 每个对话都要重建的部分不要动。每个扩展的 `customize` 拿到的是各自的列表，中途抛错不会留下半截修改；返回的 agent 遇到下面这些情况会被拒绝——那个扩展的一行写明原因，其余扩展照常：
-
-- 替换了基础 `instructions`：它来自设置和项目的 `AGENTS.md`，要追加就用 `agent.with_instructions(fn)`；
-- 替换、添加或移除了工作区插件；
-- 添加、移除或替换了 `Skills` 插件：技能用 `skills` 字段提供；
-- 两个工具或两个插件同名：给自己的加上扩展 id 作前缀。设置里的 MCP 服务器已经占用了插件名 `mcp`，自己的 `MCP(...)` 要传 `name=`；
-- 替换了前面某个扩展设置的 `approval_handler`：一个 agent 只有一个。
-
-扩展的技能放在它的安装目录里，助手的文件和 shell 工具读不到，所以对话的技能规则会告诉模型用 `read_skill_file` 读取这些技能的文件，要运行自带的脚本先用文件工具复制进工作区。只有工具大小上限以内的文本文件能这样复制，技能附带的文件请控制在这个范围内。
-
-扩展自己要调一次模型（翻译、摘要、分类）时，`ctx.model()` 给出生成对话标题用的模型（Settings → Models 里的辅助模型，没设就是对话模型）；`ctx.model("chat")` 给出助手用的模型。把它交给扩展自己的小 agent，侧栏里不会多出对话；和生成标题一样，这次调用不记到任何地方：
-
-```python
-async def summarize(text: str) -> str:
-    agent = Agent(name="summary", instructions="One line.", model=ctx.model())
-    return (await agent.run(text)).output
-```
-
-每次用时再调，不要在入口函数里调：在 Settings 里换了模型，不用重启就跟着换；还没配置模型时抛 `UserError`。
-
-要对服务上发生的事做出反应（运行开始或结束，对话新建、改名或回退），在 `lifespan` 启动的任务里读 `ctx.events()`：[生命周期事件](http-api.md#生命周期事件)以 `(name, data)` 给出，断了会自己重连。断开期间发生的事不会补发，所以每次（重新）连上先给出 `("open", {})`，这时去读你要展示的数据；断开时给出 `("close", {})`。服务停止时结束：
-
-```python
-async def follow() -> None:
-    async for name, data in ctx.events():
-        if name == "open":
-            await refresh()  # 不会补发：读一遍现状
-        elif name == "run_finished":
-            await announce(data["session_id"], data["status"])
-```
-
-要在[审批卡片](#审批)发出之前先审一遍，用 `customize` 给助手装上 `approval_handler`。它返回
-`"allow"` 时这一次调用直接运行，返回 `"ask"` 时照常发卡片；它只批准，从不拒绝，也不记住授权：
-
-```python
-async def review(request: ApprovalRequired, run: RunContext[Any]) -> str:
-    if request.call.name == "reports_preview":  # 你了解、没有副作用的工具
-        return "allow"
-    return "ask"
-
-
-def extension(ctx: ExtensionContext) -> Extension:
-    return Extension(customize=lambda agent: agent.clone(approval_handler=review))
-```
-
-用模型来审时，在闭包里留住入口函数拿到的 `ctx`，每次审核调用 `ctx.model()`（handler 拿到的
-`RunContext` 没有 `model()`），交给一个不带工具的独立 Agent 判定。只给它看这次调用、提问的理由和
-用户自己说过的话，不给它看工具结果和助手的话：被注入的内容正是借这些替自己辩护。审核员写成
-`async def`，限时 10 秒只对它成立；它只做判定、不要有副作用，网络调用自设超时。
-
-[`examples/extensions/reading-list`](https://github.com/cymoo/lovia/tree/main/examples/extensions/reading-list) 是一个完整的例子：助手用工具保存链接，一个页面列出它们。
-
-### 新建项目
-
-```bash
-lovia web init-extension notes          # 写到 notes/，id 就是目录名
-lovia web init-extension . --id notes   # 或写进当前这个空目录
-```
-
-它生成一个独立的项目，只需要装着 `lovia[web]` 的环境：一个工具（`notes_add_note`）、一个路由（`/ext/notes/notes`）和侧栏里的一个页面（`view.js`、`view.css`），笔记用 SQLite 存在 `ctx.data` 里；一个在真实 `lovia web` 上、用脚本模型运行它的测试（见下文）；给页面的 `window.lovia` 提供类型的 `lovia.d.ts`；以及讲测试、预览和交付的 README。最后打印用当前这个 Python 跑测试的命令——也就是装着 lovia 的那个；用 `uv tool` 或 pipx 装的 lovia，往往和终端里的 `python` 不在同一个环境。
-
-```text
-notes/
-├── pyproject.toml      包 lovia-notes、它的入口和 host extra
-├── README.md
-├── lovia.d.ts
-├── src/lovia_notes/
-│   ├── __init__.py
-│   └── static/view.js, view.css
-└── tests/test_extension.py
-```
-
-id 由小写字母和数字组成，单词之间用单个 `-` 连接，不以 `lovia` 开头：包名是 `lovia-<id>`，模块名是 `lovia_<id>`，工具、URL、视图和 CSS 类名都带上这个 id（id 以数字开头时，类名前面加 `ext-`）。目录里已有任何东西时拒绝生成。升级 lovia 后，`lovia web init-ui notes --types` 刷新 `lovia.d.ts`。
-
-### 从源码运行
-
-```bash
-lovia web --dev-extension ./notes --reload
-```
-
-直接从源码提供一个项目目录（有 `pyproject.toml` 的那个）里的扩展，配上你平时用的助手，方便亲手试。什么都不安装。
-
-- **从源码加载。** 和[测试服务](#测试扩展)读法一样：包从 `src/` 或 `pyproject.toml` 旁边导入，包名、版本和唯一的入口写在那里。如果会导入另一份同名的包，启动在执行它的任何代码之前就停下。不安装它的依赖：缺哪个，它那一行会写明，并说怎样装进 lovia 所在的环境。
-- **沿用你的设置，对话单独存。** 模型和 Settings 都是 home（`~/.lovia` 或 `--home`）里的：在 Settings 里保存，改的就是那份 `config.json`。对话、运行记录和定时任务存在 `<home>/dev-extensions/_chats/lovia.db`（`--db` 可以另指，但不能是 `<home>/lovia.db`，也不能是 `LOVIA_DB` 指的那个文件；不读 `LOVIA_DB`），所以不会打断已经在这个 home 上运行的 `lovia web`，它的定时任务也不会跑两遍；这里也看不到它的对话。`ctx.data` 是 `<home>/dev-extensions/<id>/`，不是同 id 的已安装扩展的数据；两个同 id 的项目共用这一份。
-- **只有这一个扩展。** 不加载任何已安装的扩展，也不清理它们的任何东西。Settings → Extensions 只列出这个项目、它的版本，以及失败时的原因；不安装、不更新、不卸载，也没有「立即重启」。它照常监听自己的端口：平时那个占着默认端口时，加上 `--port`。它只监听本机回环地址：其他机器能访问到的 `--host`（或 `LOVIA_HOST`）会被拒绝。
-- **`--reload` 会重启它**：项目里的 `.py` 文件或 `pyproject.toml` 一改就重启（`--reload-dir` 可以多监视几个目录），并重新读项目；重启会打断正在流式输出的回答。JS 和 CSS 改了刷新页面即可。还没有浏览器配对时，每次重启都会打印新的一次性[配对链接](web-security.md#本机上的-lovia-web)（不会打开浏览器）；配对过的浏览器一直有效。**它会执行保存在那里的任何改动：**能写这个目录的人，或在里面工作的助手，都能在 lovia 的进程里运行代码。
-- **入口函数可能被调用不止一次。** 用 `--reload` 时，第一个进程先构建一次应用，用来检查并打印地址，之后每次重启再构建一次。入口函数只构造 `Extension`：后台任务、外部连接和数据迁移都放进 `lifespan`，只有真正提供服务的进程才会进入它。
-- 不能和 `--app`（或 `LOVIA_APP`）、`--no-extensions` 一起用。
-
-### 测试扩展
-
-`lovia.web.testing.serve_extension()` 直接从扩展的项目目录（有 `pyproject.toml` 的那个）起一个真实的 `lovia web`，监听 `127.0.0.1`，背后是[脚本模型](testing.md)。不用安装，也不依赖 pytest：
-
-```python
-from pathlib import Path
-
-from lovia.testing import ScriptedProvider, call, text
-from lovia.web.testing import serve_extension
-
-PROJECT = Path(__file__).parents[1]  # the directory with pyproject.toml
-
-
-async def test_a_note_is_kept(tmp_path: Path) -> None:
-    model = ScriptedProvider([call("notes_add", {"text": "buy milk"}), text("Noted.")])
-    async with serve_extension(PROJECT, model=model, root=tmp_path) as web:
-        res = await web.client.post("/api/chat", json={"message": "Note: buy milk"})
-        assert res.json()["output"] == "Noted."
-        notes = await web.client.get("/ext/notes/notes")
-        assert notes.json() == ["buy milk"]
-```
-
-- **拿到什么。** `web.client` 是已登录这个服务的 `httpx.AsyncClient`：[HTTP API](http-api.md) 和扩展的 `/ext/<id>/` 都能调，流式响应也能读。`web.url` 是它的地址，给浏览器用；自己传 `token=`，页面就能用 `?token=` 登录。`web.workspace` 是助手工作的目录，`web.data` 是扩展的 `ctx.data`。
-- **从源码加载。** 包从 `src/` 或 `pyproject.toml` 旁边导入；`pyproject.toml` 里要写明包名、版本和唯一的入口。如果会导入另一份同名的包（比如以前装过的），测试在执行它的任何代码之前就停下。命名空间包（没有 `__init__.py`）在别处还装有它的另一部分时也一样。
-- **所有调用共用一个模型。** `model` 回答助手、选了别的模型的对话，以及 `ctx.model()`。对话不生成标题，脚本里每一轮都是对话的。不给 `model` 时，运行在第一次调用模型时失败：测页面和路由足够了。
-- **独立的 home，离线。** 这个服务不读这台机器上 lovia 的任何东西：home、已安装的扩展、全局 skills、模型都不读，也不联网。扩展自己发出的外部请求由你替换。
-- **重启。** `root`（默认是临时目录，结束时删除）放 home 和工作区；用同一个 `root` 再进入一次，服务就带着上次留下的东西重新启动。`prepare(data)` 在扩展的入口函数之前运行，用来放好它启动时要读的东西（比如账号）。
-- **失败会抛出。** 扩展加载、挂载、定制助手或进入 lifespan 失败时，进入时就抛 `UserError`，写明是哪一步，原因串在后面。
-- 一个进程同一时间只跑一个这样的服务：已有一个在跑时再进入一个，会抛 `UserError`。`unittest.IsolatedAsyncioTestCase` 和 pytest 一样能用。
-
-### 声明需要的 lovia 版本
-
-扩展在一个名为 `host` 的 extra 里写明它运行在哪个 lovia 上：一条带版本范围的 `lovia`（或 `lovia[web]`）依赖：
-
-```toml
-[project]
-dependencies = []  # 只写 lovia 没有的
-
-[project.optional-dependencies]
-host = ["lovia[web]>=0.9.491"]
-```
-
-- **在保留安装结果之前、导入之前检查。** 安装或更新时，在替换任何东西之前检查安装器暂存的结果；每次启动、从源码测试或预览时，在导入之前检查。不在范围内就拒绝，并说明范围、当前的 lovia 和怎么办。安装项目目录或 sdist 时要先构建，所以检查时它的构建后端已经运行过了。更新失败时，已安装的版本和它的 `data/` 原样保留；lovia 升级后不再兼容的扩展，启动时那一行显示错误，其他扩展照常启动。lovia 的预发行版只要落在范围里就算满足。
-- **从不随扩展安装。** 安装时不会请求这个 extra，所以它不会带进另一份 lovia：lovia 以及它带来的包（`fastapi`、`httpx`、`pydantic`……）都由加载扩展的那个 `lovia web` 提供。`dependencies` 里只写 lovia 没有的。如果安装结果里仍然多出一份 lovia——写在 `dependencies` 里，或者来自某个依赖——安装会被拒绝。在扩展自己的开发环境里，`pip install -e ".[host]"` 能装上那个 lovia。
-- **只写下限。** `init-extension` 写的是生成它的 lovia 版本；在更早的版本上跑通测试后可以放宽。`<1` 这样的上限会让扩展在那个版本发布当天就失效：只在确知某个版本不兼容时才加。
-- **只认这种写法。** `host` extra 里只有一条，`lovia` 或 `lovia[web]` 加版本范围：留空、写成 URL、不写范围，或旁边还有别的包，都会被拒绝；带环境条件（`; python_version …`）的那条不算数。没有 `host` extra 的扩展不做检查。不认识这个约定的旧版 lovia 也不检查。
-
-### 在自己的应用里
-
-[`default_app()`](web-server.md#三个入口) 自己不加载扩展，是 `lovia web` 在它外面加载的。自己写代码提供 `default_app()` 的应用，照同样三步做：
-
-```python
-from lovia.web import default_app
-from lovia.web.extensions import Extensions, api_base_url
-
-HOME = "~/.lovia"
-extensions = Extensions(HOME, base_url=api_base_url("127.0.0.1", 8000)).load()
-app = default_app(**extensions.app_options(), home=HOME)
-extensions.mount(app)  # 然后在 127.0.0.1:8000 上提供 app
-```
-
-- `base_url` 是服务监听的地址，`ctx.api` 调的就是它。带 token 时两边给同一个：`Extensions(…, token=TOKEN)`、`default_app(…, token=TOKEN)`。
-- `app_options()` 是 `default_app` 的 `ui`、`lifespan`、`customize` 和 `extension_skills`（扩展自带的技能目录）。自己也要传 `ui`、`lifespan` 或 `customize` 时，和它们合起来再传。
-- Settings → Extensions 和 `lovia web` 里一样，只是没有**立即重启**：安装、更新或卸载之后，自己重启服务。`readonly=True` 或 `workspace=None` 时不安装、不更新，和 `--readonly`、`--no-workspace` 一样。home 和 `lovia web` 默认的是同一个，所以它装在那里的扩展这里也会加载。
+**写一个扩展**——从 `lovia web init-extension` 到 wheel，以及它的测试：见[编写扩展](web-writing-extensions.md)。
 
 ## 加载自定义 Agent
 
@@ -934,7 +762,7 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 | `--allowed-host` | — | 无；反向代理转发时用的域名或 IP，可重复（[详见](web-security.md#认证)） |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | 创建默认 Agent（或使用自己的 Agent、映射或应用） |
-| `--dev-extension DIR` | — | 关闭。开启时从源码提供项目 `DIR` 的扩展，不加载已安装的扩展；沿用 home 的设置，对话单独存（[详见](#从源码运行)） |
+| `--dev-extension DIR` | — | 关闭。开启时从源码提供项目 `DIR` 的扩展，不加载已安装的扩展；沿用 home 的设置，对话单独存（[详见](web-writing-extensions.md#从源码运行)） |
 | `--reload` / `--reload-dir DIR` | — | 关闭 / 当前目录。和 `--app` 或 `--dev-extension`（它还会监视自己的项目）一起用：监视目录（`--reload-dir` 可重复）里的代码一改就重启服务，用同样的选项和令牌重建应用。用于开发：重启会打断正在流式输出的回答 |
 | `--title` | `LOVIA_TITLE` | `lovia` |
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`；一次模型请求最长可用的时间 |
@@ -977,7 +805,7 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 （撤销只影响之后的调用）。被拒绝的调用当场补上工具行，随后由它的报错结果填充，和刷新后看到的一致。
 刷新或重新打开对话后标签仍在——服务端记下了每个调用的结论；只是“记住了哪些”只在当时批准的页面上显示。
 
-Agent 带有 `approval_handler` 时（比如[扩展](#扩展beta)用 `customize` 加上的），卡片发出之前先问它
+Agent 带有 `approval_handler` 时（比如[扩展](web-writing-extensions.md#审批前先审一遍)用 `customize` 加上的），卡片发出之前先问它
 （[`review()`](tools.md#工具审批)）：它明确批准时，这一次调用直接运行，不出卡片，工具行标为**已允许**，
 悬停显示“审查器批准了本次调用”；不记住任何授权。其余回答，或 10 秒内没有回答，照常发卡片，卡片自己的
 倒计时从这时开始。审核期间停止或立即发送会马上生效；切换了权限模式时，审核意见作废，按新模式重新判定。

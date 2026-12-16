@@ -331,7 +331,7 @@ lovia.registerView('dashboard', {
 里写类似 JSX 的模板：不用自带文件，不用 import map，也不用构建。它提供写函数组件需要的东西——`html`、`h`、
 `render`、`Fragment`、`createContext`、`createRef`、`createPortal`，以及 hooks `useState`、`useReducer`、
 `useEffect`、`useLayoutEffect`、`useRef`、`useMemo`、`useCallback`、`useContext`、`useId`——行为都和
-Preact 的同名函数一样。`ChatUI(scripts=)` 的脚本和[可安装扩展](web-ui.md#扩展beta)里都能用。
+Preact 的同名函数一样。`ChatUI(scripts=)` 的脚本和[可安装扩展](web-writing-extensions.md)里都能用。
 
 ```js
 const { html, render, useState } = lovia.preact;

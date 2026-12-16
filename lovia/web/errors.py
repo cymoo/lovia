@@ -161,6 +161,7 @@ def task_chat_read_only() -> WebError:
 RunErrorCode = Literal[
     "tool_error",
     "provider_auth",
+    "provider_not_found",
     "rate_limited",
     "overloaded",
     "timeout",
@@ -178,6 +179,7 @@ RunErrorCode = Literal[
 _STATUS_CODES: dict[int, RunErrorCode] = {
     401: "provider_auth",
     403: "provider_auth",
+    404: "provider_not_found",
     408: "timeout",
     429: "rate_limited",
     503: "overloaded",

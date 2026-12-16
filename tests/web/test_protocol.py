@@ -352,6 +352,7 @@ def _transport_error(cause: BaseException) -> ProviderError:
     [
         (ProviderError("x", status_code=401), "provider_auth"),
         (ProviderError("x", status_code=403), "provider_auth"),
+        (ProviderError("x", status_code=404), "provider_not_found"),
         (ProviderError("x", status_code=429), "rate_limited"),
         (ProviderError("x", status_code=529), "overloaded"),
         (ProviderError("x", status_code=504), "timeout"),

@@ -38,7 +38,7 @@ test('a stored stop is filed by its text, its code, then its reason', () => {
 });
 
 test('the continue row offers the page that may fix the cause', () => {
-  for (const code of ['provider_auth', 'network', 'images_refused']) {
+  for (const code of ['provider_auth', 'provider_not_found', 'network', 'images_refused']) {
     assert.equal(settingsPageFor(code), 'models', code);
   }
   assert.equal(settingsPageFor('max_turns'), 'assistant');
@@ -51,6 +51,7 @@ test("the server's code picks the sentence before the wording does", () => {
   assert.equal(humanizeError('anything', 'rate_limited'), t('err.rateLimit'));
   assert.equal(humanizeError('Failed to fetch', 'network'), t('err.providerNetwork'));
   assert.equal(humanizeError('x', 'images_refused'), t('err.imagesRefused'));
+  assert.equal(humanizeError('HTTP 404', 'provider_not_found'), t('err.notFound'));
   // A code this page has no sentence for falls through to the wording.
   assert.equal(humanizeError('HTTP 429 Too Many Requests', 'provider_error'), t('err.rateLimit'));
 });

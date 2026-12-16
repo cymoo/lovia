@@ -943,6 +943,12 @@ class RunLoop:
         """
         seen: set[str] = set()
         for plugin in agent.plugins:
+            if isinstance(plugin, type):
+                raise UserError(
+                    f"Plugin {plugin.__name__} on agent {agent.name!r} is a class, "
+                    "not an instance.",
+                    hint=f"Create one: plugins=[{plugin.__name__}(...)].",
+                )
             if plugin.name in seen:
                 raise UserError(
                     f"Duplicate plugin name {plugin.name!r} on agent {agent.name!r}.",
@@ -1963,6 +1969,12 @@ class RunLoop:
         tools: dict[str, Tool] = {}
 
         def add_tool(source: str, t: Tool) -> None:
+            if not isinstance(t, Tool):
+                what = getattr(t, "__name__", None) or repr(t)
+                raise UserError(
+                    f"{what} in {source} is not a Tool.",
+                    hint="Decorate the function with @tool (from lovia import tool).",
+                )
             if t.name in tools:
                 raise UserError(
                     f"Tool name conflict for {t.name!r} from {source}.",

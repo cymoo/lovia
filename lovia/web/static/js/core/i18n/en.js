@@ -211,6 +211,8 @@ export const EN = {
     'The model provider is rate-limiting requests — give it a moment, then retry.',
   'err.auth':
     'Authentication with the model provider failed — check the API key and base URL.',
+  'err.notFound':
+    'The model provider has no such model or address — check the model ID and base URL (many end in /v1).',
   'err.quota': 'The provider reports a quota or billing problem — check the account.',
   'err.overloaded': 'The model provider is overloaded right now — try again shortly.',
   'err.timeout':
@@ -998,7 +1000,8 @@ export const EN = {
   'cfg.testOk': 'Endpoint reachable',
   'cfg.testAuth': 'Authentication failed',
   'cfg.testUnreachable': 'Cannot reach the endpoint',
-  'cfg.testUnverifiable': 'Could not verify (still usable)',
+  'cfg.testUnverifiable': 'Could not verify',
+  'cfg.testUnverifiableHint': 'if chats fail, check the Base URL (many end in /v1)',
   'cfg.testWindow': 'context window {n}',
   'cfg.save': 'Save',
   'cfg.cancel': 'Cancel',

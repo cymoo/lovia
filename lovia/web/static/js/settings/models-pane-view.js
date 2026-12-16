@@ -406,7 +406,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
   useLayoutEffect(() => {
     if (error.shown) errorBox.current?.scrollIntoView({ block: 'nearest' });
   }, [error]);
-  /** good: null while nothing is said, or while a test runs. */
+  /** good: null while nothing is said, while a test runs, or when it could not tell. */
   const [probe, setProbe] = useState({
     busy: false,
     text: '',
@@ -468,7 +468,7 @@ function ModelForm({ config, id, onBack, onSaved }) {
     const now = onScreen();
     if (probe.busy || !now.model.trim()) return;
     setProbe({ busy: true, text: t('cfg.testing'), good: null, note: '' });
-    /** @type {{ text: string, good: boolean, note?: string }} */
+    /** @type {{ text: string, good: boolean | null, note?: string }} */
     let out;
     try {
       const res = await api.testConnection(probeBody(now, stored));
@@ -719,13 +719,22 @@ function ModelsPane({ root }) {
     if (focusLost()) target?.focus();
   }, [focus]);
 
-  if (!config && failed) return html`<div class="lv-cfg-error">${failed}</div>`;
-  if (!config) return html`<div class="lv-cfg-hint">…</div>`;
   const open = (/** @type {string | null} */ id) => {
     const key = ++_forms;
     setView({ name: 'form', id, key });
     setFocus({ form: key });
   };
+  // With no model yet, the pane starts on the form: an empty list would only
+  // ask for one more click. Once, as the config first arrives.
+  const started = useRef(false);
+  useLayoutEffect(() => {
+    if (!config || started.current) return;
+    started.current = true;
+    if (config.writable && !config.models.length) open(null);
+  }, [config]);
+
+  if (!config && failed) return html`<div class="lv-cfg-error">${failed}</div>`;
+  if (!config) return html`<div class="lv-cfg-hint">…</div>`;
   const toList = (/** @type {string | null} */ id) => {
     setView(LIST);
     setFocus({ row: id });

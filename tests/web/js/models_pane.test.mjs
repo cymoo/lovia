@@ -305,5 +305,9 @@ test('a connection test’s answer as its line says it', () => {
     text: `✓ cfg.testOk (200) · cfg.testWindow:{"n":"${(8000).toLocaleString()}"}`,
     good: true,
   });
-  assert.equal(probeResult({ outcome: 'unverifiable', detail: 'x' }, t).good, true);
+  // Neither a pass nor a failure: an endpoint may just not list its models.
+  assert.deepEqual(probeResult({ outcome: 'unverifiable', detail: 'HTTP 404' }, t), {
+    text: '? cfg.testUnverifiable (HTTP 404) · cfg.testUnverifiableHint',
+    good: null,
+  });
 });

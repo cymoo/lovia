@@ -208,7 +208,7 @@ configuration; see [Web UI](web-ui.md).
 | Require approval for side effects | [Tools: approval](tools.md#tool-approval) | [`12_approval.py`](../../examples/12_approval.py) |
 | Add Skills, Todo, or Memory | [Plugins](plugins.md) | [Examples](../../examples/README.md) |
 | Add retry and cost limits | [Provider retries](retries.md) · [Budgets](budgets.md) | [`14_reliability.py`](../../examples/14_reliability.py) |
-| Test without network calls | [Testing](testing.md) | [`22_testing.py`](../../examples/22_testing.py) |
+| Test without network calls | [Testing](testing.md) | [`10_custom_provider.py`](../../examples/10_custom_provider.py) |
 
 ## Optional extras
 

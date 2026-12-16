@@ -107,6 +107,38 @@ async def test_provider_http_error_marks_non_retryable_statuses() -> None:
     assert exc_info.value.retryable is False
 
 
+@pytest.mark.parametrize(
+    ("status", "path", "said", "unsaid"),
+    [
+        (401, "/v1/chat/completions", "API key", "base URL"),
+        (403, "/v1/chat/completions", "API key", "base URL"),
+        (404, "/chat/completions", "many base URLs end in /v1", "API key"),
+        (404, "/v1/chat/completions", "model name 'm1'", "many base URLs"),
+    ],
+)
+async def test_provider_http_error_hints_at_the_setup(
+    status: int, path: str, said: str, unsaid: str
+) -> None:
+    response = httpx.Response(
+        status,
+        content=b"no",
+        request=httpx.Request("POST", f"https://me:secret@llm.test:8000{path}?key=k"),
+    )
+    with pytest.raises(ProviderError) as exc_info:
+        await raise_for_provider_status(
+            response,
+            vendor="fake",
+            model="m1",
+            label="Fake",
+            is_context_overflow=lambda status, body: False,
+        )
+    hint = exc_info.value.hint or ""
+    assert said in hint and unsaid not in hint
+    # Where it went, without the credentials a URL may carry.
+    assert f"https://llm.test:8000{path}." in hint
+    assert "secret" not in hint and "key=k" not in hint
+
+
 @pytest.mark.asyncio
 async def test_provider_http_error_detects_context_overflow() -> None:
     response = httpx.Response(

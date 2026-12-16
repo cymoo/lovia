@@ -377,6 +377,7 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 | --- | --- |
 | `tool_error` | Tool 调用失败；模型会看到错误，通常能继续处理 |
 | `provider_auth` | Provider 拒绝了凭据（401 / 403） |
+| `provider_not_found` | Provider 没有这个模型或地址（404） |
 | `rate_limited` | Provider 限流（429） |
 | `overloaded` | Provider 过载（503 / 529） |
 | `timeout` | Provider 请求超时 |

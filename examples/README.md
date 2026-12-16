@@ -22,7 +22,7 @@ service (DeepSeek, Ollama, vLLM, ...) and use the bare model name it provides.
 Scripts that write anything write into `tmp/` (gitignored).
 
 Two examples run fully offline, no key needed: `10_custom_provider.py` and
-`28_eval.py`. `19_workspace.py` needs no model either.
+`19_workspace.py`.
 
 ## Learning path
 

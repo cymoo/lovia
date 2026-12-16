@@ -33,6 +33,7 @@ Follow [Quickstart: configure a model](quickstart.md#2-configure-a-model).
 | OpenAI payload rejected by a compatible endpoint | Model is bare or `openai:` and the service is configured through `OPENAI_BASE_URL` |
 | Native JSON Schema rejected | Pass `supports_json_schema=False` to the provider of an endpoint that needs the Prompt fallback |
 | A `strict` tool rejected | The endpoint does not take the `strict` field: drop `strict=True` from the Tool |
+| The model takes no Tools, yet the Agent has none | The default `Compaction()` adds `recall_tool_result`: pass [`context_policy=NoopContextPolicy()`](context.md) |
 
 Inspect `ProviderError.status_code`, `.vendor`, `.model`, and `.retryable` when
 available. Endpoint dialect rules are in [Providers & models](providers.md).
@@ -103,7 +104,10 @@ stream.
 - `403 local_origin_required` behind a reverse proxy, on loading the page or
   on every change: name the address people open with `--allowed-host NAME`
   ([details](web-security.md#authentication)).
-- There is no built-in authentication or rate limiting.
+- Off loopback, `serve()` gives an Agent passed to it a generated Bearer token
+  and refuses an app with no authentication; `create_app()` alone adds none.
+  There is no rate limiting, and several users need authentication and
+  authorization of your own.
 - Use one worker; live Run supervision and approvals are process-local.
 - Disable or restrict a writable Workspace before exposing the server.
 

@@ -6,7 +6,7 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
-## Unreleased
+## v0.9.497
 
 lovia 随包提供一个技能 `write-lovia-extension`：加载扩展的地方，助手就知道怎样编写、测试和交付一个扩展。见[技能](web-ui.md#skills)。
 

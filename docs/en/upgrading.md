@@ -7,7 +7,7 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
-## Unreleased
+## v0.9.497
 
 lovia ships a skill, `write-lovia-extension`: where extensions load, the
 assistant knows how to write, test and hand over one. See

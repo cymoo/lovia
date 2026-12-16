@@ -1956,6 +1956,74 @@ async def test_a_scaffolded_project_installs_with_its_host_extra_and_loads(
     assert started.loaded["notes"].extension is not None
 
 
+# Read before the suite points ``~`` elsewhere: uv's cache is under the real one.
+_HOME = os.path.expanduser("~")
+
+
+def _uv_wheel(project: Path, to: Path) -> Path:
+    """``project``'s wheel, by ``uv build``; skips without uv, or where it
+    can reach neither its cache nor the index for the build backend."""
+    import subprocess
+
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not installed")
+    try:
+        done = subprocess.run(
+            [uv, "build", "--wheel", "--quiet", "-o", str(to), str(project)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env={**os.environ, "HOME": _HOME},
+        )
+    except subprocess.TimeoutExpired:
+        pytest.skip("uv build timed out")
+    if done.returncode != 0:
+        pytest.skip(f"uv could not build the wheel: {done.stderr[-500:]}")
+    (wheel,) = to.glob("*.whl")
+    return wheel
+
+
+def test_a_scaffolded_extension_goes_from_wheel_to_a_restart_with_its_data(
+    serve: Any, tmp_path: Path
+) -> None:
+    """The author's path end to end (design §14): ``init-extension``, a
+    wheel, installed as Settings installs it, then each start loads it — its
+    page served, its tool on the assistant, its data kept across a restart."""
+    from lovia.web.scaffold import init_extension
+
+    _installer()
+    project = tmp_path / "jotter"
+    init_extension(project)
+    wheel = _uv_wheel(project, tmp_path / "dist")
+    with _client(serve()) as c:
+        res = c.post("/api/extensions", json={"source": str(wheel)})
+        assert res.status_code == 201, res.text
+        assert res.json()["status"] == "pending"
+
+    serve.script.extend([call("jotter_add_note", {"text": "buy milk"}), text("Noted.")])
+    for start in ("first", "restart"):
+        # A start is a new process: nothing of the last one's import stays.
+        for module in [m for m in sys.modules if m.startswith("lovia_jotter")]:
+            del sys.modules[module]
+        app = serve()
+        with _client(app) as c:
+            assert _rows(c)["jotter"]["status"] == "running"
+            page = c.get("/").text
+            for name in ("view.js", "view.css"):
+                assert f"/ext/jotter/static/{name}" in page
+                assert c.get(f"/ext/jotter/static/{name}").status_code == 200
+            assert "registerView" in c.get("/ext/jotter/static/view.js").text
+            for agent in _served(app):  # the assistant and its background child
+                assert "jotter_add_note" in {t.name for t in agent.tools}
+            if start == "first":
+                res = c.post("/api/chat", json={"message": "Note: buy milk"})
+                assert res.json()["output"] == "Noted.", res.text
+            assert c.get("/ext/jotter/notes").json() == ["buy milk"]
+    data = serve.home / "extensions" / "jotter" / "data"
+    assert (data / "notes.db").is_file()
+
+
 # ------------------------------------------------------------- restart -
 
 

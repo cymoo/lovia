@@ -2,13 +2,19 @@
 // directory's row says, and the list a change saves.
 
 /**
- * `kind`: "default" | "custom" | "extension" (one an extension ships, after
- * the others; `extension_id` names it).
+ * `kind`: "default" | "custom" | "builtin" (lovia's own, after those) |
+ * "extension" (one an extension ships, last; `extension_id` names it).
  * @typedef {{ path: string, kind: string, exists: boolean, refused: boolean,
  *   extension_id?: string | null,
  *   skills: { name: string, description: string, shadowed: boolean }[],
  *   problems: { dir: string, error: string }[] }} SkillRoot
  */
+
+/**
+ * Whether lovia or an extension ships the directory, rather than the list
+ * naming it. @param {SkillRoot} root
+ */
+export const isShipped = (root) => root.kind === 'builtin' || root.kind === 'extension';
 
 /**
  * The line under a directory: missing, refused, empty, or what it holds.

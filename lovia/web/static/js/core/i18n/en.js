@@ -1163,9 +1163,10 @@ export const EN = {
   'cfg.skillsIntro':
     'Skills load from these directories in order; on a duplicate name the '
     + 'earlier one wins, and new skills work right away. A project’s own '
-    + '.agents/skills always loads, and wins over these. Skills an extension '
-    + 'ships come last.',
+    + '.agents/skills always loads, and wins over these. Skills that come with '
+    + 'lovia, then those extensions ship, come last.',
   'cfg.skillsDefaultBadge': 'default',
+  'cfg.skillsBuiltin': 'Comes with lovia',
   'cfg.skillsExtension': 'Extension · {id}',
   'cfg.skillsMissing': 'directory not found',
   'cfg.skillsRefused':

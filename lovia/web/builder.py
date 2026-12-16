@@ -431,7 +431,9 @@ def _skills(
     if not dirs:
         return None
     used = {d.resolve() for d in dirs}
-    if usage_rules is None and any(e.root in used for e in extensions):
+    if usage_rules is None and any(
+        e.kind == "extension" and e.root in used for e in extensions
+    ):
         usage_rules = DEFAULT_USAGE_RULES + EXTENSION_SKILL_RULES.format(
             tree=protected_trees(home)[0]
         )

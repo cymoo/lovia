@@ -313,9 +313,11 @@ def config(model_url: str, **assistant: Any) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
-def serving_site(root: Path, conf: Optional[dict]) -> Iterator[Site]:
-    """``lovia web`` launched in ``root/ws`` with ``conf`` as its config.json
-    (None: none, the first-run state)."""
+def serving_site(
+    root: Path, conf: Optional[dict], args: tuple[str, ...] = ()
+) -> Iterator[Site]:
+    """``lovia web ARGS`` launched in ``root/ws`` with ``conf`` as its
+    config.json (None: none, the first-run state)."""
     for d in ("home", "ws", "other"):
         (root / d).mkdir()
     if conf is not None:
@@ -330,6 +332,7 @@ def serving_site(root: Path, conf: Optional[dict]) -> Iterator[Site]:
             str(port),
             "--home",
             home,
+            *args,
             str(root / "ws"),
         ]
 

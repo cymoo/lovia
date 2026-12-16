@@ -1158,8 +1158,9 @@ export const ZH = {
   'search.keyHint': '可选。填了之后搜索算在你在该服务的账户上，可能按量计费；只保存在服务器上',
   'cfg.skillsTitle': '技能目录',
   'cfg.skillsIntro':
-    '按顺序从这些目录加载技能，重名时靠前的优先，新增的技能立即可用。项目里的 .agents/skills 总会加载，并且优先于这里。扩展自带的技能排在最后。',
+    '按顺序从这些目录加载技能，重名时靠前的优先，新增的技能立即可用。项目里的 .agents/skills 总会加载，并且优先于这里。随 lovia 提供的技能和扩展自带的技能排在最后。',
   'cfg.skillsDefaultBadge': '默认',
+  'cfg.skillsBuiltin': '随 lovia 提供',
   'cfg.skillsExtension': '扩展 · {id}',
   'cfg.skillsMissing': '目录不存在',
   'cfg.skillsRefused': '未使用：它位于或包含 lovia 的扩展目录，助手不能读取',

@@ -178,8 +178,8 @@ directly.
 
 ## Skills
 
-Skills load from three places; each skill is a subdirectory with a `SKILL.md`
-(see [Skills](skills.md)):
+Skills load from these places, in this order; each skill is a subdirectory
+with a `SKILL.md` (see [Skills](skills.md)):
 
 - **The project's own** `.agents/skills`, in the root of the directory a chat
   works in. It is a convention, like `AGENTS.md`, not a setting: it loads in
@@ -191,6 +191,12 @@ Skills load from three places; each skill is a subdirectory with a `SKILL.md`
   it, or add any other directory. A relative entry is refused, since it
   would name a different directory in every chat (an old `.agents/skills`
   entry in a saved file is dropped: it loads anyway).
+- **lovia's own**, read from the installed package, so an upgrade brings
+  its own: `write-lovia-extension`, how to write, test and hand over an
+  [extension](web-writing-extensions.md) — ask the assistant for one and it
+  follows it, stopping at the project or wheel for you to install. It comes
+  with extensions (not with `--no-extensions`, nor in an app of your own
+  that loads none); a skill of the same name in a directory above wins.
 - **The installed [extensions'](#extensions-beta)** own directories, last,
   in extension-id order: on a duplicate name the project's and the global
   directories' win.
@@ -201,10 +207,11 @@ the chat's skill rules tell the model to read them with `read_skill_file`, and
 to copy a bundled script onto the host before running it (#824).
 
 The pane lists the global directories, with what each contributes —
-discovered skills, parse problems, shadowed duplicates — and then each
-extension's, under its name and without **Remove** (it goes with the
-extension, in Settings → Extensions). A directory that does not exist is
-simply skipped, so a stale entry never prevents the server from starting.
+discovered skills, parse problems, shadowed duplicates — then lovia's own
+(**Comes with lovia**), then each extension's, under its name; neither has
+**Remove** (an extension's goes with it, in Settings → Extensions). A
+directory that does not exist is simply skipped, so a stale entry never
+prevents the server from starting.
 Changing the list applies immediately; adding a skill inside an
 already-listed directory needs no action at all. Nothing else loads from
 lovia's [extension directories](#extensions-beta), judged where links lead: a

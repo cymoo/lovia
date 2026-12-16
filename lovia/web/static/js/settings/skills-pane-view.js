@@ -10,7 +10,7 @@ import { t } from '../core/i18n.js';
 import { toast } from '../ui/toast.js';
 import { GhostButton, ReadOnlyNotice, TextInput, cls, message } from '../ui/form-view.js';
 import { html } from '../ui/preact-html.js';
-import { restoredDirs, rootMeta, withDir, withoutDir } from './skills-pane.js';
+import { isShipped, restoredDirs, rootMeta, withDir, withoutDir } from './skills-pane.js';
 import { cfg, loadConfig } from './config.js';
 import { saveQueue } from './save-queue.js';
 
@@ -118,7 +118,7 @@ function SkillsList({ scan, config, save }) {
     <${ReadOnlyNotice} config=${config} />
     <div class="lv-cfg-hint lv-skills-intro">${t('cfg.skillsIntro')}</div>
     <div class="lv-model-list">
-      ${!scan.roots.length && html`<div class="lv-cfg-hint">${t('cfg.skillsNone')}</div>`}
+      ${scan.roots.every(isShipped) && html`<div class="lv-cfg-hint">${t('cfg.skillsNone')}</div>`}
       ${scan.roots.map(
         (root) => html`
           <${SkillRootRow}
@@ -165,20 +165,21 @@ function SkillsList({ scan, config, save }) {
 }
 
 /**
- * `off`: the config is read-only. An extension's directory is named by the
- * extension and has no Remove: it goes with the extension.
+ * `off`: the config is read-only. A directory lovia or an extension ships is
+ * named by where it comes from and has no Remove: it goes with that.
  * @param {{ root: SkillRoot, off: boolean, onRemove: () => void }} props
  */
 function SkillRootRow({ root, off, onRemove }) {
-  const shipped = root.kind === 'extension';
+  const shipped = isShipped(root);
+  const origin = root.kind === 'builtin'
+    ? t('cfg.skillsBuiltin')
+    : t('cfg.skillsExtension', { id: root.extension_id ?? '' });
   return html`
     <div class=${cls('lv-model-row lv-skills-root', (!root.exists || root.refused) && 'lv-off')}>
       <div class="lv-model-row-info">
         <div class="lv-model-row-name">
           ${shipped
-            ? html`<span class="lv-skills-extension" title=${root.path}>
-                ${t('cfg.skillsExtension', { id: root.extension_id ?? '' })}
-              </span>`
+            ? html`<span class="lv-skills-origin" title=${root.path}>${origin}</span>`
             : html`<code class="lv-skills-path">${root.path}</code>`}
           ${root.kind === 'default' &&
           html`<span class="lv-badge lv-badge-plain">${t('cfg.skillsDefaultBadge')}</span>`}

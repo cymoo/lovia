@@ -7,6 +7,16 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## Unreleased
+
+lovia ships a skill, `write-lovia-extension`: where extensions load, the
+assistant knows how to write, test and hand over one. See
+[Skills](web-ui.md#skills).
+
+| Before | Now |
+| --- | --- |
+| `Extensions.app_options()`'s `extension_skills` held the extensions' skill directories | It starts with lovia's own (`kind` `"builtin"`), so an app of your own that passes it gets the skill too: drop that entry to leave it out. `lovia.web.testing.serve_extension()` serves the extension's skills alone |
+
 ## v0.9.496
 
 An app lovia serves on loopback with neither `token` nor `auth` — `lovia

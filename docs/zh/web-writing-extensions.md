@@ -129,7 +129,7 @@ async def follow() -> None:
 `scripts` 里的模块在聊天页面里运行，通过 `window.lovia` 使用页面——全部内容见[扩展页面](web-extensions.md)。扩展最常用的是：
 
 - **视图**是替换聊天区域的一整页：`lovia.registerView('<id>', { title, nav, render })`。`nav` 在侧栏放一个链接（见[视图](web-extensions.md#视图)）。
-- **`lovia.fetch(path)`** 调扩展自己的路由（`/ext/<id>/…`）和 API。用它，不要用裸的 `fetch`：它带上这个浏览器的[配对](web-security.md#本机上的-lovia-web)（服务设了 token 时则是 token），除了 `static/`，每个路由都要检查；它还会加上[路径前缀](web-security.md#部署在路径前缀下)。裸的 `fetch`，以及浏览器自己加载的 URL（`<img src>`、链接），只带 cookie，而 cookie 只能读事件流和 lovia 自己的文件 URL：这类 URL 放到 `static/` 下，或者用 `lovia.fetch` 取回再给一个 blob URL。`lovia.url(path)` 给它加上前缀。
+- **`lovia.fetch(path)`** 调扩展自己的路由（`/ext/<id>/…`）和 API：它加上[路径前缀](web-security.md#部署在路径前缀下)，并把 `401` 交给页面的登录处理（token 输入框，或应用的 `login_url`）。裸的 `fetch('/api/…')` 也能用，只是在代理后面会缺前缀。浏览器自己加载的 URL（`<img src>`、链接）用 `lovia.url(path)` 加上前缀。
 - **`lovia.on('lifecycle', …)`** 收服务的生命周期事件；收到 `event: 'open'` 时，重新读一遍视图要展示的数据（见[事件](web-extensions.md#事件)）。
 - **外观**用 `--lv-` 设计 token 和[表单控件](web-extensions.md#表单控件)，视图就能跟着浅色、深色和设置 → 外观变化。
 
@@ -240,7 +240,7 @@ lovia web --dev-extension ./notes --reload
 - **从源码加载。** 和[测试服务](#测试扩展)读法一样：包从 `src/` 或 `pyproject.toml` 旁边导入，包名、版本和唯一的入口写在那里。如果会导入另一份同名的包，启动在执行它的任何代码之前就停下。不安装它的依赖：缺哪个，它那一行会写明，并说怎样装进 lovia 所在的环境。
 - **沿用你的设置，对话单独存。** 模型和 Settings 都是 home（`~/.lovia` 或 `--home`）里的：在 Settings 里保存，改的就是那份 `config.json`。对话、运行记录和定时任务存在 `<home>/dev-extensions/_chats/lovia.db`（`--db` 可以另指，但不能是 `<home>/lovia.db`，也不能是 `LOVIA_DB` 指的那个文件；不读 `LOVIA_DB`），所以不会打断已经在这个 home 上运行的 `lovia web`，它的定时任务也不会跑两遍；这里也看不到它的对话。`ctx.data` 是 `<home>/dev-extensions/<id>/`，不是同 id 的已安装扩展的数据；两个同 id 的项目共用这一份。
 - **只有这一个扩展。** 不加载任何已安装的扩展，也不清理它们的任何东西。Settings → Extensions 只列出这个项目、它的版本，以及失败时的原因；不安装、不更新、不卸载，也没有「立即重启」。它照常监听自己的端口：平时那个占着默认端口时，加上 `--port`。它只监听本机回环地址：其他机器能访问到的 `--host`（或 `LOVIA_HOST`）会被拒绝。
-- **`--reload` 会重启它**：项目里的 `.py` 文件或 `pyproject.toml` 一改就重启（`--reload-dir` 可以多监视几个目录），并重新读项目；重启会打断正在流式输出的回答，也会再调用一次入口函数（见[入口函数](#入口函数)）。JS 和 CSS 改了刷新页面即可。还没有浏览器配对时，每次重启都会打印新的一次性[配对链接](web-security.md#本机上的-lovia-web)（不会打开浏览器）；配对过的浏览器一直有效。**它会执行保存在那里的任何改动：**能写这个目录的人，或在里面工作的助手，都能在 lovia 的进程里运行代码。
+- **`--reload` 会重启它**：项目里的 `.py` 文件或 `pyproject.toml` 一改就重启（`--reload-dir` 可以多监视几个目录），并重新读项目；重启会打断正在流式输出的回答，也会再调用一次入口函数（见[入口函数](#入口函数)）。JS 和 CSS 改了刷新页面即可。**它会执行保存在那里的任何改动：**能写这个目录的人，或在里面工作的助手，都能在 lovia 的进程里运行代码。
 - 不能和 `--app`（或 `LOVIA_APP`）、`--no-extensions` 一起用。
 
 ## 打包交付

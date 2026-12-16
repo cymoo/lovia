@@ -84,10 +84,8 @@ lovia 的 HTTP 客户端（provider、HTTP 方式的 MCP、`web_fetch`）的路�
 ## Web 服务无法访问或不适合暴露
 
 - 默认绑定 `127.0.0.1:5683`，只能从本机访问。
-- 页面显示"这个浏览器还没有配对"：在已配对的浏览器里从设置 → 通用获取一个链接。一个也没有？
-  删除 `<home>/web-pairings-*.json`（默认在 `~/.lovia`）后重启：启动会重新打开配对（加了
-  `--no-open` 或通过 SSH 时改为打印）。脚本在发送
-  token 之前会得到 `401 pairing_required`（[详情](web-security.md#本机上的-lovia-web)）。
+- 在反向代理后面打开页面或做任何修改时得到 `403 local_origin_required`：用 `--allowed-host NAME`
+  写明人们打开的地址（[详情](web-security.md#认证)）。
 - `serve()` 在非回环地址上为直接传入的 Agent 生成 Bearer token，并拒绝运行未设置认证的
   应用；`create_app()` 本身不会自动生成。
   内置服务仍不提供限流，多用户部署还需要自行接入认证和授权。

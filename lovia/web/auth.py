@@ -77,6 +77,31 @@ def host_allowed(value: str | None, allowed: Collection[str]) -> bool:
     return is_local_name(value) or host_name(value) in allowed
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def origin_allowed(
+    origin: str, host: str | None, names: Collection[str], origins: Collection[str]
+) -> bool:
+    """Whether a request's ``Origin`` is a page of this server: the ``Host``
+    the request was sent to, a name the deployer declared its own (``names``,
+    as :func:`host_allowed` takes), or an origin it lets in (``origins``,
+    ``create_app(cors_origins=...)``). ``Origin: null`` is none of them."""
+    if "*" in origins or origin.rstrip("/") in origins:
+        return True
+    try:
+        page = urlsplit(origin)
+        target = urlsplit(f"//{host or ''}")
+        default = _DEFAULT_PORTS.get(page.scheme)
+        same = (page.hostname, page.port or default) == (
+            target.hostname,
+            target.port or default,
+        )
+    except ValueError:  # a malformed port or IPv6 literal
+        return False
+    return bool(page.hostname) and (same or page.hostname in names)
+
+
 def generate_token() -> str:
     """A fresh URL-safe token (~32 chars, 24 bytes of entropy)."""
     return secrets.token_urlsafe(24)

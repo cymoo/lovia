@@ -15,7 +15,6 @@
 // this module unit-testable under node.
 
 import { Registry, frozenCopy } from '../core/registry.js';
-import { pairingSecret } from '../core/api.js';
 
 /**
  * @typedef {object} UiComponent
@@ -139,9 +138,7 @@ async function loadData(basePath, sessionId, ref) {
   if (!sessionId) return undefined;
   const url = `${basePath}/api/sessions/${encodeURIComponent(sessionId)}/ui-data/${ref}`;
   try {
-    const secret = pairingSecret(); // a paired browser's cookie alone can't read it
-    const headers = secret ? { authorization: `Bearer ${secret}` } : undefined;
-    const res = await fetch(url, { credentials: 'same-origin', headers });
+    const res = await fetch(url, { credentials: 'same-origin' });
     return res.ok ? await res.json() : undefined;
   } catch {
     return undefined;

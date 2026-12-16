@@ -386,9 +386,6 @@ class Features(BaseModel):
     # POST /api/extensions/restart: the server starts itself again
     # (``lovia web`` only).
     restart: bool
-    # Browsers pair before the API answers them: POST /api/pairing/code (an
-    # app serve()'s rules admit unguarded, on loopback).
-    pairing: bool
 
 
 class ServerInfo(BaseModel):

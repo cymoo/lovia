@@ -100,12 +100,9 @@ stream.
 ## The Web server is unreachable or unsafe to expose
 
 - Default bind: `127.0.0.1:5683`; remote machines cannot reach Loopback.
-- "This browser isn't paired yet": open a link from Settings → General in a
-  browser that is paired. None is? Delete `<home>/web-pairings-*.json`
-  (`~/.lovia` by default) and restart: the start opens a fresh pairing (or
-  prints it, with `--no-open` or over SSH).
-  Scripts get `401 pairing_required` until they send a token
-  ([details](web-security.md#lovia-web-on-this-machine)).
+- `403 local_origin_required` behind a reverse proxy, on loading the page or
+  on every change: name the address people open with `--allowed-host NAME`
+  ([details](web-security.md#authentication)).
 - There is no built-in authentication or rate limiting.
 - Use one worker; live Run supervision and approvals are process-local.
 - Disable or restrict a writable Workspace before exposing the server.

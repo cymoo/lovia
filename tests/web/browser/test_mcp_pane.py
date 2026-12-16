@@ -26,7 +26,6 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from ._harness import (
-    AUTH,
     browser,  # noqa: F401  (a fixture)
     expect,
     held,
@@ -128,13 +127,12 @@ def _server(root: Path, config: str, *, read_only: bool = False) -> Iterator[Sit
             ask = urllib.request.Request(
                 f"{url}api/workspaces",
                 data=json.dumps({"path": str(ws2)}).encode(),
-                headers={"Content-Type": "application/json", **AUTH},
+                headers={"Content-Type": "application/json"},
                 method="POST",
             )
             with urllib.request.urlopen(ask, timeout=10) as answer:
                 second = json.loads(answer.read())["root"]
-            listed = urllib.request.Request(f"{url}api/workspaces", headers=AUTH)
-            with urllib.request.urlopen(listed, timeout=10) as answer:
+            with urllib.request.urlopen(f"{url}api/workspaces", timeout=10) as answer:
                 first = json.loads(answer.read())["default"]
             yield Site(url, home, [first, second])
     finally:

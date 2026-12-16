@@ -200,14 +200,12 @@ What an extension uses most:
   `lovia.registerView('<id>', { title, nav, render })`. `nav` puts a link to
   it in the sidebar ([Views](web-extensions.md#views)).
 - **`lovia.fetch(path)`** calls the extension's routes (`/ext/<id>/…`) and
-  the API. Use it, never a bare `fetch`: it carries the browser's
-  [pairing](web-security.md#lovia-web-on-this-machine) (or the token, on a
-  server that has one), which every route but `static/` checks, and adds the
-  [path prefix](web-security.md#serving-under-a-path-prefix). A bare `fetch`,
-  or a URL the browser loads by itself (`<img src>`, a link), sends only the
-  cookie, which reads nothing but the event stream and lovia's own file URLs:
-  serve such a URL from `static/`, or fetch it with `lovia.fetch` and show a
-  blob URL. `lovia.url(path)` adds the prefix to it.
+  the API: it adds the
+  [path prefix](web-security.md#serving-under-a-path-prefix) and hands a
+  `401` to the page's sign-in (the token prompt, or the app's `login_url`).
+  A bare `fetch('/api/…')` works as well, but misses the prefix behind a
+  proxy. For a URL the browser loads by itself (`<img src>`, a link),
+  `lovia.url(path)` adds the prefix.
 - **`lovia.on('lifecycle', …)`** hears the server's lifecycle events; on
   `event: 'open'`, read again what the view shows
   ([Events](web-extensions.md#events)).
@@ -396,9 +394,7 @@ every day, to try it by hand. Nothing is installed.
   project changes (`--reload-dir` watches more), reading the project again;
   a restart cuts off an answer that is streaming, and calls the function
   again ([The entry point](#the-entry-point)). For JS and CSS, reload the
-  page. Until a browser is paired, each restart prints a new one-time
-  [pairing link](web-security.md#lovia-web-on-this-machine) (it opens
-  none); a browser paired once stays paired. **It runs whatever is saved there:** whoever can write to the
+  page. **It runs whatever is saved there:** whoever can write to the
   directory — a person, or an assistant working in it — can run code in
   lovia's process.
 - Not with `--app` (or `LOVIA_APP`), nor with `--no-extensions`.

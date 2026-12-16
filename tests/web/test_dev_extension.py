@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import socket
 import sys
@@ -74,12 +73,7 @@ def serve(
 
 
 def _client(app: Any) -> TestClient:
-    """A client of ``app`` with the credential ``ctx.api`` carries: the
-    server pairs browsers."""
-    token = app.state.lovia_serving.pairing.extension_token
-    return TestClient(
-        app, base_url="http://localhost", headers={"Authorization": f"Bearer {token}"}
-    )
+    return TestClient(app, base_url="http://localhost")
 
 
 def _rows(client: TestClient) -> list[dict[str, Any]]:
@@ -363,17 +357,6 @@ def test_reload_watches_the_project_and_keeps_its_data(
             [row] = _rows(c)
             assert row["from_source"] and row["status"] == "running"
         assert (data / "starts").read_text("utf-8") == start
-
-    # A worker pairs browsers, and on a terminal prints a link of its own: the
-    # codes it redeems live in its memory, not the parent's.
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    monkeypatch.setenv(cli._RELOAD_ENV, handoff)
-    worker = TestClient(cli._reload_app(), base_url="http://localhost")
-    found = re.search(r"/#pair=(\S+)", capsys.readouterr().out)
-    assert found
-    assert worker.get("/api/extensions").status_code == 401
-    pair = {"json": {"code": found.group(1)}, "headers": {"Origin": "http://localhost"}}
-    assert worker.post("/auth/pair", **pair).status_code == 200
 
 
 def test_reload_still_needs_something_to_reload(

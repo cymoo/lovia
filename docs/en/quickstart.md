@@ -196,8 +196,7 @@ pip install "lovia[web]"
 lovia web
 ```
 
-The first start opens your browser, paired; after that
-`http://127.0.0.1:5683` is enough. The first-run prompt can collect and save model
+Visit `http://127.0.0.1:5683`. The first-run prompt can collect and save model
 configuration; see [Web UI](web-ui.md).
 
 ## Choose your next step

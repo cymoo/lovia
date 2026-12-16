@@ -28,7 +28,7 @@ from ._chat_widgets_site import (
     serving_site,
     settle,
 )
-from ._harness import authorized, expect, new_page, sync_api
+from ._harness import expect, new_page, sync_api
 from .test_sidebar import EVENTS_OPEN, events_open
 
 pytestmark = pytest.mark.browser
@@ -55,7 +55,7 @@ def browser() -> Iterator[Any]:
             if os.environ.get("CI"):
                 raise
             pytest.skip(f"Chromium is not installed for playwright: {exc}")
-        yield authorized(chromium)
+        yield chromium
         chromium.close()
 
 

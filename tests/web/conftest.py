@@ -35,8 +35,6 @@ _LEAKY_VARS = (
 def _isolate_user_config(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in _LEAKY_VARS:
         monkeypatch.delenv(var, raising=False)
-    # A start that pairs would open the developer's browser.
-    monkeypatch.setenv("LOVIA_WEB_NO_OPEN", "1")
 
 
 @pytest.fixture(autouse=True)

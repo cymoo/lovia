@@ -26,7 +26,6 @@ from .test_extensions import _free_port, _place  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
 SLOW = 60.0  # seconds, for a start or a stop on a slow runner
-TOKEN = "restart-test"
 
 PROBE = """
 import os
@@ -51,15 +50,9 @@ class Served:
         self.log = log
         self.base = f"http://127.0.0.1:{port}"
 
-    def request(self, path: str, method: str = "GET") -> urllib.request.Request:
-        return urllib.request.Request(
-            self.base + path,
-            method=method,
-            headers={"Authorization": f"Bearer {TOKEN}"},
-        )
-
     def ask(self, path: str, method: str = "GET") -> Any:
-        with urllib.request.urlopen(self.request(path, method), timeout=5) as answer:
+        req = urllib.request.Request(self.base + path, method=method)
+        with urllib.request.urlopen(req, timeout=5) as answer:
             return json.loads(answer.read() or b"null")
 
     def rows(self) -> dict[str, str]:
@@ -97,8 +90,6 @@ def served(tmp_path: Path) -> Iterator[Served]:
     port = _free_port()
     log = tmp_path / "server.log"
     env = {k: v for k, v in os.environ.items() if not k.startswith("LOVIA_")}
-    # A script's credential: without one, the API answers paired browsers.
-    env["LOVIA_WEB_TOKEN"] = TOKEN
     with log.open("wb") as out:
         proc = subprocess.Popen(
             [sys.executable, "-m", "lovia.web", str(ws)]
@@ -136,7 +127,7 @@ def test_restart_loads_what_waits_in_the_same_process(
 
     def follow() -> None:
         try:
-            with urllib.request.urlopen(served.request("/api/events")) as stream:
+            with urllib.request.urlopen(served.base + "/api/events") as stream:
                 connected.set()  # its headers are in: the old process holds it
                 while stream.read(1024):
                     pass

@@ -200,9 +200,6 @@ CREDENTIAL_PATHS: tuple[PathRule, ...] = (
             "~/.config/gh",
             # lovia's own settings hold the model API keys (`lovia web`).
             "~/.lovia/config.*",
-            # The browsers it answers (lovia/web/pairing.py): a record written
-            # there pairs a browser of the writer's own.
-            "~/.lovia/web-pairings-*",
             # A process's environment, the host's included: the keys the shell
             # tool's scrubbed environment keeps from the model.
             "/proc/*/environ",
@@ -227,7 +224,7 @@ CREDENTIAL_PATHS: tuple[PathRule, ...] = (
         PathRule(
             p,
             "deny",
-            reason="Holds your browsers' sign-ins and lovia's pairing secret.",
+            reason="Holds your browsers' sign-ins.",
         )
         # Where the common browsers keep their profiles: macOS, Linux, Windows.
         for p in (

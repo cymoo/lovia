@@ -6,6 +6,21 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.500
+
+浏览器配对（v0.9.496）撤掉了：它让每个浏览器多一步，却仍挡不住以你身份运行的程序，包括 Agent 的 shell。
+回环地址上的 `lovia web` 和 v0.9.496 之前一样应答任何浏览器和脚本，并且新增拒绝别的网站或端口上的页面：
+每种模式挡住谁，见 [Web 安全](web-security.md#挡住谁)。
+
+| 以前 | 现在 |
+| --- | --- |
+| 浏览器要配对一次：通过首次启动打开的链接，或设置 → 通用 → 配对另一个浏览器 | 任何浏览器直接打开 `http://127.0.0.1:5683`，不用配对。`~/.lovia/web-pairings-*.json` 可以删掉 |
+| `lovia web --no-open`、`LOVIA_WEB_NO_OPEN=1` | 已移除，首次启动也不再打开浏览器：去掉这个参数（现在它是未知参数，会报错） |
+| 本机脚本要发送 `LOVIA_WEB_TOKEN`，否则得到 `401 pairing_required` | 服务没有 token 时不需要凭据；用 `LOVIA_WEB_TOKEN` 启动的服务照旧需要 |
+| 反向代理后面、没有 token 时，`--allowed-host` 用来写明配对的地址 | 页面上的每个修改都需要它：nginx 默认 `Host` 下，页面发来的 POST 会得到 `403 local_origin_required`（它的 `Origin` 是公网名字），直到用 `--allowed-host NAME` 写明 |
+| 扩展的页面脚本必须用 `lovia.fetch` | `lovia.fetch` 仍会加路径前缀、处理 401；没有 token 的服务上，裸的 `fetch('/api/…')` 重新可用；`lovia.fetch('//other.host/…')` 不再抛错。`ctx.api` 没有变化 |
+| 回环地址上的 `serve(app)` 会配对浏览器并打开一个 | 两样都不做；`token=` 和 `auth=` 没有变化 |
+
 ## v0.9.498
 
 0.9.465 之前的 lovia 安装的扩展重新可以加载（v0.9.493 曾经不再加载它）：第一次启动时，lovia
@@ -24,8 +39,8 @@ lovia 随包提供一个技能 `write-lovia-extension`：加载扩展的地方�
 ## v0.9.496
 
 lovia 在回环地址上托管、既没有 `token` 也没有 `auth` 的应用——`lovia web`、`lovia web --app`、
-`serve(app)`——不再应答本机上的每个程序，包括 Agent 自己的 shell。浏览器要先配对，见
-[Web 安全](web-security.md#本机上的-lovia-web)。
+`serve(app)`——不再应答本机上的每个程序，包括 Agent 自己的 shell。浏览器要先配对。（已在
+[v0.9.500](#v09500) 撤掉。）
 
 | 以前 | 现在 |
 | --- | --- |

@@ -97,7 +97,7 @@ from typing import Iterator, Optional  # noqa: E402
 
 import pytest  # noqa: E402
 
-from ._harness import AUTH, load, server_python, serving  # noqa: E402
+from ._harness import load, server_python, serving  # noqa: E402
 
 HERE = Path(__file__).resolve()
 
@@ -249,7 +249,7 @@ class Site:
             self.url + path.lstrip("/"),
             data=data,
             method=method,
-            headers={"Content-Type": "application/json", **AUTH},
+            headers={"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=10) as res:
             return json.loads(res.read() or b"null")

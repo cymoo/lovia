@@ -42,6 +42,7 @@ from .auth import (
     host_allowed,
     host_name,
     is_loopback,
+    origin_allowed,
     require_token,
 )
 from .errors import WebError
@@ -51,7 +52,6 @@ from .transcribe import TranscribeFn
 if TYPE_CHECKING:
     from .config import ConfigRuntime
     from .config.models import ModelRuntime
-    from .pairing import Pairing
 from .run_deps import RunDepsFn
 from .sse import CHAT_EVENTS, LIFECYCLE_EVENTS
 from .workspaces import WorkspaceSwitch, workspace_config
@@ -676,12 +676,44 @@ def create_app(
         # loopback-Host check (the DNS-rebinding guard in api/config.py).
         models.require_local_host = guard is None
     deps.desktop = guard is None if desktop is None else desktop
-    serving = _Serving(token=token, guarded=guard is not None)
+    serving = _Serving(
+        token=token,
+        guarded=guard is not None,
+        cors_origins=frozenset(o.rstrip("/") for o in cors_origins or ()),
+    )
 
-    async def local_host(request: Request, response: Response) -> None:
-        serving.check_host(request)
-        if serving.pairing is not None:
-            await serving.pairing.authenticate(request, response)
+    async def local_host(request: Request) -> None:
+        hosts = serving.local_hosts
+        if hosts is None:
+            return
+        # No token tells this machine's browser from a foreign page whose
+        # domain was pointed at 127.0.0.1 (DNS rebinding): the Host does.
+        host = request.headers.get("host")
+        if not host_allowed(host, hosts):
+            raise WebError(
+                403,
+                "local_origin_required",
+                f"this server does not answer to {host_name(host) or 'that name'}",
+                hint="behind a proxy that signs people in, name it: lovia web "
+                "--allowed-host NAME (serve(allowed_hosts=[...])); or give the "
+                "server a token",
+            )
+        # A page of another site (or another port here) can still send a
+        # request no preflight stops — a bodiless POST, a form upload — and
+        # the browser names it in Origin. Scripts send none.
+        origin = request.headers.get("origin")
+        if origin is not None and not origin_allowed(
+            origin, host, hosts, serving.cors_origins
+        ):
+            raise WebError(
+                403,
+                "local_origin_required",
+                f"this server does not answer pages of {origin}",
+                hint="open lovia at its own address; behind a proxy, name the "
+                "proxy's host: lovia web --allowed-host NAME "
+                "(serve(allowed_hosts=[...])); a front-end of your own goes in "
+                "create_app(cors_origins=[...])",
+            )
 
     serving.guard = guard if guard is not None else local_host
     app.include_router(build_api_router(deps), dependencies=[Depends(serving.guard)])
@@ -719,33 +751,17 @@ class _Serving:
 
     token: str | None
     guarded: bool
+    # create_app(cors_origins=...): pages of these origins may call it.
+    cors_origins: frozenset[str] = frozenset()
     # Set by serve() for an unguarded app on loopback: the API then answers a
-    # local Host alone, plus these names (``allowed_hosts``). None: unchecked.
+    # local Host alone, plus these names (``allowed_hosts``), and no page of
+    # another origin (the Origin header). None: unchecked.
     # Only the one binding the socket knows it is loopback — an unguarded app
     # mounted or run elsewhere keeps its own front door.
     local_hosts: frozenset[str] | None = None
     # The dependency in front of the API: routes mounted beside it
     # (lovia/web/extensions.py) take the same one.
     guard: Callable[..., Any] | None = None
-    # Set where serve()'s rules admit an unguarded app (Pairing.mount): the
-    # unguarded API then also asks for a paired browser or ctx.api's token.
-    pairing: Pairing | None = None
-
-    def check_host(self, request: Request) -> None:
-        """An unguarded app's Host check: no token tells this machine's
-        browser from a foreign page whose domain was pointed at 127.0.0.1
-        (DNS rebinding); the Host does."""
-        hosts = self.local_hosts
-        host = request.headers.get("host")
-        if hosts is not None and not host_allowed(host, hosts):
-            raise WebError(
-                403,
-                "local_origin_required",
-                f"this server does not answer to {host_name(host) or 'that name'}",
-                hint="behind a proxy that signs people in, name it: lovia web "
-                "--allowed-host NAME (serve(allowed_hosts=[...])); or give the "
-                "server a token",
-            )
 
 
 def _generated_token(host: str) -> str | None:
@@ -786,11 +802,10 @@ def serve(
 
     On loopback an app with neither answers this machine's own address alone
     (the ``Host`` header; what keeps a page whose domain was pointed at
-    127.0.0.1 out), and to paired browsers alone: the first start opens a
-    one-time pairing link in this machine's browser (``LOVIA_WEB_NO_OPEN=1``
-    prints it instead). ``allowed_hosts`` adds the names or addresses a
-    reverse proxy forwards under. It is not authentication: the proxy signs
-    people in.
+    127.0.0.1 out), and no page of another site or port (the ``Origin``
+    header, which scripts don't send). ``allowed_hosts`` adds the names or
+    addresses a reverse proxy forwards under. It is not authentication: the
+    proxy signs people in.
     """
     try:
         import uvicorn
@@ -817,25 +832,16 @@ def serve(
         if isinstance(target, FastAPI)
         else create_app(target, token=_generated_token(host))
     )
-    root_path = str(uvicorn_kwargs.get("root_path") or "")
     link = _admit(
-        app, host=host, port=port, allowed_hosts=allowed_hosts, root_path=root_path
+        app,
+        host=host,
+        port=port,
+        allowed_hosts=allowed_hosts,
+        root_path=str(uvicorn_kwargs.get("root_path") or ""),
     )
     if link:
         print(f"web API auth enabled — UI: {link}", flush=True)
-    notes: list[str] = []
-    pairing_link, opener = _greet(
-        app, host=host, port=port, root_path=root_path, notes=notes, may_open=True
-    )
-    if pairing_link or notes:
-        print(
-            f"lovia: {pairing_link or _page_origin(host, port, root_path)}", flush=True
-        )
-        for note in notes:
-            print(f"  {note}", flush=True)
-    _uvicorn.run(
-        uvicorn.Config(app, host=host, port=port, **uvicorn_kwargs), on_start=opener
-    )
+    _uvicorn.run(uvicorn.Config(app, host=host, port=port, **uvicorn_kwargs))
 
 
 def _admit(
@@ -848,8 +854,8 @@ def _admit(
 ) -> str | None:
     """:func:`serve`'s rules for an app about to listen on ``host``: refuse
     one without auth off loopback, pin an unguarded one to local Host names
-    and pair its browsers (their record in the app's lovia home, else
-    ``~/.lovia``). Returns the page's link with its token, if it has one."""
+    and its own pages' Origin.
+    Returns the page's link with its token, if it has one."""
     names = frozenset(filter(None, map(host_name, allowed_hosts)))
     # Only an app create_app built is judged; any other brings its own auth.
     serving = getattr(app.state, "lovia_serving", None)
@@ -866,55 +872,13 @@ def _admit(
         models = app.state.deps.models
         if models is not None:
             models.allowed_hosts = names
-        # Any local process — the agent's shell too — reaches a loopback
-        # port: browsers pair first (lovia/web/pairing.py).
-        if serving.pairing is None:
-            from .config.storage import DEFAULT_HOME
-            from .pairing import Pairing
-
-            runtime = app.state.deps.config_runtime
-            home = runtime.deployment.home if runtime is not None else DEFAULT_HOME
-            Pairing(home.expanduser(), host=host, port=port, prefix=root_path).mount(
-                app
-            )
     if not serving.token:
         return None
-    return f"{_page_origin(host, port, root_path)}/?token={serving.token}"
-
-
-def _page_origin(host: str, port: int, root_path: str) -> str:
-    """Where the page is, for a printed link. Under a root_path it is reachable
-    only through the proxy that strips it, whose address this process doesn't
-    know."""
+    # Under a root_path the page is reachable only through the proxy
+    # that strips it, and this process doesn't know that proxy's address.
     root = root_path.rstrip("/")
-    return ("<your proxy>" if root else f"http://{_display_host(host)}:{port}") + root
-
-
-def _greet(
-    app: FastAPI,
-    *,
-    host: str,
-    port: int,
-    root_path: str,
-    notes: list[str],
-    may_open: bool,
-) -> tuple[str | None, Callable[[], None] | None]:
-    """How an admitted app invites its first browser, where it pairs: the
-    link to print instead of the plain address (``None``: that one), and what
-    to run once the port is bound. ``may_open``: this start may open this
-    machine's browser (never behind a proxy)."""
-    pairing: Pairing | None = getattr(
-        getattr(app.state, "lovia_serving", None), "pairing", None
-    )
-    if pairing is None:
-        return None, None
-    from .pairing import may_open_browser
-
-    return pairing.greet(
-        _page_origin(host, port, root_path),
-        notes,
-        may_open=may_open and not root_path.strip("/") and may_open_browser(),
-    )
+    origin = "<your proxy>" if root else f"http://{_display_host(host)}:{port}"
+    return f"{origin}{root}/?token={serving.token}"
 
 
 _CREATE_APP_OPTIONS = frozenset(inspect.signature(create_app).parameters) - {

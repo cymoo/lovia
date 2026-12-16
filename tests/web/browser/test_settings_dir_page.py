@@ -63,16 +63,9 @@ def test_the_first_model_starts_the_agent_and_settings_has_models_only(
         expect(hero).to_have_count(0)
         open_settings(page)
         assert rail(page) == TABS
-        # This browser's rows only: no Keep awake, no System proxy. serve()
-        # on loopback pairs browsers: this one pairs others.
+        # This browser's rows only: no Keep awake, no System proxy.
         expect(pane(page).locator(".lv-settings-label")).to_have_text(
-            [
-                "Language",
-                "Enter key",
-                "Desktop notifications",
-                "Sound",
-                "Pair another browser",
-            ]
+            ["Language", "Enter key", "Desktop notifications", "Sound"]
         )
         close_settings(page)
         open_settings(page, "About")

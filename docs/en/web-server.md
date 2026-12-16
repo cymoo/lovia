@@ -202,11 +202,9 @@ from `create_app()`, or builds one with the defaults when given an Agent (or a
 Server options such as `log_level`, `ssl_certfile`, and `root_path`
 ([behind a proxy](web-security.md#serving-under-a-path-prefix)) pass through to uvicorn. The
 app runs in this one process: for `reload` or `workers`, or another ASGI server, skip `serve()`.
-On loopback an app with neither `token` nor `auth` answers paired browsers
-alone, as `lovia web` does: the first start opens the browser on a pairing
-link (`LOVIA_WEB_NO_OPEN=1` prints it), the record kept in the app's lovia
-home or `~/.lovia` ([details](web-security.md#lovia-web-on-this-machine)).
-Served any other way, it isn't paired: give it a `token` or `auth`.
+On loopback an app with neither `token` nor `auth` answers this machine's
+own address and its own pages alone, as `lovia web` does
+([details](web-security.md#lovia-web-on-this-machine)).
 
 `create_app(agent_or_agents, ...)` options:
 

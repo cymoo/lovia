@@ -9,8 +9,7 @@ pip install "lovia[web]"
 lovia web
 ```
 
-首次启动会打开你的浏览器并完成配对，配置一个模型即可。此后直接打开 `http://127.0.0.1:5683`
-即可，书签也行；之后的启动什么都不打开。另一个浏览器用设置 → 通用里给出的链接配对。之后可用
+访问 `http://127.0.0.1:5683`，首次启动时配置一个模型即可。之后可用
 `lovia web --check` 检查配置并探测端点，而不启动服务。
 
 服务保存的一切都在一个目录里，即 lovia 的 **home**——默认 `~/.lovia`，`--home DIR`
@@ -59,9 +58,9 @@ Memory 的完整成本边界见[记忆](memory.md#使用建议)。
 
 !!! danger "默认仅供本机使用"
 
-    在回环地址 `127.0.0.1` 上，每个浏览器配对一次（第一个通过首次启动打开的链接），脚本则使用 token
-    （[详情](web-security.md#本机上的-lovia-web)）。绑定其他地址时必须设置 `--token` 或
-    `LOVIA_WEB_TOKEN`；未设置时服务会自动生成。持有 token 的客户端可以使用 Agent 的
+    回环地址 `127.0.0.1` 默认不鉴权：本机的任何浏览器和程序都能访问，包括 Agent 自己的 shell；
+    别人也在用的机器上请设置 `LOVIA_WEB_TOKEN`（[详情](web-security.md#本机上的-lovia-web)）。
+    绑定其他地址时必须设置 `--token` 或 `LOVIA_WEB_TOKEN`；未设置时服务会自动生成。持有 token 的客户端可以使用 Agent 的
     全部能力，包括编辑文件、执行 Shell 命令、打开其他目录和远程工作区——除此之外绑定地址不改变
     任何行为，因此应把 token 当作密码。允许其他设备访问时，用 `--readonly`、`--lock-workspace`
     或 `--no-workspace` 收紧；多用户部署请参阅[生产部署](deployment.md)。
@@ -761,8 +760,7 @@ Agent 会按同样的规则读取主机上这个目录的 [`AGENTS.md`](#项目�
 | `--lock-workspace` | — | 关闭。开启后所有对话都在 `DIR` 里工作，浏览器不能打开其他目录，本机和远程都不行 |
 | `--host` / `--port` | `LOVIA_HOST` / `LOVIA_PORT` | `127.0.0.1` / `5683` |
 | `--root-path` | `LOVIA_ROOT_PATH` | 无；代理发布应用时使用的路径前缀（[详见](web-security.md#部署在路径前缀下)） |
-| `--token` | `LOVIA_WEB_TOKEN` | 无：回环地址上改由浏览器配对（[详情](web-security.md#本机上的-lovia-web)）；其他地址自动生成。调用 API 的脚本请设置一个 |
-| `--no-open` | `LOVIA_WEB_NO_OPEN` | 关：还没有浏览器配对时，启动会在浏览器里打开一次性配对链接。开：改为打印链接（通过 SSH 或没有图形界面时也是如此） |
+| `--token` | `LOVIA_WEB_TOKEN` | 回环地址无需设置（[详情](web-security.md#本机上的-lovia-web)）；其他地址自动生成。优先用环境变量：命令行参数在进程列表里看得到 |
 | `--allowed-host` | — | 无；反向代理转发时用的域名或 IP，可重复（[详见](web-security.md#认证)） |
 | `--db` | `LOVIA_DB` | `<home>/lovia.db` |
 | `--app MODULE:ATTR` | `LOVIA_APP` | 创建默认 Agent（或使用自己的 Agent、映射或应用） |

@@ -249,16 +249,9 @@ def test_a_server_without_settings_offers_this_browsers_tabs_and_about(
         open_settings(page)
         assert rail(page) == ["General", "Appearance", "|", "About"]
         expect(selected(page)).to_have_text("General")
-        # This browser's rows only: nothing of the server's, but the
-        # pairing serve() keeps on loopback.
+        # This browser's rows only: nothing of the server's.
         expect(pane(page).locator(".lv-settings-label")).to_have_text(
-            [
-                "Language",
-                "Enter key",
-                "Desktop notifications",
-                "Sound",
-                "Pair another browser",
-            ]
+            ["Language", "Enter key", "Desktop notifications", "Sound"]
         )
         close_settings(page)
         open_from_module(page, "models")

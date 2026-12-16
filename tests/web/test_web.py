@@ -1496,10 +1496,8 @@ def test_info_single_agent_capabilities() -> None:
         "workspace_switch",
         "originals",
         "restart",
-        "pairing",
     }
     assert data["features"]["restart"] is False
-    assert data["features"]["pairing"] is False
 
 
 def test_info_multi_agent_default_is_the_first() -> None:

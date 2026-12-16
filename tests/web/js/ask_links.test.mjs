@@ -113,3 +113,66 @@ test('the markdown render keeps href="#ask" as written', async () => {
   assert.deepEqual(best.attrs, { href: '#ask!' });
   assert.notEqual(file.attrs.href, 'notes.md'); // the pass did run
 });
+
+// Just enough of a DOM for markAskLinks: tags, classes, text, children.
+class Node_ {
+  constructor(tag, kids = [], { href = null, text = '' } = {}) {
+    this.tagName = tag.toUpperCase();
+    this.children = kids.filter((k) => typeof k !== 'string');
+    this.ownText = text + kids.filter((k) => typeof k === 'string').join('');
+    this.attrs = { href };
+    const names = new Set(tag === 'div' ? ['lv-body'] : []);
+    this.classList = {
+      contains: (c) => names.has(c),
+      add: (c) => names.add(c),
+      toggle: (c, on) => (on ? names.add(c) : names.delete(c)),
+    };
+    this.parentElement = null;
+    for (const k of this.children) k.parentElement = this;
+  }
+  get textContent() {
+    return this.ownText + this.children.map((k) => k.textContent).join('');
+  }
+  getAttribute(k) {
+    return this.attrs[k];
+  }
+  querySelectorAll() {
+    const found = [];
+    const walk = (n) => {
+      for (const k of n.children) {
+        if (k.tagName === 'A' && String(k.attrs.href).startsWith('#ask')) found.push(k);
+        walk(k);
+      }
+    };
+    walk(this);
+    return found;
+  }
+}
+const el = (tag, ...kids) => new Node_(tag, kids);
+const ask = (text, href = '#ask') => new Node_('a', [], { href, text });
+
+test('a list of only ask links is a row, tight or loose', async () => {
+  const { markAskLinks } = await import('../../../lovia/web/static/js/chat/ask-links.js');
+  const tight = el('ul', el('li', ask('Why?')), el('li', ask('How?', '#ask!')));
+  const loose = el('ul', el('li', el('p', ask('Why?'))), el('li', el('p', ask('How?'))));
+  markAskLinks(/** @type {any} */ ({ children: [el('div', tight), el('div', loose)] }));
+  for (const list of [tight, loose]) {
+    assert.equal(list.classList.contains('lv-ask-list'), true);
+    assert.equal(list.children.every((li) => li.classList.contains('lv-ask-item')), true);
+  }
+  assert.equal(tight.children[1].children[0].classList.contains('lv-ask-first'), true);
+});
+
+test('an ask link among other items is an item of its own, the list stays a list', async () => {
+  const { markAskLinks } = await import('../../../lovia/web/static/js/chat/ask-links.js');
+  const other = el('li', 'Run it yourself');
+  const inSentence = el('li', 'Or ', ask('try again'), ' later');
+  const alone = el('li', el('p', ask('Try again')));
+  const list = el('ul', other, inSentence, alone);
+  markAskLinks(/** @type {any} */ ({ children: [el('div', list)] }));
+  assert.equal(list.classList.contains('lv-ask-list'), false);
+  assert.deepEqual(
+    [other, inSentence, alone].map((li) => li.classList.contains('lv-ask-item')),
+    [false, false, true],
+  );
+});

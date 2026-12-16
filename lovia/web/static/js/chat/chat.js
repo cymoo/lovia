@@ -12,7 +12,7 @@ import { splitAttachmentNote } from './attachment-note.js';
 import { renderMermaid } from '../render/diagrams.js';
 import { changedFile, filesSince, noteChanged, undoFiles } from './changed-files.js';
 import { icon } from '../ui/icons.js';
-import { bindAskLinks, markRecommended } from './ask-links.js';
+import { bindAskLinks, markAskLinks } from './ask-links.js';
 import { frameErrorCode, humanizeError, waitingErrorCode } from './run-errors.js';
 import {
   addMessageActions,
@@ -301,7 +301,7 @@ function flushRender(force = false) {
   // be re-highlighted whole. Committed blocks were highlighted once, when
   // they were committed; these passes skip them (data-highlighted, an
   // existing copy button, a swapped-in diagram).
-  markRecommended(body.parentElement);
+  markAskLinks(body.parentElement);
   highlightCode(body, { skip: force ? null : body.lastElementChild });
   renderMermaid(body);
   // Layout is the largest part of a flush and would otherwise be paid in the
@@ -540,7 +540,7 @@ function appendAnswerBody(bubble, text) {
   body.dataset.raw = text; // store raw markdown for copy
   renderMarkdownInto(body, text, { agent: store.agent });
   appendBubbleContent(bubble, body);
-  markRecommended(bubble);
+  markAskLinks(bubble);
   highlightCode(body);
   renderMermaid(body);
   return body;

@@ -8191,8 +8191,10 @@ body > .lv-toast-container {
 
 /* ---- Ask links -------------------------------------------------------------------------------------- */
 /* A reply's `[question](#ask)` link sends its text (chat/ask-links.js): the
-   `.lv-chip` pill, smaller inline in a sentence. A list of them is a row of
-   chips with no bullets. `#ask!` is the recommended one: filled. */
+   `.lv-chip` pill, smaller inline in a sentence. ask-links.js marks a list
+   item that is one link (`lv-ask-item`, tight or loose) and a list of only
+   those (`lv-ask-list`): a row of chips with no bullets. `#ask!` is the
+   recommended one. */
 .lv-turn.lv-assistant .lv-body a:is([href="#ask"], [href="#ask!"]) {
   display: inline-block;
   padding: 0 10px;
@@ -8208,7 +8210,7 @@ body > .lv-toast-container {
     color var(--lv-t-fast),
     border-color var(--lv-t-fast);
 }
-.lv-turn.lv-assistant .lv-body :is(ul, ol):has(> li > a:is([href="#ask"], [href="#ask!"]):only-child) {
+.lv-turn.lv-assistant .lv-body .lv-ask-list {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -8216,10 +8218,16 @@ body > .lv-toast-container {
   padding-left: 4px;
   list-style: none;
 }
-.lv-turn.lv-assistant .lv-body li:has(> a:is([href="#ask"], [href="#ask!"]):only-child) {
+.lv-turn.lv-assistant .lv-body li.lv-ask-item,
+.lv-turn.lv-assistant .lv-body li.lv-ask-item > p {
   margin: 0;
 }
-.lv-turn.lv-assistant .lv-body li > a:is([href="#ask"], [href="#ask!"]):only-child {
+/* One among other items: no bullet beside a pill, a chip under them. */
+.lv-turn.lv-assistant .lv-body :not(.lv-ask-list) > li.lv-ask-item {
+  margin-top: 0.6em;
+  list-style: none;
+}
+.lv-turn.lv-assistant .lv-body li.lv-ask-item a {
   padding: 7px 14px;
   font-size: 13px;
   line-height: 1.4;
@@ -8233,15 +8241,21 @@ body > .lv-toast-container {
   background: var(--lv-accent-soft);
   border-color: color-mix(in srgb, var(--lv-accent) 35%, transparent);
 }
-/* The recommended one, a darker outline and ink text — a step up from the
-   rest, not a primary button — only the first: one marked after it (in its
-   list, loose or tight, its paragraph, a later block or a later text of the
-   reply) is drawn as the rest. On hover it takes the accent as they do.
-   ask-links.js marks it: said here with `:has()`, every change in a long
-   reply asked it of the whole reply again. */
+/* The recommended one: a darker outline, ink text and an accent arrow — a
+   step up from the rest, not a primary button — only the first: one marked
+   after it (in its list, its paragraph, a later block or a later text of the
+   reply) is drawn as the rest. On hover it takes the accent as they do. */
 .lv-turn.lv-assistant .lv-body a[href="#ask!"].lv-ask-first {
+  font-weight: 500;
   color: var(--lv-ink);
   border-color: var(--lv-muted-2);
+}
+.lv-turn.lv-assistant .lv-body a[href="#ask!"].lv-ask-first::before {
+  /* Not in textContent: a click still sends the question alone. */
+  content: "\2192";
+  margin-right: 6px;
+  font-weight: 600;
+  color: var(--lv-accent);
 }
 .lv-turn.lv-assistant .lv-body a[href="#ask!"].lv-ask-first:hover {
   color: var(--lv-accent-text);

@@ -21,19 +21,33 @@ export function bindAskLinks(root, send) {
 }
 
 /**
- * Mark the first `#ask!` among a reply's texts: the one drawn as recommended.
- * Asked of the texts alone, after each is drawn: the steps between them hold
- * most of a long reply, and a `:has()` saying this in styles.css was asked
- * again of all of it on every change.
+ * Mark a reply's ask links for styles.css: the first `#ask!` among its texts
+ * (`lv-ask-first`, drawn as recommended), a list item that is one link and
+ * nothing else, tight or loose (`lv-ask-item`), and a list of only such items
+ * (`lv-ask-list`, a row of chips). Asked of the texts alone, after each is
+ * drawn: the steps between them hold most of a long reply, and a `:has()`
+ * saying this was asked again of all of it on every change.
  * @param {Element | null} bubble
  */
-export function markRecommended(bubble) {
+export function markAskLinks(bubble) {
   let first = true;
   for (const body of bubble?.children ?? []) {
     if (!body.classList.contains('lv-body')) continue;
-    for (const a of body.querySelectorAll('a[href="#ask!"]')) {
-      a.classList.toggle('lv-ask-first', first);
-      first = false;
+    const lists = new Set();
+    for (const a of body.querySelectorAll('a[href="#ask"], a[href="#ask!"]')) {
+      if (a.getAttribute('href') === '#ask!') {
+        a.classList.toggle('lv-ask-first', first);
+        first = false;
+      }
+      // `- [q](#ask)` is <li><a>; with blank lines between items, <li><p><a>.
+      const li = a.parentElement?.tagName === 'P' ? a.parentElement.parentElement : a.parentElement;
+      if (li?.tagName !== 'LI' || li.textContent?.trim() !== a.textContent?.trim()) continue;
+      li.classList.add('lv-ask-item');
+      if (li.parentElement) lists.add(li.parentElement);
+    }
+    for (const list of lists) {
+      const items = [...list.children];
+      list.classList.toggle('lv-ask-list', items.every((li) => li.classList.contains('lv-ask-item')));
     }
   }
 }

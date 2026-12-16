@@ -40,8 +40,8 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
 # Tall enough for the whole exchange, chart included, without scrolling.
-VIEWPORT = {"width": 1600, "height": 1320}
-SCALE = 1.5  # 2400x1980 output: sharp on retina at docs/README widths
+VIEWPORT = {"width": 1600, "height": 1440}
+SCALE = 1.5  # 2400x2160 output: sharp on retina at docs/README widths
 QUALITY = 0.88  # WebP quality; small text stays crisp in both themes
 
 PROMPT = "Checkout is slow. Find where the time goes and fix the worst part."
@@ -240,6 +240,22 @@ def shell(command: str, **args: Any) -> dict[str, Any]:
     return {"name": "shell", "args": {"command": command, **args}}
 
 
+def read_output(nth: int, messages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Read the ``nth`` background command's output, by the id its start
+    returned (the ids are random)."""
+    ids: list[str] = []
+    for m in messages:
+        if m.get("role") == "tool":
+            for found in re.findall(r"bg-[0-9a-f]{6}", str(m.get("content"))):
+                if found not in ids:
+                    ids.append(found)
+    return {"name": "read_process_output", "args": {"process_id": ids[nth]}}
+
+
+# The background commands, in the order they start.
+SERVE, WATCH, SEED, MIGRATE = range(4)
+
+
 def spawn(job: str, detail: str) -> dict[str, Any]:
     return {"name": "spawn_subagent", "args": {"prompt": f"{job}\n\n{detail}"}}
 
@@ -255,8 +271,12 @@ TURNS: list[dict[str, Any]] = [
     },
     {"tool": shell("python3 serve.py --port 8080", background=True)},
     {"tool": shell("python3 watch.py tests/", background=True)},
+    # The two that end at once are read as they end, as a model would: an
+    # exit nobody read is told to the chat, which would draw it a card.
     {"tool": shell("python3 seed.py --carts 500", background=True)},
+    {"read": SEED},
     {"tool": shell("python3 migrate.py --dry-run", background=True)},
+    {"read": MIGRATE},
     {"tool": shell("python3 profile.py")},
     {"tool": {"name": "show_chart", "args": {"option": CHART}}},
     {"tool": todos(1)},
@@ -303,7 +323,13 @@ def pick_turn(messages: list[dict[str, Any]]) -> dict[str, Any]:
     for job, turns in CHILD_TURNS.items():
         if opening.startswith(job):
             return turns[done] if done < len(turns) else {"text": "Done."}
-    return TURNS[done] if done < len(TURNS) else {"text": "Done."}
+    turn = TURNS[done] if done < len(TURNS) else {"text": "Done."}
+    if "read" in turn:
+        # Long enough for the command to have exited, well short of the
+        # couple of seconds lovia web takes to look again (processes.py).
+        time.sleep(0.5)
+        return {"tool": read_output(turn["read"], messages)}
+    return turn
 
 
 class StubModel(BaseHTTPRequestHandler):
@@ -468,6 +494,16 @@ def wait_ready(url: str, proc: subprocess.Popen[bytes], log: Path) -> None:
     sys.exit(f"lovia web did not come up at {url}:\n{log.read_text()}")
 
 
+def models_of(url: str, secret: str) -> list[str]:
+    """The base URLs of the models the server has, asked as the paired page."""
+    request = urllib.request.Request(
+        url + "api/config", headers={"Authorization": f"Bearer {secret}"}
+    )
+    with urllib.request.urlopen(request, timeout=5) as res:
+        doc = json.load(res)
+    return [str(m.get("base_url")) for m in doc.get("models") or []]
+
+
 def to_webp(page: Any, png: bytes) -> bytes:
     """Encode through Chromium's canvas, so the driver needs no image library."""
     url = page.evaluate(
@@ -532,8 +568,8 @@ def shoot(url: str, out: Path, port: int, paired: tuple[str, str]) -> None:
         page.wait_for_selector(f"#chat-title:has-text('{TITLE}')")
 
         page.click("#bg-strip .lv-bg-strip")  # the panel, on its Background tab
-        page.wait_for_selector("#background-list [data-part='ended']")
-        page.click("#background-list [data-part='ended']")  # and what has ended
+        page.wait_for_selector("#background-list [data-focus='ended']")
+        page.click("#background-list [data-focus='ended']")  # and what has ended
         # The run-finished toast fades, and the timers tick past a few seconds.
         page.wait_for_timeout(24_000)
 
@@ -628,7 +664,7 @@ def main() -> None:
             try:
                 url = f"http://127.0.0.1:{port}/"
                 wait_ready(url, proc, log)
-                if not re.search(r"base URL\s+http://127\.0\.0\.1:", log.read_text()):
+                if models_of(url, paired[0]) != [model["base_url"]]:
                     sys.exit(f"server did not load the stub config:\n{log.read_text()}")
                 args.out.mkdir(parents=True, exist_ok=True)
                 shoot(url, args.out, port, paired)

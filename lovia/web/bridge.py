@@ -29,6 +29,7 @@ page's own ``/api/workspaces``: keep the server's lovia and this one the same.)
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import mimetypes
@@ -257,10 +258,15 @@ class _Peer:
     follower: asyncio.Task[None] | None = None
     following: str = ""  # the follower's chat
     #: The run last followed, and the assistant's turns since the chat's last
-    #: user message that are accounted for: a snapshot's tail is compared with
-    #: them by position, so only what comes after is new.
+    #: user message that are accounted for (as :func:`_said`): a snapshot's
+    #: tail is compared with them by position, so only what comes after is new.
     run_id: str = ""
     told: list[str] = field(default_factory=list)
+
+
+def _said(text: str) -> str:
+    """A told turn as kept: short, so a long run's list stays small on disk."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def _summary(arguments: str, limit: int = 300) -> str:
@@ -373,6 +379,9 @@ class Bridge:
         }
         self._folder: str | None = doc.get("folder") or None
         self._asks: dict[str, dict[str, Any]] = dict(doc.get("asks") or {})
+        #: peer → its ``run_id`` and ``told``: a run a restart cut off, then
+        #: resumed, repeats none of what the app had.
+        self._told: dict[str, dict[str, Any]] = dict(doc.get("told") or {})
         self._peers: dict[str, _Peer] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         #: Calls answered from here: a resumed run's replay asks none again.
@@ -416,8 +425,16 @@ class Bridge:
                 "carried": self._carried,
                 "asks": self._asks,
                 "folder": self._folder,
+                "told": self._told,
             },
         )
+
+    def _account(self, peer: _Peer, told: list[str], run_id: str | None = None) -> None:
+        if run_id is not None:
+            peer.run_id = run_id
+        peer.told = told
+        self._told[peer.id] = {"run": peer.run_id, "told": told}
+        self._save()
 
     async def _watch(self) -> None:
         """Follow the runs lovia starts in a peer's chat by itself, so their
@@ -508,6 +525,9 @@ class Bridge:
         peer = self._peers.get(peer_id)
         if peer is None:
             peer = self._peers[peer_id] = _Peer(peer_id)
+            kept = self._told.get(peer_id) or {}
+            peer.run_id = str(kept.get("run") or "")
+            peer.told = [str(said) for said in kept.get("told") or []]
             peer.tasks = [self._spawn(self._work(peer)), self._spawn(self._drain(peer))]
         return peer
 
@@ -534,6 +554,7 @@ class Bridge:
                 )
             self._chats.pop(peer_id, None)
             self._carried.pop(peer_id, None)
+            self._told.pop(peer_id, None)
         self._asks = {k: v for k, v in self._asks.items() if v["peer"] not in ids}
         self._save()
 
@@ -692,7 +713,8 @@ class Bridge:
         body.update(self._carried.get(peer.id, {}))
         if self._folder is not None:
             body["workspace_root"] = self._folder
-        peer.told = []
+        # What was told stays until the stream names its run: the message may
+        # continue a run cut off (a limit, a restart), whose snapshot has it.
         self._follow(peer, session_id, "/api/chat/stream", {"json": body})
 
     def _follow(
@@ -791,7 +813,7 @@ class Bridge:
 
     def _run_is(self, peer: _Peer, run_id: str) -> None:
         if run_id and run_id != peer.run_id:
-            peer.run_id, peer.told = run_id, []  # another run: none of it told
+            self._account(peer, [], run_id)  # another run: none of it told
 
     def _on_event(
         self, peer: _Peer, run: _Run, event: str, data: dict[str, Any]
@@ -805,7 +827,7 @@ class Bridge:
             run.now = data.get("turn")
             run.skip = run.undecided is not None and run.now == run.last
             if run.undecided is not None and not run.skip:
-                peer.told = run.undecided
+                self._account(peer, run.undecided)
             run.undecided = None
         elif event == "text_delta":
             if not self._partials or run.skip:
@@ -832,13 +854,13 @@ class Bridge:
                 run.skip = False  # told before the reconnect that replays it
             elif isinstance(content, str) and content.strip():
                 run.last = run.now
-                peer.told.append(content)
+                self._account(peer, [*peer.told, _said(content)])
                 self._tell(peer, run, content, tools=bool(message.get("tool_calls")))
             else:
                 self._seal(peer, run)
         elif event == "user_injected":
             if not run.skip:
-                peer.told = []
+                self._account(peer, [])
         elif event == "snapshot":
             self._catch_up(peer, run, data.get("entries") or [], live=True)
             if run.turn is not None:
@@ -892,7 +914,7 @@ class Bridge:
             if isinstance(output, str):
                 # The answer is the last turn, told as it completed; a tool's
                 # direct output is no turn at all.
-                if output.strip() and (direct or peer.told[-1:] != [output]):
+                if output.strip() and (direct or peer.told[-1:] != [_said(output)]):
                     self._tell(peer, run, output, markdown=not direct)
             elif output is not None and (direct or not peer.told):
                 shown = json.dumps(output, ensure_ascii=False, indent=2)
@@ -921,7 +943,7 @@ class Bridge:
             and isinstance(entry.get("content"), str)
             and entry["content"].strip()
         ]
-        texts = [entry["content"] for entry in said]
+        texts = [_said(entry["content"]) for entry in said]
         # By position, not by text: the same words twice are two answers. The
         # texts only check that the tail is still the one counted from; a
         # user message missed meanwhile starts another.
@@ -931,7 +953,7 @@ class Bridge:
         known = len(peer.told) if texts[: len(peer.told)] == peer.told else 0
         for entry in said[known:]:
             self._tell(peer, run, entry["content"], tools=bool(entry.get("tool_calls")))
-        peer.told = texts
+        self._account(peer, texts)
 
     # ------------------------------------------------------------- outbound -
 
@@ -1204,8 +1226,7 @@ class Bridge:
             self._carried[peer.id] = {"workspace_mode": mode}
         else:
             self._carried.pop(peer.id, None)
-        peer.run_id, peer.told = "", []
-        self._save()
+        self._account(peer, [], "")
         self._notice(peer, "new_chat")
 
     async def _stop_run(self, peer: _Peer) -> None:

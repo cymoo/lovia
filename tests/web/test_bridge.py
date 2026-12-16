@@ -797,6 +797,57 @@ async def test_a_restart_keeps_the_chat_and_the_open_asks(
     assert again.chat_of(PEER) == first
 
 
+async def test_a_message_that_lifts_a_limit_repeats_nothing(
+    connect: Any, chat_app: App, script: list[Any], until: Until
+) -> None:
+    served, bridge = await connect()
+    served.deps.max_turns = 2
+    script += [
+        replace(call("lookup", {"word": "a"}), content="one"),
+        replace(call("lookup", {"word": "b"}), content="two"),
+    ]
+    bridge.receive(PEER, "look them up")
+    await until(lambda: chat_app.notices() == ["error"])  # the limit
+    script.append(text("three"))
+    bridge.receive(PEER, "go on")  # continues the run the limit cut off
+    await until(lambda: chat_app.texts()[-1:] == ["three"])
+    assert chat_app.texts() == ["one", "two", "three"]
+
+
+async def test_a_message_after_a_restart_mid_run_repeats_nothing(
+    connect: Any, chat_app: App, script: list[Any], until: Until
+) -> None:
+    served, bridge = await connect()
+    gate = Gate(text("two"))
+    script += [replace(call("lookup", {"word": "a"}), content="one"), gate]
+    bridge.receive(PEER, "look it up")
+    await until(lambda: chat_app.texts() == ["one"] and gate.reached)
+
+    served, again = await connect()  # the run is cut off, and kept
+    gate.open()
+    again.receive(PEER, "go on")
+    await until(lambda: chat_app.texts()[-1:] == ["two"])
+    assert chat_app.texts() == ["one", "two"]
+
+
+async def test_an_approval_answered_after_a_restart_repeats_nothing(
+    suspend_soon: None, connect: Any, chat_app: App, script: list[Any], until: Until
+) -> None:
+    served, bridge = await connect()
+    (served.workspace / "build").mkdir()
+    script += [replace(RM, content="On it."), text("removed")]
+    bridge.receive(PEER, "clean up")
+    (card,) = await until(lambda: chat_app.cards())
+    await until(lambda: _waiting(served))
+    await until(lambda: bridge.asks(PEER)[0].ref)
+
+    served, again = await connect()
+    await until(lambda: again.watching)
+    assert await again.decide(card.id, True)
+    await until(lambda: chat_app.texts()[-1:] == ["removed"])
+    assert chat_app.texts() == ["On it.", "removed"]
+
+
 async def test_an_ask_nothing_waits_on_is_closed_at_the_next_start(
     suspend_soon: None, connect: Any, chat_app: App, script: list[Any], until: Until
 ) -> None:
@@ -972,14 +1023,15 @@ def test_catching_up_goes_by_position(tmp_path: Path, chat_app: App) -> None:
         return {"role": "assistant", "content": content, **more}
 
     ask = {"role": "user", "content": "q"}
-    peer.told = ["ok"]
+    ok = bridge_module._said("ok")
+    peer.told = [ok]
     # The tail still starts with what was told: only the rest is new, the
     # same words included.
     bridge._catch_up(peer, run, [say("old"), ask, say("ok"), say("ok"), say("")])
-    assert told() == ["ok"] and peer.told == ["ok", "ok"]
+    assert told() == ["ok"] and peer.told == [ok, ok]
     # Another user message since: all of its tail is new.
     bridge._catch_up(peer, run, [ask, say("ok"), say("ok"), ask, say("ok")])
-    assert told() == ["ok"] and peer.told == ["ok"]
+    assert told() == ["ok"] and peer.told == [ok]
     bridge._catch_up(peer, run, [ask, say("ok")])
     assert told() == []
 
@@ -988,7 +1040,8 @@ def test_catching_up_goes_by_position(tmp_path: Path, chat_app: App) -> None:
     answers_only._catch_up(
         peer, run, [ask, say("looking", tool_calls=[{"id": "c"}]), say("found")]
     )
-    assert told() == ["found"] and peer.told == ["looking", "found"]
+    assert told() == ["found"]
+    assert peer.told == [bridge_module._said("looking"), bridge_module._said("found")]
 
 
 async def test_a_tools_direct_output_is_not_markdown(
@@ -1175,7 +1228,7 @@ async def test_forget(
     await bridge.forget()
     assert bridge.chat_of(PEER) is None and bridge.asks(PEER) == []
     kept = json.loads((tmp_path / "data" / "bridge.json").read_text("utf-8"))
-    assert kept == {"chats": {}, "carried": {}, "asks": {}, "folder": None}
+    assert kept == {"chats": {}, "carried": {}, "asks": {}, "folder": None, "told": {}}
     assert (tmp_path / "data" / "bridge.json").stat().st_mode & 0o777 == 0o600
     await served.client.post("/api/chat/cancel", params={"session_id": first})
 

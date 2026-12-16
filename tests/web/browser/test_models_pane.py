@@ -484,6 +484,9 @@ def test_an_unconfigured_server_lists_nothing_and_its_first_model_starts_it(
         page.set_default_timeout(SLOW)
         load(page, url)
         open_settings(page)
+        # It starts on the form; the empty list is behind it.
+        expect(form_title(page)).to_have_text("New model")
+        button(page, "Back").click()
         expect(pane(page).locator(".lv-model-list")).to_have_text(
             "No models configured yet."
         )

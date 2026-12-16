@@ -422,6 +422,7 @@ one:
 | --- | --- |
 | `tool_error` | a tool call failed; the model sees the error and usually carries on |
 | `provider_auth` | the provider rejected the credentials (401 / 403) |
+| `provider_not_found` | the provider has no such model or address (404) |
 | `rate_limited` | the provider rate-limited the request (429) |
 | `overloaded` | the provider is overloaded (503 / 529) |
 | `timeout` | the provider request timed out |

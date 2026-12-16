@@ -1,14 +1,9 @@
-# Writing an extension (beta)
-
-!!! warning "Beta"
-
-    How extensions are written, installed and run may still change before
-    1.0; [Stability](#stability) says which names 1.0 keeps.
+# Writing an extension
 
 An extension adds to `lovia web`: pages in the sidebar, tools for the
 assistant, or a connection to a chat app. This page takes one from an empty
 directory to a package someone installs. Installing, updating and removing
-one are in [Web UI → Extensions](web-ui.md#extensions-beta).
+one are in [Web UI → Extensions](web-ui.md#extensions).
 
 The assistant knows this too: `lovia web` ships it the skill
 `write-lovia-extension` ([Skills](web-ui.md#skills)), the same workflow read
@@ -490,19 +485,19 @@ Loading extensions this way (`Extensions`, `api_base_url`) is experimental:
 
 ## Stability
 
-Extensions are in beta: before 1.0 they change as the rest does, and
-[Upgrading](upgrading.md) lists each change. [Stability](stability.md#covered)
-names what 1.0 keeps — `Extension`, `ExtensionContext`, the entry point
+[Stability](stability.md#covered) names what lovia keeps working across
+releases — `Extension`, `ExtensionContext`, the entry point
 group, `/ext/<id>/`, `lovia.web.bridge`, `lovia.web.testing` and the
 `extensions` key of `lovia web contract` — and
-[what it doesn't](stability.md#not-covered).
+[what it doesn't](stability.md#not-covered). [Upgrading](upgrading.md) lists
+the breaking changes.
 
 `lovia web contract` prints those names as JSON, read from the installed
 lovia: snapshot it in your tests and diff on upgrade.
 
 ## See also
 
-- [Web UI → Extensions](web-ui.md#extensions-beta) — installing, updating and removing one
+- [Web UI → Extensions](web-ui.md#extensions) — installing, updating and removing one
 - [Web UI → Skills](web-ui.md#skills) — `write-lovia-extension`, this workflow for the assistant
 - [Extending the page](web-extensions.md) — all of `window.lovia`
 - [Chat bridges](web-bridges.md) — a chat app as an extension

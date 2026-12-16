@@ -121,9 +121,6 @@ async def note(ctx: RunContext[Any], text: str) -> str:
     return "Noted."
 ```
 
-The `entry` option is beta, like installable extensions: it may change in a
-patch release ([Stability](stability.md#not-covered)).
-
 ## Events
 
 Events describe what the page on screen does, and `lifecycle` what the server
@@ -259,8 +256,7 @@ lovia.registerMessageAction('rate-up', {
   [`openChat(msg.sessionId, { entry: msg.entry })`](#opening-a-chat-at-a-message):
   a user message's own entry, a reply's first answer. It comes with `ref`,
   and is `null` while `ref` is (and on a reply with no answer in it). A
-  bookmark keeps both: `ref` to key it, `entry` to go back to it. Beta, like
-  that option.
+  bookmark keeps both: `ref` to key it, `entry` to go back to it.
 - Actions show on settled messages: none on a reply still streaming in or a
   message still queued.
 - `when` and `pressed` are asked when a footer is drawn. After the state they
@@ -416,8 +412,8 @@ cleanup. Style it with classes of your own and the
 [design tokens](web-customizing.md#styling) — `.acme-count { border: 1px solid
 var(--lv-border); }` — and the page's [form controls](#form-controls), not
 with its other `lv-` classes, which are internal.
-While installable extensions are in beta this member is too: a new
-Preact major would change it ([Stability](stability.md#not-covered)).
+This member is outside the [1.0 contract](stability.md#not-covered): it
+follows the page's Preact, so a new Preact major would change it.
 
 ### With a component framework
 

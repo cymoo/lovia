@@ -103,8 +103,6 @@ async def note(ctx: RunContext[Any], text: str) -> str:
     return "Noted."
 ```
 
-`entry` 选项和可安装扩展一样处于 beta 阶段，可能在补丁版本中变化（见[稳定性](stability.md#不作承诺)）。
-
 ## 事件
 
 事件描述的是屏幕上这个页面的动静，`lifecycle` 则转述服务端的通知。抛出异常的监听器会被记录下来，不影响其他监听器。
@@ -223,7 +221,7 @@ lovia.registerMessageAction('rate-up', {
 - `entry` 是这条消息所在的位置，供
   [`openChat(msg.sessionId, { entry: msg.entry })`](#打开到某条消息) 使用：用户消息是它自己的条目，
   回复是它的第一条回答。它和 `ref` 一起出现，`ref` 为 `null` 时它也是 `null`（回复里没有回答时也是）。
-  收藏可以两个都存：`ref` 作键，`entry` 用来回到那条消息。和那个选项一样处于 beta 阶段。
+  收藏可以两个都存：`ref` 作键，`entry` 用来回到那条消息。
 - 操作只显示在已经定稿的消息上：还在流式输出的回复、还在排队的消息都没有。
 - `when` 和 `pressed` 在绘制消息底部时调用。它们依赖的状态变化后（保存了评分、为刚打开的对话取回了
   评分），调用 `lovia.refreshMessageActions()`。用同一个 `id` 再次注册会替换原来的操作；调用
@@ -353,8 +351,7 @@ lovia.registerView('counter', {
 组件树只放在 lovia 交给你的元素里，并在清理函数里卸载。样式用你自己的类名加[设计变量](web-customizing.md#样式)
 来写——`.acme-count { border: 1px solid var(--lv-border); }`——再加上页面的[表单控件](#表单控件)；
 别用页面其余的 `lv-` 类名，那是内部实现。
-可安装扩展处于 Beta 期间，这个成员也一样：
-Preact 升大版本时它会随之变化（见[稳定性](stability.md#不作承诺)）。
+这个成员不在 1.0 的[承诺范围](stability.md#不作承诺)内：它跟着页面所用的 Preact 走，Preact 升大版本时会随之变化。
 
 ### 用组件框架绘制
 

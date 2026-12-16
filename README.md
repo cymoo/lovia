@@ -117,7 +117,7 @@ still running in the background: two tasks and two commands.*
 - **Runs outlive the tab.** Close it and the work goes on. Steer a run while
   it works, branch a conversation, schedule runs, keep a memory you can edit,
   and find any chat by what was said in it.
-- **Extensions (beta).** Settings → Extensions installs the official ones in a
+- **Extensions.** Settings → Extensions installs the official ones in a
   click: talk to your assistant from WeChat or Telegram, get a notification on
   your phone when a reply is ready or it needs you, collect the to-dos from every chat. Others
   install from PyPI, GitHub or a local path; they run as lovia itself, so

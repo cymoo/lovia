@@ -111,7 +111,7 @@ It guards exactly what the token would, which has four consequences:
 - **It runs before the body is read**, so a refused request's body never is. A
   dependency that needs it (to check a signature) uses `await request.body()`,
   not `request.stream()` or a `Body()` parameter. On an
-  [extension's](web-ui.md#extensions-beta) routes it runs twice: once ahead of the
+  [extension's](web-ui.md#extensions) routes it runs twice: once ahead of the
   body, once as the routes' own dependency.
 - **A front end on another origin** that authenticates with cookies needs
   credentialed CORS, which `cors_origins` does not enable (see below).

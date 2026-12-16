@@ -82,10 +82,9 @@ snapshot it in your tests and diff on upgrade. Every key the page writes to
 `localStorage` and `sessionStorage` starts with `lovia-`; the individual key
 names are internal.
 
-**Web extensions** — what an extension's author uses.
-[Installable extensions](web-writing-extensions.md) and
-[chat bridges](web-bridges.md) are in beta: before 1.0 they change as the
-rest does, and these are the names 1.0 keeps:
+**Web extensions** — what the author of an
+[installable extension](web-writing-extensions.md) or a
+[chat bridge](web-bridges.md) uses:
 
 | Surface | Covered |
 | --- | --- |
@@ -157,10 +156,7 @@ These may change in any release:
   [in an app of your own](web-writing-extensions.md#in-an-app-of-your-own) (`Extensions`,
   `api_base_url`), while it is experimental; and `window.lovia.preact`, which
   follows the page's Preact major.
-- Opening a chat at a message, while it is in beta: the `entry` option of
-  `lovia.openChat`, the `entry` of a search hit and the `at` of a message in
-  `GET /api/sessions/{id}`.
-- Of the CLI: `--dev-extension` (beta, with extensions), `--reload` and
+- Of the CLI: `--dev-extension`, `--reload` and
   `--reload-dir`, what `--check` prints, the files
   `lovia web init` scaffolds, and the `LOVIA_MAX_UPLOAD_MB`,
   `LOVIA_UPLOAD_ALLOWED_EXT` and `LOVIA_MAX_PROCESS_LOGS_MB` variables.

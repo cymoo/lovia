@@ -1,4 +1,4 @@
-# 聊天桥（Beta）
+# 聊天桥
 
 聊天桥让人在聊天应用里和助手对话：Telegram、微信、Slack、飞书、邮件。它是一个[可安装扩展](web-writing-extensions.md)：
 在 `lifespan` 里或某条路由上收应用的消息，通过 [HTTP API](http-api.md) 和 lovia 说话。
@@ -14,7 +14,7 @@
 - lovia 自己在这个对话里启动的运行（定时任务、后台任务的报告）也会转发；
 - 对端的对话和还没关闭的请求在重启后仍然有效。
 
-它处于 Beta 阶段，还不属于[稳定 API](stability.md)。
+本页用到的名字属于[稳定 API](stability.md#承诺范围)。
 
 ## 一个完整的桥
 

@@ -1,5 +1,4 @@
-"""Test an installable extension on a real ``lovia web`` (beta, as
-extensions are)::
+"""Test an installable extension on a real ``lovia web``::
 
     from lovia.testing import ScriptedProvider, call, text
     from lovia.web.testing import serve_extension

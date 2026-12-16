@@ -88,7 +88,7 @@ ship skills. See [What `customize` may change](web-writing-extensions.md#what-cu
 ## v0.9.493
 
 An extension installed by lovia before 0.9.465 no longer loads. See
-[Extensions](web-ui.md#extensions-beta).
+[Extensions](web-ui.md#extensions).
 
 | Before | Now |
 | --- | --- |
@@ -121,7 +121,7 @@ card. See [Approvals](web-ui.md#approvals) and
 ## v0.9.489
 
 The assistant's tools can no longer read `lovia web`'s extension trees. See
-[Workspace](workspace.md#modes) and [Extensions](web-ui.md#extensions-beta).
+[Workspace](workspace.md#modes) and [Extensions](web-ui.md#extensions).
 
 | Before | Now |
 | --- | --- |

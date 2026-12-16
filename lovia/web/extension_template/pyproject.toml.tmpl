@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "{{dist}}"
+version = "0.1.0"
+description = "{{title}} for lovia web: the assistant adds notes, a page lists them"
+readme = "README.md"
+requires-python = ">=3.10"
+# What lovia web lacks, and only that: lovia, and what it brings (fastapi,
+# httpx, pydantic), come from the lovia web that loads the extension.
+dependencies = []
+
+[project.optional-dependencies]
+# The lovia it runs on, checked before it is installed or loaded. No install
+# asks for this extra; `pip install -e ".[host]"` gets that lovia for a
+# development environment of its own. Lower it once tested on an older one.
+host = ["lovia[web]>={{lovia}}"]
+
+[project.entry-points."lovia.web.extensions"]
+{{id}} = "{{package}}:extension"  # the name is the extension's id
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# The page's files, and skills (Extension(skills=Path(__file__).parent / "skills")),
+# none of them Python: listed, or the wheel leaves them out.
+{{package}} = ["static/*", "skills/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

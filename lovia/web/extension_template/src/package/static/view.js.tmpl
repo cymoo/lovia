@@ -1,0 +1,40 @@
+// @ts-check
+/// <reference path="../../../lovia.d.ts" />
+// The notes page, in the sidebar: what the assistant added with
+// {{prefix}}_add_note. Plain DOM, no build step; lovia.d.ts (beside
+// pyproject.toml) types `window.lovia` for your editor.
+
+const { lovia } = window;
+
+lovia.registerView('{{id}}', {
+  title: '{{title}}',
+  nav: { icon: 'list' },
+  async render(el) {
+    const draw = async () => {
+      const res = await lovia.fetch('/ext/{{id}}/notes');
+      /** @type {string[]} */
+      const notes = await res.json();
+      if (!notes.length) {
+        const empty = document.createElement('p');
+        empty.className = '{{css}}-empty';
+        empty.textContent = 'Nothing yet. Ask the assistant to add a note.';
+        el.replaceChildren(empty);
+        return;
+      }
+      const list = document.createElement('ul');
+      list.className = '{{css}}-notes';
+      for (const note of notes) {
+        const item = document.createElement('li');
+        item.textContent = note; // text, never HTML: a note is the model's words
+        list.append(item);
+      }
+      el.replaceChildren(list);
+    };
+    await draw();
+    // A run may have added one, and after a reconnect ('open') one may have
+    // been missed. The function returned stops listening when the view closes.
+    return lovia.on('lifecycle', ({ event }) => {
+      if (event === 'open' || event === 'run_finished') draw();
+    });
+  },
+});

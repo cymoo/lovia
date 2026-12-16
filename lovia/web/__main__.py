@@ -86,6 +86,7 @@ examples:
   lovia web init myapp                     # start a project: app.py, test_app.py, ui/
   lovia web init-ui ui                     # scaffold a UI directory for ChatUI(assets=)
   lovia web contract                       # the page's and extensions' public names, as JSON
+  lovia web init-extension notes           # start an extension project in notes/
 
 configuration:
   Models, web search, global skill directories, MCP servers and the
@@ -882,6 +883,11 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         from .scaffold import contract_main
 
         return contract_main(argv[1:], prog=f"{prog or 'python -m lovia.web'} contract")
+    if argv[:1] == ["init-extension"]:
+        from .scaffold import extension_main
+
+        serve = prog or "python -m lovia.web"
+        return extension_main(argv[1:], prog=f"{serve} init-extension", serve=serve)
     args = build_parser(prog).parse_args(argv)
     # Popped: the agent's shell commands inherit this process's environment.
     handoff = json.loads(os.environ.pop(_RESTART_ENV, "null")) or {}

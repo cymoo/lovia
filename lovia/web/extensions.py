@@ -16,6 +16,12 @@ across updates) and ``extension.json`` (where it came from, and which
 updating and removing change the disk only: the running process keeps what
 it loaded until it restarts.
 
+The lovia an extension runs on is declared in its ``host`` extra (``host =
+["lovia[web]>=X.Y.Z"]``), which no install asks for: an install checks what
+it staged before anything is replaced (a source build has run by then), each
+start and loading from source check it before import, and an install that
+brings a lovia of its own is refused.
+
 One can also be loaded from its project's source, uninstalled
 (:meth:`Extensions.load_project`, which ``lovia.web.testing`` serves): the
 same factory call, checks and mounting, its data in
@@ -36,10 +42,10 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass, field
-from importlib.metadata import EntryPoint, distributions
+from importlib.metadata import Distribution, EntryPoint, distributions
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -48,12 +54,16 @@ import httpx
 try:
     from fastapi import APIRouter, Depends, FastAPI
     from fastapi.staticfiles import StaticFiles
+    from packaging.requirements import InvalidRequirement, Requirement
+    from packaging.utils import canonicalize_name
+    from packaging.version import Version
     from pydantic import BaseModel, Field
 except ImportError as exc:  # pragma: no cover - depends on optional env
     from ._deps import raise_missing_web_extra
 
     raise_missing_web_extra(exc)
 
+from .. import __version__ as _lovia_version
 from ..agent import Agent
 from ..exceptions import UserError
 from ..providers import Provider, provider_from_string
@@ -417,11 +427,12 @@ async def _run(command: list[str], *, cwd: Path | None = None) -> None:
 # --------------------------------------------------------------- the disk -
 
 
-def _entry_points(site: Path) -> list[tuple[EntryPoint, str, str]]:
+def _entry_points(site: Path) -> list[tuple[EntryPoint, str, str, Distribution]]:
     """Each extension entry point installed in ``site``, with its package's
-    version and one-line description (``description`` in its pyproject)."""
+    version, one-line description (``description`` in its pyproject) and
+    distribution."""
     return [
-        (ep, dist.version, (dist.metadata.get_all("Summary") or [""])[0])
+        (ep, dist.version, (dist.metadata.get_all("Summary") or [""])[0], dist)
         for dist in distributions(path=[str(site)])
         for ep in dist.entry_points
         if ep.group == GROUP
@@ -435,6 +446,66 @@ def _check_id(name: str) -> None:
             hint="the entry point's name is the id: lowercase letters, digits "
             "and '-', not starting with 'lovia'",
         )
+
+
+#: The one marker of an extension's lovia requirement, once built: its
+#: ``host`` extra's (``host = ["lovia[web]>=X"]``), never asked for at install.
+_HOST = 'extra == "host"'
+
+
+def _check_host(
+    package: str, requirements: Iterable[str], *, built: bool, present: bool
+) -> None:
+    """Refuse ``package`` if the lovia its ``host`` extra declares is not
+    this one. ``requirements`` are its wheel's ``Requires-Dist`` (``built``)
+    or the extra's entries in its pyproject: the declaration is those marked
+    exactly ``extra == "host"`` (unmarked, in the pyproject). ``present``:
+    it has the extra (``Provides-Extra``, the pyproject's key), which then
+    holds one lovia range, even if empty. An extension with neither is not
+    checked."""
+    declared: list[Requirement] = []
+    for line in requirements:
+        try:
+            requirement = Requirement(line)
+        except InvalidRequirement as exc:
+            if built:  # the installer took it: not ours to judge
+                continue
+            raise UserError(f"{package}: not a requirement: {line!r}") from exc
+        marker = str(requirement.marker) if requirement.marker else None
+        if marker == (_HOST if built else None):
+            declared.append(requirement)
+    if not declared and not present:
+        return
+    need = declared[0] if declared else None
+    if (
+        need is None
+        or len(declared) > 1
+        or canonicalize_name(need.name) != "lovia"
+        or need.url
+        or not need.specifier
+        or not {canonicalize_name(e) for e in need.extras} <= {"web"}
+    ):
+        raise UserError(
+            f"{package}: its host extra is not one lovia version range: "
+            + (", ".join(map(str, declared)) or "it is empty"),
+            hint='write host = ["lovia[web]>=X.Y.Z"], X.Y.Z the lovia it was '
+            "tested on; what else it needs goes in dependencies",
+        )
+    running = Version(_lovia_version)
+    # As pip judges what is installed: a prerelease in the range is in it.
+    if not need.specifier.contains(running, prereleases=True):
+        raise UserError(
+            f"{package} needs lovia{need.specifier}; this is lovia {running}",
+            hint="install a lovia in that range, or a release of the extension "
+            f"made for lovia {running}, then restart lovia web",
+        )
+
+
+def _check_dist(dist: Distribution) -> None:
+    extras = dist.metadata.get_all("Provides-Extra") or []
+    present = "host" in {canonicalize_name(e) for e in extras}
+    label = f"{dist.name} {dist.version}"
+    _check_host(label, dist.requires or (), built=True, present=present)
 
 
 @dataclass(frozen=True)
@@ -460,7 +531,8 @@ class _Project:
 def _read_project(directory: Path) -> _Project:
     """The extension of the project at ``directory``: its static name,
     version and one entry point, and where its package is (``src/`` or flat).
-    Raises :class:`UserError` for what it can't read without a build."""
+    Raises :class:`UserError` for what it can't read without a build, and
+    when its ``host`` extra declares another lovia."""
     if sys.version_info >= (3, 11):
         import tomllib
     else:  # pragma: no cover - Python 3.10
@@ -513,6 +585,13 @@ def _read_project(directory: Path) -> _Project:
             hint=f"the entry point names {value!r}; a project laid out "
             "otherwise is tested from its wheel, installed",
         )
+    extras = project.get("optional-dependencies")
+    extras = extras if isinstance(extras, dict) else {}
+    present, host = "host" in extras, extras.get("host", [])
+    if not isinstance(host, list) or not all(isinstance(r, str) for r in host):
+        raise UserError(f"{path}: the host extra is not a list of requirements")
+    label = f"{project['name']} {project['version']}"
+    _check_host(label, host, built=False, present=present)
     description = project.get("description")
     return _Project(
         entry_point=entry_point,
@@ -713,7 +792,9 @@ class Extensions:
             found = [e for e in _entry_points(site) if e[0].name == name]
             if not found:
                 raise UserError(f"no {GROUP} entry point named {name!r} in {site}")
-            entry_point, item.version, item.description = found[0]
+            entry_point, item.version, item.description, dist = found[0]
+            # Before any of its code runs: lovia may have changed under it.
+            _check_dist(dist)
             # Last: what lovia itself runs on wins over an extension's copy.
             if str(site) not in sys.path:
                 sys.path.append(str(site))
@@ -1114,7 +1195,8 @@ class Extensions:
                 pins, cwd = Path(constraints.name), staging
             await _run(install_command(staging / site, pins, source), cwd=cwd)
             constraints.unlink()
-            names = [ep.name for ep, *_ in _entry_points(staging / site)]
+            found = _entry_points(staging / site)
+            names = [ep.name for ep, *_ in found]
             if len(names) != 1:
                 raise UserError(
                     "not a lovia extension: "
@@ -1122,6 +1204,18 @@ class Extensions:
                     hint=f'an extension has one entry point in the "{GROUP}" group',
                 )
             _check_id(names[0])
+            _check_dist(found[0][3])
+            # A dependency on lovia, direct or not, installs one more copy.
+            if any(
+                canonicalize_name(dist.name) == "lovia"
+                for dist in distributions(path=[str(staging / site)])
+            ):
+                raise UserError(
+                    f"{names[0]} brings a lovia of its own",
+                    hint="it runs on the lovia web that loads it: declare lovia "
+                    'in its host extra (host = ["lovia[web]>=X.Y.Z"]), and '
+                    "depend on no package that requires lovia",
+                )
             (staging / _META).write_text(
                 json.dumps({"source": source, "installed_at": now, "site": site}),
                 "utf-8",

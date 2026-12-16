@@ -1,0 +1,55 @@
+"""A real lovia web serves this project, offline: the model is scripted.
+
+Run with `python -m unittest discover -s tests`, or with pytest.
+"""
+
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+
+from lovia.testing import ScriptedProvider, call, text
+from lovia.web.testing import serve_extension
+
+PROJECT = Path(__file__).parents[1]  # the directory with pyproject.toml
+TOOL = "{{prefix}}_add_note"
+
+
+def _adds(note: str) -> ScriptedProvider:
+    """A model that adds ``note`` with the tool, then says so."""
+    return ScriptedProvider([call(TOOL, {"text": note}), text("Noted.")])
+
+
+class ExtensionTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        # A debug-mode loop (unittest's) logs the synchronous app build as slow.
+        asyncio.get_running_loop().slow_callback_duration = 5.0
+
+    async def test_the_assistant_adds_a_note_and_the_page_lists_it(self) -> None:
+        async with serve_extension(PROJECT, model=_adds("buy milk")) as web:
+            res = await web.client.post("/api/chat", json={"message": "Note: buy milk"})
+            res.raise_for_status()
+            self.assertEqual(res.json()["output"], "Noted.")
+            notes = await web.client.get("/ext/{{id}}/notes")
+            self.assertEqual(notes.json(), ["buy milk"])
+
+            # The page loads the script and the stylesheet, and both are there.
+            page = (await web.client.get("/")).text
+            for name in ("view.js", "view.css"):
+                path = f"/ext/{{id}}/static/{name}"
+                self.assertIn(path, page)
+                self.assertEqual((await web.client.get(path)).status_code, 200)
+
+    async def test_notes_are_kept_across_a_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            async with serve_extension(PROJECT, model=_adds("call mom"), root=root) as web:
+                res = await web.client.post("/api/chat", json={"message": "Note: call mom"})
+                res.raise_for_status()
+            # The same root again: the server starts with what it left.
+            async with serve_extension(PROJECT, root=root) as web:
+                notes = await web.client.get("/ext/{{id}}/notes")
+                self.assertEqual(notes.json(), ["call mom"])
+
+
+if __name__ == "__main__":
+    unittest.main()

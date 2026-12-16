@@ -418,6 +418,7 @@ assert (await Runner.run(offline, "2 + 3 等于多少？")).output == "5"
 | `lovia web --app app:agent` | 托管你自己的 Agent、`{name: agent}` 映射或应用 |
 | `lovia web init myapp` | 生成起步项目：`app.py`、`test_app.py`、`ui/` |
 | `lovia web init-ui ui` | 生成页面定制目录的脚手架 |
+| `lovia web init-extension notes` | 新建一个独立的扩展项目，可离线测试（[扩展](web-ui.md#新建项目)） |
 | `lovia web contract` | 以 JSON 输出页面和扩展的公开名字，升级时比对 |
 
 - **在设置页里改，不靠命令行参数。** 模型、MCP 服务器、skills、网页搜索，以及助手的指令、

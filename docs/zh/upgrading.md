@@ -6,6 +6,16 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.495
+
+`lovia web init-extension DIR` 新建一个独立的扩展项目；扩展在 `host` extra 里声明它运行在哪个 lovia 上。见[新建项目](web-ui.md#新建项目)和[声明需要的 lovia 版本](web-ui.md#声明需要的-lovia-版本)。
+
+| 以前 | 现在 |
+| --- | --- |
+| 安装或更新的结果里有第二份 `lovia`（写在 `dependencies` 里，或来自某个依赖）时，照样保留，和正在运行的 lovia 并存 | 拒绝，已安装的版本保持不变。把 lovia 从 `dependencies` 里去掉，在 `[project.optional-dependencies]` 下声明为 `host = ["lovia[web]>=X.Y.Z"]` |
+| 只有扩展自己代码里的版本检查（`_check_lovia()`） | `host` extra 在保留安装或更新结果之前、每次导入之前，和正在运行的 lovia 比较：不在范围内的，安装时拒绝；lovia 变了之后则加载失败（那一行写明原因）。装一个范围内的 lovia，或装为当前 lovia 发布的扩展版本 |
+| `host` extra 留空，或里面不是一条 lovia 版本范围时，不起作用 | 拒绝：只写一条，`lovia` 或 `lovia[web]` 加版本范围 |
+
 ## v0.9.494
 
 `customize` 改动了 `lovia web` 每个对话都要重建的部分时，以前会被悄悄丢掉，现在直接拒绝；扩展可以自带技能。见[扩展](web-ui.md#扩展beta)。

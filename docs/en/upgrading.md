@@ -7,6 +7,19 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.495
+
+`lovia web init-extension DIR` starts a standalone extension project, and an
+extension declares the lovia it runs on in a `host` extra. See
+[Start a project](web-ui.md#start-a-project) and
+[Declare the lovia version](web-ui.md#declare-the-lovia-version).
+
+| Before | Now |
+| --- | --- |
+| An install or update whose result held a second `lovia` distribution (`lovia` in `dependencies`, or a dependency's) was kept, beside the lovia that runs | It is refused, and the installed release stays. Drop lovia from `dependencies` and declare it as `host = ["lovia[web]>=X.Y.Z"]` under `[project.optional-dependencies]` |
+| A version check of the extension's own, in its code (`_check_lovia()`), was the only one | A `host` extra is checked before an install or update is kept and before each import, against the lovia that runs: one outside the range is refused on install, and fails to load (its row says why) after lovia changed. Install a lovia in the range, or a release of the extension made for this one |
+| An empty `host` extra, or one holding anything but one lovia range, meant nothing | It is refused: write one entry, `lovia` or `lovia[web]` with a version range |
+
 ## v0.9.494
 
 A `customize` hook that changed what `lovia web` rebuilds for every chat

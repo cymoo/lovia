@@ -1565,22 +1565,17 @@ def _before_named_sites(home: Path) -> Path:
     return directory
 
 
-async def test_an_extension_installed_before_site_directories_had_names_is_not_loaded(
+async def test_an_extension_installed_before_site_directories_had_names_loads(
     tmp_path: Path, release: dict[str, str]
 ) -> None:
     home = _before_named_sites(tmp_path)
     started = _started(tmp_path)
-    item = started.loaded["hello"]
-    assert item.extension is None and "names no site directory" in str(item.error)
-    assert '"site": "site"' in str(item.error)  # the hint: how to keep it
-    (row,) = started.list()
-    assert row.status == "error" and row.source == "hello"
-    # Nothing of it is deleted.
-    assert sorted(d.name for d in home.iterdir()) == [
-        "data",
-        "extension.json",
-        "site",
-    ]
+    assert _row(started) == ("running", "0.9")
+    # Its site/ is named once, in place: nothing else moves or goes.
+    meta = json.loads((home / "extension.json").read_text("utf-8"))
+    assert meta == {"source": "hello", "installed_at": 1.0, "site": "site"}
+    assert sorted(d.name for d in home.iterdir()) == ["data", "extension.json", "site"]
+    assert _row(_started(tmp_path)) == ("running", "0.9")
 
     # Updated, it is a site directory of its own; its data stays.
     await started.update("hello")
@@ -1591,15 +1586,40 @@ async def test_an_extension_installed_before_site_directories_had_names_is_not_l
     assert (home / "data" / "kept.json").is_file()
 
 
-def test_an_extension_installed_before_site_directories_had_names_kept_by_hand(
-    tmp_path: Path,
+def test_a_bare_site_loads_when_its_extension_json_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The upgrade note's way: name its site/ in extension.json.
     home = _before_named_sites(tmp_path)
-    meta = json.loads((home / "extension.json").read_text("utf-8"))
-    (home / "extension.json").write_text(json.dumps({**meta, "site": "site"}))
+
+    def refused(*_: object, **__: object) -> None:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(os, "replace", refused)
     assert _row(_started(tmp_path)) == ("running", "0.9")
-    assert (home / "data" / "kept.json").is_file()
+    assert "site" not in json.loads((home / "extension.json").read_text("utf-8"))
+    assert not (home / "extension.json.tmp").exists()
+
+
+@pytest.mark.parametrize(
+    ("meta", "hint"),
+    [
+        ({"source": "hello"}, "update it in Settings"),
+        (
+            {},
+            "remove it and install it again",
+        ),  # placed by hand: nowhere to update from
+    ],
+)
+def test_an_extension_with_no_site_directory_says_how_to_get_it_back(
+    tmp_path: Path, meta: dict[str, str], hint: str
+) -> None:
+    home = tmp_path / "extensions" / "hello"
+    (home / "data").mkdir(parents=True)
+    (home / "extension.json").write_text(json.dumps(meta), "utf-8")
+    item = _started(tmp_path).loaded["hello"]
+    assert item.extension is None and "holds no site directory" in str(item.error)
+    assert hint in str(item.error)
+    assert (home / "data").is_dir()
 
 
 async def test_a_removed_extension_still_in_use_stays_removed_until_it_can_go(

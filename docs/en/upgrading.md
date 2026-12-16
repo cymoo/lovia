@@ -7,6 +7,14 @@ release. Each table maps what you wrote before to what you write now.
 
 It starts at v0.9.352. Releases before it are not covered here.
 
+## v0.9.498
+
+An extension installed by lovia before 0.9.465 loads again (v0.9.493 had
+stopped loading it): at its first start lovia names its bare `site/` in its
+`extension.json`, once. Nothing to do. One with no site directory at all
+says how to get it back: **Update** in Settings → Extensions when it has a
+recorded source, else remove it and install it again from its package.
+
 ## v0.9.497
 
 lovia ships a skill, `write-lovia-extension`: where extensions load, the

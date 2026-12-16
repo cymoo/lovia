@@ -24,6 +24,8 @@ PYTHON_FENCE = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 
+EXAMPLE = re.compile(r"\b\d\d_[a-z_]+\.py\b")
+
 
 class ParsedHTML(HTMLParser):
     def __init__(self) -> None:
@@ -144,8 +146,30 @@ def _translation_issues() -> list[str]:
     return issues
 
 
+def _example_issues() -> list[str]:
+    """Numbered example scripts the docs name that are no longer there."""
+    names = {path.name for path in (ROOT / "examples").rglob("*.py")}
+    pages = [
+        *(DOCS / "en").glob("*.md"),
+        *(DOCS / "zh").glob("*.md"),
+        *(ROOT / "examples").glob("*.md"),
+        *ROOT.glob("README*.md"),
+    ]
+    issues: list[str] = []
+    for path in sorted(pages):
+        for name in sorted(set(EXAMPLE.findall(path.read_text(encoding="utf-8")))):
+            if name not in names:
+                issues.append(f"missing example: {path.relative_to(ROOT)} -> {name}")
+    return issues
+
+
 def main() -> int:
-    issues = _built_link_issues() + _snippet_issues() + _translation_issues()
+    issues = (
+        _built_link_issues()
+        + _snippet_issues()
+        + _translation_issues()
+        + _example_issues()
+    )
     if issues:
         print("Documentation checks failed:", file=sys.stderr)
         for issue in issues:

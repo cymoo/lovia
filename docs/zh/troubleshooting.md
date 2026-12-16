@@ -29,6 +29,7 @@ enable_logging("DEBUG")
 | OpenAI-compatible 端点拒绝请求体 | 模型名是否不带前缀或带 `openai:`，服务是否通过 `OPENAI_BASE_URL` 配置 |
 | 端点拒绝原生 JSON Schema | 端点需要 Prompt Fallback 时，给它的 provider 传入 `supports_json_schema=False` |
 | 端点拒绝 `strict` 工具 | 端点不接受 `strict` 字段：去掉 Tool 上的 `strict=True` |
+| 模型不支持 Tool，而 Agent 并没有配置 Tool | 默认的 `Compaction()` 会加上 `recall_tool_result`：传入 [`context_policy=NoopContextPolicy()`](context.md) |
 
 如果异常提供了 `ProviderError.status_code`、`.vendor`、`.model` 和 `.retryable`，请一并检查。
 端点方言规则详见 [Provider 与模型](providers.md)。

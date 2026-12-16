@@ -20,8 +20,7 @@ OpenAI-compatible 服务
 （DeepSeek、Ollama、vLLM 等），模型名直接写服务提供的裸名即可。
 需要写文件的脚本一律写入 `tmp/`（已被 gitignore）。
 
-两个示例完全离线、无需 key：`10_custom_provider.py` 和 `28_eval.py`；
-`19_workspace.py` 也不需要模型。
+两个示例完全离线、无需 key：`10_custom_provider.py` 和 `19_workspace.py`。
 
 ## 学习路径
 

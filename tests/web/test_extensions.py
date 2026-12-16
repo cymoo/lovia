@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -70,14 +70,7 @@ def extension(ctx):
 """
 
 
-@pytest.fixture(autouse=True)
-def _own_imports() -> Iterator[None]:
-    """An extension's ``site/`` joins ``sys.path`` for good: not past a test."""
-    path, modules = list(sys.path), set(sys.modules)
-    yield
-    sys.path[:] = path
-    for name in set(sys.modules) - modules:
-        del sys.modules[name]
+pytestmark = pytest.mark.usefixtures("own_imports")
 
 
 def _place(home: Path, name: str, code: str, version: str = "0.1.0") -> Path:

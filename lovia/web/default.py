@@ -121,7 +121,8 @@ def default_app(
     those three is refused (:class:`UserError`).
 
     ``extension_skills`` is what ``Extensions.app_options()`` hands over:
-    the skill directories extensions ship, read after every other.
+    lovia's own skill directory (how to write an extension), then those
+    extensions ship, read after every other.
 
     The remaining arguments are :func:`~lovia.web.create_app`'s, unchanged:
     ``budget`` and ``max_background_runs`` cap spend and concurrency, and

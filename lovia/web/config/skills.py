@@ -1,9 +1,10 @@
 """Skill-directory resolution and discovery for the web UI.
 
-Skills load from three places, in precedence order: the project's own
+Skills load, in precedence order, from the project's own
 ``.agents/skills`` (a fixed convention, in the root of the chat's
 workspace), ``SkillsConfig.dirs``, the global directories, and the
-directories installed extensions ship (:class:`ExtensionSkills`). This
+directories shipped with the code (:class:`ExtensionSkills`): lovia's own,
+then installed extensions'. This
 module turns them into filesystem roots (:func:`resolve_skills_dirs`, used
 by the agent builder), and all but the project's into a per-directory
 discovery report (:func:`scan_skills_status`, served by
@@ -43,11 +44,18 @@ OUTSIDE = "leads out of the extension's skill directory"
 
 
 class ExtensionSkills(NamedTuple):
-    """A skill directory an extension ships (``Extension(skills=)``), as
+    """A skill directory an extension ships (``Extension(skills=)``), or
+    lovia's own (:data:`BUILTIN_SKILLS`, kind ``"builtin"``, first), as
     ``Extensions.app_options()`` hands it to ``default_app``."""
 
-    id: str  # the extension's
+    id: str  # the extension's; "lovia" for lovia's own
     root: Path  # resolved, inside its package
+    kind: str = "extension"  # | "builtin"
+
+
+# The skills lovia ships (write-lovia-extension): read from the installed
+# package, so an upgrade brings its own, and offered where extensions load.
+BUILTIN_SKILLS = Path(__file__).resolve().parents[1] / "skills"
 
 
 def _protected(home: Path) -> tuple[Path, ...]:
@@ -229,7 +237,7 @@ class SkillProblem:
 class RootStatus:
     """What one configured directory contributes, for the Settings pane."""
 
-    kind: str  # "default" | "custom" | "extension"
+    kind: str  # "default" | "custom" | "builtin" | "extension"
     path: str
     resolved: str
     exists: bool
@@ -246,8 +254,8 @@ def scan_skills_status(
     home: Path = DEFAULT_HOME,
     extensions: Sequence[ExtensionSkills] = (),
 ) -> list[RootStatus]:
-    """Discover skills per global root, then per extension's (sync; call via
-    ``asyncio.to_thread``).
+    """Discover skills per global root, then per shipped one of ``extensions``
+    — lovia's own, then extensions' (sync; call via ``asyncio.to_thread``).
 
     A project's own skills are not listed: they belong to wherever a chat
     works, not to the server. Reuses ``DirectorySkillSource._read_metadata``
@@ -274,12 +282,12 @@ def scan_skills_status(
         exists = found.root.is_dir()
         statuses.append(
             RootStatus(
-                kind="extension",
+                kind=found.kind,
                 path=str(found.root),
                 resolved=str(found.root),
                 exists=exists,
                 refused=exists and _holds(found.root.resolve(), protected),
-                extension_id=found.id,
+                extension_id=found.id if found.kind == "extension" else None,
             )
         )
     claimed: set[str] = set()
@@ -295,7 +303,7 @@ def _scan_root(
     """Fill in what ``status``'s directory holds; a name in ``claimed`` (an
     earlier root's) is shadowed. Adds this root's names to ``claimed``."""
     root = Path(status.resolved)
-    own = root.resolve() if status.kind == "extension" else None
+    own = root.resolve() if status.kind in ("builtin", "extension") else None
     source = DirectorySkillSource(root)
     try:
         entries = sorted(root.iterdir())

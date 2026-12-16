@@ -71,7 +71,7 @@ from ._events import follow
 from .api.routing import GuardedRoute, guard_first
 from .app import Lifespan
 from .builder import Customize, check_customized, own_lists
-from .config.skills import ExtensionSkills
+from .config.skills import BUILTIN_SKILLS, ExtensionSkills
 from .errors import WebError, workspace_locked
 from .ui import ChatUI
 
@@ -893,7 +893,8 @@ class Extensions:
 
     def app_options(self) -> dict[str, Any]:
         """``default_app``'s ``ui``, ``lifespan``, ``customize`` and
-        ``extension_skills``."""
+        ``extension_skills``: lovia's own skills (how to write an extension),
+        then the running extensions'."""
 
         def files(field: str) -> list[str]:
             return [
@@ -907,9 +908,12 @@ class Extensions:
             "lifespan": self._lifespan,
             "customize": self._customize(),
             "extension_skills": [
-                ExtensionSkills(item.id, root)
-                for item, _ in self._running()
-                for root in item.skills
+                ExtensionSkills("lovia", BUILTIN_SKILLS, "builtin"),
+                *(
+                    ExtensionSkills(item.id, root)
+                    for item, _ in self._running()
+                    for root in item.skills
+                ),
             ],
         }
 

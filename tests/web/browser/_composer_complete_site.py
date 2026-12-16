@@ -43,7 +43,9 @@ SKILLS = (
 def serving_complete(root: Path, model_url: str) -> Iterator[Site]:
     """``lovia web`` in ``root/ws`` on the model stub at ``model_url``, its
     folders holding :data:`FILES`, :data:`OTHER_FILES` and :data:`SKILLS`."""
-    with serving_site(root, config(model_url)) as s:
+    # No extensions: lovia's own skill, which comes with them, would join the
+    # skills the menus are drawn from.
+    with serving_site(root, config(model_url), ("--no-extensions",)) as s:
         ws = Path(s.ws)
         for rel in FILES:
             (ws / rel).parent.mkdir(parents=True, exist_ok=True)

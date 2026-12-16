@@ -144,10 +144,15 @@ async def serve_extension(
             stack.push_async_callback(item.api.aclose)
         _check(item)
         scripted = model if model is not None else ScriptedProvider([])
+        options = extensions.app_options()
+        # The extension's skills alone, not lovia's own (how to write one).
+        options["extension_skills"] = [
+            s for s in options["extension_skills"] if s.kind == "extension"
+        ]
         reset = models_from.set(lambda _profile: scripted)
         try:
             app = default_app(
-                **extensions.app_options(),
+                **options,
                 home=home,
                 workspace=workspace,
                 token=token,

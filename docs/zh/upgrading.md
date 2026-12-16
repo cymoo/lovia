@@ -6,6 +6,14 @@
 
 本页从 v0.9.352 开始，更早的版本不在此列。
 
+## v0.9.497
+
+lovia 随包提供一个技能 `write-lovia-extension`：加载扩展的地方，助手就知道怎样编写、测试和交付一个扩展。见[技能](web-ui.md#skills)。
+
+| 以前 | 现在 |
+| --- | --- |
+| `Extensions.app_options()` 的 `extension_skills` 只有扩展自带的技能目录 | 第一项是 lovia 自己的（`kind` 为 `"builtin"`），所以传了它的自建应用也会有这个技能：不想要就去掉这一项。`lovia.web.testing.serve_extension()` 只提供扩展自己的技能 |
+
 ## v0.9.496
 
 lovia 在回环地址上托管、既没有 `token` 也没有 `auth` 的应用——`lovia web`、`lovia web --app`、

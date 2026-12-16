@@ -99,7 +99,19 @@ def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (the fixture
 
 
 def rows(page: Any) -> Any:
+    """The configured directories' rows: not lovia's or an extension's."""
+    return shipped_and_listed(page).filter(has=page.locator(".lv-skills-path"))
+
+
+def shipped_and_listed(page: Any) -> Any:
     return pane(page).locator(".lv-skills-root")
+
+
+def builtin(page: Any) -> Any:
+    """lovia's own directory's row."""
+    return shipped_and_listed(page).filter(
+        has=page.locator(".lv-skills-origin", has_text="Comes with lovia")
+    )
 
 
 def row(page: Any, path: Path | str) -> Any:
@@ -163,6 +175,11 @@ def test_skills_lists_each_directory_in_order_with_what_it_holds(
     expect(row(page, dirs.missing).locator("details")).to_have_count(0)
     for r in rows(page).all():
         expect(r.get_by_role("button", name="Remove")).to_be_visible()
+    # lovia's own comes after them, named by where it comes from, to keep.
+    expect(shipped_and_listed(page)).to_have_count(5)
+    expect(shipped_and_listed(page).nth(4)).to_contain_text("Comes with lovia")
+    expect(builtin(page).locator(".lv-model-row-meta")).to_have_text("1 skills")
+    expect(builtin(page).get_by_role("button", name="Remove")).to_have_count(0)
     expect(path_input(page)).to_have_attribute("placeholder", "~/my-skills")
     expect(restore_button(page)).to_be_visible()  # the default one is not listed
 
@@ -293,9 +310,10 @@ def test_no_directory_at_all_says_so(page: Any, site: Site, dirs: Dirs) -> None:
         with saving(page):
             row(page, path).get_by_role("button", name="Remove").click()
         expect(row(page, path)).to_have_count(0)
-    expect(pane(page).locator(".lv-model-list")).to_have_text(
+    expect(pane(page).locator(".lv-model-list > .lv-cfg-hint")).to_have_text(
         "No directories configured"
     )
+    expect(builtin(page)).to_have_count(1)  # lovia's own stays
     assert listed(page, site) == []
 
 
@@ -423,12 +441,13 @@ def test_an_extensions_skills_come_last_under_its_name_without_remove(
     config = config_file(skills={"dirs": [str(dirs.first)]})
     with serve(tmp_path, config) as s, settings_page(browser, s) as page:
         load(page, s.url)
-        open_skills(page, 2)
-        shipped = rows(page).nth(1)
-        expect(shipped.locator(".lv-skills-extension")).to_have_text(
-            "Extension · reports"
-        )
-        expect(shipped.locator(".lv-skills-extension")).to_have_attribute(
+        open_skills(page, 1)
+        # The global directory, lovia's own, then the extension's.
+        expect(shipped_and_listed(page)).to_have_count(3)
+        expect(shipped_and_listed(page).nth(1)).to_contain_text("Comes with lovia")
+        shipped = shipped_and_listed(page).nth(2)
+        expect(shipped.locator(".lv-skills-origin")).to_have_text("Extension · reports")
+        expect(shipped.locator(".lv-skills-origin")).to_have_attribute(
             "title", str((package / "skills").resolve())
         )
         expect(shipped.get_by_role("button", name="Remove")).to_have_count(0)

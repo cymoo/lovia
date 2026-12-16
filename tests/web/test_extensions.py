@@ -307,6 +307,10 @@ def test_no_extensions_loads_none_and_offers_none(serve: Any) -> None:
         assert c.get("/api/extensions").status_code == 404
         assert c.get("/ext/hello/hello").status_code == 404
         assert "greet" not in c.get("/api/agents/lovia").json()["tools"]
+        # Nor lovia's own skill for writing one.
+        assert _skills_of(c) == []
+        roots = c.get("/api/config/skills").json()["roots"]
+        assert "builtin" not in {r["kind"] for r in roots}
 
 
 # ------------------------------------------------------------------- guard -
@@ -610,7 +614,8 @@ def test_a_customize_lovia_web_cant_serve_is_refused_and_leaves_the_agent_whole(
             assert agent.instructions != "LOST"
             names = [p.name for p in agent.plugins]
             assert names[0] == "workspace" and "todos" in names
-            assert "skills" not in names  # no skill directory is there
+            # Only lovia's own skills: no other skill directory is there.
+            assert names[1] == "skills"
 
 
 def _served(app: Any) -> list[Any]:
@@ -703,6 +708,21 @@ def skilled(
     return {"proj": proj, "skills": skills.resolve()}
 
 
+def _authoring() -> tuple[str, str]:
+    """lovia's own skill, which comes with extensions: after the global
+    directories', before every extension's."""
+    from lovia.plugins.skills import DirectorySkillSource
+    from lovia.web.config.skills import BUILTIN_SKILLS
+
+    source = DirectorySkillSource(BUILTIN_SKILLS)
+    meta = source._read_metadata(BUILTIN_SKILLS / "write-lovia-extension")
+    assert meta is not None
+    return (meta.name, meta.description)
+
+
+AUTHORING = _authoring()
+
+
 def _skills_of(c: TestClient, **query: str) -> list[tuple[str, str]]:
     res = c.get("/api/skills", params={"agent": "lovia", **query})
     assert res.status_code == 200, res.text
@@ -723,12 +743,14 @@ async def test_an_extensions_skills_come_last_in_the_one_skills_plugin(
     runtime = app.state.deps.config_runtime
     launch = [
         ("review", "global review"),
+        AUTHORING,
         ("deploy", "extension deploy"),
         ("report", "monthly report"),
     ]
     in_project = [
         ("deploy", "project deploy"),
         ("review", "global review"),
+        AUTHORING,
         ("report", "monthly report"),
     ]
     with _client(app) as c:
@@ -763,14 +785,18 @@ async def test_an_extensions_skills_come_last_in_the_one_skills_plugin(
 def test_settings_lists_an_extensions_skills_after_the_global_ones(
     serve: Any, skilled: dict[str, Path]
 ) -> None:
-    from lovia.web.config.skills import OUTSIDE
+    from lovia.web.config.skills import BUILTIN_SKILLS, OUTSIDE
     from lovia.web.config.skills import REFUSED as LEADS_INTO
 
     with _client(serve()) as c:
         res = c.get("/api/config/skills")
         assert res.status_code == 200, res.text
-        shared, reports = res.json()["roots"]
+        shared, own, reports = res.json()["roots"]
     assert (shared["kind"], shared["extension_id"]) == ("custom", None)
+    # lovia's own, between the global directories and the extensions'.
+    assert (own["kind"], own["extension_id"]) == ("builtin", None)
+    assert own["path"] == str(BUILTIN_SKILLS) and not own["problems"]
+    assert [s["name"] for s in own["skills"]] == [AUTHORING[0]]
     assert reports["kind"] == "extension" and reports["extension_id"] == "reports"
     assert reports["path"] == str(skilled["skills"])
     assert reports["exists"] and not reports["refused"]
@@ -785,6 +811,30 @@ def test_settings_lists_an_extensions_skills_after_the_global_ones(
         assert problems["leak"] == problems["stray"] == OUTSIDE
         assert [s["name"] for s in shared["skills"]] == ["review"]
         assert shared["problems"] == [{"dir": "linked", "error": LEADS_INTO}]
+
+
+async def test_lovia_s_own_skill_is_read_with_the_skill_tools_and_yields_to_a_users(
+    serve: Any, tmp_path: Path, write_config: Callable[..., Path]
+) -> None:
+    from lovia.web.config.skills import BUILTIN_SKILLS
+
+    app = serve()
+    (agent,) = _served(app)[:1]
+    catalog = _catalog(agent)
+    skill = await catalog.load_skill(AUTHORING[0])
+    assert skill.path == BUILTIN_SKILLS / AUTHORING[0]
+    assert "init-extension" in skill.read_file("references/testing.md")
+    # Not an extension's: the chat's rules don't send it to read_skill_file.
+    assert "came with an extension" not in await catalog.instructions()
+
+    mine = tmp_path / "mine"
+    _skill(mine / "write-lovia-extension", AUTHORING[0], "my own way")
+    write_config(home=serve.home, skills={"dirs": [str(mine)]})
+    with _client(serve()) as c:
+        assert _skills_of(c) == [(AUTHORING[0], "my own way")]
+        _, own = c.get("/api/config/skills").json()["roots"]
+    assert own["kind"] == "builtin"
+    assert [(s["name"], s["shadowed"]) for s in own["skills"]] == [(AUTHORING[0], True)]
 
 
 def test_a_single_module_extension_has_no_package_to_ship_skills_in(
@@ -812,7 +862,7 @@ def test_a_single_module_extension_has_no_package_to_ship_skills_in(
         assert row["status"] == "error"
         assert "'ext_lone' is a single module" in row["error"]
         assert "make ext_lone a package" in row["error"]
-        assert _skills_of(c) == []
+        assert _skills_of(c) == [AUTHORING]
 
 
 @pytest.mark.parametrize(
@@ -835,7 +885,7 @@ def test_skills_outside_the_package_fail_to_load(
         assert rows["outside"]["status"] == "error"
         assert said in rows["outside"]["error"]
         assert rows["hello"]["status"] == "running"
-        assert _skills_of(c) == []
+        assert _skills_of(c) == [AUTHORING]
 
 
 # --------------------------------------------------------------- ctx.model -
@@ -1904,6 +1954,74 @@ async def test_a_scaffolded_project_installs_with_its_host_extra_and_loads(
     started = _started(tmp_path)
     assert _row(started) == ("running", "0.1.0")
     assert started.loaded["notes"].extension is not None
+
+
+# Read before the suite points ``~`` elsewhere: uv's cache is under the real one.
+_HOME = os.path.expanduser("~")
+
+
+def _uv_wheel(project: Path, to: Path) -> Path:
+    """``project``'s wheel, by ``uv build``; skips without uv, or where it
+    can reach neither its cache nor the index for the build backend."""
+    import subprocess
+
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not installed")
+    try:
+        done = subprocess.run(
+            [uv, "build", "--wheel", "--quiet", "-o", str(to), str(project)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env={**os.environ, "HOME": _HOME},
+        )
+    except subprocess.TimeoutExpired:
+        pytest.skip("uv build timed out")
+    if done.returncode != 0:
+        pytest.skip(f"uv could not build the wheel: {done.stderr[-500:]}")
+    (wheel,) = to.glob("*.whl")
+    return wheel
+
+
+def test_a_scaffolded_extension_goes_from_wheel_to_a_restart_with_its_data(
+    serve: Any, tmp_path: Path
+) -> None:
+    """The author's path end to end (design §14): ``init-extension``, a
+    wheel, installed as Settings installs it, then each start loads it — its
+    page served, its tool on the assistant, its data kept across a restart."""
+    from lovia.web.scaffold import init_extension
+
+    _installer()
+    project = tmp_path / "jotter"
+    init_extension(project)
+    wheel = _uv_wheel(project, tmp_path / "dist")
+    with _client(serve()) as c:
+        res = c.post("/api/extensions", json={"source": str(wheel)})
+        assert res.status_code == 201, res.text
+        assert res.json()["status"] == "pending"
+
+    serve.script.extend([call("jotter_add_note", {"text": "buy milk"}), text("Noted.")])
+    for start in ("first", "restart"):
+        # A start is a new process: nothing of the last one's import stays.
+        for module in [m for m in sys.modules if m.startswith("lovia_jotter")]:
+            del sys.modules[module]
+        app = serve()
+        with _client(app) as c:
+            assert _rows(c)["jotter"]["status"] == "running"
+            page = c.get("/").text
+            for name in ("view.js", "view.css"):
+                assert f"/ext/jotter/static/{name}" in page
+                assert c.get(f"/ext/jotter/static/{name}").status_code == 200
+            assert "registerView" in c.get("/ext/jotter/static/view.js").text
+            for agent in _served(app):  # the assistant and its background child
+                assert "jotter_add_note" in {t.name for t in agent.tools}
+            if start == "first":
+                res = c.post("/api/chat", json={"message": "Note: buy milk"})
+                assert res.json()["output"] == "Noted.", res.text
+            assert c.get("/ext/jotter/notes").json() == ["buy milk"]
+    data = serve.home / "extensions" / "jotter" / "data"
+    assert (data / "notes.db").is_file()
 
 
 # ------------------------------------------------------------- restart -

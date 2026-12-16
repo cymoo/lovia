@@ -10,6 +10,11 @@ assistant, or a connection to a chat app. This page takes one from an empty
 directory to a package someone installs. Installing, updating and removing
 one are in [Web UI → Extensions](web-ui.md#extensions-beta).
 
+The assistant knows this too: `lovia web` ships it the skill
+`write-lovia-extension` ([Skills](web-ui.md#skills)), the same workflow read
+from the installed lovia. Ask it for an extension and it writes the project,
+tests it, and hands you the directory or wheel to install.
+
 ## What an extension is
 
 A Python package with one entry point in the `lovia.web.extensions` group. At
@@ -307,8 +312,9 @@ async def test_a_note_is_kept(tmp_path: Path) -> None:
   first model call: enough to test pages and routes.
 - **Its own home, offline.** The server reads nothing of this machine's
   lovia: not its home, its installed extensions, its global skills or its
-  models, and it asks nothing online. Outbound calls of the extension's own
-  are yours to replace.
+  models, and it asks nothing online. The assistant's skills are the
+  extension's alone, without lovia's own `write-lovia-extension`. Outbound
+  calls of the extension's own are yours to replace.
 - **A restart.** `root` (a temporary directory by default, removed at the
   end) holds the home and the workspace; enter again with the same `root`
   and the server starts again with what the last one left. `prepare(data)`
@@ -474,7 +480,8 @@ extensions.mount(app)  # then serve app on 127.0.0.1:8000
   give both the same one: `Extensions(…, token=TOKEN)`, `default_app(…,
   token=TOKEN)`.
 - `app_options()` is `default_app`'s `ui`, `lifespan`, `customize` and
-  `extension_skills` (the skill directories they ship). To pass your own
+  `extension_skills` (lovia's own skill directory, then those they ship:
+  [Skills](web-ui.md#skills)). To pass your own
   `ui`, `lifespan` or `customize` as well, combine yours with those.
 - Settings → Extensions works as in `lovia web`, without **Restart now**:
   after an install, update or removal, restart the server yourself.
@@ -500,6 +507,7 @@ lovia: snapshot it in your tests and diff on upgrade.
 ## See also
 
 - [Web UI → Extensions](web-ui.md#extensions-beta) — installing, updating and removing one
+- [Web UI → Skills](web-ui.md#skills) — `write-lovia-extension`, this workflow for the assistant
 - [Extending the page](web-extensions.md) — all of `window.lovia`
 - [Chat bridges](web-bridges.md) — a chat app as an extension
 - [HTTP API](http-api.md) — what `ctx.api` and `lovia.fetch` call

@@ -64,8 +64,7 @@ HTTP 响应或 SSE 帧新增字段不算破坏性改动。有三个类的成员�
 升级时比对差异。页面写进 `localStorage` 和 `sessionStorage` 的 key 都以 `lovia-` 开头；具体的
 key 名是内部实现。
 
-**Web 扩展**：扩展作者用到的接口。[可安装扩展](web-writing-extensions.md)和[聊天桥](web-bridges.md)仍处于
-Beta 阶段：1.0 之前和其他部分一样可能变化，下面这些是 1.0 会保持的：
+**Web 扩展**：[可安装扩展](web-writing-extensions.md)和[聊天桥](web-bridges.md)的作者用到的接口：
 
 | 接口 | 承诺范围 |
 | --- | --- |
@@ -120,9 +119,7 @@ transcript，工具卡片、审批规则和评测也按名字匹配，所以给�
   （`site-…` 目录、`extension.json`、`.removed`）和聊天桥保存的 `bridge.json`；测试服务的具体实现；
   仍在实验阶段的[在自己的应用里](web-writing-extensions.md#在自己的应用里)加载扩展（`Extensions`、`api_base_url`）；
   以及 `window.lovia.preact`，它随页面所用 Preact 的大版本变化。
-- 仍处于 Beta 阶段的「打开到某条消息」：`lovia.openChat` 的 `entry` 选项、搜索结果的 `entry`，
-  以及 `GET /api/sessions/{id}` 中消息的 `at`。
-- CLI 的这几项：`--dev-extension`（随扩展处于 Beta）、`--reload` 和 `--reload-dir`、`--check` 输出的文字、`lovia web init` 生成的文件，
+- CLI 的这几项：`--dev-extension`、`--reload` 和 `--reload-dir`、`--check` 输出的文字、`lovia web init` 生成的文件，
   以及环境变量 `LOVIA_MAX_UPLOAD_MB`、`LOVIA_UPLOAD_ALLOWED_EXT` 和 `LOVIA_MAX_PROCESS_LOGS_MB`。
 - 写给模型或人看的文字：内置提示词、工具描述、压缩标记、日志消息，以及 `SURFACE_NOTE` 和
   `FENCE_NOTE` 的文本。

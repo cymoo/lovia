@@ -1,4 +1,4 @@
-"""A chat app's side of lovia web (beta): messages in, answers out.
+"""A chat app's side of lovia web: messages in, answers out.
 
 A bridge lets a person talk to the assistant from a chat app. Receiving the
 app's messages and drawing what goes back are the app's own; everything

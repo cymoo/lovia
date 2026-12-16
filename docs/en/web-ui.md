@@ -196,7 +196,7 @@ with a `SKILL.md` (see [Skills](skills.md)):
   follows it, stopping at the project or wheel for you to install. It comes
   with extensions (not with `--no-extensions`, nor in an app of your own
   that loads none); a skill of the same name in a directory above wins.
-- **The installed [extensions'](#extensions-beta)** own directories, last,
+- **The installed [extensions'](#extensions)** own directories, last,
   in extension-id order: on a duplicate name the project's and the global
   directories' win.
 
@@ -213,7 +213,7 @@ directory that does not exist is simply skipped, so a stale entry never
 prevents the server from starting.
 Changing the list applies immediately; adding a skill inside an
 already-listed directory needs no action at all. Nothing else loads from
-lovia's [extension directories](#extensions-beta), judged where links lead: a
+lovia's [extension directories](#extensions), judged where links lead: a
 directory there is marked as not used, and a skill that links there —
 including one in an extension's own directory that links out of it — is
 listed as a problem.
@@ -511,12 +511,7 @@ a switch for *this project*:
   chats — each server's tools are sent to the model whether or not they are
   used.
 
-## Extensions (beta)
-
-!!! warning "Beta"
-
-    How extensions are written, installed and run may still change before
-    1.0; [Stability](stability.md#covered) lists the names 1.0 keeps.
+## Extensions
 
 An extension is a Python package that adds to `lovia web`: pages in the
 sidebar, tools for the assistant, or a connection to a chat app (Telegram,
@@ -1183,7 +1178,7 @@ Each resolves as flag, environment variable, then default.
 | `--provider-timeout SECS` | `LOVIA_PROVIDER_TIMEOUT` | `300`; how long one model request may take |
 | — | `LOVIA_HTTP_TRUST_ENV` | On: outbound requests — models, MCP, web fetch — go through `HTTP(S)_PROXY` or the OS proxy, its bypass list kept; `0` sends them direct. Settings → General → System proxy overrides it ([details](providers.md#networking-timeouts-proxies-tls)) |
 | `--log-level` | `LOVIA_LOG_LEVEL` | `warning`; `info` also shows each run's steps and every HTTP request |
-| — | `LOVIA_UPDATE_CHECK` | On: at most every 8 hours, in the background, ask PyPI whether a newer lovia is out, and say so in Settings → About, beside Settings in the sidebar and in the startup banner, with the command that upgrades it. Nothing is installed. `0` turns it off, along with the check for newer [extensions](#extensions-beta); an editable install or a pre-release never checks for lovia itself |
+| — | `LOVIA_UPDATE_CHECK` | On: at most every 8 hours, in the background, ask PyPI whether a newer lovia is out, and say so in Settings → About, beside Settings in the sidebar and in the startup banner, with the command that upgrades it. Nothing is installed. `0` turns it off, along with the check for newer [extensions](#extensions); an editable install or a pre-release never checks for lovia itself |
 | `--check` | — | Check model configuration and exit |
 
 The bind address decides only whether a token is required: a server on
@@ -1198,7 +1193,7 @@ Agent runs with the CLI defaults; set its limits with `create_app(max_turns=…,
 retry=…, followups=…)` in code. Use `lovia web --help` for the complete list.
 
 The flags and variables in this table are [covered](stability.md#covered) by
-the 1.0 contract, except `--dev-extension` (beta, with extensions),
+the 1.0 contract, except `--dev-extension`,
 `--reload` / `--reload-dir` and the text `--check`
 prints. The upload and process-log limits (`LOVIA_MAX_UPLOAD_MB`,
 `LOVIA_UPLOAD_ALLOWED_EXT`, `LOVIA_MAX_PROCESS_LOGS_MB`) are not covered

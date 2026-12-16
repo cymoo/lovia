@@ -205,11 +205,7 @@ function ExtensionsPane() {
   // An app built in code (default_app) can't start itself again: its owner restarts it.
   const canRestart = !!store.serverInfo?.features?.restart;
   return html`
-    <div class="lv-cfg-pane-title lv-ext-title">
-      ${t('settings.tabExtensions')}
-      <span class="lv-badge lv-badge-plain" title=${t('ext.betaNote')}>${t('ext.beta')}</span>
-    </div>
-    <div class="lv-cfg-hint lv-ext-beta">${t('ext.betaNote')}</div>
+    <div class="lv-cfg-pane-title">${t('settings.tabExtensions')}</div>
     ${restartOwed(rows) &&
     html`
       <div

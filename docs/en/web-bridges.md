@@ -1,4 +1,4 @@
-# Chat bridges (beta)
+# Chat bridges
 
 A chat bridge lets a person talk to the assistant from a chat app — Telegram,
 WeChat, Slack, Feishu, e-mail. It is an [installable
@@ -22,7 +22,7 @@ what goes back. Everything between is the same, and `lovia.web.bridge` does it:
   report — are relayed too;
 - the peer's chat and the requests still open survive a restart.
 
-It is in beta: not part of the [stable API](stability.md) yet.
+The names this page uses are part of the [stable API](stability.md#covered).
 
 ## A whole bridge
 

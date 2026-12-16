@@ -789,8 +789,6 @@ export const EN = {
   'settings.tabExtensions': 'Extensions',
 
   // ---- Settings → Extensions
-  'ext.beta': 'Beta',
-  'ext.betaNote': 'Extensions are in beta: how they install and run may still change.',
   'ext.placeholder': 'https://github.com/owner/repo',
   'ext.add': 'Add',
   'ext.hint': 'GitHub repo, PyPI name or local path (folder, .zip, .whl)',

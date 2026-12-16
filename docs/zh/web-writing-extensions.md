@@ -1,10 +1,6 @@
-# 编写扩展（Beta）
+# 编写扩展
 
-!!! warning "Beta"
-
-    1.0 之前，扩展的写法、安装和运行方式都可能调整；1.0 会保持哪些名字见[稳定性](#稳定性)。
-
-扩展给 `lovia web` 加东西：侧栏里的页面、给助手的工具，或接入一个聊天应用。这一页从一个空目录讲到一个可以交给别人安装的包。安装、更新和卸载见 [Web UI → 扩展](web-ui.md#扩展beta)。
+扩展给 `lovia web` 加东西：侧栏里的页面、给助手的工具，或接入一个聊天应用。这一页从一个空目录讲到一个可以交给别人安装的包。安装、更新和卸载见 [Web UI → 扩展](web-ui.md#扩展)。
 
 助手也知道这些：`lovia web` 随包给它一个技能 `write-lovia-extension`（见[技能](web-ui.md#skills)），内容是同一套流程，从安装的 lovia 里读取。让它写一个扩展，它会写出项目、跑测试，再把目录或 wheel 交给你安装。
 
@@ -292,13 +288,13 @@ extensions.mount(app)  # 然后在 127.0.0.1:8000 上提供 app
 
 ## 稳定性
 
-扩展处于 Beta：1.0 之前和其他部分一样会变，每次变化列在[升级指南](upgrading.md)里。1.0 会保持的名字见[稳定性](stability.md#承诺范围)——`Extension`、`ExtensionContext`、entry point 组、`/ext/<id>/`、`lovia.web.bridge`、`lovia.web.testing`，以及 `lovia web contract` 的 `extensions` 键——不保持的见[这里](stability.md#不作承诺)。
+破坏性改动列在[升级指南](upgrading.md)里。lovia 在各版本间保持的名字见[稳定性](stability.md#承诺范围)——`Extension`、`ExtensionContext`、entry point 组、`/ext/<id>/`、`lovia.web.bridge`、`lovia.web.testing`，以及 `lovia web contract` 的 `extensions` 键——不保持的见[这里](stability.md#不作承诺)。
 
 `lovia web contract` 以 JSON 输出这些名字，读的是已安装的 lovia：在测试里存一份快照，升级时比对。
 
 ## 另见
 
-- [Web UI → 扩展](web-ui.md#扩展beta)：安装、更新和卸载
+- [Web UI → 扩展](web-ui.md#扩展)：安装、更新和卸载
 - [Web UI → 技能](web-ui.md#skills)：`write-lovia-extension`，给助手的这套流程
 - [扩展页面](web-extensions.md)：`window.lovia` 的全部内容
 - [聊天桥](web-bridges.md)：把聊天应用做成扩展

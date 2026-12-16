@@ -208,7 +208,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "--no-extensions",
         action="store_true",
         help="load no installed extension, and offer none to install "
-        "(beta: <home>/extensions)",
+        "(<home>/extensions)",
     )
     agent.add_argument(
         "--dev-extension",

@@ -115,6 +115,10 @@ Browser tests wait for `domcontentloaded`, never `networkidle` — the page's SS
 [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): imperative summary`
 (`feat` / `fix` / `docs` / `refactor` / `perf` / `test` / `chore`).
 
+**Versions**: a feature bumps the minor version, a bug fix the patch (`1.1.0`, `1.0.1`); docs and tests
+alone bump nothing. The version lives in three places — `pyproject.toml`, `lovia/__init__.py` and the
+editable `lovia` entry in `uv.lock` — and a merge to main carrying a new one publishes it to PyPI.
+
 ## Design philosophy
 
 Four words, in priority order — when in doubt, optimise for the earlier one:

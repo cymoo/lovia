@@ -197,7 +197,7 @@ lovia web
 ```
 
 Visit `http://127.0.0.1:5683`. The first-run prompt can collect and save model
-configuration; see [Web UI](web-ui.md).
+configuration; see [Using lovia web](web-ui.md).
 
 ## Choose your next step
 

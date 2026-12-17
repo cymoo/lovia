@@ -428,7 +428,7 @@ assert (await Runner.run(offline, "2 + 3 等于多少？")).output == "5"
   SSH 主机上或容器里。
 - **输入框。** `@` 引用文件，`/` 列出命令和 skills；每个对话可以单独选目录、权限模式和模型。
 
-→ [Web UI](web-ui.md)
+→ [使用 lovia web](web-ui.md)
 
 ## 在 lovia web 之上构建
 

@@ -447,7 +447,7 @@ schedules and subagents (`pip install "lovia[web]"`).
 - **In the composer.** `@` mentions a file, `/` lists commands and skills, and
   the chips pick the folder, permission mode and model per chat.
 
-→ [Web UI](web-ui.md)
+→ [Using lovia web](web-ui.md)
 
 ## Building on lovia web
 

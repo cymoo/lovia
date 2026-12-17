@@ -42,7 +42,7 @@ recorded source, else remove it and install it again from its package.
 
 lovia ships a skill, `write-lovia-extension`: where extensions load, the
 assistant knows how to write, test and hand over one. See
-[Skills](web-ui.md#skills).
+[Skills](web-settings.md#skills).
 
 | Before | Now |
 | --- | --- |
@@ -93,7 +93,7 @@ ship skills. See [What `customize` may change](web-writing-extensions.md#what-cu
 ## v0.9.493
 
 An extension installed by lovia before 0.9.465 no longer loads. See
-[Extensions](web-ui.md#extensions).
+[Extensions](web-settings.md#extensions).
 
 | Before | Now |
 | --- | --- |
@@ -126,7 +126,7 @@ card. See [Approvals](web-ui.md#approvals) and
 ## v0.9.489
 
 The assistant's tools can no longer read `lovia web`'s extension trees. See
-[Workspace](workspace.md#modes) and [Extensions](web-ui.md#extensions).
+[Workspace](workspace.md#modes) and [Extensions](web-settings.md#extensions).
 
 | Before | Now |
 | --- | --- |
@@ -167,7 +167,7 @@ for what may change later.
 | --- | --- |
 | `lovia.on('agent', ({ agent }) => …)` | `lovia.on('state', (s) => …)` and read `s.agent`: compare it with the last one you saw, since `state` comes for any field |
 | `lovia.on('view', ({ view }) => …)` | The same, with `s.view`. `state` comes once the page's task is over, not during the change. `lovia.on` throws for the two removed names |
-| `lovia web --trusted`, `--auto-allow`, `--max-turns`, `--max-retries`, `--max-tokens`, `--no-followups`, `--no-memory`, `--no-subagents`, `--instructions`, `--instructions-file`, `--memory-dir` (removed in 0.9.146) stopped with a message naming the setting that replaced each | argparse's "unrecognized arguments". The settings live in `config.json` ([Settings](web-ui.md#the-assistant)) |
+| `lovia web --trusted`, `--auto-allow`, `--max-turns`, `--max-retries`, `--max-tokens`, `--no-followups`, `--no-memory`, `--no-subagents`, `--instructions`, `--instructions-file`, `--memory-dir` (removed in 0.9.146) stopped with a message naming the setting that replaced each | argparse's "unrecognized arguments". The settings live in `config.json` ([Settings](web-settings.md#the-assistant)) |
 | `LOVIA_WORKSPACE_MODE`, `LOVIA_AUTO_ALLOW`, `LOVIA_MAX_TURNS`, `LOVIA_MAX_RETRIES`, `LOVIA_FOLLOWUPS`, `LOVIA_MEMORY_DIR`, `LOVIA_INSTRUCTIONS_FILE`, `LOVIA_MAX_TOKENS` stopped the CLI the same way | Ignored. A server you kept read-only with `LOVIA_WORKSPACE_MODE=readonly` now needs `--readonly` |
 
 ## v0.9.439
@@ -238,7 +238,7 @@ From v0.9.385 to v0.9.438, only the releases below changed the covered surface.
 
 | Before | Now |
 | --- | --- |
-| `lovia web` listened on port `8000` by default | `5683`. Pass `--port 8000` or set `LOVIA_PORT=8000` to keep the old address ([CLI options](web-ui.md#cli-options)) |
+| `lovia web` listened on port `8000` by default | `5683`. Pass `--port 8000` or set `LOVIA_PORT=8000` to keep the old address ([CLI options](web-settings.md#cli-options)) |
 | `--log-level` / `LOVIA_LOG_LEVEL` defaulted to `info` | `warning`. Pass `--log-level info` to see each run's steps and every HTTP request again |
 
 ## v0.9.395

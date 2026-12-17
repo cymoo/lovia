@@ -602,9 +602,9 @@ def top_products(n: int = 10) -> str:
     return ui_result("table", {"columns": ["sku", "units"], "rows": rows})
 ```
 
-Three kinds are built in: `table` (above, see [Tables](web-ui.md#tables)),
-`chart` (see [Charts](web-ui.md#charts)), and `html`, a sandboxed page (see
-[Pages](web-ui.md#pages)). The numbers in that table come straight from the
+Three kinds are built in: `table` (above, see [Tables](#tables)),
+`chart` (see [Charts](#charts)), and `html`, a sandboxed page (see
+[Pages](#pages)). The numbers in that table come straight from the
 query; the model never writes them out.
 
 The envelope is the tool's output, so the model sees the props as well. When
@@ -780,6 +780,118 @@ The chart renderer sanitizes the option as it does a tool's: it keeps the
 components it knows, drops what would fetch or open a link (`image://`
 symbols, `url(…)` colors, `link`), and draws tooltips as rich text, not HTML.
 Functions survive it, so a view's own option may use a `formatter` function.
+
+### Charts
+
+The `show_chart` tool draws interactive charts in the chat — line, bar, pie,
+scatter, heatmap, candlestick, sankey and the other
+[Apache ECharts](https://echarts.apache.org/) series types. The model writes an
+ECharts option as the call's argument, and the card renders it, live and when
+the chat is reopened. The default agent of `lovia web` has the tool; for your
+own agent, add it: `tools=[show_chart]` (from `lovia.web`).
+Any tool can produce a chart too: `return ui_result("chart", option)`, which
+draws from real data without the model copying numbers (see
+[UI components](#ui-components)). A tool that takes the option
+from the model — say one that runs a query and puts the rows into the option's
+`dataset` — checks it with `validate_chart_option(option)` first: it raises the
+same tool errors as `show_chart`, so the model can fix the option and retry.
+
+The chart's title is shown as the card's heading, above the chart, so it
+never collides with the legend. A toolbar beside it (shown on hover)
+downloads the chart as PNG or SVG (title included), downloads its data as CSV
+(JSON for trees, sankeys and graphs, which have no table shape), and opens the
+chart full screen.
+
+Good to know:
+
+- ECharts (about 1 MB, bundled) loads with the first chart, so chats without
+  charts never fetch it.
+- The chat's HTML export includes each chart as an SVG image.
+- The option is sanitized before it is drawn. Images, links, the `graphic`
+  and `toolbox` components, and HTML tooltips are removed, and so are series
+  types that need code or map data (`custom`, `map`).
+- For house conventions — preferred chart types, units, titles — write them
+  into the instructions or a Skill. No code is needed.
+- The palette and inks are CSS variables (`--lv-chart-1` … `--lv-chart-8`,
+  `--lv-chart-text`, `--lv-chart-title`, `--lv-chart-axis`, `--lv-chart-grid`). Override
+  them in the `head` block of
+  [your own template](web-customizing.md) to match a brand.
+
+### Tables
+
+The `show_table` tool shows the user an interactive table instead of a
+Markdown one: click a heading to sort (again to reverse, a third time to
+restore the order), type to filter longer tables, and page through 20 rows at
+a time. Numbers align right and sort as numbers. A toolbar copies the table
+(tab-separated, ready to paste into a spreadsheet), downloads it as CSV, or
+opens it full screen; both exports take the current view, filtered and sorted.
+The chat's HTML export includes it as a plain table with every row.
+
+The default agent of `lovia web` has the tool; for your own agent, add it:
+`tools=[show_table]` (from `lovia.web`). The
+more useful path is often a tool of your own that returns
+`ui_result("table", {"title": ..., "columns": [...], "rows": [[...], ...]})`:
+the rows come from your data — a query, an API — and the model never writes
+the numbers out, which is faster, cheaper, and exact. Cells are strings,
+numbers, booleans, or null, and values are shown as given. Keys the table
+doesn't know are ignored, so the same props can carry extras meant for the
+model, such as a total row count or the SQL that produced them. For a large
+result, keep the rows out of the model's context with `put_ui_data`: the
+model reads a preview, and the table shows every row (see
+[Bulk data](#bulk-data)).
+
+**Number formats.** A column given as `{"name": ..., "format": {...}}` shows
+its numbers with `format`, the browser's `Intl.NumberFormat` options: `{}`
+groups digits, `{"style": "percent"}` shows 0.25 as 25%, `{"style":
+"currency", "currency": "USD"}`, `{"notation": "compact"}`,
+`{"maximumFractionDigits": 1}` and so on. Only number cells change; options
+the browser refuses leave them as given. Sorting, copying and CSV use the
+numbers themselves, the filter matches either form, and the HTML export
+shows the formatted one. The model can write columns this way in
+`show_table` too.
+
+**Row clicks.** A table a page script draws with
+`lovia.getRenderer('table').render(el, props)` may carry `onRow(row, index)`
+in its props: clicking a row, or Enter or Space on one reached with Tab,
+calls it with the row's values and its position in `rows` (whatever the
+sort or filter). A function can only come from a page script, so a table from
+the model or a tool has none.
+
+```js
+lovia.getRenderer('table').render(el, {
+  columns: ['city', { name: 'population', format: {} }],
+  rows,
+  onRow: (row) => lovia.openView(`cities/${row[0]}`),
+});
+```
+
+### Pages
+
+The `show_html` tool shows an interactive page inline: a calculator, a
+simulation, a custom visualisation, anything a chart or table can't do. The
+model writes a self-contained page, with inline CSS and JavaScript, and the
+card runs it in a sandbox. The default agent of `lovia web` has the tool; for
+your own agent, add it: `tools=[show_html]` (from `lovia.web`). A tool of your
+own can return `ui_result("html", {"html": page, "title": ...})`.
+
+What the page can and can't do:
+
+- It can't reach the app or the network. It runs in an opaque origin (no
+  cookies, storage, or access to the chat), and its policy blocks every
+  request: no `fetch`, CDN scripts, web fonts, or remote images. Links don't
+  navigate.
+- It matches the chat's look through CSS variables: `var(--lv-ink)`,
+  `var(--lv-surface)`, `var(--lv-border)`, `var(--lv-accent)`, `var(--lv-chart-1)` …
+  `var(--lv-chart-8)`, in light and dark themes.
+- A button can ask a follow-up as the user: `lovia.send("Break it down by
+  region")`. This works only from a real click inside the page.
+- The card grows with the page, up to most of the screen, and has full screen
+  and an HTML download.
+- When you reopen a chat, its pages wait for a click on **Run**, so a page
+  stuck in a loop can't freeze the chat each time it opens. A theme switch
+  reloads a page.
+- The chat's HTML export has no scripts, so it shows the page's source
+  instead.
 
 ## See also
 

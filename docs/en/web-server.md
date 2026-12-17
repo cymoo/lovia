@@ -129,7 +129,56 @@ with `create_app`.
 `lovia web --app mymodule:app` serves an app built any of these ways, so a customized
 `default_app` keeps the command line's `--host`, `--port` and logging flags.
 While you develop it, add `--reload` to restart the server whenever its code
-changes ([CLI options](web-ui.md#cli-options)).
+changes ([CLI options](web-settings.md#cli-options)).
+
+## Your own Agent from the command line
+
+Create `app.py`:
+
+```python
+from lovia import Agent
+
+assistant = Agent(
+    name="assistant",
+    instructions="Answer clearly and use tools when they improve accuracy.",
+    model="<model>",
+)
+```
+
+Then run:
+
+```bash
+lovia web --app app:assistant
+```
+
+`--app MODULE:ATTR` accepts one Agent, a `{name: agent}` mapping, or an app
+built with `create_app()` (or a zero-argument factory returning any of them).
+An app is served as built — your own auth, storage, and UI options — with the
+CLI still handling host, port, logging, and the startup banner; options it
+would otherwise pass to `create_app()` (`--token`, `--db`, `--title`, …) are
+ignored with a warning. For Python deployment and ASGI integration, see
+[`create_app()` and `serve()`](#create_app-and-serve).
+
+To keep everything `lovia web` offers and add to it — a tool, a plugin, your own
+auth — build the same app in code with
+[`default_app()`](#three-ways-in) and serve that. To serve your
+own Agent but let the people using it pick and configure the models here,
+build it with no model and pass
+[`create_app(agent, settings_dir=...)`](#models-from-settings).
+
+The interface renders GitHub-flavored Markdown, highlighted code, Mermaid, and
+inline images. The default Agent is told about these capabilities; a custom
+Agent is not. Add `SURFACE_NOTE` when you want the model to use them deliberately:
+
+```python
+from lovia.web import SURFACE_NOTE
+
+assistant = Agent(
+    name="assistant",
+    instructions="Answer clearly.\n\n" + SURFACE_NOTE,
+    model="<model>",
+)
+```
 
 ## Models from Settings
 
@@ -152,12 +201,12 @@ serve(create_app(agent, settings_dir="~/.my-app"))
 
 `settings_dir` is a directory. Its `config.json` holds the model connections
 and their API keys, in the same format as `lovia web`'s
-[home](web-ui.md#start-in-one-command). The directory is created if missing
+[home](web-settings.md#the-home-directory). The directory is created if missing
 and protected as that home is: owner-only, with a `.gitignore` that ignores
 everything; a repository's root, or a directory whose `.gitignore` doesn't
 ignore everything, is refused.
 
-The page shows Settings → Models, the [model chip](web-ui.md#models-and-switching)
+The page shows Settings → Models, the [model chip](web-settings.md#models-and-switching)
 in the composer, and the first-run setup while no model is configured. It shows
 none of the assistant's settings: no Assistant, Skills, MCP, Web search or
 Voice input tab, and General holds only the browser's own preferences.
@@ -227,7 +276,7 @@ own address and its own pages alone, as `lovia web` does
 | `ui` | `True` | `False` serves the API only; a `ChatUI` customizes the bundled page (below) |
 | `cors_origins` | `None` | Allowed browser origins; unset sends no CORS headers |
 | `token` / `auth` | `None` | Bearer-token guard for business API routes, or your own FastAPI dependency (see [Authentication](web-security.md#authentication)) |
-| `desktop` | `None` | [Show in Finder / Open in editor](web-ui.md#images-and-files), which act on the server's own machine: `None` offers them when the app has neither `token` nor `auth` (a personal app on loopback), `False` never. `True` with `token` or `auth` is refused |
+| `desktop` | `None` | [Show in Finder / Open in editor](web-files.md#files-and-go-to-file), which act on the server's own machine: `None` offers them when the app has neither `token` nor `auth` (a personal app on loopback), `False` never. `True` with `token` or `auth` is refused |
 | `lifespan` | `None` | Your own resources' lifespan, as for `FastAPI(lifespan=...)` (see below) |
 | `run_deps` | `None` | Builds each run's `RunContext.deps` from the page's context and the request's identity (see [Run deps](#run-deps)) |
 | `title` | `"lovia"` | Page title and the API's reported title |
@@ -287,6 +336,23 @@ front.
 
 For endpoint contracts and the `ChatStore` interface, see
 [HTTP API](http-api.md).
+
+### Questions from your own Agent
+
+A custom Agent must share one `HumanChannel` between the Tool and the Web app:
+
+```python
+from lovia import Agent
+from lovia.tools import HumanChannel, ask_human
+from lovia.web import create_app, serve
+
+channel = HumanChannel()
+agent = Agent(name="bot", model="<model>", tools=[ask_human(channel)])
+serve(create_app(agent, question_channel=channel, suspend_after=60))
+```
+
+How the card behaves is in
+[Questions from the Agent](web-ui.md#questions-from-the-agent).
 
 ## Per-chat directories and permission modes
 
@@ -406,6 +472,33 @@ it in the agent's own. See
 [HTTP API](http-api.md) for `workspace_root` and `workspace_mode` on requests,
 and the `/api/workspaces` list.
 
+## Attachments
+
+In an app you build with `create_app` — a multi-user one, say:
+
+- **Storage follows the `ChatStore`**: `attachments/` next to its database,
+  so a store per user isolates their attachments, and removing a user's
+  directory removes them. `ChatStore(..., attachments_dir=...)` puts them
+  elsewhere.
+- **The routes**: `POST /api/sessions/{id}/attachments` and
+  `GET /api/sessions/{id}/attachments/{name}` (see
+  [HTTP API](http-api.md)). A new chat's page mints its 32-hex id before
+  the first upload and sends with it; the page only ever sees file names.
+- **Give the agent a workspace config, not a bound session.** A
+  `LocalWorkspace` or `RemoteWorkspace` takes any file. An agent bound to a
+  session you opened yourself takes no uploads: that one session serves
+  every chat. An agent without a workspace takes images, inline, when its
+  model sees them — `/api/agents` reports `vision`, and a `"vendor:model"`
+  string is resolved for it.
+- **Every run gets the folder's two rules** — readable, never writable.
+  Your `denied_paths` still win: deny the data
+  directory and the tools can't read attachments (images still go inline).
+  A custom workspace backend has no policy for them to join.
+- **Limits are process-wide** (`LOVIA_MAX_UPLOAD_MB`,
+  `LOVIA_UPLOAD_ALLOWED_EXT`): one server can't set them per user yet.
+
+What users see is in [Files and changes](web-files.md#attachments).
+
 ## Follow-up suggestions
 
 ```python
@@ -443,7 +536,7 @@ them the same way.
 
     The route and the Python names below may still change (see
     [Stability](stability.md#not-covered)). What it looks like in the
-    bundled page is in [Web UI](web-ui.md#voice-input).
+    bundled page is in [Using lovia web](web-ui.md#voice-input).
 
 `transcribe` turns one recorded take into text. A client posts an audio file
 to [`POST /api/transcribe`](http-api.md#endpoints) (the page sends WAV; a chat
@@ -714,6 +807,6 @@ offers `/goal` for any agent that carries it (`AgentInfo.goal`).
 - [Build your own harness](web-tutorial.md) — the tutorial, start to finish
 - [Customizing the page](web-customizing.md) and [Extending the page](web-extensions.md) — the chat page
 - [Authentication and security](web-security.md) — before anyone else uses it
-- [Web UI](web-ui.md) — built-in browser experience and CLI
+- [Using lovia web](web-ui.md) and [Settings and CLI](web-settings.md) — built-in browser experience and CLI
 - [HTTP API](http-api.md) — endpoints, SSE wire format, and `ChatStore`
 - [Tools: approval](tools.md#tool-approval) — server-side approval flow

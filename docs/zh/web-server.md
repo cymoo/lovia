@@ -104,7 +104,51 @@ def customize(agent):
 hook 里换进来的模型它们都不知道。想在代码里固定模型，就自己构建 Agent，用 `create_app` 托管。
 
 `lovia web --app mymodule:app` 可以托管以上任一种方式构建的应用，所以定制过的 `default_app` 仍然能用命令行的
-`--host`、`--port` 和日志参数。开发时加上 `--reload`，代码一改服务就会重启（见 [CLI 选项](web-ui.md#cli-选项)）。
+`--host`、`--port` 和日志参数。开发时加上 `--reload`，代码一改服务就会重启（见 [CLI 选项](web-settings.md#cli-选项)）。
+
+## 从命令行加载自定义 Agent
+
+创建 `app.py`：
+
+```python
+from lovia import Agent
+
+assistant = Agent(
+    name="assistant",
+    instructions="清晰回答，并在有助于提高准确性时使用工具。",
+    model="<model>",
+)
+```
+
+然后运行：
+
+```bash
+lovia web --app app:assistant
+```
+
+`--app MODULE:ATTR` 接受一个 Agent、`{name: agent}` 映射，或由 `create_app()` 构建的应用
+（也可以是返回其中任意一种的无参工厂函数）。应用会按构建时的配置原样运行，沿用自定义的认证、
+存储和 UI 选项；CLI 仍负责 host、port、日志和启动信息。原本会传给 `create_app()` 的选项
+（`--token`、`--db`、`--title` 等）会被忽略并给出警告。Python 部署和 ASGI 集成详见
+[`create_app()` 与 `serve()`](#create_app-与-serve)。
+
+想保留 `lovia web` 的全部功能，再加点自己的东西——一个工具、一个插件、自己的鉴权——就在代码里用
+[`default_app()`](#三个入口) 构建同一个应用，再托管它。想托管自己的 Agent，
+又让使用它的人在这里选择和配置模型，就构建时不给模型，并传
+[`create_app(agent, settings_dir=...)`](#模型在设置里配)。
+
+界面支持 GitHub 风格 Markdown、代码高亮、Mermaid 和内嵌图片。默认 Agent 已知道这些能力；
+自定义 Agent 不会自动获得相关提示。如果希望模型主动使用这些格式，可以加入 `SURFACE_NOTE`：
+
+```python
+from lovia.web import SURFACE_NOTE
+
+assistant = Agent(
+    name="assistant",
+    instructions="清晰回答。\n\n" + SURFACE_NOTE,
+    model="<model>",
+)
+```
 
 ## 模型在设置里配
 
@@ -126,10 +170,10 @@ serve(create_app(agent, settings_dir="~/.my-app"))
 ```
 
 `settings_dir` 是一个目录，其中的 `config.json` 保存模型连接和它们的 API 密钥，格式与 `lovia web` 的
-[home](web-ui.md#一条命令启动) 相同。目录不存在时会自动创建，保护方式也和那个 home 一样：只有属主可访问，
+[home](web-settings.md#home-目录) 相同。目录不存在时会自动创建，保护方式也和那个 home 一样：只有属主可访问，
 放一个忽略全部内容的 `.gitignore`；仓库根目录，或 `.gitignore` 没有忽略全部内容的目录，会被拒绝。
 
-页面显示“设置 → 模型”、输入框里的[模型按钮](web-ui.md#模型配置与切换)，没配置模型时显示首次配置引导。
+页面显示“设置 → 模型”、输入框里的[模型按钮](web-settings.md#模型配置与切换)，没配置模型时显示首次配置引导。
 助手的设置一概不显示：没有助手、技能、MCP、联网搜索、语音输入这几页，“通用”里只剩浏览器自己的偏好。
 
 - **每次运行都用已配置的模型**：对话自己选的，否则用默认的。在设置里保存后，同样的 Agent 换到新模型上继续服务，
@@ -184,7 +228,7 @@ serve(create_app(agent, settings_dir="~/.my-app"))
 | `ui` | `True` | 设为 `False` 时只提供 API；传入 `ChatUI` 可定制内置页面（见下文） |
 | `cors_origins` | `None` | 允许跨域访问的浏览器 Origin；不设置时不发送 CORS 响应头 |
 | `token` / `auth` | `None` | 使用 Bearer token 保护业务 API，或传入自定义 FastAPI 依赖（见[认证](web-security.md#认证)） |
-| `desktop` | `None` | [在 Finder 中显示 / 用编辑器打开](web-ui.md#图片与文件)，作用于服务端所在的机器：`None` 时应用既没有 `token` 也没有 `auth`（本机 loopback 上的个人应用）才提供，`False` 一律不提供。`True` 与 `token` 或 `auth` 同时传入会被拒绝 |
+| `desktop` | `None` | [在 Finder 中显示 / 用编辑器打开](web-files.md#文件与转到文件)，作用于服务端所在的机器：`None` 时应用既没有 `token` 也没有 `auth`（本机 loopback 上的个人应用）才提供，`False` 一律不提供。`True` 与 `token` 或 `auth` 同时传入会被拒绝 |
 | `lifespan` | `None` | 你自己资源的生命周期，写法同 `FastAPI(lifespan=...)`（见下文） |
 | `run_deps` | `None` | 用页面上下文和请求中的身份，为每次运行构造 `RunContext.deps`（见[运行依赖](#运行依赖)） |
 | `title` | `"lovia"` | 页面标题，也是 API 报告的标题 |
@@ -240,6 +284,22 @@ WAL 并记录一条警告，同时保留原有的 journal 模式；也可以直�
 `store=ChatStore.sqlite(path, wal=False)` 显式关闭。
 
 端点契约与 `ChatStore` 接口见 [HTTP API](http-api.md)。
+
+### 自定义 Agent 的提问
+
+自定义 Agent 需要把同一个 `HumanChannel` 同时交给 Tool 和 Web 应用：
+
+```python
+from lovia import Agent
+from lovia.tools import HumanChannel, ask_human
+from lovia.web import create_app, serve
+
+channel = HumanChannel()
+agent = Agent(name="bot", model="<model>", tools=[ask_human(channel)])
+serve(create_app(agent, question_channel=channel, suspend_after=60))
+```
+
+卡片的表现见[来自 Agent 的提问](web-ui.md#来自-agent-的提问)。
 
 ## 每个对话的目录和权限模式
 
@@ -312,6 +372,25 @@ app = create_app(agent, workspaces=WorkspaceSwitch(remotes={"box": RemoteHost.ss
 以及目录固定的服务端，仍在 Agent 自己的目录里运行它。请求和会话里的
 `workspace_root`、`workspace_mode` 以及 `/api/workspaces` 列表见 [HTTP API](http-api.md)。
 
+## 附件
+
+在用 `create_app` 构建的应用里——比如多用户应用：
+
+- **存放位置跟着 `ChatStore` 走**：在它的数据库旁边的 `attachments/` 里。每个用户一个 store，附件就按用户
+  隔离；删掉用户目录，附件一起删掉。要放到别处，用 `ChatStore(..., attachments_dir=...)`。
+- **接口**：`POST /api/sessions/{id}/attachments` 和 `GET /api/sessions/{id}/attachments/{name}`
+  （见 [HTTP API](http-api.md)）。新对话由页面在第一次上传前生成 32 位十六进制 id，发送时沿用它；页面只看得到
+  文件名。
+- **给 Agent 传工作区配置，不要传绑定好的 session。**`LocalWorkspace` 或 `RemoteWorkspace` 接收任意文件；
+  绑定了你自己打开的 session 的 Agent 不接收上传，因为那一个 session 被所有对话共用。没有工作区的 Agent
+  在模型能看图时接收图片并直接发给模型——`/api/agents` 会报告 `vision`，`"vendor:model"` 字符串也会先解析
+  再判断。
+- **每次运行都会加上附件目录的两条规则**——能读、不能写。你设的 `denied_paths`
+  优先：如果它屏蔽了数据目录，工具就读不到附件（图片仍会直接发给模型）。自定义的工作区后端没有可加入规则的策略。
+- **限制是整个进程共用的**（`LOVIA_MAX_UPLOAD_MB`、`LOVIA_UPLOAD_ALLOWED_EXT`），同一个服务器暂时没法按用户分别设置。
+
+用户看到的是什么，见[文件与改动](web-files.md#附件)。
+
 ## 追问建议
 
 ```python
@@ -340,7 +419,7 @@ create_app(agent, followups=True)
 !!! note "实验性"
 
     下面的路由和 Python 名字还可能调整（见[稳定性](stability.md#不作承诺)）。它在内置
-    页面里的样子见 [Web UI](web-ui.md#语音输入)。
+    页面里的样子见[使用 lovia web](web-ui.md#语音输入)。
 
 `transcribe` 把一段录音转成文字。客户端把音频文件发到
 [`POST /api/transcribe`](http-api.md#端点)（页面发 WAV；聊天桥接可以直接发 OGG、MP3 或 M4A），
@@ -571,6 +650,7 @@ agent = Agent(name="coder", model="<model>", plugins=[Goal()],
 - [搭建你自己的 harness](web-tutorial.md)：从头到尾的教程
 - [定制页面](web-customizing.md)和[扩展页面](web-extensions.md)：聊天页面
 - [认证与安全](web-security.md)：交给别人用之前
-- [Web UI](web-ui.md)：内置浏览器体验与 CLI
+- [使用 lovia web](web-ui.md)：内置浏览器体验
+- [设置与 CLI](web-settings.md)：设置页和命令行选项
 - [HTTP API](http-api.md)：端点、SSE 格式和 `ChatStore`
 - [工具审批](tools.md#工具审批)：服务端审批流程

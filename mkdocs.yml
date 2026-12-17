@@ -95,8 +95,10 @@ plugins:
             Deployment: 生产部署
             Observability: 可观测性
             Workspace: 工作区
-            Serving: 服务
-            Web UI: Web UI
+            Using lovia web: 使用 lovia web
+            Files and changes: 文件与改动
+            Settings and CLI: 设置与 CLI
+            Build on lovia web: 在 lovia web 之上构建
             Web server: Web 服务端
             Build your own harness: 搭建你自己的 harness
             Customizing the page: 定制页面
@@ -172,10 +174,13 @@ nav:
       - Guardrails: guardrails.md
       - Deployment: deployment.md
       - Testing: testing.md
-  - Serving:
-      - Web UI: web-ui.md
-      - Web server: web-server.md
+  - lovia web:
+      - Using lovia web: web-ui.md
+      - Files and changes: web-files.md
+      - Settings and CLI: web-settings.md
+  - Build on lovia web:
       - Build your own harness: web-tutorial.md
+      - Web server: web-server.md
       - Customizing the page: web-customizing.md
       - Extending the page: web-extensions.md
       - Writing an extension: web-writing-extensions.md

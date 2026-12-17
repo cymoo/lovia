@@ -126,7 +126,9 @@ still running in the background: two tasks and two commands.*
 Everything stays in `~/.lovia`, never in your repository. On `127.0.0.1` no
 credentials are needed; any other address requires a token.
 
-**→ [Web UI guide](https://cymoo.github.io/lovia/web-ui/)**
+**→ [Using lovia web](https://cymoo.github.io/lovia/web-ui/)** ·
+[Files and changes](https://cymoo.github.io/lovia/web-files/) ·
+[Settings and CLI](https://cymoo.github.io/lovia/web-settings/)
 
 ## The base for your own harness
 

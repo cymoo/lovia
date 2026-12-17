@@ -100,7 +100,7 @@ browser = MCPServerStdio(
 agent = Agent(name="coder", model="<model>", plugins=[MCP(browser)])
 ```
 
-在 `lovia web` 里，把同样的配置填进[设置 → MCP](web-ui.md#mcp-服务器)，或写进项目的
+在 `lovia web` 里，把同样的配置填进[设置 → MCP](web-settings.md#mcp-服务器)，或写进项目的
 `.mcp.json`：
 
 ```json
@@ -124,10 +124,10 @@ agent = Agent(name="coder", model="<model>", plugins=[MCP(browser)])
 
 `browser__browser_console_messages` 和 `browser__browser_network_requests` 报告哪里出了错。
 页面是外部内容：上面的文字对 Agent 只是数据。哪些调用要先询问，由服务器的 `permission`
-决定；`lovia web` 在“完全权限”之外[每次调用都会先问](web-ui.md#mcp-服务器)。
+决定；`lovia web` 在“完全权限”之外[每次调用都会先问](web-settings.md#mcp-服务器)。
 
 浏览器的寿命和连接一样长。按运行打开的连接每次运行都会启动一个新浏览器，Agent 每次都要重新打开
-页面；想留在页面上，就保持一个连接（见下文）。`lovia web` [为每个对话](web-ui.md#mcp-服务器)这样做。
+页面；想留在页面上，就保持一个连接（见下文）。`lovia web` [为每个对话](web-settings.md#mcp-服务器)这样做。
 
 ## 连接生命周期
 
@@ -220,5 +220,5 @@ plugins=[MCP(
 - [插件](plugins.md)：底层机制
 - [工具](tools.md)：转换后的 MCP 工具继承的一切行为
 - [工具审批](tools.md#工具审批)：给服务器工具加门禁
-- [Web UI → MCP 服务器](web-ui.md#mcp-服务器)：在 `lovia web` 的设置里配置同样的服务器，不用写代码
+- [设置与 CLI → MCP 服务器](web-settings.md#mcp-服务器)：在 `lovia web` 的设置里配置同样的服务器，不用写代码
 - 示例：[`24_mcp.py`](../../examples/24_mcp.py)

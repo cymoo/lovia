@@ -3,10 +3,10 @@
 An extension adds to `lovia web`: pages in the sidebar, tools for the
 assistant, or a connection to a chat app. This page takes one from an empty
 directory to a package someone installs. Installing, updating and removing
-one are in [Web UI → Extensions](web-ui.md#extensions).
+one are in [Settings and CLI → Extensions](web-settings.md#extensions).
 
 The assistant knows this too: `lovia web` ships it the skill
-`write-lovia-extension` ([Skills](web-ui.md#skills)), the same workflow read
+`write-lovia-extension` ([Skills](web-settings.md#skills)), the same workflow read
 from the installed lovia. Ask it for an extension and it writes the project,
 tests it, and hands you the directory or wheel to install.
 
@@ -105,7 +105,7 @@ before the first run, and leaves after the last one ended.
 | `router` | A FastAPI `APIRouter` at `/ext/<id>/`, behind the same check as the API, which refuses a request before its body is read |
 | `lifespan` | Runs while the server does (`FastAPI(lifespan=)`'s shape): what keeps running, such as a chat app's connection ([Chat bridges](#chat-bridges)) |
 | `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant and its background child alike; [`is_task_run()`](web-server.md#three-ways-in) tells a task's run. It runs at start and after every save in Settings. What it can't do is refused, [below](#what-customize-may-change) |
-| `skills` | Skill directories in the package — a package directory, not a single-module extension — (`Path(__file__).parent / "skills"`, or `"skills"`, taken from the package's directory), each holding `<name>/SKILL.md` subdirectories: the assistant's [skills](web-ui.md#skills), after every other directory's |
+| `skills` | Skill directories in the package — a package directory, not a single-module extension — (`Path(__file__).parent / "skills"`, or `"skills"`, taken from the package's directory), each holding `<name>/SKILL.md` subdirectories: the assistant's [skills](web-settings.md#skills), after every other directory's |
 
 The page's files must be in the wheel: each name in `scripts` and `styles`
 is a file in `static`, and a `skills` directory is in the package, or the
@@ -472,7 +472,7 @@ extensions.mount(app)  # then serve app on 127.0.0.1:8000
   token=TOKEN)`.
 - `app_options()` is `default_app`'s `ui`, `lifespan`, `customize` and
   `extension_skills` (lovia's own skill directory, then those they ship:
-  [Skills](web-ui.md#skills)). To pass your own
+  [Skills](web-settings.md#skills)). To pass your own
   `ui`, `lifespan` or `customize` as well, combine yours with those.
 - Settings → Extensions works as in `lovia web`, without **Restart now**:
   after an install, update or removal, restart the server yourself.
@@ -497,8 +497,8 @@ lovia: snapshot it in your tests and diff on upgrade.
 
 ## See also
 
-- [Web UI → Extensions](web-ui.md#extensions) — installing, updating and removing one
-- [Web UI → Skills](web-ui.md#skills) — `write-lovia-extension`, this workflow for the assistant
+- [Settings and CLI → Extensions](web-settings.md#extensions) — installing, updating and removing one
+- [Settings and CLI → Skills](web-settings.md#skills) — `write-lovia-extension`, this workflow for the assistant
 - [Extending the page](web-extensions.md) — all of `window.lovia`
 - [Chat bridges](web-bridges.md) — a chat app as an extension
 - [HTTP API](http-api.md) — what `ctx.api` and `lovia.fetch` call

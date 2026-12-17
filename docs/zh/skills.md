@@ -87,7 +87,7 @@ Skills("./skills", filter=lambda meta: "internal" not in meta.extra.get("tags", 
 Skill：默认使用规则会让模型先加载它。只认消息的最开头，也只认完整的名字，所以 `/src/app.py`
 仍然是路径，`/review` 也不会选中 `review-pr`。消息原样交给模型，不做任何展开；规则是一句固定的
 话，提示词前缀保持不变，不影响缓存。凡是用默认规则的地方都生效，包括 CLI；
-[Web UI](web-ui.md#skills) 在输入 `/` 时会弹出名字菜单。
+[lovia web](web-settings.md#skills) 在输入 `/` 时会弹出名字菜单。
 
 所谓"命令"就是一个 Skill。两个值得备着的例子：
 
@@ -170,7 +170,7 @@ agent = Agent(..., plugins=[Skills(catalog)])
 
 ## 延伸阅读
 
-- [Web UI § Skills](web-ui.md#skills)：`lovia web` 在每个项目的对话里加载该项目的
+- [设置与 CLI § Skills](web-settings.md#skills)：`lovia web` 在每个项目的对话里加载该项目的
   `.agents/skills`，另加设置页管理的全局目录（默认 `~/.agents/skills`）
 - [插件](plugins.md)：Skills 底层使用的机制
 - [记忆](memory.md)：agent 自己积累的知识，而不是你预先写好的知识

@@ -1,8 +1,8 @@
 # 编写扩展
 
-扩展给 `lovia web` 加东西：侧栏里的页面、给助手的工具，或接入一个聊天应用。这一页从一个空目录讲到一个可以交给别人安装的包。安装、更新和卸载见 [Web UI → 扩展](web-ui.md#扩展)。
+扩展给 `lovia web` 加东西：侧栏里的页面、给助手的工具，或接入一个聊天应用。这一页从一个空目录讲到一个可以交给别人安装的包。安装、更新和卸载见[设置与 CLI → 扩展](web-settings.md#扩展)。
 
-助手也知道这些：`lovia web` 随包给它一个技能 `write-lovia-extension`（见[技能](web-ui.md#skills)），内容是同一套流程，从安装的 lovia 里读取。让它写一个扩展，它会写出项目、跑测试，再把目录或 wheel 交给你安装。
+助手也知道这些：`lovia web` 随包给它一个技能 `write-lovia-extension`（见[技能](web-settings.md#skills)），内容是同一套流程，从安装的 lovia 里读取。让它写一个扩展，它会写出项目、跑测试，再把目录或 wheel 交给你安装。
 
 ## 扩展是什么
 
@@ -66,7 +66,7 @@ def extension(ctx: ExtensionContext) -> Extension:
 | `router` | 挂在 `/ext/<id>/` 的 FastAPI `APIRouter`，和 API 走同一道检查，被拒绝的请求不会读取请求体 |
 | `lifespan` | 随服务运行（形状同 `FastAPI(lifespan=)`）：持续运行的东西，比如聊天应用的连接（见[聊天桥](#聊天桥)） |
 | `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行。启动时和每次在设置里保存后运行。做不到的改动会被拒绝，见[下文](#customize-能改什么) |
-| `skills` | 包里的技能目录，扩展须是一个包目录而不是单个模块（`Path(__file__).parent / "skills"`，或者 `"skills"`，从包所在目录算起），每个目录下是 `<name>/SKILL.md` 子目录：成为助手的[技能](web-ui.md#skills)，排在所有其他目录之后 |
+| `skills` | 包里的技能目录，扩展须是一个包目录而不是单个模块（`Path(__file__).parent / "skills"`，或者 `"skills"`，从包所在目录算起），每个目录下是 `<name>/SKILL.md` 子目录：成为助手的[技能](web-settings.md#skills)，排在所有其他目录之后 |
 
 页面用到的文件必须在 wheel 里：`scripts`、`styles` 里的每一项都得是 `static` 里的文件，`skills` 目录得在包里，否则扩展加载失败，那一行会写明是哪一项。源码里有、安装后却没有的文件，是构建时漏掉的 package data，去看 `pyproject.toml` 打包了哪些文件（脚手架列的是 `static/*` 和 `skills/**/*`）。
 
@@ -281,7 +281,7 @@ extensions.mount(app)  # 然后在 127.0.0.1:8000 上提供 app
 ```
 
 - `base_url` 是服务监听的地址，`ctx.api` 调的就是它。带 token 时两边给同一个：`Extensions(…, token=TOKEN)`、`default_app(…, token=TOKEN)`。
-- `app_options()` 是 `default_app` 的 `ui`、`lifespan`、`customize` 和 `extension_skills`（lovia 自己的技能目录，然后是扩展自带的，见[技能](web-ui.md#skills)）。自己也要传 `ui`、`lifespan` 或 `customize` 时，和它们合起来再传。
+- `app_options()` 是 `default_app` 的 `ui`、`lifespan`、`customize` 和 `extension_skills`（lovia 自己的技能目录，然后是扩展自带的，见[技能](web-settings.md#skills)）。自己也要传 `ui`、`lifespan` 或 `customize` 时，和它们合起来再传。
 - Settings → Extensions 和 `lovia web` 里一样，只是没有**立即重启**：安装、更新或卸载之后，自己重启服务。`readonly=True` 或 `workspace=None` 时不安装、不更新，和 `--readonly`、`--no-workspace` 一样。home 和 `lovia web` 默认的是同一个，所以它装在那里的扩展这里也会加载。
 
 这样加载扩展（`Extensions`、`api_base_url`）还在实验阶段，[稳定性](stability.md#不作承诺)不覆盖它。
@@ -294,8 +294,8 @@ extensions.mount(app)  # 然后在 127.0.0.1:8000 上提供 app
 
 ## 另见
 
-- [Web UI → 扩展](web-ui.md#扩展)：安装、更新和卸载
-- [Web UI → 技能](web-ui.md#skills)：`write-lovia-extension`，给助手的这套流程
+- [设置与 CLI → 扩展](web-settings.md#扩展)：安装、更新和卸载
+- [设置与 CLI → 技能](web-settings.md#skills)：`write-lovia-extension`，给助手的这套流程
 - [扩展页面](web-extensions.md)：`window.lovia` 的全部内容
 - [聊天桥](web-bridges.md)：把聊天应用做成扩展
 - [HTTP API](http-api.md)：`ctx.api` 和 `lovia.fetch` 调的接口

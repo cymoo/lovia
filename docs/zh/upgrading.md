@@ -33,7 +33,7 @@ site 目录的扩展会说明怎样恢复：有记录的来源时，在 设置 �
 
 ## v0.9.497
 
-lovia 随包提供一个技能 `write-lovia-extension`：加载扩展的地方，助手就知道怎样编写、测试和交付一个扩展。见[技能](web-ui.md#skills)。
+lovia 随包提供一个技能 `write-lovia-extension`：加载扩展的地方，助手就知道怎样编写、测试和交付一个扩展。见[技能](web-settings.md#skills)。
 
 | 以前 | 现在 |
 | --- | --- |
@@ -77,7 +77,7 @@ lovia 在回环地址上托管、既没有 `token` 也没有 `auth` 的应用—
 
 ## v0.9.493
 
-0.9.465 之前的 lovia 安装的扩展不再加载。见[扩展](web-ui.md#扩展)。
+0.9.465 之前的 lovia 安装的扩展不再加载。见[扩展](web-settings.md#扩展)。
 
 | 以前 | 现在 |
 | --- | --- |
@@ -106,7 +106,7 @@ lovia 在回环地址上托管、既没有 `token` 也没有 `auth` 的应用—
 
 ## v0.9.489
 
-助手的工具不再能读取 `lovia web` 的扩展目录。见[工作区](workspace.md#模式)和[扩展](web-ui.md#扩展)。
+助手的工具不再能读取 `lovia web` 的扩展目录。见[工作区](workspace.md#模式)和[扩展](web-settings.md#扩展)。
 
 | 以前 | 现在 |
 | --- | --- |
@@ -143,7 +143,7 @@ i18n 承诺机制，不承诺页面自己的 key 名；只服务于内置页面�
 | --- | --- |
 | `lovia.on('agent', ({ agent }) => …)` | 改用 `lovia.on('state', (s) => …)` 读 `s.agent`：任何字段变化都会触发 `state`，所以要和上次看到的值比较 |
 | `lovia.on('view', ({ view }) => …)` | 同上，读 `s.view`。`state` 在页面当前任务结束后发出，不是在变化的当时。用这两个已移除的名字调用 `lovia.on` 会抛错 |
-| `lovia web --trusted`、`--auto-allow`、`--max-turns`、`--max-retries`、`--max-tokens`、`--no-followups`、`--no-memory`、`--no-subagents`、`--instructions`、`--instructions-file`、`--memory-dir`（0.9.146 已移除）会报错退出，并说明各自改到了哪个设置 | argparse 的 "unrecognized arguments"。这些设置在 `config.json` 里（见[设置](web-ui.md#助手)） |
+| `lovia web --trusted`、`--auto-allow`、`--max-turns`、`--max-retries`、`--max-tokens`、`--no-followups`、`--no-memory`、`--no-subagents`、`--instructions`、`--instructions-file`、`--memory-dir`（0.9.146 已移除）会报错退出，并说明各自改到了哪个设置 | argparse 的 "unrecognized arguments"。这些设置在 `config.json` 里（见[设置](web-settings.md#助手)） |
 | `LOVIA_WORKSPACE_MODE`、`LOVIA_AUTO_ALLOW`、`LOVIA_MAX_TURNS`、`LOVIA_MAX_RETRIES`、`LOVIA_FOLLOWUPS`、`LOVIA_MEMORY_DIR`、`LOVIA_INSTRUCTIONS_FILE`、`LOVIA_MAX_TOKENS` 同样会让 CLI 报错退出 | 被忽略。原来靠 `LOVIA_WORKSPACE_MODE=readonly` 保持只读的服务，现在要传 `--readonly` |
 
 ## v0.9.439
@@ -213,7 +213,7 @@ v0.9.385 到 v0.9.438 之间，只有下面几个版本改动了承诺范围。
 
 | 以前 | 现在 |
 | --- | --- |
-| `lovia web` 默认监听 `8000` 端口 | 改为 `5683`。想保留原地址，传 `--port 8000` 或设 `LOVIA_PORT=8000`（见 [CLI 选项](web-ui.md#cli-选项)） |
+| `lovia web` 默认监听 `8000` 端口 | 改为 `5683`。想保留原地址，传 `--port 8000` 或设 `LOVIA_PORT=8000`（见 [CLI 选项](web-settings.md#cli-选项)） |
 | `--log-level` / `LOVIA_LOG_LEVEL` 默认 `info` | 改为 `warning`。传 `--log-level info` 可以重新看到每次运行的步骤和每个 HTTP 请求 |
 
 ## v0.9.395

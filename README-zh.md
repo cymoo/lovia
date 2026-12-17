@@ -109,7 +109,9 @@ lovia web
 所有数据都放在 `~/.lovia` 里，从不放进你的仓库。在 `127.0.0.1` 上无需认证；绑定其他地址
 时必须使用 token。
 
-**→ [Web UI 指南](https://cymoo.github.io/lovia/zh/web-ui/)**
+**→ [使用 lovia web](https://cymoo.github.io/lovia/zh/web-ui/)** ·
+[文件与改动](https://cymoo.github.io/lovia/zh/web-files/) ·
+[设置与 CLI](https://cymoo.github.io/lovia/zh/web-settings/)
 
 ## 作为自定义 harness 的底座
 

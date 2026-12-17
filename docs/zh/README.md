@@ -1,7 +1,16 @@
 # lovia
 
-lovia 是一个轻量的 Python Agent 框架。先用一个 `Agent` 和几行 Python 跑起来；需要时再加入
-Tool、流式事件、持久化、Workspace 或 Web UI。
+**同一个 Agent 循环，三种用法。** lovia 可以作为库导入，可以作为浏览器里开箱即用的助手直接运行，
+也可以把这个助手拆开，搭建你自己的产品。每一层都建在下一层之上。核心只依赖 `httpx`、`pydantic`
+和 `pyyaml`，其余能力都按需安装。
+
+| 把 lovia 用作… | 你得到什么 | 从这里开始 |
+| --- | --- | --- |
+| **库** | 普通 Python 里的 Agent 循环：工具、流式输出、Session、审批、上下文管理 | [快速开始](quickstart.md) |
+| **开箱即用的助手** | `lovia web`：在你的项目目录里工作的本地助手，带文件、shell、记忆、Skills 和 MCP | [使用 lovia web](web-ui.md) |
+| **自定义产品的底座** | 把这个助手当工具箱：加工具、换品牌、加视图，或者只保留 API | [搭建你自己的 harness](web-tutorial.md) |
+
+## 作为库
 
 ```bash
 pip install lovia
@@ -23,8 +32,22 @@ print(agent.run_sync("天空为什么是蓝色的？").output)
 ```
 
 [完成首次运行 →](quickstart.md){ .md-button .md-button--primary }
-[打开 Web UI →](web-ui.md){ .md-button }
 [速查表 →](cheatsheet.md){ .md-button }
+
+## 开箱即用的助手
+
+```bash
+pip install "lovia[web]"
+lovia web
+```
+
+打开 `http://127.0.0.1:5683`，添加一个模型，它就在你启动时所在的目录里工作：改文件、跑命令、
+搜索网页、记住你说过的事，而且它的修改可以撤销。
+
+![lovia web 界面](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
+
+[使用 lovia web →](web-ui.md){ .md-button .md-button--primary }
+[在它之上构建 →](web-tutorial.md){ .md-button }
 
 ## 从你的目标开始
 
@@ -37,34 +60,18 @@ print(agent.run_sync("天空为什么是蓝色的？").output)
 | 读取文件、执行命令 | [工作区](workspace.md) | [工具审批](tools.md#工具审批) |
 | 保存对话或恢复任务 | [Session 与 Checkpoint](sessions-and-checkpoints.md) | [上下文管理](context.md) |
 | 组合多个 Agent | [多 Agent](multi-agent.md) | [插件](plugins.md) |
-| 做成聊天应用 | [Web UI](web-ui.md) | [Web 服务端](web-server.md) · [HTTP API](http-api.md) |
-| 在 lovia web 之上做自己的 harness | [搭建你自己的 harness](web-tutorial.md) | [三个入口](web-server.md#三个入口) · [定制页面](web-customizing.md) · [扩展页面](web-extensions.md) · [HTTP API](http-api.md) |
+| 使用开箱即用的助手 | [使用 lovia web](web-ui.md) | [文件与改动](web-files.md) · [设置与 CLI](web-settings.md) |
+| 用聊天页面提供自己的 Agent | [Web 服务端](web-server.md) | [定制页面](web-customizing.md) · [HTTP API](http-api.md) |
+| 在 lovia web 之上做自己的 harness | [搭建你自己的 harness](web-tutorial.md) | [三个入口](web-server.md#三个入口) · [扩展页面](web-extensions.md) |
 | 给 lovia web 加页面、工具或聊天应用 | [编写扩展](web-writing-extensions.md) | [扩展页面](web-extensions.md) · [聊天桥](web-bridges.md) |
 | 测试 Agent 行为 | [测试](testing.md) | [可观测性](observability.md) |
 
-## lovia 的取舍
-
-- 核心只依赖 `httpx`、`pydantic` 和 `pyyaml`，其他集成按需安装。
-- `Agent` 只保存配置；每次 Run 的可变状态由运行循环管理。
-- 上下文压缩只改变模型 View，不改写本次 Run 的 Transcript；超大 Tool 输出仍受配置上限约束。
-- Skills、MCP、Todo、Memory 和自定义能力共用 Plugin 扩展点。
-
-## 用示例学习
-
-示例按难度排列，每个文件都可以单独运行：
-
-- [`01_hello.py`](../../examples/01_hello.py)：第一次运行
-- [`02_tools.py`](../../examples/02_tools.py)：Tool 调用
-- [`03_streaming.py`](../../examples/03_streaming.py)：流式事件
-- [`04_structured_output.py`](../../examples/04_structured_output.py)：结构化输出
-- [`05_sessions.py`](../../examples/05_sessions.py)：对话历史
-- [全部示例](../../examples/README-zh.md)
+示例按难度排列，每个文件都可以单独运行：[全部示例](../../examples/README-zh.md)，
+从 [`01_hello.py`](../../examples/01_hello.py) 开始。
 
 !!! note "版本说明"
 
     本站对应 `main` 分支，可能比已安装的版本更新。运行
     `python -c "import lovia; print(lovia.__version__)"` 可以查看本地版本。
-
-修改框架本身时，请先阅读[架构说明](../architecture.md)。
 
 English documentation: [docs/en](../en/README.md).

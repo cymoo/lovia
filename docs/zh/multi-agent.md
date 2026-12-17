@@ -119,7 +119,7 @@ models=(), current_model=None)`：
   执意收尾的模型仍会丢掉那部分工作，和以前一样）。这只管本来会正常完成的 Run；被挂起或中断的
   Run 仍会清理它的子任务。传入 `deliver` 回调后，报告全部交给
   回调处理，子 Agent 也可以在父 Run 结束后继续运行。这种方式主要供 Web 服务等
-  托管场景使用，详见 [Web UI](web-ui.md#后台子-agent)。回调对每个结束的子 Agent 收到一个
+  托管场景使用，详见[使用 lovia web](web-ui.md#后台子-agent)。回调对每个结束的子 Agent 收到一个
   `SubagentReport`，对每次 `send_to_parent` 收到一个 `SubagentMessage`（`id`、`agent`、`session_id`、
   `text`）；两者都按 `.text` 送进父对话。消息送不到时回调应抛出异常：子 Agent 会被告知，可以写进报告。这种模式的内置提示告诉模型：子任务还在跑时
   可以结束回复——没有别的事可做时就结束，并说明启动了什么；只有本次回复的后续步骤需要结果时才调用

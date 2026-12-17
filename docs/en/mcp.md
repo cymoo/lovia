@@ -112,7 +112,7 @@ agent = Agent(name="coder", model="<model>", plugins=[MCP(browser)])
 ```
 
 In `lovia web` the same entry goes into
-[Settings → MCP](web-ui.md#mcp-servers) or the project's `.mcp.json`:
+[Settings → MCP](web-settings.md#mcp-servers) or the project's `.mcp.json`:
 
 ```json
 {
@@ -138,12 +138,12 @@ has two ways to look:
 `browser__browser_console_messages` and `browser__browser_network_requests`
 report what broke. A page is outside content: what it says is data for the
 agent. Which calls ask first is the server's `permission`; `lovia web`
-[asks before each one](web-ui.md#mcp-servers) outside Full access.
+[asks before each one](web-settings.md#mcp-servers) outside Full access.
 
 The browser lives as long as the connection. A per-run connection starts a
 new browser for every run, so the agent opens the page again each time; keep
 one open (below) to stay on the page. `lovia web` does that
-[for each chat](web-ui.md#mcp-servers).
+[for each chat](web-settings.md#mcp-servers).
 
 ## Connection lifecycle
 
@@ -262,6 +262,6 @@ plugin raises `UserError` at setup (give servers a `name=` prefix).
 - [Plugins](plugins.md) — the mechanism underneath
 - [Tools](tools.md) — everything a converted MCP tool inherits
 - [Tool approval](tools.md#tool-approval) — gating server tools
-- [Web UI → MCP servers](web-ui.md#mcp-servers) — the same servers from
+- [Settings and CLI → MCP servers](web-settings.md#mcp-servers) — the same servers from
   `lovia web`'s Settings, no code
 - Example: [`24_mcp.py`](../../examples/24_mcp.py)

@@ -7,8 +7,9 @@ about to change.
 
 ## What this is
 
-**lovia** — a lightweight, provider-neutral agent framework for Python. Minimal hard-dep
-core (`httpx`, `pydantic`, `pyyaml`); every other capability (MCP, web, search, …) is an opt-in extra.
+**lovia** — a lightweight, provider-neutral agent framework for Python, and `lovia web`, the
+local assistant built on it. Minimal hard-dep core (`httpx`, `pydantic`, `pyyaml`); every other
+capability (MCP, web, PDF, …) is an opt-in extra.
 
 ## Setup & commands
 
@@ -32,8 +33,9 @@ Python 3.10+. Run every Python command through the repo virtualenv: `.venv/bin/p
 | Web UI in a browser | `pytest tests/web/browser` (needs `playwright` + Chromium; skipped without) |
 
 `asyncio_mode = auto` — async tests need no `@pytest.mark.asyncio`. Tests use `ScriptedProvider`
-(`tests/scripted_provider.py`): deterministic, no network. Live-endpoint tests are gated behind
+(`lovia.testing`): deterministic, no network. Live-endpoint tests are gated behind
 `@pytest.mark.live_provider`; run with `LOVIA_LIVE_TESTS=1 pytest -m live_provider`.
+Browser tests wait for `domcontentloaded`, never `networkidle` — the page's SSE stream never goes idle.
 
 ## Architecture (orientation — full map in docs/architecture.md)
 
@@ -46,6 +48,27 @@ Python 3.10+. Run every Python command through the repo virtualenv: `.venv/bin/p
 - **`Plugin` (`plugins/base.py`) is the one extension axis** — MCP, Skills, Todo, Memory, and the
   Workspace are all plugins. A workspace sets `ctx.workspace` in its `setup`, so list it first.
 - **Compaction is view-only**: it shapes the per-call view sent to the provider, never the transcript or Session.
+
+## Web (`lovia/web/`)
+
+- **No second loop.** `RunSupervisor` (`supervisor.py`) runs one `Runner.stream()` per chat and turns
+  its events into SSE; stop, suspend and resume are the core's own mechanisms, driven from HTTP.
+- **Two entry points, one app.** `lovia web` serves `default_app()` (`default.py`); embedders call
+  `create_app(agent)` (`app.py`). A change to settings or behavior must work in both.
+- **The page has no build step**: ES modules from `static/js/main.js`, Preact + hooks + htm vendored in
+  `static/vendor/`. `chat/chat.js` and `render/` stay imperative; the rest is Preact components.
+  `core/` (API client, store, i18n, `window.lovia`) and `ui/` (shared widgets) sit under the feature
+  folders (`chat/`, `render/`, `files/`, `settings/`, `sidebar/`, …) and never import them; no static
+  import cycles (`tests/web/js/layers.test.mjs`). `chat.js` is the hub: modules split out of it import
+  nothing from it and get what they need through an `init…()`/`bind…()` call.
+- **Public contracts**: `window.lovia` and `static/lovia.d.ts`, the HTTP API, and the extension `ctx` are
+  covered by `docs/en/stability.md` — change them like the Python API.
+- Every string goes through `t()` with both `core/i18n/en.js` and `zh.js`; classes are `lv-*`, tokens
+  `--lv-*`, rules inside `@layer lovia`.
+- API routers use `GuardedRoute` (`api/routing.py`) so auth runs before a body is read.
+- `config.json` carries `CONFIG_VERSION` (`config/schema.py`); bumping it means writing the migration.
+- Everything `lovia web` keeps lives in its home (`~/.lovia`), never in the user's project.
+- The reasoning behind a web feature is in `docs/design/web-*.md`.
 
 ## Things that will bite you
 
@@ -64,7 +87,10 @@ Python 3.10+. Run every Python command through the repo virtualenv: `.venv/bin/p
 - Dropping middle transcript entries? Cut only where `pair_safe_cuts()` (`context/render.py`) says it is
   safe, or you'll orphan tool-call/result pairs. Which call a result answers is decided in one place:
   `unanswered_tool_calls()` (`transcript.py`).
-- Public-behavior change → sync **both** READMEs (`README.md` + `README-zh.md`).
+- Public-behavior change → sync **both** READMEs (`README.md` + `README-zh.md`), the cheatsheet pair,
+  and the guide in `docs/en` + `docs/zh` (`scripts/check_docs.py` checks the two stay paired).
+  The READMEs, this file and `docs/architecture.md` are fixtures of `tests/web/js/stream_blocks.test.mjs`:
+  no raw HTML in them.
 
 ## Conventions (non-standard only)
 
@@ -80,8 +106,8 @@ Python 3.10+. Run every Python command through the repo virtualenv: `.venv/bin/p
 
 - Don't import `workspace/` or `web/` from core (type-only imports excepted).
 - Don't add a hard dependency beyond the current core set — every other capability is an opt-in extra.
-- From 1.0 on, don't rename or remove public API without a deprecation shim kept for ≥ 1 minor
-  release. Before 1.0, breaking changes ship in patch releases with no shim (see `docs/en/stability.md`).
+- Don't rename or remove public API (what `docs/en/stability.md` covers) without a deprecation shim
+  kept for ≥ 1 minor release.
 - Don't build a framework abstraction for what fits in a ~10-line user-side recipe. **Decline before designing.**
 
 ## Commit convention

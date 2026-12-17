@@ -1,4 +1,4 @@
-// The page's module layers (docs/en/web-js-layout.md): `core/` and `ui/` sit
+// The page's module layers (AGENTS.md, "Web"): `core/` and `ui/` sit
 // under the feature folders and must not import them, and no static import
 // runs in a circle. Only static imports count: a dynamic `import()` and a
 // JSDoc `import('./x.js').Type` load nothing when a module is evaluated.

@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "lovia"
 version = "0.9.504"
-description = "A lightweight and elegant Agent framework"
+description = "A lightweight agent framework: a Python library, a ready-made local assistant, and the base for your own"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "wakenee", email = "wakenee@hotmail.com" }]
 keywords = ["agent", "llm", "ai", "framework"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
@@ -89,7 +89,10 @@ lovia = "lovia.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/cymoo/lovia"
+Documentation = "https://cymoo.github.io/lovia/"
 Repository = "https://github.com/cymoo/lovia"
+Issues = "https://github.com/cymoo/lovia/issues"
+Changelog = "https://github.com/cymoo/lovia/releases"
 
 [tool.mypy]
 python_version = "3.10"

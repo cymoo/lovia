@@ -1,5 +1,5 @@
 site_name: lovia
-site_description: A lightweight and elegant Agent framework
+site_description: "A lightweight agent framework: a Python library, a ready-made local assistant, and the base for your own"
 site_url: https://cymoo.github.io/lovia/
 site_author: wakenee
 copyright: Copyright &copy; wakenee — MIT License
@@ -104,8 +104,6 @@ plugins:
             Writing an extension: 编写扩展
             Chat bridges: 聊天桥
             Authentication and security: 认证与安全
-            Web UI modules: Web UI 模块
-            Quality: 质量保障
             Testing: 测试
             Reference: 参考
             API reference: API 参考
@@ -173,6 +171,7 @@ nav:
       - Sessions & checkpoints: sessions-and-checkpoints.md
       - Guardrails: guardrails.md
       - Deployment: deployment.md
+      - Testing: testing.md
   - Serving:
       - Web UI: web-ui.md
       - Web server: web-server.md
@@ -182,10 +181,7 @@ nav:
       - Writing an extension: web-writing-extensions.md
       - Chat bridges: web-bridges.md
       - Authentication and security: web-security.md
-      - Web UI modules: web-js-layout.md
       - HTTP API: http-api.md
-  - Quality:
-      - Testing: testing.md
   - Reference:
       - API reference: api-reference.md
       - Stability: stability.md

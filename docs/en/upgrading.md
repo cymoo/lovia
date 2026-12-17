@@ -1,11 +1,16 @@
 # Upgrading
 
-Before 1.0, breaking changes ship in patch releases with no deprecation shim
-(see [Stability](stability.md)). This page lists them for the surface
+This page lists the breaking changes to the surface
 [Stability](stability.md#covered) covers, newest first, one section per
-release. Each table maps what you wrote before to what you write now.
+release. Each table maps what you wrote before to what you write now. From
+1.0 on, each comes with a deprecation shim kept for at least one minor
+release; before 1.0 they shipped in patch releases with no shim.
 
-It starts at v0.9.352. Releases before it are not covered here.
+## v1.0.0
+
+No breaking changes: code that runs on v0.9.504 runs on 1.0 unchanged. From
+an older 0.9, read the sections below from your version up. They start at
+v0.9.352; releases before it are not covered here.
 
 ## v0.9.500
 
@@ -399,5 +404,5 @@ None of these keep an alias for the old name. The page's own URL
 ## v0.9.352 – v0.9.362
 
 No breaking changes to the covered surface. The page's JavaScript modules
-moved into feature folders in this range; they are internal, but
-[Web UI modules](web-js-layout.md) maps each old path to its new one.
+moved into feature folders in this range (`js/api.js` → `js/core/api.js`, and
+so on); they are internal, and the old paths answer 404.

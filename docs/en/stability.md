@@ -5,9 +5,9 @@ which stored data a newer lovia still reads.
 
 ## The policy
 
-- **Before 1.0**, breaking changes ship in patch releases.
 - **From 1.0 on**, renaming or removing anything covered below keeps a
   deprecation shim for at least one minor release.
+- **Before 1.0**, breaking changes shipped in patch releases, with no shim.
 
 [Upgrading](upgrading.md) lists the breaking changes release by release.
 

@@ -8,7 +8,7 @@ answer. Try a prompt that splits into independent lookups.
 
 Run::
 
-    python examples/30_subagents.py
+    python examples/28_subagents.py
 """
 
 from __future__ import annotations

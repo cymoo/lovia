@@ -41,6 +41,7 @@ OpenAI-compatible 服务
 | --- | --- |
 | `07_routing.py` | 在应用代码里把每条消息路由给专家 Agent，共用一个 Session |
 | `08_agent_as_tool.py` | 把有边界的子任务委派给子 Agent |
+| `28_subagents.py` | 后台子 Agent 在父 Agent 继续工作时并行干活（`Subagents` 插件） |
 
 ### 模型与 provider
 

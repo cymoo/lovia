@@ -32,13 +32,6 @@ a `*` `.gitignore`, so a home inside a repository is never committed. It must
 be lovia's own directory: a repository's root, or a directory whose
 `.gitignore` doesn't ignore everything, is refused before anything is written.
 
-Before 0.9.179 a `./.lovia/config.json` in the launch directory replaced the
-user's file, a `./.lovia/lovia.db` there was kept in use, and memory defaulted
-to `./.lovia/memory`. None of that is read now; `lovia web --home ./.lovia`
-runs exactly as such a launch did, and the server logs this when it finds a
-`./.lovia/config.json` or `./.lovia/lovia.db` without `--home` (the latter
-also with how to move those chats into the home instead).
-
 The default Agent includes Todo, Memory, time and HTTP Tools, web search,
 scheduling, and a coding-mode Workspace rooted at the current directory. From
 the directory each chat works in, on every run, it reads:
@@ -829,9 +822,7 @@ for a chat on a remote host. `create_app(desktop=False)` turns both off.
 The panel is read-only: it has no upload. To put a file in the project, copy it
 into the folder yourself, or attach it and ask the Agent to save it. The
 Agent's scratch files live outside the project, under the host's temp
-directory, so they don't show here. Chats from before 0.9.239
-kept their attachments in the Workspace's `uploads/`; those messages still
-show them, and nothing moves or deletes that directory.
+directory, so they don't show here.
 
 ### Background work
 
@@ -1187,9 +1178,7 @@ Each resolves as flag, environment variable, then default.
 The bind address decides only whether a token is required: a server on
 `0.0.0.0` (in a container, say) offers every mode, folder and remote
 workspace that one on `127.0.0.1` does. A deployment narrows it with the
-three flags above. Before 0.9.179 a non-loopback `--host` capped modes at
-`coding` and kept chats in `DIR` unless `--allow-workspace-switch` was given;
-that flag is gone.
+three flags above.
 
 A custom `--app`
 Agent runs with the CLI defaults; set its limits with `create_app(max_turns=…,

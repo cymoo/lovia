@@ -221,10 +221,10 @@ lovia needs Python 3.10 or newer.
 
 ## Status
 
-lovia is in beta, on its way to 1.0. Until then, breaking changes can ship in
-patch releases; pin a version if that matters to you.
-[Stability](https://cymoo.github.io/lovia/stability/) lists what 1.0 will
-promise to keep.
+lovia is stable as of 1.0. What [Stability](https://cymoo.github.io/lovia/stability/)
+covers is renamed or removed only behind a deprecation shim kept for at least
+one minor release, and [Upgrading](https://cymoo.github.io/lovia/upgrading/)
+lists every breaking change.
 
 ## License
 

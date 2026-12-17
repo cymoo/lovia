@@ -268,5 +268,5 @@ Memory 只在 Agent 调用 `recall` 时才调用模型。这些辅助查询（�
 
 - [插件](plugins.md)：Memory 是跨运行状态插件的代表
 - [Session 与 Checkpoint](sessions-and-checkpoints.md)：对话内持久化，以及 Transcript 从哪里来
-- [Web UI](web-ui.md)：内置 Memory 编辑器
+- [设置与 CLI → 助手](web-settings.md#助手)：内置 Memory 编辑器
 - 示例：[`23_memory.py`](../../examples/23_memory.py)

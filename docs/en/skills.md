@@ -98,7 +98,7 @@ an exact name, so `/src/app.py` stays a path and `/review` does not pick
 `review-pr`. The text reaches the model as typed — nothing expands it — and
 the rule is one fixed sentence, so the prompt prefix stays cache-stable. It
 works wherever the default rules do, the CLI included; the
-[web UI](web-ui.md#skills) offers the names in a menu as you type `/`.
+[web UI](web-settings.md#skills) offers the names in a menu as you type `/`.
 
 That is all a "command" is: a skill. Two examples worth having:
 
@@ -194,7 +194,7 @@ agent = Agent(..., plugins=[Skills(catalog)])
 
 ## See also
 
-- [Web UI § Skills](web-ui.md#skills) — how `lovia web` loads each project's
+- [Settings and CLI § Skills](web-settings.md#skills) — how `lovia web` loads each project's
   `.agents/skills` in its chats, plus the global directories managed in
   Settings (`~/.agents/skills` by default)
 - [Plugins](plugins.md) — the mechanism skills are built on

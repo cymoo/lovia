@@ -217,7 +217,7 @@ where compatible endpoints want `max_tokens`, and rejects the wrong one). At
 `DEBUG`, the adapters log the raw field names and their scope, never values.
 
 The `lovia web` UI exposes `extra_body` per model profile as *Extra request
-fields*; see [Models and switching](web-ui.md#models-and-switching) for the
+fields*; see [Models and switching](web-settings.md#models-and-switching) for the
 per-vendor reasoning shapes.
 
 ## Prompt caching

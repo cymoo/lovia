@@ -518,8 +518,8 @@ def top_products(n: int = 10) -> str:
     return ui_result("table", {"columns": ["sku", "units"], "rows": rows})
 ```
 
-内置了三种 kind：`table`（上例，见[表格](web-ui.md#表格)）、`chart`（见[图表](web-ui.md#图表)），
-以及在沙箱中运行的页面 `html`（见[页面](web-ui.md#页面)）。
+内置了三种 kind：`table`（上例，见[表格](#表格)）、`chart`（见[图表](#图表)），
+以及在沙箱中运行的页面 `html`（见[页面](#页面)）。
 上面表格里的数字直接来自查询，模型不需要把它们写出来。
 
 这个信封就是工具的输出，所以模型同样能看到 props。如果调用参数本身就是要展示的数据（纯展示型
@@ -674,6 +674,87 @@ lovia.registerView('signups', {
 图表渲染器对这个 option 的清洗和对工具给的一样：只保留它认识的组件，去掉会发请求或打开链接的内容
 （`image://` 图标、`url(…)` 颜色、`link`），提示框按富文本而不是 HTML 绘制。函数会原样保留，所以视图自己的
 option 可以用 `formatter` 函数。
+
+### 图表
+
+`show_chart` 工具可以在聊天中绘制交互式图表，支持折线、柱状、饼图、散点、热力图、K 线、
+桑基图等 [Apache ECharts](https://echarts.apache.org/) 的系列类型。模型把 ECharts option
+写成调用参数，卡片负责渲染；实时对话和重新打开会话时都会显示。`lovia web` 的默认 Agent
+已带有这个工具；使用自己的 Agent 时，把工具加进去：`tools=[show_chart]`（从 `lovia.web` 导入）。任何工具也都
+可以产出图表：`return ui_result("chart", option)`，直接用真实数据作图，不需要模型抄写数字
+（见[UI 组件](#ui-组件)）。如果工具的 option 来自模型（比如执行查询后把结果行放进
+option 的 `dataset`），先用 `validate_chart_option(option)` 检查：它抛出与 `show_chart` 相同的
+工具错误，模型可以据此修正 option 后重试。
+
+图表标题显示为卡片标题，位于图表上方，不会与图例重叠。标题旁的工具栏（鼠标悬停时显示）可以
+把图表下载为 PNG 或 SVG（包含标题）、把数据下载为 CSV（树图、桑基图、关系图没有表格结构，
+下载为 JSON），也可以全屏查看。
+
+须知：
+
+- ECharts（约 1 MB，已随包内置）在出现第一张图时才加载，没有图表的会话不会请求它。
+- 把聊天导出为 HTML 时，每张图表以 SVG 图片的形式包含在内。
+- option 在绘制前会经过过滤：图片、链接、`graphic` 和 `toolbox` 组件、HTML 形式的
+  tooltip 都会被去掉；需要代码或地图数据的系列类型（`custom`、`map`）也不支持。
+- 团队的作图约定（偏好的图表类型、单位、标题写法等）写进 instructions 或一个 Skill 即可，
+  不需要写代码。
+- 配色和文字颜色都是 CSS 变量（`--lv-chart-1` … `--lv-chart-8`、`--lv-chart-text`、
+  `--lv-chart-title`、`--lv-chart-axis`、`--lv-chart-grid`），在[自定义模板](web-customizing.md)
+  的 `head` 块中覆盖即可匹配品牌风格。
+
+### 表格
+
+`show_table` 工具用交互式表格代替 Markdown 表格展示给用户：点击表头排序（再点一次倒序，第三次
+恢复原顺序），行数较多时可以输入关键字筛选，每页 20 行翻页浏览。数字右对齐并按数值排序。
+工具栏可以复制表格（制表符分隔，可直接粘贴到表格软件）、下载 CSV，或全屏查看；导出的都是当前
+视图，也就是筛选、排序之后的结果。把聊天导出为 HTML 时，表格会以包含全部行的普通表格形式
+包含在内。
+
+`lovia web` 的默认 Agent 已带有这个工具；使用自己的 Agent 时，把工具加进去：`tools=[show_table]`
+（从 `lovia.web` 导入）。更常用的做法
+往往是让自己的工具返回 `ui_result("table", {"title": ..., "columns": [...], "rows": [[...], ...]})`：
+行数据直接来自你的数据源（查询、API），模型不必逐个写出数字，更快、更省，也不会出错。单元格可以是
+字符串、数字、布尔值或 null，按原样显示。表格不认识的键会被忽略，所以同一份 props 里还可以附带
+给模型看的信息，比如总行数或生成这些数据的 SQL。结果很大时，可以用 `put_ui_data` 把行数据挡在
+模型上下文之外：模型只看预览，表格仍显示全部行（见[大块数据](#大块数据)）。
+
+**数字格式。** `columns` 里的一项可以写成 `{"name": ..., "format": {...}}`，这一列的数字就按
+`format` 显示——它就是浏览器 `Intl.NumberFormat` 的参数：`{}` 加千分位，`{"style": "percent"}`
+把 0.25 显示为 25%，`{"style": "currency", "currency": "USD"}`、`{"notation": "compact"}`、
+`{"maximumFractionDigits": 1}` 等等。只作用于数字单元格；浏览器不接受的参数按原值显示。排序、复制和
+CSV 用原始数字，筛选时显示的写法和原始数字都能匹配，导出的 HTML 用显示的写法。模型调用
+`show_table` 时也可以这样写。
+
+**行点击。** 在扩展页面里用 `lovia.getRenderer('table').render(el, props)` 画表格时，props 可以带
+`onRow(row, index)`：点击某一行，或用 Tab 选中后按回车或空格，就会调用它，`row` 是这一行的值，
+`index` 是它在 `rows` 里的位置（与排序、筛选无关）。函数只能从页面脚本传入，模型或工具给出的表格没有这项。
+
+```js
+lovia.getRenderer('table').render(el, {
+  columns: ['城市', { name: '人口', format: {} }],
+  rows,
+  onRow: (row) => lovia.openView(`cities/${row[0]}`),
+});
+```
+
+### 页面
+
+`show_html` 工具可以在聊天中直接显示一个交互式页面：计算器、模拟、自定义可视化，凡是图表和表格
+做不到的都可以。模型写出一个自包含的页面（CSS 和 JavaScript 都内联），卡片在沙箱中运行它。
+`lovia web` 的默认 Agent 已带有这个工具；使用自己的 Agent 时，把工具加进去：`tools=[show_html]`
+（从 `lovia.web` 导入）。你自己的工具也可以返回 `ui_result("html", {"html": page, "title": ...})`。
+
+页面能做什么、不能做什么：
+
+- 访问不到应用，也连不上网络。页面运行在不透明源中（没有 cookie、存储，也碰不到聊天内容），
+  其安全策略拦下所有请求：没有 `fetch`、CDN 脚本、网络字体和远程图片。链接不会跳转。
+- 可以通过 CSS 变量和聊天界面保持一致：`var(--lv-ink)`、`var(--lv-surface)`、`var(--lv-border)`、
+  `var(--lv-accent)`、`var(--lv-chart-1)` … `var(--lv-chart-8)`，浅色和深色主题都适用。
+- 按钮可以以用户身份追问：`lovia.send("按地区拆开看")`。只有在页面内真实点击时才会生效。
+- 卡片随页面内容变高，最多占据大半个屏幕；支持全屏查看和下载 HTML。
+- 重新打开聊天时，页面要点击 **运行** 才会启动，这样陷入死循环的页面不会在每次打开时卡住聊天。
+  切换主题会重新加载页面。
+- 导出的 HTML 不含脚本，因此只显示页面的源码。
 
 ## 延伸阅读
 

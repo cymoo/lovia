@@ -183,7 +183,7 @@ provider = OpenAIChatProvider(
 原始字段名和来源，不记录值。
 
 `lovia web` 的界面把 `extra_body` 作为每个模型档案的*额外请求参数*暴露出来；各家推理参数的
-写法见[模型配置与切换](web-ui.md#模型配置与切换)。
+写法见[模型配置与切换](web-settings.md#模型配置与切换)。
 
 ## 提示词缓存
 

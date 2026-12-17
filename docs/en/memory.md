@@ -324,5 +324,5 @@ provider chain and **cannot recurse** (the sub-agent has no Memory plugin).
 - [Plugins](plugins.md) — Memory is the flagship cross-run-state plugin
 - [Sessions & checkpoints](sessions-and-checkpoints.md) — within-conversation
   persistence, and where the transcripts come from
-- [Web UI](web-ui.md) — the bundled Memory editor
+- [Settings and CLI](web-settings.md#the-assistant) — the bundled Memory editor
 - Example: [`23_memory.py`](../../examples/23_memory.py)

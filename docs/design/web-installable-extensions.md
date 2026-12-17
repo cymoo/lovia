@@ -394,7 +394,7 @@ POST /api/extensions/restart → 202
 | 带 token 的服务 | 能 | 这不是新增的权限：持有 token 的人今天已经能在 Settings → MCP 里添加一条 stdio `command`，那同样是以服务账号执行任意代码（`POST /api/config/mcp` 只过 `guard_write`，[config.py:362](../../lovia/web/api/config.py#L362)、[:869](../../lovia/web/api/config.py#L869)） |
 | `--readonly` / `--no-workspace` | 不能安装、更新；已装的照常加载，可以卸载 | 起初定为“能”。#847 改为：这两个参数下设置页不启动任何新命令，stdio MCP 和扩展一视同仁（v0.9.443） |
 | `--no-extensions` | 不能，也不加载 | 部署方的总开关 |
-| `--app`、代码里的 `default_app()` / `create_app()` | 默认没有；`default_app()` 照 `lovia web` 的三步（`Extensions(...).load()`、`app_options()`、`mount()`）自己挂上才有，没有立即重启（[web-ui.md](../en/web-ui.md#in-an-app-of-your-own)） | 他们在代码里组合；多用户部署不该让任意登录用户装代码，所以要部署方自己打开 |
+| `--app`、代码里的 `default_app()` / `create_app()` | 默认没有；`default_app()` 照 `lovia web` 的三步（`Extensions(...).load()`、`app_options()`、`mount()`）自己挂上才有，没有立即重启（[web-writing-extensions.md](../en/web-writing-extensions.md#in-an-app-of-your-own)） | 他们在代码里组合；多用户部署不该让任意登录用户装代码，所以要部署方自己打开 |
 
 顺带发现的**已有**问题——`--readonly --token` 的部署，持 token 的人仍能通过添加 stdio MCP server 执行任意命令——记为 #847，已按上表修复。
 

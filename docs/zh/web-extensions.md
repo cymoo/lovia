@@ -7,8 +7,7 @@
 
 `ChatUI(scripts=[...])` 列出的 ES 模块会在页面**启动之前**导入，所以它们注册的内容（比如
 [组件渲染器](#ui-组件)、[工具卡片](#工具卡片)）在首次渲染时就已就位。脚本通过 `window.lovia`
-和页面打交道，这是页面唯一公开的脚本接口；其余模块都属于内部实现。0.9.360 之后它们按功能分进了
-子目录，[Web UI 模块](web-js-layout.md)列出了每个旧路径对应的新路径。
+和页面打交道，这是页面唯一公开的脚本接口；其余模块都属于内部实现，版本之间可能挪动位置。
 
 | `window.lovia` | 说明 |
 | --- | --- |
@@ -679,6 +678,5 @@ option 可以用 `formatter` 函数。
 ## 延伸阅读
 
 - [定制页面](web-customizing.md)：模板 block、设计变量、`data-part`、文案
-- [Web UI 模块](web-js-layout.md)：页面内部模块的新位置
 - [聊天桥](web-bridges.md)：把助手带进聊天应用的扩展
 - `lovia/web/static/lovia.d.ts`：`window.lovia` 的类型

@@ -43,6 +43,7 @@ Two examples run fully offline, no key needed: `10_custom_provider.py` and
 | --- | --- |
 | `07_routing.py` | route each message to a specialist in application code, on one Session |
 | `08_agent_as_tool.py` | delegate a bounded subtask to a sub-agent |
+| `28_subagents.py` | background subagents that work while the parent keeps going (`Subagents` plugin) |
 
 ### Models & providers
 

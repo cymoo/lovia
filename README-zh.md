@@ -198,8 +198,9 @@ lovia 需要 Python 3.10 或更新版本。
 
 ## 项目状态
 
-lovia 处于 beta 阶段，正在走向 1.0。在此之前，破坏性变更可能出现在补丁版本里；如果这对你
-很重要，请固定版本。1.0 将承诺保持稳定的范围见[稳定性](https://cymoo.github.io/lovia/zh/stability/)。
+lovia 从 1.0 起进入稳定版。[稳定性](https://cymoo.github.io/lovia/zh/stability/)承诺范围内的
+内容，重命名或移除前都会保留弃用兼容层至少一个次版本；每次破坏性改动都列在
+[升级指南](https://cymoo.github.io/lovia/zh/upgrading/)里。
 
 ## 许可证
 

@@ -11,8 +11,7 @@ the files, tokens and template blocks around them, see
 so whatever they register — a [component renderer](#ui-components), a
 [tool card](#tool-cards) — is in place for the first render. They reach the
 page through `window.lovia`, its one public script API; the other modules are
-internal. They moved into feature folders after 0.9.360:
-[Web UI modules](web-js-layout.md) maps each old path to its new one.
+internal and may move between releases.
 
 | `window.lovia` | Description |
 | --- | --- |
@@ -785,6 +784,5 @@ Functions survive it, so a view's own option may use a `formatter` function.
 ## See also
 
 - [Customizing the page](web-customizing.md) — template blocks, design tokens, `data-part`, wording
-- [Web UI modules](web-js-layout.md) — where the page's internal modules moved
 - [Chat bridges](web-bridges.md) — an extension that brings the assistant to a chat app
 - `lovia/web/static/lovia.d.ts` — the types of `window.lovia`

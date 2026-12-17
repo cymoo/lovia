@@ -280,13 +280,10 @@ plain Python around `Runner.run`. The
 [`examples/workflows/`](../../examples/workflows/) directory implements each
 of Anthropic's *Building effective agents* patterns in a page of code.
 
-## Handoffs were removed
+## No handoffs
 
-Handoffs — a tool call that swapped the active agent mid-run — were removed
-in 0.9.348: `Agent.handoffs`, `Handoff`, the `HandoffOccurred` event,
-`RunResult.final_agent` and the `lovia.handoff` module are gone
-(`agent_as_tool` now lives in `lovia.agent_tool`; `Agent.as_tool` is
-unchanged). Use [routing in application code](#routing-in-application-code)
+lovia has no handoffs — a tool call that swaps the active agent mid-run. Use
+[routing in application code](#routing-in-application-code)
 when a specialist should take the conversation, agent-as-tool or Subagents
 when it should do a piece of work and report back, and [Skills](skills.md)
 when only the instructions differ.
@@ -308,5 +305,5 @@ when only the instructions differ.
 - [Sessions & checkpoints](sessions-and-checkpoints.md) — the conversation routed runs share
 - Examples: [`07_routing.py`](../../examples/07_routing.py),
   [`08_agent_as_tool.py`](../../examples/08_agent_as_tool.py),
-  [`30_subagents.py`](../../examples/30_subagents.py),
+  [`28_subagents.py`](../../examples/28_subagents.py),
   [`workflows/`](../../examples/workflows/)

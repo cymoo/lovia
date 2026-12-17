@@ -211,12 +211,9 @@ result = await Runner.run(specialists[choice], message, session=session, session
 [`examples/workflows/`](../../examples/workflows/) 目录用一页代码实现了 Anthropic
 *Building effective agents* 里的每个模式。
 
-## Handoff 已移除
+## 没有 Handoff
 
-Handoff（在运行中途通过一次工具调用切换当前 Agent）已在 0.9.348 移除：
-`Agent.handoffs`、`Handoff`、`HandoffOccurred` 事件、`RunResult.final_agent` 和
-`lovia.handoff` 模块都不再存在（`agent_as_tool` 现在位于 `lovia.agent_tool`；
-`Agent.as_tool` 不变）。想让专家接手对话，用[在应用代码里路由](#在应用代码里路由)；
+lovia 没有 Handoff（在运行中途通过一次工具调用切换当前 Agent）。想让专家接手对话，用[在应用代码里路由](#在应用代码里路由)；
 想让它完成一项工作再汇报，用 Agent-as-tool 或 Subagents；只是指令不同，用
 [Skills](skills.md)。
 
@@ -236,5 +233,5 @@ Handoff（在运行中途通过一次工具调用切换当前 Agent）已在 0.9
 - [Session 与 Checkpoint](sessions-and-checkpoints.md)：路由后的各次运行共用的对话
 - 示例：[`07_routing.py`](../../examples/07_routing.py)，
   [`08_agent_as_tool.py`](../../examples/08_agent_as_tool.py)，
-  [`30_subagents.py`](../../examples/30_subagents.py)，
+  [`28_subagents.py`](../../examples/28_subagents.py)，
   [`workflows/`](../../examples/workflows/)

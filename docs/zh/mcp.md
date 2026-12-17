@@ -176,8 +176,12 @@ async with server.session() as conn:      # 只打开一次
 - **恢复 run 时，被打断的调用只有在服务器给工具标了 `readOnlyHint` 或 `idempotentHint`
   时才会重跑**。两者默认都是 false，和 [`idempotent=`](tools.md#被打断的调用与-idempotent)
   一致。经 `call_mcp_tool` 调用的延迟加载工具不会重跑。
-- **支持范围仅限工具。** MCP 提示词、资源浏览、采样、roots、日志、OAuth 和订阅不在
-  支持范围内；这个插件只做一件事。（规范的 2026-07-28 修订已弃用采样、roots 和日志。）
+- **服务器的 `instructions` 会进入系统提示词。** 服务器连接时说明的用法（握手里可选的
+  `instructions`）以它的名字开头放进去——`Instructions from MCP server "web":`——按
+  传入服务器的顺序排列，延迟加载的服务器也算在内；什么都没说的服务器不添加任何内容。
+  长连接上可以通过 `conn.instructions` 读到。
+- **支持范围仅限工具**，以及配套的使用说明。MCP 提示词、资源浏览、采样、roots、日志、
+  OAuth 和订阅不在支持范围内；这个插件只做一件事。（规范的 2026-07-28 修订已弃用采样、roots 和日志。）
 
 ## 延迟加载大型服务器
 

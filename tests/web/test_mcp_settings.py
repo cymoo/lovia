@@ -579,6 +579,35 @@ async def test_a_deferred_server_that_fails_leaves_only_the_failure_note() -> No
     assert "gone" in (inst.instructions or "")
 
 
+async def test_a_servers_own_instructions_lead_the_note_under_its_name() -> None:
+    from lovia.run_context import RunContext
+    from lovia.web.mcp import MCPBook
+
+    def stub(name: str, says: str, **kw: Any) -> MCPServerConfig:
+        args = [STUB, f"--instructions={says}"]
+        return MCPServerConfig(name=name, command=sys.executable, args=args, **kw)
+
+    servers = [
+        stub("zed", "From zed.", defer=True),
+        MCPServerConfig(name="gone", command="no-such-cmd"),
+        stub("abc", "From abc."),
+    ]
+    inst = await SettingsMCP(servers, MCPBook()).setup(
+        RunContext(deps=None, entries=[], agent=None)  # type: ignore[arg-type]
+    )
+    try:
+        note = inst.instructions or ""
+        assert note.startswith(
+            'Instructions from MCP server "zed":\nFrom zed.\n\n'
+            'Instructions from MCP server "abc":\nFrom abc.\n\n'
+            "## Deferred MCP tools\n"
+        )
+        assert note.index("could not be reached") > note.index("zed__add")
+    finally:
+        assert inst.aclose is not None
+        await inst.aclose()
+
+
 def test_a_tool_whose_full_name_an_earlier_server_has_is_left_out() -> None:
     # Unique server names still meet: a + b__c and a__b + c.
     from dataclasses import replace

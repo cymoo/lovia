@@ -944,6 +944,40 @@ async def test_defer_flag_flows_from_server_config(
 
 
 # --------------------------------------------------------------------------- #
+# Server instructions
+# --------------------------------------------------------------------------- #
+async def _told(text: str | None, **kwargs: Any) -> MCPConnection:
+    conn = await _loaded(FakeSession(pages=[_page([_tool("t")], None)]), **kwargs)
+    conn.instructions = text
+    return conn
+
+
+async def test_each_servers_instructions_join_the_prompt_in_server_order() -> None:
+    plugin = MCP(
+        await _told("Zebra first.", prefix="zoo"),
+        await _told(None, prefix="quiet"),
+        await _told("Call me plainly.", prefix="gh", defer=True),
+        await _told("No name, still heard."),
+    )
+    inst = await plugin.setup(_ctx())
+    assert inst.instructions is not None
+    told, listed = inst.instructions.split("\n\n## Deferred MCP tools\n")
+    # The servers' own order, not their names': the prefix stays the same
+    # from run to run, and so does the provider's cache of it.
+    assert told == (
+        'Instructions from MCP server "zoo":\nZebra first.\n\n'
+        'Instructions from MCP server "gh":\nCall me plainly.\n\n'
+        "Instructions from an unnamed MCP server:\nNo name, still heard."
+    )
+    assert "gh (1 tools): gh__t" in listed
+
+
+async def test_a_server_without_instructions_adds_nothing() -> None:
+    inst = await MCP(await _told(None)).setup(_ctx())
+    assert inst.instructions is None
+
+
+# --------------------------------------------------------------------------- #
 # Real SDK round trip (CI runs this file on both mcp 1.x and 2.x)
 # --------------------------------------------------------------------------- #
 async def test_stdio_round_trip_through_the_installed_sdk() -> None:
@@ -964,6 +998,23 @@ async def test_stdio_round_trip_through_the_installed_sdk() -> None:
         assert await run_tool(tools["stub__pic"], {}, ctx) == [
             ImagePart(data=PNG, mime_type="image/png")
         ]
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ([], None),
+        (["--instructions=  Add with add.\n"], "Add with add."),
+        (["--instructions= \n "], None),
+    ],
+)
+async def test_the_handshakes_instructions_are_kept(
+    args: list[str], expected: str | None
+) -> None:
+    script = Path(__file__).with_name("mcp_stub_server.py")
+    server = MCPServerStdio(command=sys.executable, args=[str(script), *args])
+    async with server.session() as conn:
+        assert conn.instructions == expected
 
 
 async def test_a_run_outlives_a_stdio_server_that_dies_mid_call() -> None:

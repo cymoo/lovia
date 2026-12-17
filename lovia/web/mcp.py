@@ -2,7 +2,9 @@
 
 Each server is opened the same way (docs/design/coding-features.md §6):
 
-- its ``name`` prefixes its tools (``github__create_issue``);
+- its ``name`` prefixes its tools (``github__create_issue``), and heads its
+  own ``instructions`` in the prompt (core
+  :func:`~lovia.plugins.mcp.server_instructions`);
 - no retries — after a lost connection the server may already have done
   what was asked, and replaying the call inside one approved tool call
   could do it twice, past any approval;
@@ -59,6 +61,7 @@ from ..plugins.mcp import (
     MCPServerStdio,
     MCPServerStreamableHTTP,
     deferred_tools,
+    server_instructions,
 )
 from ..run_context import RunContext
 from ..tools import Tool
@@ -468,6 +471,7 @@ class SettingsMCP:
             # At once — and put together in the servers' own order, so which
             # of two tools of one name stays is not who connected first.
             conns = await asyncio.gather(*map(reach, servers))
+            told = server_instructions(c for c in conns if c is not None)
             for cfg, conn in zip(servers, conns):
                 if conn is None:
                     failed.append(cfg.name)
@@ -497,7 +501,7 @@ class SettingsMCP:
                 f"tools are missing: {', '.join(failed)}. If the user asks for "
                 "them, say the server did not connect."
             )
-        instructions = "\n\n".join(s for s in (listed, missing) if s) or None
+        instructions = "\n\n".join(s for s in (told, listed, missing) if s) or None
         return PluginInstance(
             tools=[*tools, *pair], instructions=instructions, aclose=aclose
         )

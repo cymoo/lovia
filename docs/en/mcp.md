@@ -206,9 +206,14 @@ again, and raises when the server no longer answers.
   annotates the tool `readOnlyHint` or `idempotentHint`** — both default to
   false, as [`idempotent=`](tools.md#interrupted-calls-and-idempotent)
   does. A deferred tool reached through `call_mcp_tool` is never rerun.
-- **Scope is deliberately tools-only.** MCP prompts, resource browsing,
-  sampling, roots, logging, OAuth, and subscriptions are non-goals; the
-  plugin does one thing. (The spec's 2026-07-28 revision deprecates
+- **A server's `instructions` reach the system prompt.** What a server says
+  about using it when it connects (the handshake's optional `instructions`)
+  goes in under its name — `Instructions from MCP server "web":` — in the
+  order the servers were given, deferred ones included; a server that says
+  nothing adds nothing. A live connection holds them as `conn.instructions`.
+- **Scope is deliberately tools-only** — and the instructions that go with
+  them. MCP prompts, resource browsing, sampling, roots, logging, OAuth, and
+  subscriptions are non-goals; the plugin does one thing. (The spec's 2026-07-28 revision deprecates
   sampling, roots, and logging.)
 
 ## Deferring large servers

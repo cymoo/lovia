@@ -54,6 +54,7 @@ from typing import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Iterable,
     Protocol,
     Sequence,
     cast,
@@ -356,6 +357,9 @@ class MCPConnection:
     result_renderer: ToolResultRenderer | None = None
     close_after_run: bool = False
     defer: bool = False
+    # What the server's ``initialize`` answer says about using it; ``None``
+    # when it says nothing.
+    instructions: str | None = field(default=None, init=False)
     _session: Any = field(default=None, repr=False)
     # The task the transport was entered in, and the event that lets it leave.
     _holder: "asyncio.Task[None] | None" = field(default=None, repr=False)
@@ -417,7 +421,9 @@ class MCPConnection:
                 "MCP support requires the optional 'mcp' package.",
                 hint=_MCP_INSTALL_HINT,
             ) from exc
-        opened: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        opened: asyncio.Future[tuple[Any, Any]] = (
+            asyncio.get_running_loop().create_future()
+        )
         release = asyncio.Event()
 
         # The SDK's task scopes must be left by the task that entered them,
@@ -430,14 +436,14 @@ class MCPConnection:
                 transport = await stack.enter_async_context(self.transport())
                 read, write = transport[0], transport[1]
                 session = await stack.enter_async_context(ClientSession(read, write))
-                await session.initialize()
+                info = await session.initialize()
             except BaseException:
                 # Unwound without the error, which then reaches the opener
                 # as raised rather than grouped by the SDK's task groups.
                 await stack.aclose()
                 raise
             try:
-                opened.set_result(session)
+                opened.set_result((session, info))
                 await release.wait()
             finally:
                 await stack.aclose()
@@ -455,7 +461,7 @@ class MCPConnection:
         holder = asyncio.create_task(hold(), name=f"mcp:{self.prefix or 'server'}")
         holder.add_done_callback(failed_opening)
         try:
-            session = await asyncio.shield(opened)
+            session, info = await asyncio.shield(opened)
         except BaseException:
             opened.cancel()
             holder.cancel()
@@ -464,6 +470,7 @@ class MCPConnection:
                 holder.exception()  # retrieved: the opener's own error propagates
             raise
         self._session, self._holder, self._release = session, holder, release
+        self.instructions = (getattr(info, "instructions", None) or "").strip() or None
 
     def _require_session(self) -> Any:
         if self._session is None:
@@ -808,6 +815,25 @@ def _deferred_instructions(by_server: list[tuple[str | None, list[str]]]) -> str
     return "\n".join(lines)
 
 
+def server_instructions(conns: Iterable[MCPConnection]) -> str | None:
+    """System-prompt fragment: each server's own ``instructions``, under its
+    name, in the order given — keep that order fixed (the servers' own), so
+    the cached prompt prefix stays the same from run to run. ``None`` when
+    no server has any. :class:`MCP` and the web app's Settings MCP use it
+    (not in ``__all__``)."""
+    blocks = [
+        (
+            f'Instructions from MCP server "{conn.prefix}":'
+            if conn.prefix
+            else "Instructions from an unnamed MCP server:"
+        )
+        + f"\n{conn.instructions}"
+        for conn in conns
+        if conn.instructions
+    ]
+    return "\n\n".join(blocks) or None
+
+
 def _make_search_tool(catalog: dict[str, Tool]) -> Tool:
     @tool(
         name="search_mcp_tools",
@@ -1025,6 +1051,7 @@ class MCP:
     when the run ends, while a live :class:`MCPConnection` (from
     ``async with server.session()``) is left open for its owner. Disambiguate
     overlapping tool names with ``MCPServer.name`` (which prefixes ``name__tool``).
+    Each server's own ``instructions`` join the system prompt, under its name.
 
     Example::
 
@@ -1056,6 +1083,7 @@ class MCP:
     async def setup(self, ctx: RunContext[Any]) -> PluginInstance:
         exposed: list[Tool] = []
         deferred: list[tuple[str | None, list[Tool]]] = []
+        conns: list[MCPConnection] = []
         closers: list[Callable[[], Awaitable[None]]] = []
 
         async def aclose() -> None:
@@ -1070,6 +1098,7 @@ class MCP:
                 conn = await server.open()
                 if server.close_after_run:
                     closers.append(conn.close)
+                conns.append(conn)
                 if server.defer:
                     deferred.append((conn.prefix, conn.tools()))
                 else:
@@ -1087,7 +1116,7 @@ class MCP:
                     f"{', '.join(overlap)}.",
                     hint="Set MCPServer(name=...) to prefix one server's tools.",
                 )
-            pair, instructions = deferred_tools(deferred)
+            pair, listed = deferred_tools(deferred)
         except BaseException:
             # A later server failed to open (or validation failed): the runner
             # never receives the instance, so close the connections opened so
@@ -1095,6 +1124,8 @@ class MCP:
             # leak.
             await aclose()
             raise
+        parts = (server_instructions(conns), listed)
+        instructions = "\n\n".join(p for p in parts if p) or None
         return PluginInstance(
             tools=[*exposed, *pair], instructions=instructions, aclose=aclose
         )

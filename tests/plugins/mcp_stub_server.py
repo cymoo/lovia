@@ -3,7 +3,8 @@ whichever mcp SDK major the client side runs. Tools span two pages so the
 client's pagination is exercised, and one result per kind lovia reads fields
 from (text, tool error, image). A call whose arguments say ``die`` kills
 the server; one that says ``progress`` reports progress first, and one that
-says ``wait`` answers that many seconds late."""
+says ``wait`` answers that many seconds late. Started with
+``--instructions=<text>``, its handshake answers with those instructions."""
 
 from __future__ import annotations
 
@@ -65,10 +66,17 @@ def call(name: str, args: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any
 
 def handle(method: str, params: dict[str, Any]) -> dict[str, Any] | None:
     if method == "initialize":
+        flag = "--instructions="
+        told = {
+            "instructions": arg.removeprefix(flag)
+            for arg in sys.argv[1:]
+            if arg.startswith(flag)
+        }
         return {
             "protocolVersion": params.get("protocolVersion", "2025-06-18"),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "stub", "version": "0"},
+            **told,
         }
     if method == "ping":
         return {}

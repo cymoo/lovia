@@ -409,6 +409,13 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
                 name=call.name,
                 arguments=_kept_arguments(call.arguments),
             )
+        asked = deps.elicitations.pending(sid) if deps.elicitations else []
+        if asked:
+            # An MCP server's own question, in the middle of a call it does
+            # not name: the server is who asks.
+            return WaitsOn(
+                kind="elicitation", id=asked[0].id, name=asked[0].request.server or ""
+            )
         q = deps.questions.pending(sid) if deps.questions is not None else None
         if q is None:
             return None

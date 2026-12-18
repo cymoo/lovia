@@ -37,6 +37,7 @@ from ..tracing import Tracer
 from .api import RouterDeps, build_api_router
 from ..tools.human import HumanChannel
 from .questions import QuestionRegistry
+from .elicitations import Elicitations
 from .auth import (
     generate_token,
     host_allowed,
@@ -406,6 +407,7 @@ def create_app(
     max_background_runs: int = 8,
     suspend_after: float | None = None,
     question_channel: HumanChannel | None = None,
+    elicitations: Elicitations | None = None,
     scheduler_poll: float = 1.0,
     wire_subagents: bool = True,
     ui: bool | ChatUI = True,
@@ -474,6 +476,11 @@ def create_app(
     ``POST /api/chat/answer``. ``suspend_after`` applies to them as to
     approval cards: an unanswered question suspends its run, and answering
     it later resumes the run.
+
+    ``elicitations`` shows what an agent's MCP servers ask the user in the
+    middle of a tool call as cards in the chat, answered over
+    ``POST /api/chat/elicit``: pass the :class:`~lovia.web.Elicitations` whose
+    ``ask`` the servers were given (``MCPServerStdio(..., elicitation=desk.ask)``).
 
     ``ui`` controls the bundled single-page chat UI: when ``True`` (default) the
     app also serves ``GET /`` and ``/static``; a :class:`~lovia.web.ChatUI`
@@ -634,6 +641,7 @@ def create_app(
         suspend_after=suspend_after,
         scheduler_poll=scheduler_poll,
         questions=questions,
+        elicitations=elicitations,
     )
 
     if lifespan is not None:

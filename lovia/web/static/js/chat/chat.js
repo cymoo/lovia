@@ -101,6 +101,13 @@ import {
   setTurnTimestamp,
 } from './chat-dom.js';
 import { appendUserText } from './chat-notices.js';
+import {
+  closeElicitations,
+  elicitationCallEnded,
+  initElicitationCards,
+  resolveElicitation,
+  showElicitation,
+} from './elicitation-card.js';
 import { buildApprovalCard, pauseApprovalCard, setApprovalBadge } from './approvals/chat-approvals.js';
 import {
   _staleMeterSessions,
@@ -1125,6 +1132,18 @@ function appendMcpUnavailable(/** @type {{ servers: { name: string, error: strin
 // the message actions when the registered ones change (registered here).
 initMessageFooter({ rewindTo, filesSince });
 
+// ---- What an MCP server asks mid-call: elicitation-card.js ----------------
+// Drawn at the cursor, as a question card is.
+initElicitationCards({
+  place(node) {
+    if (!store.bubble) return false;
+    appendBubbleContent(store.bubble, node);
+    closeBody();
+    scrollDown();
+    return true;
+  },
+});
+
 // A run named its user turns (the `refs` frame, just before `done`): they are
 // the last confirmed ones on screen. Stamp them and their entries, then
 // redraw the actions of every message from the first — a reply's ref is its
@@ -2070,6 +2089,7 @@ async function applyEvent({ event, data }, stream) {
       // poll/kill — may have created/edited files we can't see individually;
       // let the Files panel mark its listing as maybe stale.
       if (STALE_TOOLS.has(data.name)) store.emit('workspace-maybe-stale');
+      elicitationCallEnded();
       // The call resolved out-of-band (another tab answered, timeout,
       // cancel): freeze the interactive card to match.
       if (data.name === QUESTION_TOOL) {
@@ -2174,6 +2194,14 @@ async function applyEvent({ event, data }, stream) {
 
     case 'mcp_unavailable':
       appendMcpUnavailable(data);
+      break;
+
+    case 'elicitation':
+      showElicitation(data);
+      break;
+
+    case 'elicitation_resolved':
+      resolveElicitation(data);
       break;
 
     case 'error': {
@@ -2595,6 +2623,8 @@ function settleStream(stream, how, { sessionId, message }) {
     flushRender(true);
   }
   const end = streamEnd(stream, how);
+  // A dropped stream's run may still wait on its cards; any other end closed them.
+  if (!end.dropped) closeElicitations();
   // The next message continues a run that failed for good.
   if (end.failed && store.bubble) appendContinueRow();
   if (end.dropped && !sessionId && store.bubble && message !== undefined) {

@@ -302,6 +302,10 @@ rewrites its key in the JSON, and writing the key by hand works the same:
   `command`, `args` and `url` are shown as written, so a token belongs in
   `env` or `headers`, not in an argument or the URL's query.
 
+- **A server can ask you something mid-call.** A form to fill in or a link
+  to open shows as a [card in the chat](web-ui.md#questions-from-an-mcp-server),
+  and waits 10 minutes for an answer.
+
 MCP support comes with the `web` extra. Servers are saved in `config.json` as `mcp`.
 Background subagent tasks don't get MCP tools: no one is there to approve
 their calls.

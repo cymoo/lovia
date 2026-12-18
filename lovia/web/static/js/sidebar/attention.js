@@ -1,11 +1,12 @@
 // Runs that wait on the user: an approval card asked live, or a run suspended
-// on a card, a question or a tool's own wait (GET /api/runs' `waits_on`). The
+// on a card, a question or a tool's own wait, or asked by an MCP server in the
+// middle of a call (GET /api/runs' `waits_on`). The
 // page tells the user once per call, from whichever runs snapshot first shows
 // it — a card asked live and then suspended is one wait, not two. No DOM here,
 // so the bookkeeping is testable in node (tests/web/js).
 
 /**
- * @typedef {{ kind: 'approval' | 'question' | 'call', id: string }} WaitsOn
+ * @typedef {{ kind: 'approval' | 'question' | 'call' | 'elicitation', id: string }} WaitsOn
  * @typedef {{ session_id: string, run_id: string, waits_on?: WaitsOn | null }} AttentionRun
  */
 

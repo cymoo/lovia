@@ -43,6 +43,7 @@ try:
     from .charts import show_chart, validate_chart_option
     from .components import keep_ui_data, put_ui_data, ui_result
     from .default import default_app
+    from .elicitations import Elicitations
     from .goal import Goal
     from .html import show_html
     from .introspection import Introspection
@@ -61,6 +62,7 @@ __all__ = [
     "ChatMeta",
     "ChatStore",
     "ChatUI",
+    "Elicitations",
     "Goal",
     "Introspection",
     "RunTrigger",

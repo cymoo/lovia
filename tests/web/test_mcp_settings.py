@@ -708,7 +708,9 @@ async def test_servers_open_at_once_and_count_in_their_own_order(monkeypatch) ->
 
     events: list[str] = []
 
-    async def connect(cfg: MCPServerConfig, timeout: float) -> MCPConnection:
+    async def connect(
+        cfg: MCPServerConfig, timeout: float, elicitation: Any = None
+    ) -> MCPConnection:
         events.append(f"start {cfg.name}")
         if cfg.name == "a":  # the first is the last to answer
             await asyncio.sleep(0.2)

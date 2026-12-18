@@ -221,6 +221,7 @@ serve(create_app(agent, settings_dir="~/.my-app"))
 | `transcribe` | `None` | [语音输入](#语音输入)用的语音转文字（实验性） |
 | `suspend_after` | `None` | 审批卡片超过指定秒数无人回答时暂停运行：保留 checkpoint、释放槽位，回答卡片后续跑 |
 | `question_channel` | `None` | 构造 `ask_human` 工具时用的那个 `HumanChannel`；它的提问会以卡片形式出现在对话里（见[来自 Agent 的提问](web-ui.md#来自-agent-的提问)） |
+| `elicitations` | `None` | 你的 MCP 服务器拿到 `ask` 的那个 `Elicitations`；它们在调用中途问用户的问题会以卡片形式出现在对话里（见[下文](#来自-mcp-服务器的提问)） |
 | `max_background_runs` | `8` | 并发托管 Run；达到上限后，新请求返回 429 |
 | `scheduler_poll` | `1.0` | 检查到期[定时任务](#定时任务)的间隔秒数 |
 | `wire_subagents` | `True` | 让保持默认执行模式的 `Subagents` Plugin 的任务由服务端托管（见[后台子 Agent](web-ui.md#后台子-agent)）；`False` 时所有 Plugin 保持原样 |
@@ -300,6 +301,26 @@ serve(create_app(agent, question_channel=channel, suspend_after=60))
 ```
 
 卡片的表现见[来自 Agent 的提问](web-ui.md#来自-agent-的提问)。
+
+### 来自 MCP 服务器的提问
+
+MCP 服务器可以在工具调用中途[向用户提问](mcp.md#向用户提问的服务器)。把同一个 `Elicitations`
+的 `ask` 交给服务器，把它本身交给应用：
+
+```python
+from lovia import Agent
+from lovia.plugins.mcp import MCP, MCPServerStdio
+from lovia.web import Elicitations, create_app, serve
+
+desk = Elicitations(timeout=600)
+tests = MCPServerStdio(name="tests", command="tests-mcp", elicitation=desk.ask)
+agent = Agent(name="bot", model="<model>", plugins=[MCP(tests)])
+serve(create_app(agent, elicitations=desk))
+```
+
+`timeout` 是一个请求等多少秒，到时就告诉服务器 `cancel`；默认 `None`，一直等到它的工具调用结束。
+这里没有暂停，也不保存任何东西：没人回答的请求，时间到了或运行结束了，就结束了。
+卡片的表现见[来自 MCP 服务器的提问](web-ui.md#来自-mcp-服务器的提问)。
 
 ## 每个对话的目录和权限模式
 

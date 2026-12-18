@@ -269,6 +269,7 @@ own address and its own pages alone, as `lovia web` does
 | `transcribe` | `None` | Speech-to-text for [voice input](#voice-input) (experimental) |
 | `suspend_after` | `None` | Suspend a run whose approval card is unanswered after N seconds: it keeps its checkpoint and frees its slot, and answering the card resumes it |
 | `question_channel` | `None` | The `HumanChannel` your `ask_human` tool was built with; its questions render as cards in the chat (see [Questions from the Agent](web-ui.md#questions-from-the-agent)) |
+| `elicitations` | `None` | The `Elicitations` whose `ask` your MCP servers were given; what they ask the user mid-call renders as cards in the chat (see [below](#questions-from-an-mcp-server)) |
 | `max_background_runs` | `8` | Concurrent supervised Runs; excess starts return 429 |
 | `scheduler_poll` | `1.0` | Seconds between checks for due [schedules](#scheduling) |
 | `wire_subagents` | `True` | Run the tasks of a `Subagents` Plugin left on its default execution mode under the server's supervision (see [Background subagents](web-ui.md#background-subagents)); `False` leaves every Plugin as configured |
@@ -353,6 +354,29 @@ serve(create_app(agent, question_channel=channel, suspend_after=60))
 
 How the card behaves is in
 [Questions from the Agent](web-ui.md#questions-from-the-agent).
+
+### Questions from an MCP server
+
+An MCP server may [ask the user](mcp.md#servers-that-ask-the-user) in the
+middle of a tool call. Give the servers the `ask` of one `Elicitations` and
+the app the object itself:
+
+```python
+from lovia import Agent
+from lovia.plugins.mcp import MCP, MCPServerStdio
+from lovia.web import Elicitations, create_app, serve
+
+desk = Elicitations(timeout=600)
+tests = MCPServerStdio(name="tests", command="tests-mcp", elicitation=desk.ask)
+agent = Agent(name="bot", model="<model>", plugins=[MCP(tests)])
+serve(create_app(agent, elicitations=desk))
+```
+
+`timeout` is how many seconds a request waits before the server is told
+`cancel`; the default, `None`, waits as long as its tool call does. Nothing
+is suspended or stored: an unanswered request is over when its time or its
+run is. How the card behaves is in
+[Questions from an MCP server](web-ui.md#questions-from-an-mcp-server).
 
 ## Per-chat directories and permission modes
 

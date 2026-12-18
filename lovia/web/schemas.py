@@ -563,6 +563,17 @@ class AnswerRequest(BaseModel):
     answer: str
 
 
+class ElicitRequest(BaseModel):
+    """Answer request ``id`` of the session, which an MCP server asked in the
+    middle of a tool call (the ``elicitation`` frame)."""
+
+    session_id: str
+    id: str
+    action: Literal["accept", "decline"]
+    # The form's values, for ``accept``; a link has none.
+    content: dict[str, str | int | float | bool | list[str] | None] | None = None
+
+
 class EntryAt(BaseModel):
     """An entry of a chat's record: its run's id and its place in that run's
     entries (``Segment.entries``). It never names another entry: runs are
@@ -795,10 +806,13 @@ class ChatSessionInfo(BaseModel):
 class WaitsOn(BaseModel):
     """The call a run waits on a person for (see ``RunInfo.waits_on``)."""
 
-    kind: Literal["approval", "question", "call"]
+    kind: Literal["approval", "question", "call", "elicitation"]
     id: str
     # The call's tool and its arguments (JSON text; null when too long, as in
     # ApprovalOut): what a page says the run waits on, without the chat.
+    # An "elicitation" is an MCP server's own question, asked in the middle
+    # of a call it does not name: ``id`` is the request's and ``name`` the
+    # server's.
     name: str
     arguments: str | None = None
 

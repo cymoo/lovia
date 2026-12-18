@@ -56,6 +56,7 @@ Shared options (on either config):
 | `permission` | `"allow"` | `"ask"` / `"deny"` / `Verdict` or a predicate — judges every tool from this server through the normal [approval flow](tools.md#tool-approval) |
 | `retries` / `timeout` / `max_output_chars` / `result_renderer` | `None` | per-tool policies, applied to each converted tool ([Tools](tools.md)) |
 | `close_after_run` | `True` | close the connection when the run ends |
+| `elicitation` | `None` | who answers when the server [asks the user](#servers-that-ask-the-user) mid-call; `None` tells the server nobody can be asked |
 
 `MCP(a, b, ...)` takes any number of servers; prefixes keep their tool
 names from colliding (a clash is reported at run start like any other
@@ -215,6 +216,89 @@ again, and raises when the server no longer answers.
   them. MCP prompts, resource browsing, sampling, roots, logging, OAuth, and
   subscriptions are non-goals; the plugin does one thing. (The spec's 2026-07-28 revision deprecates
   sampling, roots, and logging.)
+
+## Servers that ask the user
+
+A tool can stop in the middle of a call and ask the person something — which
+version to test, where the resources are — before it goes on. MCP calls this
+*elicitation*. On the server it is one call; with the SDK's FastMCP:
+
+```python
+from mcp.server.fastmcp import Context, FastMCP
+from pydantic import BaseModel, Field
+
+server = FastMCP("tests")
+
+
+class Target(BaseModel):
+    version: str = Field(default="1.4.2", title="Version to test")
+    resources: str = Field(default="./assets", title="Resource path")
+
+
+@server.tool()
+async def run_tests(ctx: Context) -> str:
+    asked = await ctx.elicit("Confirm what to test.", Target)
+    if asked.action != "accept":
+        return "Not run: the user did not confirm."
+    return f"Testing {asked.data.version} with {asked.data.resources}…"
+```
+
+On the lovia side, the server's config names who answers. The handler gets
+the request and the [`RunContext`](tools.md) of the run whose call the server
+is in, and returns the answer:
+
+```python
+from lovia.plugins.mcp import MCP, Elicitation, MCPServerStdio
+
+
+async def ask(request: Elicitation, ctx):
+    if request.url:  # the server wants a link opened, not a form filled
+        print(f"[{request.server}] {request.message}\n  {request.url}")
+        return {} if input("Open it? [y/N] ") == "y" else "decline"
+    fields = (request.schema or {}).get("properties", {})
+    print(f"[{request.server}] {request.message}")
+    return {name: input(f"  {field.get('title', name)}: ") for name, field in fields.items()}
+
+
+plugin = MCP(MCPServerStdio(command="python", args=["tests_server.py"], elicitation=ask))
+```
+
+That is a terminal's version; a chat app sends the request to its own UI and
+awaits the reply. An `Elicitation` is a form — `schema` is the flat JSON
+Schema of the fields the server wants, with their `title`, `description`,
+`default` and `enum` — or, when `url` is set, a link the user opens in their
+browser (`schema` is then `None`). `server` is the config's `name`, and
+`message` the server's own words.
+
+What the handler returns, and what the server is told:
+
+| The handler | The server hears |
+| --- | --- |
+| returns a mapping — the form's values, `{}` for agreeing to open a link | `accept`, with the values |
+| returns `"decline"` | `decline`: the user said no |
+| returns `"cancel"`, raises, or returns anything else | `cancel`: no answer (a warning is logged for the last two) |
+| is still waiting when the call ends — a stop, a timeout | `cancel`; the handler is cancelled |
+| — the server asks while none of its calls is under way | `cancel`; the handler is not called |
+| — no `elicitation=` was given | nothing: the server is told at connection that nobody can be asked |
+
+A server should check that last one and fall back, say to a tool argument.
+The answer goes to the server only: neither the question nor the answer
+enters the transcript, and the model sees what the tool returns.
+
+- **The tool's `timeout` covers the person's thinking time**, and `retries`
+  sends the call — and the question — again. Leave both unset for a server
+  that asks.
+- **One question holds its connection.** While the person answers, other
+  calls to the same server get no result back; calls to other servers go on.
+- **A connection shared by runs under way at once cannot ask**: nothing says
+  which run the question is for, so it is answered `cancel` and a warning is
+  logged. Per-run connections (the default) have no such problem, and neither
+  has a `server.session()` used by one run at a time.
+- **A call refused until a link is opened** (the server's
+  `URLElicitationRequiredError`, `-32042`) shows the link through the same
+  handler. The call still ends as a tool error, which tells the model to call
+  again once the user is done, or that the user declined; the link itself
+  never reaches the model. Without a handler the error's hint says to set one.
 
 ## Deferring large servers
 

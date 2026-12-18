@@ -193,7 +193,7 @@ from lovia import (
 | `lovia.stores` | `InMemorySession`、`InMemoryCheckpointer`、`TextMatch` |
 | `lovia.context` | `NoopContextPolicy`、`ResultStore`、`FileResultStore`、`LLMSummarizer` |
 | `lovia.plugins` | `OpenAIEmbedder`、`Embedder`、`SkillsError`、`SkillNotFoundError`、`SkillMetadata`、`SubagentReport`、`SubagentMessage`、`TodoItem`、`todos_from_entries` |
-| `lovia.plugins.mcp` | `MCPServerStdio`、`MCPServerStreamableHTTP`、`MCPConnection`、`MCPToolResult`、`MCPError` |
+| `lovia.plugins.mcp` | `MCPServerStdio`、`MCPServerStreamableHTTP`、`MCPConnection`、`MCPToolResult`、`MCPError`、`Elicitation`、`ElicitationAnswer`、`ElicitationHandler` |
 | `lovia.transcript` | entry 和 delta 类型、`entry_to_dict`、`entry_from_dict`、`entries_to_messages`、`drop_dangling_tool_calls` |
 | `lovia.tools` | 内置工具及其类型 |
 | `lovia.tracing` | `Tracer`、`Span`、`ConsoleTracer`、`InMemoryTracer`、`RecordedSpan` |

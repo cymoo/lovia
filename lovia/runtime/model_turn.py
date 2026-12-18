@@ -93,14 +93,45 @@ async def stream_model_turn(
     result: ModelTurnResult,
     retry: RetryPolicy | None,
     cancel_token: CancelToken | None = None,
+    injected: int = 0,
 ) -> AsyncIterator[events.Event]:
-    """Stream one model call, yielding delta events.
+    """Stream one model call, yielding :class:`~lovia.events.ModelCallStarted`
+    and then delta events.
 
     The assembled assistant turn lands in ``result`` (an async generator
     cannot ``return`` a value, so the caller supplies the accumulator).
+    ``injected`` counts the trailing entries view injectors added.
     """
 
     model_label = getattr(provider, "model", None)
+    # The one place "this model takes no images" is enforced, whatever the
+    # provider and wherever the image came from (a message, a tool result,
+    # an injected entry): the transcript keeps it, the request doesn't.
+    if not supports_vision(provider):
+        input_entries = without_images(input_entries)
+    tools = [t.openai_schema() for t in tools_by_name.values()]
+    response_format = (
+        response_format_for(structured_output)
+        if structured_output and structured_output.use_native
+        else None
+    )
+    # Before the span, so a slow hook doesn't count as the call's latency.
+    # Copies of the lists: uncompacted, the view is the live transcript, and
+    # a listener must not change the request.
+    yield events.ModelCallStarted(
+        agent=agent,
+        turn=turn,
+        provider=provider,
+        entries=list(input_entries),
+        tools=list(tools),
+        settings=agent.settings,
+        response_format=response_format,
+        injected=injected,
+    )
+    # The last moment a stop costs nothing: one may have landed while the
+    # event was handled.
+    if cancel_token is not None:
+        cancel_token.check()
 
     text_buf: list[str] = []
     reasoning_buf: list[str] = []
@@ -113,12 +144,8 @@ async def stream_model_turn(
         async for delta in stream_with_retries(
             provider,
             input_entries,
-            tools=[t.openai_schema() for t in tools_by_name.values()] or None,
-            response_format=(
-                response_format_for(structured_output)
-                if structured_output and structured_output.use_native
-                else None
-            ),
+            tools=tools or None,
+            response_format=response_format,
             settings=agent.settings,
             retry=retry,
             cancel_token=cancel_token,
@@ -321,11 +348,6 @@ async def stream_with_retries(
     # will follow; flushed once at the start of that next attempt so each
     # real restart emits exactly one reset.
     pending_reset: _StreamReset | None = None
-    # The one place "this model takes no images" is enforced, whatever the
-    # provider and wherever the image came from (a message, a tool result,
-    # an injected entry): the transcript keeps it, the request doesn't.
-    if not supports_vision(provider):
-        input_entries = without_images(input_entries)
     attempt = 0
     while True:
         attempt += 1

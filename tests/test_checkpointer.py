@@ -931,6 +931,26 @@ def test_a_snapshot_keeps_its_compaction_notices() -> None:
     assert RunSnapshot.from_json(snap.to_json()).context_notices == notices
 
 
+def test_a_resumed_run_gets_its_notices_back_with_their_usage() -> None:
+    from dataclasses import asdict
+
+    from lovia.events import CompactionNotice
+    from lovia.runtime.loop import _snapshot_notices
+
+    spent = CompactionNotice("summary", False, usage=Usage(input_tokens=50))
+    old = {"reason": "trim", "reactive": True}  # stored before usage existed
+    snap = RunSnapshot(
+        run_id="r",
+        agent_name="a",
+        entries=[],
+        usage=Usage(),
+        turns=1,
+        context_notices=[asdict(spent), old],
+    )
+    restored = _snapshot_notices(RunSnapshot.from_json(snap.to_json()))
+    assert restored == [spent, CompactionNotice("trim", True)]
+
+
 def test_snapshot_from_dict_ignores_fields_added_later() -> None:
     # The other direction: a payload a newer lovia wrote, with fields this one
     # doesn't know — in the head, its usage, and its entries — still loads.

@@ -66,9 +66,10 @@ Three guarantees shape every consumer:
 | --- | --- | --- |
 | `TextDelta` | `delta` | a fragment of assistant text |
 | `ReasoningDelta` | `delta` | a fragment of chain-of-thought, for providers that expose it — render as collapsed/secondary text, never rely on it for behavior |
+| `ModelCallStarted` | `agent`, `turn`, `provider`, `entries`, `tools`, `settings`, `response_format`, `injected` | a model call is about to go out — [what it sends](observability.md#what-the-model-was-sent) |
 | `OutputDiscarded` | — | the turn's streamed deltas so far are void; clear what you rendered — a fresh stream follows |
 | `ModelRetrying` | `error`, `attempt`, `max_attempts`, `delay` | the model call failed transiently; per the [retry policy](retries.md), attempt `attempt + 1` follows in `delay` seconds |
-| `MessageCompleted` | `entries`, `usage`, `context_window` | one assistant turn fully assembled: the new `TranscriptEntry` values it produced, that model call's `Usage` (`input_tokens` is the prompt it sent), and the window the context policy budgeted it against (`None` when unknown) |
+| `MessageCompleted` | `entries`, `usage`, `context_window`, `finish_reason` | one assistant turn fully assembled: the new `TranscriptEntry` values it produced, that model call's `Usage` (`input_tokens` is the prompt it sent), the window the context policy budgeted it against (`None` when unknown), and why the provider ended the call (`"length"`: cut at `max_tokens`; `None` when it said nothing) |
 | `UserMessageInjected` | `content`, `turn`, `origin`, `token` | a [mailbox](cancellation.md#steering-a-live-run) message was folded in as a user turn; `origin` is [who produced it](cancellation.md#who-produced-an-input), `token` the one its `push` returned |
 | `InputRejected` | `token`, `origin`, `reason`, `turn` | an [input guardrail](guardrails.md) refused a mailbox message: it was dropped, and the run goes on. No content — `token` says which message |
 
@@ -126,9 +127,10 @@ of looking stalled. Quick compactions emit neither.
 
 `ContextCompacted.notice` is a JSON-safe `CompactionNotice` (reason,
 reactive flag, token before/after, policy-authored `detail` lines, optional
-summary, and `position`: how many of the run's own entries came before it)
-— the same object the web UI replays, in that place, when a finished session
-is reloaded.
+summary, `position`: how many of the run's own entries came before it, and
+`usage`: what the policy's own model calls spent on it, already in the run's
+total, or `None` when it made none) — the same object the web UI replays, in
+that place, when a finished session is reloaded.
 
 ## Patterns
 

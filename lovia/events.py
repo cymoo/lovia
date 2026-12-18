@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from .transcript import TranscriptEntry
 from .messages import ToolCall, Usage
+from .types import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from .agent import Agent
     from .approvals import ApprovalChannel, Verdict
     from .parts import ContentPart
+    from .providers.base import ModelSettings, Provider
     from .runtime.result import RunResult
 
 __all__ = [
@@ -40,6 +42,7 @@ __all__ = [
     "InputRejected",
     "MessageCompleted",
     "MessageEvent",
+    "ModelCallStarted",
     "ModelRetrying",
     "OutputDiscarded",
     "ReasoningDelta",
@@ -72,7 +75,8 @@ class RunEvent(Event):
 
 @dataclass
 class TurnEvent(Event):
-    """Base class for per-turn events: its lifecycle and its model call's retries."""
+    """Base class for per-turn events: its lifecycle, its model call's request
+    and retries."""
 
 
 @dataclass
@@ -159,12 +163,15 @@ class MessageCompleted(MessageEvent):
     sent — how full the context is right now. ``context_window`` is the window
     the context policy budgeted that prompt against
     (:attr:`~lovia.context.policy.ContextResult.window`), or ``None`` when none is
-    known.
+    known. ``finish_reason`` is why the provider ended the call, as it reported
+    it (``"stop"``, ``"length"`` for a ``max_tokens`` cut, ``"tool_calls"``,
+    …), or ``None`` when it reported none.
     """
 
     entries: list[TranscriptEntry]
     usage: Usage = field(default_factory=Usage)
     context_window: int | None = None
+    finish_reason: str | None = None
 
 
 @dataclass
@@ -409,6 +416,54 @@ class ToolCallFailed(ToolEvent):
 
 
 @dataclass
+class ModelCallStarted(TurnEvent):
+    """A model call is about to go out: the request, as lovia sends it.
+
+    Emitted once per request the loop builds, before its first attempt; a
+    transient retry resends the same request and emits :class:`ModelRetrying`
+    instead, while the second request a context overflow builds emits a
+    second ``ModelCallStarted``. :class:`MessageCompleted` follows when the
+    call succeeds; a call that fails or is stopped has none.
+
+    The request is lovia's own view, not the provider's wire payload: what an
+    adapter adds from its own configuration (an output cap or reasoning
+    effort given to its constructor, cache breakpoints) is not in it. Read the
+    entries and tools; don't mutate them — the entries are the objects being
+    sent. A stop requested while this event is handled ends the run before
+    the request goes out.
+    """
+
+    agent: "Agent[Any]"
+    """The agent whose model is called."""
+
+    turn: int
+    """The turn the call belongs to, as in :class:`TurnStarted`."""
+
+    provider: "Provider"
+    """The provider the call goes to (``provider.model`` names the model)."""
+
+    entries: list[TranscriptEntry]
+    """The entries sent, in order: the transcript as the context policy shaped
+    it (a system prompt, when there is one, first), with images replaced for a
+    model that takes none, then any entries view injectors added for this
+    call only."""
+
+    tools: list[JsonObject]
+    """The tool schemas offered; empty when none."""
+
+    settings: "ModelSettings"
+    """The agent's model settings the call was made with."""
+
+    response_format: JsonObject | None = None
+    """The native structured-output format requested, or ``None``."""
+
+    injected: int = 0
+    """How many trailing ``entries`` view injectors added for this call only
+    (reminders and the like), as opposed to entries of the transcript or a
+    compaction's stand-ins for them."""
+
+
+@dataclass
 class ModelRetrying(TurnEvent):
     """A model call failed transiently and will be tried again.
 
@@ -471,6 +526,8 @@ class CompactionNotice:
     fills it however it likes. ``position`` says where in the run it happened:
     how many of the run's own entries (its input included) came before it —
     what the model call it shaped produced comes after. ``None`` when unknown.
+    ``usage`` is what the policy's own model calls (a summary) spent on it —
+    already in the run's usage — or ``None`` when it made none.
     """
 
     reason: str
@@ -480,6 +537,7 @@ class CompactionNotice:
     tokens_after: int | None = None
     detail: list[str] = field(default_factory=list)
     position: int | None = None
+    usage: Usage | None = None
 
 
 @dataclass

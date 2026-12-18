@@ -64,6 +64,41 @@ The contract:
 alongside the agent's — how [Memory](memory.md) indexes each run when it
 ends.
 
+## What the model was sent
+
+To answer "why did the model do that?", hook `ModelCallStarted`: the request
+each model call is about to send, before its first attempt.
+
+```python
+@hooks.on(events.ModelCallStarted)
+def sent(ev: events.ModelCallStarted, ctx: RunContext):
+    system = ev.entries[0]  # the system prompt, when the agent has one
+    print(ev.provider.model, len(ev.entries), "entries,", len(ev.tools), "tools")
+
+
+@hooks.on(events.MessageCompleted)
+def done(ev: events.MessageCompleted, ctx: RunContext):
+    print(ev.usage, ev.finish_reason)  # "length": cut at max_tokens
+```
+
+- `entries` is the view as sent: the transcript as the
+  [context policy](context.md) shaped it, images replaced for a model that
+  takes none, then what view injectors added for this call only — the last
+  `injected` of them. Read it, don't mutate it: these are the objects going
+  out. A stop requested from the handler ends the run before the request
+  is sent.
+- One per request: a transient retry resends it (`ModelRetrying`), a context
+  overflow builds a second one (a second `ModelCallStarted`, after its
+  `ContextCompacted`). `MessageCompleted` follows a call that succeeded; a
+  call that fails or is stopped has none.
+- It is lovia's request, not the vendor's wire payload: what an adapter adds
+  from its own configuration — an output cap or reasoning effort given to
+  its constructor, cache breakpoints — is not in `settings` or `entries`.
+- A compaction's own model calls (a summary) are not model calls of the
+  run: they emit no `ModelCallStarted`. What they spent is in the run's
+  usage, and on `ContextCompacted.notice.usage` when the compaction took
+  effect.
+
 ## Tracing
 
 Hooks tell you *what happened*; spans tell you *what took how long, inside
@@ -129,8 +164,8 @@ and folded upward from sub-runs:
 
 The cache fields *subdivide* `input_tokens`, they don't add to it — cost
 formulas are `(input - cache_read) * rate_in + cache_read * rate_cached + …`.
-For per-turn deltas, hook `RunCompleted`/`TurnEnded` and diff, or read each
-model turn's own usage from the `model.done` log line.
+Each model call's own usage is on its `MessageCompleted.usage`, and a
+compaction's summary calls' on `ContextCompacted.notice.usage`.
 
 ## Sharp edges
 

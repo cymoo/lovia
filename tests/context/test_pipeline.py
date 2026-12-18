@@ -26,8 +26,11 @@ from lovia.events import (
     ContextCompacted,
     ContextCompacting,
     MessageCompleted,
+    ModelCallStarted,
+    RunCompleted,
     RunFailed,
 )
+from lovia.messages import Usage
 from lovia.transcript import ToolCallEntry, ToolResultEntry, entry_to_dict
 
 from lovia.context.tokens import TokenCounter
@@ -1241,6 +1244,58 @@ async def test_runner_reactive_compaction_recovers_from_overflow():
     assert "hello after compaction" in (result.output or "")
     # The retried prompt was actually smaller.
     assert provider.last_input_lengths[1] < provider.last_input_lengths[0]
+
+
+async def test_an_overflowed_call_and_its_retry_each_announce_their_request():
+    class Spending(FakeSummarizer):
+        async def summarize(self, entries, *, req, prior_summary=None):
+            req.usage.add(Usage(input_tokens=50, output_tokens=5))
+            return await super().summarize(
+                entries, req=req, prior_summary=prior_summary
+            )
+
+    provider = _OverflowOnceProvider()
+    agent = Agent(name="t", instructions="be brief", model=provider)
+    stream = [
+        ev
+        async for ev in Runner.stream(
+            agent,
+            "hello there",
+            context_policy=Compaction(summarizer=Spending("Compacted history.")),
+            session=await _seeded_session(),
+            session_id="s1",
+        )
+    ]
+    shown = [
+        ev for ev in stream if isinstance(ev, (ModelCallStarted, ContextCompacted))
+    ]
+    # The refused request, the compaction that answered it, the retried one —
+    # which recovered: the request event is no output that blocks the retry.
+    assert [type(ev) for ev in shown] == [
+        ModelCallStarted,
+        ContextCompacted,
+        ModelCallStarted,
+    ]
+    first, compacted, retried = shown
+    assert [len(first.entries), len(retried.entries)] == provider.last_input_lengths
+    assert first.turn == retried.turn == 1
+    # The summary's spend is on its notice, and in the run's total.
+    assert compacted.notice.reactive
+    spent = compacted.notice.usage
+    assert spent is not None and spent.input_tokens >= 50
+    assert isinstance(stream[-1], RunCompleted)
+    assert stream[-1].result.usage.input_tokens == 10 + spent.input_tokens
+
+
+async def test_a_compaction_without_model_calls_has_no_usage():
+    class Trims:
+        async def compact(self, req):
+            return ContextResult(entries=req.entries, compacted=True, reason="trim")
+
+    agent = Agent(name="t", instructions="x", model=ScriptedProvider([text("ok")]))
+    stream = Runner.stream(agent, "go", context_policy=Trims())
+    notices = [ev.notice async for ev in stream if isinstance(ev, ContextCompacted)]
+    assert len(notices) == 1 and notices[0].usage is None
 
 
 class _EnforcingProvider:

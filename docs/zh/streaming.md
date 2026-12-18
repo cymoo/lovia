@@ -62,9 +62,10 @@ result = await handle.result()
 | --- | --- | --- |
 | `TextDelta` | `delta` | assistant 文本片段 |
 | `ReasoningDelta` | `delta` | reasoning/思考片段，仅限会暴露它的 provider；适合折叠显示或弱化显示，不要依赖它做行为判断 |
+| `ModelCallStarted` | `agent`, `turn`, `provider`, `entries`, `tools`, `settings`, `response_format`, `injected` | 一次模型调用即将发出：[它发出的内容](observability.md#模型收到了什么) |
 | `OutputDiscarded` | — | 本轮已流出的 delta 作废；清掉你渲染的内容，之后会有一条新的流 |
 | `ModelRetrying` | `error`, `attempt`, `max_attempts`, `delay` | 模型调用遇到暂时性错误；按[重试策略](retries.md)，`delay` 秒后进行第 `attempt + 1` 次尝试 |
-| `MessageCompleted` | `entries`, `usage`, `context_window` | 一轮 assistant 回复已完整组装：包含它产生的新 `TranscriptEntry`、这次模型调用的 `Usage`（`input_tokens` 即它发出的提示长度），以及上下文策略为它做预算所依据的窗口（未知时为 `None`） |
+| `MessageCompleted` | `entries`, `usage`, `context_window`, `finish_reason` | 一轮 assistant 回复已完整组装：包含它产生的新 `TranscriptEntry`、这次模型调用的 `Usage`（`input_tokens` 即它发出的提示长度）、上下文策略为它做预算所依据的窗口（未知时为 `None`），以及 provider 结束这次调用的原因（`"length"`：在 `max_tokens` 处截断；provider 没说时为 `None`） |
 | `UserMessageInjected` | `content`, `turn`, `origin`, `token` | [mailbox](cancellation.md#在运行中追加指令) 消息被折入为用户消息；`origin` 是[谁产生的](cancellation.md#输入是谁产生的)，`token` 是 `push` 返回的那个 |
 | `InputRejected` | `token`, `origin`, `reason`, `turn` | [输入护栏](guardrails.md)拒绝了一条 mailbox 消息：消息被丢弃，Run 继续。不带内容，`token` 说明是哪一条 |
 
@@ -114,7 +115,8 @@ UI 最容易写错的地方：
 “正在压缩”，而不是看起来卡住。很快完成的压缩两个都不发。
 
 `ContextCompacted.notice` 是 JSON-safe 的 `CompactionNotice`（原因、是否 reactive、
-压缩前后 token、策略生成的 `detail` 行、可选 summary，以及 `position`：本次运行在它之前已有的条目数）。
+压缩前后 token、策略生成的 `detail` 行、可选 summary、`position`：本次运行在它之前已有的条目数，
+以及 `usage`：策略自己调模型（摘要）为它花掉的用量，已计入运行总用量；没有调模型时为 `None`）。
 Web UI 重新加载已完成 session 时，在同一位置回放的也是同一个对象。
 
 ## 常见模式

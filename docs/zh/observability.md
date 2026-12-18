@@ -57,6 +57,32 @@ agent = Agent(..., hooks=hooks)
 [插件](plugins.md)也可以贡献自己的 `AgentHooks`，和 agent 自己的 hooks 一起派发。[Memory](memory.md)
 就是这样在运行结束时把这次运行建入索引。
 
+## 模型收到了什么
+
+要回答“模型为什么这么做”，就 hook `ModelCallStarted`：每次模型调用即将发出的请求，在第一次尝试之前。
+
+```python
+@hooks.on(events.ModelCallStarted)
+def sent(ev: events.ModelCallStarted, ctx: RunContext):
+    system = ev.entries[0]  # agent 有系统提示时，它在最前
+    print(ev.provider.model, len(ev.entries), "entries,", len(ev.tools), "tools")
+
+
+@hooks.on(events.MessageCompleted)
+def done(ev: events.MessageCompleted, ctx: RunContext):
+    print(ev.usage, ev.finish_reason)  # "length"：在 max_tokens 处截断
+```
+
+- `entries` 就是实际发出的视图：经[上下文策略](context.md)整理后的 transcript，对不接受图片的模型已把图片替换掉，
+  最后是 view injector 只为这次调用加的条目，即末尾的 `injected` 条。只读，不要修改：它们就是要发出去的对象。在 handler 里请求停止，运行会在请求发出前结束。
+- 每个请求一次：暂时性重试重发同一个请求（`ModelRetrying`），上下文溢出会构建第二个请求
+  （在它的 `ContextCompacted` 之后再发一次 `ModelCallStarted`）。调用成功后接着 `MessageCompleted`；
+  失败或被停止的调用没有。
+- 这是 lovia 的请求，不是厂商的线上报文：adapter 从自身配置加上的东西（构造时给的输出上限或推理强度、
+  缓存断点）不在 `settings` 或 `entries` 里。
+- 压缩自己的模型调用（摘要）不是这次运行的模型调用，不发 `ModelCallStarted`；它花掉的用量计入运行总用量，
+  压缩生效时也在 `ContextCompacted.notice.usage` 上。
+
 ## 链路追踪
 
 hooks 告诉你**发生了什么**；span 告诉你**什么花了多久，处在哪个嵌套范围里**。`Tracer` protocol
@@ -114,8 +140,8 @@ enable_logging("DEBUG", color=False)  # 更多细节，无 ANSI
 | `total_tokens` | input + output |
 
 cache 字段是对 `input_tokens` 的**细分**，不额外相加。成本公式应类似
-`(input - cache_read) * rate_in + cache_read * rate_cached + …`。要看每轮增量，可以在
-`RunCompleted`/`TurnEnded` hook 里做 diff，或从 `model.done` 日志行读取每轮模型调用自己的 usage。
+`(input - cache_read) * rate_in + cache_read * rate_cached + …`。每次模型调用自己的用量在它的
+`MessageCompleted.usage` 上，压缩时摘要调用的用量在 `ContextCompacted.notice.usage` 上。
 
 ## 使用建议
 

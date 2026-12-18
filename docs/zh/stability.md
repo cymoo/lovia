@@ -29,7 +29,7 @@
 | `lovia.web` | 仅 Python API |
 
 承诺一个类，指的是文档里写到的构造参数、方法和字段；它的其他公开成员不在承诺范围内。给 dataclass、
-HTTP 响应或 SSE 帧新增字段不算破坏性改动。有三个类的成员远多于承诺的部分：
+HTTP 响应或 SSE 帧新增字段不算破坏性改动，`lovia.events` 新增事件类型也不算：不处理的事件跳过即可。有三个类的成员远多于承诺的部分：
 
 - `ChatStore`：`sqlite()`、`in_memory()`、构造函数、`get`、`list`、`search`、`delete`、
   `upsert`、`list_schedules` 和 `get_ui_data`。

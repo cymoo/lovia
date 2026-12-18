@@ -109,6 +109,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `ui_data_not_found` | 404 | 本聊天中没有该 ref 对应的组件数据 |
 | `approval_not_found` | 404 | 没有匹配的待审批请求 |
 | `question_not_found` | 404 | 没有匹配的待回答 `ask_human` 问题 |
+| `elicitation_not_found` | 404 | 这个对话里没有这个 id 的 MCP 服务器请求在等（已回答、已超时，或运行已停止） |
 | `process_not_found` | 404 | 后台进程不存在 |
 | `run_not_found` | 404 | 没有可取消或可重连的 Run |
 | `feature_unavailable` | 404 / 501 | 服务端或 Agent 不具备该功能（工作区、Memory、checkpointer、提问通道或 `rewind`） |
@@ -159,11 +160,12 @@ API 路由抛出的错误都使用同一种响应体：
 | `POST /api/chat/stream` | **SSE**：启动 Run，或连接到 Session 中正在执行的 Run（新消息会作为追加指令注入）。对话的上一个 Run 被中断时（达到上限、出错或服务关闭），消息会让那个 Run 接着运行：在下一轮读到这条消息，各项上限从此处重新计算；`POST /api/chat` 也是如此 |
 | `POST /api/chat/reconnect?session_id=` | **SSE**：重新连接，或从 Checkpoint 恢复中断的 Run |
 | `POST /api/chat/approve` | 处理未决审批：`{session_id, call_id, decision, remember?, scopes?, reason?}` → `{ok, remembered, resumed}`。回答一个因这条请求而暂停的运行（`suspended`）时，会带着回答把它续跑起来，此时没有客户端连着（`resumed: true`）：用 `POST /api/chat/reconnect` 接上。`POST /api/chat/answer` 对暂停中的 `ask_human` 问题也是如此（返回 `{ok, resumed}`）。`remember`（仅允许时）同时为这条请求自己的每个 `scopes` 在本对话各记一条“总是允许”——传了 `scopes` 时只记其中列出的，只能缩小、不能扩大（列出请求没有的范围 → `400 invalid_request`，本次不做任何决定）；`reason`（仅拒绝时）会传给模型。授权先落库再唤醒运行，同范围的下一条调用不会在此期间再问；一个都没选、请求没有 scopes 或保存失败时 `remembered` 为 false（本次允许照常生效） |
+| `POST /api/chat/elicit` | 回答 MCP 服务器在工具调用中途向对话用户提的问题（`elicitation` 帧）：`{session_id, id, action, content?}` → `{ok}`。`action` 是 `accept` 或 `decline`；`content` 是接受表单时按属性名给出的值（字符串、数字、布尔值、字符串列表），链接不带。服务端不按表单的 schema 校验，那是 MCP 服务器的事。请求已不在等时返回 `404 elicitation_not_found`；应用没有传 `elicitations=` 时返回 `404 feature_unavailable` |
 | `POST /api/chat/cancel?session_id=` | 取消正在执行的 Run（保留已完成的 Turn） |
 | `POST /api/chat/inject` / `uninject` | 为正在执行的 Run 排队或撤回[追加指令](cancellation.md#在运行中追加指令)。`inject` 返回 `{accepted, id}`；`accepted` 只表示已排队，之后 Run 的 `user_injected` 或 `input_rejected` 帧会带着这个 `id` 说明结果。想在收到回应之前就知道 `id`，可以自己传一个（唯一的字符串）。`uninject` 接收 `{session_id, id}`，是 **UI 内部接口**（不属于[稳定 API](stability.md)） |
 | `POST /api/chat/send_now` | **UI 内部接口**（不属于[稳定 API](stability.md)）：让正在执行的 Run 马上读到等待中的插话，而不是等进行中的工具调用结束：`{session_id, run_id, id}`（`id` 是一条等待中插话的）→ `{accepted}`。进行中的调用会被中断，各自以一个说明"有新消息到达"的错误 `tool_result` 结束；正在等批准卡片、或者发卡之前正在等 Agent 的 `approval_handler` [审核](web-ui.md#审批)的调用，会被拒绝。`run_id` 不是这个对话正在执行的 Run（或是子任务的）、或插话已被读到或撤回时，返回 `accepted: false` |
 | `GET /api/sessions?q=&limit=&offset=&per_workspace=&archived=` | 列出或搜索对话（置顶优先，支持分页）。`per_workspace=N`（**UI 内部接口**，不属于[稳定 API](stability.md)）改为按目录分页：全部置顶对话，加上每个目录最近的 `N` 个，对话多的目录不会把别的目录挤出去（没有目录的对话全部返回）。默认不含已归档的对话；`archived=true` 改为只列已归档的，搜索（`q`）两者都包含，每行的 `archived` 标明是哪一种。搜索结果先列标题含 `q` 的对话，再列用户或助手说过它的对话，后者带 `snippet`，即所说内容的片段，以及说这句话的条目 `entry`：`{run, index}`，即所在运行的 id 和它在该运行条目中的位置，可直接交给 [`openChat(id, { entry })`](web-extensions.md#打开到某条消息)（标题命中时两者都为 `null`）；`limit` 和 `offset` 把两部分当作一个列表分页。`DELETE` 清空全部对话 |
-| `GET /api/runs` | 正在运行的服务端托管任务，以及因审批而暂停的任务（`status: "waiting"`，不占运行槽位）。`run_id` 与该 Run 的生命周期事件和运行记录一致，自动续跑和恢复后都不变。`pending_approval` 是状态为 `blocked_on_approval` 或 `waiting` 的运行正在等待的请求，结构与它的 `approval_required` 帧相同（否则为 `null`）——页面可以在那个运行的对话之外提供审批，web UI 就这样在对话里显示子任务的审批；用该运行的 `session_id` 调 `POST /api/chat/approve` 回答。`waits_on`（`{kind, id, name, arguments}`，否则为 `null`）说明运行在等人做什么——`approval` 审批卡片、ask_human 的 `question`，或其他工具的等待（`call`）——以及对应的调用：它的 id、工具名和 JSON 参数文本（超过 4 KB 时为 `null`，和对话详情里的 `approvals` 一样）。页面据此提醒用户，每个调用提醒一次，不必去读对话。`step`（`{name, args}`，两次调用之间为 `null`）是正在执行的工具调用，只带简短的标量参数，够显示一行 |
+| `GET /api/runs` | 正在运行的服务端托管任务，以及因审批而暂停的任务（`status: "waiting"`，不占运行槽位）。`run_id` 与该 Run 的生命周期事件和运行记录一致，自动续跑和恢复后都不变。`pending_approval` 是状态为 `blocked_on_approval` 或 `waiting` 的运行正在等待的请求，结构与它的 `approval_required` 帧相同（否则为 `null`）——页面可以在那个运行的对话之外提供审批，web UI 就这样在对话里显示子任务的审批；用该运行的 `session_id` 调 `POST /api/chat/approve` 回答。`waits_on`（`{kind, id, name, arguments}`，否则为 `null`）说明运行在等人做什么——`approval` 审批卡片、ask_human 的 `question`，或其他工具的等待（`call`）——以及对应的调用：它的 id、工具名和 JSON 参数文本（超过 4 KB 时为 `null`，和对话详情里的 `approvals` 一样）。`elicitation` 是 MCP 服务器自己在调用中途提的问题，不对应某个调用：`id` 是 `elicitation` 帧的 id，`name` 是服务器名，`arguments` 为 `null`。页面据此提醒用户，每个调用提醒一次，不必去读对话。`step`（`{name, args}`，两次调用之间为 `null`）是正在执行的工具调用，只带简短的标量参数，够显示一行 |
 | `GET /api/sessions?parent={id}` | 对话的子任务。每行另有 `spawn_id`（它的 `spawn_subagent` 调用的 `tool_result` 里的 `task`）、`last_run_status`，以及 `last_run_seconds` 和 `last_run_ended_at`（最近一次运行结束后的耗时和结束时间） |
 | `GET /api/sessions?ids={id},{id},…` | 这些对话的行，按请求的顺序返回，形状与列表相同：子任务对话（带 `parent_id` 和它的 `last_run_*`）和已归档的对话也照样返回。没有对应对话的 id 不出现在结果里，即该对话已删除。最多 100 个 id；与 `q` 或 `parent` 同时给出时返回 400，分页参数和 `archived` 不起作用 |
 | `GET /api/sessions/{id}/summary` | **UI 内部接口**（不属于[稳定 API](stability.md)）：对话的摘要，即不带 transcript 的子任务详情 → `{prompt, step, report, error}`：最初的任务说明、正在执行的工具调用、没有运行时的最后回答，以及最近一次运行失败的原因（一个[运行错误](#运行错误)，否则为 `null`）。404 `session_not_found` |
@@ -255,7 +257,7 @@ API 路由抛出的错误都使用同一种响应体：
 | --- | --- |
 | `run_started` | `{session_id, run_id, agent, source}` |
 | `run_finished` | `{session_id, run_id, status, error, source}`：`error` 是一个[运行错误](#运行错误)，Run 正常完成或暂停等待时为 `null`。事件发出时，该 Run 的[运行记录](#运行记录)已经写入 |
-| `run_status` | `{session_id, run_id, status}`：运行开始（`blocked_on_approval`）或结束（`running`）等待审批，或者开始、结束等待 `ask_human` 的问题（此时 `status` 仍是 `running`）；请求本身和 `waits_on` 见 `GET /api/runs` |
+| `run_status` | `{session_id, run_id, status}`：运行开始（`blocked_on_approval`）或结束（`running`）等待审批，或者开始、结束等待 `ask_human` 的问题或 MCP 服务器的提问（此时 `status` 仍是 `running`）；请求本身和 `waits_on` 见 `GET /api/runs` |
 | `session_created` | `{session_id, agent, title, workspace_root?}`——agent 把对话开在另一个目录时（`start_session(workspace=)`）带 `workspace_root`，这个目录可能还不在文件夹列表里 |
 | `session_retitled` | `{session_id, title}`：标题被清空后 `title` 为 `null` |
 | `session_updated` | `{session_id, pinned, archived}`：对话被置顶、取消置顶、归档或取消归档 |
@@ -368,6 +370,8 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 | `refs` | `{refs, entries}`：刚结束的 Run 中各条用户消息的 `ref`，按顺序排列；`entries` 与之一一对应：`{question, answer}`，即这条消息和它的回复中第一条回答的 `{run, index}`（没有回答时为 `null`），与刷新后 `at.first` 给出的位置相同；在 `done` 之前发送。未配置 checkpointer 时不发送；Run 中含有流里从未显示过的用户条目（结构化输出的修复提示）时也不发送，下次加载对话时会补上 |
 | `timing` | `{finished_at, duration}`：刚结束的 Run 在其 segment 中记录的完成时间（epoch 秒）和用时（秒），实时显示因此与刷新后一致；在 `done` 之前发送。segment 未记录用时时不发送 |
 | `mcp_unavailable` | `{servers}`，即 `[{name, error}]`：Run 开始时没连上的“设置 → MCP”服务器；Run 不带它们的工具继续。只在实时流中发送，刷新后不重放 |
+| `elicitation` | `{id, server, message, schema, url, timeout, expires_at}`——[MCP 服务器在工具调用中途问用户](mcp.md#向用户提问的服务器) → 用 `POST /api/chat/elicit` 回答。`server` 是它的名字（没有时为 `null`），`message` 是它的原话，纯文本。两种情况二选一：`schema` 是要填的表单（MCP 的扁平 JSON Schema；没有 `properties` 就是一次确认），`url` 为 `null`；或者 `url` 是请用户打开的 `http(s)` 链接，`schema` 为 `null`。`timeout` 是它等多少秒，`expires_at`（epoch 秒）是到期时间；一直等到调用结束时两者都是 `null`。Run 还在时 `/api/chat/reconnect` 会重放它；它不进 transcript |
+| `elicitation_resolved` | `{id, action, cause}`——请求 `id` 已有结果：`action` 是告诉 MCP 服务器的回答（`accept`、`decline` 或 `cancel`），`cause` 是 `user`（任一标签页回答）、`timeout`（没人及时回答）或 `cancel`（调用先结束了：运行被停止）。不带任何值：用户填的内容只交给服务器。停止运行的那个客户端要自己关掉卡片，它的流在这一帧之前就结束了 |
 | `done` | `{output, usage, direct?}`：Run 成功结束。`direct`（只会是 `true`）：`output` 是这次运行最后一个工具结果，来自 [`return_direct`](tools.md#结果直接作为回答return_direct) 工具，页面把它画成回答 |
 
 `error` 事件的 `code` 标明错误类别；`status_code` 和 `retryable` 来自 Provider 错误，

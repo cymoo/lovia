@@ -179,6 +179,12 @@ export const api = {
       headers: JSON_HEADERS,
       body: JSON.stringify(body),
     }),
+  elicit: (body) =>
+    request('/api/chat/elicit', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }),
   // Rejects when the stop didn't land; a run that already ended (404
   // run_not_found) has nothing left to stop, so it resolves, with `ended`.
   cancel: (sessionId) =>

@@ -55,7 +55,9 @@ from ..workspaces import (
 if TYPE_CHECKING:
     from ..config import ConfigRuntime
     from ..config.models import ModelRuntime
+    from ..elicitations import Elicitations
     from ..questions import QuestionRegistry
+    from ..sse import ElicitationAsked, ElicitationResolved
     from ..run_deps import RunDepsFn
     from ..supervisor import EventHub, RunSupervisor
     from ..update import UpdateCheck
@@ -119,6 +121,9 @@ class RouterDeps:
     # channel and ``POST /api/chat/answer`` 404s). Built by ``create_app``
     # when a ``question_channel`` is supplied.
     questions: "QuestionRegistry | None" = None
+    # What MCP servers ask the user mid-call (None = the app shows no such
+    # cards and ``POST /api/chat/elicit`` 404s).
+    elicitations: "Elicitations | None" = None
     # Chat-scoped workspace sessions (one per web session id), so background
     # processes survive across a chat's runs instead of dying at each run's
     # end. Bound by the supervisor at run start; closed on chat deletion and
@@ -290,6 +295,8 @@ class RouterDeps:
         if self.questions is not None:
             self.questions.on_change = self._question_changed
             self.questions.start()
+        if self.elicitations is not None:
+            self.elicitations.publish = self._elicitation
         try:
             yield
         finally:
@@ -712,6 +719,17 @@ class RouterDeps:
                     session_id=session_id, run_id=ctrl.record_id, status=ctrl.status
                 ),
             )
+
+    def _elicitation(
+        self, session_id: str, frame: "ElicitationAsked | ElicitationResolved"
+    ) -> None:
+        """An MCP server's question to the user opened or closed: its frame
+        goes to the chat's run, and pages hear that what the run waits on
+        changed (``run_status``), as for a question."""
+        ctrl = self.supervisor.get(session_id)
+        if ctrl is not None:
+            ctrl.announce(frame)
+        self._question_changed(session_id)
 
     def emit_workspace(self, meta: ChatMeta) -> None:
         """Announce a chat's binding (``session_workspace_changed``)."""

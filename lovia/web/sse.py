@@ -334,6 +334,50 @@ class MCPUnavailable:
     servers: list[tuple[str, str]]
 
 
+class ElicitationData(TypedDict):
+    id: str
+    # The MCP server's name in the configuration; null when it has none.
+    server: str | None
+    message: str
+    # The form's flat JSON Schema; null when ``url`` is what is asked.
+    schema: dict[str, Any] | None
+    url: str | None
+    # Seconds an unanswered one waits, and when that ends (epoch seconds);
+    # both null when it waits as long as its call does.
+    timeout: float | None
+    expires_at: float | None
+
+
+class ElicitationResolvedData(TypedDict):
+    id: str
+    action: Literal["accept", "decline", "cancel"]
+    cause: Literal["user", "timeout", "cancel"]
+
+
+@dataclass(frozen=True)
+class ElicitationAsked:
+    """An MCP server asks the user for input in the middle of a tool call
+    (:mod:`lovia.web.elicitations`): a form to fill, or a link to open."""
+
+    id: str
+    server: str | None
+    message: str
+    schema: JsonObject | None
+    url: str | None
+    timeout: float | None
+    expires_at: float | None
+
+
+@dataclass(frozen=True)
+class ElicitationResolved:
+    """How an :class:`ElicitationAsked` ended. No values: what the user
+    filled in goes to the server only, never into a replay."""
+
+    id: str
+    action: Literal["accept", "decline", "cancel"]
+    cause: Literal["user", "timeout", "cancel"]
+
+
 #: What the supervisor publishes besides the run's own events.
 LegFrame = (
     UserTurnRefs
@@ -342,6 +386,8 @@ LegFrame = (
     | ApprovalResolved
     | Suspended
     | MCPUnavailable
+    | ElicitationAsked
+    | ElicitationResolved
 )
 
 
@@ -369,6 +415,8 @@ CHAT_EVENTS: dict[str, type] = {
     "refs": RefsData,
     "timing": TimingData,
     "mcp_unavailable": MCPUnavailableData,
+    "elicitation": ElicitationData,
+    "elicitation_resolved": ElicitationResolvedData,
     "done": DoneData,
 }
 
@@ -658,6 +706,10 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
                 servers=[{"name": n, "error": e} for n, e in ev.servers]
             ),
         )
+    if isinstance(ev, ElicitationAsked):
+        return frame("elicitation", cast(ElicitationData, asdict(ev)))
+    if isinstance(ev, ElicitationResolved):
+        return frame("elicitation_resolved", cast(ElicitationResolvedData, asdict(ev)))
     if isinstance(ev, events.TextDelta):
         return frame("text_delta", DeltaData(delta=ev.delta))
     if isinstance(ev, events.ReasoningDelta):

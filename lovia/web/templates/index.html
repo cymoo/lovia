@@ -310,6 +310,21 @@
   </div>
 </template>
 
+<template id="tmpl-elicitation">
+  <form class="lv-question lv-elicit">
+    <div class="lv-question-head"><span class="lv-elicit-title"></span></div>
+    <div class="lv-question-text"></div>
+    <div class="lv-elicit-url" hidden></div>
+    <div class="lv-elicit-warn" hidden></div>
+    <div class="lv-elicit-fields"></div>
+    <div class="lv-elicit-actions">
+      <span class="lv-elicit-note"></span>
+      <button type="button" class="lv-btn lv-btn-ghost lv-btn-sm lv-elicit-decline">Decline</button>
+      <button type="submit" class="lv-btn lv-btn-primary lv-btn-sm lv-elicit-submit">Submit</button>
+    </div>
+  </form>
+</template>
+
 <template id="tmpl-copy-btn">
   <button type="button" class="lv-btn-copy" title="Copy as Markdown" aria-label="Copy message">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

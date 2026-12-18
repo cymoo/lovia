@@ -29,12 +29,14 @@ from ..attachments import user_content
 from ..errors import WebError, task_chat_read_only
 from ..run_deps import RunTrigger, build_run_deps
 from ...approvals import Approval
+from ...plugins.mcp import ElicitationAnswer
 from ..schemas import (
     AnswerRequest,
     ApprovalRequest,
     ApprovalResponse,
     ChatRequest,
     ChatResponse,
+    ElicitRequest,
     InjectCancelRequest,
     SendNowRequest,
     InjectRequest,
@@ -660,6 +662,23 @@ def build_chat_router(deps: RouterDeps) -> APIRouter:
             if resumed is not None:
                 return {"ok": True, "resumed": True}
         raise WebError(404, "question_not_found", "no pending question matches")
+
+    @router.post("/api/chat/elicit")
+    async def answer_elicitation(req: ElicitRequest) -> dict[str, bool]:
+        """Answer what an MCP server asked the session's user mid-call.
+
+        404 when the app shows no such cards, or when the request no longer
+        waits (answered from another tab, timed out, its run stopped): the
+        ``elicitation_resolved`` frame says which.
+        """
+        if deps.elicitations is None:
+            raise WebError(404, "feature_unavailable", "no elicitations")
+        answer: ElicitationAnswer = "decline"
+        if req.action == "accept":
+            answer = req.content or {}
+        if not deps.elicitations.resolve(req.session_id, req.id, answer):
+            raise WebError(404, "elicitation_not_found", "no such request waits")
+        return {"ok": True}
 
     @router.post("/api/chat/cancel")
     async def cancel_stream(session_id: str = Query(...)) -> dict[str, bool]:

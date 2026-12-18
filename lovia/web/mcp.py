@@ -56,6 +56,7 @@ from ..exceptions import UserError
 from ..http_config import proxy_note, resolve_trust_env
 from ..plugins.base import PluginInstance
 from ..plugins.mcp import (
+    ElicitationHandler,
     MCPConnection,
     MCPServer,
     MCPServerStdio,
@@ -122,6 +123,9 @@ class MCPBook:
 
     unavailable: Unavailable | None = None
     idle: float | None = None
+    # Who answers when a server asks the user in the middle of a call
+    # (:mod:`lovia.web.elicitations`); None: servers are told nobody can.
+    elicitation: ElicitationHandler | None = None
     _status: dict[str, tuple[MCPServerConfig, MCPStatus]] = field(default_factory=dict)
     # chat -> server name -> (the server as it was connected, its connection)
     _kept: dict[str, _Kept] = field(default_factory=dict)
@@ -177,7 +181,9 @@ def _as_connected(cfg: MCPServerConfig) -> MCPServerConfig:
     return cfg.model_copy(update={"enabled": True, "defer": False})
 
 
-def server_for(cfg: MCPServerConfig) -> MCPServer:
+def server_for(
+    cfg: MCPServerConfig, elicitation: ElicitationHandler | None = None
+) -> MCPServer:
     """The core server for one entry, opened the way every one is."""
     if cfg.command is not None:
         return MCPServerStdio(
@@ -188,6 +194,7 @@ def server_for(cfg: MCPServerConfig) -> MCPServer:
             cwd=cfg.cwd,
             retries=0,
             permission="ask",
+            elicitation=elicitation,
         )
     assert cfg.url is not None  # one of the two, by validation
     return MCPServerStreamableHTTP(
@@ -197,6 +204,7 @@ def server_for(cfg: MCPServerConfig) -> MCPServer:
         trust_env=cfg.trust_env,
         retries=0,
         permission="ask",
+        elicitation=elicitation,
     )
 
 
@@ -230,11 +238,13 @@ async def deadline(seconds: float) -> AsyncIterator[None]:
 
 
 async def connect(
-    cfg: MCPServerConfig, timeout: float = CONNECT_TIMEOUT
+    cfg: MCPServerConfig,
+    timeout: float = CONNECT_TIMEOUT,
+    elicitation: ElicitationHandler | None = None,
 ) -> MCPConnection:
     """Open ``cfg`` and list its tools, within ``timeout`` seconds."""
     async with deadline(timeout):
-        return await server_for(cfg).open()
+        return await server_for(cfg, elicitation).open()
 
 
 def describe(
@@ -407,7 +417,10 @@ class SettingsMCP:
         return [*mine, *(s for s in on if s.name not in named)]
 
     async def _connection(
-        self, cfg: MCPServerConfig, kept: _Kept | None
+        self,
+        cfg: MCPServerConfig,
+        kept: _Kept | None,
+        elicitation: ElicitationHandler | None,
     ) -> MCPConnection:
         """``cfg``'s connection: the one in ``kept`` if it still answers,
         else a new one, which goes there."""
@@ -422,7 +435,7 @@ class SettingsMCP:
                 del kept[cfg.name]
                 await _close([conn])
         # The System proxy as it is now; a kept connection stays on its own.
-        conn = await connect(cfg, self.timeout)
+        conn = await connect(cfg, self.timeout, elicitation)
         if kept is not None:
             kept[cfg.name] = (_as_connected(cfg), conn)
         return conn
@@ -439,6 +452,9 @@ class SettingsMCP:
         chat = ctx.session_id if book.idle is not None and not is_task_run() else None
         kept = book._resume(chat) if chat is not None else None
         mine: list[MCPConnection] = []  # this run's own, when none are kept
+        # A background task has nobody watching it to answer: its servers are
+        # told so as they connect, and fall back by themselves.
+        asks = None if is_task_run() else book.elicitation
 
         async def aclose() -> None:
             if chat is not None:
@@ -448,7 +464,7 @@ class SettingsMCP:
 
         async def reach(cfg: MCPServerConfig) -> MCPConnection | None:
             try:
-                conn = await self._connection(cfg, kept)
+                conn = await self._connection(cfg, kept, asks)
             except Exception as exc:  # noqa: BLE001 — skipped, and said so
                 why = describe(exc, self.timeout, cfg)
                 log.warning("MCP server %s unavailable: %s", cfg.name, why)

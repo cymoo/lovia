@@ -27,6 +27,7 @@ from . import config as webconfig
 from .app import Lifespan, _around, create_app
 from .builder import Customize, Deployment
 from .config.skills import ExtensionSkills
+from .elicitations import Elicitations
 from .originals import originals_root, sweeping
 from .run_deps import RunDepsFn
 from .store import ChatStore
@@ -38,6 +39,12 @@ from .workspaces import WorkspaceSwitch
 # resumes the run. Someone watching answers within a minute; anyone else
 # answers whenever.
 SUSPEND_AFTER = 60
+
+# What an MCP server asks in the middle of a call waits this long for its
+# answer. Longer than a suspension's minute because it is lost afterwards,
+# not kept: long enough to go and look a path up, short enough that a run
+# nobody watches gives its slot back.
+ELICITATION_TIMEOUT = 600
 
 
 def _keep_awake(runtime: webconfig.ConfigRuntime) -> Lifespan:
@@ -147,11 +154,13 @@ def default_app(
         originals=originals_root(store) if originals else None,
     )
     question_channel = HumanChannel()
+    elicitations = Elicitations(timeout=ELICITATION_TIMEOUT)
     runtime = webconfig.ConfigRuntime(
         deployment=deployment,
         loaded=loaded,
         store=store,
         question_channel=question_channel,
+        elicitations=elicitations,
         customize=customize,
         extension_skills=extension_skills,
     )
@@ -196,6 +205,7 @@ def default_app(
         title_model=aux_model,
         suspend_after=SUSPEND_AFTER,
         question_channel=question_channel,
+        elicitations=elicitations,
         ui=ui,
         cors_origins=cors_origins,
         lifespan=lifespan,

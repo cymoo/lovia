@@ -61,6 +61,7 @@ ErrorCode = Literal[
     "ui_data_not_found",
     "approval_not_found",
     "question_not_found",
+    "elicitation_not_found",
     "process_not_found",
     "run_not_found",
     "feature_unavailable",

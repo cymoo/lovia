@@ -83,6 +83,8 @@ from .sse import (
     LegFrame,
     run_error_data,
     LegTiming,
+    ElicitationAsked,
+    ElicitationResolved,
     MCPUnavailable,
     SnapshotData,
     Suspended,
@@ -1261,9 +1263,11 @@ class RunController:
         self.in_flight_buffer.append(frame)
         self.hub.publish(frame)
 
-    def announce(self, frame: MCPUnavailable) -> None:
+    def announce(
+        self, frame: MCPUnavailable | ElicitationAsked | ElicitationResolved
+    ) -> None:
         """A frame from outside the run's events — a plugin saying something
-        to the chat as the run starts — sent and kept like the run's own."""
+        to the chat while the run goes on — sent and kept like the run's own."""
         self._publish_frame(frame)
 
     def _publish_refs(self, entries: list[TranscriptEntry]) -> None:

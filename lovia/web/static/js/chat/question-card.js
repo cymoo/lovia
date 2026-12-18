@@ -78,7 +78,10 @@ const submitters = new WeakMap();
  * @returns {Promise<AnswerOutcome | 'none'>}
  */
 export async function answerOpenQuestion(text) {
-  const open = document.querySelectorAll('#transcript .lv-question:not(.lv-resolved)');
+  // Not an MCP server's card (elicitation-card.js), which shares the frame.
+  const open = document.querySelectorAll(
+    '#transcript .lv-question:not(.lv-resolved):not(.lv-elicit)',
+  );
   const submit = open.length ? submitters.get(open[open.length - 1]) : undefined;
   return submit ? submit(text) : 'none';
 }

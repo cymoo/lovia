@@ -33,6 +33,7 @@ from .storage import LoadedConfig
 if TYPE_CHECKING:
     from ..api.deps import RouterDeps
     from ..builder import Customize, Deployment
+    from ..elicitations import Elicitations
     from ..originals import FileOriginals
     from ..store import ChatStore
 
@@ -67,6 +68,7 @@ class ConfigRuntime:
         loaded: LoadedConfig,
         store: "ChatStore",
         question_channel: HumanChannel | None = None,
+        elicitations: "Elicitations | None" = None,
         customize: "Customize | None" = None,
         extension_skills: Sequence[ExtensionSkills] = (),
     ) -> None:
@@ -99,7 +101,11 @@ class ConfigRuntime:
         from ..mcp import IDLE_CLOSE, MCPBook
         from ..project_mcp import ProjectMCP
 
-        self.mcp = MCPBook(unavailable=self._mcp_unavailable, idle=IDLE_CLOSE)
+        self.mcp = MCPBook(
+            unavailable=self._mcp_unavailable,
+            idle=IDLE_CLOSE,
+            elicitation=None if elicitations is None else elicitations.ask,
+        )
         # The files' earlier versions, when the deployment keeps them: one
         # plugin across ``apply``, as its store's locks must be one.
         self.originals: FileOriginals | None = None

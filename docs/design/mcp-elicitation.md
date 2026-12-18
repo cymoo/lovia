@@ -1,6 +1,6 @@
 # MCP elicitation：工具调用中途向人要输入
 
-> 状态：PR 1（core）已实施，分支 `feat/mcp-elicitation`；PR 2（web）待做，先出界面草图。实施时与本稿不同的几处见文末"实施记录" · 2026-12-18 · 基线 `main` `9d867c20`（lovia 1.0.0），`mcp` SDK 1.27.1
+> 状态：已实施，随 lovia 1.1.0 发布。PR 1（core）在分支 `feat/mcp-elicitation`，PR 2（web）在 `feat/mcp-elicitation-web`。实施时与本稿不同的几处见文末两节"实施记录" · 2026-12-18 · 基线 `main` `9d867c20`（lovia 1.0.0），`mcp` SDK 1.27.1
 >
 > 范围：core 只动 `lovia/plugins/mcp.py`；web 新增 `web/elicitations.py` 和 `static/js/chat/elicitation-card.js`，其余是接线。`runtime/`、`runner.py`、`events.py`、`exceptions.py`、`approvals.py`、`web/waiting.py`、`web/questions.py`、配置 schema 都不改。
 >
@@ -277,6 +277,31 @@ URL 卡片：标题 **«服务器名» 需要你打开一个链接**，`message`
 | `stability.md` | 没改 | 它说的是"这些模块 `__all__` 里的名字"，不逐个列 |
 
 顺带确认的两件事：SDK 2.x 的 `ClientSession` 同样收 `elicitation_callback`；`-32042` 的 URL 不进错误文字，测试里有断言。
+
+## 实施记录（PR 2，web）
+
+界面先出了草图，Neo 点头后改了两句话：显示不了的表单写"它要填的内容这里显示不了，只能拒绝。"（不承诺助手会解释）；因停止而失效的卡片第二行写"运行已停止"。
+
+与本稿不同的地方：
+
+| 本稿 | 实际 | 为什么 |
+| --- | --- | --- |
+| `elicitation` 帧是 `{id, server, message, schema, url, expires_at}` | 多一个 `timeout`（秒） | 失效那句话里的"10 分钟"取自它，不写死在页面里：`create_app` 的时限由嵌入方定 |
+| 停止时，卡片由 `elicitation_resolved{cause: "cancel"}` 关闭 | 按停止的那个页面自己关卡片：流结束而不是断线时，还开着的卡片一律按"运行已停止"收起（`closeElicitations`）。别的标签页仍然靠这一帧 | 用户点停止时页面先冻结并断开自己的流（#348），这一帧到不了它。审批卡片也是这样处理的 |
+| "schema → 字段列表"是 `elicitation-card.js` 里的纯函数 | 单独一个文件 `chat/elicitation-fields.js`（不 import 任何东西），卡片 import 它 | `node --test` 要能直接 import；卡片模块会带进 DOM 和 API 客户端 |
+| 链接卡片"打开之后留到这次调用结束" | 留到下一个 `tool_result` 或流结束 | 帧里没有调用 id（服务器的提问本来就不指名调用）；并行调用时可能早收起几秒，不值得为此加字段 |
+| 多选的 `minItems` / `maxItems` 交给浏览器原生校验 | 页面自己数，用 `setCustomValidity` 报在第一个勾选框上 | 浏览器不校验一组 checkbox |
+| 失效的一句话固定为"10 分钟内没有回答" | 时限是整分钟时写分钟数，否则写"没有及时回答" | 同第一行 |
+| `GET /api/runs` 的 `waits_on` 带调用的 `name` / `arguments` | `kind: "elicitation"` 时 `id` 是请求的 id，`name` 是服务器名，`arguments` 为 `null` | 提问不指名调用；页面只用 `kind` 和 `id` |
+| 两份 README、cheatsheet 各一行 | 没改 | 同 PR 1：README 的 web 一节只列五个特点，小功能进指南（`web-ui.md`、`web-settings.md`、`web-server.md`、`http-api.md` 各一对） |
+| `lovia.d.ts` 加两个帧名 | 没改 | 它不列帧名 |
+
+确认过的事：
+
+- 桥（`web/bridge.py`）从 `approval_required` 帧和名为 `ask_human` 的 `tool_call` 帧里取要转发的问题，不读 `waits_on`，也不认识这两个新帧：它不转发 elicitation，无需改动。
+- 任务对话不拿 handler（`SettingsMCP.setup` 里 `is_task_run()`）：服务器在握手时就看不到这项能力。
+- 问题卡片和这张卡片共用外框的类名 `lv-question`；输入框"替开着的问题作答"的选择器排除了 `lv-elicit`。
+- 填的值不在任何帧里（两个帧的测试里有断言），提交的标签页只在内存里留着回显。
 
 ## 修订记录（第 2 版，2026-12-18）
 

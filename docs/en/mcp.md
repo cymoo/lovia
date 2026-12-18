@@ -300,6 +300,11 @@ enters the transcript, and the model sees what the tool returns.
   again once the user is done, or that the user declined; the link itself
   never reaches the model. Without a handler the error's hint says to set one.
 
+`lovia web` has its handler set: the question is a
+[card in the chat](web-ui.md#questions-from-an-mcp-server). An app of your
+own gets the same card from
+[`create_app(agent, elicitations=...)`](web-server.md#questions-from-an-mcp-server).
+
 ## Deferring large servers
 
 A server with dozens of tools costs its full schema catalog in every prompt,

@@ -480,7 +480,7 @@ function _notifyWaiting(run) {
   const kind = run.waits_on?.kind;
   const message = t(
     kind === 'approval' ? 'toast.runWaitsApproval'
-      : kind === 'question' ? 'toast.runWaitsAnswer'
+      : kind === 'question' || kind === 'elicitation' ? 'toast.runWaitsAnswer'
         : 'toast.runWaits',
     { title },
   );

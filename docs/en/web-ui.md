@@ -229,6 +229,30 @@ minute pauses its run (it frees its slot; the card stays): answer it whenever,
 after a reload or a restart, and the run picks up with your answer. So
 scheduled and background work never occupies a run slot indefinitely.
 
+## Questions from an MCP server
+
+An MCP server can [ask you something](mcp.md#servers-that-ask-the-user) in
+the middle of a tool call: which version to test, a path, a yes or no. The
+question is a card in the chat, headed by the server's name:
+
+- **A form.** One field per thing asked, filled in with what the server
+  suggests. Enter sends it, **Decline** says no. The browser checks what is
+  required before anything is sent; the server checks the rest. A form the
+  page cannot show whole can only be declined.
+- **A link.** The whole address, its host in bold, and a button that opens it
+  in a new tab. Nothing is opened until you press it, and the address is
+  never given to the model. A host in punycode (`xn--…`) carries a warning:
+  it may be imitating another site.
+
+What you fill in goes to the server only: it is in no transcript, and the
+card keeps it just in the tab that sent it. The card is answered from any
+tab and survives a reload while its run lives.
+
+A question waits **10 minutes**; its last minute says so. Then, or when the
+run is stopped, the server is told nobody answered and its tool goes on as it
+sees fit; the card says it expired. Ask the assistant to try again and a new
+card comes. Background subagent tasks are never asked.
+
 ## Slash commands
 
 The composer's `/` menu lists **commands** ahead of the

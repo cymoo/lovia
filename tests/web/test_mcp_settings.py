@@ -28,7 +28,13 @@ from lovia.web.config import (
 )  # noqa: E402
 from lovia.web.config import models as models_module  # noqa: E402
 from lovia.web.config.models import ModelRuntime  # noqa: E402
-from lovia.web.config.mcp import mask, parse_servers, restore_secrets, spec_of  # noqa: E402
+from lovia.web.config.mcp import (  # noqa: E402
+    fill_server,
+    mask,
+    parse_servers,
+    restore_secrets,
+    spec_of,
+)
 from lovia.web.config.schema import MCPServerConfig  # noqa: E402
 from lovia.web.mcp import SettingsMCP, describe, server_for  # noqa: E402
 from lovia.web.store import ChatStore  # noqa: E402
@@ -182,6 +188,39 @@ def test_secrets_go_out_masked_and_come_back_as_they_were() -> None:
         restore_secrets(moved, stored)
     with pytest.raises(ValueError, match="masked"):
         restore_secrets(parse_servers({"gh": out})[0], None)
+
+
+def test_variables_are_filled_in_and_shown_as_written() -> None:
+    (server,) = parse_servers(
+        {
+            "web": {
+                "type": "http",
+                "url": "https://${HOST:-mcp.example}/mcp",
+                "headers": {"x-auth-token": "${MY_TOKEN}", "Plain": TOKEN},
+            }
+        }
+    )
+    filled = fill_server(server, {"MY_TOKEN": "t0k"})
+    assert filled.url == "https://mcp.example/mcp"
+    assert filled.headers == {"x-auth-token": "t0k", "Plain": TOKEN}
+    # What is kept and shown is the reference; a value is still masked.
+    assert server.headers["x-auth-token"] == "${MY_TOKEN}"
+    out = spec_of(server)
+    assert out["headers"] == {"x-auth-token": "${MY_TOKEN}", "Plain": mask(TOKEN)}
+    edited = parse_servers({"web": out})[0]
+    assert restore_secrets(edited, server).headers == server.headers
+    with pytest.raises(ValueError, match="the variable MY_TOKEN is not set"):
+        fill_server(server, {})
+    stdio = MCPServerConfig(
+        name="s", command="${PY}", args=["${A}"], env={"K": "${A}"}, cwd="${D}"
+    )
+    filled = fill_server(stdio, {"PY": "python", "A": "a", "D": "/d"})
+    assert (filled.command, filled.args, filled.env, filled.cwd) == (
+        "python",
+        ["a"],
+        {"K": "a"},
+        "/d",
+    )
 
 
 # ---------------------------------------------------------------- the API -
@@ -390,6 +429,29 @@ def test_testing_a_saved_server_records_its_last_connection(served) -> None:
         "/api/config/mcp/test", json={"document": {"stub": spec}, "original": "stub"}
     )
     assert res.json()["results"][0]["ok"] is True
+
+
+def test_a_saved_servers_variables_are_filled_in_as_it_connects(
+    served, monkeypatch
+) -> None:
+    client, _, provider = served
+    var = {**_stub(), "command": "${LOVIA_TEST_PY}"}
+    client.post("/api/config/mcp", json={"document": {"var": var}})
+    assert _servers(client)["var"]["spec"]["command"] == "${LOVIA_TEST_PY}"
+    # Unset: it does not connect, and says which variable.
+    monkeypatch.delenv("LOVIA_TEST_PY", raising=False)
+    bad = client.post("/api/config/mcp/test", json={"name": "var"}).json()["results"]
+    assert "the variable LOVIA_TEST_PY is not set" in bad[0]["error"]
+    unsaved = {"document": {"var": {**_stub(), "command": "${LOVIA_TEST_PY}"}}}
+    res = client.post("/api/config/mcp/test", json=unsaved).json()["results"]
+    assert res[0]["ok"] is False
+    # Set: the test and a run both connect with it filled in.
+    monkeypatch.setenv("LOVIA_TEST_PY", sys.executable)
+    ok = client.post("/api/config/mcp/test", json={"name": "var"}).json()["results"]
+    assert ok[0]["ok"] is True
+    assert client.post("/api/config/mcp/test", json=unsaved).json()["results"][0]["ok"]
+    assert client.post("/api/chat", json={"message": "hi"}).status_code == 200
+    assert "var__add" in provider.tools_seen[-1]
 
 
 def test_a_run_goes_on_without_a_server_it_cannot_reach(served) -> None:
@@ -709,7 +771,7 @@ async def test_servers_open_at_once_and_count_in_their_own_order(monkeypatch) ->
     events: list[str] = []
 
     async def connect(
-        cfg: MCPServerConfig, timeout: float, elicitation: Any = None
+        cfg: MCPServerConfig, timeout: float, elicitation: Any = None, **_: Any
     ) -> MCPConnection:
         events.append(f"start {cfg.name}")
         if cfg.name == "a":  # the first is the last to answer

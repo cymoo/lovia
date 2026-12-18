@@ -153,9 +153,11 @@ def _connects(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     given: list[Any] = []
     connect = web_mcp.connect
 
-    async def recording(cfg: Any, timeout: float, elicitation: Any = None) -> Any:
+    async def recording(
+        cfg: Any, timeout: float, elicitation: Any = None, **kw: Any
+    ) -> Any:
         given.append(elicitation)
-        return await connect(cfg, timeout, elicitation)
+        return await connect(cfg, timeout, elicitation, **kw)
 
     monkeypatch.setattr(web_mcp, "connect", recording)
     return given

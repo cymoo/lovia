@@ -989,7 +989,7 @@ def build_assistant_router(
         doc.guard_host(request)
         if body.name is not None:
             stored = _stored_server(body.name)
-            status = await probe(stored)
+            status = await probe(stored, fill=True)
             runtime.mcp.record(stored, status)
             results = [(stored.name, status)]
         else:
@@ -997,7 +997,7 @@ def build_assistant_router(
             servers = [_with_secrets(s, original) for s in _parsed(body.document)]
             # A test starts the command as surely as a save does.
             _no_new_command(servers, original)
-            statuses = await asyncio.gather(*(probe(s) for s in servers))
+            statuses = await asyncio.gather(*(probe(s, fill=True) for s in servers))
             results = list(zip((s.name for s in servers), statuses))
         return {"results": [{"name": n, **(_status_out(s) or {})} for n, s in results]}
 

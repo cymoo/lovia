@@ -301,7 +301,13 @@ rewrites its key in the JSON, and writing the key by hand works the same:
   local origin or with the token), and **Hide secrets** masks them again.
   `command`, `args` and `url` are shown as written, so a token belongs in
   `env` or `headers`, not in an argument or the URL's query.
-
+- **Or keep the secret out of `config.json`.** `${VAR}` and
+  `${VAR:-default}` in `command`, `args`, `env`, `cwd`, `url` and `headers`
+  are filled from lovia web's environment each time the server connects —
+  a run or **Test** — as in a [project's `.mcp.json`](#a-projects-own-servers).
+  What is saved and shown is the reference as written (unmasked: the secret
+  is not in it). A server naming a variable that is not set (and has no
+  default) does not connect, and its row says which.
 - **A server can ask you something mid-call.** A form to fill in or a link
   to open shows as a [card in the chat](web-ui.md#questions-from-an-mcp-server),
   and waits 10 minutes for an answer.

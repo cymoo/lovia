@@ -15,10 +15,17 @@ do: a masked value left as it was keeps what is stored, an empty one
 removes the entry, anything else replaces it. A masked value that matches
 nothing stored — moved to another key, say — is refused, never saved as
 the literal placeholder.
+
+``${VAR}`` and ``${VAR:-default}`` in a server's strings are filled from
+lovia's environment when it connects (:func:`fill_server`): what is saved,
+and shown, is the reference as written.
 """
 
 from __future__ import annotations
 
+import os
+import re
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import ValidationError
@@ -34,10 +41,47 @@ _HTTP_TYPES = frozenset(
 )
 
 
+_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+
+
 def mask(value: str) -> str:
     """A secret as Settings shows it — as an API key is: its ends, or only
-    the mark when short. (Values are never empty: saving drops those.)"""
-    return mask_key(value)
+    the mark when short. (Values are never empty: saving drops those.) One
+    that names a variable is shown as written: the secret is elsewhere."""
+    return value if _VAR.search(value) else mask_key(value)
+
+
+def expand_vars(value: Any, env: Mapping[str, str]) -> Any:
+    """``value`` with every ``${VAR}`` in its strings filled from ``env``.
+    Raises ``ValueError`` naming a variable that is unset and has no default."""
+    if isinstance(value, str):
+
+        def fill(match: re.Match[str]) -> str:
+            name, default = match.group(1), match.group(2)
+            if name in env:
+                return env[name]
+            if default is not None:
+                return default
+            raise ValueError(f"the variable {name} is not set")
+
+        return _VAR.sub(fill, value)
+    if isinstance(value, list):
+        return [expand_vars(v, env) for v in value]
+    if isinstance(value, dict):
+        return {k: expand_vars(v, env) for k, v in value.items()}
+    return value
+
+
+def fill_server(
+    server: MCPServerConfig, env: Mapping[str, str] | None = None
+) -> MCPServerConfig:
+    """``server`` with its variables filled in, from ``os.environ`` unless
+    ``env`` is given (``ValueError`` as :func:`expand_vars`)."""
+    env = os.environ if env is None else env
+    fields = ("command", "args", "env", "cwd", "url", "headers")
+    return server.model_copy(
+        update={f: expand_vars(getattr(server, f), env) for f in fields}
+    )
 
 
 def parse_servers(doc: Any) -> list[MCPServerConfig]:

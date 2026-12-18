@@ -28,13 +28,12 @@ import hashlib
 import json
 import logging
 import os
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from .config.mcp import parse_server
+from .config.mcp import expand_vars, parse_server
 from .config.schema import MCPServerConfig
 
 __all__ = [
@@ -53,8 +52,6 @@ PROJECT_MCP_FILE = ".mcp.json"
 DECISIONS_FILE = "mcp-projects.json"
 # Far more than any real file; a guard against reading a mistake whole.
 _MAX_BYTES = 256 * 1024
-
-_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 State = Literal["on", "off", "pending"]
 
@@ -75,27 +72,6 @@ class ProjectServer:
 def _digest(spec: Any) -> str:
     text = json.dumps(spec, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _expand(value: Any, env: Mapping[str, str]) -> Any:
-    """``value`` with every ``${VAR}`` in its strings filled from ``env``.
-    Raises ``ValueError`` naming a variable that is unset and has no default."""
-    if isinstance(value, str):
-
-        def fill(match: re.Match[str]) -> str:
-            name, default = match.group(1), match.group(2)
-            if name in env:
-                return env[name]
-            if default is not None:
-                return default
-            raise ValueError(f"the variable {name} is not set")
-
-        return _VAR.sub(fill, value)
-    if isinstance(value, list):
-        return [_expand(v, env) for v in value]
-    if isinstance(value, dict):
-        return {k: _expand(v, env) for k, v in value.items()}
-    return value
 
 
 def read_project_servers(
@@ -128,7 +104,7 @@ def read_project_servers(
         name = str(name)
         config, error = None, None
         try:
-            config = parse_server(name, _expand(spec, env))
+            config = parse_server(name, expand_vars(spec, env))
             if not config.enabled:
                 config, error = None, "the file turns it off (disabled)"
             elif config.command is not None:

@@ -198,7 +198,7 @@ The rest live in focused modules:
 | `lovia.stores` | `InMemorySession`, `InMemoryCheckpointer`, `TextMatch` |
 | `lovia.context` | `NoopContextPolicy`, `ResultStore`, `FileResultStore`, `LLMSummarizer` |
 | `lovia.plugins` | `OpenAIEmbedder`, `Embedder`, `SkillsError`, `SkillNotFoundError`, `SkillMetadata`, `SubagentReport`, `SubagentMessage`, `TodoItem`, `todos_from_entries` |
-| `lovia.plugins.mcp` | `MCPServerStdio`, `MCPServerStreamableHTTP`, `MCPConnection`, `MCPToolResult`, `MCPError` |
+| `lovia.plugins.mcp` | `MCPServerStdio`, `MCPServerStreamableHTTP`, `MCPConnection`, `MCPToolResult`, `MCPError`, `Elicitation`, `ElicitationAnswer`, `ElicitationHandler` |
 | `lovia.transcript` | The entry and delta types, `entry_to_dict`, `entry_from_dict`, `entries_to_messages`, `drop_dangling_tool_calls` |
 | `lovia.tools` | The built-in tools and their types |
 | `lovia.tracing` | `Tracer`, `Span`, `ConsoleTracer`, `InMemoryTracer`, `RecordedSpan` |

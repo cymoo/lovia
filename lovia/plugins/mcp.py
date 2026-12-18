@@ -35,6 +35,14 @@ Caveats:
   The tool error says so. A per-run connection is opened afresh by the next
   run; a persistent one (``server.session()``) is the caller's to reopen.
 
+A server may ask the user for input in the middle of a tool call (MCP
+*elicitation*) once its config names who answers::
+
+    async def ask(request: Elicitation, ctx: RunContext | None):
+        return {"version": input(f"[{request.server}] {request.message} ")}
+
+    MCPServerStdio(command="...", elicitation=ask)
+
 Deliberate non-goals (keep the surface small): MCP prompts, resource browsing,
 sampling, OAuth, heartbeats/subscriptions, and hosted MCP.
 """
@@ -55,8 +63,11 @@ from typing import (
     Awaitable,
     Callable,
     Iterable,
+    Literal,
+    Mapping,
     Protocol,
     Sequence,
+    Union,
     cast,
 )
 
@@ -334,6 +345,111 @@ def _is_connection_error(exc: BaseException) -> bool:
 
 
 # --------------------------------------------------------------------------- #
+# Elicitation: a server asks the user for input in the middle of a call
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class Elicitation:
+    """What an MCP server asks the user for, in the middle of a tool call.
+
+    Either a form — ``schema`` is the flat JSON Schema of the fields the
+    server wants — or a link to open, when ``url`` is set (``schema`` is then
+    ``None``): something the user does in their browser, which the server
+    hears of by itself. ``message`` is the server's own words to the user;
+    ``server`` is the :attr:`MCPServer.name` it was configured under.
+    """
+
+    server: str | None
+    message: str
+    schema: JsonObject | None = None
+    url: str | None = None
+
+
+ElicitationAnswer = Union[Mapping[str, Any], Literal["decline", "cancel"]]
+"""A handler's answer: a mapping accepts — the form's values, or ``{}`` for
+having agreed to open the link — ``"decline"`` is the user saying no, and
+``"cancel"`` is no answer at all."""
+
+ElicitationHandler = Callable[
+    [Elicitation, "RunContext[Any] | None"], Awaitable[ElicitationAnswer]
+]
+"""Asks the user what a server wants to know (``MCPServer(elicitation=...)``).
+
+Called with the request and the :class:`~lovia.run_context.RunContext` of the
+run whose tool call the server is in (``None`` for a
+:meth:`MCPConnection.call` outside any run). It is cancelled when that call
+ends first — a stop, a timeout. Raising, or returning anything but an
+:data:`ElicitationAnswer`, answers ``"cancel"``."""
+
+_URL_ELICITATION_REQUIRED = -32042  # mcp.types.URL_ELICITATION_REQUIRED
+
+
+def _elicitation(server: str | None, params: Any) -> Elicitation:
+    """The request as lovia hands it on, from the SDK's params or the plain
+    data of a ``-32042`` error."""
+    if isinstance(params, Mapping):
+        read: Callable[[str], Any] = params.get
+    else:
+
+        def read(name: str) -> Any:
+            return getattr(params, name, None)
+
+    url = read("url")
+    schema = None if url else (read("requested_schema") or read("requestedSchema"))
+    return Elicitation(
+        server=server,
+        message=str(read("message") or ""),
+        schema=cast(JsonObject, _plain(schema, "json")) if schema else None,
+        url=str(url) if url else None,
+    )
+
+
+def _required_links(exc: BaseException, server: str | None) -> list[Elicitation]:
+    """The links a call's error says the user must open before it can run
+    (``URLElicitationRequiredError``); empty for any other error."""
+    error = getattr(exc, "error", None)
+    if getattr(error, "code", None) != _URL_ELICITATION_REQUIRED:
+        return []
+    data = getattr(error, "data", None)
+    asked = data.get("elicitations") if isinstance(data, Mapping) else None
+    found = [_elicitation(server, item) for item in asked or ()]
+    return [request for request in found if request.url]
+
+
+async def _answer(
+    handler: ElicitationHandler, request: Elicitation, ctx: "RunContext[Any] | None"
+) -> ElicitationAnswer:
+    """``handler``'s answer to ``request``; ``"cancel"`` when it raises or
+    answers with anything else, so a broken handler never accepts."""
+    try:
+        answer = await handler(request, ctx)
+    except Exception:  # noqa: BLE001 - whatever it raised, nobody answered
+        logger.warning(
+            "mcp.elicitation: the handler for server %r raised; answered 'cancel'",
+            request.server,
+            exc_info=True,
+        )
+        return "cancel"
+    if isinstance(answer, Mapping) or answer in ("decline", "cancel"):
+        return answer
+    logger.warning(
+        "mcp.elicitation: the handler for server %r returned %s; answered "
+        "'cancel'. Return a mapping (accept), 'decline' or 'cancel'.",
+        request.server,
+        type(answer).__name__,
+    )
+    return "cancel"
+
+
+@dataclass(eq=False)
+class _InFlight:
+    """One tool call under way on a connection: whose run it is in, and the
+    handlers answering what the server asked while it ran."""
+
+    ctx: "RunContext[Any] | None"
+    asking: "set[asyncio.Task[ElicitationAnswer]]" = field(default_factory=set)
+
+
+# --------------------------------------------------------------------------- #
 # Live connection
 # --------------------------------------------------------------------------- #
 @dataclass
@@ -357,9 +473,11 @@ class MCPConnection:
     result_renderer: ToolResultRenderer | None = None
     close_after_run: bool = False
     defer: bool = False
+    elicitation: ElicitationHandler | None = None
     # What the server's ``initialize`` answer says about using it; ``None``
     # when it says nothing.
     instructions: str | None = field(default=None, init=False)
+    _in_flight: list[_InFlight] = field(default_factory=list, repr=False)
     _session: Any = field(default=None, repr=False)
     # The task the transport was entered in, and the event that lets it leave.
     _holder: "asyncio.Task[None] | None" = field(default=None, repr=False)
@@ -435,7 +553,16 @@ class MCPConnection:
             try:
                 transport = await stack.enter_async_context(self.transport())
                 read, write = transport[0], transport[1]
-                session = await stack.enter_async_context(ClientSession(read, write))
+                # The callback is what declares the capability: without a
+                # handler the server is told nobody can be asked.
+                asks: dict[str, Any] = (
+                    {"elicitation_callback": self._on_elicitation}
+                    if self.elicitation is not None
+                    else {}
+                )
+                session = await stack.enter_async_context(
+                    ClientSession(read, write, **asks)
+                )
                 info = await session.initialize()
             except BaseException:
                 # Unwound without the error, which then reaches the opener
@@ -541,8 +668,7 @@ class MCPConnection:
         async def invoke(
             args: dict[str, Any], ctx: RunContext[Any]
         ) -> MCPToolResult | list[ContentPart]:
-            _ = ctx
-            result = await self._call(tool_name, args)
+            result = await self._call(tool_name, args, ctx)
             # Parts bypass renderers, so a custom one keeps the raw result:
             # it was promised the last word on what the model sees.
             if self.result_renderer is None and not result.is_error:
@@ -551,34 +677,153 @@ class MCPConnection:
 
         return invoke
 
-    async def _invoke_once(self, tool_name: str, args: dict[str, Any]) -> MCPToolResult:
+    async def _invoke_once(
+        self, tool_name: str, args: dict[str, Any], ctx: RunContext[Any] | None
+    ) -> MCPToolResult:
         session = self._require_session()
-        # Only in a run's tool call is anyone listening: elsewhere the server
-        # is not asked for progress at all. Bound here, in the call's own
-        # context — the SDK runs the callback from its receive loop.
-        if _progress_slot.get() is None:
-            result = await session.call_tool(tool_name, args)
-        else:
-            report = progress_reporter()
+        # What the server asks while this call runs is asked for its run.
+        flight = _InFlight(ctx)
+        self._in_flight.append(flight)
+        try:
+            # Only in a run's tool call is anyone listening: elsewhere the
+            # server is not asked for progress at all. Bound here, in the
+            # call's own context — the SDK runs the callback from its receive
+            # loop.
+            if _progress_slot.get() is None:
+                result = await session.call_tool(tool_name, args)
+            else:
+                report = progress_reporter()
 
-            async def on_progress(
-                progress: float, total: float | None, message: str | None
-            ) -> None:
-                report(message or "", progress, total)
+                async def on_progress(
+                    progress: float, total: float | None, message: str | None
+                ) -> None:
+                    report(message or "", progress, total)
 
-            result = await session.call_tool(
-                tool_name, args, progress_callback=on_progress
-            )
+                result = await session.call_tool(
+                    tool_name, args, progress_callback=on_progress
+                )
+        finally:
+            self._in_flight.remove(flight)
+            # A question outlives the call that may have asked it only while
+            # another call it may belong to still runs: the SDK waits for the
+            # answer in its receive loop, so one left open after a stop or a
+            # timeout would hold up the whole connection.
+            for asking in flight.asking:
+                if not any(asking in other.asking for other in self._in_flight):
+                    asking.cancel()
         content = list(getattr(result, "content", None) or [])
         is_error = bool(_field(result, "is_error", "isError", False))
         return MCPToolResult(content=content, is_error=is_error)
 
-    async def _call(self, tool_name: str, args: dict[str, Any]) -> MCPToolResult:
+    async def _on_elicitation(self, _context: Any, params: Any) -> Any:
+        """The SDK's elicitation callback: the server's question, answered."""
+        from mcp import types
+
+        request = _elicitation(self.prefix, params)
+        answer = await self._ask(request)
+        result = types.ElicitResult(action="cancel")
+        if isinstance(answer, str):
+            result = types.ElicitResult(action=answer)
+        else:
+            try:
+                # A link has no form to send back.
+                result = types.ElicitResult(
+                    action="accept", content=None if request.url else dict(answer)
+                )
+            except ValueError:  # pydantic's ValidationError
+                # Raised from here, the SDK would tell the server its own
+                # request was invalid.
+                logger.warning(
+                    "mcp.elicitation: the handler for server %r answered values "
+                    "a form cannot hold; answered 'cancel'. Use strings, "
+                    "numbers, booleans or lists of strings.",
+                    self.prefix,
+                )
+        logger.info(
+            "mcp.elicitation: server=%r %s -> %s",
+            self.prefix,
+            "url" if request.url else "form",
+            result.action,
+        )
+        return result
+
+    async def _ask(self, request: Elicitation) -> ElicitationAnswer:
+        """Ask the handler on behalf of the calls under way; ``"cancel"`` when
+        the question belongs to no call, or to no one run."""
+        handler, calls = self.elicitation, list(self._in_flight)
+        if handler is None or not calls:
+            # Outside a tool call nobody is waiting on the server: a kept
+            # connection must not put a question to the user out of nowhere.
+            logger.info(
+                "mcp.elicitation: server %r asked outside a tool call; "
+                "answered 'cancel'",
+                self.prefix,
+            )
+            return "cancel"
+        runs = {call.ctx.run_id if call.ctx is not None else None for call in calls}
+        if len(runs) > 1:
+            logger.warning(
+                "mcp.elicitation: server %r asked while calls of several runs "
+                "share its connection, so the run it asks for is unknown; "
+                "answered 'cancel'. Give each run its own connection (the "
+                "default) for a server that asks.",
+                self.prefix,
+            )
+            return "cancel"
+        # A task of its own, so the call ending can cancel the question
+        # without cancelling the SDK's receive loop, which awaits it here.
+        asking = asyncio.ensure_future(_answer(handler, request, calls[0].ctx))
+        for call in calls:
+            call.asking.add(asking)
         try:
-            return await self._invoke_once(tool_name, args)
+            await asyncio.wait([asking])
+        finally:
+            for call in calls:
+                call.asking.discard(asking)
+            if not asking.done():  # the connection itself is closing
+                asking.cancel()
+        return "cancel" if asking.cancelled() else asking.result()
+
+    async def _open_links(
+        self, tool_name: str, links: list[Elicitation], ctx: RunContext[Any] | None
+    ) -> MCPError:
+        """The error for a call refused until the user opens ``links``, after
+        asking the handler to show them. The link never reaches the model."""
+        if self.elicitation is None:
+            return MCPError(
+                f"MCP tool {tool_name!r} needs the user to open a link first, "
+                "and nothing here can show it to them",
+                hint="Pass elicitation=... to the MCP server's config to show "
+                "the user what the server asks.",
+                tool_name=tool_name,
+            )
+        for link in links:
+            if isinstance(await _answer(self.elicitation, link, ctx), str):
+                return MCPError(
+                    f"MCP tool {tool_name!r} needs the user to open a link "
+                    "first, and they did not",
+                    tool_name=tool_name,
+                )
+        return MCPError(
+            f"MCP tool {tool_name!r} is waiting for the user to finish a step "
+            "in their browser",
+            hint="Call the tool again once the user says they are done.",
+            tool_name=tool_name,
+        )
+
+    async def _call(
+        self,
+        tool_name: str,
+        args: dict[str, Any],
+        ctx: RunContext[Any] | None = None,
+    ) -> MCPToolResult:
+        try:
+            return await self._invoke_once(tool_name, args, ctx)
         except (MCPError, asyncio.CancelledError):
             raise
         except Exception as exc:  # noqa: BLE001 - normalised into MCPError below
+            if links := _required_links(exc, self.prefix):
+                raise await self._open_links(tool_name, links, ctx) from exc
             if _is_connection_error(exc):
                 # Lost mid-call: the server may have finished the work before
                 # the answer could come back. Not reopened and sent again:
@@ -649,6 +894,9 @@ class MCPServer:
     # ``call_mcp_tool``. Only the tool *names* reach the system prompt, so a
     # large server stops crowding the context with unused schemas.
     defer: bool = False
+    # Who answers when the server asks the user for input in the middle of a
+    # call. ``None``: the server is told nobody can be asked.
+    elicitation: ElicitationHandler | None = None
 
     def _make_transport(self) -> Callable[[], Any]:  # pragma: no cover - overridden
         raise NotImplementedError
@@ -679,6 +927,7 @@ class MCPServer:
             result_renderer=self.result_renderer,
             close_after_run=close_after_run,
             defer=self.defer,
+            elicitation=self.elicitation,
         )
         try:
             await conn._open_session()
@@ -1132,6 +1381,9 @@ class MCP:
 
 
 __all__ = [
+    "Elicitation",
+    "ElicitationAnswer",
+    "ElicitationHandler",
     "MCP",
     "MCPConnection",
     "MCPError",

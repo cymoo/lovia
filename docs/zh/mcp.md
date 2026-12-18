@@ -51,6 +51,7 @@ HTTP 服务器的客户端使用 lovia 的[代理和 TLS 设置](providers.md#�
 | `permission` | `"allow"` | `"ask"` / `"deny"` / `Verdict` 或谓词；让这个服务器的每个工具都走标准[审批流程](tools.md#工具审批) |
 | `retries` / `timeout` / `max_output_chars` / `result_renderer` | `None` | 应用于每个转换工具的工具级策略（见[工具](tools.md)） |
 | `close_after_run` | `True` | 运行结束时关闭连接 |
+| `elicitation` | `None` | 服务器在调用中途[向用户提问](#向用户提问的服务器)时由谁来答；`None` 表示告诉服务器没人可问 |
 
 `MCP(a, b, ...)` 接受任意数量的服务器；前缀能避免工具名冲突（冲突会像其他重复工具名一样
 在运行开始时报错）。
@@ -182,6 +183,82 @@ async with server.session() as conn:      # 只打开一次
   长连接上可以通过 `conn.instructions` 读到。
 - **支持范围仅限工具**，以及配套的使用说明。MCP 提示词、资源浏览、采样、roots、日志、
   OAuth 和订阅不在支持范围内；这个插件只做一件事。（规范的 2026-07-28 修订已弃用采样、roots 和日志。）
+
+## 向用户提问的服务器
+
+工具可以在一次调用中途停下来问人：测哪个版本、资源放在哪，问完再继续。MCP 把这叫做
+*elicitation*。在服务器这边就是一次调用；用 SDK 自带的 FastMCP 写：
+
+```python
+from mcp.server.fastmcp import Context, FastMCP
+from pydantic import BaseModel, Field
+
+server = FastMCP("tests")
+
+
+class Target(BaseModel):
+    version: str = Field(default="1.4.2", title="待测版本")
+    resources: str = Field(default="./assets", title="资源路径")
+
+
+@server.tool()
+async def run_tests(ctx: Context) -> str:
+    asked = await ctx.elicit("请确认要测什么。", Target)
+    if asked.action != "accept":
+        return "没有运行：用户没有确认。"
+    return f"正在用 {asked.data.resources} 测试 {asked.data.version}…"
+```
+
+在 lovia 这边，由服务器配置指明谁来答。handler 拿到请求，以及服务器所在那次调用所属
+run 的 [`RunContext`](tools.md)，返回回答：
+
+```python
+from lovia.plugins.mcp import MCP, Elicitation, MCPServerStdio
+
+
+async def ask(request: Elicitation, ctx):
+    if request.url:  # 服务器要的是打开一个链接，不是填表
+        print(f"[{request.server}] {request.message}\n  {request.url}")
+        return {} if input("打开吗？[y/N] ") == "y" else "decline"
+    fields = (request.schema or {}).get("properties", {})
+    print(f"[{request.server}] {request.message}")
+    return {name: input(f"  {field.get('title', name)}: ") for name, field in fields.items()}
+
+
+plugin = MCP(MCPServerStdio(command="python", args=["tests_server.py"], elicitation=ask))
+```
+
+这是终端里的写法；聊天应用会把请求送到自己的界面，等回复回来。`Elicitation` 要么是
+一张表单——`schema` 是服务器要的那些字段的扁平 JSON Schema，带着各自的 `title`、
+`description`、`default` 和 `enum`——要么在 `url` 有值时是一个让用户在浏览器里打开的
+链接（这时 `schema` 是 `None`）。`server` 是配置里的 `name`，`message` 是服务器自己
+写给用户的话。
+
+handler 返回什么，服务器就听到什么：
+
+| handler | 服务器听到 |
+| --- | --- |
+| 返回一个 mapping：表单的值；同意打开链接时是 `{}` | `accept`，连同这些值 |
+| 返回 `"decline"` | `decline`：用户拒绝了 |
+| 返回 `"cancel"`、抛异常，或返回别的东西 | `cancel`：没有回答（后两种会记一条 warning） |
+| 调用结束时还在等：被停止，或超时 | `cancel`；handler 被取消 |
+| ——服务器提问时它没有任何调用在进行 | `cancel`；不调用 handler |
+| ——没有传 `elicitation=` | 什么也听不到：连接时就告诉了服务器没人可问 |
+
+服务器应该检查最后一种情况并走备选路径，比如改从工具参数里要。回答只交给服务器：问题
+和回答都不进 transcript，模型看到的是工具返回的内容。
+
+- **工具的 `timeout` 把人思考的时间也算在内**，`retries` 会把调用连同问题再发一遍。
+  会提问的服务器，这两项都别设。
+- **一个问题会占住它的连接。** 人还没答的时候，发往同一个服务器的其他调用拿不到结果；
+  发往别的服务器的调用不受影响。
+- **被同时进行的多个 run 共用的连接不能提问**：没有任何信息说明问题是替哪个 run 问的，
+  所以回 `cancel` 并记一条 warning。每个 run 一条连接（默认）没有这个问题，一次只给
+  一个 run 用的 `server.session()` 也没有。
+- **要先打开链接才肯执行的调用**（服务器的 `URLElicitationRequiredError`，`-32042`）
+  会通过同一个 handler 把链接交给用户。这次调用仍然以工具错误结束，错误会告诉模型等
+  用户办完再调一次，或者用户拒绝了；链接本身不会给模型。没有 handler 时，错误的提示
+  会说明要设一个。
 
 ## 延迟加载大型服务器
 

@@ -21,6 +21,8 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from lovia.exceptions import MCPError, ToolError, UserError
 from lovia.plugins.mcp import (
     MCP,
+    Elicitation,
+    ElicitationHandler,
     MCPConnection,
     MCPServer,
     MCPServerStdio,
@@ -1189,3 +1191,270 @@ async def test_a_run_dropped_mid_call_leaves_its_caller_running() -> None:
         loop.set_exception_handler(None)
     assert left == []  # the server's holder too: the connection was closed
     assert errors == []
+
+
+# --------------------------------------------------------------------------- #
+# Elicitation: the server asks the user in the middle of a call
+# --------------------------------------------------------------------------- #
+FORM: dict[str, Any] = {
+    "mode": "form",
+    "message": "Which version?",
+    "requestedSchema": {
+        "type": "object",
+        "properties": {"version": {"type": "string"}},
+        "required": ["version"],
+    },
+}
+LINK: dict[str, Any] = {
+    "mode": "url",
+    "message": "Sign in first.",
+    "url": "https://example.com/connect",
+    "elicitationId": "7",
+}
+
+
+def _asking(handler: ElicitationHandler | None, **kwargs: Any) -> MCPServerStdio:
+    script = Path(__file__).with_name("mcp_stub_server.py")
+    return MCPServerStdio(
+        command=sys.executable,
+        args=[str(script)],
+        name="stub",
+        elicitation=handler,
+        **kwargs,
+    )
+
+
+def _run_ctx(run_id: str) -> RunContext[Any]:
+    return RunContext(deps=None, entries=[], agent=None, run_id=run_id)  # type: ignore[arg-type]
+
+
+async def _said(
+    conn: MCPConnection, args: dict[str, Any], ctx: RunContext[Any] | None = None
+) -> Any:
+    """What the stub answered a call with, which it gives as JSON."""
+    result = await asyncio.wait_for(conn._call("add", args, ctx), timeout=20)
+    return json.loads(result.content[0].text)
+
+
+async def test_the_server_is_told_it_may_ask_only_with_a_handler() -> None:
+    async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> str:
+        return "decline"
+
+    async with _asking(None).session() as conn:
+        assert await _said(conn, {"caps": True}) is None
+    async with _asking(ask).session() as conn:
+        assert await _said(conn, {"caps": True}) is not None
+
+
+@pytest.mark.parametrize(
+    ("answer", "told"),
+    [
+        ({"version": "1.2"}, {"action": "accept", "content": {"version": "1.2"}}),
+        ("decline", {"action": "decline"}),
+        ("cancel", {"action": "cancel"}),
+    ],
+)
+async def test_the_handlers_answer_reaches_the_server(
+    answer: Any, told: dict[str, Any]
+) -> None:
+    asked: list[tuple[Elicitation, Any]] = []
+
+    async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> Any:
+        asked.append((request, ctx))
+        return answer
+
+    async with _asking(ask).session() as conn:
+        assert await _said(conn, {"elicit": FORM}) == told
+    # A call made by hand has no run.
+    assert asked == [
+        (Elicitation("stub", "Which version?", FORM["requestedSchema"]), None)
+    ]
+
+
+async def test_a_link_reaches_the_handler_and_agreeing_sends_no_form() -> None:
+    asked: list[Elicitation] = []
+
+    async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> dict[str, str]:
+        asked.append(request)
+        return {"ignored": "a link has no fields"}
+
+    async with _asking(ask).session() as conn:
+        assert await _said(conn, {"elicit": LINK}) == {"action": "accept"}
+    assert asked == [
+        Elicitation("stub", "Sign in first.", url="https://example.com/connect")
+    ]
+
+
+@pytest.mark.parametrize("defer", [False, True])
+async def test_the_handler_gets_the_run_whose_call_asked(defer: bool) -> None:
+    from lovia import Agent, Runner, tool
+    from lovia.testing import ScriptedProvider, call, text
+    from lovia.transcript import ToolResultEntry
+
+    runs: list[str | None] = []
+
+    async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> dict[str, str]:
+        runs.append(ctx.run_id if ctx is not None else None)
+        return {"version": "2"}
+
+    @tool
+    async def whoami(ctx: RunContext[Any]) -> str:
+        return ctx.run_id or ""
+
+    args = {"a": 1, "b": 1, "elicit": FORM}
+    asks = (
+        call("call_mcp_tool", {"tool": "stub__add", "arguments": args}, call_id="c1")
+        if defer
+        else call("stub__add", args, call_id="c1")
+    )
+    agent = Agent(
+        name="a",
+        model=ScriptedProvider([asks, call("whoami", {}, call_id="c2"), text("done")]),
+        tools=[whoami],
+        plugins=[MCP(_asking(ask, defer=defer))],
+    )
+
+    result = await asyncio.wait_for(Runner.run(agent, "go"), timeout=30)
+
+    outputs = {
+        e.call_id: e.output for e in result.entries if isinstance(e, ToolResultEntry)
+    }
+    assert json.loads(str(outputs["c1"])) == {
+        "action": "accept",
+        "content": {"version": "2"},
+    }
+    assert runs == [outputs["c2"]] and runs[0]
+
+
+@pytest.mark.parametrize(
+    "broken", ["raises", "returns something else", "returns values out of shape"]
+)
+async def test_a_broken_handler_answers_cancel(
+    broken: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> Any:
+        if broken == "raises":
+            raise RuntimeError("no terminal")
+        if broken == "returns values out of shape":
+            return {"version": {"major": 1}}
+        return ["1.2"]
+
+    with caplog.at_level("WARNING", logger="lovia.plugins.mcp"):
+        async with _asking(ask).session() as conn:
+            assert await _said(conn, {"elicit": FORM}) == {"action": "cancel"}
+    assert "answered 'cancel'" in caplog.text
+
+
+async def test_a_call_that_ends_takes_its_question_with_it() -> None:
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def never(request: Elicitation, ctx: RunContext[Any] | None) -> str:
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return "decline"
+
+    async with _asking(never).session() as conn:
+        asking = asyncio.create_task(conn.call("add", {"elicit": FORM}))
+        await asyncio.wait_for(started.wait(), timeout=20)
+        asking.cancel()  # a stop, or the tool's timeout
+        with pytest.raises(asyncio.CancelledError):
+            await asking
+        await asyncio.wait_for(cancelled.wait(), timeout=5)
+        # The connection is not left waiting for an answer nobody will give.
+        assert await _said(conn, {"last": True}) is None
+        assert conn._in_flight == []
+
+
+async def test_a_question_outside_any_call_is_not_put_to_the_user(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    asked: list[Elicitation] = []
+
+    async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> str:
+        asked.append(request)
+        return "decline"
+
+    with caplog.at_level("INFO", logger="lovia.plugins.mcp"):
+        async with _asking(ask).session() as conn:
+            await conn.call("add", {"a": 1, "b": 1, "elicit_after": FORM})
+            # The stub asks once that call is answered, with none under way.
+            for _ in range(200):
+                if "outside a tool call" in caplog.text:
+                    break
+                await asyncio.sleep(0.05)
+            assert await _said(conn, {"last": True}) == {"action": "cancel"}
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    ("other", "told"),
+    [
+        ("r1", {"action": "accept", "content": {"version": "3"}}),
+        ("r2", {"action": "cancel"}),
+    ],
+)
+async def test_calls_of_one_run_may_be_asked_for_but_not_of_several(
+    other: str, told: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    runs: list[str | None] = []
+
+    async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> dict[str, str]:
+        runs.append(ctx.run_id if ctx is not None else None)
+        return {"version": "3"}
+
+    with caplog.at_level("WARNING", logger="lovia.plugins.mcp"):
+        async with _asking(ask).session() as conn:
+            # The stub asks half a second in: the second call is under way by
+            # then, on the same connection.
+            first = asyncio.create_task(
+                _said(conn, {"wait": 0.5, "elicit": FORM}, _run_ctx("r1"))
+            )
+            await asyncio.sleep(0.1)
+            second = asyncio.create_task(
+                conn._call("add", {"a": 1, "b": 1}, _run_ctx(other))
+            )
+            assert await first == told
+            await asyncio.wait_for(second, timeout=20)
+    assert runs == (["r1"] if other == "r1" else [])
+    assert ("several runs" in caplog.text) == (other == "r2")
+
+
+async def test_a_call_refused_for_a_link_says_so_without_a_handler() -> None:
+    async with _asking(None).session() as conn:
+        with pytest.raises(MCPError) as failed:
+            await conn.call("add", {"link": LINK["url"]})
+    assert "needs the user to open a link" in str(failed.value)
+    assert "elicitation=" in (failed.value.hint or "")
+    assert LINK["url"] not in str(failed.value)
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected", "hint"),
+    [
+        ({}, "waiting for the user to finish", "Call the tool again"),
+        ("decline", "they did not", None),
+    ],
+)
+async def test_a_call_refused_for_a_link_shows_it_and_tells_the_model_what_came(
+    answer: Any, expected: str, hint: str | None
+) -> None:
+    asked: list[tuple[Elicitation, Any]] = []
+
+    async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> Any:
+        asked.append((request, ctx))
+        return answer
+
+    ctx = _run_ctx("r1")
+    async with _asking(ask).session() as conn:
+        with pytest.raises(MCPError) as failed:
+            await conn._call("add", {"link": LINK["url"]}, ctx)
+    assert asked == [(Elicitation("stub", "Sign in first.", url=LINK["url"]), ctx)]
+    assert expected in str(failed.value)
+    assert (hint or "") in (failed.value.hint or "")
+    assert (failed.value.hint is None) == (hint is None)
+    # The link is the user's to open: the model is told only what to do next.
+    assert LINK["url"] not in str(failed.value)

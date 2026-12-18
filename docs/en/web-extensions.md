@@ -240,7 +240,8 @@ lovia.registerMessageAction('rate-up', {
 
 - `msg` is a frozen snapshot: `sessionId`, `role` (`user` or `assistant`),
   `text` (Markdown, what copy takes), `ref` and `entry`.
-- `ref` names a user message — `"<run_id>:<n>"` — and a reply carries the
+- `ref` names a user message — `"<run_id>:<n>"`, the `run_id` of its run's
+  [leg](http-api.md#run-records), as a hook's `ctx.run_id` — and a reply carries the
   `ref` of the message it answers, so `(sessionId, ref)` is the key for data
   you keep about a message. It survives reloads, and it never names another
   message: rewinding cuts a message's ref out for good, so an edited question

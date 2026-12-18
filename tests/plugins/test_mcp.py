@@ -1326,13 +1326,17 @@ async def test_the_handler_gets_the_run_whose_call_asked(defer: bool) -> None:
     assert runs == [outputs["c2"]] and runs[0]
 
 
-@pytest.mark.parametrize("broken", ["raises", "returns something else"])
+@pytest.mark.parametrize(
+    "broken", ["raises", "returns something else", "returns values out of shape"]
+)
 async def test_a_broken_handler_answers_cancel(
     broken: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def ask(request: Elicitation, ctx: RunContext[Any] | None) -> Any:
         if broken == "raises":
             raise RuntimeError("no terminal")
+        if broken == "returns values out of shape":
+            return {"version": {"major": 1}}
         return ["1.2"]
 
     with caplog.at_level("WARNING", logger="lovia.plugins.mcp"):

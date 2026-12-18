@@ -721,18 +721,31 @@ class MCPConnection:
 
         request = _elicitation(self.prefix, params)
         answer = await self._ask(request)
+        result = types.ElicitResult(action="cancel")
+        if isinstance(answer, str):
+            result = types.ElicitResult(action=answer)
+        else:
+            try:
+                # A link has no form to send back.
+                result = types.ElicitResult(
+                    action="accept", content=None if request.url else dict(answer)
+                )
+            except ValueError:  # pydantic's ValidationError
+                # Raised from here, the SDK would tell the server its own
+                # request was invalid.
+                logger.warning(
+                    "mcp.elicitation: the handler for server %r answered values "
+                    "a form cannot hold; answered 'cancel'. Use strings, "
+                    "numbers, booleans or lists of strings.",
+                    self.prefix,
+                )
         logger.info(
             "mcp.elicitation: server=%r %s -> %s",
             self.prefix,
             "url" if request.url else "form",
-            answer if isinstance(answer, str) else "accept",
+            result.action,
         )
-        if isinstance(answer, str):
-            return types.ElicitResult(action=answer)
-        # A link has no form to send back.
-        return types.ElicitResult(
-            action="accept", content=None if request.url else dict(answer)
-        )
+        return result
 
     async def _ask(self, request: Elicitation) -> ElicitationAnswer:
         """Ask the handler on behalf of the calls under way; ``"cancel"`` when

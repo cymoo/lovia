@@ -14,11 +14,15 @@ from lovia import Agent, Runner, tool
 from lovia.exceptions import ProviderError
 from lovia.messages import Usage
 from lovia.parts import ImagePart, TextPart
+from lovia.events import ModelCallStarted
 from lovia.runtime.model_turn import (
     _ToolCallSlot,
     assemble_turn_entries,
+    stream_model_turn,
     stream_with_retries,
 )
+from lovia.runtime.run_state import ModelTurnResult
+from lovia.tracing import NoopTracer
 from lovia.transcript import (
     IMAGE_NOT_SHOWN,
     AssistantTextEntry,
@@ -368,18 +372,31 @@ def _with_image() -> list:
     return [InputEntry(role="user", content=[TextPart("what is this?"), image])]
 
 
-async def _drain(provider, entries) -> None:
-    async for _ in stream_with_retries(
-        provider, entries, tools=None, response_format=None, settings=None, retry=None
-    ):
-        pass
+async def _drain(provider, entries) -> list:
+    """Run one model call through ``stream_model_turn``; return its events."""
+    return [
+        ev
+        async for ev in stream_model_turn(
+            agent=Agent(name="a", model=provider),
+            provider=provider,
+            input_entries=entries,
+            tools_by_name={},
+            structured_output=None,
+            tracer=NoopTracer(),
+            turn=1,
+            result=ModelTurnResult(),
+            retry=None,
+        )
+    ]
 
 
 async def test_a_model_that_takes_no_images_is_sent_none() -> None:
     entries = _with_image()
     blind, sees, silent = _Records(sees=False), _Records(sees=True), _Records()
+    started = {}
     for provider in (blind, sees, silent):
-        await _drain(provider, entries)
+        evs = await _drain(provider, entries)
+        started[provider] = evs[0]
 
     assert not has_images(blind.sent[0])
     assert blind.sent[0][0].content[1] == TextPart(IMAGE_NOT_SHOWN)
@@ -387,6 +404,13 @@ async def test_a_model_that_takes_no_images_is_sent_none() -> None:
     # for the next model either way.
     assert sees.sent[0] is entries and silent.sent[0] is entries
     assert has_images(entries)
+    # The request event says what was sent: the image replaced for the blind
+    # model — in a list of its own, so the live transcript can't grow under it.
+    for provider in (blind, sees, silent):
+        ev = started[provider]
+        assert isinstance(ev, ModelCallStarted)
+        assert ev.entries == provider.sent[0] and ev.entries is not entries
+        assert ev.provider is provider and ev.tools == [] and ev.injected == 0
 
 
 async def test_a_refused_request_that_carried_images_says_what_to_do() -> None:

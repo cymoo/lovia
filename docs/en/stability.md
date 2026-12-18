@@ -32,7 +32,8 @@ which stored data a newer lovia still reads.
 
 A covered class keeps the constructor arguments, methods and fields the docs
 name; its other public members are not covered. A new field on a dataclass,
-in an HTTP response or in an SSE frame is not a breaking change. Three
+in an HTTP response or in an SSE frame is not a breaking change, nor is a
+new event type in `lovia.events`: skip the events you don't handle. Three
 classes have many more members than are promised:
 
 - `ChatStore`: `sqlite()`, `in_memory()`, the constructor, `get`, `list`,

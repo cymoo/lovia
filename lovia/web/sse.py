@@ -197,6 +197,7 @@ class ContextCompactedData(TypedDict):
     tokens_after: int | None
     detail: list[str]
     position: int | None
+    usage: dict[str, int] | None
 
 
 class _ErrorRequired(TypedDict):

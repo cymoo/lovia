@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from lovia import Agent, AgentHooks, Runner
+from lovia import Agent, AgentHooks, Runner, events
 from lovia.exceptions import UserError
 from lovia.plugins import Plugin, PluginInstance
 from lovia.run_context import RunContext
@@ -74,6 +74,27 @@ async def test_view_injector_reaches_model_but_is_not_persisted() -> None:
         isinstance(e, InputEntry) and marker in (e.content or "")
         for e in result.entries
     )
+
+
+async def test_the_request_event_counts_what_injectors_added() -> None:
+    provider = ScriptedProvider([text("hi")])
+    agent = Agent(
+        name="t",
+        model=provider,
+        plugins=[
+            _plugin(name="a", injectors=[_reminder_injector("FIRST")]),
+            _plugin(name="b", injectors=[_reminder_injector("SECOND")]),
+        ],
+    )
+    [started] = [
+        ev
+        async for ev in Runner.stream(agent, "go")
+        if isinstance(ev, events.ModelCallStarted)
+    ]
+    # The trailing two are this call's alone; the rest is the transcript.
+    assert started.injected == 2
+    assert [e.content for e in started.entries[-2:]] == ["FIRST", "SECOND"]  # type: ignore[union-attr]
+    assert started.entries == provider.entries[0]
 
 
 @pytest.mark.asyncio

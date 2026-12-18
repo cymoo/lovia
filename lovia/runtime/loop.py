@@ -582,6 +582,7 @@ class RunLoop:
                             entries=turn.turn_entries,
                             usage=assistant.usage.clone(),
                             context_window=turn.context_window,
+                            finish_reason=assistant.finish_reason,
                         ),
                     )
                     # Persist requested tool calls before executing them, so a
@@ -1087,23 +1088,27 @@ class RunLoop:
         # can't leave a stale count to be paired with a later estimate, in
         # this run or, via the segment, the next.
         state.calibration_tokens = None
-        results: list[ContextResult] = []
+        results: list[tuple[ContextResult, Usage]] = []
         async for ev in self._compact(state, request, results):
             yield ev
-        ctx_result = results.pop()
+        ctx_result, spent = results.pop()
         turn.context_window = ctx_result.window
         view = await self._build_view(state, ctx_result)
         if ctx_result.compacted:
             yield await self._emit(
-                state, self._compacted_event(state, view, ctx_result, reactive=False)
+                state,
+                self._compacted_event(state, view, ctx_result, spent, reactive=False),
             )
-        view = await self._augment_view(state, view)
+        view, injected = await self._augment_view(state, view)
 
         forwarded = False
         try:
-            async for ev in self._call_model(state, provider, view, turn, tracer):
-                # A retry notice is no output: re-running the turn won't repeat it.
-                if not isinstance(ev, events.ModelRetrying):
+            async for ev in self._call_model(
+                state, provider, view, turn, tracer, injected
+            ):
+                # Only streamed output reaches the consumer as output: a
+                # re-run of the turn won't repeat a notice or the request.
+                if isinstance(ev, (events.TextDelta, events.ReasoningDelta)):
                     forwarded = True
                 yield ev
             return
@@ -1134,7 +1139,7 @@ class RunLoop:
             request.reported_window = overflow.reported_window
             async for ev in self._compact(state, request, results):
                 yield ev
-            ctx_result = results.pop()
+            ctx_result, spent = results.pop()
             turn.context_window = ctx_result.window  # now with what it learned
             # Retry only when the rebuilt view is meaningfully smaller than
             # the one that just failed (both numbers come from the same
@@ -1166,16 +1171,20 @@ class RunLoop:
             view = await self._build_view(state, ctx_result)
 
         yield await self._emit(
-            state, self._compacted_event(state, view, ctx_result, reactive=True)
+            state,
+            self._compacted_event(state, view, ctx_result, spent, reactive=True),
         )
-        view = await self._augment_view(state, view)
+        view, injected = await self._augment_view(state, view)
         turn.assistant = None
         turn.turn_entries = []
-        async for ev in self._call_model(state, provider, view, turn, tracer):
+        async for ev in self._call_model(state, provider, view, turn, tracer, injected):
             yield ev
 
     async def _compact(
-        self, state: RunState, request: CompactionRequest, into: list[ContextResult]
+        self,
+        state: RunState,
+        request: CompactionRequest,
+        into: list[tuple[ContextResult, Usage]],
     ) -> AsyncIterator[events.Event]:
         """Run the context policy into ``into``, saying when it works slowly.
 
@@ -1213,19 +1222,21 @@ class RunLoop:
 
     async def _run_policy(
         self, state: RunState, request: CompactionRequest
-    ) -> ContextResult:
+    ) -> tuple[ContextResult, Usage]:
         """Call the context policy and settle the spend of its own model calls.
 
         Summaries are real spend: folded into the run's usage — even when the
         policy raises partway — and checked against the budget before the
-        main call goes out. ``last_input_tokens`` is left alone: it calibrates
-        the main call's estimate and a summary call would skew it.
+        main call goes out; returned too, for the compaction's notice.
+        ``last_input_tokens`` is left alone: it calibrates the main call's
+        estimate and a summary call would skew it.
         """
         state.calibration_view = None
         try:
             result = await self.context_policy.compact(request)
         finally:
-            state.run_ctx.usage.add(request.usage)
+            spent = request.usage
+            state.run_ctx.usage.add(spent)
             request.usage = Usage()
         # The view the next recorded count will measure. A non-str id (a type
         # slip in a custom policy) is dropped: it would not survive the
@@ -1234,12 +1245,13 @@ class RunLoop:
         state.calibration_view = view_id if isinstance(view_id, str) else None
         if self.budget is not None:
             self.budget.check(state.run_ctx.usage)
-        return result
+        return result, spent
 
     async def _augment_view(
         self, state: RunState, view: list[TranscriptEntry]
-    ) -> list[TranscriptEntry]:
-        """Append transient per-turn entries from view injectors.
+    ) -> tuple[list[TranscriptEntry], int]:
+        """Append transient per-turn entries from view injectors; return the
+        view and how many entries they added.
 
         Injectors come from plugins (merged into one list at activation).
 
@@ -1260,7 +1272,7 @@ class RunLoop:
         applies.
         """
         if not state.active.plugins.view_injectors:
-            return view
+            return view, 0
         injected: list[TranscriptEntry] = []
         for inject in state.active.plugins.view_injectors:
             try:
@@ -1272,8 +1284,8 @@ class RunLoop:
             except Exception:
                 logger.warning("view injector failed; skipping", exc_info=True)
         if not injected:
-            return view
-        return [*view, *injected]
+            return view, 0
+        return [*view, *injected], len(injected)
 
     async def _call_model(
         self,
@@ -1282,9 +1294,10 @@ class RunLoop:
         view: list[TranscriptEntry],
         turn: ModelTurnResult,
         tracer: Tracer,
+        injected: int,
     ) -> AsyncIterator[events.Event]:
-        # The last moment a stop costs nothing: it may have landed since the
-        # policy returned (a hook on the compaction event, a view injector).
+        # A stop may have landed since the policy returned (a hook on the
+        # compaction event, a view injector): no request to announce then.
         self.cancel_token.check()
         async for ev in stream_model_turn(
             agent=state.agent,
@@ -1297,6 +1310,7 @@ class RunLoop:
             result=turn,
             retry=self.retry,
             cancel_token=self.cancel_token,
+            injected=injected,
         ):
             yield await self._emit(state, ev)
 
@@ -2202,6 +2216,7 @@ class RunLoop:
         state: RunState,
         view: list[TranscriptEntry],
         result: ContextResult,
+        spent: Usage,
         *,
         reactive: bool,
     ) -> events.ContextCompacted:
@@ -2217,6 +2232,7 @@ class RunLoop:
             tokens_after=result.tokens_after,
             detail=result.detail,
             position=len(state.transcript) - state.run_start,
+            usage=spent if spent.total_tokens else None,
         )
         state.context_notices.append(notice)
         return events.ContextCompacted(
@@ -2281,11 +2297,17 @@ def _in_doubt(snapshot: RunSnapshot) -> Counter[str]:
 
 def _snapshot_notices(snapshot: RunSnapshot) -> list[events.CompactionNotice]:
     """The compaction notices ``snapshot``'s run had so far."""
-    return [
-        events.CompactionNotice(**known_fields(events.CompactionNotice, n))
-        for n in snapshot.context_notices
-        if isinstance(n, dict)
-    ]
+    notices = []
+    for n in snapshot.context_notices:
+        if not isinstance(n, dict):
+            continue
+        notice = events.CompactionNotice(**known_fields(events.CompactionNotice, n))
+        if isinstance(notice.usage, dict):  # stored JSON-safe, by asdict
+            notice.usage = Usage(**known_fields(Usage, notice.usage))
+        elif notice.usage is not None:
+            notice.usage = None
+        notices.append(notice)
+    return notices
 
 
 @dataclass

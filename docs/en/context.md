@@ -103,8 +103,8 @@ Three guarantees shape the design:
 
 Each compaction emits a
 [`ContextCompacted` event](streaming.md#context) with a
-`CompactionNotice` (reason, token before/after, human-readable detail, and
-its `position` in the run) — the web UI renders these live and replays them
+`CompactionNotice` (reason, token before/after, human-readable detail, its
+`position` in the run, and what its summary calls spent) — the web UI renders these live and replays them
 on reload, each where it happened. While a
 summary is being written the stream carries a `ContextCompacting` pair, and
 the web UI says so beside its waiting dots.

@@ -211,7 +211,8 @@ lovia.registerMessageAction('rate-up', {
 
 - `msg` 是冻结的快照：`sessionId`、`role`（`user` 或 `assistant`）、`text`（Markdown，即复制得到的
   内容）、`ref` 和 `entry`。
-- `ref` 标识一条用户消息，形如 `"<run_id>:<n>"`；回复沿用它所回答的那条消息的 `ref`，所以
+- `ref` 标识一条用户消息，形如 `"<run_id>:<n>"`，`run_id` 是它所在 Run 的那一[段](http-api.md#运行记录)的 id，
+  与钩子里的 `ctx.run_id` 相同；回复沿用它所回答的那条消息的 `ref`，所以
   `(sessionId, ref)` 就是你为某条消息保存数据时的键。它在刷新后不变，也绝不会指向别的消息：回退会
   让一条消息的 `ref` 永久作废，修改后的问题、重新生成的回答都会拿到新的 `ref`，旧评分不会落到新内容上。
 - 服务端给消息命名之前，`ref` 为 `null`：运行结束时命名；运行失败或被停止的，在下次加载这个对话时

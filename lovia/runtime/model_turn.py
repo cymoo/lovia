@@ -346,8 +346,8 @@ async def _cut_on_cancel(
         with suppress(RuntimeError):  # the loop has closed
             loop.call_soon_threadsafe(cut_now)
 
-    unregister = token._on_cancel(on_cancel)
     deltas = stream.__aiter__()
+    unregister = token._on_cancel(on_cancel)
     try:
         while True:
             token.check()

@@ -128,6 +128,8 @@ async def follow() -> None:
 - **`lovia.fetch(path)`** 调扩展自己的路由（`/ext/<id>/…`）和 API：它加上[路径前缀](web-security.md#部署在路径前缀下)，并把 `401` 交给页面的登录处理（token 输入框，或应用的 `login_url`）。裸的 `fetch('/api/…')` 也能用，只是在代理后面会缺前缀。浏览器自己加载的 URL（`<img src>`、链接）用 `lovia.url(path)` 加上前缀。
 - **`lovia.on('lifecycle', …)`** 收服务的生命周期事件；收到 `event: 'open'` 时，重新读一遍视图要展示的数据（见[事件](web-extensions.md#事件)）。
 - **外观**用 `--lv-` 设计 token 和[表单控件](web-extensions.md#表单控件)，视图就能跟着浅色、深色和设置 → 外观变化。
+- **浮在页面上的元素**挂在 `document.body` 上，用 `position: fixed; z-index: var(--lv-z-float)`：在对话、视图和顶栏之上，在手机上的抽屉、对话框、菜单和提示之下。放进页面的某个区域里，这个变量就不起作用：那个区域有自己的层级。
+- **浏览器存储**：`localStorage` 和 `sessionStorage` 的 key 以扩展的 id 加冒号开头（`notes:corner`）。以 `lovia-` 开头的 key 是页面自己的。
 
 ## 审批前先审一遍
 

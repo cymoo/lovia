@@ -207,6 +207,13 @@ What an extension uses most:
 - **The look** comes from the `--lv-` tokens and the
   [form controls](web-extensions.md#form-controls), so a view follows light,
   dark and Settings → Appearance.
+- **An element that floats over the page** goes on `document.body` with
+  `position: fixed; z-index: var(--lv-z-float)`: over the chat, the views and
+  the top bar, under a phone's drawers, dialogs, menus and toasts. Inside a
+  part of the page the token means nothing: that part has a level of its own.
+- **Browser storage**: start your `localStorage` and `sessionStorage` keys
+  with the extension's id and a colon (`notes:corner`). Keys that start with
+  `lovia-` are the page's own.
 
 ## Reviewing approvals
 

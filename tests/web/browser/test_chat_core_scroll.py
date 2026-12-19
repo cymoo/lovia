@@ -28,6 +28,7 @@ from ._chat_widgets_site import (
     open_app,
     send,
     serving_site,
+    wait_for_session,
 )
 from ._harness import (
     browser,  # noqa: F401  (a fixture)
@@ -125,3 +126,35 @@ def test_the_view_follows_a_reply_until_the_reader_scrolls_up(
     idle(page)
     expect(body.locator("p").last).to_have_text("End.")
     expect(body.locator("p").last).to_be_in_viewport()
+
+
+def test_open_chat_at_its_latest_goes_to_the_end_and_follows_again(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    second = hold()
+    model.script("scroll-2", Step(parts=[part("One"), second, part("Two")]))
+    open_app(page, site.url)
+    send(page, "scroll-2: a long one")
+    body = replies(page).first.locator(".lv-body")
+    expect(body).to_contain_text("One, line 39.")
+    at_bottom(page)
+    chat_id = wait_for_session(page)
+    page.locator("#transcript").hover()
+    page.mouse.wheel(0, -900)
+    page.wait_for_function(f"() => {GAP} > 600")
+    top = scroll_top(page)
+
+    # The chat on screen: opening it keeps the reader's place ...
+    page.evaluate("id => window.lovia.openChat(id)", chat_id)
+    frames(page)
+    assert scroll_top(page) == top
+    # ... unless its latest is asked for; then the reply is followed again.
+    page.evaluate("id => window.lovia.openChat(id, { latest: true })", chat_id)
+    at_bottom(page)
+    expect(page.locator("#scroll-bottom")).not_to_have_class(SHOWN)
+    second.set()
+    expect(body).to_contain_text("Two, line 39.")
+    at_bottom(page)
+    idle(page)

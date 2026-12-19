@@ -714,3 +714,39 @@ def test_a_failed_decision_keeps_what_the_card_was_given(
         ("deny", []),
         ("approve", ["shell:mkdir"]),
     ]
+
+
+def test_the_notice_of_a_card_goes_to_it_in_the_chat_left_scrolled_up(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811
+) -> None:
+    gate = threading.Event()
+    opener = model.fresh()
+    model.script(
+        Turn(text="".join(f"Line {i}.\n\n" for i in range(60))),
+        Turn(calls=shell("touch late").calls, gate=gate),
+        Turn(text="Made."),
+    )
+    open_app(page, site.url)
+    send(page, opener)
+    expect(reply(page)).to_contain_text("Line 59.")
+    idle(page)
+    send(page, "and now the command")
+    # The reader goes back to the start, then to a view over the chat.
+    page.locator("#transcript").hover()
+    page.mouse.wheel(0, -5000)
+    expect(page.get_by_text("Line 0.")).to_be_in_viewport()
+    page.evaluate(
+        """() => {
+          lovia.registerView('v', { title: 'V', render: (el) => { el.textContent = 'V'; } });
+          lovia.openView('v');
+        }"""
+    )
+    gate.set()
+    notice = page.locator(".lv-toast", has_text="Needs your approval")
+    notice.get_by_role("button", name="Open").click()
+    expect(page.locator('[data-part="view"]')).to_be_hidden()
+    expect(card(page).get_by_role("button", name="Approve")).to_be_in_viewport()
+    card(page).get_by_role("button", name="Approve").click()
+    expect(reply(page)).to_have_text("Made.")

@@ -133,6 +133,50 @@ def test_on_a_phone_the_sidebar_is_a_drawer(page: Any, site: Site) -> None:
     expect(overlay).not_to_have_class(OPEN)
 
 
+def test_floating_ui_sits_over_the_page_and_under_the_drawers(
+    page: Any, site: Site
+) -> None:
+    """``--lv-z-float``, for an extension's own element fixed on the body:
+    what is on top where it covers each part, not the numbers."""
+    open_app(page, site)
+    events_open(page)
+    page.evaluate(
+        """() => {
+          lovia.registerView('v', { title: 'V', render: (el) => { el.textContent = 'V'; } });
+          const pet = document.createElement('div');
+          pet.id = 'pet';
+          pet.style.cssText = 'position:fixed; inset:0; z-index:var(--lv-z-float)';
+          document.body.append(pet);
+        }"""
+    )
+
+    def on_top(selector: str) -> bool:
+        """Whether the element covers the middle of ``selector``."""
+        return page.locator(selector).first.evaluate(
+            """(el) => {
+              const b = el.getBoundingClientRect();
+              const at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+              return at.id === 'pet';
+            }"""
+        )
+
+    for part in ("topbar", "transcript", "composer", "sidebar"):
+        assert on_top(f'[data-part="{part}"]'), part
+    page.evaluate("() => lovia.openView('v')")
+    expect(page.locator('[data-part="view"]')).to_be_visible()
+    assert on_top('[data-part="view"]')
+    page.evaluate("() => { lovia.closeView(); lovia.toast('Saved'); }")
+    assert not on_top(".lv-toast")
+    # On a phone, the drawer and what dims the page beside it.
+    page.set_viewport_size({"width": 600, "height": 800})
+    page.locator("#sidebar-toggle").evaluate("(b) => b.click()")  # under it, too
+    expect(page.locator("#sidebar")).to_have_class(OPEN)
+    assert not on_top("#sidebar")
+    assert page.evaluate("() => document.elementFromPoint(590, 400).id") == (
+        "sidebar-overlay"
+    )
+
+
 def test_the_divider_sets_the_sidebars_width_and_keeps_it(
     page: Any, site: Site
 ) -> None:

@@ -163,6 +163,23 @@ export function scrollDown() {
   });
 }
 
+/**
+ * Go to the chat's end and follow it again: the jump button's click, and
+ * `lovia.openChat(id, { latest: true })` on the chat on screen. A turn that
+ * was never in view takes its real height only once scrolled to (see
+ * holdAnchor), which moves the end: keep to it over the next frames, unless
+ * the reader scrolls up.
+ */
+export function showLatest() {
+  _resumeAutoScroll();
+  let frames = 10;
+  const keep = () => {
+    scrollDown();
+    if (--frames > 0 && _stickToBottom) requestAnimationFrame(keep);
+  };
+  keep();
+}
+
 /** Listen to the reader's scrolling and the jump button; once, where chat.js did at load. */
 export function initChatScroll() {
   const transcriptEl = document.getElementById('transcript');
@@ -199,10 +216,7 @@ export function initChatScroll() {
     updateScrollButton();
   }, { passive: true });
 
-  scrollBtn?.addEventListener('click', () => {
-    _resumeAutoScroll();
-    scrollDown();
-  });
+  scrollBtn?.addEventListener('click', showLatest);
   // Swapping the transcript's content (a new chat, another chat's history)
   // fires no scroll event: without this the button outlives the scrolled-up
   // chat it was shown for.

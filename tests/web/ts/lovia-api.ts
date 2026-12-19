@@ -182,6 +182,7 @@ lovia.newChat();
 void lovia.openChat('s1');
 const entry: LoviaEntryAt = { run: 'r1', index: 3 };
 void lovia.openChat('s1', { entry });
+void lovia.openChat('s1', { latest: true });
 // @ts-expect-error — an entry names its run and its place there
 void lovia.openChat('s1', { entry: 'r1:3' });
 lovia.toast('Saved', { type: 'info', timeout: 0, action: { label: 'Undo', run: () => {} } });

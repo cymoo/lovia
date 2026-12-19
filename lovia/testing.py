@@ -12,6 +12,10 @@ offline, free, and reproducibly::
         model=ScriptedProvider([call("search", {"q": "tides"}), text("Done.")]),
     )
 
+A turn of the script may be an exception, which that call raises::
+
+    ScriptedProvider([ProviderError("Overloaded", retryable=True), text("ok")])
+
 A scripted provider **pops a shared script** — it is neither repeat- nor
 concurrency-safe. Build a fresh instance (and agent) per run.
 """
@@ -21,7 +25,7 @@ from __future__ import annotations
 import copy
 import json
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Sequence
 
 from .messages import AssistantTurn, Message, ToolCall, Usage
 from .providers.base import ModelSettings
@@ -47,13 +51,17 @@ class _ScriptedTurn(AssistantTurn):
 
 
 class ScriptedProvider:
-    """Replay a list of pre-canned :class:`AssistantTurn` answers."""
+    """Replay a list of pre-canned :class:`AssistantTurn` answers.
+
+    A turn may be an exception instead: that call is recorded like any
+    other, then raises it — a provider error, a context overflow.
+    """
 
     name = "scripted"
     model: str | None = None
     supports_json_schema = False
 
-    def __init__(self, script: list[AssistantTurn]) -> None:
+    def __init__(self, script: Sequence[AssistantTurn | BaseException]) -> None:
         #: What each call was sent, flattened to chat-shaped :class:`Message`.
         self.calls: list[list[Message]] = []
         #: What each call was sent, as the :class:`TranscriptEntry` list
@@ -62,12 +70,12 @@ class ScriptedProvider:
         self.entries: list[list[TranscriptEntry]] = []
         self._script = list(script)
 
-    def extend(self, turns: list[AssistantTurn]) -> None:
+    def extend(self, turns: Sequence[AssistantTurn | BaseException]) -> None:
         """Add ``turns`` to the end of the script: what a test that is
         already running (a server, a long chat) answers next."""
         self._script.extend(turns)
 
-    def _pop(self, input: list[TranscriptEntry]) -> AssistantTurn:
+    def _pop(self, input: list[TranscriptEntry]) -> AssistantTurn | BaseException:
         messages = entries_to_messages(input)
         self.calls.append([_copy(m) for m in messages])
         self.entries.append([copy.copy(e) for e in input])
@@ -84,6 +92,8 @@ class ScriptedProvider:
         settings: ModelSettings | None = None,
     ) -> AsyncIterator[ModelDelta]:
         msg = self._pop(entries)
+        if isinstance(msg, BaseException):
+            raise msg
         # Reasoning streams first (matches Anthropic ordering).
         reasoning = getattr(msg, "reasoning", None)
         if reasoning:

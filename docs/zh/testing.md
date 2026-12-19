@@ -42,6 +42,7 @@ async def test_calc_uses_the_tool():
 | `text("Done.", reasoning="hmm...")` | 带 reasoning delta 的文本，用来测试 `ReasoningDelta` 消费者 |
 | `call("search", {"q": "tides"})` | 请求一个工具调用的 turn（`call_id` 默认是 `call_<name>`） |
 | `batch(("a", {...}), ("b", {...}))` | 同一轮请求多个调用，用来测试[并发执行](tools.md#并发执行与屏障) |
+| 一个异常，如 `ProviderError("Overloaded", retryable=True)` | 以它失败的一次调用，用来测试[重试](retries.md)、溢出（`ContextOverflowError`），或模型不可用时应用的表现 |
 
 脚本耗尽会抛 `AssertionError("ScriptedProvider ran out of canned responses")`，轮次数不对会明确失败，
 而不是卡住。`provider.extend([...])` 把轮次加到脚本末尾：已经在跑的测试（一个服务、一段长对话）接下来就用它们回答。

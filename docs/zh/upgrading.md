@@ -4,6 +4,36 @@
 对应到新写法。从 1.0 起，每项改动都会保留弃用兼容层至少一个次版本；1.0 之前它们随补丁版本发布，
 不保留兼容层。
 
+## v1.2.1
+
+一处 bug 修复，改变了取消的行为，没有兼容层：模型正在回复时取消 Run，以前要等整条回复读完才生效。
+
+| 以前 | 现在 |
+| --- | --- |
+| 在最后的回答流式输出期间调用 `CancelToken.cancel()` / `handle.cancel()`：Run 读完整条回复，以 `RunCompleted` 结束 | 回复被[立即切断](cancellation.md#取消)，Run 以 `RunCancelled` 结束（事件流里是 `RunFailed`），存为 interrupted，不含这一轮。取消之后再读 `result()` 的代码现在要处理 `RunCancelled` |
+| 在请求了 Tool 的回复期间取消：回复读完后以 `RunCancelled` 结束，checkpoint 里有它的文本和调用 | 立即结束，这一轮不在 checkpoint 里：恢复时这次调用重新发起 |
+| 被取消的那次调用的 token 计入 `usage` | 不计入：剩下的部分不再向 Provider 索取，而用量在回复结束时才报告 |
+
+## v1.2.0
+
+没有破坏性改动。新增：`ModelCallStarted` 事件、`MessageCompleted.finish_reason` 和
+`CompactionNotice.usage`（见[模型收到了什么](observability.md#模型收到了什么)）。逐个匹配事件类型的
+代码要跳过不认识的类型，[承诺范围](stability.md#承诺范围)里有说明。
+
+## v1.1.1
+
+一处 bug 修复，改变了 `lovia web` 对[设置 → MCP](web-settings.md#mcp-服务器) 里添加的服务器发送的内容。
+
+| 以前 | 现在 |
+| --- | --- |
+| 设置里的服务器中的 `${VAR}` 和 `${VAR:-default}` 按原样发送 | 每次连接时用 lovia web 的环境变量填入；引用了未设置变量的服务器不会连接，它那一行会写明是哪个 |
+
+## v1.1.0
+
+没有破坏性改动。新增：MCP 服务器可以在调用中途[向用户提问](mcp.md#向用户提问的服务器)
+（`MCPServer(elicitation=…)`、`create_app(elicitations=…)`）；不传 handler 就不开启，`lovia web`
+已经接好。
+
 ## v1.0.0
 
 没有破坏性改动：能在 v0.9.504 上运行的代码，在 1.0 上照样运行。从更早的 0.9 版本升级，请从你的

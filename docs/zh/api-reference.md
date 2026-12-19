@@ -77,7 +77,7 @@
 | `async for event in handle` | `Event` 流 | 只能消费一次，以 `RunCompleted` 或 `RunFailed` 结束；Run 失败不会在迭代中抛出 |
 | `await handle` | `RunResult` | 等待最终结果，或抛出保存的 Run 异常 |
 | `await handle.result()` | `RunResult` | 同一结果契约；尚未消费时会主动驱动事件流 |
-| `handle.cancel(reason=None)` | `None` | 请求在下一个安全点协作式取消 |
+| `handle.cancel(reason=None)` | `None` | 请求[取消](cancellation.md#取消)，与 Run 的 `CancelToken` 相同 |
 | `handle.approvals` | `ApprovalChannel` | 按 Call ID 解决等待中的 Tool 审批 |
 
 Handle 只能迭代一次。如果在终止事件前放弃迭代，`result()` 会抛出异常，而不会返回部分结果。

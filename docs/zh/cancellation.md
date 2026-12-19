@@ -5,7 +5,7 @@
 
 | 目标 | 通道 | 何时生效 |
 | --- | --- | --- |
-| 尽快停止当前 Run | `CancelToken` | 下一个安全点 |
+| 尽快停止当前 Run | `CancelToken` | 模型回复和运行中的 Tool 立即切断；其余在下一个安全点 |
 | 补充或修正要求 | `Mailbox` | 下一个 Turn 开始时 |
 
 ## 取消
@@ -22,22 +22,28 @@ token.cancel("用户点击停止")
 # 已持有 handle 时等价于：handle.cancel("用户点击停止")
 ```
 
-Run 抛出 `RunCancelled`，事件流以 `RunFailed` 结束。仍在运行的异步 Tool 调用会被立即切断：
-它收到 `CancelledError`（shell 命令的整个进程组被杀掉），不留结果，恢复时按 `Tool.idempotent`
-结算——幂等的 Tool 重跑，其余的得到"Interrupted: … outcome is unknown"。其他部分在下一个
-安全点停下（见下）。如果 Tool 里有一步必须做完，就捕获 `CancelledError`、做完这一步、再重新
-抛出。
+Run 抛出 `RunCancelled`，事件流以 `RunFailed` 结束。有两样东西会被立即切断，其他部分在
+下一个安全点停下（见下）。
+
+- **正在流式输出的模型回复**，或者还在等的回复：发给 Provider 的请求被关闭，这一轮在 Run 里
+  什么都不留，没有写了一半的回答，也没有拼了一半的 Tool 调用。最后的回答也一样。恢复时这次
+  调用会重新发起。被切断的调用花掉的（它的输入，和已经生成的输出）不计入 Run 的 `usage`：
+  Provider 在回复结束时才报告用量。
+- **仍在运行的异步 Tool 调用**：它收到 `CancelledError`（shell 命令的整个进程组被杀掉），
+  不留结果，恢复时按 `Tool.idempotent` 结算——幂等的 Tool 重跑，其余的得到
+  "Interrupted: … outcome is unknown"。如果 Tool 里有一步必须做完，就捕获 `CancelledError`、
+  做完这一步、再重新抛出。
 
 即使调用方没有传入 Token，`ctx.cancel_token` 也始终存在，因此 Hook 和 Tool 可以停止自己
 所在的 Run。Agent-as-tool 子 Run 会继承父 Token，一次取消可以停止整棵调用树。
 
-取消无法中断同步 Tool 的工作线程，也无法撤回已经发给 Provider 的请求。同步线程可能在 Run
-结束后继续完成，其副作用仍可能发生。
+取消无法中断同步 Tool 的工作线程：它可能在 Run 结束后继续完成，其副作用仍可能发生。请求
+关闭之后 Provider 怎么做也不由它决定，多数会停止生成。自定义 Provider 在等下一块数据的地方
+收到 `CancelledError`，和任何任务被取消时一样；让它传出去。
 
 安全点包括：每轮开始、每次模型调用之前（[上下文策略](context.md)返回之后——压缩期间点停止，
-Run 在这里结束，不再为后续摘要分块付费）、每次 Tool 调用（执行前与结果落地后）以及重试退避期间。落在**最后一轮**
-模型输出期间（直接作答、不再请求 Tool 的那一轮）的取消没有后续安全点，Run 会正常完成：这个
-回答已经付过费，丢弃它只会让恢复时再付一次。
+Run 在这里结束，不再为后续摘要分块付费）、每次 Tool 调用（执行前与结果落地后）以及重试退避期间。**最后的回答**已经读完之后才到的
+取消没有后续安全点，Run 会正常完成。
 
 ## 在运行中追加指令
 

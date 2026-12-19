@@ -440,7 +440,8 @@ agent = Agent(..., approval_handler=remember)
 `event.suspend(reason)`、`handle.approvals.suspend(call_id)`，或在 `approval_handler` 里调用
 `request.suspend()`。已经在跑的调用会先跑完并存档，然后运行抛出 `RunSuspended`（事件流以
 `RunFailed` 结束，和预算用尽一样）。被暂停的调用不写结果，所以配置了 checkpointer 时运行处于
-`interrupted`，用同一个 `run_id` 续跑会重新判定这个调用；仍然需要审批时，再回答：
+`interrupted`，用同一个 `run_id` 续跑会重新判定这个调用；仍然需要审批时，再回答（同一个 call id 的
+`ApprovalRequired` 会再来一次，记录审批的 Hook 要按一次算）：
 
 ```python
 from lovia import Approval, CheckpointOptions, Runner, RunSuspended

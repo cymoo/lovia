@@ -526,7 +526,8 @@ suspend the request instead of holding the run open: `event.suspend(reason)`,
 raises `RunSuspended` (its stream ends with `RunFailed`, as for a budget stop).
 The suspended call keeps no result, so with a checkpointer the run is
 `interrupted` and resuming the same `run_id` judges the call again. If it still
-asks, answer it then:
+asks, answer it then (`ApprovalRequired` comes a second time for that call id:
+a hook that records approvals counts it once):
 
 ```python
 from lovia import Approval, CheckpointOptions, Runner, RunSuspended

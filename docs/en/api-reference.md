@@ -78,7 +78,7 @@ forms are documented in [Agents](agents.md#configuration-overview).
 | `async for event in handle` | `Event` stream | Single-use stream ending in `RunCompleted` or `RunFailed`; Run failures do not raise during iteration |
 | `await handle` | `RunResult` | Await the final result or raise the stored Run failure |
 | `await handle.result()` | `RunResult` | Same result contract; drives the stream when it has not been consumed |
-| `handle.cancel(reason=None)` | `None` | Request cooperative cancellation at the next safe point |
+| `handle.cancel(reason=None)` | `None` | Request [cancellation](cancellation.md#cancellation), as the run's `CancelToken` does |
 | `handle.approvals` | `ApprovalChannel` | Resolve pending Tool approvals by call ID |
 
 A Handle may only be iterated once. If iteration is abandoned before a

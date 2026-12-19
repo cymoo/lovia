@@ -263,7 +263,7 @@ and always present:
 
 | Key | True when |
 | --- | --- |
-| `checkpointing` | the store has a checkpointer: an interrupted run keeps a checkpoint and can be resumed |
+| `checkpointing` | the store has a checkpointer: an interrupted run keeps a checkpoint and can be resumed. Without one, a run that Stop cuts short (in a model reply or a tool) leaves nothing in the chat |
 | `titles` | new chats get a generated title |
 | `transcription` | `POST /api/transcribe` has a transcriber; on the CLI's server Settings can turn it on and off while the server runs |
 | `workspace` | at least one agent has a workspace: the `/api/workspace/*` routes have files to serve |

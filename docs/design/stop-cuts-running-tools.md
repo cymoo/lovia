@@ -211,7 +211,7 @@ web：
 
 ## 不做
 
-- **切断模型流**：停在模型流中途的 Stop 仍然等流结束。代价是 token，不是副作用，web 也已经冻结了屏幕上显示的内容。A 的回调表就是那个接缝，要做时只多一个调用点。
+- ~~**切断模型流**~~：v1.2.1 做了。当时的判断是"代价是 token，不是副作用"，漏了三件事：Stop 之后的编辑重发要等这条回复流完（`drain`），运行记录在这期间一直是 `running`，核心使用者的 `cancel()` 在最后一轮里完全无效（还以 `RunCompleted` 结束）。做法是 A 的回调表上多一个调用点（`runtime/model_turn.py` 的 `_cut_on_cancel`）：只在任务正等 provider 的下一个 delta 时取消它，再把这次取消请求收回，以 `RunCancelled` 结束。这一轮不进 transcript，和消费者关流留下的状态一样；被切断的调用的用量记不到。
 - **先 SIGTERM、再 SIGKILL**：shell 的超时和关停今天都直接 SIGKILL。要改是工作区自己的事，三处一起改。
 - **`Tool.interruptible`**：理由见第 3 节。
 - **给拆除等待设上限**：吞掉 `CancelledError` 的工具会拖住 Stop，就像它今天拖住超时一样。

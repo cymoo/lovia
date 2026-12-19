@@ -140,12 +140,14 @@ class CancelToken:
     """A cancellation signal.
 
     Pass one to :meth:`Runner.run` and call :meth:`cancel` from any task or
-    thread to request termination. Asynchronous tool calls still running are
-    cut at once (no result; a resume settles them by ``Tool.idempotent``).
-    Everything else stops at the next safe point, where the runner checks
-    the token: between turns, before each model call (once the context
-    policy has returned), at each tool call's preflight, and after each
-    completed tool result — raising :class:`RunCancelled`.
+    thread to request termination. Two things are cut at once: a model reply
+    that is streaming (its request is closed, the turn leaves nothing, and
+    its tokens go uncounted), and asynchronous tool calls still running (no
+    result; a resume settles them by ``Tool.idempotent``). Everything else
+    stops at the next safe point, where the runner checks the token: between
+    turns, before each model call (once the context policy has returned), at
+    each tool call's preflight, and after each completed tool result —
+    raising :class:`RunCancelled`.
     """
 
     _cancelled: bool = field(default=False, init=False)

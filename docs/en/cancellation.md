@@ -5,7 +5,7 @@ You can still control a live run: `CancelToken` requests a stop, while
 
 | Goal | Channel | Takes effect |
 | --- | --- | --- |
-| Stop the current Run as soon as practical | `CancelToken` | At the next safe point |
+| Stop the current Run as soon as practical | `CancelToken` | At once in a model reply or a running tool; else at the next safe point |
 | Add or correct guidance | `Mailbox` | At the next turn boundary |
 
 ## Cancellation
@@ -22,30 +22,37 @@ token.cancel("user clicked stop")
 # Equivalent when you have the handle: handle.cancel("user clicked stop")
 ```
 
-The run raises `RunCancelled` and its stream ends with `RunFailed`.
-Asynchronous tool calls still running are cut at once: each receives
-`CancelledError` (a shell command's process group is killed), leaves no
-result, and a resume settles it by `Tool.idempotent` — an idempotent tool runs
-again, any other gets "Interrupted: … outcome is unknown". Everything else
-stops at the next safe point (below). A tool with a step that must finish
-catches `CancelledError`, finishes the step, and raises it again.
+The run raises `RunCancelled` and its stream ends with `RunFailed`. Two things
+are cut at once; everything else stops at the next safe point (below).
+
+- **A model reply that is streaming**, or still awaited: the provider's
+  request is closed and the turn leaves nothing in the run — no half-written
+  answer, no half-built tool call. This holds for the final answer too. A
+  resume asks that call again. What the cut call cost (its input, and the
+  output generated so far) is not in the run's `usage`: providers report usage
+  when a reply ends.
+- **Asynchronous tool calls still running**: each receives `CancelledError` (a
+  shell command's process group is killed), leaves no result, and a resume
+  settles it by `Tool.idempotent` — an idempotent tool runs again, any other
+  gets "Interrupted: … outcome is unknown". A tool with a step that must
+  finish catches `CancelledError`, finishes the step, and raises it again.
 
 The token is always available as `ctx.cancel_token`, even when the caller did
 not supply one. Hooks and tools can therefore stop their own run. Agent-as-tool
 sub-runs inherit the parent token, so one cancellation stops the whole tree.
 
-Cancellation cannot interrupt a synchronous tool's worker thread or retract a
-provider request already sent. The thread may finish and its side effects may
-still occur after the run ends.
+Cancellation cannot interrupt a synchronous tool's worker thread: it may
+finish, and its side effects may still occur after the run ends. Nor can it
+decide what a provider does once its request is closed; most stop generating.
+A custom provider is cut by a `CancelledError` where it awaits its next
+chunk, as any task is; let it through.
 
 The safe points are the start of a turn, the moment before each model call
 (once the [context policy](context.md) has returned — a stop during a
 compaction ends the run there, and no further summary chunk is paid for),
 each tool call (before it runs and after its result lands), and the retry
-backoffs. A cancel that lands during
-the *final* model turn — one that answers without requesting tools — has no
-later safe point and lets the run complete: the answer is already paid for,
-and discarding it would only make a resume pay for it again.
+backoffs. A cancel that lands once the *final* answer has been read in full
+has no later safe point: that run completes.
 
 ## Steering a live run
 

@@ -1116,10 +1116,9 @@ async def test_a_stopped_run_keeps_its_compactions_where_they_happened() -> None
 
 @pytest.mark.asyncio
 async def test_stop_mid_answer_keeps_only_what_streamed() -> None:
-    """A stop mid-answer saves the answer as far as it streamed. The model call
-    is not interrupted (cancellation waits for a safe point), so the run may
-    finish in the background — but its full answer, never shown, doesn't
-    replace or join the saved one, and the run reads as cancelled."""
+    """A stop mid-answer saves the answer as far as it streamed and cuts the
+    model call there: the rest is never read (the gate stays shut), the run
+    reads as cancelled at once, and an edit-and-resend does not wait."""
     gate = asyncio.Event()
     provider = _GatedMidAnswer(ScriptedProvider([text("Hello world")]), gate, 5)
     store = ChatStore.in_memory()
@@ -1134,18 +1133,23 @@ async def test_stop_mid_answer_keeps_only_what_streamed() -> None:
                 break
             await asyncio.sleep(0.02)
         await ac.post("/api/chat/cancel", params={"session_id": "s1"})
-        gate.set()
         assert ctrl.task is not None
-        await asyncio.wait_for(ctrl.task, timeout=5)  # finished in the background
+        await asyncio.wait_for(ctrl.task, timeout=5)
         await _kill(task)
         record = (await ac.get("/api/runs/history")).json()[0]
-    assert ctrl.succeeded
-    assert record["status"] == "cancelled"
-    entries = await store.session.load("s1")
-    assert [(type(e).__name__, e.content) for e in entries] == [
-        ("InputEntry", "go"),
-        ("AssistantTextEntry", "Hello"),
-    ]
+        assert not ctrl.succeeded
+        assert record["status"] == "cancelled"
+        entries = await store.session.load("s1")
+        assert [(type(e).__name__, e.content) for e in entries] == [
+            ("InputEntry", "go"),
+            ("AssistantTextEntry", "Hello"),
+        ]
+        rewound = await asyncio.wait_for(
+            ac.post("/api/sessions/s1/rewind", json={"user_turn": 0}), timeout=5
+        )
+    assert rewound.status_code == 200, rewound.text
+    assert rewound.json()["removed"] == 2
+    assert not gate.is_set()
 
 
 async def _live_ctrl(app, sid):
@@ -1158,11 +1162,10 @@ async def _live_ctrl(app, sid):
 
 
 @pytest.mark.asyncio
-async def test_stop_wins_over_a_run_finishing_in_the_background() -> None:
-    """The stop's write is slow (here: its checkpoint read) and the rest of the
-    answer streams at once: the run must not reach its own Session append —
-    same run_id, so whichever lands first is the one kept — before the stop's
-    does."""
+async def test_a_stops_slow_write_lands_though_the_run_ends_first() -> None:
+    """The stop's write is slow (here: its checkpoint read) and the run, cut
+    mid-answer, is over before it lands: the run's wind-down waits for the
+    write, so what was on screen is saved before the checkpoint goes."""
     gate = asyncio.Event()
     provider = _GatedMidAnswer(ScriptedProvider([text("Hello world")]), gate, 5)
     store = ChatStore.in_memory()
@@ -1185,7 +1188,6 @@ async def test_stop_wins_over_a_run_finishing_in_the_background() -> None:
                 break
             await asyncio.sleep(0.02)
         app.state.deps.supervisor.cancel("s1")  # frozen, not yet written
-        gate.set()
         assert ctrl.task is not None
         await asyncio.wait_for(ctrl.task, timeout=5)
         await _kill(task)

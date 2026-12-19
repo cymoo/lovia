@@ -173,8 +173,8 @@ policy = Compaction(
 `scratch` dict，以及一个 `usage` 累加器：策略自己发起的模型调用把开销加进去，runner 会并入
 本次运行的 usage 和预算。
 做耗时工作（模型调用）之前调用 `req.announce_compacting()`，runner 会用 `ContextCompacting`
-事件把它括起来；耗时步骤之间检查 `req.cancel_token`，已取消就提前返回，runner 会在 `compact`
-返回后抛出 `RunCancelled`。
+事件把它括起来。停止时，`compact` 会在它正等待的地方被取消：退出前保存已经做出的决定，让
+`CancelledError` 传出去，runner 随后抛出 `RunCancelled`。
 返回 view，加上 `changed`/`compacted` 标志、可选 token 数，以及可选的 `window`（这次预算
 所依据的窗口，runner 转发为 `ModelCallCompleted.context_window`，web 的上下文圆环据此显示）。
 要用真实 token 数校准，就返回一个新的 `view_id`，并把它和估算一起存进 `scratch`。runner 会把它作为 `last_view_id`，

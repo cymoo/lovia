@@ -22,7 +22,7 @@ token.cancel("user clicked stop")
 # Equivalent when you have the handle: handle.cancel("user clicked stop")
 ```
 
-The run raises `RunCancelled` and its stream ends with `RunFailed`. Two things
+The run raises `RunCancelled` and its stream ends with `RunFailed`. Three things
 are cut at once; everything else stops at the next safe point (below).
 
 - **A model reply that is streaming**, or still awaited: the provider's
@@ -31,6 +31,9 @@ are cut at once; everything else stops at the next safe point (below).
   resume asks that call again. What the cut call cost (its input, and the
   output generated so far) is not in the run's `usage`: providers report usage
   when a reply ends.
+- **A [compaction](context.md)**: the summary being written is dropped, its
+  tokens uncounted too, and those made before it are kept, so the next
+  compaction goes on from there.
 - **Asynchronous tool calls still running**: each receives `CancelledError` (a
   shell command's process group is killed), leaves no result, and a resume
   settles it by `Tool.idempotent` — an idempotent tool runs again, any other
@@ -47,9 +50,7 @@ decide what a provider does once its request is closed; most stop generating.
 A custom provider is cut by a `CancelledError` where it awaits its next
 chunk, as any task is; let it through.
 
-The safe points are the start of a turn, the moment before each model call
-(once the [context policy](context.md) has returned — a stop during a
-compaction ends the run there, and no further summary chunk is paid for),
+The safe points are the start of a turn, the moment before each model call,
 each tool call (before it runs and after its result lands), and the retry
 backoffs. A cancel that lands once the *final* answer has been read in full
 has no later safe point: that run completes.

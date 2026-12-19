@@ -5,21 +5,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 
 import pytest
 
 from lovia import (
     Agent,
+    CheckpointOptions,
     ContextOverflowError,
     Compaction,
     RunCancelled,
     Runner,
 )
 from lovia.transcript import AssistantTextEntry, InputEntry
-from lovia.context import NoopContextPolicy
+from lovia.context import LLMSummarizer, NoopContextPolicy
 from lovia.context.policy import ContextResult
 from lovia.context.state import CompactionState, OffloadRecord, SummaryState
-from lovia.stores import InMemorySession
+from lovia.stores import InMemoryCheckpointer, InMemorySession
 from lovia.context.stages import TRUNCATION_NOTE
 from lovia.context.state import fingerprint
 from lovia.events import (
@@ -31,7 +33,12 @@ from lovia.events import (
     RunFailed,
 )
 from lovia.messages import Usage
-from lovia.transcript import ToolCallEntry, ToolResultEntry, entry_to_dict
+from lovia.transcript import (
+    TextDelta,
+    ToolCallEntry,
+    ToolResultEntry,
+    entry_to_dict,
+)
 
 from lovia.context.tokens import TokenCounter
 
@@ -1582,12 +1589,79 @@ async def test_stop_during_compaction_ends_the_run_before_the_model_call():
     async for ev in handle:
         seen.append(ev)
         if isinstance(ev, ContextCompacting) and ev.active:
-            handle.cancel("stop")
-            policy.gate.set()
+            # From another thread, as a UI's Stop may be. The gate stays shut.
+            threading.Thread(target=handle.cancel, args=("stop",)).start()
     assert _compacting(seen) == [True, False]
+    assert policy.cancelled
     assert isinstance(seen[-1], RunFailed)
     assert isinstance(seen[-1].error, RunCancelled)
     assert not provider.calls
+
+
+async def test_a_stop_cuts_the_summary_call_and_keeps_the_folds_made():
+    """The folding model's reply is not read to its end, the fold before it is
+    kept, and the stop is not a failure of the summarizer."""
+
+    class _Folds(ScriptedProvider):
+        """Answers the first fold; the second hangs until it is let go."""
+
+        def __init__(self) -> None:
+            super().__init__([text("FOLD ONE"), text("FOLD TWO"), text("FOLD THREE")])
+            self.hang = True
+            self.parked = asyncio.Event()
+            self.cut = False
+
+        async def stream(self, entries, **kwargs):
+            if self.hang and len(self.calls) == 1:
+                yield TextDelta(text="half a ")
+                self.parked.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    self.cut = True
+                    raise
+            async for delta in super().stream(entries, **kwargs):
+                yield delta
+
+    folds = _Folds()
+    provider = ScriptedProvider([text("done")])
+    agent = Agent(
+        name="t",
+        model=provider,
+        context_policy=Compaction(
+            context_window=4_000,
+            reserve_output_tokens=0,
+            summarizer=LLMSummarizer(folds, required_sections=()),
+        ),
+    )
+    sess = InMemorySession()
+    history = [user("x" * 1500) if i % 2 else _assistant("y" * 1500) for i in range(16)]
+    await sess.append("s1", history)
+    checkpoints = InMemoryCheckpointer()
+    run = {
+        "session": sess,
+        "session_id": "s1",
+        "checkpoint": CheckpointOptions(checkpointer=checkpoints, run_id="r1"),
+    }
+
+    handle = Runner.stream(agent, "go", **run)
+    stopping = asyncio.ensure_future(handle.result())
+    await asyncio.wait_for(folds.parked.wait(), timeout=5)
+    handle.cancel("stop")
+    with pytest.raises(RunCancelled):
+        await asyncio.wait_for(stopping, timeout=5)
+    assert folds.cut and not provider.calls
+    snapshot = await checkpoints.load("r1")
+    assert snapshot is not None and snapshot.status == "interrupted"
+    state = CompactionState.load(snapshot.context_state)
+    assert state.summary is not None and state.summary.text == "FOLD ONE"
+    assert state.summary_failures == 0
+
+    # The run goes on from that fold.
+    folds.hang = False
+    resumed = await Runner.run(agent, "go", **run)
+    assert resumed.output == "done"
+    assert "FOLD ONE" in str(folds.calls[1][-1].content)
 
 
 async def test_cancelling_the_consumer_stops_the_policy_too():

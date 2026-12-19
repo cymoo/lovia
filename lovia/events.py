@@ -523,9 +523,9 @@ class RunFailed(RunEvent):
 
     Exactly one of :class:`RunCompleted` / :class:`RunFailed` closes every
     stream — iteration then ends; it never raises. When the run's own task is
-    cancelled (``asyncio.wait_for``) or its stream is closed early, nobody is
-    left to read a last event: only hooks get this one, with a
-    ``RunCancelled`` whose ``__cause__`` is what ended it.
+    cancelled (``asyncio.wait_for``) or its consumer closes the stream early
+    (``contextlib.aclosing``), nobody is left to read a last event: only hooks
+    get this one, with a ``RunCancelled`` whose ``__cause__`` is what ended it.
     """
 
     error: BaseException

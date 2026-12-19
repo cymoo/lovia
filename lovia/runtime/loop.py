@@ -420,13 +420,13 @@ class RunLoop:
                 budget=self.budget,
             )
 
-            yield await self._emit(state, events.RunStarted(agent=state.agent))
-
             run_completed = False
             announced = False  # RunCompleted has gone out (or is going)
             turn_durable = True
             state.admitted = self.resume_from is not None
             try:
+                yield await self._emit(state, events.RunStarted(agent=state.agent))
+
                 if not state.admitted:
                     # A run given no message of its own (a serving layer's
                     # next leg, started on what is queued) is admitted by its
@@ -669,6 +669,10 @@ class RunLoop:
                     # its own, possibly after a newer leg of this run_id took
                     # over its checkpoint — write nothing (#804).
                     raise
+                # A cancel that lands while the run is ending (an anyio scope
+                # cancels again at every await): the ending goes on, then it
+                # leaves here unless ``exc`` is a cancel already.
+                cut: asyncio.CancelledError | None = None
                 # Closed by its consumer, the run stops as a cancel stops it:
                 # saved as interrupted, with what it cut mid-call.
                 if not run_completed:
@@ -695,28 +699,37 @@ class RunLoop:
                     # snapshot. Without the shield, awaiting here could itself
                     # be canceled and drop the checkpoint.
                     if state.admitted:
-                        await asyncio.shield(self.checkpoints.save_terminal(state, exc))
+                        try:
+                            await asyncio.shield(
+                                self.checkpoints.save_terminal(state, exc)
+                            )
+                        except asyncio.CancelledError as again:
+                            cut = again
                     # A failed sub-run's spend is still real spend: fold what
                     # accumulated up to the failure into the parent's books, so
                     # an agent-as-tool sub-run that trips its own budget doesn't
                     # vanish from the parent's usage and budget enforcement.
                     if self.parent_usage is not None:
                         self.parent_usage.add(state.run_ctx.usage)
-                if isinstance(exc, Exception):
+                if isinstance(exc, Exception) and cut is None:
                     yield await self._emit(state, events.RunFailed(error=exc))
                 elif not announced and isinstance(
-                    exc, (asyncio.CancelledError, GeneratorExit)
+                    exc, (Exception, asyncio.CancelledError, GeneratorExit)
                 ):
                     # No consumer is left to yield to, but hooks still hear
                     # how the run ended: cancelled, whoever cut it.
-                    ended = RunCancelled(
-                        "The run's task was cancelled or its stream closed"
-                    )
-                    ended.__cause__ = exc
-                    # A handler that awaits may be cancelled once more; what
-                    # leaves here is still ``exc``.
-                    with suppress(asyncio.CancelledError):
+                    ended = exc
+                    if not isinstance(exc, Exception):
+                        ended = RunCancelled(
+                            "The run's task was cancelled or its stream closed"
+                        )
+                        ended.__cause__ = exc
+                    try:
                         await self._emit(state, events.RunFailed(error=ended))
+                    except asyncio.CancelledError as again:
+                        cut = again
+                if cut is not None and not isinstance(exc, asyncio.CancelledError):
+                    raise cut
                 raise
 
     # ------------------------------------------------------------------ #

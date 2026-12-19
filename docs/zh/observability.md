@@ -52,8 +52,11 @@ agent = Agent(..., hooks=hooks)
   观测代码失败不应中止被观察的运行。
 - 顺序保证：事件在循环的单一派发点按发出顺序到达 hooks，和 stream 消费者看到的顺序一致。
 - 每次运行，hooks 都会收到一个 `RunCompleted` 或 `RunFailed`，即使已经没有人在读事件流：运行的
-  任务被取消（`asyncio.wait_for`）或流被提前关闭时，收到的是带 `RunCancelled` 的 `RunFailed`，
-  原始异常在它的 `__cause__` 里。这里的处理函数如果很慢，会推迟调用方收到 `TimeoutError`。
+  任务被取消（`asyncio.wait_for`）或流被消费者提前关闭（`contextlib.aclosing`）时，收到的是带
+  `RunCancelled` 的 `RunFailed`，原始异常在它的 `__cause__` 里。这里的处理函数如果很慢，会推迟
+  调用方收到 `TimeoutError`；里面有 `await` 的处理函数自己也可能被切断：anyio 的 cancel scope
+  在每个 `await` 处都会再取消一次。直接从 `async for` 里 `break` 不会关闭流，hooks 也就收不到
+  后续事件。
 - 有两种流的终止事件 hooks 收不到：运行在准备阶段就失败（比如模型名写错），那时还没有 hooks
   可调用；以及重放一次已经完成的运行。
 - hooks 不只是观察者：`ctx` 是实时句柄，处理函数可以向 `ctx.mailbox` push

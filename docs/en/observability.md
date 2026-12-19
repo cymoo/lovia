@@ -58,9 +58,12 @@ The contract:
   single dispatch point — the same order the stream consumer sees.
 - A run's hooks get one `RunCompleted` or `RunFailed`, also when nobody reads
   the stream any more: for a run whose task was cancelled
-  (`asyncio.wait_for`) or whose stream was closed early, a `RunFailed` with
-  `RunCancelled`, its `__cause__` the original exception. A slow handler
-  there delays the caller's `TimeoutError`.
+  (`asyncio.wait_for`) or whose stream its consumer closed early
+  (`contextlib.aclosing`), a `RunFailed` with `RunCancelled`, its `__cause__`
+  the original exception. A slow handler there delays the caller's
+  `TimeoutError`, and one that awaits may itself be cut: an anyio cancel
+  scope cancels again at every `await`. A bare `break` out of `async for`
+  leaves the stream unclosed, and hooks get nothing more.
 - Two streams have a terminal event that no hook gets: a run that fails while
   it is set up (an unknown model name), before there are hooks to call, and
   the replay of a run that had already completed.

@@ -44,6 +44,7 @@ approval gates, structured-output parsing, session persistence.
 | `text("Done.", reasoning="hmm...")` | text preceded by reasoning deltas — for testing `ReasoningDelta` consumers |
 | `call("search", {"q": "tides"})` | a turn requesting one tool call (`call_id` defaults to `call_<name>`) |
 | `batch(("a", {...}), ("b", {...}))` | a turn requesting several calls at once — for testing [parallel execution](tools.md#parallel-execution-and-barriers) |
+| an exception, e.g. `ProviderError("Overloaded", retryable=True)` | a call that fails with it — for testing [retries](retries.md), an overflow (`ContextOverflowError`), or what your app does when the model is down |
 
 A script that runs dry raises
 `AssertionError("ScriptedProvider ran out of canned responses")` — a wrong

@@ -827,7 +827,7 @@ function offerMoved(node, moved) {
 
 /**
  * Settle a card with its call's result — the one renderer behind both the
- * live tool_result event and history replay: content (highlighted or
+ * live tool_call_completed event and history replay: content (highlighted or
  * linkified), error styling, the image strip, UI components, and the hover
  * copy action. Idempotent across repeated updates.
  * @param {HTMLElement} node

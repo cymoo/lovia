@@ -21,7 +21,7 @@ name raises `AttributeError`, an old SSE name is never sent.
 | `OutputDiscarded` was a `DeltaEvent` without a `delta` | It is a `TurnEvent`, with `agent` and `turn`; a hook on `DeltaEvent` gets only text and reasoning |
 | `ContextCompacted.session_id`, `.entries_after` | In a hook, `ctx.session_id`; the view is the next `ModelCallStarted.entries` |
 | `ToolCallFailed(error, call=None)` | `ToolCallFailed(call, error)`: `call` is always there |
-| A run whose task was cancelled (`asyncio.wait_for`) or whose stream was closed sent its hooks nothing more | They get `RunFailed` with `RunCancelled`, its `__cause__` the original exception ([Observability](observability.md#hooks)) |
+| A run whose task was cancelled (`asyncio.wait_for`) or whose consumer closed its stream (`aclosing`) sent its hooks nothing more | They get `RunFailed` with `RunCancelled`, its `__cause__` the original exception ([Observability](observability.md#hooks)) |
 
 | [Chat stream](http-api.md#chat-sse-streams) before | Now |
 | --- | --- |

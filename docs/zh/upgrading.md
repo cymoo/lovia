@@ -18,7 +18,7 @@
 | `OutputDiscarded` 是没有 `delta` 的 `DeltaEvent` | 它是 `TurnEvent`，带 `agent` 和 `turn`；订阅 `DeltaEvent` 的 hook 只收到文本和推理 |
 | `ContextCompacted.session_id`、`.entries_after` | 在 hook 里用 `ctx.session_id`；压缩后的视图就是紧接着的 `ModelCallStarted.entries` |
 | `ToolCallFailed(error, call=None)` | `ToolCallFailed(call, error)`：一定有 `call` |
-| Run 的任务被取消（`asyncio.wait_for`）或流被提前关闭时，hooks 再也收不到任何事件 | 收到带 `RunCancelled` 的 `RunFailed`，原始异常在它的 `__cause__` 里（[可观测性](observability.md#事件钩子)） |
+| Run 的任务被取消（`asyncio.wait_for`）或流被消费者提前关闭（`aclosing`）时，hooks 再也收不到任何事件 | 收到带 `RunCancelled` 的 `RunFailed`，原始异常在它的 `__cause__` 里（[可观测性](observability.md#事件钩子)） |
 
 | 以前的[聊天流](http-api.md#聊天-sse-流) | 现在 |
 | --- | --- |

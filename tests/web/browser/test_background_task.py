@@ -158,11 +158,9 @@ def test_stop_on_a_tasks_page_asks_once_more(page: Any, site: Site) -> None:
     with page.expect_request("**/api/chat/cancel*") as cancel:
         stop.click()
     assert cancel.value.url.endswith(f"session_id={task['id']}")
-    # Off the live runs at once; over once the model's reply in flight ends.
-    expect(page.locator(STATUS)).to_have_text("Stopping")
-    expect(action(page, "Stop")).to_have_count(0)
-    gate.set()
+    # Over at once: the stop cuts the model's reply, whose gate is still shut.
     expect(page.locator(STATUS)).to_have_text(re.compile(r"^Cancelled · \d+:\d\d$"))
+    expect(action(page, "Stop")).to_have_count(0)
     expect(page.locator(ANSWER_HEAD)).to_have_count(0)  # its last words: no report
 
 

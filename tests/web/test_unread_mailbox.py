@@ -329,8 +329,9 @@ async def test_a_stop_during_a_failures_write_keeps_the_report_with_it() -> None
 
 
 async def test_without_a_checkpointer_a_stops_report_comes_after_the_run() -> None:
-    """The loop may still store the stopped leg itself: the report is kept
-    once the run is over, below whatever it stored."""
+    """The report is kept once the run is over. The leg itself, cut in its
+    model call, is not: with no checkpoint id to name it, a stop folds
+    nothing (RunController.freeze)."""
     from lovia.stores.session import InMemorySession
 
     entered, release = asyncio.Event(), asyncio.Event()
@@ -349,14 +350,12 @@ async def test_without_a_checkpointer_a_stops_report_comes_after_the_run() -> No
     await _start(deps, agent, "s11", "go")
     await asyncio.wait_for(entered.wait(), 5)
     deps.supervisor.get("s11").inject("[subagent t1] findings", origin="subagent")
-    deps.supervisor.cancel("s11")  # during the final answer: the run completes
-    release.set()
+    deps.supervisor.cancel("s11")  # during the final answer: it is cut there
     await _settled(deps, "s11")
-    entries = await deps.session.load("s11")
-    assert isinstance(entries[-2], AssistantTextEntry)  # the leg, stored by the loop
-    assert entries[-1] == InputEntry(
-        role="user", content="[subagent t1] findings", origin="subagent"
-    )
+    assert await deps.session.load("s11") == [
+        InputEntry(role="user", content="[subagent t1] findings", origin="subagent")
+    ]
+    assert not release.is_set()
 
 
 async def test_a_shutdown_leaves_the_unread_report_with_the_run_it_cut() -> None:

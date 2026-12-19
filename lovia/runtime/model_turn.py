@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, AsyncIterator
 
 from ..types import JsonObject
 from .. import events
-from ..exceptions import ContextOverflowError, ProviderError
+from ..exceptions import ContextOverflowError, ProviderError, RunCancelled
 from ..messages import AssistantTurn, ToolCall, Usage
 from ..output import StructuredOutput, response_format_for
 from ..providers.base import ModelSettings, Provider, supports_vision
@@ -316,6 +317,76 @@ def _retry_delay(retry: RetryPolicy, attempt: int, exc: BaseException) -> float:
     return delay
 
 
+async def _cut_on_cancel(
+    stream: AsyncIterator[ModelDelta], token: CancelToken
+) -> AsyncIterator[ModelDelta]:
+    """Yield ``stream``'s deltas until ``token`` is cancelled.
+
+    A cancel ends the wait for the next delta at once, so the provider's
+    request is closed instead of read to its end. It does so by cancelling
+    the task, but only while that task waits inside ``stream``: nothing else
+    the run awaits is ever cut. Whatever the provider then does (re-raise,
+    answer anyway, fail), the task's cancel request is taken back and the
+    stream ends in :class:`RunCancelled` — or in ``CancelledError`` if the
+    task's owner cancelled it too. Python 3.10 cannot tell that apart: there a
+    stop wins over a task cancel that lands in the same loop turn.
+    """
+    loop = asyncio.get_running_loop()
+    reader: asyncio.Task[Any] | None = None  # the task, while it waits in stream
+    cut: asyncio.Task[Any] | None = None  # the task we cancelled
+    idle = 0  # the reader's cancel requests when its wait began
+
+    def cut_now() -> None:
+        nonlocal cut
+        if reader is not None and cut is None:
+            cut = reader
+            reader.cancel()
+
+    def on_cancel() -> None:  # any thread; may come after the stream ended
+        with suppress(RuntimeError):  # the loop has closed
+            loop.call_soon_threadsafe(cut_now)
+
+    deltas = stream.__aiter__()
+    unregister = token._on_cancel(on_cancel)
+    try:
+        while True:
+            token.check()
+            reader = asyncio.current_task()
+            idle = _cancelling(reader)
+            try:
+                delta = await deltas.__anext__()
+            except StopAsyncIteration:
+                if cut is None:
+                    return
+            except (asyncio.CancelledError, Exception):
+                if cut is None:
+                    raise
+            finally:
+                reader = None
+            if cut is not None:
+                uncancel = getattr(cut, "uncancel", None)
+                if uncancel is not None and uncancel() > idle:
+                    raise asyncio.CancelledError
+                continue  # the check above ends it: RunCancelled
+            yield delta
+    finally:
+        unregister()
+        close = getattr(deltas, "aclose", None)
+        if close is not None:
+            try:
+                await close()
+            except Exception as exc:  # must not replace how the stream ended
+                logger.debug(
+                    "model.stream: closing the provider stream failed: %r", exc
+                )
+
+
+def _cancelling(task: asyncio.Task[Any] | None) -> int:
+    """The task's pending cancel requests (0 before Python 3.11)."""
+    cancelling = getattr(task, "cancelling", None)
+    return cancelling() if cancelling is not None else 0
+
+
 async def stream_with_retries(
     provider: Provider,
     input_entries: list[TranscriptEntry],
@@ -338,9 +409,10 @@ async def stream_with_retries(
     off, a mid-stream error propagates immediately. Cancellation and
     :class:`ContextOverflowError` always propagate immediately.
 
-    ``cancel_token``, when supplied, is checked around each retry backoff so a
-    cooperatively canceled run stops here instead of sleeping out the backoff
-    and paying for another attempt before the loop's next safe point.
+    ``cancel_token``, when supplied, cuts the stream as soon as it is
+    cancelled (:func:`_cut_on_cancel`) and is checked around each retry
+    backoff, so a stopped run neither reads a reply to its end nor sleeps out
+    a backoff and pays for another attempt.
     """
     max_attempts = retry.max_attempts if retry is not None else 1
     restart_on_partial = retry.restart_on_partial if retry is not None else False
@@ -357,18 +429,21 @@ async def stream_with_retries(
         produced_any = False
         produced_visible = False
         try:
-            async for delta in provider.stream(
+            deltas = provider.stream(
                 input_entries,
                 tools=tools,
                 response_format=response_format,
                 settings=settings,
-            ):
+            )
+            if cancel_token is not None:
+                deltas = _cut_on_cancel(deltas, cancel_token)
+            async for delta in deltas:
                 produced_any = True
                 if isinstance(delta, (TextDelta, ReasoningDelta)):
                     produced_visible = True
                 yield delta
             return
-        except (asyncio.CancelledError, ContextOverflowError):
+        except (asyncio.CancelledError, ContextOverflowError, RunCancelled):
             raise
         except Exception as exc:
             # Retries are INFO: expected, and the run may still succeed. One

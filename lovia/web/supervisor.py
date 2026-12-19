@@ -949,8 +949,9 @@ class RunController:
 
         Keyed by the leg's checkpoint ``run_id``: ``Session.append`` ignores a
         stored one, and the task pulls no further event until this write lands,
-        so a run finishing in the background anyway (a stop during its final
-        model turn) can neither store its version first nor add a second copy.
+        so a run finishing in the background anyway (a stop landing as its
+        final answer ends) can neither store its version first nor add a
+        second copy.
         Without a checkpointer the loop would mint its own id, so nothing is
         folded.
 
@@ -1692,8 +1693,8 @@ class RunController:
                 final_error = "cancelled"
             status: FinishedStatus
             if self._user_cancelled:
-                # Even if the run finished in the background (a stop during its
-                # final model turn): the chat keeps what was frozen, not that.
+                # Even if the run finished in the background (a stop landing as
+                # its final answer ended): the chat keeps what was frozen.
                 status = "cancelled"
             elif succeeded:
                 status = "completed"
@@ -2396,8 +2397,8 @@ class RunSupervisor:
             self._draining.setdefault(session_id, set()).add(ctrl)
         ctrl._discard_partial = discard
         reason = reason or USER_STOP
-        # One line per stop, whatever the run was doing: a run stopped
-        # mid-model-call ends without a ``run.interrupted`` line to say why.
+        # One line per stop, whatever the run was doing: a run stopped as its
+        # final answer ended has no ``run.interrupted`` line to say why.
         log.info("run stop requested: session=%s (%s)", session_id, reason)
         ctrl.cancel_run(user=True, reason=reason)
         return True

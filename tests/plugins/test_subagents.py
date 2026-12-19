@@ -37,6 +37,21 @@ class GatedProvider:
             yield delta
 
 
+class LingeringProvider(GatedProvider):
+    """A gated call that, once a stop cuts it, still takes until ``gate`` to
+    end: its run stays in the stopping state for as long as the test wants."""
+
+    async def stream(
+        self, entries: list[TranscriptEntry], **kwargs: Any
+    ) -> AsyncIterator[ModelDelta]:
+        try:
+            async for delta in super().stream(entries, **kwargs):
+                yield delta
+        except asyncio.CancelledError:
+            await self.gate.wait()
+            raise
+
+
 def _barrier_tool():
     """A parent tool that returns once the run's mailbox has a queued item —
     the deterministic way to hold a turn open until a child has delivered."""
@@ -382,7 +397,9 @@ async def test_detached_capacity_held_by_a_stopping_child_says_retry() -> None:
         pass
 
     gate = asyncio.Event()
-    child = Agent(name="slow", model=GatedProvider(ScriptedProvider([text("x")]), gate))
+    child = Agent(
+        name="slow", model=LingeringProvider(ScriptedProvider([text("x")]), gate)
+    )
     plugin = Subagents(child, max_concurrent=1, deliver=deliver)
     parent = Agent(
         name="parent",
@@ -1236,7 +1253,8 @@ async def test_a_later_run_lists_and_steers_a_child_an_earlier_one_spawned() -> 
 async def test_a_later_run_cancels_and_counts_a_child_an_earlier_one_spawned() -> None:
     gate = asyncio.Event()
     child = Agent(
-        name="slow", model=GatedProvider(ScriptedProvider([text("late news")]), gate)
+        name="slow",
+        model=LingeringProvider(ScriptedProvider([text("late news")]), gate),
     )
     reports: list[SubagentReport] = []
 

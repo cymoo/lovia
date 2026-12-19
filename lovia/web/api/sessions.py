@@ -792,10 +792,10 @@ def build_sessions_router(deps: RouterDeps) -> APIRouter:
             for sid in tree:
                 deps.supervisor.cancel(sid, discard=True, reason="the chat was deleted")
             for sid in tree:
-                # Stopping is cooperative: a final model call already in flight
-                # still completes, and the run then appends itself to the
-                # Session. Wait out the wind-down before deleting the rows (on
-                # a timeout, delete anyway).
+                # A stopped run winds down on its own time (a tool finishing a
+                # step, a final answer just read), and may then append itself
+                # to the Session. Wait that out before deleting the rows (on a
+                # timeout, delete anyway).
                 await deps.supervisor.drain(sid)
                 deps.supervisor.last_client.pop(sid, None)
                 deps.supervisor.forget(sid)  # a run suspended there ends too

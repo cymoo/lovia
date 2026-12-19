@@ -6,6 +6,42 @@ release. Each table maps what you wrote before to what you write now. From
 1.0 on, each comes with a deprecation shim kept for at least one minor
 release; before 1.0 they shipped in patch releases with no shim.
 
+## v1.2.1
+
+A bug fix that changes what a cancel does, with no shim: cancelling a run
+while the model was replying did nothing until the reply had been read to its
+end.
+
+| Before | Now |
+| --- | --- |
+| `CancelToken.cancel()` / `handle.cancel()` during the final answer's stream: the run read the whole reply and ended in `RunCompleted` | The reply is [cut at once](cancellation.md#cancellation) and the run ends in `RunCancelled` (`RunFailed` on the stream), saved as interrupted without that turn. Code that cancelled and then read `result()` now handles `RunCancelled` |
+| A cancel during a reply that called tools ended in `RunCancelled` once the reply was read, with its text and calls in the checkpoint | It ends at once, and that turn is not in the checkpoint: a resume asks the call again |
+| The cancelled call's tokens were in `usage` | They are not: the provider is never asked for the rest, and reports usage only at a reply's end |
+
+## v1.2.0
+
+No breaking changes. New: the `ModelCallStarted` event,
+`MessageCompleted.finish_reason` and `CompactionNotice.usage` (see
+[What the model was sent](observability.md#what-the-model-was-sent)). Code
+that matches on every event type skips the ones it doesn't know, as
+[Stability](stability.md#covered) says.
+
+## v1.1.1
+
+A bug fix that changes what `lovia web` sends for a server added in
+[Settings → MCP](web-settings.md#mcp-servers).
+
+| Before | Now |
+| --- | --- |
+| `${VAR}` and `${VAR:-default}` in a Settings server were sent as written | Filled from lovia web's environment each time the server connects; a server naming an unset variable doesn't connect, and its row says which |
+
+## v1.1.0
+
+No breaking changes. New: an MCP server can
+[ask the user](mcp.md#servers-that-ask-the-user) mid-call
+(`MCPServer(elicitation=…)`, `create_app(elicitations=…)`); off unless a
+handler is passed, and `lovia web` passes one.
+
 ## v1.0.0
 
 No breaking changes: code that runs on v0.9.504 runs on 1.0 unchanged. From

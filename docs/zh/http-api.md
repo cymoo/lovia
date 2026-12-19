@@ -235,7 +235,7 @@ API 路由抛出的错误都使用同一种响应体：
 
 | 键 | 为 true 的条件 |
 | --- | --- |
-| `checkpointing` | 存储带 checkpointer：被中断的 Run 留有 checkpoint，可以恢复 |
+| `checkpointing` | 存储带 checkpointer：被中断的 Run 留有 checkpoint，可以恢复。不带时，被停止切断的 Run（在模型回复或 Tool 中途）不会在对话里留下任何内容 |
 | `titles` | 新对话会自动生成标题 |
 | `transcription` | `POST /api/transcribe` 配置了转写服务；在 CLI 的服务端上，设置里可以在运行期间开关 |
 | `workspace` | 至少有一个 Agent 带工作区：`/api/workspace/*` 有文件可读 |

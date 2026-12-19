@@ -81,9 +81,9 @@ export function createSendQueue(host) {
     const live = await host.liveRuns();
     if (live.some((r) => r.session_id === sid)) return 'wait';
     if (runId === null) return 'go';
-    // Whatever its record ends up saying: a stop is cooperative, so one that
-    // lands in the final model call lets the run end `completed` (#322), and
-    // a tool call it was in may keep the record `running` for a while yet.
+    // Whatever its record ends up saying: a stop that lands as the final
+    // answer ends lets the run end `completed` (#322), and a tool finishing a
+    // step may keep the record `running` for a while yet.
     if (stopped.has(runId)) return 'stop';
     const rec = await host.runRecord(runId);
     // The record is written when the run starts, so none for a run that is no

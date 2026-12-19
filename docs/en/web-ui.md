@@ -487,9 +487,11 @@ still change (see [Web server](web-server.md#voice-input)).
 
 Runs are managed by the server. Refreshing or closing the page does not cancel
 a Run, and reconnecting resumes from server state. Explicitly stopping a Run
-still preserves completed Turns in the Session. Stop ends a tool call that is
-still running at once (a command's process is killed); its card says Stopped,
-and the Agent is told its outcome is unknown.
+still preserves completed Turns in the Session. Stop ends a reply the model is
+still writing at once: the chat keeps what was on screen, and the request to
+the model is closed. It also ends a tool call that is still running (a
+command's process is killed); its card says Stopped, and the Agent is told its
+outcome is unknown.
 
 A graceful server shutdown retains the main Run's Checkpoint so it can resume
 after restart. Process-local approval and SSE subscription state is not

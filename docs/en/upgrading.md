@@ -6,6 +6,38 @@ release. Each table maps what you wrote before to what you write now. From
 1.0 on, each comes with a deprecation shim kept for at least one minor
 release; before 1.0 they shipped in patch releases with no shim.
 
+## v1.3.0
+
+`lovia.events` and the chat stream's SSE events get one name per family,
+days after 1.0 and while few depend on them. There is no shim: an old event
+name raises `AttributeError`, an old SSE name is never sent.
+
+| `lovia.events` before | Now |
+| --- | --- |
+| `MessageCompleted` | `ModelCallCompleted`, with `agent` and `turn` too |
+| `ModelRetrying` | `ModelCallRetrying` |
+| `UserMessageInjected` | `InputInjected` |
+| `MessageEvent`, the base of those about inputs | `InputEvent` |
+| `OutputDiscarded` was a `DeltaEvent` without a `delta` | It is a `TurnEvent`, with `agent` and `turn`; a hook on `DeltaEvent` gets only text and reasoning |
+| `ContextCompacted.session_id`, `.entries_after` | In a hook, `ctx.session_id`; the view is the next `ModelCallStarted.entries` |
+| `ToolCallFailed(error, call=None)` | `ToolCallFailed(call, error)`: `call` is always there |
+| A run whose task was cancelled (`asyncio.wait_for`) or whose stream was closed sent its hooks nothing more | They get `RunFailed` with `RunCancelled`, its `__cause__` the original exception ([Observability](observability.md#hooks)) |
+
+| [Chat stream](http-api.md#chat-sse-streams) before | Now |
+| --- | --- |
+| `message_completed` | `model_call_completed` |
+| `retrying` | `model_call_retrying` |
+| `user_injected` | `input_injected` |
+| `tool_call` | `tool_call_started` |
+| `tool_progress` | `tool_call_progress` |
+| `tool_result`, its text in `result` | `tool_call_completed`, its text in `output` |
+| `done` | `run_completed` |
+| `error`, the run's when the stream then ended | `run_failed` |
+| `error` with `code: "tool_error"`, a tool's | `tool_call_failed`, with the call's `id` and `name` and no `code` |
+| `context_compacted` carried `session_id` | It doesn't: the stream's `session` event does |
+
+`/api/events` and `window.lovia` are unchanged.
+
 ## v1.2.1
 
 A bug fix that changes what a cancel does, with no shim: cancelling a run

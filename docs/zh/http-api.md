@@ -156,7 +156,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `GET /healthz` | 存活检查，在 `token` 和 `auth` 下都保持开放 |
 | `GET /api/info` | 标题、Agent 列表、默认 Agent、版本和[功能开关](#功能开关) `features`；对话可以选择权限模式时（`create_app(workspaces=)`）还有 `workspace_modes: {modes, default}`，否则为 `null`；服务能在自己的桌面上显示文件时还有 `desktop: {reveal, edit}`（`reveal` 取 `finder`、`explorer` 或 `folder`），否则为 `null`。`take_seconds` 是转写服务接受的最长语音输入秒数，服务端不知道时为 `null`。`update: {latest, command}` 是更新的 lovia 版本和升级它的命令，只在 `lovia web` 命令行启动的服务上有（否则为 `null`，已是最新或还没查到时也是） |
 | `GET /api/agents` · `GET /api/agents/{name}` | 查看 Agent 的 instructions、工具和能力（`workspace`、`vision`：模型能否看图） |
-| `POST /api/chat` | 执行一次**阻塞式** Turn → `{output, direct, session_id, usage}`：托管 Run，请求等待其结束（[详见](#阻塞式-turn)）；`direct` 与聊天流 `done` 中的相同 |
+| `POST /api/chat` | 执行一次**阻塞式** Turn → `{output, direct, session_id, usage}`：托管 Run，请求等待其结束（[详见](#阻塞式-turn)）；`direct` 与聊天流 `run_completed` 中的相同 |
 | `POST /api/chat/stream` | **SSE**：启动 Run，或连接到 Session 中正在执行的 Run（新消息会作为追加指令注入）。对话的上一个 Run 被中断时（达到上限、出错或服务关闭），消息会让那个 Run 接着运行：在下一轮读到这条消息，各项上限从此处重新计算；`POST /api/chat` 也是如此 |
 | `POST /api/chat/reconnect?session_id=` | **SSE**：重新连接，或从 Checkpoint 恢复中断的 Run |
 | `POST /api/chat/approve` | 处理未决审批：`{session_id, call_id, decision, remember?, scopes?, reason?}` → `{ok, remembered, resumed}`。回答一个因这条请求而暂停的运行（`suspended`）时，会带着回答把它续跑起来，此时没有客户端连着（`resumed: true`）：用 `POST /api/chat/reconnect` 接上。`POST /api/chat/answer` 对暂停中的 `ask_human` 问题也是如此（返回 `{ok, resumed}`）。`remember`（仅允许时）同时为这条请求自己的每个 `scopes` 在本对话各记一条“总是允许”——传了 `scopes` 时只记其中列出的，只能缩小、不能扩大（列出请求没有的范围 → `400 invalid_request`，本次不做任何决定）；`reason`（仅拒绝时）会传给模型。授权先落库再唤醒运行，同范围的下一条调用不会在此期间再问；一个都没选、请求没有 scopes 或保存失败时 `remembered` 为 false（本次允许照常生效） |
@@ -166,7 +166,7 @@ API 路由抛出的错误都使用同一种响应体：
 | `POST /api/chat/send_now` | **UI 内部接口**（不属于[稳定 API](stability.md)）：让正在执行的 Run 马上读到等待中的插话，而不是等进行中的工具调用结束：`{session_id, run_id, id}`（`id` 是一条等待中插话的）→ `{accepted}`。进行中的调用会被中断，各自以一个说明"有新消息到达"的错误 `tool_result` 结束；正在等批准卡片、或者发卡之前正在等 Agent 的 `approval_handler` [审核](web-ui.md#审批)的调用，会被拒绝。`run_id` 不是这个对话正在执行的 Run（或是子任务的）、或插话已被读到或撤回时，返回 `accepted: false` |
 | `GET /api/sessions?q=&limit=&offset=&per_workspace=&archived=` | 列出或搜索对话（置顶优先，支持分页）。`per_workspace=N`（**UI 内部接口**，不属于[稳定 API](stability.md)）改为按目录分页：全部置顶对话，加上每个目录最近的 `N` 个，对话多的目录不会把别的目录挤出去（没有目录的对话全部返回）。默认不含已归档的对话；`archived=true` 改为只列已归档的，搜索（`q`）两者都包含，每行的 `archived` 标明是哪一种。搜索结果先列标题含 `q` 的对话，再列用户或助手说过它的对话，后者带 `snippet`，即所说内容的片段，以及说这句话的条目 `entry`：`{run, index}`，即所在运行的 id 和它在该运行条目中的位置，可直接交给 [`openChat(id, { entry })`](web-extensions.md#打开到某条消息)（标题命中时两者都为 `null`）；`limit` 和 `offset` 把两部分当作一个列表分页。`DELETE` 清空全部对话 |
 | `GET /api/runs` | 正在运行的服务端托管任务，以及因审批而暂停的任务（`status: "waiting"`，不占运行槽位）。`run_id` 与该 Run 的生命周期事件和运行记录一致，自动续跑和恢复后都不变。`pending_approval` 是状态为 `blocked_on_approval` 或 `waiting` 的运行正在等待的请求，结构与它的 `approval_required` 帧相同（否则为 `null`）——页面可以在那个运行的对话之外提供审批，web UI 就这样在对话里显示子任务的审批；用该运行的 `session_id` 调 `POST /api/chat/approve` 回答。`waits_on`（`{kind, id, name, arguments}`，否则为 `null`）说明运行在等人做什么——`approval` 审批卡片、ask_human 的 `question`，或其他工具的等待（`call`）——以及对应的调用：它的 id、工具名和 JSON 参数文本（超过 4 KB 时为 `null`，和对话详情里的 `approvals` 一样）。`elicitation` 是 MCP 服务器自己在调用中途提的问题，不对应某个调用：`id` 是 `elicitation` 帧的 id，`name` 是服务器名，`arguments` 为 `null`。页面据此提醒用户，每个调用提醒一次，不必去读对话。`step`（`{name, args}`，两次调用之间为 `null`）是正在执行的工具调用，只带简短的标量参数，够显示一行 |
-| `GET /api/sessions?parent={id}` | 对话的子任务。每行另有 `spawn_id`（它的 `spawn_subagent` 调用的 `tool_result` 里的 `task`）、`last_run_status`，以及 `last_run_seconds` 和 `last_run_ended_at`（最近一次运行结束后的耗时和结束时间） |
+| `GET /api/sessions?parent={id}` | 对话的子任务。每行另有 `spawn_id`（它的 `spawn_subagent` 调用的 `tool_call_completed` 里的 `task`）、`last_run_status`，以及 `last_run_seconds` 和 `last_run_ended_at`（最近一次运行结束后的耗时和结束时间） |
 | `GET /api/sessions?ids={id},{id},…` | 这些对话的行，按请求的顺序返回，形状与列表相同：子任务对话（带 `parent_id` 和它的 `last_run_*`）和已归档的对话也照样返回。没有对应对话的 id 不出现在结果里，即该对话已删除。最多 100 个 id；与 `q` 或 `parent` 同时给出时返回 400，分页参数和 `archived` 不起作用 |
 | `GET /api/sessions/{id}/summary` | **UI 内部接口**（不属于[稳定 API](stability.md)）：对话的摘要，即不带 transcript 的子任务详情 → `{prompt, step, report, error}`：最初的任务说明、正在执行的工具调用、没有运行时的最后回答，以及最近一次运行失败的原因（一个[运行错误](#运行错误)，否则为 `null`）。404 `session_not_found` |
 | `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | 查询持久化的[运行记录](#运行记录)，按开始时间倒序；`since` 按结束时间过滤，`run_id` 查询单个 Run，`limit` 最大 500 |
@@ -314,11 +314,11 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 {"message": "Incorrect API key provided", "code": "provider_auth"}
 ```
 
-`message` 是给人看的文字。`code` 总是存在，取值是聊天流 `error` 事件所用的[运行错误码](#聊天-sse-流)之一。
+`message` 是给人看的文字。`code` 总是存在，取值是聊天流 `run_failed` 事件所用的[运行错误码](#聊天-sse-流)之一。
 被停止的 Run 是 `cancelled`。没有更具体错误码的记录也用 `internal`：没能启动 Run 的定时触发（原因见
 `message`），以及在记录错误码之前写下的旧记录。
 
-聊天流自己的 `error` 事件是另一种内容更多的结构（见下文）。
+聊天流自己的 `run_failed` 事件是另一种内容更多的结构（见下文）。
 
 ### 其他行为
 
@@ -345,7 +345,10 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 
 `POST /api/chat/stream` 和 `/api/chat/reconnect` 返回 `text/event-stream`。每条消息由
 `event:` 和 `data:` 组成，对应 Runner 的[类型化事件](streaming.md#事件清单)；`data:`
-使用 JSON 编码。
+使用 JSON 编码。Runner 发出的事件沿用原名，写成 snake_case：`ToolCallStarted` 就是
+`tool_call_started`。没有内容可显示的事件不发帧（`RunStarted`、`ModelCallStarted`、
+`TurnEnded`）；下表其余的名字是服务器自己的。不要和 `/api/events` 为所有对话的 Run 发送的
+[`run_started`、`run_finished`](#生命周期事件) 混淆。
 
 字段后的 `?` 表示该字段可能不存在。
 
@@ -356,34 +359,34 @@ Run 没有正常完成的原因，在 API 的各处都是同一个对象：运�
 | `text_delta` | `{delta}` |
 | `reasoning_delta` | `{delta}` |
 | `output_discarded` | `{}`：清除当前 Turn 已显示的增量内容 |
-| `message_completed` | `{message, usage}`：完整的模型回复；`usage` 是这次模型调用的用量，`last_input_tokens` 即它的提示长度；已知时 `context_window` 是为它做预算所依据的窗口（运行记录保留最后一个） |
-| `user_injected` | `{content, turn, origin, token}`：`origin` 是[谁产生的](cancellation.md#输入是谁产生的)——`"user"`，或后台任务报告的 `"subagent"`、定时任务触发的 `"scheduler"`。`token` 是这条消息的 id：`/api/chat/inject` 返回的或由调用方给定的 `id` |
+| `model_call_completed` | `{message, usage}`：完整的模型回复；`usage` 是这次模型调用的用量，`last_input_tokens` 即它的提示长度；已知时 `context_window` 是为它做预算所依据的窗口（运行记录保留最后一个） |
+| `input_injected` | `{content, turn, origin, token}`：`origin` 是[谁产生的](cancellation.md#输入是谁产生的)——`"user"`，或后台任务报告的 `"subagent"`、定时任务触发的 `"scheduler"`。`token` 是这条消息的 id：`/api/chat/inject` 返回的或由调用方给定的 `id` |
 | `input_rejected` | `{token, origin, reason, turn}`：[输入护栏](guardrails.md)拒绝了一条排队的消息。消息被丢弃，Run 继续；这个帧不带内容，`token` 说明是哪一条 |
-| `tool_call` | `{id, name, arguments, elapsed?}`：`arguments` 是原始 JSON 字符串。`elapsed` 是该调用已运行的秒数，只出现在 `/api/chat/reconnect` 重放的、仍在运行的调用上；实时帧没有这个字段，因为调用刚开始 |
-| `tool_progress` | `{id, message, progress, total}`：运行中的调用 `id` 进行到哪了（[工具进度](tools.md#报告进度)）。每条取代该调用的上一条；`tool_result` 之后不会再来。`message` 是自由文本，可以多行（最多 16,384 个字符）；`progress`、`total` 为数字或 `null` |
-| `tool_result` | `{id, name, result, is_error, images?, arguments?, task?}`：`images` 列出 `{index, mime_type}`，图片本身通过 `GET /api/sessions/{id}/tool-images/{call_id}/{index}` 获取。出错时带上该调用的 `arguments`：没开始执行就被拒绝的调用（被规则拒绝、工具不存在、参数格式错误等）不会先发 `tool_call`。`task` 是这次调用启动或续跑的子任务的 `spawn_id`（`spawn_subagent`、`send_to_subagent`）；会话的 `tool` 消息里也有 |
-| `todo` | `{call_id, name, todos}`：结构化 todo 更新，替代该调用的 `tool_result` |
+| `tool_call_started` | `{id, name, arguments, elapsed?}`：`arguments` 是原始 JSON 字符串。`elapsed` 是该调用已运行的秒数，只出现在 `/api/chat/reconnect` 重放的、仍在运行的调用上；实时帧没有这个字段，因为调用刚开始 |
+| `tool_call_progress` | `{id, message, progress, total}`：运行中的调用 `id` 进行到哪了（[工具进度](tools.md#报告进度)）。每条取代该调用的上一条；`tool_call_completed` 之后不会再来。`message` 是自由文本，可以多行（最多 16,384 个字符）；`progress`、`total` 为数字或 `null` |
+| `tool_call_completed` | `{id, name, output, is_error, images?, arguments?, task?}`：`images` 列出 `{index, mime_type}`，图片本身通过 `GET /api/sessions/{id}/tool-images/{call_id}/{index}` 获取。出错时带上该调用的 `arguments`：没开始执行就被拒绝的调用（被规则拒绝、工具不存在、参数格式错误等）不会先发 `tool_call_started`。`task` 是这次调用启动或续跑的子任务的 `spawn_id`（`spawn_subagent`、`send_to_subagent`）；会话的 `tool` 消息里也有 |
+| `tool_call_failed` | `{id, name, type, message, hint?}`：调用 `id` 抛出了错误（`type` 是它的类名）。Run 继续：随后是该调用的 `tool_call_completed`，带着告诉模型的内容 |
+| `todo` | `{call_id, name, todos}`：结构化 todo 更新，替代该调用的 `tool_call_completed` |
 | `approval_required` | `{id, name, arguments, reason, scopes, granted, expires_at}` → 通过 `POST /api/chat/approve` 回答。`reason` 是为什么要问（除了“不在允许清单上”之外没什么特别时为空）；`scopes` 是“总是允许”会放开的范围——全部列出、一起记住（`[]` = 不提供）；`granted` 为 true 表示已有授权替用户答了——显示一行提示而不是卡片；`expires_at`（epoch 秒，`null` = 不过期）是无人回答时不再在线等待的时刻：运行就此暂停 |
-| `approval_resolved` | `{id, approved, cause, superseded?}`——请求 `id` 已有结论：`cause` 为 `user`（任一标签页的回答）、`cancel`（运行被停止；或 `POST /api/chat/send_now` 把没人回答的卡片拒掉，此时带 `superseded: true`：新消息先到，调用没执行；运行何时读到它看 `user_injected`）或 `policy`（等待期间对话切换了权限模式，由新模式允许或拒绝），或 `reviewer`（总是 `approved: true`：[发卡之前先问的](web-ui.md#审批) Agent `approval_handler` 批准了这一次调用；之前没有 `approval_required`，客户端要为这个 id 新建一条记录）。发给所有连接中的客户端，并随当前 Turn 回放，卡片一旦有结论就不再可点 |
-| `suspended` | `{id}`——运行停在调用 `id` 上等待回答：审批卡片到 `expires_at` 仍无人回答、`ask_human` 的问题在 `suspend_after` 内无人回答，或者工具自己把回答延后。事件流结束，没有 `done`。卡片仍然有效；之后随时回答它（`POST /api/chat/approve` 或 `POST /api/chat/answer`，重启后也可以）都会续跑。期间该对话的 `GET /api/sessions/{id}` 以 `waiting` 带上它（`kind` 为 `approval`、`question`，或 `call`：其他工具的等待，往对话发消息即可续跑），`GET /api/runs` 把这个运行列为 `waiting` |
+| `approval_resolved` | `{id, approved, cause, superseded?}`——请求 `id` 已有结论：`cause` 为 `user`（任一标签页的回答）、`cancel`（运行被停止；或 `POST /api/chat/send_now` 把没人回答的卡片拒掉，此时带 `superseded: true`：新消息先到，调用没执行；运行何时读到它看 `input_injected`）或 `policy`（等待期间对话切换了权限模式，由新模式允许或拒绝），或 `reviewer`（总是 `approved: true`：[发卡之前先问的](web-ui.md#审批) Agent `approval_handler` 批准了这一次调用；之前没有 `approval_required`，客户端要为这个 id 新建一条记录）。发给所有连接中的客户端，并随当前 Turn 回放，卡片一旦有结论就不再可点 |
+| `suspended` | `{id}`——运行停在调用 `id` 上等待回答：审批卡片到 `expires_at` 仍无人回答、`ask_human` 的问题在 `suspend_after` 内无人回答，或者工具自己把回答延后。事件流结束，没有 `run_completed` 或 `run_failed`。卡片仍然有效；之后随时回答它（`POST /api/chat/approve` 或 `POST /api/chat/answer`，重启后也可以）都会续跑。期间该对话的 `GET /api/sessions/{id}` 以 `waiting` 带上它（`kind` 为 `approval`、`question`，或 `call`：其他工具的等待，往对话发消息即可续跑），`GET /api/runs` 把这个运行列为 `waiting` |
 | `turn_started` | `{turn, agent}` |
-| `retrying` | `{attempt, max_attempts, delay, message}`：模型调用遇到暂时性错误，`delay` 秒后进行第 `attempt + 1` 次尝试 |
+| `model_call_retrying` | `{attempt, max_attempts, delay, message}`：模型调用遇到暂时性错误，`delay` 秒后进行第 `attempt + 1` 次尝试 |
 | `context_compacting` | `{active}`：上下文策略开始（`true`）或结束（`false`）耗时的[压缩](context.md)工作；总是成对出现，`false` 先于 `context_compacted` |
 | `context_compacted` | `{reason, reactive, summary, tokens_before, tokens_after, detail, position, usage}`：[上下文压缩](context.md)通知；`position` 是本次运行在它之前已有的条目数，`usage` 是它的摘要调用花掉的用量（`{input_tokens, output_tokens, cache_read_tokens, cache_write_tokens}`，没有调模型时为 `null`） |
-| `error` | `{type, message, code, status_code?, retryable?, hint?}`：Tool 错误，或聊天流终止前的运行错误 |
-| `refs` | `{refs, entries}`：刚结束的 Run 中各条用户消息的 `ref`，按顺序排列；`entries` 与之一一对应：`{question, answer}`，即这条消息和它的回复中第一条回答的 `{run, index}`（没有回答时为 `null`），与刷新后 `at.first` 给出的位置相同；在 `done` 之前发送。未配置 checkpointer 时不发送；Run 中含有流里从未显示过的用户条目（结构化输出的修复提示）时也不发送，下次加载对话时会补上 |
-| `timing` | `{finished_at, duration}`：刚结束的 Run 在其 segment 中记录的完成时间（epoch 秒）和用时（秒），实时显示因此与刷新后一致；在 `done` 之前发送。segment 未记录用时时不发送 |
+| `refs` | `{refs, entries}`：刚结束的 Run 中各条用户消息的 `ref`，按顺序排列；`entries` 与之一一对应：`{question, answer}`，即这条消息和它的回复中第一条回答的 `{run, index}`（没有回答时为 `null`），与刷新后 `at.first` 给出的位置相同；在 `run_completed` 之前发送。未配置 checkpointer 时不发送；Run 中含有流里从未显示过的用户条目（结构化输出的修复提示）时也不发送，下次加载对话时会补上 |
+| `timing` | `{finished_at, duration}`：刚结束的 Run 在其 segment 中记录的完成时间（epoch 秒）和用时（秒），实时显示因此与刷新后一致；在 `run_completed` 之前发送。segment 未记录用时时不发送 |
 | `mcp_unavailable` | `{servers}`，即 `[{name, error}]`：Run 开始时没连上的“设置 → MCP”服务器；Run 不带它们的工具继续。只在实时流中发送，刷新后不重放 |
 | `elicitation` | `{id, server, message, schema, url, timeout, expires_at}`——[MCP 服务器在工具调用中途问用户](mcp.md#向用户提问的服务器) → 用 `POST /api/chat/elicit` 回答。`server` 是它的名字（没有时为 `null`），`message` 是它的原话，纯文本。两种情况二选一：`schema` 是要填的表单（MCP 的扁平 JSON Schema；没有 `properties` 就是一次确认），`url` 为 `null`；或者 `url` 是请用户打开的 `http(s)` 链接，`schema` 为 `null`。`timeout` 是它等多少秒，`expires_at`（epoch 秒）是到期时间；一直等到调用结束时两者都是 `null`。Run 还在时 `/api/chat/reconnect` 会重放它；它不进 transcript |
 | `elicitation_resolved` | `{id, action, cause}`——请求 `id` 已有结果：`action` 是告诉 MCP 服务器的回答（`accept`、`decline` 或 `cancel`），`cause` 是 `user`（任一标签页回答）、`timeout`（没人及时回答）或 `cancel`（调用先结束了：运行被停止）。不带任何值：用户填的内容只交给服务器。停止运行的那个客户端要自己关掉卡片，它的流在这一帧之前就结束了 |
-| `done` | `{output, usage, direct?}`：Run 成功结束。`direct`（只会是 `true`）：`output` 是这次运行最后一个工具结果，来自 [`return_direct`](tools.md#结果直接作为回答return_direct) 工具，页面把它画成回答 |
+| `run_completed` | `{output, usage, direct?}`：Run 给出了回答。随后流结束；如果还有排队的消息，处理它们的下一次 Run 会接在同一条流上。`direct`（只会是 `true`）：`output` 是这次运行最后一个工具结果，来自 [`return_direct`](tools.md#结果直接作为回答return_direct) 工具，页面把它画成回答 |
+| `run_failed` | `{type, message, code, status_code?, retryable?, hint?}`：Run 结束但没有回答，被停止（`code` 为 `cancelled`）或失败；总是流的最后一条 |
 
-`error` 事件的 `code` 标明错误类别；`status_code` 和 `retryable` 来自 Provider 错误，
+`run_failed` 事件的 `code` 标明错误类别；`status_code` 和 `retryable` 来自 Provider 错误，
 `hint` 来自带有提示的 lovia 错误：
 
 | 运行错误码 | 含义 |
 | --- | --- |
-| `tool_error` | Tool 调用失败；模型会看到错误，通常能继续处理 |
 | `provider_auth` | Provider 拒绝了凭据（401 / 403） |
 | `provider_not_found` | Provider 没有这个模型或地址（404） |
 | `rate_limited` | Provider 限流（429） |
@@ -454,7 +457,7 @@ type ChatFrame = { [K in keyof ChatEvents]: { event: K; data: ChatEvents[K] } }[
 const res = await api.streamChat({ message: "hello" });
 for await (const frame of readSSE(res) as AsyncIterable<ChatFrame>) {
   if (frame.event === "text_delta") render(frame.data.delta);
-  else if (frame.event === "tool_call") showCall(frame.data.name, frame.data.arguments);
+  else if (frame.event === "tool_call_started") showCall(frame.data.name, frame.data.arguments);
   // 其他事件（包括更新版本新增的）：忽略
 }
 ```
@@ -480,7 +483,7 @@ key：处理认识的，忽略其余的，正如[聊天 SSE 流](#聊天-sse-流
 - **聊天 SSE 由 POST 发起。** `/api/chat/stream` 和 `/api/chat/reconnect` 需要使用
   `fetch` + reader，不能使用原生 `EventSource`；`GET /api/events` 则专门供
   `EventSource` 使用。
-- **`tool_result` 里的 `result` 是字符串**：模型收到的渲染结果
+- **`tool_call_completed` 里的 `output` 是字符串**：模型收到的渲染结果
   （[`ToolCallCompleted.output`](streaming.md#工具与审批)），不是工具的原始返回值。结构化结果
   通过专门的帧（`todo`）或 [UI 组件](web-extensions.md#ui-组件)到达客户端。
 - **`snapshot` 按 Turn 记录，不按 token 记录。** 如果在回复中途重连，服务端会重新发送

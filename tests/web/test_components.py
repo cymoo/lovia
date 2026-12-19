@@ -85,7 +85,8 @@ def test_envelope_reaches_the_client_verbatim() -> None:
     with c.stream("POST", "/api/chat/stream", json={"message": "go"}) as res:
         events = _parse_sse("".join(res.iter_text()))
     expected = ui_result("table", {"rows": [["A1", 3]]})
-    assert next(d for e, d in events if e == "tool_result")["result"] == expected
+    result = next(d for e, d in events if e == "tool_call_completed")
+    assert result["output"] == expected
 
     sid = next(d for e, d in events if e == "session")["session_id"]
     entries = c.get(f"/api/sessions/{sid}").json()["entries"]

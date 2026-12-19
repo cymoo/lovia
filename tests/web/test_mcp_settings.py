@@ -463,7 +463,7 @@ def test_a_run_goes_on_without_a_server_it_cannot_reach(served) -> None:
     with client.stream("POST", "/api/chat/stream", json={"message": "hi"}) as res:
         frames = _sse("".join(res.iter_text()))
     names = [e for e, _ in frames]
-    assert names[-1] == "done"
+    assert names[-1] == "run_completed"
     (notice,) = [d for e, d in frames if e == "mcp_unavailable"]
     assert notice["servers"][0]["name"] == "nope"
     assert "command not found" in notice["servers"][0]["error"]

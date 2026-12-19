@@ -349,7 +349,7 @@ export function setToolStatus(node, status) {
 }
 
 /**
- * Show how far a running call has got — the latest `tool_progress` replaces
+ * Show how far a running call has got — the latest report replaces
  * the one before — or, with null, that nothing is going on. A settled card
  * takes none. Its registered card draws again with it (`tool.progress`).
  * @param {HTMLElement | null | undefined} node

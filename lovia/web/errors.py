@@ -13,9 +13,10 @@ Errors raised outside these routes keep FastAPI's own shapes: request
 validation answers 422 with ``detail`` as a list, and a custom ``auth=``
 dependency answers however it chooses.
 
-A failure *inside* a run arrives instead as the chat stream's ``error``
-event, classified by :func:`run_error_code` into a :data:`RunErrorCode` (a
-blocking ``/api/chat`` turn answers it as ``run_failed``).
+A run that fails once its stream is open says so with that stream's
+``run_failed`` event instead, classified by :func:`run_error_code` into a
+:data:`RunErrorCode` (a blocking ``/api/chat`` turn answers it as the HTTP
+error ``run_failed``).
 """
 
 from __future__ import annotations
@@ -160,7 +161,6 @@ def task_chat_read_only() -> WebError:
 
 
 RunErrorCode = Literal[
-    "tool_error",
     "provider_auth",
     "provider_not_found",
     "rate_limited",

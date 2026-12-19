@@ -168,7 +168,7 @@ normalizes all three.
 | `GET /healthz` | liveness, open under `token` and `auth` |
 | `GET /api/info` | title, agents, default agent, version, [`features`](#feature-flags), `workspace_modes: {modes, default}` when chats can pick a permission mode (`create_app(workspaces=)`; else `null`), and `desktop: {reveal, edit}` when the server can show files on its own desktop (`reveal`: `finder`, `explorer` or `folder`; else `null`). `take_seconds` is the longest voice-input take the transcription service accepts, where the server knows it (else `null`). `update: {latest, command}` names a newer lovia and the command that upgrades it, on a server the `lovia web` CLI runs (else `null`, as when it is up to date or hasn't heard yet) |
 | `GET /api/agents` · `GET /api/agents/{name}` | agent introspection (instructions, tools, capabilities — `workspace`, `vision`: whether its model sees images) |
-| `POST /api/chat` | one **blocking** turn → `{output, direct, session_id, usage}`: a supervised Run, waited for ([details](#blocking-turns)); `direct` as on the stream's `done` |
+| `POST /api/chat` | one **blocking** turn → `{output, direct, session_id, usage}`: a supervised Run, waited for ([details](#blocking-turns)); `direct` as on the stream's `run_completed` |
 | `POST /api/chat/stream` | **SSE**: start a run, or attach to the session's live run (injecting the new message). A chat whose last run was interrupted (a limit, a failure, a shutdown) continues that run instead, the message read at its next turn and its limits counted afresh; `POST /api/chat` does the same |
 | `POST /api/chat/reconnect?session_id=` | **SSE**: re-attach after refresh, or resume an interrupted checkpoint |
 | `POST /api/chat/approve` | resolve a pending approval: `{session_id, call_id, decision, remember?, scopes?, reason?}` → `{ok, remembered, resumed}`. Answering a run suspended on that request (`suspended`) resumes it with the answer, with no client attached (`resumed: true`): attach with `POST /api/chat/reconnect`. `POST /api/chat/answer` does the same for a suspended `ask_human` question (`{ok, resumed}`). `remember` (approve only) also saves an "always allow" grant for each of the request's own `scopes` in this chat — or only for the ones listed in `scopes`, which may narrow but never widen them (one the request does not offer → `400 invalid_request`, and nothing is decided); `reason` (deny only) reaches the model. The grants are written before the run wakes, so a repeat call in those scopes never asks meanwhile; `remembered` is false when nothing was picked, the request had no scopes, or saving failed (the approval still stands) |
@@ -178,7 +178,7 @@ normalizes all three.
 | `POST /api/chat/send_now` | **UI-internal** (not part of the [stable API](stability.md)): have the live run read its waiting steers now rather than after the tool calls under way: `{session_id, run_id, id}` (`id`: a waiting steer's) → `{accepted}`. Those calls are cut, each ending in an error `tool_result` that says a new message arrived; one waiting on an approval card, or on the Agent's `approval_handler` [reviewing it](web-ui.md#approvals) before the card, is denied. `accepted: false` when `run_id` is not the chat's live run (or it is a task's) or the steer was already read or withdrawn |
 | `GET /api/sessions?q=&limit=&offset=&per_workspace=&archived=` | list / search chats (pinned first, paged). `per_workspace=N` (**UI-internal**, not part of the [stable API](stability.md)) pages by directory instead: every pinned chat, plus the `N` most recent of each directory, so a busy one can't crowd the others out (chats with no directory all come). Archived chats are left out; `archived=true` lists those instead, and a search (`q`) covers both — each row says which with `archived`. A search lists the chats whose title has `q` first, then those where the user or the assistant said it, each with a `snippet` of what was said and the `entry` it was said in — `{run, index}`, its run's id and its place in that run's entries, what [`openChat(id, { entry })`](web-extensions.md#opening-a-chat-at-a-message) takes (both `null` on a title match); `limit` and `offset` page through the two as one list. `DELETE` clears all |
 | `GET /api/runs` | live supervised runs, then those suspended on an approval (`status: "waiting"`, holding no slot). A run's `run_id` is the one its lifecycle events and history record carry, kept across auto-chained legs and a resume. `pending_approval` is the request a `blocked_on_approval` or `waiting` run waits on, shaped like its `approval_required` frame (`null` otherwise) — so a page can offer it outside that run's chat, as the web UI does for a chat's subagent tasks; answer it with `POST /api/chat/approve` and the run's `session_id`. `waits_on` (`{kind, id, name, arguments}`, `null` otherwise) names what the run waits on a person for — an `approval` card, an ask_human `question`, or another tool's wait (`call`) — and the call: its id, its tool, and its arguments as JSON text (`null` past 4 KB, as in a chat's `approvals`): what a page tells the user about, once per call, without reading the chat. An `elicitation` is an MCP server's own question, asked in the middle of a call it does not name: `id` is the `elicitation` frame's, `name` the server's, `arguments` `null`. `step` (`{name, args}`, `null` between calls) is the tool call under way, with only its short plain arguments: enough for one line |
-| `GET /api/sessions?parent={id}` | the chat's subagent tasks. Each row also has `spawn_id` (the `task` of its `spawn_subagent` call's `tool_result`), `last_run_status`, `last_run_seconds` and `last_run_ended_at` (how long the latest run took and when it ended, once over) |
+| `GET /api/sessions?parent={id}` | the chat's subagent tasks. Each row also has `spawn_id` (the `task` of its `spawn_subagent` call's `tool_call_completed`), `last_run_status`, `last_run_seconds` and `last_run_ended_at` (how long the latest run took and when it ended, once over) |
 | `GET /api/sessions?ids={id},{id},…` | the rows of those chats, in the order asked, shaped as in the list: task chats (with `parent_id` and their `last_run_*`) and archived chats too. An id with no chat is left out — that chat was deleted. At most 100 ids; with `q` or `parent` it is a 400, and the paging and `archived` parameters are ignored |
 | `GET /api/sessions/{id}/summary` | **UI-internal** (not part of the [stable API](stability.md)): the chat in short — a task's detail without its transcript → `{prompt, step, report, error}`: what it was first asked, the tool call under way, the last answer once no run is live, and why the latest run failed (a [run error](#run-errors), `null` otherwise). 404 `session_not_found` |
 | `GET /api/runs/history?session_id=&source=&since=&run_id=&limit=&offset=` | persisted [run records](#run-records), newest started first; `since` filters to runs finished after that timestamp, `run_id` picks one run, `limit` is at most 500 |
@@ -354,12 +354,12 @@ schedule — or `null` where there is nothing to report:
 ```
 
 `message` is the text to show. `code` is always there: one of the
-[run error codes](#chat-sse-streams) a stream's `error` event carries. A run
+[run error codes](#chat-sse-streams) a stream's `run_failed` event carries. A run
 that was stopped reads `cancelled`. `internal` also stands for an outcome
 recorded with no finer code: a schedule's fire that started no run (`message`
 says why), or a record written before codes were kept.
 
-The chat stream's own `error` event is a different, richer payload (see
+The chat stream's own `run_failed` event is a different, richer payload (see
 below).
 
 ### Other behavior
@@ -392,7 +392,12 @@ denied — as for [`Runner.run`](tools.md#tool-approval).
 
 `POST /api/chat/stream` and `/api/chat/reconnect` return a `text/event-stream`
 of `event:` / `data:` pairs: the Runner's
-[typed events](streaming.md#event-catalog), with JSON-encoded data.
+[typed events](streaming.md#event-catalog), with JSON-encoded data. An event
+the Runner emits keeps its name, in snake_case: `ToolCallStarted` is
+`tool_call_started`. Those with nothing to show have no frame (`RunStarted`,
+`ModelCallStarted`, `TurnEnded`); the other names below are the server's own.
+Not to be mixed up with [`run_started` and `run_finished`](#lifecycle-events),
+which `/api/events` sends for every chat's runs.
 
 `?` marks a field that may be absent.
 
@@ -403,35 +408,35 @@ of `event:` / `data:` pairs: the Runner's
 | `text_delta` | `{delta}` |
 | `reasoning_delta` | `{delta}` |
 | `output_discarded` | `{}` — clear the current turn's rendered deltas |
-| `message_completed` | `{message, usage}` — one assistant turn, assembled; `usage` is that model call's, with `last_input_tokens` its prompt size and, when known, `context_window` the window it was budgeted against (run records keep the last one) |
-| `user_injected` | `{content, turn, origin, token}`: `origin` is [who produced it](cancellation.md#who-produced-an-input) — `"user"`, or `"subagent"` for a task's report, `"scheduler"` for a schedule's fire. `token` is the message's id: the `id` its `/api/chat/inject` gave or was given |
+| `model_call_completed` | `{message, usage}` — the model's reply, assembled; `usage` is that model call's, with `last_input_tokens` its prompt size and, when known, `context_window` the window it was budgeted against (run records keep the last one) |
+| `input_injected` | `{content, turn, origin, token}`: `origin` is [who produced it](cancellation.md#who-produced-an-input) — `"user"`, or `"subagent"` for a task's report, `"scheduler"` for a schedule's fire. `token` is the message's id: the `id` its `/api/chat/inject` gave or was given |
 | `input_rejected` | `{token, origin, reason, turn}`: an [input guardrail](guardrails.md) refused a queued message. It is dropped and the run goes on; the frame carries no content, `token` says which message it was |
-| `tool_call` | `{id, name, arguments, elapsed?}` — `arguments` is the raw JSON string. `elapsed` is how many seconds the call has run, on a call `/api/chat/reconnect` replays while it still runs; a live frame has none — the call just started |
-| `tool_progress` | `{id, message, progress, total}` — how far running call `id` has got ([tool progress](tools.md#reporting-progress)). Each replaces the call's previous one; none comes after its `tool_result`. `message` is free text, possibly several lines (at most 16,384 characters); `progress` and `total` are numbers or `null` |
-| `tool_result` | `{id, name, result, is_error, images?, arguments?, task?}` — `images` lists `{index, mime_type}` stubs served by `GET /api/sessions/{id}/tool-images/{call_id}/{index}`. An error carries the call's `arguments`: a call rejected before it started (denied by policy, unknown tool, malformed arguments, …) sends no `tool_call` first. `task` is the `spawn_id` of the subagent task the call started or continued (`spawn_subagent`, `send_to_subagent`); a session's `tool` messages carry it too |
-| `todo` | `{call_id, name, todos}` — a structured todo update, in place of that call's `tool_result` |
+| `tool_call_started` | `{id, name, arguments, elapsed?}` — `arguments` is the raw JSON string. `elapsed` is how many seconds the call has run, on a call `/api/chat/reconnect` replays while it still runs; a live frame has none — the call just started |
+| `tool_call_progress` | `{id, message, progress, total}` — how far running call `id` has got ([tool progress](tools.md#reporting-progress)). Each replaces the call's previous one; none comes after its `tool_call_completed`. `message` is free text, possibly several lines (at most 16,384 characters); `progress` and `total` are numbers or `null` |
+| `tool_call_completed` | `{id, name, output, is_error, images?, arguments?, task?}` — `images` lists `{index, mime_type}` stubs served by `GET /api/sessions/{id}/tool-images/{call_id}/{index}`. An error carries the call's `arguments`: a call rejected before it started (denied by policy, unknown tool, malformed arguments, …) sends no `tool_call_started` first. `task` is the `spawn_id` of the subagent task the call started or continued (`spawn_subagent`, `send_to_subagent`); a session's `tool` messages carry it too |
+| `tool_call_failed` | `{id, name, type, message, hint?}` — call `id` raised an error (`type` is its class). The run goes on: the call's `tool_call_completed` follows, with what the model is told |
+| `todo` | `{call_id, name, todos}` — a structured todo update, in place of that call's `tool_call_completed` |
 | `approval_required` | `{id, name, arguments, reason, scopes, granted, expires_at}` → answer via `POST /api/chat/approve`. `reason` says why the call asks (empty when nothing stands out beyond "not pre-approved"); `scopes` is what "always allow" would cover — every entry, remembered together (`[]` = don't offer it); `granted` is true when remembered approvals already answered it — show a note, not a card; `expires_at` (epoch seconds, `null` = never) is when an unanswered request stops waiting live: the run suspends |
-| `approval_resolved` | `{id, approved, cause, superseded?}` — the request `id` was settled: `cause` is `user` (an answer from any tab), `cancel` (the run was stopped, or `POST /api/chat/send_now` denied the card nobody had answered — then `superseded: true`: the call did not run because a new message came first; `user_injected` says when the run reads it) or `policy` (the chat's permission mode was switched while it waited, and the new mode allows or refuses the call), or `reviewer` (always `approved: true`: the Agent's `approval_handler`, [asked before the card](web-ui.md#approvals), approved this one call; no `approval_required` came first, so a client starts a fresh record for the id). Sent to every attached client and replayed with the turn, so a card never stays open once decided |
-| `suspended` | `{id}` — the run stopped at call `id` to wait for its answer: an approval card nobody answered by `expires_at`, an `ask_human` question nobody answered within `suspend_after`, or a tool that put its answer off. The stream ends, with no `done`. The card stays open; answering it (`POST /api/chat/approve` or `POST /api/chat/answer`, any time, even after a restart) resumes the run. Meanwhile the chat's `GET /api/sessions/{id}` carries it as `waiting` (`kind` `approval`, `question`, or `call` for another tool's wait, which a message to the chat resumes) and `GET /api/runs` lists the run as `waiting` |
+| `approval_resolved` | `{id, approved, cause, superseded?}` — the request `id` was settled: `cause` is `user` (an answer from any tab), `cancel` (the run was stopped, or `POST /api/chat/send_now` denied the card nobody had answered — then `superseded: true`: the call did not run because a new message came first; `input_injected` says when the run reads it) or `policy` (the chat's permission mode was switched while it waited, and the new mode allows or refuses the call), or `reviewer` (always `approved: true`: the Agent's `approval_handler`, [asked before the card](web-ui.md#approvals), approved this one call; no `approval_required` came first, so a client starts a fresh record for the id). Sent to every attached client and replayed with the turn, so a card never stays open once decided |
+| `suspended` | `{id}` — the run stopped at call `id` to wait for its answer: an approval card nobody answered by `expires_at`, an `ask_human` question nobody answered within `suspend_after`, or a tool that put its answer off. The stream ends, with no `run_completed` or `run_failed`. The card stays open; answering it (`POST /api/chat/approve` or `POST /api/chat/answer`, any time, even after a restart) resumes the run. Meanwhile the chat's `GET /api/sessions/{id}` carries it as `waiting` (`kind` `approval`, `question`, or `call` for another tool's wait, which a message to the chat resumes) and `GET /api/runs` lists the run as `waiting` |
 | `turn_started` | `{turn, agent}` |
-| `retrying` | `{attempt, max_attempts, delay, message}` — the model call failed transiently; attempt `attempt + 1` follows in `delay` seconds |
+| `model_call_retrying` | `{attempt, max_attempts, delay, message}` — the model call failed transiently; attempt `attempt + 1` follows in `delay` seconds |
 | `context_compacting` | `{active}` — the context policy began (`true`) or ended (`false`) slow [compaction](context.md) work; always a pair, and `false` precedes any `context_compacted` |
 | `context_compacted` | `{reason, reactive, summary, tokens_before, tokens_after, detail, position, usage}` — a [compaction notice](context.md); `position` is how many of the run's own entries came before it, `usage` what its summary calls spent (`{input_tokens, output_tokens, cache_read_tokens, cache_write_tokens}`, or `null` when it made none) |
-| `error` | `{type, message, code, status_code?, retryable?, hint?}` — tool-scoped, or terminal when the stream then ends |
-| `refs` | `{refs, entries}` — the `ref`s of the user messages the run just finished holds, in order, and one for one their `entries`: `{question, answer}`, the `{run, index}` of the message and of its reply's first answer (`null` when none came), as a reload's `at.first` places them; precedes `done`. Absent without a checkpointer, or when the run holds a user entry the stream never showed (a structured-output repair prompt): the next load of the chat names them |
-| `timing` | `{finished_at, duration}` — the run just finished, as its segment recorded it (epoch seconds; seconds), so a live answer reads as on reload; precedes `done`. Absent when the segment went untimed |
+| `refs` | `{refs, entries}` — the `ref`s of the user messages the run just finished holds, in order, and one for one their `entries`: `{question, answer}`, the `{run, index}` of the message and of its reply's first answer (`null` when none came), as a reload's `at.first` places them; precedes `run_completed`. Absent without a checkpointer, or when the run holds a user entry the stream never showed (a structured-output repair prompt): the next load of the chat names them |
+| `timing` | `{finished_at, duration}` — the run just finished, as its segment recorded it (epoch seconds; seconds), so a live answer reads as on reload; precedes `run_completed`. Absent when the segment went untimed |
 | `mcp_unavailable` | `{servers}` — `[{name, error}]`: Settings → MCP servers this run could not connect to, as it starts; it goes on without their tools. Live only, not replayed on reload |
 | `elicitation` | `{id, server, message, schema, url, timeout, expires_at}` — an [MCP server asks the user](mcp.md#servers-that-ask-the-user) in the middle of a tool call → answer via `POST /api/chat/elicit`. `server` is its name (`null` when it has none) and `message` its words, plain text. Either `schema` is the form to fill in (MCP's flat JSON Schema; no `properties` means a yes or no) and `url` is `null`, or `url` is an `http(s)` link the user is asked to open and `schema` is `null`. `timeout` is how many seconds it waits and `expires_at` (epoch seconds) when that ends, both `null` when it waits as long as its call. Replayed by `/api/chat/reconnect` while the run lives; in no transcript |
 | `elicitation_resolved` | `{id, action, cause}` — request `id` was settled: `action` is what the MCP server was told (`accept`, `decline` or `cancel`), `cause` is `user` (an answer from any tab), `timeout` (nobody answered in time) or `cancel` (its call ended first: the run was stopped). It carries no values: what the user filled in goes to the server only. A client that stopped the run closes the card itself, as its stream ends before this |
-| `done` | `{output, usage, direct?}` — terminal success. `direct` (only ever `true`): `output` is the run's last tool result, from a [`return_direct`](tools.md#the-result-as-the-answer-return_direct) tool, and the page draws it as the answer |
+| `run_completed` | `{output, usage, direct?}` — the run answered. The stream then ends, unless messages were still queued: the next run over them follows on the same stream. `direct` (only ever `true`): `output` is the run's last tool result, from a [`return_direct`](tools.md#the-result-as-the-answer-return_direct) tool, and the page draws it as the answer |
+| `run_failed` | `{type, message, code, status_code?, retryable?, hint?}` — the run ended without an answer, stopped (`code` `cancelled`) or failed; always the stream's last frame |
 
-An `error` event's `code` classifies the failure; `status_code` and
+A `run_failed` event's `code` classifies the failure; `status_code` and
 `retryable` come from a provider error, `hint` from any lovia error carrying
 one:
 
 | Run error code | Meaning |
 | --- | --- |
-| `tool_error` | a tool call failed; the model sees the error and usually carries on |
 | `provider_auth` | the provider rejected the credentials (401 / 403) |
 | `provider_not_found` | the provider has no such model or address (404) |
 | `rate_limited` | the provider rate-limited the request (429) |
@@ -513,7 +518,7 @@ type ChatFrame = { [K in keyof ChatEvents]: { event: K; data: ChatEvents[K] } }[
 const res = await api.streamChat({ message: "hello" });
 for await (const frame of readSSE(res) as AsyncIterable<ChatFrame>) {
   if (frame.event === "text_delta") render(frame.data.delta);
-  else if (frame.event === "tool_call") showCall(frame.data.name, frame.data.arguments);
+  else if (frame.event === "tool_call_started") showCall(frame.data.name, frame.data.arguments);
   // anything else, a newer event included: ignore it
 }
 ```
@@ -545,7 +550,7 @@ metadata features.
 - **Chat SSE responses are POST-initiated.** Use `fetch` + a reader for
   `/api/chat/stream` and `/api/chat/reconnect`; native `EventSource` will not
   work for them. `GET /api/events` is the `EventSource`-compatible stream.
-- **`result` in `tool_result` is a string**: the rendered result the model
+- **`output` in `tool_call_completed` is a string**: the rendered result the model
   received ([`ToolCallCompleted.output`](streaming.md#tools-and-approval)),
   not the tool's raw return value. Structured results reach a client as their
   own frames (`todo`) or as [UI components](web-extensions.md#ui-components).

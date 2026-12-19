@@ -82,7 +82,7 @@ async def _chat(app: Any, *messages: str) -> tuple[str, list[dict[str, Any]]]:
             evs = await _stream(
                 ac, "/api/chat/stream", json={"message": message, "session_id": sid}
             )
-            results += [d for e, d in evs if e == "tool_result"]
+            results += [d for e, d in evs if e == "tool_call_completed"]
     return sid, results
 
 
@@ -111,8 +111,8 @@ async def test_the_next_message_puts_back_what_the_edit_overwrote(
     assert re.fullmatch(
         r"Restored a\.txt to the version from \S+ \S+ \(before “make it new”\)\. "
         rf"What it held just before is kept as version {kept}\.",
-        restored["result"],
-    ), restored["result"]
+        restored["output"],
+    ), restored["output"]
 
 
 async def test_an_edit_earlier_in_the_same_turn_is_undone(tmp_path: Path) -> None:
@@ -133,7 +133,7 @@ async def test_an_edit_earlier_in_the_same_turn_is_undone(tmp_path: Path) -> Non
     )
     sid, results = await _chat(app, "one", "two")
     assert not any(r["is_error"] for r in results), results
-    assert "(before “two”)" in results[-2]["result"]
+    assert "(before “two”)" in results[-2]["output"]
     assert (ws / "a.txt").read_text() == "fourth"
     # The restore made no before_turn of its own.
     entry = await store.entry(sid, _key(ws))
@@ -155,8 +155,8 @@ async def test_a_second_restore_changes_nothing(tmp_path: Path) -> None:
         tmp_path, [_write("a.txt", "new"), _restore(), touched_later, text("x")]
     )
     sid, results = await _chat(app, "go")
-    assert results[-1]["result"].startswith("a.txt already held the version from")
-    assert results[-1]["result"].endswith("; nothing changed.")
+    assert results[-1]["output"].startswith("a.txt already held the version from")
+    assert results[-1]["output"].endswith("; nothing changed.")
     assert (ws / "a.txt").read_text() == "old"
     # Neither kept nor written: no record, the same mtime.
     assert (ws / "a.txt").stat().st_mtime_ns == mtimes[0]
@@ -178,7 +178,7 @@ async def test_a_file_gone_is_made_again(tmp_path: Path) -> None:
     )
     _, results = await _chat(app, "go")
     # changed-files.js reads this form (and "Restored …") as a write.
-    assert results[-1]["result"].startswith(
+    assert results[-1]["output"].startswith(
         "a.txt was missing; made again as the version from "
     )
     assert (ws / "a.txt").read_text() == "old"
@@ -212,7 +212,7 @@ async def test_a_file_changed_after_a_read_is_read_again_first(
     )
     sid, results = await _chat(app, "go")
     refused, restored = results[2], results[4]
-    assert refused["is_error"] and "changed after it was last read" in refused["result"]
+    assert refused["is_error"] and "changed after it was last read" in refused["output"]
     assert not restored["is_error"], restored
     assert (ws / "a.txt").read_text() == "old"
     # Nothing lost: the refused try had kept the user's save already.
@@ -248,7 +248,7 @@ async def test_an_older_version_is_picked_from_the_listing(tmp_path: Path) -> No
         ],
     )
     sid, results = await _chat(app, "one", "two", "back to the start")
-    listing, restored = results[-2]["result"], results[-1]["result"]
+    listing, restored = results[-2]["output"], results[-1]["output"]
     lines = listing.splitlines()
     assert lines[0] == "Versions of a.txt, newest first:"
     assert "before “two” · the default" in lines[1]
@@ -264,8 +264,8 @@ async def test_a_file_with_no_versions_says_which_have(tmp_path: Path) -> None:
     )
     _, results = await _chat(app, "go")
     assert results[-1]["is_error"]
-    assert "no versions of b.txt are kept" in results[-1]["result"]
-    assert "files with versions: a.txt" in results[-1]["result"]
+    assert "no versions of b.txt are kept" in results[-1]["output"]
+    assert "files with versions: a.txt" in results[-1]["output"]
 
 
 async def test_a_version_without_content_is_not_restored(tmp_path: Path) -> None:
@@ -293,12 +293,12 @@ async def test_a_version_without_content_is_not_restored(tmp_path: Path) -> None
             ac, "/api/chat/stream", json={"message": "go", "session_id": sid}
         )
     created, gone = [
-        d for e, d in evs if e == "tool_result" and d["name"] == "restore_file"
+        d for e, d in evs if e == "tool_call_completed" and d["name"] == "restore_file"
     ]
-    assert created["is_error"] and "did not exist" in created["result"]
-    assert "never deletes" in created["result"]
-    assert gone["is_error"] and "removed to make room" in gone["result"]
-    assert "list_versions=true" in gone["result"]
+    assert created["is_error"] and "did not exist" in created["output"]
+    assert "never deletes" in created["output"]
+    assert gone["is_error"] and "removed to make room" in gone["output"]
+    assert "list_versions=true" in gone["output"]
     assert (ws / "new.txt").read_text() == "made"
     assert (ws / "a.txt").read_text() == "new"
 

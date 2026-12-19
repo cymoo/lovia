@@ -45,7 +45,7 @@ async def test_a_refused_message_is_not_what_the_next_run_reads() -> None:
     store = ChatStore.in_memory()
     async with _client(_app(agent, store=store)) as ac:
         frames = await _send(ac, "a banned request")
-        assert any(e == "error" and "banned word" in str(d) for e, d in frames)
+        assert any(e == "run_failed" and "banned word" in str(d) for e, d in frames)
         # Not kept as the chat's history, though the failed run froze.
         assert await store.session.load("s1") == []
         await _send(ac, "hi")
@@ -61,7 +61,7 @@ async def test_a_failure_past_the_check_still_keeps_the_message() -> None:
     store = ChatStore.in_memory()
     async with _client(_app(agent, store=store)) as ac:
         frames = await _send(ac, "hello")
-    assert any(e == "error" for e, _ in frames)
+    assert any(e == "run_failed" for e, _ in frames)
     assert _user_texts(await store.session.load("s1")) == ["hello"]
 
 
@@ -104,7 +104,7 @@ async def test_a_refused_steer_is_reported_by_the_id_its_sender_gave() -> None:
     (rejected,) = [d for e, d in frames if e == "input_rejected"]
     assert rejected["token"] == "steer-1" and rejected["reason"] == "banned word"
     assert "content" not in rejected
-    (accepted,) = [d for e, d in frames if e == "user_injected"]
+    (accepted,) = [d for e, d in frames if e == "input_injected"]
     assert accepted["token"] == "steer-2"
     assert _user_texts(await store.session.load("s1")) == ["go", "a fine steer"]
     assert "banned" not in str(provider.calls)

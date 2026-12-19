@@ -5,7 +5,9 @@ shape. Sent to the wire via ``sse-starlette``'s ``EventSourceResponse`` for
 correct keep-alive and disconnect semantics.
 
 The wire protocol is the TypedDicts below: :data:`CHAT_EVENTS` for the chat
-streams, :data:`LIFECYCLE_EVENTS` for ``GET /api/events``. The HTTP API docs
+streams, :data:`LIFECYCLE_EVENTS` for ``GET /api/events``. A run event's frame
+has the event's name in snake_case (``ToolCallStarted``: ``tool_call_started``);
+the other names are the web layer's own. The HTTP API docs
 tables are checked against both registries (``tests/web/test_protocol.py``),
 and the OpenAPI document carries them as schemas (``app.py``), so a payload
 field is typed ``Any`` / ``dict[str, Any]`` where it holds any JSON: pydantic
@@ -68,15 +70,15 @@ class EmptyData(TypedDict):
     pass
 
 
-class MessageCompletedData(TypedDict):
+class ModelCallCompletedData(TypedDict):
     message: dict[str, Any]
     # This model call's usage (``usage_dict``; ``last_input_tokens`` is its
     # prompt, ``context_window`` the window it was budgeted against), so the
-    # context ring moves during a run, not only at ``done``.
+    # context ring moves during a run, not only at ``run_completed``.
     usage: dict[str, int]
 
 
-class UserInjectedData(TypedDict):
+class InputInjectedData(TypedDict):
     content: str
     turn: int
     origin: str  # who produced it (InputEntry.origin)
@@ -99,12 +101,12 @@ class _ToolCallRequired(TypedDict):
     arguments: str
 
 
-class ToolCallData(_ToolCallRequired, total=False):
+class ToolCallStartedData(_ToolCallRequired, total=False):
     # Seconds the call had run, on a re-attach's replay; a live one just began.
     elapsed: float
 
 
-class ToolProgressData(TypedDict):
+class ToolCallProgressData(TypedDict):
     """A running call's latest progress: replaces the one before it."""
 
     id: str
@@ -143,7 +145,7 @@ class _ApprovalResolvedRequired(TypedDict):
 
 class ApprovalResolvedData(_ApprovalResolvedRequired, total=False):
     # Present (true) when send now settled it: the call did not run because
-    # a new message came first — not a stop. (``user_injected`` says when
+    # a new message came first — not a stop. (``input_injected`` says when
     # the run reads that message.)
     superseded: Literal[True]
 
@@ -155,20 +157,35 @@ class SuspendedData(TypedDict):
     id: str
 
 
-class _ToolResultRequired(TypedDict):
+class _ToolCallCompletedRequired(TypedDict):
     id: str
     name: str
-    result: str
+    output: str
     is_error: bool
 
 
-class ToolResultData(_ToolResultRequired, total=False):
+class ToolCallCompletedData(_ToolCallCompletedRequired, total=False):
     images: list[dict[str, Any]]
     # With an error only: a call rejected before it started had no
-    # ``tool_call`` frame, so this one carries all a client needs to show it.
+    # ``tool_call_started`` frame, so this one carries all a client needs to
+    # show it.
     arguments: str
     # The spawn id of the subagent task whose leg the call started.
     task: str
+
+
+class _ToolCallFailedRequired(TypedDict):
+    id: str
+    name: str
+    type: str
+    message: str
+
+
+class ToolCallFailedData(_ToolCallFailedRequired, total=False):
+    """A call failed and the run goes on; its ``tool_call_completed`` follows,
+    with what the model is told."""
+
+    hint: str
 
 
 class TodoData(TypedDict):
@@ -199,13 +216,13 @@ class ContextCompactedData(TypedDict):
     usage: dict[str, int] | None
 
 
-class _ErrorRequired(TypedDict):
+class _RunFailedRequired(TypedDict):
     type: str
     message: str
     code: RunErrorCode
 
 
-class ErrorData(_ErrorRequired, total=False):
+class RunFailedData(_RunFailedRequired, total=False):
     """``status_code``/``retryable`` come from a provider error; ``hint`` from
     any :class:`~lovia.exceptions.LoviaError` that carries one."""
 
@@ -214,19 +231,19 @@ class ErrorData(_ErrorRequired, total=False):
     hint: str
 
 
-class RetryingData(TypedDict):
+class ModelCallRetryingData(TypedDict):
     attempt: int
     max_attempts: int
     delay: float
     message: str
 
 
-class _DoneRequired(TypedDict):
+class _RunCompletedRequired(TypedDict):
     output: Any
     usage: dict[str, int]
 
 
-class DoneData(_DoneRequired, total=False):
+class RunCompletedData(_RunCompletedRequired, total=False):
     """``direct`` (only ever ``True``): ``output`` is the run's last tool
     result — a ``return_direct`` tool ended it — so the page draws it as the
     answer."""
@@ -257,8 +274,8 @@ class UserTurnRefs:
     """The refs of the user turns a just-finished leg of a run holds, in order
     (api/serialization.py ``user_turn_refs``), and their ``entries`` one for
     one: published by the supervisor just before the leg's ``RunCompleted``
-    so a live view can name those turns while ``done`` stays the stream's
-    last frame."""
+    so a live view can name those turns while ``run_completed`` stays the
+    stream's last frame."""
 
     refs: list[str]
     entries: list[TurnEntriesData]
@@ -397,27 +414,28 @@ CHAT_EVENTS: dict[str, type] = {
     "text_delta": DeltaData,
     "reasoning_delta": DeltaData,
     "output_discarded": EmptyData,
-    "message_completed": MessageCompletedData,
-    "user_injected": UserInjectedData,
+    "model_call_completed": ModelCallCompletedData,
+    "input_injected": InputInjectedData,
     "input_rejected": InputRejectedData,
-    "tool_call": ToolCallData,
-    "tool_progress": ToolProgressData,
-    "tool_result": ToolResultData,
+    "tool_call_started": ToolCallStartedData,
+    "tool_call_progress": ToolCallProgressData,
+    "tool_call_completed": ToolCallCompletedData,
+    "tool_call_failed": ToolCallFailedData,
     "todo": TodoData,
     "approval_required": ApprovalRequiredData,
     "approval_resolved": ApprovalResolvedData,
     "suspended": SuspendedData,
     "turn_started": TurnStartedData,
-    "retrying": RetryingData,
+    "model_call_retrying": ModelCallRetryingData,
     "context_compacting": ContextCompactingData,
     "context_compacted": ContextCompactedData,
-    "error": ErrorData,
     "refs": RefsData,
     "timing": TimingData,
     "mcp_unavailable": MCPUnavailableData,
     "elicitation": ElicitationData,
     "elicitation_resolved": ElicitationResolvedData,
-    "done": DoneData,
+    "run_completed": RunCompletedData,
+    "run_failed": RunFailedData,
 }
 
 # ---- lifecycle payloads (GET /api/events) ----------------------------------
@@ -661,7 +679,7 @@ def _coerce(value: object) -> JsonValue:
     if callable(dump):
         # mode="json" stringifies datetime/UUID/Decimal fields — a plain dump
         # keeps them as Python objects and json.dumps would then fail, killing
-        # the SSE stream right before its `done` event.
+        # the SSE stream right before its `run_completed` event.
         try:
             return cast(JsonValue, dump(mode="json"))
         except TypeError:  # a model_dump that doesn't take mode
@@ -674,12 +692,14 @@ def _coerce(value: object) -> JsonValue:
 def tool_call_frame(
     ev: events.ToolCallStarted, elapsed: float | None = None
 ) -> dict[str, str]:
-    """A call's ``tool_call`` frame; ``elapsed``, the seconds it has run,
-    when a re-attach replays it."""
-    data = ToolCallData(id=ev.call.id, name=ev.call.name, arguments=ev.call.arguments)
+    """A call's ``tool_call_started`` frame; ``elapsed``, the seconds it has
+    run, when a re-attach replays it."""
+    data = ToolCallStartedData(
+        id=ev.call.id, name=ev.call.name, arguments=ev.call.arguments
+    )
     if elapsed is not None:
         data["elapsed"] = round(max(0.0, elapsed), 3)
-    return frame("tool_call", data)
+    return frame("tool_call_started", data)
 
 
 def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
@@ -718,8 +738,8 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         return frame("output_discarded", EmptyData())
     if isinstance(ev, events.ModelCallCompleted):
         return frame(
-            "message_completed",
-            MessageCompletedData(
+            "model_call_completed",
+            ModelCallCompletedData(
                 message=_entries_to_dict(ev.entries),
                 usage=usage_dict(
                     ev.usage,
@@ -730,8 +750,8 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         )
     if isinstance(ev, events.InputInjected):
         return frame(
-            "user_injected",
-            UserInjectedData(
+            "input_injected",
+            InputInjectedData(
                 content=_text_parts(ev.content),
                 turn=ev.turn,
                 origin=ev.origin,
@@ -749,8 +769,8 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         return tool_call_frame(ev)
     if isinstance(ev, events.ToolCallProgress):
         return frame(
-            "tool_progress",
-            ToolProgressData(
+            "tool_call_progress",
+            ToolCallProgressData(
                 id=ev.call.id,
                 message=ev.message,
                 progress=ev.progress,
@@ -774,8 +794,8 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
                     call_id=ev.call.id, name=ev.call.name, todos=_todo_payload(result)
                 ),
             )
-        payload = ToolResultData(
-            id=ev.call.id, name=ev.call.name, result=ev.output, is_error=ev.is_error
+        payload = ToolCallCompletedData(
+            id=ev.call.id, name=ev.call.name, output=ev.output, is_error=ev.is_error
         )
         if ev.is_error:
             payload["arguments"] = ev.call.arguments
@@ -791,13 +811,24 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
             ]
             if images:
                 payload["images"] = images
-        return frame("tool_result", payload)
+        return frame("tool_call_completed", payload)
+    if isinstance(ev, events.ToolCallFailed):
+        message, hint = _error_text(ev.error)
+        failed = ToolCallFailedData(
+            id=ev.call.id,
+            name=ev.call.name,
+            type=type(ev.error).__name__,
+            message=message,
+        )
+        if hint:
+            failed["hint"] = hint
+        return frame("tool_call_failed", failed)
     if isinstance(ev, events.TurnStarted):
         return frame("turn_started", TurnStartedData(turn=ev.turn, agent=ev.agent.name))
     if isinstance(ev, events.ModelCallRetrying):
         return frame(
-            "retrying",
-            RetryingData(
+            "model_call_retrying",
+            ModelCallRetryingData(
                 attempt=ev.attempt,
                 max_attempts=ev.max_attempts,
                 delay=ev.delay,
@@ -810,13 +841,13 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         # Forwarded whole, so a field added to CompactionNotice reaches the UI
         # without plumbing — the protocol test keeps ContextCompactedData in step.
         return frame("context_compacted", cast(ContextCompactedData, asdict(ev.notice)))
-    if isinstance(ev, (events.ToolCallFailed, events.RunFailed)):
-        return frame("error", error_data(ev))
+    if isinstance(ev, events.RunFailed):
+        return frame("run_failed", _run_failed_data(ev.error))
     if isinstance(ev, events.RunCompleted):
         # default=str: last-resort stringification for exotic values nested
         # inside a dict/list output — never lose the terminal event over one
         # unserialisable field.
-        done = DoneData(
+        done = RunCompletedData(
             output=_coerce(ev.result.output),
             usage=usage_dict(
                 ev.result.usage, last_input_tokens=ev.result.last_input_tokens
@@ -824,26 +855,26 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         )
         if ev.result.direct:
             done["direct"] = True
-        return frame("done", done, default=str)
+        return frame("run_completed", done, default=str)
     return None
 
 
-def error_data(ev: events.ToolCallFailed | events.RunFailed) -> ErrorData:
-    """The ``error`` payload — one wire shape for a tool-scoped failure and a
-    terminal one (terminal-ness is the stream ending right after)."""
-    exc = ev.error
-    # Message-less exceptions (a bare ConnectError from a dropped connection)
-    # stringify to "" — fall back to the class name, same as the runner's own
-    # "Tool error: ..." string. A LoviaError's hint moves to its own field.
+def _error_text(exc: BaseException) -> tuple[str, str | None]:
+    """An exception's message and hint, a LoviaError's hint apart from it.
+
+    Message-less exceptions (a bare ConnectError from a dropped connection)
+    stringify to "" — fall back to the class name, same as the runner's own
+    "Tool error: ..." string.
+    """
     if isinstance(exc, LoviaError):
-        message, hint = Exception.__str__(exc), exc.hint
-    else:
-        message, hint = str(exc), None
-    code: RunErrorCode = (
-        "tool_error" if isinstance(ev, events.ToolCallFailed) else run_error_code(exc)
-    )
-    data = ErrorData(
-        type=type(exc).__name__, message=message or type(exc).__name__, code=code
+        return Exception.__str__(exc) or type(exc).__name__, exc.hint
+    return str(exc) or type(exc).__name__, None
+
+
+def _run_failed_data(exc: BaseException) -> RunFailedData:
+    message, hint = _error_text(exc)
+    data = RunFailedData(
+        type=type(exc).__name__, message=message, code=run_error_code(exc)
     )
     if isinstance(exc, ProviderError):
         if exc.status_code is not None:

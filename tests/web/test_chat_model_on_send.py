@@ -58,7 +58,7 @@ def test_a_stream_runs_on_the_model_it_names_and_saves_none(served) -> None:  # 
         "/api/chat/stream", json={"message": "hi", "session_id": sid, "model": "main"}
     )
     assert res.status_code == 200, res.text
-    assert "event: done" in res.text
+    assert "event: run_completed" in res.text
     assert _runs(built) == {"main-model": 1, "fast-model": 1}
     assert _saved(client, sid) == "fast"
 

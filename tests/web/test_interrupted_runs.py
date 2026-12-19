@@ -90,7 +90,7 @@ async def _cut_by_outage(ac, store) -> str:
         ac, "/api/chat/stream", json={"message": TASK, "session_id": "s1"}
     )
     await _wait_run(ac, "s1", gone=True)
-    assert [e for e, _ in evs][-1] == "error"
+    assert [e for e, _ in evs][-1] == "run_failed"
     rid = await store.get_active_run_id("s1")
     snap = await store.checkpointer.load(rid)
     assert snap is not None and snap.status == "interrupted"
@@ -120,8 +120,8 @@ async def test_a_message_continues_a_run_cut_off_by_an_outage() -> None:
         )
         await _wait_run(ac, "s1", gone=True)
     kinds = [e for e, _ in evs]
-    assert kinds[-1] == "done"
-    assert "snapshot" in kinds and "user_injected" in kinds
+    assert kinds[-1] == "run_completed"
+    assert "snapshot" in kinds and "input_injected" in kinds
     seen = provider.calls[-1]
     assert _saw(seen, "todo_write") and _saw(seen, "[~] step 2")  # its progress
     users = [m.content for m in seen if m.role == "user"]
@@ -246,7 +246,7 @@ async def test_a_message_that_loses_the_race_to_an_interruption_is_refused(
         monkeypatch.undo()  # sent again, it continues the run
         evs = await _stream(ac, "/api/chat/stream", json=body)
         await _wait_run(ac, "s1", gone=True)
-    assert [e for e, _ in evs][-1] == "done"
+    assert [e for e, _ in evs][-1] == "run_completed"
     users = [m.content for m in provider.calls[-1] if m.role == "user"]
     assert users == [TASK, "继续"]
 
@@ -333,7 +333,7 @@ async def test_a_message_continues_a_run_cut_off_by_max_turns() -> None:
             ac, "/api/chat/stream", json={"message": "long task", "session_id": "s1"}
         )
         await _wait_run(ac, "s1", gone=True)
-        assert [d["code"] for e, d in evs if e == "error"] == ["max_turns"]
+        assert [d["code"] for e, d in evs if e == "run_failed"] == ["max_turns"]
         detail = (await ac.get("/api/sessions/s1")).json()
         assert detail["waiting"]["reason"] == "max_turns"
         assert detail["active_run_id"] is None
@@ -342,7 +342,7 @@ async def test_a_message_continues_a_run_cut_off_by_max_turns() -> None:
             ac, "/api/chat/stream", json={"message": "go on", "session_id": "s1"}
         )
         await _wait_run(ac, "s1", gone=True)
-    assert [e for e, _ in evs][-1] == "done"
+    assert [e for e, _ in evs][-1] == "run_completed"
     seen = provider.calls[-1]
     assert _saw(seen, "c1") and _saw(seen, "c3")  # the same run, carried on
     assert [m.content for m in seen if m.role == "user"] == ["long task", "go on"]
@@ -453,7 +453,7 @@ async def test_a_run_cut_off_by_a_shutdown_still_reconnects() -> None:
         detail = (await ac.get("/api/sessions/s1")).json()
         assert detail["active_run_id"] == "run-1" and detail["waiting"] is None
         evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "s1"})
-    assert [e for e, _ in evs][-1] == "done"
+    assert [e for e, _ in evs][-1] == "run_completed"
 
 
 def test_a_continued_runs_budget_counts_from_where_it_stopped() -> None:
@@ -578,7 +578,7 @@ async def test_a_reconnect_finds_the_agent_by_the_key_it_is_served_under() -> No
     app = _app({"alpha": Agent(name="bot", model=provider)}, store=store)
     async with _client(app) as ac:
         evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "s1"})
-    assert [e for e, _ in evs][-1] == "done"
+    assert [e for e, _ in evs][-1] == "run_completed"
     assert len(provider.calls) == 1
 
 
@@ -596,7 +596,7 @@ async def test_a_reconnect_resumes_on_the_chats_agent_not_its_namesake() -> None
     )
     async with _client(app) as ac:
         evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "s1"})
-    assert [e for e, _ in evs][-1] == "done"
+    assert [e for e, _ in evs][-1] == "run_completed"
     assert (len(first.calls), len(smart.calls)) == (0, 1)
 
 
@@ -664,7 +664,7 @@ async def test_a_reconnect_reads_what_waited_with_the_run() -> None:
         assert await _waiting_with_run(store) == [NEWS]
         assert await store.session.load("s1") == []
         evs = await _stream(ac, "/api/chat/reconnect", params={"session_id": "s1"})
-    assert [e for e, _ in evs][-1] == "done"
+    assert [e for e, _ in evs][-1] == "run_completed"
     assert _said(provider) == ["q", NEWS]
 
 

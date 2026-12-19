@@ -357,7 +357,7 @@ async def test_a_link_that_is_not_http_reaches_no_page() -> None:
         )
         await asyncio.wait_for(task, timeout=10)
     names = [e for e, _ in _parse_sse("\n".join(lines))]
-    assert "done" in names and "elicitation" not in names
+    assert "run_completed" in names and "elicitation" not in names
     assert _result(provider) == {"action": "cancel"}
 
 

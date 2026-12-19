@@ -672,7 +672,7 @@ def test_stream_yields_session_text_and_done() -> None:
     kinds = [e[0] for e in events]
     assert kinds[0] == "session"
     assert "text_delta" in kinds
-    assert kinds[-1] == "done"
+    assert kinds[-1] == "run_completed"
     deltas = "".join(e[1]["delta"] for e in events if e[0] == "text_delta")
     assert deltas == "yo"
 
@@ -691,10 +691,10 @@ def test_stream_emits_tool_events() -> None:
     with c.stream("POST", "/api/chat/stream", json={"message": "go"}) as res:
         events = _parse_sse("".join(res.iter_text()))
     kinds = [e[0] for e in events]
-    assert "tool_call" in kinds
-    assert "tool_result" in kinds
-    # Its arguments came with the tool_call.
-    assert all("arguments" not in d for e, d in events if e == "tool_result")
+    assert "tool_call_started" in kinds
+    assert "tool_call_completed" in kinds
+    # Its arguments came with the first of them.
+    assert all("arguments" not in d for e, d in events if e == "tool_call_completed")
 
 
 def test_a_call_rejected_before_it_starts_carries_its_arguments() -> None:
@@ -705,8 +705,8 @@ def test_a_call_rejected_before_it_starts_carries_its_arguments() -> None:
     c = TestClient(_app(Agent(name="bot", model=provider)))
     with c.stream("POST", "/api/chat/stream", json={"message": "go"}) as res:
         events = _parse_sse("".join(res.iter_text()))
-    assert "tool_call" not in [e for e, _ in events]
-    tr = next(d for e, d in events if e == "tool_result")
+    assert "tool_call_started" not in [e for e, _ in events]
+    tr = next(d for e, d in events if e == "tool_call_completed")
     assert tr["is_error"] is True
     assert (tr["id"], tr["name"]) == ("c1", "no_such_tool")
     assert json.loads(tr["arguments"]) == {"city": "paris"}
@@ -735,7 +735,7 @@ def test_tool_result_images_stream_history_and_route() -> None:
         events = _parse_sse("".join(res.iter_text()))
 
     sid = next(d for e, d in events if e == "session")["session_id"]
-    tr = next(d for e, d in events if e == "tool_result")
+    tr = next(d for e, d in events if e == "tool_call_completed")
     assert tr["images"] == [{"index": 0, "mime_type": "image/png"}]
     assert b64 not in json.dumps(tr)  # stubs, never inline base64
 
@@ -767,7 +767,7 @@ def test_plain_tool_results_carry_no_image_stubs() -> None:
     c = TestClient(_app(agent))
     with c.stream("POST", "/api/chat/stream", json={"message": "go"}) as res:
         events = _parse_sse("".join(res.iter_text()))
-    tr = next(d for e, d in events if e == "tool_result")
+    tr = next(d for e, d in events if e == "tool_call_completed")
     assert "images" not in tr
 
 
@@ -814,7 +814,7 @@ def test_error_sse_falls_back_to_class_name_for_messageless_exceptions() -> None
     call = ToolCall(id="c1", name="web_fetch", arguments="{}")
     payload = event_to_sse(events.ToolCallFailed(error=ConnectError(), call=call))
     assert payload is not None
-    assert payload["event"] == "error"
+    assert payload["event"] == "tool_call_failed"
     data = json.loads(payload["data"])
     assert data["type"] == "ConnectError"
     assert data["message"] == "ConnectError"
@@ -822,7 +822,7 @@ def test_error_sse_falls_back_to_class_name_for_messageless_exceptions() -> None
     # A messageful exception keeps its message untouched.
     payload = event_to_sse(events.RunFailed(error=RuntimeError("boom")))
     assert payload is not None
-    assert payload["event"] == "error"
+    assert payload["event"] == "run_failed"
     data = json.loads(payload["data"])
     assert data["type"] == "RuntimeError"
     assert data["message"] == "boom"
@@ -995,7 +995,7 @@ async def test_approval_flow_via_http() -> None:
         events = _parse_sse(body)
         kinds = [e[0] for e in events]
         assert "approval_required" in kinds
-        assert kinds[-1] == "done"
+        assert kinds[-1] == "run_completed"
 
         transcript = (await ac.get("/api/sessions/sess-1")).json()["entries"]
         tool_msg = next(m for m in transcript if m["role"] == "tool")
@@ -1120,7 +1120,9 @@ def test_stream_emits_todo_event_and_suppresses_tool_result() -> None:
     ]
     assert payload["todos"][1]["active_form"] == "Writing tests"
     # The structured todo event replaces the raw tool_result for that call.
-    assert all(d.get("name") != "todo_write" for (e, d) in evs if e == "tool_result")
+    assert all(
+        d.get("name") != "todo_write" for (e, d) in evs if e == "tool_call_completed"
+    )
 
 
 def test_todos_api_reconstructs_latest_from_session() -> None:
@@ -1159,8 +1161,8 @@ def test_max_turns_caps_the_agent_loop() -> None:
     res = client.post("/api/chat/stream", json={"message": "go"})
     evs = _parse_sse(res.text)
     assert len(provider.calls) <= 2
-    # The cap surfaces as a clean `error` event, not a faulted response.
-    assert any(e == "error" for (e, _) in evs)
+    # The cap surfaces as a clean `run_failed` event, not a faulted response.
+    assert any(e == "run_failed" for (e, _) in evs)
 
 
 # ---------------------------------------------------------------- export -
@@ -1911,12 +1913,16 @@ async def test_inject_mid_run_emits_user_injected_event() -> None:
 
     evs = _parse_sse("\n".join(collected))
     kinds = [e[0] for e in evs]
-    assert "user_injected" in kinds
-    payload = next(d for (e, d) in evs if e == "user_injected")
+    assert "input_injected" in kinds
+    payload = next(d for (e, d) in evs if e == "input_injected")
     assert payload["content"] == "meanwhile"
     assert payload["origin"] == "user"
     # It lands between the first turn's tool call and the run's end.
-    assert kinds.index("tool_call") < kinds.index("user_injected") < kinds.index("done")
+    assert (
+        kinds.index("tool_call_started")
+        < kinds.index("input_injected")
+        < kinds.index("run_completed")
+    )
 
 
 @pytest.mark.asyncio
@@ -1964,13 +1970,13 @@ async def test_leftover_message_auto_chains_into_next_run() -> None:
 
     evs = _parse_sse("\n".join(collected))
     kinds = [e[0] for e in evs]
-    # Two runs over one connection: two `done`, a single `session` envelope.
-    assert kinds.count("done") == 2
+    # Two runs over one connection: two `run_completed`, a single `session` envelope.
+    assert kinds.count("run_completed") == 2
     assert kinds.count("session") == 1
     deltas = "".join(d["delta"] for (e, d) in evs if e == "text_delta")
     assert deltas == "firstsecond"
     # The leftover reaches the next run as a rendered user turn (not silent input).
-    injected = [d["content"] for (e, d) in evs if e == "user_injected"]
+    injected = [d["content"] for (e, d) in evs if e == "input_injected"]
     assert injected == ["again"]
     # The run (and its mailbox) was torn down once the chain finished.
     assert app.state.deps.supervisor.get("s1") is None
@@ -2084,7 +2090,7 @@ async def test_uninject_withdraws_a_queued_message() -> None:
         await asyncio.wait_for(consumer, timeout=5)
 
     evs = _parse_sse("\n".join(collected))
-    assert "user_injected" not in [e[0] for e in evs]
+    assert "input_injected" not in [e[0] for e in evs]
     # The model never saw the withdrawn message.
     assert all("oops" not in str(m.content) for msgs in provider.calls for m in msgs)
 

@@ -484,7 +484,7 @@ class InjectRequest(BaseModel):
     # As ChatRequest.attachments: they ride the steer into the run.
     attachments: list[Attachment] | None = Field(default=None, max_length=20)
     # A unique id of the sender's own for this message: what the answer, the
-    # run's ``user_injected`` / ``input_rejected`` frame and ``/uninject``
+    # run's ``input_injected`` / ``input_rejected`` frame and ``/uninject``
     # name it by. One is made when left out.
     id: str | None = Field(default=None, min_length=1, max_length=64)
 
@@ -632,7 +632,7 @@ class MessageOut(BaseModel):
     # Image stubs for a ``tool`` message whose result carried image parts.
     images: list[ToolImageOut] = Field(default_factory=list)
     # For a ``tool`` message whose call started a leg of a subagent task: the
-    # task's spawn id, as the live ``tool_result`` frame carried it.
+    # task's spawn id, as the live ``tool_call_completed`` frame carried it.
     task: str | None = None
     # True for the ``tool`` message that is its run's answer: a
     # ``return_direct`` tool ended the run (``Segment.meta["direct"]``).
@@ -731,7 +731,7 @@ class SessionDetail(BaseModel):
     # "max_turns", "budget" or "error") — the next message continues it.
     waiting: dict[str, Any] | None = None
     # The chat's last run, when it failed for good and nothing ran since: its
-    # error — what the run's ``error`` frame said, for a page opened
+    # error — what the run's ``run_failed`` frame said, for a page opened
     # afterwards.
     last_error: RunErrorOut | None = None
     pinned: bool = False

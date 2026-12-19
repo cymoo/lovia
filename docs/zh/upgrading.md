@@ -4,6 +4,37 @@
 对应到新写法。从 1.0 起，每项改动都会保留弃用兼容层至少一个次版本；1.0 之前它们随补丁版本发布，
 不保留兼容层。
 
+## v1.3.0
+
+`lovia.events` 和聊天流的 SSE 事件按类别统一了命名。1.0 刚发布几天，依赖这些名字的代码还很少，所以
+没有兼容层：旧的事件名会抛 `AttributeError`，旧的 SSE 名字不再发送。
+
+| 以前的 `lovia.events` | 现在 |
+| --- | --- |
+| `MessageCompleted` | `ModelCallCompleted`，并带上 `agent` 和 `turn` |
+| `ModelRetrying` | `ModelCallRetrying` |
+| `UserMessageInjected` | `InputInjected` |
+| `MessageEvent`，关于输入的事件的基类 | `InputEvent` |
+| `OutputDiscarded` 是没有 `delta` 的 `DeltaEvent` | 它是 `TurnEvent`，带 `agent` 和 `turn`；订阅 `DeltaEvent` 的 hook 只收到文本和推理 |
+| `ContextCompacted.session_id`、`.entries_after` | 在 hook 里用 `ctx.session_id`；压缩后的视图就是紧接着的 `ModelCallStarted.entries` |
+| `ToolCallFailed(error, call=None)` | `ToolCallFailed(call, error)`：一定有 `call` |
+| Run 的任务被取消（`asyncio.wait_for`）或流被提前关闭时，hooks 再也收不到任何事件 | 收到带 `RunCancelled` 的 `RunFailed`，原始异常在它的 `__cause__` 里（[可观测性](observability.md#事件钩子)） |
+
+| 以前的[聊天流](http-api.md#聊天-sse-流) | 现在 |
+| --- | --- |
+| `message_completed` | `model_call_completed` |
+| `retrying` | `model_call_retrying` |
+| `user_injected` | `input_injected` |
+| `tool_call` | `tool_call_started` |
+| `tool_progress` | `tool_call_progress` |
+| `tool_result`，文本在 `result` 里 | `tool_call_completed`，文本在 `output` 里 |
+| `done` | `run_completed` |
+| `error`，随后流结束，即 Run 的错误 | `run_failed` |
+| `code` 为 `"tool_error"` 的 `error`，即 Tool 的错误 | `tool_call_failed`，带该调用的 `id` 和 `name`，没有 `code` |
+| `context_compacted` 带 `session_id` | 不再带：流的 `session` 事件里有 |
+
+`/api/events` 和 `window.lovia` 没有变化。
+
 ## v1.2.1
 
 一处 bug 修复，改变了取消的行为，没有兼容层：模型正在回复时取消 Run，以前要等整条回复读完才生效。

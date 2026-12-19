@@ -73,7 +73,7 @@ async def test_a_run_names_its_turn_just_before_done() -> None:
         first = await _stream(ac, {"message": "one"})
         kinds = [e for e, _ in first]
         # The leg's own frames close the stream: its refs, its timing, done.
-        assert kinds[-3:] == ["refs", "timing", "done"]
+        assert kinds[-3:] == ["refs", "timing", "run_completed"]
         sid = _frame(first, "session")["session_id"]
         second = await _stream(ac, {"message": "two", "session_id": sid})
         refs = _frame(first, "refs")["refs"] + _frame(second, "refs")["refs"]
@@ -122,7 +122,8 @@ async def test_a_failed_run_is_placed_on_the_next_load() -> None:
         await _wait_run(ac, "s1", gone=True)
         (ref,) = await _detail_refs(ac, "s1")
         places = await _detail_places(ac, "s1")
-    assert "refs" not in [e for e, _ in evs] and "error" in [e for e, _ in evs]
+    kinds = [e for e, _ in evs]
+    assert "refs" not in kinds and "run_failed" in kinds
     assert places == [_turn(ref, 0, 1)]
 
 
@@ -260,7 +261,7 @@ async def test_a_reconnect_as_the_run_winds_down_still_gets_its_refs(
         await asyncio.wait_for(asyncio.gather(task, late), 5)
     evs = _parse_sse("\n".join(lines))
     kinds = [e for e, _ in evs]
-    assert kinds.index("refs") < kinds.index("done")
+    assert kinds.index("refs") < kinds.index("run_completed")
     assert _frame(evs, "refs") == _frame(_parse_sse("\n".join(sent)), "refs")
 
 
@@ -346,7 +347,7 @@ async def test_refs_cover_a_prompt_the_runner_wrote() -> None:
         refs = await _detail_refs(ac, "s")
         places = await _detail_places(ac, "s")
     frames = _parse_sse("\n".join(lines))
-    injected = [d["origin"] for e, d in frames if e == "user_injected"]
+    injected = [d["origin"] for e, d in frames if e == "input_injected"]
     assert injected == ["runtime", "user"]  # the repair prompt, then "queued"
     assert len(refs) == 3 and None not in refs  # go, the repair, queued
     assert _frame(frames, "refs")["refs"] == refs

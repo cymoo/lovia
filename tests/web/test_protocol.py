@@ -276,6 +276,9 @@ def test_every_chat_event_conforms_to_its_payload_type() -> None:
             td.__required_keys__ <= keys <= td.__required_keys__ | td.__optional_keys__
         ), name
         emitted.add(name)
+        if isinstance(ev, events.Event) and name != "todo":  # a structured result
+            snake = re.sub(r"(?<!^)(?=[A-Z])", "_", type(ev).__name__).lower()
+            assert name == snake, "a run event's frame has the event's name"
     # `session` and `snapshot` are framed by the supervisor, not event_to_sse.
     assert emitted == set(CHAT_EVENTS) - {"session", "snapshot"}
 
@@ -289,7 +292,7 @@ def _data(ev: events.Event) -> dict[str, Any]:
 def test_a_tool_result_names_the_task_its_call_started() -> None:
     call = ToolCall(id="c1", name="spawn_subagent", arguments="{}")
     started = _data(events.ToolCallCompleted(call=call, result=_LEG, output="said"))
-    assert started["task"] == "9af1" and started["result"] == "said"
+    assert started["task"] == "9af1" and started["output"] == "said"
     # Not by its text, and not when the call failed.
     text = "Subagent t1 (x) started in the background [spawn 9af1]; …"
     assert "task" not in _data(
@@ -345,12 +348,16 @@ def test_error_event_carries_code_and_provider_facts() -> None:
         "retryable": True,
         "hint": "wait",
     }
-    # A tool failure is tool-scoped whatever raised it.
+    # A tool's failure names its call; it is no failure of the run's to classify.
     call = ToolCall(id="c1", name="t", arguments="{}")
-    tool = _data(
-        events.ToolCallFailed(error=ProviderError("x", status_code=429), call=call)
-    )
-    assert tool["code"] == "tool_error"
+    error = ProviderError("x", status_code=429, hint="wait")
+    assert _data(events.ToolCallFailed(call=call, error=error)) == {
+        "id": "c1",
+        "name": "t",
+        "type": "ProviderError",
+        "message": "x",
+        "hint": "wait",
+    }
 
 
 def _transport_error(cause: BaseException) -> ProviderError:

@@ -16,7 +16,7 @@ Useful endpoints (see ``/api/docs`` for the full schema):
     GET  /api/info            server title, agents, version, capabilities
     GET  /api/agents          list agents
     POST /api/chat            one blocking turn -> {output, session_id, usage}
-    POST /api/chat/stream     SSE stream of the turn (text_delta, tool_call, …)
+    POST /api/chat/stream     SSE stream of the turn (text_delta, tool_call_started, …)
     GET  /api/sessions        list past chats        (DELETE clears all)
     GET  /api/sessions/{id}   full transcript        (DELETE removes one)
 """

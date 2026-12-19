@@ -146,7 +146,7 @@ interface LoviaToolInfo {
   readonly progress: LoviaToolProgress | null;
 }
 
-/** A running call's latest progress (the `tool_progress` frame). */
+/** A running call's latest progress (the `tool_call_progress` frame). */
 interface LoviaToolProgress {
   /** Free text, possibly several lines (at most 16,384 characters). */
   readonly message: string;

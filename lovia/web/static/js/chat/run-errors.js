@@ -16,7 +16,7 @@ const SETTINGS_FIXABLE = new Set([
 const IMAGES_REFUSED = /(^|hint: )This request carried images/;
 
 /**
- * The code of a run's `error` frame, as the page files it.
+ * The code of a run's `run_failed` frame, as the page files it.
  * @param {{ code?: string | null, hint?: string | null }} data
  * @returns {string}
  */

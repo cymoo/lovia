@@ -15,9 +15,11 @@
  * @property {number} startedAt When the run started (epoch seconds; 0: unknown).
  * @property {boolean} turnStarted The run began a turn: its input passed the
  *   agent's input guardrails. A reattached run is past that check.
- * @property {string} lastEvent An answered run ends on `done`; an auto-chained
- *   one that broke off after a leg's `done` ends on something else.
- * @property {boolean} sawDone At least one `done` (one per auto-chained leg).
+ * @property {string} lastEvent An answered run ends on `run_completed`; an
+ *   auto-chained one that broke off after a leg completed ends on something
+ *   else.
+ * @property {boolean} sawDone At least one `run_completed` (one per
+ *   auto-chained leg).
  * @property {boolean} sawSuspended The run stopped at a card or question on
  *   purpose: neither a dropped connection nor an answer.
  */
@@ -64,7 +66,7 @@ export function noteEvent(s, event, data) {
     case 'turn_started':
       s.turnStarted = true;
       break;
-    case 'done':
+    case 'run_completed':
       s.sawDone = true;
       break;
   }
@@ -96,28 +98,27 @@ export function requestStop(s) {
  *   stream itself failed (the connection broke). `terminal`: a failure was
  *   already shown (or the stream was refused or aborted).
  * @returns {{ status: RunEndStatus, failed: boolean, dropped: boolean, answered: boolean, readsNoMore: boolean }}
- *   `failed`: it ended right after an `error` event, so the failure was
- *   terminal (a recovered tool error is followed by more events) and the
- *   next message continues the run. `dropped`: a clean end with no `done`
- *   and nothing shown — the connection dropped mid-run and the reply may be
- *   missing its tail. `answered`: the run answered. `readsNoMore`: the run
- *   reads no further steer — the user stopped it, or the server ended the
- *   stream on its failure — so one it hasn't read was dropped.
+ *   `failed`: the run said it failed (`run_failed`, its last event), and the
+ *   next message continues it. `dropped`: a clean end with no
+ *   `run_completed` and nothing shown — the connection dropped mid-run and
+ *   the reply may be missing its tail. `answered`: the run answered.
+ *   `readsNoMore`: the run reads no further steer — the user stopped it, or
+ *   it failed — so one it hasn't read was dropped.
  */
 export function streamEnd(s, { cancelled, readFailed, terminal }) {
-  const failed = s.lastEvent === 'error';
+  const failed = s.lastEvent === 'run_failed';
   /** @type {RunEndStatus} */
   let status;
-  // Order matters: an auto-chained run says `done` once per leg, so an
-  // earlier leg's answer must not hide a later stop or failure.
+  // Order matters: an auto-chained run says `run_completed` once per leg, so
+  // an earlier leg's answer must not hide a later stop or failure.
   if (cancelled) status = 'cancelled';
+  else if (failed) status = 'error';
   else if (readFailed) status = 'detached'; // the run may go on server-side
-  else if (terminal || failed) status = 'error';
+  else if (terminal) status = 'error';
   else if (s.sawSuspended) status = 'waiting'; // answering its card resumes it
-  else if (s.lastEvent === 'done') status = 'done';
+  else if (s.lastEvent === 'run_completed') status = 'done';
   else status = 'detached'; // ended mid-run without a failure: dropped
   const dropped = !terminal && !failed && !s.sawDone && !s.sawSuspended;
-  // A broken read after a tool's `error` may leave a run still going.
-  const readsNoMore = cancelled || (failed && !readFailed && !terminal);
+  const readsNoMore = cancelled || failed;
   return { status, failed, dropped, answered: s.sawDone && !failed, readsNoMore };
 }

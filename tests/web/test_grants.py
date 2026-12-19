@@ -261,7 +261,8 @@ async def test_remembered_approval_answers_the_next_call(tmp_path: Path) -> None
         assert granted["granted"] is True and granted["id"] == "c2"
         assert _frames(lines2, "approval_resolved") == []  # no card to settle
         assert any(
-            "pushed" in str(d.get("result")) for d in _frames(lines2, "tool_result")
+            "pushed" in str(d.get("output"))
+            for d in _frames(lines2, "tool_call_completed")
         )
 
         # Revoked: the next call asks again.
@@ -318,8 +319,8 @@ async def test_deny_with_reason_reaches_the_model(tmp_path: Path) -> None:
         )
         assert again.status_code == 404
         await asyncio.wait_for(task, timeout=5)
-    (result,) = _frames(lines, "tool_result")
-    assert result["result"] == "Tool push was not approved: open a PR instead"
+    (result,) = _frames(lines, "tool_call_completed")
+    assert result["output"] == "Tool push was not approved: open a PR instead"
     (done,) = _frames(lines, "approval_resolved")
     assert done == {"id": "c1", "approved": False, "cause": "user"}
 
@@ -383,7 +384,7 @@ async def test_a_grant_covers_an_mcp_tool_called_directly_or_deferred(
     assert asked["c3"]["granted"] is False and asked["c3"]["scopes"] == [
         "mcp:srv__pull"
     ]
-    results = [str(d.get("result")) for d in _frames(lines2, "tool_result")]
+    results = [str(d.get("output")) for d in _frames(lines2, "tool_call_completed")]
     assert any("srv__push ran" in r for r in results)
 
 
@@ -427,7 +428,9 @@ async def test_remember_keeps_only_the_picked_scopes(tmp_path: Path) -> None:
         assert r.json() == {"ok": True, "remembered": True, "resumed": False}
         await asyncio.wait_for(task, timeout=5)
         await _wait_run(ac, "s1", gone=True)
-        assert any("ran" in str(d.get("result")) for d in _frames(lines, "tool_result"))
+        assert any(
+            "ran" in str(d.get("output")) for d in _frames(lines, "tool_call_completed")
+        )
         # python left out.
         assert {g.scope for g in await store.list_grants("s1")} == {
             "shell:pwd",
@@ -510,7 +513,9 @@ async def test_remember_without_scope_approves_but_saves_nothing(
         (req,) = _frames(lines, "approval_required")
         assert req["scopes"] == [] and req["reason"] == ""
         assert (await ac.get("/api/sessions/s1/grants")).json() == []
-    assert any("ran" in str(d.get("result")) for d in _frames(lines, "tool_result"))
+    assert any(
+        "ran" in str(d.get("output")) for d in _frames(lines, "tool_call_completed")
+    )
 
 
 @pytest.mark.asyncio
@@ -582,7 +587,7 @@ async def test_cancel_during_the_grant_lookup_does_not_park_the_run(
         await asyncio.wait_for(task, timeout=5)
         await _wait_run(ac, "s1", gone=True)
     assert not any(
-        "pushed" in str(d.get("result")) for d in _frames(lines, "tool_result")
+        "pushed" in str(d.get("output")) for d in _frames(lines, "tool_call_completed")
     )
 
 
@@ -680,7 +685,7 @@ async def test_cancel_during_a_claimed_approval_keeps_the_grant(tmp_path: Path) 
         ] == ["shell:git push"]
     # The run was cancelled: the approved call did not go on to execute.
     assert not any(
-        "pushed" in str(d.get("result")) for d in _frames(lines, "tool_result")
+        "pushed" in str(d.get("output")) for d in _frames(lines, "tool_call_completed")
     )
 
 

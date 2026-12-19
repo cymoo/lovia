@@ -227,7 +227,7 @@ async def test_streaming_yields_deltas_and_completion() -> None:
         seen.append(type(ev))
     assert events.RunStarted in seen
     assert events.TextDelta in seen
-    assert events.MessageCompleted in seen
+    assert events.ModelCallCompleted in seen
     assert events.RunCompleted in seen
 
 
@@ -248,14 +248,14 @@ async def test_event_category_bases() -> None:
 
 def test_event_bases_sort_by_subject_not_outcome() -> None:
     assert issubclass(events.ToolCallFailed, events.ToolEvent)
-    assert issubclass(events.ModelRetrying, events.TurnEvent)
+    assert issubclass(events.ModelCallRetrying, events.TurnEvent)
     assert issubclass(events.RunFailed, events.RunEvent)
     assert not hasattr(events, "ErrorEvent")
     bases = {
         events.RunEvent,
         events.TurnEvent,
         events.DeltaEvent,
-        events.MessageEvent,
+        events.InputEvent,
         events.ToolEvent,
         events.ContextEvent,
     }
@@ -268,6 +268,12 @@ def test_event_bases_sort_by_subject_not_outcome() -> None:
     ]
     assert len(concrete) == 20
     assert all(len(bases & set(cls.__mro__)) == 1 for cls in concrete)
+
+
+def test_an_events_repr_leaves_the_agent_out() -> None:
+    agent = Agent(name="t", model=ScriptedProvider([]))
+    assert repr(events.RunStarted(agent=agent)) == "RunStarted()"
+    assert repr(events.TurnStarted(agent=agent, turn=2)) == "TurnStarted(turn=2)"
 
 
 # --------------------------------------------------------------------- B1 ----
@@ -392,7 +398,7 @@ async def test_message_completed_carries_its_calls_usage() -> None:
     seen = [
         ev.usage
         async for ev in Runner.stream(agent, "1+2?")
-        if isinstance(ev, events.MessageCompleted)
+        if isinstance(ev, events.ModelCallCompleted)
     ]
     # Each call's own, as it completes — not the run's running total.
     assert seen == [
@@ -417,7 +423,7 @@ async def test_each_model_call_announces_the_request_it_sends() -> None:
         type(ev)
         for ev in stream
         if isinstance(
-            ev, (events.TurnStarted, events.ModelCallStarted, events.MessageCompleted)
+            ev, (events.TurnStarted, events.ModelCallStarted, events.ModelCallCompleted)
         )
     ]
     assert (
@@ -425,7 +431,7 @@ async def test_each_model_call_announces_the_request_it_sends() -> None:
         == [
             events.TurnStarted,
             events.ModelCallStarted,
-            events.MessageCompleted,
+            events.ModelCallCompleted,
         ]
         * 2
     )
@@ -440,7 +446,7 @@ async def test_each_model_call_announces_the_request_it_sends() -> None:
     assert calls[0].settings is agent.settings and calls[0].response_format is None
     # The provider's own stop reason, per call.
     assert [
-        ev.finish_reason for ev in stream if isinstance(ev, events.MessageCompleted)
+        ev.finish_reason for ev in stream if isinstance(ev, events.ModelCallCompleted)
     ] == ["tool_calls", "length"]
 
 

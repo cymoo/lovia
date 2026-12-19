@@ -346,7 +346,7 @@ async def test_restart_on_partial_discards_and_replaces() -> None:
     handle = Runner.stream(agent, "hi", retry=retry)
     async for ev in handle:
         if isinstance(
-            ev, (events.TextDelta, events.OutputDiscarded, events.MessageCompleted)
+            ev, (events.TextDelta, events.OutputDiscarded, events.ModelCallCompleted)
         ):
             seen.append(ev)
     result = await handle.result()
@@ -357,7 +357,7 @@ async def test_restart_on_partial_discards_and_replaces() -> None:
         "TextDelta",
         "OutputDiscarded",
         "TextDelta",
-        "MessageCompleted",
+        "ModelCallCompleted",
     ]
     assert seen[0].delta == "partial-"
     assert seen[2].delta == "final answer"

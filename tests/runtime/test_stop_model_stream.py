@@ -110,7 +110,7 @@ async def test_a_stop_cuts_the_final_answer_mid_stream() -> None:
     )
     assert provider.ended == "cancelled"
     assert isinstance(seen[-1], events.RunFailed)
-    assert not any(isinstance(ev, events.MessageCompleted) for ev in seen)
+    assert not any(isinstance(ev, events.ModelCallCompleted) for ev in seen)
     # The turn left nothing: the half-streamed answer is not in the record.
     snapshot = await checkpoints.load("r1")
     assert snapshot is not None and snapshot.status == "interrupted"
@@ -202,7 +202,7 @@ async def test_a_stop_after_the_reply_was_read_lets_the_run_complete() -> None:
         cancel_token=token,
     )
     async for ev in handle:
-        if isinstance(ev, events.MessageCompleted):
+        if isinstance(ev, events.ModelCallCompleted):
             token.cancel("stop")
     assert (await handle.result()).output == "Hello"
 
@@ -234,7 +234,7 @@ async def test_an_error_answering_the_cut_is_not_retried(
         provider, token, Agent(name="a", model=provider), retry=retry
     )
     assert provider.attempts == 1
-    assert not any(isinstance(ev, events.ModelRetrying) for ev in seen)
+    assert not any(isinstance(ev, events.ModelCallRetrying) for ev in seen)
     assert "run.retry" not in caplog.text
 
 

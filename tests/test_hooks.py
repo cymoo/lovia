@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import aclosing
+
 import pytest
 
 from lovia import Agent, AgentHooks, RunContext, Runner, events, tool
+from lovia.exceptions import RunCancelled
 
 from .scripted_provider import ScriptedProvider, call, text
 
@@ -12,6 +16,83 @@ from .scripted_provider import ScriptedProvider, call, text
 @tool
 async def echo(value: str) -> str:
     return value
+
+
+@tool
+async def hang() -> str:
+    await asyncio.Event().wait()
+    return "never"
+
+
+def _ends(hooks: AgentHooks) -> list[events.RunEvent]:
+    """The terminal events the hooks get, in a list that fills as they come."""
+    ends: list[events.RunEvent] = []
+
+    @hooks.on((events.RunCompleted, events.RunFailed))
+    async def end(ev, ctx) -> None:
+        await asyncio.sleep(0)  # an async handler runs to its end here too
+        ends.append(ev)
+
+    return ends
+
+
+async def test_hooks_hear_the_end_of_a_run_whose_task_is_cancelled() -> None:
+    hooks = AgentHooks()
+    ends = _ends(hooks)
+    agent = Agent(
+        name="t", model=ScriptedProvider([call("hang", {})]), tools=[hang], hooks=hooks
+    )
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(Runner.run(agent, "go"), 0.05)
+    (end,) = ends
+    assert isinstance(end, events.RunFailed)
+    assert isinstance(end.error, RunCancelled)
+    assert isinstance(end.error.__cause__, asyncio.CancelledError)
+
+
+async def test_hooks_hear_the_end_of_a_run_whose_stream_is_closed() -> None:
+    hooks = AgentHooks()
+    ends = _ends(hooks)
+    agent = Agent(
+        name="t", model=ScriptedProvider([call("hang", {})]), tools=[hang], hooks=hooks
+    )
+    async with aclosing(aiter(Runner.stream(agent, "go"))) as stream:  # type: ignore[type-var]
+        async for ev in stream:
+            if isinstance(ev, events.ToolCallStarted):
+                break
+    (end,) = ends
+    assert isinstance(end, events.RunFailed)
+    assert isinstance(end.error, RunCancelled)
+    assert isinstance(end.error.__cause__, GeneratorExit)
+
+
+async def test_hooks_get_one_end_when_the_stream_is_closed_at_its_last_event() -> None:
+    hooks = AgentHooks()
+    ends = _ends(hooks)
+    agent = Agent(name="t", model=ScriptedProvider([text("ok")]), hooks=hooks)
+    async with aclosing(aiter(Runner.stream(agent, "go"))) as stream:  # type: ignore[type-var]
+        async for ev in stream:
+            if isinstance(ev, events.RunCompleted):
+                break
+    assert [type(end) for end in ends] == [events.RunCompleted]
+
+
+async def test_a_hook_cancelled_at_the_end_leaves_the_run_cancelled() -> None:
+    hooks = AgentHooks()
+
+    @hooks.on(events.RunFailed)
+    async def cut_again(ev, ctx) -> None:
+        raise asyncio.CancelledError("again")
+
+    agent = Agent(
+        name="t", model=ScriptedProvider([call("hang", {})]), tools=[hang], hooks=hooks
+    )
+    task = asyncio.ensure_future(Runner.run(agent, "go"))
+    await asyncio.sleep(0.05)
+    task.cancel("first")
+    with pytest.raises(asyncio.CancelledError) as info:
+        await task
+    assert info.value.args in (("first",), ())  # 3.10 drops the message
 
 
 @pytest.mark.asyncio
@@ -70,9 +151,9 @@ async def test_on_any_receives_every_event() -> None:
     agent = Agent(name="t", model=provider, hooks=hooks)
     await Runner.run(agent, "go")
 
-    # We should see at least Turn + MessageCompleted + RunCompleted.
+    # We should see at least Turn + ModelCallCompleted + RunCompleted.
     assert "RunCompleted" in names
-    assert "MessageCompleted" in names
+    assert "ModelCallCompleted" in names
 
 
 @pytest.mark.asyncio

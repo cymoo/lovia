@@ -777,8 +777,6 @@ def test_context_compacted_sse_forwards_notice() -> None:
     from lovia.web.sse import event_to_sse
 
     ev = events.ContextCompacted(
-        session_id="s1",
-        entries_after=[],
         notice=events.CompactionNotice(
             reason="reactive_offload+clear",
             reactive=True,
@@ -792,7 +790,6 @@ def test_context_compacted_sse_forwards_notice() -> None:
     assert payload is not None
     assert payload["event"] == "context_compacted"
     data = json.loads(payload["data"])
-    assert data["session_id"] == "s1"
     assert data["reactive"] is True
     assert data["summary"] == "A running summary."
     # The notice rides along flat so the UI shows before/after and the

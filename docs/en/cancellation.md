@@ -89,7 +89,7 @@ phase; `interrupt` (below) cuts the tool phase short.
 A `TurnStarted` Hook runs immediately before that turn takes the mailbox, so a
 push from the Hook lands in the same turn. Other pushes land in the next turn.
 Each message is settled by one event carrying its token:
-[`UserMessageInjected`](streaming.md#model-output) when it joined the run,
+[`InputInjected`](streaming.md#model-output) when it joined the run,
 `InputRejected` when a guardrail refused it.
 
 Messages left in a caller-supplied mailbox remain available for a later run.
@@ -136,7 +136,7 @@ New input that names no origin is the user's: a string or a plain
 Code that speaks for something else says so — `user(prompt, origin="agent")`,
 `mailbox.push(note, origin="my-plugin")` (a plugin uses a name of its own;
 the five above are lovia's). `Message.origin`, `InputEntry.origin` and
-`UserMessageInjected.origin` all carry it, through Sessions and Checkpoints.
+`InputInjected.origin` all carry it, through Sessions and Checkpoints.
 
 An origin is a label for your checks, your UI and your audit trail, claimed
 by the code that supplied the input. It does not change what the model is

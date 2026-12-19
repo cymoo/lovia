@@ -104,7 +104,7 @@ async def main() -> None:
     async for ev in handle:
         if isinstance(ev, events.TurnStarted):
             print(f"--- turn {ev.turn} ---")
-        elif isinstance(ev, events.UserMessageInjected):
+        elif isinstance(ev, events.InputInjected):
             print(f">>> injected on turn {ev.turn}: {ev.content}")
         elif isinstance(ev, events.RunCompleted):
             result = ev.result

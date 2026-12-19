@@ -72,7 +72,7 @@ async def main() -> None:
             f"tokens={notice.tokens_before}→{notice.tokens_after}"
         )
         if notice.summary:
-            await long_term.add(notice.summary, metadata={"session_id": ev.session_id})
+            await long_term.add(notice.summary, metadata={"session_id": ctx.session_id})
 
     agent = Agent(
         name="companion",

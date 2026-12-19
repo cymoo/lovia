@@ -98,7 +98,7 @@ def _normalize_call_args(state: RunState, call_id: str) -> None:
     :func:`~lovia.runtime.resume.normalize_replayed_entries`.)
 
     Replaces the entry rather than mutating it: the copy already handed to
-    observers on ``MessageCompleted`` must keep the exact payload the model
+    observers on ``ModelCallCompleted`` must keep the exact payload the model
     emitted.
     """
     for i in range(len(state.transcript) - 1, -1, -1):

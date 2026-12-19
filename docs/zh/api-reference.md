@@ -188,7 +188,7 @@ from lovia import (
 
 | 从哪里导入 | 名字 |
 | --- | --- |
-| `lovia.events` | `Event`、六个类别基类（`RunEvent`、`TurnEvent`、`DeltaEvent`、`MessageEvent`、`ToolEvent`、`ContextEvent`）、所有具体事件、`CompactionNotice` |
+| `lovia.events` | `Event`、六个类别基类（`RunEvent`、`TurnEvent`、`DeltaEvent`、`InputEvent`、`ToolEvent`、`ContextEvent`）、所有具体事件、`CompactionNotice` |
 | `lovia.providers` | `Provider`、`OpenAIChatProvider`、`AnthropicProvider`、`provider_from_string`、`register_provider` |
 | `lovia.stores` | `InMemorySession`、`InMemoryCheckpointer`、`TextMatch` |
 | `lovia.context` | `NoopContextPolicy`、`ResultStore`、`FileResultStore`、`LLMSummarizer` |

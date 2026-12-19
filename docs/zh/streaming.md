@@ -28,9 +28,10 @@ result = await handle.result()
 
 事件是 `lovia.events` 中的普通数据类，可以使用 `isinstance` 或 `match` 进行筛选。
 如果你想订阅一整个类别，每个事件都派生自六个基类之一：
-`RunEvent`、`TurnEvent`、`DeltaEvent`、`MessageEvent`、`ToolEvent`、`ContextEvent`。
-基类表示事件关于什么，而不是结果如何：`ToolCallFailed` 是 `ToolEvent`，`ModelRetrying` 是
-`TurnEvent`，`RunFailed` 是 `RunEvent`。
+`RunEvent`、`TurnEvent`（`agent`、`turn`）、`DeltaEvent`（`delta`）、`InputEvent`、
+`ToolEvent`（`call`）和 `ContextEvent`。括号里是基类自带的字段，所以任何 `ToolEvent`
+上都有 `ev.call`。基类表示事件关于什么，而不是结果如何：`ToolCallFailed` 是 `ToolEvent`，
+`ModelCallRetrying` 是 `TurnEvent`，`RunFailed` 是 `RunEvent`。
 
 ## 事件流约定
 
@@ -39,8 +40,9 @@ result = await handle.result()
 1. **迭代不会因为运行失败而抛异常。** 每个流都会以且仅以一个终止事件结束：
    `RunCompleted` 或 `RunFailed`，然后停止。错误只会在 `await handle.result()`
    时变成异常。（任务取消和其他 `BaseException` 仍会传播。）
-2. **Delta 在 `MessageCompleted` 之前都是临时的。** provider 中途失败后，runner
-   可能丢弃已流出的部分输出并重启本轮；见下面的 `OutputDiscarded`。
+2. **Delta 在 `ModelCallCompleted` 之前都是临时的。** provider 中途失败后，runner
+   可能丢弃已流出的部分输出并重启本轮；见下面的 `OutputDiscarded`。回复到一半被停止的运行
+   直接到 `RunFailed`：已流出的内容不在 transcript 里，是否继续显示由你决定。
 3. **同一轮里的工具事件会交错。** 工具默认并发执行，所以请用 `ev.call.id` 关联事件，
    不要靠相邻位置判断。
 
@@ -50,11 +52,25 @@ result = await handle.result()
 
 | 事件 | 字段 | 何时出现 |
 | --- | --- | --- |
-| `RunStarted` | `agent` | 第一轮之前，出现一次 |
-| `TurnStarted` | `agent`, `turn` | 每轮，在模型调用前 |
-| `TurnEnded` | `agent`, `turn` | 每轮，在工具完成后 |
+| `RunStarted` | `agent` | 第一轮之前，出现一次；运行在准备阶段就失败时没有 |
+| `TurnStarted` | `agent`, `turn` | 每轮，在模型调用前。从一轮中间恢复的运行会再次开始这一轮，但不再调用模型 |
+| `TurnEnded` | `agent`, `turn` | 每个完整走完的轮次，在工具完成后；被打断的轮次直接到 `RunFailed` |
 | `RunCompleted` | `result` | 终止事件：运行成功 |
-| `RunFailed` | `error` | 终止事件：运行失败 |
+| `RunFailed` | `error` | 终止事件：运行结束但没有结果 |
+
+`RunFailed` 不一定是出错，看 `error` 就知道是哪种：
+
+```python
+from lovia.exceptions import RunCancelled, RunSuspended
+
+match ev:
+    case events.RunFailed(error=RunCancelled()):
+        print("已停止")
+    case events.RunFailed(error=RunSuspended() as e):
+        print("等待答复：", e.call)  # 有了答复再恢复运行
+    case events.RunFailed(error=e):
+        print("失败：", e)
+```
 
 ### 模型输出
 
@@ -63,10 +79,10 @@ result = await handle.result()
 | `TextDelta` | `delta` | assistant 文本片段 |
 | `ReasoningDelta` | `delta` | reasoning/思考片段，仅限会暴露它的 provider；适合折叠显示或弱化显示，不要依赖它做行为判断 |
 | `ModelCallStarted` | `agent`, `turn`, `provider`, `entries`, `tools`, `settings`, `response_format`, `injected` | 一次模型调用即将发出：[它发出的内容](observability.md#模型收到了什么) |
-| `OutputDiscarded` | — | 本轮已流出的 delta 作废；清掉你渲染的内容，之后会有一条新的流 |
-| `ModelRetrying` | `error`, `attempt`, `max_attempts`, `delay` | 模型调用遇到暂时性错误；按[重试策略](retries.md)，`delay` 秒后进行第 `attempt + 1` 次尝试 |
-| `MessageCompleted` | `entries`, `usage`, `context_window`, `finish_reason` | 一轮 assistant 回复已完整组装：包含它产生的新 `TranscriptEntry`、这次模型调用的 `Usage`（`input_tokens` 即它发出的提示长度）、上下文策略为它做预算所依据的窗口（未知时为 `None`），以及 provider 结束这次调用的原因（`"length"`：在 `max_tokens` 处截断；provider 没说时为 `None`） |
-| `UserMessageInjected` | `content`, `turn`, `origin`, `token` | [mailbox](cancellation.md#在运行中追加指令) 消息被折入为用户消息；`origin` 是[谁产生的](cancellation.md#输入是谁产生的)，`token` 是 `push` 返回的那个 |
+| `OutputDiscarded` | `agent`, `turn` | 本轮已流出的 delta 作废；清掉你渲染的内容，之后会有一条新的流 |
+| `ModelCallRetrying` | `agent`, `turn`, `error`, `attempt`, `max_attempts`, `delay` | 模型调用遇到暂时性错误；按[重试策略](retries.md)，`delay` 秒后进行第 `attempt + 1` 次尝试 |
+| `ModelCallCompleted` | `agent`, `turn`, `entries`, `usage`, `context_window`, `finish_reason` | 模型调用成功，回复已完整组装：包含它产生的新 `TranscriptEntry`、这次模型调用的 `Usage`（`input_tokens` 即它发出的提示长度）、上下文策略为它做预算所依据的窗口（未知时为 `None`），以及 provider 结束这次调用的原因（`"length"`：在 `max_tokens` 处截断；provider 没说时为 `None`） |
+| `InputInjected` | `content`, `turn`, `origin`, `token` | 一条输入作为用户消息加入运行：轮次开头的 [mailbox](cancellation.md#在运行中追加指令) 消息，或运行自己把回答退回重写的提示（`origin="runtime"`，没有 `token`），后者在该轮结束前发出。`origin` 是[谁产生的](cancellation.md#输入是谁产生的)，`token` 是 `push` 返回的那个 |
 | `InputRejected` | `token`, `origin`, `reason`, `turn` | [输入护栏](guardrails.md)拒绝了一条 mailbox 消息：消息被丢弃，Run 继续。不带内容，`token` 说明是哪一条 |
 
 当 runner 通过重试从 provider 的中途流式错误中恢复时，会触发
@@ -81,8 +97,8 @@ transcript 不受影响；它只由已完成轮次组装出来。
 | `ToolCallStarted` | `call` | 工具真正执行前 |
 | `ToolCallProgress` | `call`, `message`, `progress`, `total` | 运行中的调用[报告了进度](tools.md#报告进度)；取代它的上一条 |
 | `ToolCallCompleted` | `call`, `result`, `is_error`, `output`, `interrupted` | 调用结束 |
-| `ToolCallFailed` | `error`, `call` | 某个调用范围内的非终止错误（运行继续） |
-| `ApprovalRequired` | `call`, `.approve()` / `.reject()`, `.review()`（agent 的 `approval_handler` 给出的[建议](tools.md#工具审批)） | 一个带门禁的工具正在等待决策 |
+| `ToolCallFailed` | `call`, `error` | 某个调用范围内的非终止错误（运行继续） |
+| `ApprovalRequired` | `call`, `reason`, `scopes`, `.approve()` / `.reject()` / `.suspend()`, `.review()`（agent 的 `approval_handler` 给出的[建议](tools.md#工具审批)）, `.recheck()` | 一个带门禁的工具正在等待决策 |
 
 UI 最容易写错的地方：
 
@@ -109,7 +125,7 @@ UI 最容易写错的地方：
 | 事件 | 字段 | 何时出现 |
 | --- | --- | --- |
 | `ContextCompacting` | `active` | [上下文策略](context.md)宣布了耗时工作（摘要调用）且仍在进行（`True`），随后完成或失败（`False`） |
-| `ContextCompacted` | `session_id`, `entries_after`, `notice` | [上下文策略](context.md)为本轮生成了压缩后的 view |
+| `ContextCompacted` | `notice` | [上下文策略](context.md)为本轮生成了压缩后的 view；紧接着的 `ModelCallStarted.entries` 就是它 |
 
 `ContextCompacting` 总是成对出现，并在 `ContextCompacted` 或终止事件之前关闭，UI 可以据此显示
 “正在压缩”，而不是看起来卡住。很快完成的压缩两个都不发。
@@ -150,7 +166,7 @@ async for ev in handle:
   里关闭迭代器（`async with contextlib.aclosing(aiter(handle)) as stream:`）；直接
   `break` 的话，run 要等 handle 被回收才关闭。带 checkpoint 的 run 在第一个回合开始后
   这样关闭，会存为 interrupted，用同一个 `run_id` 再调用一次就能接着跑。
-- **在 `MessageCompleted` 前把 delta 当临时内容渲染。** 一次 `OutputDiscarded`
+- **在 `ModelCallCompleted` 前把 delta 当临时内容渲染。** 一次 `OutputDiscarded`
   就能让处理不严谨的 UI 把同一段话显示两遍。
 
 ## 延伸阅读

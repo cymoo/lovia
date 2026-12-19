@@ -73,7 +73,7 @@ class _Retrying:
     """Internal signal: the attempt failed and another follows after ``delay``.
 
     :func:`stream_model_turn` turns it into a
-    :class:`~lovia.events.ModelRetrying`, adding the agent and turn it knows.
+    :class:`~lovia.events.ModelCallRetrying`, adding the agent and turn it knows.
     """
 
     error: BaseException
@@ -163,10 +163,10 @@ async def stream_model_turn(
                 usage = Usage()
                 finish_reason = None
                 if delta.visible:
-                    yield events.OutputDiscarded()
+                    yield events.OutputDiscarded(agent=agent, turn=turn)
                 continue
             if isinstance(delta, _Retrying):
-                yield events.ModelRetrying(
+                yield events.ModelCallRetrying(
                     agent=agent,
                     turn=turn,
                     error=delta.error,
@@ -401,7 +401,7 @@ async def stream_with_retries(
 
     ``max_attempts`` counts attempts, so ``retry=None`` means a single one.
     Each retry first yields a :class:`_Retrying`, which the caller turns into
-    a :class:`~lovia.events.ModelRetrying`.
+    a :class:`~lovia.events.ModelCallRetrying`.
     When ``retry.restart_on_partial`` is set (the default), a failure *after*
     output has been forwarded is also recovered: a :class:`_StreamReset` is
     yielded so the caller discards the partial output, and the turn is

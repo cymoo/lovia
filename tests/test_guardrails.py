@@ -249,7 +249,7 @@ async def test_a_refused_steer_is_dropped_and_the_run_goes_on() -> None:
     (rejected,) = [ev for ev in seen if isinstance(ev, events.InputRejected)]
     assert (rejected.token, rejected.origin) == (tokens[0], "user")
     assert rejected.reason == "banned word"
-    (accepted,) = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    (accepted,) = [ev for ev in seen if isinstance(ev, events.InputInjected)]
     assert accepted.token == tokens[1]
 
 
@@ -487,7 +487,7 @@ async def test_continue_sends_the_run_back_with_feedback() -> None:
     assert provider.calls[1][-1].text == "Add a [src] tag."
     # …and announced before its turn ends, by no sender's token.
     kinds = [type(ev).__name__ for ev in seen]
-    sent_back = kinds.index("UserMessageInjected")
+    sent_back = kinds.index("InputInjected")
     assert kinds.index("TurnEnded") > sent_back
     assert (seen[sent_back].origin, seen[sent_back].token) == ("runtime", None)  # type: ignore[attr-defined]
 
@@ -574,7 +574,7 @@ async def test_an_output_repair_prompt_is_announced_too() -> None:
     provider = ScriptedProvider([text("not json"), text('{"n": 1}')])
     agent = Agent(name="a", model=provider, output_type=Answer)
     seen, _ = await _collect(Runner.stream(agent, "hi"))
-    (repair,) = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    (repair,) = [ev for ev in seen if isinstance(ev, events.InputInjected)]
     assert repair.origin == "runtime" and repair.token is None
 
 

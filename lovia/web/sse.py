@@ -187,9 +187,8 @@ class ContextCompactingData(TypedDict):
 
 
 class ContextCompactedData(TypedDict):
-    """``session_id`` plus the :class:`~lovia.events.CompactionNotice` fields."""
+    """The :class:`~lovia.events.CompactionNotice` fields."""
 
-    session_id: str | None
     reason: str
     reactive: bool
     summary: str | None
@@ -717,7 +716,7 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         return frame("reasoning_delta", DeltaData(delta=ev.delta))
     if isinstance(ev, events.OutputDiscarded):
         return frame("output_discarded", EmptyData())
-    if isinstance(ev, events.MessageCompleted):
+    if isinstance(ev, events.ModelCallCompleted):
         return frame(
             "message_completed",
             MessageCompletedData(
@@ -729,7 +728,7 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
                 ),
             ),
         )
-    if isinstance(ev, events.UserMessageInjected):
+    if isinstance(ev, events.InputInjected):
         return frame(
             "user_injected",
             UserInjectedData(
@@ -795,7 +794,7 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         return frame("tool_result", payload)
     if isinstance(ev, events.TurnStarted):
         return frame("turn_started", TurnStartedData(turn=ev.turn, agent=ev.agent.name))
-    if isinstance(ev, events.ModelRetrying):
+    if isinstance(ev, events.ModelCallRetrying):
         return frame(
             "retrying",
             RetryingData(
@@ -810,13 +809,7 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
     if isinstance(ev, events.ContextCompacted):
         # Forwarded whole, so a field added to CompactionNotice reaches the UI
         # without plumbing — the protocol test keeps ContextCompactedData in step.
-        return frame(
-            "context_compacted",
-            cast(
-                ContextCompactedData,
-                {"session_id": ev.session_id, **asdict(ev.notice)},
-            ),
-        )
+        return frame("context_compacted", cast(ContextCompactedData, asdict(ev.notice)))
     if isinstance(ev, (events.ToolCallFailed, events.RunFailed)):
         return frame("error", error_data(ev))
     if isinstance(ev, events.RunCompleted):

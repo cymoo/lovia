@@ -315,7 +315,7 @@ class RunLoop:
         only once they have answered: a stop during a check leaves it and the
         ones behind it in the mailbox, and a withdrawal in that time is
         honored. An accepted message becomes an ``InputEntry`` the model sees
-        on its next call, with a :class:`events.UserMessageInjected`; a
+        on its next call, with an :class:`events.InputInjected`; a
         refused one is dropped, with a :class:`events.InputRejected`. What is
         pushed meanwhile waits for the next turn; what is pushed after the
         last turn stays queued, for a caller who supplied the mailbox.
@@ -352,7 +352,7 @@ class RunLoop:
             state.admitted = True
             yield await self._emit(
                 state,
-                events.UserMessageInjected(
+                events.InputInjected(
                     content=queued.content,
                     turn=state.turns,
                     origin=queued.origin,
@@ -423,6 +423,7 @@ class RunLoop:
             yield await self._emit(state, events.RunStarted(agent=state.agent))
 
             run_completed = False
+            announced = False  # RunCompleted has gone out (or is going)
             turn_durable = True
             state.admitted = self.resume_from is not None
             try:
@@ -578,7 +579,9 @@ class RunLoop:
                     turn_durable = True
                     yield await self._emit(
                         state,
-                        events.MessageCompleted(
+                        events.ModelCallCompleted(
+                            agent=state.agent,
+                            turn=state.turns,
                             entries=turn.turn_entries,
                             usage=assistant.usage.clone(),
                             context_window=turn.context_window,
@@ -647,6 +650,7 @@ class RunLoop:
                     await self._persist_session(state)
                 await self.checkpoints.discard_completed()
 
+                announced = True
                 yield await self._emit(state, events.RunCompleted(result=result))
                 logger.info(
                     "run.done: agent=%r turns=%d tokens=%d(in=%d out=%d)",
@@ -700,6 +704,19 @@ class RunLoop:
                         self.parent_usage.add(state.run_ctx.usage)
                 if isinstance(exc, Exception):
                     yield await self._emit(state, events.RunFailed(error=exc))
+                elif not announced and isinstance(
+                    exc, (asyncio.CancelledError, GeneratorExit)
+                ):
+                    # No consumer is left to yield to, but hooks still hear
+                    # how the run ended: cancelled, whoever cut it.
+                    ended = RunCancelled(
+                        "The run's task was cancelled or its stream closed"
+                    )
+                    ended.__cause__ = exc
+                    # A handler that awaits may be cancelled once more; what
+                    # leaves here is still ``exc``.
+                    with suppress(asyncio.CancelledError):
+                        await self._emit(state, events.RunFailed(error=ended))
                 raise
 
     # ------------------------------------------------------------------ #
@@ -1097,7 +1114,7 @@ class RunLoop:
         if ctx_result.compacted:
             yield await self._emit(
                 state,
-                self._compacted_event(state, view, ctx_result, spent, reactive=False),
+                self._compacted_event(state, ctx_result, spent, reactive=False),
             )
         view, injected = await self._augment_view(state, view)
 
@@ -1172,7 +1189,7 @@ class RunLoop:
 
         yield await self._emit(
             state,
-            self._compacted_event(state, view, ctx_result, spent, reactive=True),
+            self._compacted_event(state, ctx_result, spent, reactive=True),
         )
         view, injected = await self._augment_view(state, view)
         turn.assistant = None
@@ -1705,7 +1722,7 @@ class RunLoop:
         finish_reason: str | None,
         *,
         direct: bool = False,
-    ) -> tuple[object, events.UserMessageInjected | None]:
+    ) -> tuple[object, events.InputInjected | None]:
         """Settle a final answer: the run's output, or a prompt sent back.
 
         ``content`` is parsed, then put to the output guardrails. Returns the
@@ -1773,7 +1790,7 @@ class RunLoop:
         state.transcript.append(
             InputEntry(role="user", content=prompt, origin="runtime")
         )
-        sent_back = events.UserMessageInjected(
+        sent_back = events.InputInjected(
             content=prompt, turn=state.turns, origin="runtime"
         )
         return _UNSET, sent_back
@@ -2214,7 +2231,6 @@ class RunLoop:
     def _compacted_event(
         self,
         state: RunState,
-        view: list[TranscriptEntry],
         result: ContextResult,
         spent: Usage,
         *,
@@ -2235,11 +2251,7 @@ class RunLoop:
             usage=spent if spent.total_tokens else None,
         )
         state.context_notices.append(notice)
-        return events.ContextCompacted(
-            session_id=self.session_id,
-            entries_after=list(view),
-            notice=notice,
-        )
+        return events.ContextCompacted(notice=notice)
 
 
 def pending_tool_calls(entries: list[TranscriptEntry]) -> list[ToolCall]:

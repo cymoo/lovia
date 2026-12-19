@@ -193,7 +193,7 @@ The rest live in focused modules:
 
 | Import from | Names |
 | --- | --- |
-| `lovia.events` | `Event`, the six category bases (`RunEvent`, `TurnEvent`, `DeltaEvent`, `MessageEvent`, `ToolEvent`, `ContextEvent`), every concrete event, `CompactionNotice` |
+| `lovia.events` | `Event`, the six category bases (`RunEvent`, `TurnEvent`, `DeltaEvent`, `InputEvent`, `ToolEvent`, `ContextEvent`), every concrete event, `CompactionNotice` |
 | `lovia.providers` | `Provider`, `OpenAIChatProvider`, `AnthropicProvider`, `provider_from_string`, `register_provider` |
 | `lovia.stores` | `InMemorySession`, `InMemoryCheckpointer`, `TextMatch` |
 | `lovia.context` | `NoopContextPolicy`, `ResultStore`, `FileResultStore`, `LLMSummarizer` |

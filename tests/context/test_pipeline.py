@@ -25,7 +25,7 @@ from lovia.context.state import fingerprint
 from lovia.events import (
     ContextCompacted,
     ContextCompacting,
-    MessageCompleted,
+    ModelCallCompleted,
     ModelCallStarted,
     RunCompleted,
     RunFailed,
@@ -1553,7 +1553,7 @@ async def test_runner_brackets_announced_slow_work_with_compacting_events():
         for i, e in enumerate(seen)
         if isinstance(e, ContextCompacting) and not e.active
     )
-    assert all(not isinstance(e, MessageCompleted) for e in seen[:closed])
+    assert all(not isinstance(e, ModelCallCompleted) for e in seen[:closed])
     assert seen[-1].result.output == "hi"
 
 

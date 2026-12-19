@@ -589,7 +589,7 @@ async def test_the_stop_check_is_the_agents_not_shown_in_the_chat() -> None:
             exported = (await ac.get(f"/api/sessions/{chat}/export?format={fmt}")).text
             assert "check the log" in exported and "cancel_schedule" not in exported
 
-    frame = event_to_sse(events.UserMessageInjected(content=fire_input(row), turn=1))
+    frame = event_to_sse(events.InputInjected(content=fire_input(row), turn=1))
     assert frame is not None
     assert "check the log" in frame["data"] and "cancel_schedule" not in frame["data"]
 

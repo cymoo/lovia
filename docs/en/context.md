@@ -226,7 +226,7 @@ runner then brackets it with `ContextCompacting` events — and check
 the runner raises `RunCancelled` when `compact` returns.
 Return the view plus `changed`/`compacted` flags, optional token
 counts, and an optional `window` — the window the call was budgeted
-against, which the runner forwards as `MessageCompleted.context_window`
+against, which the runner forwards as `ModelCallCompleted.context_window`
 (the web UI's context ring reads it). To calibrate against real counts,
 return a fresh `view_id` and keep it beside your estimate in `scratch`: the
 runner hands it back as `last_view_id` with the count of the call that sent

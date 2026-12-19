@@ -51,6 +51,11 @@ agent = Agent(..., hooks=hooks)
 - **失败时放行**：处理函数抛出的异常会记录为带 traceback 的 warning 日志，然后跳过。
   观测代码失败不应中止被观察的运行。
 - 顺序保证：事件在循环的单一派发点按发出顺序到达 hooks，和 stream 消费者看到的顺序一致。
+- 每次运行，hooks 都会收到一个 `RunCompleted` 或 `RunFailed`，即使已经没有人在读事件流：运行的
+  任务被取消（`asyncio.wait_for`）或流被提前关闭时，收到的是带 `RunCancelled` 的 `RunFailed`，
+  原始异常在它的 `__cause__` 里。这里的处理函数如果很慢，会推迟调用方收到 `TimeoutError`。
+- 有两种流的终止事件 hooks 收不到：运行在准备阶段就失败（比如模型名写错），那时还没有 hooks
+  可调用；以及重放一次已经完成的运行。
 - hooks 不只是观察者：`ctx` 是实时句柄，处理函数可以向 `ctx.mailbox` push
   （见[运行中追加指令](cancellation.md#在运行中追加指令)），或触发 `ctx.cancel_token`。
 
@@ -68,16 +73,16 @@ def sent(ev: events.ModelCallStarted, ctx: RunContext):
     print(ev.provider.model, len(ev.entries), "entries,", len(ev.tools), "tools")
 
 
-@hooks.on(events.MessageCompleted)
-def done(ev: events.MessageCompleted, ctx: RunContext):
+@hooks.on(events.ModelCallCompleted)
+def done(ev: events.ModelCallCompleted, ctx: RunContext):
     print(ev.usage, ev.finish_reason)  # "length"：在 max_tokens 处截断
 ```
 
 - `entries` 就是实际发出的视图：经[上下文策略](context.md)整理后的 transcript，对不接受图片的模型已把图片替换掉，
   最后是 view injector 只为这次调用加的条目，即末尾的 `injected` 条。只读，不要修改：它们就是要发出去的对象。在 handler 里请求停止，运行会在请求发出前结束。
-- 每个请求一次：暂时性重试重发同一个请求（`ModelRetrying`），上下文溢出会构建第二个请求
-  （在它的 `ContextCompacted` 之后再发一次 `ModelCallStarted`）。调用成功后接着 `MessageCompleted`；
-  失败或被停止的调用没有。
+- 每个请求一次：暂时性重试重发同一个请求（`ModelCallRetrying`），上下文溢出会构建第二个请求
+  （在它的 `ContextCompacted` 之后再发一次 `ModelCallStarted`）。调用的结局看接下来先到哪个：
+  `ModelCallCompleted` 是成功，又一个 `ModelCallStarted` 是溢出，`RunFailed` 是失败或被停止。
 - 这是 lovia 的请求，不是厂商的线上报文：adapter 从自身配置加上的东西（构造时给的输出上限或推理强度、
   缓存断点）不在 `settings` 或 `entries` 里。
 - 压缩自己的模型调用（摘要）不是这次运行的模型调用，不发 `ModelCallStarted`；它花掉的用量计入运行总用量，
@@ -141,7 +146,7 @@ enable_logging("DEBUG", color=False)  # 更多细节，无 ANSI
 
 cache 字段是对 `input_tokens` 的**细分**，不额外相加。成本公式应类似
 `(input - cache_read) * rate_in + cache_read * rate_cached + …`。每次模型调用自己的用量在它的
-`MessageCompleted.usage` 上，压缩时摘要调用的用量在 `ContextCompacted.notice.usage` 上。
+`ModelCallCompleted.usage` 上，压缩时摘要调用的用量在 `ContextCompacted.notice.usage` 上。
 
 ## 使用建议
 

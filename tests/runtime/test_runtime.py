@@ -706,7 +706,7 @@ async def test_message_completed_names_the_window_it_was_budgeted_against() -> N
         return [
             ev.context_window
             async for ev in Runner.stream(agent, "go")
-            if isinstance(ev, events.MessageCompleted)
+            if isinstance(ev, events.ModelCallCompleted)
         ]
 
     # No window known up front: the first call names none; the retry names

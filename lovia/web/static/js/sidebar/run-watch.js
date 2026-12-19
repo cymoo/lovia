@@ -486,7 +486,7 @@ function _notifyWaiting(run) {
   );
   const open = () => {
     window.focus();
-    void switchSession(sid);
+    void switchSession(sid, { latest: true }); // the card is at the end
   };
   playCompletionSound(); // no-op unless the sound preference is on
   if (!document.hidden) {

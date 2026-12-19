@@ -70,7 +70,7 @@ const host = {
   /** @param {string} _text */
   setDraft: (_text) => {},
   newChat: () => {},
-  /** @param {string} _id @param {{ entry?: LoviaEntryAt }} _opts @returns {Promise<void>} */
+  /** @param {string} _id @param {{ entry?: LoviaEntryAt, latest?: boolean }} _opts @returns {Promise<void>} */
   openChat: async (_id, _opts) => {},
   /** @param {string} _text @param {ToastOpts} _opts */
   toast: (_text, _opts) => {},
@@ -253,7 +253,9 @@ export const lovia = Object.freeze({
   },
   openChat(id, opts) {
     const entry = opts?.entry;
-    if (entry === undefined) return host.openChat(String(id), {});
+    if (entry === undefined) {
+      return host.openChat(String(id), opts?.latest === true ? { latest: true } : {});
+    }
     const ok =
       typeof entry?.run === 'string' && Number.isInteger(entry.index) && entry.index >= 0;
     if (!ok) throw new TypeError('lovia.openChat: expected entry { run: string, index: integer ≥ 0 }');

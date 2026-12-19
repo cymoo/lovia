@@ -167,6 +167,9 @@ test('actions reach the page, normalized', async () => {
   lovia.newChat();
   await lovia.openChat('s9');
   await lovia.openChat('s9', { entry: { run: 'r1', index: 4, extra: 1 } });
+  await lovia.openChat('s9', { latest: true });
+  await lovia.openChat('s9', { latest: 'yes' }); // not true: left out
+  await lovia.openChat('s9', { entry: { run: 'r1', index: 4 }, latest: true }); // the entry wins
   for (const entry of [{ run: 'r1' }, { run: 1, index: 0 }, { run: 'r1', index: -1 }, 'r1:4']) {
     assert.throws(() => lovia.openChat('s9', { entry }), TypeError);
   }
@@ -176,6 +179,9 @@ test('actions reach the page, normalized', async () => {
     ['send', 'hi'],
     ['setDraft', 'draft'],
     ['newChat'],
+    ['openChat', 's9', {}],
+    ['openChat', 's9', { entry: { run: 'r1', index: 4 } }],
+    ['openChat', 's9', { latest: true }],
     ['openChat', 's9', {}],
     ['openChat', 's9', { entry: { run: 'r1', index: 4 } }],
     ['toast', 'saved', 'info'],

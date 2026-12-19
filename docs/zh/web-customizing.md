@@ -147,6 +147,7 @@ layer）中的规则总会压过内置规则，不管选择器的优先级如何
 | `--lv-radius-xs`、`--lv-radius-sm`、`--lv-radius`、`--lv-radius-lg`、`--lv-radius-xl` | 圆角 |
 | `--lv-t-fast`、`--lv-t-med`、`--lv-t-slow`、`--lv-ease` | 过渡时长及其缓动曲线 |
 | `--lv-sidebar-w`、`--lv-rail-w`、`--lv-topbar-h`、`--lv-content-w` | 侧栏宽度、侧栏收起成图标栏时的宽度、顶栏高度、对话区的阅读宽度 |
+| `--lv-z-float` | 你自己[浮在页面上的元素](web-writing-extensions.md#页面)用的 `z-index` |
 
 要定位某个区域，就选它的 `data-part`：
 

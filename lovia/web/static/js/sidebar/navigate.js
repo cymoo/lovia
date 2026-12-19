@@ -120,15 +120,18 @@ export function missing(data) {
 
 /**
  * @param {string} id
- * @param {{ entry?: { run: string, index: number } | null }} [opts] Land on
- *   this message of the chat (chat.js landOn).
+ * @param {{ entry?: { run: string, index: number } | null, latest?: boolean }} [opts]
+ *   `entry`: land on this message of the chat (chat.js landOn). `latest`: at
+ *   its end, where any other chat opens anyway; the one on screen otherwise
+ *   keeps the reader's place.
  */
-export async function switchSession(id, { entry } = {}) {
+export async function switchSession(id, { entry, latest } = {}) {
   // The user asked for a chat — the current one too: show it.
   closeView();
   closeSidebar();
   if (store.sessionId === id) {
     if (entry) store.emit('land-on', entry);
+    else if (latest) store.emit('show-latest');
     return;
   }
   // Detach from any in-flight stream first — WITHOUT cancelling it. The run

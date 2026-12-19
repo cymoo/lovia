@@ -15,6 +15,7 @@ import {
   resetChatForNewSession,
   sendText,
 } from './chat/chat.js';
+import { showLatest } from './chat/chat-scroll.js';
 import { setDraft } from './chat/composer/composer.js';
 import { renderEmptyState } from './chat/chat-welcome.js';
 import { initSessions, loadFirstSessions } from './sidebar/sessions.js';
@@ -127,6 +128,7 @@ async function loadAgents() {
 // ---- Cross-module events ------------------------------------------------
 store.on('render-history', (entries, tail) => renderHistory(entries, tail));
 store.on('land-on', (entry) => landOn(entry));
+store.on('show-latest', showLatest);
 
 store.on('reset-chat-view', resetChatForNewSession);
 

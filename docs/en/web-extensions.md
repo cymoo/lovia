@@ -21,7 +21,7 @@ internal and may move between releases.
 | `on(event, fn)` | Listen for an [event](#events); returns a function that stops listening |
 | `send(text)` | Send `text` as the user; while a run streams it is queued for the next turn |
 | `setDraft(text)` | Put `text` in the composer for the user to edit and send |
-| `newChat()` / `openChat(id, { entry })` | Show a new chat / chat `id`, closing any view; with `entry`, [at that message](#opening-a-chat-at-a-message) |
+| `newChat()` / `openChat(id, { entry, latest })` | Show a new chat / chat `id`, closing any view; with `entry`, [at that message](#opening-a-chat-at-a-message); with `latest: true`, at its end |
 | `toast(text, { type, timeout, action })` | A transient notice; `type` is `"info"` (default) or `"error"`; `timeout` is 1–2147483647 ms, or `0` to keep it until clicked; `action: { label, run }` adds a button that runs `run` and dismisses the notice |
 | `fetch(path, init)` | `fetch` for an app route — yours, or one of the [HTTP API](http-api.md)'s: `path` starts with `/` and gets the [path prefix](web-security.md#serving-under-a-path-prefix); a 401 gets the page's sign-in handling |
 | `url(path)` | The URL of an app path, path prefix included — for `<img src>`, `EventSource`, links |
@@ -119,6 +119,11 @@ async def note(ctx: RunContext[Any], text: str) -> str:
     save(text, chat=ctx.session_id, entry={"run": ctx.run_id, "index": said})
     return "Noted."
 ```
+
+To bring the user to what just happened, or to a card that waits for them,
+pass `{ latest: true }` instead: the chat's end, following new output.
+Another chat opens there anyway; the one already on screen otherwise stays
+where the reader left it. With `entry` it is ignored.
 
 ## Events
 

@@ -398,8 +398,12 @@ interface LoviaApi {
    * earlier history loads until it is drawn, it scrolls into view and
    * flashes once. An entry the chat no longer has (rewound, or its run not
    * finished) just opens the chat. A malformed entry throws a TypeError.
+   * With `latest`, at its end, where a card waiting for the user is, and
+   * following new output: for the chat already on screen, which otherwise
+   * stays where the reader left it (any other opens there anyway). Ignored
+   * with `entry`.
    */
-  openChat(id: string, opts?: { entry?: LoviaEntryAt }): Promise<void>;
+  openChat(id: string, opts?: { entry?: LoviaEntryAt; latest?: boolean }): Promise<void>;
   /**
    * A transient notification. `timeout` is 1–2147483647 ms, or 0 to stay
    * until clicked (anything else throws a TypeError);

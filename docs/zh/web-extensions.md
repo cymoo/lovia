@@ -17,7 +17,7 @@
 | `on(event, fn)` | 监听[事件](#事件)；返回一个取消监听的函数 |
 | `send(text)` | 以用户身份发送 `text`；有运行在进行时，会排队到下一轮 |
 | `setDraft(text)` | 把 `text` 放进输入框，由用户修改后发送 |
-| `newChat()` / `openChat(id, { entry })` | 打开一个新对话 / 打开对话 `id`，并关闭视图；带 `entry` 时[打开到那条消息](#打开到某条消息) |
+| `newChat()` / `openChat(id, { entry, latest })` | 打开一个新对话 / 打开对话 `id`，并关闭视图；带 `entry` 时[打开到那条消息](#打开到某条消息)；带 `latest: true` 时打开到末尾 |
 | `toast(text, { type, timeout, action })` | 短暂提示；`type` 为 `"info"`（默认）或 `"error"`；`timeout` 为 1–2147483647 毫秒，`0` 表示一直显示到被点掉；`action: { label, run }` 加一个按钮，点击时运行 `run` 并关闭提示 |
 | `fetch(path, init)` | 用来请求应用路由（你自己的，或 [HTTP API](http-api.md) 的）的 `fetch`：`path` 以 `/` 开头，会加上[路径前缀](web-security.md#部署在路径前缀下)；遇到 401 时走页面的登录处理 |
 | `url(path)` | 应用内路径对应的 URL，已加上路径前缀，用于 `<img src>`、`EventSource`、链接 |
@@ -101,6 +101,9 @@ async def note(ctx: RunContext[Any], text: str) -> str:
     save(text, chat=ctx.session_id, entry={"run": ctx.run_id, "index": said})
     return "Noted."
 ```
+
+要把用户带到刚发生的事，或正等待处理的卡片，就改传 `{ latest: true }`：打开到对话末尾，并跟随新的输出。
+其他对话本来就打开在末尾；已经在屏幕上的那个，不传时会停在用户看到的位置。同时传了 `entry` 时，`latest` 不起作用。
 
 ## 事件
 

@@ -168,6 +168,7 @@ accent and background tone are set on `<html>` and don't reach inside it.
 | `--lv-radius-xs`, `--lv-radius-sm`, `--lv-radius`, `--lv-radius-lg`, `--lv-radius-xl` | Corner radii |
 | `--lv-t-fast`, `--lv-t-med`, `--lv-t-slow`, `--lv-ease` | Transition durations and their easing curve |
 | `--lv-sidebar-w`, `--lv-rail-w`, `--lv-topbar-h`, `--lv-content-w` | Sidebar width, its width collapsed to icons, the top bar's height, the transcript's reading width |
+| `--lv-z-float` | The `z-index` of an [element of yours that floats over the page](web-writing-extensions.md#the-page) |
 
 To target a region, select its `data-part`:
 

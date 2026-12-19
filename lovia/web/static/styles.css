@@ -150,6 +150,10 @@
   --lv-rail-w: 52px; /* public */
   --lv-topbar-h: 58px; /* public */
   --lv-content-w: 800px; /* public */
+
+  /* stacking: an extension's own floating element, fixed on the body. Over
+     the top bar (30), under the phone drawers and their overlay (40+) */
+  --lv-z-float: 35; /* public */
 }
 
 [data-theme="dark"] {

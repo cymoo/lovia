@@ -106,10 +106,10 @@ class RunHandle:
         """Request cancellation of this run.
 
         Same effect as cancelling the run's :class:`~lovia.CancelToken`: a
-        model reply that is streaming and asynchronous tool calls still
-        running are cut at once, the loop otherwise stops at the next safe
-        point (a turn start, the moment before a model call, a tool call, a
-        retry backoff), the stream ends with
+        model reply that is streaming, a compaction and asynchronous tool
+        calls still running are cut at once, the loop otherwise stops at the
+        next safe point (a turn start, the moment before a model call, a tool
+        call, a retry backoff), the stream ends with
         :class:`~lovia.events.RunFailed`, and :meth:`result` raises
         :class:`~lovia.exceptions.RunCancelled`. A cancel that lands once the
         final answer has been read in full has no later safe point; that run

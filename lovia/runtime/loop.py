@@ -1222,13 +1222,20 @@ class RunLoop:
         ``ContextCompacting(active=True)`` once the policy announces slow work
         it is still doing, ``active=False`` when it is done — before its
         result or exception surfaces, so the pair always closes. A stop
-        requested meanwhile ends the run here rather than after the model
-        call this view was for.
+        requested meanwhile cancels that task, so a summary being written is
+        cut rather than read to its end, and the run ends here.
         """
         announced = asyncio.Event()
         request.announce_compacting = announced.set
+        loop = asyncio.get_running_loop()
         work = asyncio.ensure_future(self._run_policy(state, request))
         flag = asyncio.ensure_future(announced.wait())
+
+        def on_cancel() -> None:  # any thread; may come after the work ended
+            with suppress(RuntimeError):  # the loop has closed
+                loop.call_soon_threadsafe(work.cancel)
+
+        unregister = self.cancel_token._on_cancel(on_cancel)
         shown = False
         try:
             await asyncio.wait({work, flag}, return_when=asyncio.FIRST_COMPLETED)
@@ -1237,6 +1244,7 @@ class RunLoop:
                 yield await self._emit(state, events.ContextCompacting(active=True))
                 await asyncio.wait({work})
         finally:
+            unregister()
             flag.cancel()
             if not work.done():
                 # Closed or cancelled mid-work: stop the policy, and wait for

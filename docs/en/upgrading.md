@@ -6,6 +6,17 @@ release. Each table maps what you wrote before to what you write now. From
 1.0 on, each comes with a deprecation shim kept for at least one minor
 release; before 1.0 they shipped in patch releases with no shim.
 
+## v1.3.1
+
+A bug fix that changes what a cancel does, with no shim: cancelling a run
+while it was [compacting its context](context.md) did nothing until the
+summary being written was complete.
+
+| Before | Now |
+| --- | --- |
+| A custom `ContextPolicy` or `Summarizer` ran on after a cancel until it returned | It gets `CancelledError` where it awaits, as when the run's task is cancelled. One with a step that must finish catches it, finishes the step, and raises it again |
+| The summary call's tokens were in `usage` | A call cut short is not counted |
+
 ## v1.3.0
 
 `lovia.events` and the chat stream's SSE events get one name per family,

@@ -97,8 +97,10 @@ class CompactionRequest:
     a run; leave quick work unannounced."""
 
     cancel_token: CancelToken = field(default_factory=CancelToken)
-    """The run's cancel token. Check it between slow steps and return early:
-    the runner raises :class:`~lovia.RunCancelled` once ``compact`` returns."""
+    """The run's cancel token. A stop also cancels the task ``compact`` runs
+    in, so whatever it awaits ends in ``CancelledError``: save what is decided
+    on the way out and let it through. The runner then raises
+    :class:`~lovia.RunCancelled`."""
 
 
 @dataclass

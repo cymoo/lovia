@@ -221,9 +221,9 @@ source), a `scratch` dict the runner round-trips through checkpoints for
 you, and a `usage` accumulator: add the spend of any model call the policy
 makes itself and the runner folds it into the run's usage and budget.
 Before slow work (a model call), call `req.announce_compacting()` — the
-runner then brackets it with `ContextCompacting` events — and check
-`req.cancel_token` between slow steps, returning early once it is cancelled:
-the runner raises `RunCancelled` when `compact` returns.
+runner then brackets it with `ContextCompacting` events. A stop cancels
+`compact` where it awaits: save what is decided on the way out, let the
+`CancelledError` through, and the runner raises `RunCancelled`.
 Return the view plus `changed`/`compacted` flags, optional token
 counts, and an optional `window` — the window the call was budgeted
 against, which the runner forwards as `ModelCallCompleted.context_window`

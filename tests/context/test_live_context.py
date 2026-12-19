@@ -535,13 +535,13 @@ async def test_live_huge_tool_result_is_fixed_before_sending():
     prompts = [
         e.usage.input_tokens
         for e in seen
-        if isinstance(e, events.MessageCompleted) and e.usage is not None
+        if isinstance(e, events.ModelCallCompleted) and e.usage is not None
     ]
     assert len(prompts) >= 2  # the tool call, then the answer
     assert max(prompts) < window
     compacted = _compactions(seen)
     assert compacted and all(not e.notice.reactive for e in compacted)
-    assert not any(isinstance(e, events.ModelRetrying) for e in seen)
+    assert not any(isinstance(e, events.ModelCallRetrying) for e in seen)
 
 
 # ---------------------------------------------------------------------------

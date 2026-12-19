@@ -233,7 +233,7 @@ async def test_continue_sends_the_result_back_once() -> None:
     assert result.output == "A summary." and result.direct is False
     assert len(provider.calls) == 2
     kinds = _kinds(evs)
-    injected = kinds.index("UserMessageInjected")
+    injected = kinds.index("InputInjected")
     assert kinds[injected - 1] == "ToolCallCompleted"
     assert kinds[injected + 1] == "TurnEnded"
 

@@ -83,7 +83,7 @@ async def test_injected_message_consumed_at_next_turn_start() -> None:
     ]
     assert result.messages[3].content == "and another thing"
     # Exactly one injection event, tagged with the turn that consumed it.
-    injected = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    injected = [ev for ev in seen if isinstance(ev, events.InputInjected)]
     assert len(injected) == 1
     assert injected[0].turn == 2
     assert injected[0].content == "and another thing"
@@ -109,7 +109,7 @@ async def test_origin_follows_an_input_into_the_transcript_and_the_event() -> No
     users = [(m.content, m.origin) for m in result.messages if m.role == "user"]
     # The run's own input names no origin, so it is the user's.
     assert users == [("go", "user"), ("typed", "user"), ("reported", "subagent")]
-    injected = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    injected = [ev for ev in seen if isinstance(ev, events.InputInjected)]
     assert [ev.origin for ev in injected] == ["user", "subagent"]
 
 
@@ -150,7 +150,7 @@ async def test_multiple_injected_messages_preserve_fifo_order() -> None:
 
     seen, result = await _collect(Runner.stream(agent, "go", mailbox=mailbox))
 
-    injected = [ev.content for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    injected = [ev.content for ev in seen if isinstance(ev, events.InputInjected)]
     assert injected == ["first", "second"]
     user_contents = [m.content for m in result.messages if m.role == "user"]
     assert user_contents == ["go", "first", "second"]  # original then both, in order
@@ -180,7 +180,7 @@ async def test_message_pushed_after_last_drain_stays_queued() -> None:
     assert result.output == "final"
     assert result.turns == 1
     # Nothing was injected this run...
-    assert not any(isinstance(ev, events.UserMessageInjected) for ev in seen)
+    assert not any(isinstance(ev, events.InputInjected) for ev in seen)
     # ...the late message is still queued for whoever runs next.
     assert [item.content for item in mailbox.drain()] == ["too late"]
 
@@ -192,7 +192,7 @@ async def test_run_without_pushes_emits_no_injection_events() -> None:
     agent = Agent(name="t", model=provider)
     seen, result = await _collect(Runner.stream(agent, "go"))
     assert result.output == "hi"
-    assert not any(isinstance(ev, events.UserMessageInjected) for ev in seen)
+    assert not any(isinstance(ev, events.InputInjected) for ev in seen)
 
 
 # ------------------------------------------------ ctx.mailbox steering ----
@@ -213,7 +213,7 @@ async def test_tool_steers_via_ctx_mailbox_without_caller_mailbox() -> None:
     seen, result = await _collect(Runner.stream(agent, "go"))
 
     assert result.output == "done"
-    injected = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    injected = [ev for ev in seen if isinstance(ev, events.InputInjected)]
     assert len(injected) == 1
     assert injected[0].turn == 2
     # The model actually saw it on its turn-2 call.
@@ -238,7 +238,7 @@ async def test_hook_steers_via_ctx_mailbox() -> None:
 
     seen, result = await _collect(Runner.stream(agent, "go"))
 
-    injected = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    injected = [ev for ev in seen if isinstance(ev, events.InputInjected)]
     assert [ev.content for ev in injected] == ["also address the deadline"]
     turn2_users = [m.content for m in provider.calls[1] if m.role == "user"]
     assert "also address the deadline" in turn2_users
@@ -296,7 +296,7 @@ async def test_sub_run_does_not_inherit_parent_mailbox() -> None:
     # The child ran on its own runner-created mailbox, not the parent's.
     assert child_boxes and child_boxes[0] is not parent_mailbox
     # The push was consumed by the *parent's* next turn...
-    injected = [ev for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    injected = [ev for ev in seen if isinstance(ev, events.InputInjected)]
     assert [ev.content for ev in injected] == ["for the parent"]
     parent_turn2_users = [
         m.content for m in parent_provider.calls[1] if m.role == "user"
@@ -309,13 +309,13 @@ async def test_sub_run_does_not_inherit_parent_mailbox() -> None:
 
 
 async def test_default_mailbox_push_on_final_turn_is_dropped() -> None:
-    # MessageCompleted on the only turn fires after the last drain; with a
+    # ModelCallCompleted on the only turn fires after the last drain; with a
     # runner-created mailbox nobody outside can recover the push. The run must
     # still complete cleanly — the message is simply never seen.
     hooks = AgentHooks()
 
-    @hooks.on(events.MessageCompleted)
-    def too_late(ev: events.MessageCompleted, ctx: RunContext) -> None:
+    @hooks.on(events.ModelCallCompleted)
+    def too_late(ev: events.ModelCallCompleted, ctx: RunContext) -> None:
         ctx.mailbox.push("nobody will read this")
 
     provider = ScriptedProvider([text("final")])
@@ -325,7 +325,7 @@ async def test_default_mailbox_push_on_final_turn_is_dropped() -> None:
 
     assert result.output == "final"
     assert result.turns == 1
-    assert not any(isinstance(ev, events.UserMessageInjected) for ev in seen)
+    assert not any(isinstance(ev, events.InputInjected) for ev in seen)
 
 
 async def test_hook_push_can_be_withdrawn_before_drain() -> None:
@@ -347,7 +347,7 @@ async def test_hook_push_can_be_withdrawn_before_drain() -> None:
 
     seen, _ = await _collect(Runner.stream(agent, "go"))
 
-    injected = [ev.content for ev in seen if isinstance(ev, events.UserMessageInjected)]
+    injected = [ev.content for ev in seen if isinstance(ev, events.InputInjected)]
     assert injected == ["keep"]
 
 

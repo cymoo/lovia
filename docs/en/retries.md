@@ -46,7 +46,7 @@ streams as retryable. Configuration errors generally are not. A
 retry policy.
 
 Before each backoff the stream yields
-[`ModelRetrying`](streaming.md#model-output) (`error`, `attempt`,
+[`ModelCallRetrying`](streaming.md#model-output) (`error`, `attempt`,
 `max_attempts`, `delay`), so a UI can say it is retrying instead of looking
 stalled.
 

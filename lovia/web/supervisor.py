@@ -1009,12 +1009,12 @@ class RunController:
         else:
             run_id = self._mirror_run_id
             entries = [*self.completed_mirror, *self.current_turn_entries]
-        # A model call's deltas become entries only with its MessageCompleted;
+        # A model call's deltas become entries only with its ModelCallCompleted;
         # the ones after the turn's last such frame are a call still streaming.
         text: list[str] = []
         reasoning: list[str] = []
         for ev in self.in_flight_buffer:
-            if isinstance(ev, events.MessageCompleted):
+            if isinstance(ev, events.ModelCallCompleted):
                 text, reasoning = [], []
             elif isinstance(ev, events.TextDelta):
                 text.append(ev.delta)
@@ -1034,7 +1034,7 @@ class RunController:
             ToolResultEntry(call_id=call.id, output=INTERRUPTED, is_error=True)
             for call in pending_tool_calls(entries)
         ]
-        # The mirror holds MessageCompleted's copies, which keep the model's raw
+        # The mirror holds ModelCallCompleted's copies, which keep the model's raw
         # arguments even for a call core rejected and rewrote. Session history
         # is replayed as is, so make every (now answered) call wire-safe here.
         return run_id, normalize_replayed_entries(entries)
@@ -1129,7 +1129,8 @@ class RunController:
         # so the buffer holds at most the latest one, as its tail: a reconnect
         # during the backoff (or the summary) shows it, one after it doesn't.
         if self.in_flight_buffer and isinstance(
-            self.in_flight_buffer[-1], (events.ModelRetrying, events.ContextCompacting)
+            self.in_flight_buffer[-1],
+            (events.ModelCallRetrying, events.ContextCompacting),
         ):
             self.in_flight_buffer.pop()
         if isinstance(ev, events.TurnStarted):
@@ -1169,12 +1170,12 @@ class RunController:
                 events.TextDelta,
                 events.ReasoningDelta,
                 events.OutputDiscarded,
-                events.ModelRetrying,
-                events.MessageCompleted,
+                events.ModelCallRetrying,
+                events.ModelCallCompleted,
                 events.ToolCallStarted,
                 events.ToolCallCompleted,
                 # (an ApprovalRequired goes out as an ApprovalAsked frame)
-                events.UserMessageInjected,
+                events.InputInjected,
                 events.ContextCompacted,
                 events.ToolCallFailed,
                 events.RunCompleted,
@@ -1184,11 +1185,11 @@ class RunController:
             self.in_flight_buffer.append(ev)
         if isinstance(ev, events.ContextCompacted):
             self._compactions.append(ev.notice)
-        if isinstance(ev, events.UserMessageInjected):
+        if isinstance(ev, events.InputInjected):
             self.current_turn_entries.append(
                 InputEntry(role="user", content=ev.content, origin=ev.origin)
             )
-        elif isinstance(ev, events.MessageCompleted):
+        elif isinstance(ev, events.ModelCallCompleted):
             self.current_turn_entries.extend(ev.entries)
         elif isinstance(ev, events.ToolCallCompleted):
             # ``ev.result`` is the tool's raw return value — for a
@@ -1478,7 +1479,7 @@ class RunController:
                         self._publish_refs(ev.result.entries)
                     if isinstance(ev, events.RunCompleted):
                         await self._publish_timing()
-                    if isinstance(ev, events.MessageCompleted) and ev.context_window:
+                    if isinstance(ev, events.ModelCallCompleted) and ev.context_window:
                         self.context_window = ev.context_window
                     self._publish(ev)
                     if isinstance(ev, events.RunCompleted):

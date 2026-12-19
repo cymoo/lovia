@@ -137,7 +137,7 @@ class ContextResult:
     """The context window this call was budgeted against, when the policy
     knows one — configured, reported by the endpoint, or learned from an
     overflow. The runner forwards it as
-    :attr:`~lovia.events.MessageCompleted.context_window`."""
+    :attr:`~lovia.events.ModelCallCompleted.context_window`."""
 
     detail: list[str] = field(default_factory=list)
     """Human-readable bullets describing what the policy did this call

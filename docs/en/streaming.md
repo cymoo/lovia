@@ -28,11 +28,12 @@ result = await handle.result()
 ```
 
 Events are plain dataclasses in `lovia.events`. Filter with `isinstance` or
-`match` — every event derives from one of six base classes (`RunEvent`,
-`TurnEvent`, `DeltaEvent`, `MessageEvent`, `ToolEvent`, `ContextEvent`) when
-you want a whole category. The base says what the event is about, not how it
-went: `ToolCallFailed` is a `ToolEvent`, `ModelRetrying` a `TurnEvent`,
-`RunFailed` a `RunEvent`.
+`match` — every event derives from one of six base classes when you want a
+whole category: `RunEvent`, `TurnEvent` (`agent`, `turn`), `DeltaEvent`
+(`delta`), `InputEvent`, `ToolEvent` (`call`) and `ContextEvent`. Each
+carries the fields named with it, so `ev.call` is there on any `ToolEvent`.
+The base says what the event is about, not how it went: `ToolCallFailed` is
+a `ToolEvent`, `ModelCallRetrying` a `TurnEvent`, `RunFailed` a `RunEvent`.
 
 ## The contract
 
@@ -42,9 +43,11 @@ Three guarantees shape every consumer:
    exactly one terminal event — `RunCompleted` or `RunFailed` — and then
    stops. Errors become exceptions only at `await handle.result()`. (Task
    cancellation and other `BaseException`s still propagate.)
-2. **Deltas are provisional until `MessageCompleted`.** A transient
+2. **Deltas are provisional until `ModelCallCompleted`.** A transient
    mid-stream provider failure can discard partial output and restart the
-   turn — see `OutputDiscarded` below.
+   turn — see `OutputDiscarded` below. A run stopped mid-reply goes straight
+   to `RunFailed`: what was streamed is not in the transcript, and whether to
+   keep showing it is up to you.
 3. **Tool events of one turn interleave.** Calls execute concurrently by
    default, so correlate events by `ev.call.id`, never by adjacency.
 
@@ -54,11 +57,25 @@ Three guarantees shape every consumer:
 
 | Event | Fields | When |
 | --- | --- | --- |
-| `RunStarted` | `agent` | once, before the first turn |
-| `TurnStarted` | `agent`, `turn` | each turn, before the model call |
-| `TurnEnded` | `agent`, `turn` | each turn, after tools finish |
+| `RunStarted` | `agent` | once, before the first turn; not when the run fails while it is set up |
+| `TurnStarted` | `agent`, `turn` | each turn, before the model call. A run resumed mid-turn starts that turn again, without a new model call |
+| `TurnEnded` | `agent`, `turn` | each turn that ran to its end, after tools finish; a turn cut short goes straight to `RunFailed` |
 | `RunCompleted` | `result` | terminal: the run succeeded |
 | `RunFailed` | `error` | terminal: the run ended without a result |
+
+`RunFailed` is not always an error; its `error` says which:
+
+```python
+from lovia.exceptions import RunCancelled, RunSuspended
+
+match ev:
+    case events.RunFailed(error=RunCancelled()):
+        print("stopped")
+    case events.RunFailed(error=RunSuspended() as e):
+        print("waiting for an answer to", e.call)  # resume once there is one
+    case events.RunFailed(error=e):
+        print("failed:", e)
+```
 
 ### Model output
 
@@ -67,10 +84,10 @@ Three guarantees shape every consumer:
 | `TextDelta` | `delta` | a fragment of assistant text |
 | `ReasoningDelta` | `delta` | a fragment of chain-of-thought, for providers that expose it — render as collapsed/secondary text, never rely on it for behavior |
 | `ModelCallStarted` | `agent`, `turn`, `provider`, `entries`, `tools`, `settings`, `response_format`, `injected` | a model call is about to go out — [what it sends](observability.md#what-the-model-was-sent) |
-| `OutputDiscarded` | — | the turn's streamed deltas so far are void; clear what you rendered — a fresh stream follows |
-| `ModelRetrying` | `error`, `attempt`, `max_attempts`, `delay` | the model call failed transiently; per the [retry policy](retries.md), attempt `attempt + 1` follows in `delay` seconds |
-| `MessageCompleted` | `entries`, `usage`, `context_window`, `finish_reason` | one assistant turn fully assembled: the new `TranscriptEntry` values it produced, that model call's `Usage` (`input_tokens` is the prompt it sent), the window the context policy budgeted it against (`None` when unknown), and why the provider ended the call (`"length"`: cut at `max_tokens`; `None` when it said nothing) |
-| `UserMessageInjected` | `content`, `turn`, `origin`, `token` | a [mailbox](cancellation.md#steering-a-live-run) message was folded in as a user turn; `origin` is [who produced it](cancellation.md#who-produced-an-input), `token` the one its `push` returned |
+| `OutputDiscarded` | `agent`, `turn` | the turn's streamed deltas so far are void; clear what you rendered — a fresh stream follows |
+| `ModelCallRetrying` | `agent`, `turn`, `error`, `attempt`, `max_attempts`, `delay` | the model call failed transiently; per the [retry policy](retries.md), attempt `attempt + 1` follows in `delay` seconds |
+| `ModelCallCompleted` | `agent`, `turn`, `entries`, `usage`, `context_window`, `finish_reason` | the model call succeeded, its reply fully assembled: the new `TranscriptEntry` values it produced, that model call's `Usage` (`input_tokens` is the prompt it sent), the window the context policy budgeted it against (`None` when unknown), and why the provider ended the call (`"length"`: cut at `max_tokens`; `None` when it said nothing) |
+| `InputInjected` | `content`, `turn`, `origin`, `token` | an input joined the run as a user turn: a [mailbox](cancellation.md#steering-a-live-run) message at a turn's start, or the run's own prompt sending an answer back (`origin="runtime"`, no `token`), before the turn ends. `origin` is [who produced it](cancellation.md#who-produced-an-input), `token` the one its `push` returned |
 | `InputRejected` | `token`, `origin`, `reason`, `turn` | an [input guardrail](guardrails.md) refused a mailbox message: it was dropped, and the run goes on. No content — `token` says which message |
 
 `OutputDiscarded` fires when the runner recovers from a mid-stream provider
@@ -86,8 +103,8 @@ turns.
 | `ToolCallStarted` | `call` | just before a tool actually executes |
 | `ToolCallProgress` | `call`, `message`, `progress`, `total` | the running call [reported progress](tools.md#reporting-progress); replaces its previous one |
 | `ToolCallCompleted` | `call`, `result`, `is_error`, `output`, `interrupted` | the call reached a terminal outcome |
-| `ToolCallFailed` | `error`, `call` | a non-terminal error scoped to one call (the run continues) |
-| `ApprovalRequired` | `call`, `.approve()` / `.reject()`, `.review()` ([advice](tools.md#tool-approval) from the agent's `approval_handler`) | a gated tool is waiting for a decision |
+| `ToolCallFailed` | `call`, `error` | a non-terminal error scoped to one call (the run continues) |
+| `ApprovalRequired` | `call`, `reason`, `scopes`, `.approve()` / `.reject()` / `.suspend()`, `.review()` ([advice](tools.md#tool-approval) from the agent's `approval_handler`), `.recheck()` | a gated tool is waiting for a decision |
 
 The fine print that UIs get wrong:
 
@@ -119,7 +136,7 @@ The fine print that UIs get wrong:
 | Event | Fields | When |
 | --- | --- | --- |
 | `ContextCompacting` | `active` | the [context policy](context.md) announced slow work (a summary call) and is still at it (`True`), then finished or failed (`False`) |
-| `ContextCompacted` | `session_id`, `entries_after`, `notice` | the [context policy](context.md) produced a compacted view for this turn |
+| `ContextCompacted` | `notice` | the [context policy](context.md) produced a compacted view for this turn; the next `ModelCallStarted.entries` is that view |
 
 `ContextCompacting` always comes as a pair, closed before any
 `ContextCompacted` or terminal event, so a UI can say "compacting" instead
@@ -168,7 +185,7 @@ for metrics so instrumentation doesn't depend on who is iterating.
   `break` the run stays open until the handle is collected. Closed this way
   once its first turn has begun, a checkpointed run is saved as interrupted,
   so re-issuing its `run_id` resumes it.
-- **Render deltas as provisional** until `MessageCompleted` — one
+- **Render deltas as provisional** until `ModelCallCompleted` — one
   `OutputDiscarded` and a naive UI shows the same paragraph twice.
 
 ## See also

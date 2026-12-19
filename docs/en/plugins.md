@@ -203,8 +203,8 @@ class LoopGuard:
                     "instead of retrying the same call."
                 )
 
-        @hooks.on(events.MessageCompleted)
-        def delivered(ev: events.MessageCompleted, ctx: RunContext[Any]) -> None:
+        @hooks.on(events.ModelCallCompleted)
+        def delivered(ev: events.ModelCallCompleted, ctx: RunContext[Any]) -> None:
             nonlocal pending
             pending = None  # the model has answered a view that carried it
 

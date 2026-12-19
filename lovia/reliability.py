@@ -219,10 +219,10 @@ class RetryPolicy:
     errors that strike **after** streaming has begun, using *replace*
     semantics: the partial output is discarded (the runner emits
     :class:`~lovia.events.OutputDiscarded`) and the turn is re-streamed from
-    scratch. Streamed deltas are provisional until :class:`~lovia.events.MessageCompleted`;
-    only then is the assistant turn durable. Set ``restart_on_partial=False``
-    to keep the conservative behavior where a mid-stream error propagates
-    immediately rather than re-streaming.
+    scratch. Streamed deltas are provisional until
+    :class:`~lovia.events.ModelCallCompleted`; only then is the assistant turn
+    durable. Set ``restart_on_partial=False`` to keep the conservative behavior
+    where a mid-stream error propagates immediately rather than re-streaming.
 
     ``retry_on`` decides which exceptions are transient. ``backoff_base`` and
     ``backoff_max`` define the exponential schedule; a small jitter is added

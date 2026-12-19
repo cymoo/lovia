@@ -86,7 +86,7 @@ class Mailbox:
         so; left out, the message counts as the user's.
 
         ``token`` names the message from here to the event that settles it
-        (:class:`~lovia.events.UserMessageInjected` or
+        (:class:`~lovia.events.InputInjected` or
         :class:`~lovia.events.InputRejected`). Bring your own — unique, and
         yours to keep so — when the sender must know it before this returns,
         or when the message moves to another mailbox; left out, one is made.

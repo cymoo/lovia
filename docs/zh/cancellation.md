@@ -77,7 +77,7 @@ Runner 在每个 Turn 开始时逐条取出此刻已排队的消息，并把每�
 
 `TurnStarted` Hook 紧接在该 Turn 取 mailbox 之前执行，因此 Hook 中 push 的内容会进入同一 Turn；
 其他位置 push 的内容进入下一 Turn。每条消息都由一个带着它 token 的事件了结：进入 Run 时是
-[`UserMessageInjected`](streaming.md#模型输出)，被护栏拒绝时是 `InputRejected`。
+[`InputInjected`](streaming.md#模型输出)，被护栏拒绝时是 `InputRejected`。
 
 调用方提供的 Mailbox 在 Run 结束后仍可交给下一次 Run；Runner 自动创建的默认 Mailbox 则无法
 再次访问。Agent-as-tool 子 Run 会获得自己的 Mailbox。
@@ -112,7 +112,7 @@ user 角色的消息并不都是用户输入的：子 Agent 的报告、定时�
 没有写 origin 的新输入算作用户的：传给 `Runner.run` 的字符串或普通 `user(...)` 消息，以及
 不带参数的 `mailbox.push(content)`。替别人说话的代码要写明：`user(prompt, origin="agent")`、
 `mailbox.push(note, origin="my-plugin")`（插件用自己的名字；上面五个是 lovia 的）。
-`Message.origin`、`InputEntry.origin` 和 `UserMessageInjected.origin` 都带着它，经过 Session
+`Message.origin`、`InputEntry.origin` 和 `InputInjected.origin` 都带着它，经过 Session
 和 Checkpoint 也不丢。
 
 origin 是给检查、界面和审计用的标签，由提供输入的代码声明。它不改变发给模型的内容，也不会让

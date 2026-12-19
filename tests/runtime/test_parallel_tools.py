@@ -333,7 +333,7 @@ async def test_error_occurred_carries_the_failing_call() -> None:
     result = await handle.result()
     assert result.output == "done"
     assert len(errors) == 1
-    assert errors[0].call is not None and errors[0].call.id == "c1"
+    assert errors[0].call.id == "c1"
 
 
 async def test_all_sequential_batch_reproduces_the_serial_stream() -> None:

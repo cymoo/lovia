@@ -56,6 +56,17 @@ The contract:
   skipped — broken metrics must not abort the run they watch.
 - Ordering guarantee: events reach hooks in emission order, at the loop's
   single dispatch point — the same order the stream consumer sees.
+- A run's hooks get one `RunCompleted` or `RunFailed`, also when nobody reads
+  the stream any more: for a run whose task was cancelled
+  (`asyncio.wait_for`) or whose stream its consumer closed early
+  (`contextlib.aclosing`), a `RunFailed` with `RunCancelled`, its `__cause__`
+  the original exception. A slow handler there delays the caller's
+  `TimeoutError`, and one that awaits may itself be cut: an anyio cancel
+  scope cancels again at every `await`. A bare `break` out of `async for`
+  leaves the stream unclosed, and hooks get nothing more.
+- Two streams have a terminal event that no hook gets: a run that fails while
+  it is set up (an unknown model name), before there are hooks to call, and
+  the replay of a run that had already completed.
 - Hooks aren't observers only: `ctx` is live, so a handler can push into
   `ctx.mailbox` ([steering](cancellation.md#steering-a-live-run)) or trip
   `ctx.cancel_token`.
@@ -76,8 +87,8 @@ def sent(ev: events.ModelCallStarted, ctx: RunContext):
     print(ev.provider.model, len(ev.entries), "entries,", len(ev.tools), "tools")
 
 
-@hooks.on(events.MessageCompleted)
-def done(ev: events.MessageCompleted, ctx: RunContext):
+@hooks.on(events.ModelCallCompleted)
+def done(ev: events.ModelCallCompleted, ctx: RunContext):
     print(ev.usage, ev.finish_reason)  # "length": cut at max_tokens
 ```
 
@@ -87,10 +98,11 @@ def done(ev: events.MessageCompleted, ctx: RunContext):
   `injected` of them. Read it, don't mutate it: these are the objects going
   out. A stop requested from the handler ends the run before the request
   is sent.
-- One per request: a transient retry resends it (`ModelRetrying`), a context
-  overflow builds a second one (a second `ModelCallStarted`, after its
-  `ContextCompacted`). `MessageCompleted` follows a call that succeeded; a
-  call that fails or is stopped has none.
+- One per request: a transient retry resends it (`ModelCallRetrying`), a
+  context overflow builds a second one (a second `ModelCallStarted`, after its
+  `ContextCompacted`). Whichever comes next settles the call:
+  `ModelCallCompleted` when it succeeded, another `ModelCallStarted` when it
+  overflowed, `RunFailed` when it failed or was stopped.
 - It is lovia's request, not the vendor's wire payload: what an adapter adds
   from its own configuration — an output cap or reasoning effort given to
   its constructor, cache breakpoints — is not in `settings` or `entries`.
@@ -164,7 +176,7 @@ and folded upward from sub-runs:
 
 The cache fields *subdivide* `input_tokens`, they don't add to it — cost
 formulas are `(input - cache_read) * rate_in + cache_read * rate_cached + …`.
-Each model call's own usage is on its `MessageCompleted.usage`, and a
+Each model call's own usage is on its `ModelCallCompleted.usage`, and a
 compaction's summary calls' on `ContextCompacted.notice.usage`.
 
 ## Sharp edges

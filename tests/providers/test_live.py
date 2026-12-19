@@ -241,7 +241,7 @@ async def test_openai_chat_live_streaming_contract() -> None:
     assert streamed_text.strip()
     assert streamed_text.strip() in _assert_text_result(result)
     assert events.TextDelta in _event_types(seen)
-    assert events.MessageCompleted in _event_types(seen)
+    assert events.ModelCallCompleted in _event_types(seen)
     assert events.RunCompleted in _event_types(seen)
 
 
@@ -378,7 +378,7 @@ async def test_anthropic_live_streaming_contract() -> None:
     assert streamed_text.strip()
     assert streamed_text.strip() in _assert_text_result(result)
     assert events.TextDelta in _event_types(seen)
-    assert events.MessageCompleted in _event_types(seen)
+    assert events.ModelCallCompleted in _event_types(seen)
     assert events.RunCompleted in _event_types(seen)
 
 

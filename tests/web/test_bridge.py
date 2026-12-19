@@ -989,7 +989,7 @@ async def test_a_dropped_reader_reconnects_and_says_nothing_twice(
             streams.append(str(response.url.path))
         async for event, data in real(response):
             yield event, data
-            if len(streams) == 1 and event == "message_completed":
+            if len(streams) == 1 and event == "model_call_completed":
                 return  # the server let this reader go; the run goes on
 
     monkeypatch.setattr(bridge_module, "_sse", dropping)

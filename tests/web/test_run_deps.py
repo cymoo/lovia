@@ -69,7 +69,7 @@ def _app(agent: Agent, *, store: ChatStore | None = None, **kw):
 
 
 def _tool_result(events) -> str:
-    return next(d["result"] for e, d in events if e == "tool_result")
+    return next(d["output"] for e, d in events if e == "tool_call_completed")
 
 
 async def _stream(app, body, *, headers=None):

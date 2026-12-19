@@ -35,7 +35,7 @@ async def _fail(ac) -> None:
         ac, "/api/chat/stream", json={"message": "hello", "session_id": "s1"}
     )
     await _wait_run(ac, "s1", gone=True)
-    assert [d["code"] for e, d in evs if e == "error"] == ["provider_auth"]
+    assert [d["code"] for e, d in evs if e == "run_failed"] == ["provider_auth"]
 
 
 async def test_a_failed_run_says_so_once_in_the_log(
@@ -50,7 +50,7 @@ async def test_a_failed_run_says_so_once_in_the_log(
                 ac, "/api/chat/stream", json={"message": "hello", "session_id": "s1"}
             )
             await _wait_run(ac, "s1", gone=True)
-    assert "error" in [e for e, _ in evs]
+    assert "run_failed" in [e for e, _ in evs]
     said = [r for r in caplog.records if "upstream gateway" in r.getMessage()]
     assert any("run.retry" in r.getMessage() for r in said)  # quietly, at INFO
     # The failure said once, by the run's own end — not by the supervisor too.
@@ -82,7 +82,7 @@ async def test_a_reopened_chat_says_why_its_last_run_failed() -> None:
             ac, "/api/chat/stream", json={"message": "again", "session_id": "s1"}
         )
         await _wait_run(ac, "s1", gone=True)
-        assert [e for e, _ in evs][-1] == "done"
+        assert [e for e, _ in evs][-1] == "run_completed"
         detail = (await ac.get("/api/sessions/s1")).json()
         assert detail["last_error"] is None
 
@@ -109,7 +109,7 @@ async def test_a_refused_image_is_known_again_from_the_stored_error() -> None:
             ac, "/api/chat/stream", json={"message": "look", "session_id": "s1"}
         )
         await _wait_run(ac, "s1", gone=True)
-        (frame,) = [d for e, d in evs if e == "error"]
+        (frame,) = [d for e, d in evs if e == "run_failed"]
         last = (await ac.get("/api/sessions/s1")).json()["last_error"]
     assert images_refused.search(frame["hint"])
     assert last["code"] == "provider_error"

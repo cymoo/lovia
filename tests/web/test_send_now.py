@@ -70,11 +70,11 @@ async def test_send_now_cuts_the_running_tool_and_the_run_reads_the_steer() -> N
 
     frames = _parse_sse("\n".join(lines))
     kinds = [e for e, _ in frames]
-    assert "error" not in kinds
-    result = kinds.index("tool_result")
-    assert kinds.index("user_injected") > result
+    assert "tool_call_failed" not in kinds and "run_failed" not in kinds
+    result = kinds.index("tool_call_completed")
+    assert kinds.index("input_injected") > result
     assert (
-        frames[result][1]["is_error"] and frames[result][1]["result"] == CUT_FOR_MESSAGE
+        frames[result][1]["is_error"] and frames[result][1]["output"] == CUT_FOR_MESSAGE
     )
     # One run, completed, its usage the whole run's: both model calls.
     (row,) = await store.list_runs(session_id="s1")
@@ -236,9 +236,9 @@ async def test_a_question_cut_for_a_steer_closes_and_takes_no_answer() -> None:
         assert late.status_code == 404
 
     frames = _parse_sse("\n".join(lines))
-    (result,) = [d for e, d in frames if e == "tool_result"]
+    (result,) = [d for e, d in frames if e == "tool_call_completed"]
     assert result["id"] == "q1" and result["is_error"]
-    assert result["result"] == CUT_FOR_MESSAGE
+    assert result["output"] == CUT_FOR_MESSAGE
     # The steer is read as a message, not as the question's answer.
     assert "use main" in str(provider.calls[1])
     assert "dev" not in str(provider.calls[1])

@@ -126,7 +126,7 @@ async def test_a_streamed_chat_reads_as_it_arrives(tmp_path: Path) -> None:
         assert "".join(d["delta"] for e, d in frames if e == "text_delta") == (
             "Hello there."
         )
-        assert frames[-1][0] == "done"
+        assert frames[-1][0] == "run_completed"
 
 
 async def test_the_client_is_signed_in_and_others_are_not(tmp_path: Path) -> None:

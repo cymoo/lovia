@@ -1,5 +1,5 @@
 """A ``return_direct`` tool's result as the answer, on every web path that
-reads a run's answer: the stream's ``done``, ``POST /api/chat``, the chat's
+reads a run's answer: the stream's ``run_completed``, ``POST /api/chat``, the chat's
 detail, its summary, its exports and ``read_chat``."""
 
 from __future__ import annotations
@@ -52,10 +52,10 @@ def test_done_and_the_blocking_chat_say_direct() -> None:
         "POST", "/api/chat/stream", json={"message": "q", "session_id": "s1"}
     ) as res:
         body = "".join(res.iter_text())
-    done = next(d for e, d in _parse_sse(body) if e == "done")
+    done = next(d for e, d in _parse_sse(body) if e == "run_completed")
     assert isinstance(done, dict)
     assert done["output"] == ANSWER and done["direct"] is True
-    # A text answer's `done` has no `direct` at all; the blocking reply says false.
+    # A text answer's frame has no `direct` at all; the blocking reply says false.
     res = c.post("/api/chat", json={"message": "more", "session_id": "s1"}).json()
     assert res["output"] == "plain" and res["direct"] is False
 

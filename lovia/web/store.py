@@ -387,8 +387,8 @@ def _run_limits(conn: sqlite3.Connection) -> None:
 
 
 def _run_error_code(conn: sqlite3.Connection) -> None:
-    """A run's error code (0.9.309): the ``RunErrorCode`` its ``error`` frame
-    carried, beside the text — a reopened chat says a failure as the live
+    """A run's error code (0.9.309): the ``RunErrorCode`` its ``run_failed``
+    frame carried, beside the text — a reopened chat says a failure as the live
     page did."""
     present = {r[1] for r in conn.execute("PRAGMA table_info(chat_runs)")}
     if "error_code" not in present:

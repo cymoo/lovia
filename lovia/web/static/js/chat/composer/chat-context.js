@@ -151,7 +151,7 @@ async function restoreContextMeter(sessionId) {
     return; // cosmetic — a failed restore just leaves the ring hidden
   }
   const usage = records.find((r) => r.usage)?.usage; // bad fires store none
-  // Bail when superseded: the user switched on, or a live `done` beat us.
+  // Bail when superseded: the user switched on, or a live `run_completed` beat us.
   if (!usage || store.sessionId !== sessionId || _lastUsage) return;
   noteRunWindow(usage);
   updateContextMeter(usage);

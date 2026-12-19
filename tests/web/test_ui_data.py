@@ -141,7 +141,7 @@ def test_streamed_run_stores_the_data_and_the_route_serves_it() -> None:
     with c.stream("POST", "/api/chat/stream", json={"message": "go"}) as res:
         events = _parse_sse("".join(res.iter_text()))
     sid = next(d for e, d in events if e == "session")["session_id"]
-    output = next(d for e, d in events if e == "tool_result")["result"]
+    output = next(d for e, d in events if e == "tool_call_completed")["output"]
     assert json.loads(output)["lovia_ui"]["props"] == PREVIEW  # all the model saw
     ref = _ref(output)
 

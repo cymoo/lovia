@@ -192,7 +192,7 @@ async def test_reattach_and_co_watch() -> None:
     for lines in (l1, l2):
         kinds = [e for e, _ in _parse_sse("\n".join(lines))]
         assert "snapshot" in kinds  # authoritative re-attach snapshot
-        assert kinds[-1] == "done"
+        assert kinds[-1] == "run_completed"
 
 
 @pytest.mark.asyncio
@@ -225,7 +225,7 @@ async def test_a_failed_timing_read_back_still_completes_the_run(monkeypatch) ->
         ) as res:
             lines = [line async for line in res.aiter_lines()]
     kinds = [e for e, _ in _parse_sse("\n".join(lines))]
-    assert failed and kinds[-1] == "done" and "timing" not in kinds
+    assert failed and kinds[-1] == "run_completed" and "timing" not in kinds
     (rec,) = await store.list_runs(session_id="s1")
     rec = await _wait_record(store, rec.id)
     assert rec.status == "completed" and rec.usage is not None
@@ -383,10 +383,10 @@ async def test_reattach_replays_a_retry_only_while_it_is_current() -> None:
         await asyncio.wait_for(asyncio.gather(t0, t1, t2), timeout=5)
     kinds = [e for e, _ in _parse_sse("\n".join(during))]
     # Replayed after the stale partial text, so the client shows the retry.
-    assert kinds.count("retrying") == 1
-    assert kinds.index("text_delta") < kinds.index("retrying")
+    assert kinds.count("model_call_retrying") == 1
+    assert kinds.index("text_delta") < kinds.index("model_call_retrying")
     # Past the backoff the notice is stale: a later reconnect doesn't get it.
-    assert "retrying" not in [e for e, _ in _parse_sse("\n".join(after))]
+    assert "model_call_retrying" not in [e for e, _ in _parse_sse("\n".join(after))]
 
 
 @pytest.mark.asyncio
@@ -421,28 +421,28 @@ async def test_reattach_replays_a_running_calls_latest_progress_only() -> None:
         t2, after = _spawn(ac, "/api/chat/reconnect", params={"session_id": "s1"})
         await asyncio.wait_for(t2, timeout=5)
     frames = _parse_sse("\n".join(live))
-    assert [d["message"] for e, d in frames if e == "tool_progress"] == [
+    assert [d["message"] for e, d in frames if e == "tool_call_progress"] == [
         "step 1",
         "step 2\nlinking",
     ]
     replayed = _parse_sse("\n".join(during))
-    assert [d for e, d in replayed if e == "tool_progress"][0] == {
+    assert [d for e, d in replayed if e == "tool_call_progress"][0] == {
         "id": "c1",
         "message": "step 2\nlinking",
         "progress": 2,
         "total": 2,
     }
     kinds = [e for e, _ in replayed]
-    assert kinds.count("tool_progress") == 1
-    assert kinds.index("tool_call") < kinds.index("tool_progress")
-    assert kinds.index("tool_progress") < kinds.index("tool_result")
+    assert kinds.count("tool_call_progress") == 1
+    assert kinds.index("tool_call_started") < kinds.index("tool_call_progress")
+    assert kinds.index("tool_call_progress") < kinds.index("tool_call_completed")
     # The replayed card says how long the call has run; the live one began.
-    (again,) = [d for e, d in replayed if e == "tool_call"]
+    (again,) = [d for e, d in replayed if e == "tool_call_started"]
     assert 2 * PROGRESS_INTERVAL < again["elapsed"] < 5
-    assert all("elapsed" not in d for e, d in frames if e == "tool_call")
+    assert all("elapsed" not in d for e, d in frames if e == "tool_call_started")
     # Over: nothing of it is replayed.
     after_frames = _parse_sse("\n".join(after))
-    assert "tool_progress" not in [e for e, _ in after_frames]
+    assert "tool_call_progress" not in [e for e, _ in after_frames]
 
 
 @pytest.mark.asyncio
@@ -473,8 +473,10 @@ async def test_detached_approval_blocks_then_resolves_on_reattach() -> None:
     evs = _parse_sse("\n".join(l1))
     kinds = [e for e, _ in evs]
     assert "approval_required" in kinds  # re-emitted on re-attach
-    assert kinds[-1] == "done"
-    assert any(d.get("result") == "did it" for (e, d) in evs if e == "tool_result")
+    assert kinds[-1] == "run_completed"
+    assert any(
+        d.get("output") == "did it" for (e, d) in evs if e == "tool_call_completed"
+    )
 
 
 @pytest.mark.asyncio
@@ -573,7 +575,7 @@ async def test_configured_supervised_budget_trips_a_run() -> None:
             async for line in res.aiter_lines():
                 lines.append(line)
     kinds = [e for e, _ in _parse_sse("\n".join(lines))]
-    assert "error" in kinds  # budget exceeded surfaced as a clean error
+    assert "run_failed" in kinds  # budget exceeded surfaced as a clean error
     assert len(provider.calls) <= 2
 
 
@@ -639,7 +641,7 @@ async def test_restart_reconnect_resumes_from_checkpoint() -> None:
                 lines.append(line)
     evs = _parse_sse("\n".join(lines))
     kinds = [e for e, _ in evs]
-    assert kinds[-1] == "done"
+    assert kinds[-1] == "run_completed"
     assert (
         "".join(d["delta"] for (e, d) in evs if e == "text_delta") == "resumed-answer"
     )
@@ -721,8 +723,8 @@ async def test_resume_snapshot_carries_the_pending_tool_call() -> None:
     ] == ["c1"]
     # ...and the drain re-announces the SAME id, so the client can match them up
     # rather than draw a second card.
-    assert [d["id"] for (e, d) in evs if e == "tool_call"] == ["c1"]
-    assert [d["result"] for (e, d) in evs if e == "tool_result"] == ["pong"]
+    assert [d["id"] for (e, d) in evs if e == "tool_call_started"] == ["c1"]
+    assert [d["output"] for (e, d) in evs if e == "tool_call_completed"] == ["pong"]
 
 
 @pytest.mark.asyncio
@@ -1349,7 +1351,7 @@ async def test_failed_run_persists_partial_transcript() -> None:
         ) as res:
             async for line in res.aiter_lines():
                 lines.append(line)
-        assert "error" in [e for e, _ in _parse_sse("\n".join(lines))]
+        assert "run_failed" in [e for e, _ in _parse_sse("\n".join(lines))]
         entries = await _wait_session_entries(store, "s1")
         assert any(
             isinstance(e, ToolResultEntry) and e.output == "pong" for e in entries

@@ -181,7 +181,7 @@ async def test_a_message_continuing_an_interrupted_run_gets_its_own_version(
         evs = await _stream(
             ac, "/api/chat/stream", json={"message": "start", "session_id": sid}
         )
-        assert [e for e, _ in evs][-1] == "error"
+        assert [e for e, _ in evs][-1] == "run_failed"
         await _stream(
             ac, "/api/chat/stream", json={"message": "go on", "session_id": sid}
         )

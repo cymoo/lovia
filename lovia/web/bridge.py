@@ -819,8 +819,6 @@ class Bridge:
         self, peer: _Peer, run: _Run, event: str, data: dict[str, Any]
     ) -> None:
         """One event of the run. Never waits on the app: the outbox does."""
-        if event != "error":
-            run.error = None  # the last one was a tool's: the run went on
         if event == "session":
             self._run_is(peer, str(data.get("run_id") or ""))
         elif event == "turn_started":
@@ -847,7 +845,7 @@ class Bridge:
         elif event == "output_discarded":
             if run.turn is not None:
                 run.turn.text, run.replay = "", None
-        elif event == "message_completed":
+        elif event == "model_call_completed":
             message = data.get("message") or {}
             content = message.get("content")
             if run.skip:
@@ -858,7 +856,7 @@ class Bridge:
                 self._tell(peer, run, content, tools=bool(message.get("tool_calls")))
             else:
                 self._seal(peer, run)
-        elif event == "user_injected":
+        elif event == "input_injected":
             if not run.skip:
                 self._account(peer, [])
         elif event == "snapshot":
@@ -881,7 +879,7 @@ class Bridge:
             if not data.get("approved"):
                 outcome = "stopped" if data.get("cause") == "cancel" else "denied"
             self._close_call(run.session_id, str(data.get("id") or ""), outcome)
-        elif event == "tool_call" and data.get("name") == "ask_human":
+        elif event == "tool_call_started" and data.get("name") == "ask_human":
             try:
                 args = json.loads(str(data.get("arguments") or "{}"))
             except ValueError:
@@ -899,15 +897,15 @@ class Bridge:
                     for o in args.get("options") or []
                 ],
             )
-        elif event == "tool_result":
+        elif event == "tool_call_completed":
             self._close_call(
                 run.session_id, str(data.get("id") or ""), "answered", "question"
             )
         elif event == "suspended":
             run.suspended = True
-        elif event == "error":
+        elif event == "run_failed":
             run.error = data
-        elif event == "done":
+        elif event == "run_completed":
             run.done = True
             output = data.get("output")
             direct = bool(data.get("direct"))

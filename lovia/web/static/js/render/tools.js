@@ -349,7 +349,7 @@ export function setToolStatus(node, status) {
 }
 
 /**
- * Show how far a running call has got — the latest `tool_progress` replaces
+ * Show how far a running call has got — the latest report replaces
  * the one before — or, with null, that nothing is going on. A settled card
  * takes none. Its registered card draws again with it (`tool.progress`).
  * @param {HTMLElement | null | undefined} node
@@ -827,7 +827,7 @@ function offerMoved(node, moved) {
 
 /**
  * Settle a card with its call's result — the one renderer behind both the
- * live tool_result event and history replay: content (highlighted or
+ * live tool_call_completed event and history replay: content (highlighted or
  * linkified), error styling, the image strip, UI components, and the hover
  * copy action. Idempotent across repeated updates.
  * @param {HTMLElement} node

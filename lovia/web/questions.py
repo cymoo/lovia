@@ -2,7 +2,7 @@
 
 The mirror image of :mod:`lovia.web.approvals`, for the tool that asks the
 *other* direction: the model requests operator input mid-run, the question
-travels to the client as the ``ask_human`` ``tool_call`` event it already
+travels to the client as the ``ask_human`` ``tool_call_started`` event it already
 streams (no extra event kind), and the browser answers over HTTP.
 
 One registry serves every session: ``ask_human`` is an execution barrier

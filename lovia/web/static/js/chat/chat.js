@@ -554,10 +554,10 @@ function appendAnswerBody(bubble, text) {
 }
 
 /**
- * A `return_direct` tool's result is the run's answer (`done.direct`, a
+ * A `return_direct` tool's result is the run's answer (`run_completed.direct`, a
  * history result's `direct`): drawn under its card as the reply's body. Not
  * when the card is the payload already, lifted into view (a UI component,
- * images). Once per card: a replayed `done` finds it drawn.
+ * images). Once per card: a replayed `run_completed` finds it drawn.
  * @param {HTMLElement | null} bubble
  * @param {HTMLElement | null | undefined} card
  * @param {string} text
@@ -646,7 +646,7 @@ function appendTool(call) {
 /**
  * Draw the row of a call whose error result is all that arrives: one rejected
  * before it started (denied by a rule, unknown tool, malformed arguments, …)
- * has no `tool_call` frame. Not when a row is already there for the result —
+ * has no `tool_call_started` frame. Not when a row is already there for the result —
  * waiting for it, or drawRefused's. Any other row under this id is an earlier
  * call's, which the result must not overwrite.
  * @param {{ id: string, name: string, arguments?: string, is_error: boolean }} data
@@ -976,8 +976,8 @@ function resolveApproval(data) {
  * fresh record, as a card's request gets — one an earlier call under the
  * same id left (spent, its row on screen) must neither stand in for it nor
  * take the badge. Nothing is drawn yet: the call's own row comes with its
- * details — its `tool_call` if it runs, its error `tool_result` if refused
- * (drawRejected) — and takes the badge then (appendTool).
+ * details — its `tool_call_started` if it runs, its `tool_call_completed`
+ * with an error if refused (drawRejected) — and takes the badge then (appendTool).
  * @param {{ id: string, approved: boolean, cause: 'user' | 'cancel' | 'policy' | 'reviewer', superseded?: boolean }} data
  */
 function settledWithoutCard(data) {
@@ -1030,8 +1030,8 @@ function appendQuestion(call) {
   focusQuestionCard(node);
 }
 
-// The streamed run's usage so far: each model call's (`message_completed`)
-// summed, so the ring moves call by call; `done` then brings the run's own.
+// The streamed run's usage so far: each model call's (`model_call_completed`)
+// summed, so the ring moves call by call; `run_completed` brings the run's own.
 let _runUsage = null;
 
 /** Fold one model call's usage into the run's, and show it. */
@@ -1047,7 +1047,7 @@ function addCallUsage(call) {
 }
 
 // ---- A run's errors: what they say is run-errors.js's ---------------------
-/** The code of the run's last `error` event, for the continue row's offer. */
+/** The code the last `run_failed` carried, for the continue row's offer. */
 let _lastErrorCode = '';
 
 /**
@@ -1098,7 +1098,7 @@ function showInterrupted(waiting) {
 
 /**
  * The chat's last run failed for good (the session's `last_error`): the
- * notice its `error` frame drew, under the history just rendered.
+ * notice its `run_failed` frame drew, under the history just rendered.
  * @param {{ message: string, code?: string | null }} error
  */
 function showLastError(error) {
@@ -1144,7 +1144,7 @@ initElicitationCards({
   },
 });
 
-// A run named its user turns (the `refs` frame, just before `done`): they are
+// A run named its user turns (the `refs` frame, just before `run_completed`): they are
 // the last confirmed ones on screen. Stamp them and their entries, then
 // redraw the actions of every message from the first — a reply's ref is its
 // user turn's, its entry its user turn's answer.
@@ -1170,7 +1170,7 @@ function stampRefs(refs, entries) {
 
 // ---- Mid-run injection: queued user turns awaiting confirmation ----------
 let _queuedTurns = [];   // FIFO of muted user-turn nodes (one per pending inject)
-const _drained = new WeakSet(); // the ones a run's user_injected confirmed
+const _drained = new WeakSet(); // the ones a run's input_injected confirmed
 const _takenBack = new WeakSet(); // the ones a stopped or failed run left unread
 /** @type {WeakMap<HTMLElement, { text: string, attachments: any[] }>} */
 const _steered = new WeakMap(); // what each says, to put back in the queue
@@ -1804,7 +1804,7 @@ function renderHistoryWindow({ stickBottom }) {
       }
       addMessageActions(currentBubble);
       // A reply reads as of its last message — a timed run's is its finish,
-      // as the live view stamps it at `done`.
+      // as the live view stamps it at `run_completed`.
       if (it.timestamp) setTurnTimestamp(currentBubble.closest('.lv-turn'), it.timestamp);
       if (it.duration != null) stampDuration(currentBubble, it.duration);
     } else if (it.role === 'context_compacted') {
@@ -1872,8 +1872,8 @@ function shownRunId() {
 /** @type {{ text: string, title?: string } | null} */
 let _awaiting = null;
 const MODEL_RESPONDED = new Set([
-  'text_delta', 'reasoning_delta', 'tool_call', 'approval_required',
-  'message_completed', 'error', 'done',
+  'text_delta', 'reasoning_delta', 'tool_call_started', 'tool_call_failed',
+  'approval_required', 'model_call_completed', 'run_completed', 'run_failed',
 ]);
 
 function syncAwaiting() {
@@ -2005,7 +2005,7 @@ async function applyEvent({ event, data }, stream) {
       if (!_awaiting) _awaiting = { text: '' };
       break;
 
-    case 'message_completed':
+    case 'model_call_completed':
       cancelRender();
       if (store.body && store.rawText) flushRender(true);
       closeBody();
@@ -2021,7 +2021,7 @@ async function applyEvent({ event, data }, stream) {
       addCallUsage(data.usage);
       break;
 
-    case 'user_injected': {
+    case 'input_injected': {
       planUserTurn();
       // A queued message was consumed at this turn's start. Close out the
       // assistant work that preceded it (once per batch — only when the current
@@ -2062,7 +2062,7 @@ async function applyEvent({ event, data }, stream) {
       break;
     }
 
-    case 'tool_call':
+    case 'tool_call_started':
       finalizeReasoning();
       appendTool(data);
       // Running from now, or (replayed on a reconnect) for `elapsed` already.
@@ -2075,7 +2075,7 @@ async function applyEvent({ event, data }, stream) {
       if (data.name === QUESTION_TOOL) appendQuestion(data);
       break;
 
-    case 'tool_progress':
+    case 'tool_call_progress':
       // The latest replaces the one before; the result clears it.
       setToolProgress(store.toolNodes.get(data.id), {
         message: data.message,
@@ -2084,7 +2084,12 @@ async function applyEvent({ event, data }, stream) {
       });
       break;
 
-    case 'tool_result': {
+    case 'tool_call_failed':
+      // On its card, with the `tool_call_completed` that follows: the run
+      // goes on, and a notice would say the same words twice.
+      break;
+
+    case 'tool_call_completed': {
       // A finished shell command — or a background process observed via a
       // poll/kill — may have created/edited files we can't see individually;
       // let the Files panel mark its listing as maybe stale.
@@ -2095,7 +2100,7 @@ async function applyEvent({ event, data }, stream) {
       if (data.name === QUESTION_TOOL) {
         settleQuestion(
           findQuestionNode(data.id),
-          data.is_error ? null : String(data.result ?? ''),
+          data.is_error ? null : String(data.output ?? ''),
         );
       }
       // A plan cleared to nothing lands as a plain result (sse.py sends the
@@ -2106,14 +2111,14 @@ async function applyEvent({ event, data }, stream) {
       const asked = maybePlanCalls.get(data.id);
       maybePlanCalls.delete(data.id);
       const cleared =
-        asked?.length === 0 && !data.is_error && isPlanOutput(String(data.result ?? ''), []);
+        asked?.length === 0 && !data.is_error && isPlanOutput(String(data.output ?? ''), []);
       drawRejected(data);
       const card = store.toolNodes.get(data.id);
       if (cleared) {
         usePlanView(data.name);
         if (card) markPlanRow(toolKey(card));
       }
-      updateToolResult(data.id, data.result, data.is_error, data.images, data.task);
+      updateToolResult(data.id, data.output, data.is_error, data.images, data.task);
       // Its approval is this call's alone: a later one under the same id is
       // another call, and its row takes neither the badge nor this result.
       const approval = store.approvals.get(data.id);
@@ -2129,15 +2134,15 @@ async function applyEvent({ event, data }, stream) {
       // a denied approval or a failing tool may never turn into a file.
       if (!data.is_error) {
         const node = store.toolNodes.get(data.id);
-        emitWorkspaceTouch(data.name, data.result);
-        noteChanged(node?.closest('.lv-bubble'), data.name, data.result);
+        emitWorkspaceTouch(data.name, data.output);
+        noteChanged(node?.closest('.lv-bubble'), data.name, data.output);
         scrollDown(); // the card may have grown: keep a reader at the bottom there
       }
       break;
     }
 
     case 'todo': {
-      // A plan update that landed: it stands in for the call's tool_result.
+      // A plan update that landed: it stands in for `tool_call_completed`.
       finalizeReasoning();
       maybePlanCalls.delete(data.call_id);
       if (data.name) usePlanView(data.name);
@@ -2162,7 +2167,7 @@ async function applyEvent({ event, data }, stream) {
 
     case 'suspended':
       // The run stops at this call (a card or a question nobody answered in
-      // time) and the stream ends with no `done`: neither a dropped
+      // time) and the stream ends with no `run_completed`: neither a dropped
       // connection to recover nor a reply to follow up on (noteEvent).
       setToolProgress(store.toolNodes.get(data.id), null); // waiting, not running
       if (!suspendApproval(data.id) && !suspendQuestion(data.id)) {
@@ -2170,7 +2175,7 @@ async function applyEvent({ event, data }, stream) {
       }
       break;
 
-    case 'retrying': {
+    case 'model_call_retrying': {
       const text = t('chat.retrying', { n: data.attempt + 1, max: data.max_attempts });
       _awaiting = { text, title: data.message };
       announce(text);
@@ -2204,10 +2209,7 @@ async function applyEvent({ event, data }, stream) {
       resolveElicitation(data);
       break;
 
-    case 'error': {
-      // A tool's failure is on its card (the `tool_result` that follows):
-      // the run goes on, and a notice would say the same words twice.
-      if (data.code === 'tool_error') break;
+    case 'run_failed': {
       // `message` can arrive empty (older servers didn't fall back for
       // message-less exceptions); the class name in `type` beats a bare ⚠️.
       const message = data.message || data.type;
@@ -2232,7 +2234,7 @@ async function applyEvent({ event, data }, stream) {
       stampDuration(store.bubble, data.duration);
       break;
 
-    case 'done': {
+    case 'run_completed': {
       if (data?.direct && store.bubble) {
         // Its last tool card is the call that answered: the run ends on it.
         const cards = store.bubble.querySelectorAll(
@@ -2244,7 +2246,7 @@ async function applyEvent({ event, data }, stream) {
       }
       if (_shownRun) _shownRun.usage = data?.usage ?? null;
       _dropRecoveries = 0; // the connection proved healthy — re-arm recovery
-      _runUsage = null; // `done` names no window: the calls' one stands
+      _runUsage = null; // this frame names no window: the calls' one stands
       updateContextMeter(data?.usage);
       // Stamp the run's token spend into the turn footer — the data is
       // already on the wire; hovering shows the input/output split. A zero
@@ -2273,12 +2275,12 @@ let _onAdmit = null;
 // How long a run took, in its answer's footer: message-footer.js.
 
 // ---- Dropped-stream recovery ---------------------------------------------
-// A clean SSE EOF without a `done` (and no error event) means the connection
+// A clean SSE EOF with no `run_completed` or `run_failed` means the connection
 // died mid-run — a proxy idle timeout, a network blip — NOT that the run
 // finished. The supervised run usually survives server-side, so re-attach to
 // it; if it ended while we were disconnected, reload the transcript so the
 // missing tail appears instead of silently showing a truncated reply.
-let _dropRecoveries = 0; // consecutive recoveries; `done` resets it
+let _dropRecoveries = 0; // consecutive recoveries; an answer resets it
 const DROP_RECOVERY_MAX = 3;
 const DROP_RECOVERY_DELAY_MS = [400, 1500, 4000];
 

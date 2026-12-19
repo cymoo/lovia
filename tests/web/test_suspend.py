@@ -80,7 +80,7 @@ async def test_an_unanswered_card_suspends_the_run() -> None:
         kinds = [e for e, _ in evs]
         # The card, then word that the run waits on it: no error, no done.
         assert kinds.index("approval_required") < kinds.index("suspended")
-        assert "done" not in kinds and "error" not in kinds
+        assert "run_completed" not in kinds and "run_failed" not in kinds
         assert dict(evs)["suspended"] == {"id": "c1"}
 
         (row,) = (await ac.get("/api/runs")).json()
@@ -175,7 +175,8 @@ async def test_a_message_joins_the_waiting_run() -> None:
         )
         await asyncio.wait_for(task, timeout=5)
     kinds = [e for e, _ in _parse_sse("\n".join(lines))]
-    assert kinds[0] == "session" and "snapshot" in kinds and kinds[-1] == "done"
+    assert kinds[0] == "session" and "snapshot" in kinds
+    assert kinds[-1] == "run_completed"
     assert runs == ["push"]
     assert "and tag it" in _texts(provider)  # read once the card was answered
 
@@ -604,7 +605,7 @@ async def test_an_unanswered_question_suspends_and_its_answer_resumes() -> None:
         evs = await _ask(ac)
         kinds = [e for e, _ in evs]
         assert dict(evs)["suspended"] == {"id": "q1"}
-        assert "done" not in kinds and "error" not in kinds
+        assert "run_completed" not in kinds and "run_failed" not in kinds
         (row,) = (await ac.get("/api/runs")).json()
         assert row["status"] == "waiting" and row["pending_approval"] is None
         waits_on = row["waits_on"]

@@ -319,7 +319,7 @@ class EventHub:
         for sub in list(self._subs):
             # Deliver any still-queued events, then the close sentinel — do NOT
             # drain, or a fast terminal publish + close loses the tail (e.g. the
-            # final `done`/`error`). Only a full queue (overflow) is drained.
+            # final `run_completed`/`run_failed`). Only a full queue (overflow) is drained.
             try:
                 sub._q.put_nowait(_CLOSED)
             except asyncio.QueueFull:
@@ -1565,7 +1565,7 @@ class RunController:
                 self.final_exception = exc
         except Exception as exc:
             # A terminal failure (MaxTurnsExceeded, provider error, …) that the
-            # loop didn't already surface as an `error` event: synthesize one so
+            # loop didn't already surface as a RunFailed: synthesize one so
             # subscribers see a clear notice, mirroring the old drive_stream.
             # Said once: a run that surfaced it (RunFailed) logged it too, as
             # ``run.<status>`` — one that failed before it ran did not.
@@ -1712,7 +1712,7 @@ class RunController:
             error = None if status in ("completed", "waiting") else final_error
             self.final_status = status
             self.final_error = error
-            # The code the run's `error` frame carried, for a chat opened later.
+            # The code the run's `run_failed` frame carried, for a chat opened later.
             error_code = (
                 run_error_code(self.final_exception)
                 if status in ("failed", "interrupted") and self.final_exception

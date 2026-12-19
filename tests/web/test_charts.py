@@ -48,14 +48,14 @@ def _run(option: object) -> dict:
         "POST", "/api/chat/stream", json={"message": "chart"}
     ) as res:
         events = _parse_sse("".join(res.iter_text()))
-    return next(d for e, d in events if e == "tool_result")
+    return next(d for e, d in events if e == "tool_call_completed")
 
 
 def test_a_valid_option_renders_from_the_call_arguments() -> None:
     tr = _run(BAR)
     assert not tr["is_error"]
     # A reference, not a copy: the option already sits in the call arguments.
-    assert tr["result"] == ui_result("chart", from_args="option")
+    assert tr["output"] == ui_result("chart", from_args="option")
 
 
 def test_a_single_series_object_is_accepted() -> None:
@@ -75,21 +75,21 @@ def test_a_single_series_object_is_accepted() -> None:
 def test_unusable_options_are_tool_errors(option, match) -> None:
     tr = _run(option)
     assert tr["is_error"]
-    assert re.search(match, tr["result"])
+    assert re.search(match, tr["output"])
 
 
 def test_an_oversize_option_is_a_tool_error() -> None:
     rows = [["x" * 50, i] for i in range(MAX_OPTION_BYTES // 50)]
     tr = _run({**BAR, "dataset": {"source": rows}})
     assert tr["is_error"]
-    assert "the limit is 64 KiB" in tr["result"]
+    assert "the limit is 64 KiB" in tr["output"]
 
 
 def test_non_finite_numbers_are_a_tool_error() -> None:
     """Python parses NaN/Infinity out of the arguments; the browser can't."""
     tr = _run({**BAR, "dataset": {"source": [["m", "v"], ["Jan", float("nan")]]}})
     assert tr["is_error"]
-    assert "NaN or Infinity" in tr["result"]
+    assert "NaN or Infinity" in tr["output"]
 
 
 def test_validate_chart_option_is_public_for_your_own_tools() -> None:

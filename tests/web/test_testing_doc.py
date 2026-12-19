@@ -72,10 +72,10 @@ def test_the_stream_carries_the_table():
     with client_for(call("top_products", {"n": 1}), text("Here.")) as client:
         r = client.post("/api/chat/stream", json={"message": "Best sellers?"})
         frames = sse(r.text)
-        assert frames[-1][0] == "done"
+        assert frames[-1][0] == "run_completed"
         sid = frames[0][1]["session_id"]
-        [result] = [data for event, data in frames if event == "tool_result"]
-        envelope = json.loads(result["result"])["lovia_ui"]
+        [result] = [data for event, data in frames if event == "tool_call_completed"]
+        envelope = json.loads(result["output"])["lovia_ui"]
         assert envelope["props"]["row_count"] == 3  # what the model read
         stored = client.get(f"/api/sessions/{sid}/ui-data/{envelope['data']}")
         assert stored.json()["rows"] == ROWS  # what the page draws

@@ -29,13 +29,13 @@ def _run(args: dict) -> dict:
         "POST", "/api/chat/stream", json={"message": "go"}
     ) as res:
         events = _parse_sse("".join(res.iter_text()))
-    return next(d for e, d in events if e == "tool_result")
+    return next(d for e, d in events if e == "tool_call_completed")
 
 
 def test_a_page_renders_from_the_call_arguments() -> None:
     result = _run({"html": PAGE, "title": "Explorer"})
     assert not result["is_error"]
-    assert result["result"] == ui_result("html", from_args=True)
+    assert result["output"] == ui_result("html", from_args=True)
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,7 @@ def test_a_page_renders_from_the_call_arguments() -> None:
 )
 def test_bad_pages_come_back_as_tool_errors(args: dict, match: str) -> None:
     result = _run(args)
-    assert result["is_error"] and match in result["result"]
+    assert result["is_error"] and match in result["output"]
 
 
 def test_the_chat_page_sets_no_csp() -> None:

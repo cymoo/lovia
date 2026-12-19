@@ -281,7 +281,7 @@ async def test_steer_with_attachments_reaches_the_run_as_parts(
 ) -> None:
     """A steer's attachments join the live run like a turn's (#326): the image
     inlined for a vision model, the path note after the text; the
-    ``user_injected`` frame carries the text and note, no ``[image]`` marker."""
+    ``input_injected`` frame carries the text and note, no ``[image]`` marker."""
     release = asyncio.Event()
 
     @tool
@@ -343,7 +343,7 @@ async def test_steer_with_attachments_reaches_the_run_as_parts(
     assert _texts(steered.content).startswith("look")
     path = (tmp_path / "data" / "attachments" / sid / "cat.png").resolve()
     assert str(path) in _texts(steered.content)
-    frame = body.index("event: user_injected")
+    frame = body.index("event: input_injected")
     content = json.loads(body[frame + 1].removeprefix("data:"))["content"]
     assert content.startswith(f"look\n\n[Attached:\n{path}\n")
     assert "[image]" not in content

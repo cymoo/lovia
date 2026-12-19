@@ -127,7 +127,7 @@ async def test_a_resume_from_before_timing_sends_no_timing() -> None:
         ) as res:
             lines = [line async for line in res.aiter_lines()]
     kinds = [e for e, _ in _parse_sse("\n".join(lines))]
-    assert kinds[-1] == "done" and "timing" not in kinds
+    assert kinds[-1] == "run_completed" and "timing" not in kinds
     (seg,) = await store.session.segments("s")
     assert TIMING_META_KEY not in (seg.meta or {})
 

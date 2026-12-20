@@ -1069,7 +1069,7 @@ lovia/web/
 
 ### 9.2 skill 的正文是一条工作流程
 
-`SKILL.md` 保持短，描述要能让用户用中英文自然触发。一个起点：
+`SKILL.md` 保持短。描述只用英文（设置页原样显示它），用户用中文提问时模型也对得上。一个起点：
 
 ```yaml
 ---
@@ -1077,7 +1077,6 @@ name: write-lovia-extension
 description: >
   Create, test, or modify an installable lovia web extension,
   including pages, tools, skills, approval reviewers and chat bridges.
-  为 lovia web 编写、测试或修改可安装扩展。
 ---
 ```
 

@@ -4,7 +4,6 @@ description: >
   Create, test, or modify an installable lovia web extension: sidebar pages,
   tools for the assistant, skills, approval reviewers, chat-app bridges.
   Use when asked to write, make or fix a lovia web extension or plugin.
-  为 lovia web 编写、测试或修改可安装的扩展（插件）。
 ---
 
 # Write a lovia web extension

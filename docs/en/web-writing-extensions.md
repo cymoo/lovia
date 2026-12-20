@@ -106,6 +106,7 @@ before the first run, and leaves after the last one ended.
 | `lifespan` | Runs while the server does (`FastAPI(lifespan=)`'s shape): what keeps running, such as a chat app's connection ([Chat bridges](#chat-bridges)) |
 | `customize` | The agent in, the one to serve out, as [`default_app(customize=)`](web-server.md#three-ways-in): tools for the assistant and its background child alike; [`is_task_run()`](web-server.md#three-ways-in) tells a task's run. It runs at start and after every save in Settings. What it can't do is refused, [below](#what-customize-may-change) |
 | `skills` | Skill directories in the package — a package directory, not a single-module extension — (`Path(__file__).parent / "skills"`, or `"skills"`, taken from the package's directory), each holding `<name>/SKILL.md` subdirectories: the assistant's [skills](web-settings.md#skills), after every other directory's |
+| `needs_setup` | `() -> bool`, for an extension that can do nothing until the user sets it up on its own page (a token to paste, an account to bind): while it returns `True`, Settings → Extensions marks the row **needs setup**, and **Open** reads **Set up**. Asked on the event loop each time the list is read, so make it a plain function that answers from memory. A connection that drops is not setup: say that on your page. From lovia 1.5.0: name it in the [`host` extra](#declare-the-lovia-version) |
 
 The page's files must be in the wheel: each name in `scripts` and `styles`
 is a file in `static`, and a `skills` directory is in the package, or the

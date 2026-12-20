@@ -9568,6 +9568,18 @@ body > .lv-toast-container {
   font-size: 12.5px;
   white-space: normal;
 }
+/* In full: the link to read more ends it. */
+.lv-ext-official .lv-model-row-meta.lv-ext-about {
+  display: block;
+}
+.lv-ext-read {
+  color: var(--lv-accent-text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lv-ext-read:hover {
+  text-decoration: underline;
+}
 .lv-dialog-body .lv-ext-ask {
   font-weight: 600;
   margin-bottom: 12px;

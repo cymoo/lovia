@@ -415,7 +415,9 @@ when the tab opens (through lovia's proxy settings) and keeps for a day;
 where GitHub can't be reached, the section is left out. Each entry installs
 from PyPI, by its package's name. An installed row says what it is — an official one in the
 catalog's words, in the page's language; any other in its package's one-line
-`description` — and where it came from on hover.
+`description` — and where it came from on hover. **Learn more**, on an
+official one, opens its README (installed, it is in the row's menu). One
+marked **needs setup** does nothing yet: **Set up** opens its page.
 
 Installs and updates run in the background, one after another, each with
 **Cancel**: you can close Settings meanwhile. Reloading the page keeps the

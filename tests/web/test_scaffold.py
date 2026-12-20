@@ -352,7 +352,8 @@ def test_the_contract_names_an_extensions_surface_as_documented() -> None:
     assert ext == {
         "entry_point": "lovia.web.extensions",
         "fields": [
-            "customize", "lifespan", "router", "scripts", "skills", "static", "styles",
+            "customize", "lifespan", "needs_setup", "router", "scripts", "skills",
+            "static", "styles",
         ],
         "context": ["api", "data", "events", "model"],
         "bridge": [

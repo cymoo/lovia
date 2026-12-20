@@ -176,6 +176,7 @@ def test_an_extension_adds_its_page_routes_and_tool(serve: Any) -> None:
             "enabled": True,
             "restart": False,
             "error": None,
+            "needs_setup": False,
             "from_source": False,
         }
         assert c.get("/ext/hello/hello").json() == {"data": "data"}
@@ -286,6 +287,44 @@ def extension(ctx):
         assert rows["c-fine"]["status"] == "running"
     for name, left in (("a-fails", False), ("b-leaves-badly", True), ("c-fine", True)):
         assert (serve.home / "extensions" / name / "data" / "left").exists() is left
+
+
+SETUP = """
+from lovia.web.extensions import Extension
+
+def extension(ctx):
+    return Extension(needs_setup={ask})
+"""
+
+
+def test_one_waiting_to_be_set_up_says_so_until_it_is(serve: Any) -> None:
+    ask = 'lambda: not (ctx.data / "token").exists()'
+    _place(serve.home, "bot", SETUP.replace("{ask}", ask))
+    _place(serve.home, "hello", PAGE.replace("{tool}", "greet"))
+    with _client(serve()) as c:
+        rows = _rows(c)
+        assert rows["bot"]["status"] == "running"
+        assert rows["bot"]["needs_setup"] is True
+        assert rows["hello"]["needs_setup"] is False
+        (serve.home / "extensions" / "bot" / "data" / "token").touch()
+        assert _rows(c)["bot"]["needs_setup"] is False
+        (serve.home / "extensions" / "bot" / "data" / "token").unlink()
+        # Off at the next start: what it lacks no longer matters.
+        assert c.post("/api/extensions/bot/disable").json()["needs_setup"] is False
+
+
+@pytest.mark.parametrize("ask", ["lambda: 1 / 0", "lambda: 'token'", "True"])
+def test_a_needs_setup_that_gives_no_bool_is_logged_once_and_fails_nothing(
+    serve: Any, monkeypatch: pytest.MonkeyPatch, ask: str
+) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(ext.log, "exception", lambda msg, *a: said.append(msg % a))
+    _place(serve.home, "odd", SETUP.replace("{ask}", ask))
+    with _client(serve()) as c:
+        for _ in range(2):
+            row = _rows(c)["odd"]
+            assert (row["status"], row["needs_setup"]) == ("running", False)
+    assert said == ["extension odd: needs_setup"]
 
 
 @pytest.mark.parametrize("flag", ["--readonly", "--no-workspace"])
@@ -1326,6 +1365,7 @@ def test_install_restart_use_update_remove(serve: Any, tmp_path: Path) -> None:
             "enabled": True,
             "restart": True,
             "error": None,
+            "needs_setup": False,
             "from_source": False,
         }
         # On disk only: this process serves nothing of it yet.
@@ -2433,6 +2473,7 @@ def test_the_official_list_is_fetched_once_a_day_and_empty_offline(
             "source": "https://github.com/cymoo/lovia-extensions/tree/main/todos",
             "name": {"zh": "待办"},
             "description": {"en": "To-dos", "zh": "待办"},
+            "homepage": {},
         }
         assert c.get("/api/extensions/official").json() == [todos]
         assert c.get("/api/extensions/official").json() == [todos]  # not asked
@@ -2458,6 +2499,25 @@ def test_a_catalog_source_is_an_https_url_or_a_pypi_name() -> None:
         {"extensions": [{"id": f"x{i}", "source": s} for i, s in enumerate(sources)]}
     )
     assert [o.source for o in offered] == sources[:3]
+
+
+def test_a_catalog_homepage_is_an_https_address_or_left_out() -> None:
+    given: list[Any] = [
+        {"en": "https://h/a", "zh": "javascript:alert(1)", "fr": "http://h/a"},
+        {"en": None},
+        "https://h/a",
+        None,
+    ]
+    offered = ext._catalog(
+        {
+            "extensions": [
+                {"id": f"x{i}", "source": "lovia-x", "homepage": h}
+                for i, h in enumerate(given)
+            ]
+        }
+    )
+    # The entry itself stays, whatever its link.
+    assert [o.homepage for o in offered] == [{"en": "https://h/a"}, {}, {}, {}]
 
 
 def test_a_catalog_of_another_shape_offers_nothing() -> None:

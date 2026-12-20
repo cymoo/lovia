@@ -10,6 +10,7 @@ import {
   about,
   canOpen,
   fromSource,
+  homepageOf,
   metaLine,
   nameOf,
   newerOf,
@@ -42,6 +43,7 @@ const OFFICIAL = [
     source: 'lovia-reading-list',
     name: { en: 'Reading list', zh: '稍后读' },
     description: { en: 'Links for later', zh: '留着以后读的链接' },
+    homepage: { en: 'https://h/README.md', zh: 'https://h/README-zh.md' },
   },
   { id: 'todos', source: 'lovia-todos', description: { en: 'To-dos' } },
 ];
@@ -54,6 +56,8 @@ test("a row's word is for what its switch can't say", () => {
   }
   assert.equal(pill(row()), null);
   assert.equal(pill(row({ status: 'disabled', enabled: false })), null);
+  const waits = pill(row({ needs_setup: true }));
+  assert.ok(waits && en[waits.key]);
   // A status a newer server added says nothing, rather than something wrong.
   assert.equal(pill(row({ status: 'later' })), null);
 });
@@ -70,6 +74,16 @@ test("a name and a line are the catalog's in the page's language, else the packa
   assert.equal(metaLine(row(), [], 'en'), row().source);
   assert.equal(about(OFFICIAL[1], 'zh'), 'To-dos');
   assert.equal(about({ ...OFFICIAL[1], description: {} }, 'zh'), '');
+});
+
+test("where to read more is the catalog's, in the page's language, else nowhere", () => {
+  assert.equal(homepageOf('reading-list', OFFICIAL, 'zh'), 'https://h/README-zh.md');
+  assert.equal(homepageOf('reading-list', OFFICIAL, 'fr'), 'https://h/README.md');
+  assert.equal(homepageOf('todos', OFFICIAL, 'en'), '');
+  assert.equal(homepageOf('mine', OFFICIAL, 'en'), '');
+  assert.deepEqual(rowActions(row(), 'https://h'), ['update', 'read', 'remove']);
+  assert.deepEqual(rowActions(row({ source: '' }), 'https://h'), ['read', 'remove']);
+  assert.deepEqual(rowActions(row({ status: 'removed' }), 'https://h'), []);
 });
 
 test('the official extensions not installed are offered, in the catalog order', () => {
@@ -132,17 +146,17 @@ test('a row offers the newer release until it holds it or is removed', () => {
 });
 
 test('a removed row has no menu; one placed by hand cannot be updated', () => {
-  assert.deepEqual(rowActions(row()), ['update', 'remove']);
-  assert.deepEqual(rowActions(row({ status: 'error' })), ['update', 'remove']);
-  assert.deepEqual(rowActions(row({ status: 'disabled', enabled: false })), ['update', 'remove']);
-  assert.deepEqual(rowActions(row({ source: '' })), ['remove']);
-  assert.deepEqual(rowActions(row({ status: 'removed' })), []);
+  assert.deepEqual(rowActions(row(), ''), ['update', 'remove']);
+  assert.deepEqual(rowActions(row({ status: 'error' }), ''), ['update', 'remove']);
+  assert.deepEqual(rowActions(row({ status: 'disabled', enabled: false }), ''), ['update', 'remove']);
+  assert.deepEqual(rowActions(row({ source: '' }), ''), ['remove']);
+  assert.deepEqual(rowActions(row({ status: 'removed' }), ''), []);
 });
 
 test('a server running one from source manages none', () => {
   const dev = row({ source: '/src/notes', from_source: true });
-  assert.deepEqual(rowActions(dev), []);
-  assert.deepEqual(rowActions(row({ status: 'error', from_source: true })), []);
+  assert.deepEqual(rowActions(dev, ''), []);
+  assert.deepEqual(rowActions(row({ status: 'error', from_source: true }), ''), []);
   assert.equal(fromSource([dev]), true);
   assert.equal(fromSource([row()]), false);
   assert.equal(fromSource([]), false);

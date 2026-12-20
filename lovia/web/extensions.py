@@ -57,7 +57,7 @@ try:
     from packaging.requirements import InvalidRequirement, Requirement
     from packaging.utils import canonicalize_name
     from packaging.version import Version
-    from pydantic import BaseModel, Field
+    from pydantic import BaseModel, Field, field_validator
 except ImportError as exc:  # pragma: no cover - depends on optional env
     from ._deps import raise_missing_web_extra
 
@@ -137,6 +137,11 @@ class Extension:
     """Skill directories in the package (a relative one is taken from the
     package's directory), each holding ``<name>/SKILL.md`` subdirectories:
     the assistant's, after the project's and Settings' own."""
+    needs_setup: Callable[[], bool] | None = None
+    """Whether it can do nothing until the user sets it up on its page:
+    Settings → Extensions then says so. Asked each time that list is read, on
+    the event loop: a plain function that answers from memory, ``True`` or
+    ``False``."""
 
 
 @dataclass(frozen=True)
@@ -223,6 +228,25 @@ class _Loaded:
     from_source: bool = False
     #: ``extension.skills``, resolved.
     skills: tuple[Path, ...] = ()
+    #: ``needs_setup`` raised, and that was logged.
+    setup_failed: bool = False
+
+    def needs_setup(self) -> bool:
+        ask = self.extension.needs_setup if self.extension is not None else None
+        if ask is None:
+            return False
+        try:
+            answer: object = ask()
+            if not isinstance(answer, bool):  # a coroutine, say: always true
+                raise TypeError(f"returned {type(answer).__name__}, not a bool")
+            return answer
+        except Exception:  # an extension's code
+            # A hint gone wrong is no failure of the extension's; said once,
+            # for the list is read over and over.
+            if not self.setup_failed:
+                log.exception("extension %s: needs_setup", self.id)
+            self.setup_failed = True
+            return False
 
     def problem(self) -> str | None:
         if self.error is not None:
@@ -252,6 +276,8 @@ class ExtensionInfo(BaseModel):
     restart: bool = False
     """Whether a restart would change what runs."""
     error: str | None = None
+    needs_setup: bool = False
+    """Running, and waiting for the user to set it up on its page."""
     from_source: bool = False
     """Loaded from its project's source (``lovia web --dev-extension``):
     ``source`` is that directory. A server that runs one lists it alone and
@@ -299,6 +325,18 @@ class Official(BaseModel):
     """What to call it in each language; its id where there is none."""
     description: dict[str, str] = {}
     """A line in each language it has, by code (``en``, ``zh``)."""
+    homepage: dict[str, str] = {}
+    """Where to read more, by language; what is no ``https://`` address is
+    left out."""
+
+    @field_validator("homepage", mode="before")
+    @classmethod
+    def _links(cls, value: Any) -> dict[str, str]:
+        return {
+            lang: url
+            for lang, url in (value.items() if isinstance(value, dict) else ())
+            if isinstance(url, str) and url.startswith("https://")
+        }
 
 
 CATALOG_URL = (
@@ -1336,6 +1374,7 @@ class Extensions:
                 enabled=enabled,
                 restart=removed,
                 error=problem,
+                needs_setup=not removed and not problem and item.needs_setup(),
                 from_source=item.from_source,
             )
         # What is on disk isn't what runs: installed, updated, turned on or

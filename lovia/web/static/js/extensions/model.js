@@ -8,11 +8,12 @@
  * `restart`: whether a restart would change what runs. `description`: the
  * package's own line, '' without one. `from_source`: loaded from its project
  * directory (`lovia web --dev-extension`), on a server that lists it alone
- * and installs nothing.
+ * and installs nothing. `needs_setup`: running, and waiting for the user to
+ * set it up on its page.
  * @typedef {{ id: string, version: string, description?: string, source: string,
  *   status: 'running' | 'error' | 'pending' | 'disabled' | 'removed',
  *   enabled: boolean, restart: boolean, error: string | null,
- *   from_source?: boolean }} ExtensionRow
+ *   needs_setup?: boolean, from_source?: boolean }} ExtensionRow
  */
 
 /**
@@ -35,9 +36,9 @@
 
 /**
  * An entry of GET /api/extensions/official: lovia-extensions' catalog.json.
- * `name` and `description` by language.
+ * `name`, `description` and `homepage` (https addresses only) by language.
  * @typedef {{ id: string, source: string, name?: Record<string, string>,
- *   description: Record<string, string> }} Official
+ *   description: Record<string, string>, homepage?: Record<string, string> }} Official
  */
 
 /** Whether the server runs an extension from its source, and so manages none. @param {ExtensionRow[]} rows */
@@ -62,6 +63,12 @@ export const nameOf = (id, official, lang) => inLang(official.find((o) => o.id =
 export const about = (entry, lang) => inLang(entry.description, lang);
 
 /**
+ * Where to read more about an official extension, '' for nowhere said.
+ * @param {string} id @param {Official[]} official @param {string} lang
+ */
+export const homepageOf = (id, official, lang) => inLang(official.find((o) => o.id === id)?.homepage, lang);
+
+/**
  * The line under the name: an official one's catalog line, else the
  * package's own, else where it came from.
  * @param {ExtensionRow} row @param {Official[]} official @param {string} lang
@@ -80,6 +87,7 @@ export function pill(row) {
   if (row.status === 'pending') return { key: 'ext.pending', look: 'lv-badge-default' };
   if (row.status === 'error') return { key: 'ext.failed', look: 'lv-badge-danger' };
   if (row.status === 'removed') return { key: 'ext.removed', look: 'lv-badge-plain' };
+  if (row.needs_setup) return { key: 'ext.needsSetup', look: 'lv-badge-default' };
   return null;
 }
 
@@ -151,9 +159,12 @@ export const newerOf = (row, latest) =>
 /**
  * What a row's menu offers: nothing once removed or when run from source,
  * no Update for one whose source nobody recorded (placed by hand).
- * @param {ExtensionRow} row @returns {('update' | 'remove')[]}
+ * @param {ExtensionRow} row @param {string} homepage where to read more, if anywhere
+ * @returns {('update' | 'read' | 'remove')[]}
  */
-export function rowActions(row) {
+export function rowActions(row, homepage) {
   if (row.status === 'removed' || row.from_source) return [];
-  return row.source ? ['update', 'remove'] : ['remove'];
+  /** @type {('update' | 'read' | 'remove')[]} */
+  const all = ['update', 'read', 'remove'];
+  return all.filter((a) => (a === 'update' ? row.source : a === 'read' ? homepage : true));
 }

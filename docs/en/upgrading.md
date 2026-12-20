@@ -6,6 +6,13 @@ release. Each table maps what you wrote before to what you write now. From
 1.0 on, each comes with a deprecation shim kept for at least one minor
 release; before 1.0 they shipped in patch releases with no shim.
 
+## v1.4.0
+
+No breaking changes. New: an [extension](web-settings.md#extensions) can be
+turned off and on, an install can be cancelled, and a removal undone until
+the next start. The `/api/extensions` routes, which no contract covers,
+changed shape.
+
 ## v1.3.1
 
 A bug fix that changes what a cancel does, with no shim: cancelling a run

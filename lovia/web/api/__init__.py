@@ -97,6 +97,7 @@ def build_api_router(deps: RouterDeps) -> APIRouter:
                 chat_model=deps.models is not None,
                 workspace_switch=deps.workspace_switch is not None,
                 originals=originals is not None,
+                extensions=deps.extensions,
                 restart=deps.restart,
             ),
             workspace_modes=_workspace_modes(deps),

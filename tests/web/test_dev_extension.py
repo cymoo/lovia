@@ -79,7 +79,7 @@ def _client(app: Any) -> TestClient:
 def _rows(client: TestClient) -> list[dict[str, Any]]:
     res = client.get("/api/extensions")
     assert res.status_code == 200, res.text
-    return list(res.json())
+    return list(res.json()["extensions"])
 
 
 def _project(tmp_path: Path, package: str, code: str, name: str = "proj") -> Path:
@@ -118,6 +118,8 @@ def test_a_src_layout_project_is_served_and_nothing_installed_is(
                 ),
                 "source": str(NOTES.resolve()),
                 "status": "running",
+                "enabled": True,
+                "restart": False,
                 "error": None,
                 "from_source": True,
             }
@@ -155,6 +157,7 @@ def test_settings_manages_no_extension(serve: Any) -> None:
         for method, path in (
             ("POST", "/api/extensions"),
             ("POST", "/api/extensions/flat/update"),
+            ("POST", "/api/extensions/flat/disable"),
             ("DELETE", "/api/extensions/flat"),
         ):
             res = c.request(method, path, json={"source": "lovia-telegram"})

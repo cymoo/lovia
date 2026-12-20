@@ -383,6 +383,8 @@ class Features(BaseModel):
     # /api/originals: the earlier versions of the files a chat's file tools
     # wrote, with a diff and a restore.
     originals: bool
+    # /api/extensions: extensions can be installed and managed.
+    extensions: bool
     # POST /api/extensions/restart: the server starts itself again
     # (``lovia web`` only).
     restart: bool

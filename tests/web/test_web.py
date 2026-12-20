@@ -1494,9 +1494,10 @@ def test_info_single_agent_capabilities() -> None:
         "chat_model",
         "workspace_switch",
         "originals",
+        "extensions",
         "restart",
     }
-    assert data["features"]["restart"] is False
+    assert data["features"]["extensions"] is data["features"]["restart"] is False
 
 
 def test_info_multi_agent_default_is_the_first() -> None:

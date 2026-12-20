@@ -1,7 +1,7 @@
-"""Settings → Extensions in a real browser: a running extension whose page
-registered a view under its own id gets Open, which leaves Settings for
-that view. The list is routed (nothing is installed); the view is one a
-script registers, as an extension's page script would.
+"""Settings → Extensions in a real browser, against a stand-in for
+``/api/extensions`` (:class:`Server`: nothing is installed) on a real
+``lovia web``. A view is one a script registers, as an extension's page
+script would.
 
 Skipped without ``playwright`` (``_harness.py`` says what runs where).
 """
@@ -9,6 +9,7 @@ Skipped without ``playwright`` (``_harness.py`` says what runs where).
 from __future__ import annotations
 
 from typing import Any, Iterator
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -27,38 +28,113 @@ from ._settings_site import (
     serve,
     settings_page,
     wait_ready,
-    writes_to,
 )
 
 pytestmark = pytest.mark.browser
 
 
-def _row(ext: str, status: str = "running", description: str = "") -> dict[str, Any]:
+def _row(
+    ext: str, status: str = "running", *, enabled: bool = True, **over: Any
+) -> dict[str, Any]:
     return {
         "id": ext,
         "version": "0.1.0",
-        "description": description,
+        "description": "",
         "source": "gh",
         "status": status,
+        "enabled": enabled,
+        "restart": status == "pending",
         "error": None,
+        "from_source": False,
+        **over,
     }
 
 
-ROWS = [
-    _row("notify", description="Push to ntfy, Bark or a webhook"),
-    _row("no-page"),
-    _row("later", "pending"),
-]
-FOLDER = "https://github.com/cymoo/lovia-extensions/tree/main/{}"
-# GET /api/extensions/official: the catalog as the server fetched it.
 CATALOG = [
-    {"id": i, "source": FOLDER.format(i), "description": {"en": en, "zh": zh}}
-    for i, en, zh in [
-        ("todos", "To-dos on one page", "待办，集中在一页"),
-        ("notify", "Phone notifications", "手机通知"),
-        ("snake", "A game", "小游戏"),
+    {
+        "id": i,
+        "source": f"lovia-{i}",
+        "name": {"en": name},
+        "description": {"en": line},
+    }
+    for i, name, line in [
+        ("todos", "To-dos", "Every chat's, on one page"),
+        ("notify", "Notifications", "On your phone"),
+        ("snake", "Snake", "A game"),
     ]
 ]
+
+
+class Server:
+    """``/api/extensions`` as the page sees it: ``rows`` and ``job`` are what
+    it holds now, ``asked`` every request that writes, as ``"POST /path"``."""
+
+    def __init__(self, page: Any) -> None:
+        self.rows = [
+            _row("notify", description="Push to ntfy, Bark or a webhook"),
+            _row("no-page"),
+        ]
+        self.boot = "one"
+        self.job: dict[str, Any] | None = None
+        self.official: list[Any] = CATALOG
+        self.latest: dict[str, str] = {}
+        self.asked: list[str] = []
+        self.down = False
+        page.route(
+            lambda url: urlsplit(url).path.startswith("/api/extensions"), self._answer
+        )
+
+    def end(self, state: str = "done", code: str | None = None, message: str = ""):
+        """The job under way ends."""
+        assert self.job is not None
+        self.job = {**self.job, "state": state, "code": code, "message": message}
+
+    def _begin(self, action: str, target: str) -> dict[str, Any]:
+        self.job = {
+            "id": self.job["id"] + 1 if self.job else 1,
+            "action": action,
+            "target": target,
+            "state": "running",
+            "code": None,
+            "message": "",
+        }
+        return self.job
+
+    def _answer(self, route: Any) -> None:
+        if self.down:
+            return route.abort()
+        request = route.request
+        path = urlsplit(request.url).path.removeprefix("/api/extensions")
+        body = request.post_data_json or {}
+        if request.method != "GET" and path != "/resolve":
+            self.asked.append(f"{request.method} {path}")
+        if request.method == "GET":
+            listing = {"boot": self.boot, "job": self.job, "extensions": self.rows}
+            online = {"/official": self.official, "/updates": self.latest}
+            return route.fulfill(json=online.get(path, listing))
+        if path == "/resolve":
+            return route.fulfill(json={"source": body["source"]})
+        if path == "/restart":
+            return route.fulfill(status=202, body="")
+        if path == "/cancel":
+            self.end("cancelled")
+            return route.fulfill(status=204, body="")
+        if path in ("", "/") or path.endswith("/update"):
+            job = (
+                self._begin("update", path.split("/")[1])
+                if path.endswith("/update")
+                else self._begin("install", body["source"])
+            )
+            return route.fulfill(status=202, json=job)
+        # enable, disable, restore, or DELETE: the row as it now is.
+        _, ext, *verb = path.split("/")
+        change: dict[str, Any] = {
+            "enable": {"status": "running", "enabled": True, "restart": False},
+            "disable": {"status": "pending", "enabled": False, "restart": True},
+            "restore": {"status": "running", "restart": False},
+        }.get(verb[0] if verb else "", {"status": "removed", "restart": True})
+        self.rows = [{**r, **change} if r["id"] == ext else r for r in self.rows]
+        route.fulfill(json=next(r for r in self.rows if r["id"] == ext))
 
 
 @pytest.fixture(scope="module")
@@ -70,19 +146,63 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
 @pytest.fixture
 def page(browser: Any, site: Site) -> Iterator[Any]:  # noqa: F811  (the fixture)
     with settings_page(browser, site) as fresh:
-        fresh.route("**/api/extensions", lambda r: r.fulfill(json=ROWS))
-        fresh.route("**/api/extensions/official", lambda r: r.fulfill(json=CATALOG))
-        fresh.route("**/api/extensions/updates", lambda r: r.fulfill(json={}))
         yield fresh
+
+
+@pytest.fixture
+def server(page: Any) -> Server:
+    return Server(page)
+
+
+def opened(page: Any, site: Site) -> None:
+    load(page, site.url)
+    open_settings(page, "Extensions")
 
 
 def row(page: Any, ext: str) -> Any:
     return pane(page).locator(f'.lv-ext-row[data-ext="{ext}"]')
 
 
+def offered(page: Any, ext: str) -> Any:
+    return pane(page).locator(f'.lv-ext-official [data-official="{ext}"]')
+
+
+def install(page: Any, ext: str) -> None:
+    offered(page, ext).get_by_role("button", name="Install").click()
+    agree(page)
+
+
+def install_from(page: Any, source: str) -> None:
+    pane(page).locator(".lv-ext-add input").fill(source)
+    pane(page).locator(".lv-ext-add button").click()
+    agree(page)
+
+
+def agree(page: Any) -> None:
+    ask = page.locator("dialog.lv-custom-dialog").filter(has_text="Install extension?")
+    ask.get_by_role("button", name="Install").click()
+
+
+def restart_note(page: Any) -> Any:
+    return pane(page).locator(".lv-ext-restart")
+
+
+def restarting(page: Any) -> None:
+    expect(restart_note(page).locator("span")).to_have_text("Restarting…")
+    expect(restart_note(page).get_by_role("button")).to_be_hidden()
+
+
+def tag(page: Any) -> Any:
+    return page.locator(".lv-ext-tag")
+
+
+# ------------------------------------------------------------------ the rows -
+
+
 def test_open_leaves_settings_for_the_extensions_own_view(
-    page: Any, site: Site
+    page: Any, site: Site, server: Server
 ) -> None:
+    server.rows.append(_row("later", "pending"))
     load(page, site.url)
     page.evaluate(
         """() => {
@@ -106,157 +226,225 @@ def test_open_leaves_settings_for_the_extensions_own_view(
     assert "view=notify" in page.url
 
 
-def test_a_row_with_a_newer_release_says_so_and_updates_from_the_row(
-    page: Any, site: Site
+def test_a_row_says_what_it_is_and_what_is_not_installed_is_offered(
+    page: Any, site: Site, server: Server
 ) -> None:
-    rows = {"now": ROWS}
-    page.route("**/api/extensions", lambda r: r.fulfill(json=rows["now"]))
-    page.route(
-        "**/api/extensions/updates", lambda r: r.fulfill(json={"notify": "0.2.0"})
-    )
+    opened(page, site)
+    # An official one in the catalog's words, not its package's.
+    name = row(page, "notify").locator(".lv-model-row-name")
+    expect(name).to_contain_text("Notifications")
+    meta = row(page, "notify").locator(".lv-model-row-meta")
+    expect(meta).to_have_text("On your phone")
+    expect(meta).to_have_attribute("title", "gh")  # where it came from, on hover
+    expect(row(page, "no-page").locator(".lv-model-row-meta")).to_have_text("gh")
+    rows = pane(page).locator(".lv-ext-official [data-official]")
+    expect(rows).to_have_count(2)
+    assert rows.evaluate_all("rows => rows.map(r => r.dataset.official)") == [
+        "todos",
+        "snake",
+    ]
 
-    def update(route: Any) -> None:
-        updated = {**ROWS[0], "version": "0.2.0", "status": "pending"}
-        rows["now"] = [updated, *ROWS[1:]]
-        route.fulfill(json=updated)
 
-    page.route("**/api/extensions/notify/update", update)
-    load(page, site.url)
-    open_settings(page, "Extensions")
+def test_turning_one_off_and_on_again(page: Any, site: Site, server: Server) -> None:
+    opened(page, site)
+    switch = row(page, "notify").get_by_role("switch")
+    expect(switch).to_have_attribute("aria-checked", "true")
+    expect(restart_note(page)).to_have_count(0)
+    switch.click()
+    expect(switch).to_have_attribute("aria-checked", "false")
+    expect(row(page, "notify")).to_contain_text("restart to apply")
+    expect(restart_note(page)).to_be_visible()
+    switch.click()
+    expect(switch).to_have_attribute("aria-checked", "true")
+    expect(restart_note(page)).to_have_count(0)  # as it was: nothing waits
+    assert server.asked == ["POST /notify/disable", "POST /notify/enable"]
+
+
+def test_a_removal_can_be_undone_until_the_restart(
+    page: Any, site: Site, server: Server
+) -> None:
+    opened(page, site)
+    row(page, "notify").get_by_label("More actions").click()
+    page.get_by_role("menuitem", name="Remove").click()
+    # No question first: the row says what becomes of it, and offers it back.
+    expect(row(page, "notify")).to_contain_text("Deleted with its data")
+    expect(row(page, "notify").get_by_role("switch")).to_have_count(0)
+    expect(restart_note(page)).to_be_visible()
+    row(page, "notify").get_by_role("button", name="Undo").click()
+    expect(row(page, "notify")).to_have_attribute("data-status", "running")
+    expect(restart_note(page)).to_have_count(0)
+    assert server.asked == ["DELETE /notify", "POST /notify/restore"]
+
+
+def test_one_that_failed_to_load_says_why_in_full_and_retries(
+    page: Any, site: Site, server: Server
+) -> None:
+    why = "load: RuntimeError: " + "a long reason that must not be cut " * 5
+    server.rows = [_row("broken", "error", error=why.strip())]
+    opened(page, site)
+    reason = row(page, "broken").locator(".lv-ext-reason")
+    expect(reason).to_have_text(why.strip())
+    assert reason.evaluate("el => el.scrollWidth <= el.clientWidth")
+    # Nothing waits, so only another process is the restarted one.
+    expect(restart_note(page)).to_have_count(0)
+    row(page, "broken").get_by_role("button", name="Restart to retry").click()
+    restarting(page)
+    page.wait_for_timeout(1200)  # the old process, still answering
+    restarting(page)
+    server.rows, server.boot = [_row("broken")], "two"
+    expect(row(page, "broken")).to_have_attribute("data-status", "running")
+
+
+def test_the_controls_fit_a_phone(page: Any, site: Site, server: Server) -> None:
+    server.latest = {"notify": "0.2.0"}
+    opened(page, site)
+    page.set_viewport_size({"width": 390, "height": 844})
+    notify = row(page, "notify")
+    expect(notify.locator(".lv-ext-update")).to_be_visible()
+    name = notify.locator(".lv-ext-newer").bounding_box()
+    update = notify.locator(".lv-ext-update").bounding_box()
+    box = notify.bounding_box()
+    assert update["y"] >= name["y"] + name["height"], "Update covers the version"
+    assert update["x"] >= box["x"]
+    assert notify.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+
+# --------------------------------------------------------- install and update -
+
+
+def test_a_newer_release_is_updated_to_from_the_row(
+    page: Any, site: Site, server: Server
+) -> None:
+    server.latest = {"notify": "0.2.0"}
+    opened(page, site)
     notify = row(page, "notify")
     expect(notify.locator(".lv-ext-newer")).to_have_text("→ 0.2.0")
-    expect(row(page, "no-page").locator(".lv-ext-newer")).to_have_count(0)
     expect(row(page, "no-page").locator(".lv-ext-update")).to_have_count(0)
     notify.locator(".lv-ext-update").click()
-    # Updated: the row holds that version and waits for the restart.
+    expect(notify.locator(".lv-ext-doing")).to_have_text("Updating…")
+    server.rows[0] = _row("notify", "pending", version="0.2.0")
+    server.end()
     expect(notify).to_have_attribute("data-status", "pending")
     expect(notify.locator(".lv-ext-newer")).to_have_count(0)
     expect(notify.locator(".lv-ext-update")).to_have_count(0)
 
 
-def test_a_row_says_what_it_is_and_official_ones_install_from_their_folder(
-    page: Any, site: Site
+def test_installs_wait_their_turn_and_any_can_be_cancelled(
+    page: Any, site: Site, server: Server
 ) -> None:
-    asked: list[str] = []
+    opened(page, site)
+    install(page, "todos")
+    install(page, "snake")  # while todos installs
+    source = "git+https://git.example.com/team/ext.git"
+    install_from(page, source)
+    typed = pane(page).locator(f'[data-source="{source}"]')
+    expect(offered(page, "todos").locator(".lv-ext-doing")).to_have_text("Installing…")
+    for waiting in (offered(page, "snake"), typed):
+        expect(waiting.locator(".lv-ext-doing")).to_have_text("Waiting…")
+    expect(typed).to_be_in_viewport()
+    assert server.asked == ["POST "]  # one at a time
+    # Everything else stays usable meanwhile; the restart waits.
+    expect(row(page, "no-page").get_by_role("switch")).to_be_enabled()
+    row(page, "no-page").get_by_role("switch").click()
+    expect(restart_note(page).get_by_role("button")).to_be_disabled()
 
-    def resolve(route: Any) -> None:
-        asked.append(route.request.post_data_json["source"])
-        route.fulfill(json={"source": asked[-1]})
-
-    page.route("**/api/extensions/resolve", resolve)
-    load(page, site.url)
-    open_settings(page, "Extensions")
-    meta = row(page, "notify").locator(".lv-model-row-meta")
-    # An official one says it as the catalog does, not as its package.
-    expect(meta).to_have_text("Phone notifications")
-    expect(meta).to_have_attribute("title", "gh")  # where it came from, on hover
-    # Without a description, the source as before.
-    expect(row(page, "no-page").locator(".lv-model-row-meta")).to_have_text("gh")
-
-    official = pane(page).locator(".lv-ext-official [data-official]")
-    # The catalog's, less what is installed (notify), in its order.
-    expect(official).to_have_count(2)
-    assert official.evaluate_all("rows => rows.map(r => r.dataset.official)") == [
-        "todos",
-        "snake",
-    ]
-    todos = official.first
-    expect(todos).to_contain_text("To-dos on one page")
-    todos.get_by_role("button", name="Install").click()
-    # The same confirmation as a typed source, before anything is downloaded.
-    expect(page.get_by_text(FOLDER.format("todos"))).to_be_visible()
-    assert asked == [FOLDER.format("todos")]
+    # One that waits just goes; the one that runs is stopped, and the next begins.
+    offered(page, "snake").get_by_role("button", name="Cancel").click()
+    expect(offered(page, "snake").get_by_role("button", name="Install")).to_be_visible()
+    assert "POST /cancel" not in server.asked
+    offered(page, "todos").get_by_role("button", name="Cancel").click()
+    expect(offered(page, "todos").get_by_role("button", name="Install")).to_be_visible()
+    expect(typed.locator(".lv-ext-doing")).to_have_text("Installing…")
+    assert server.job is not None and server.job["target"] == source
+    expect(pane(page).locator(".lv-ext-why")).to_have_count(0)  # no failure
 
 
-def test_installs_wait_their_turn_and_the_rest_stays_usable(
-    page: Any, site: Site
+def test_an_install_goes_on_through_a_reload_and_a_closed_settings(
+    page: Any, site: Site, server: Server
 ) -> None:
-    page.route(
-        "**/api/extensions/resolve",
-        lambda r: r.fulfill(json={"source": r.request.post_data_json["source"]}),
-    )
-    held: list[Any] = []  # the installs the server is "running"
-
-    def install(route: Any) -> None:
-        if route.request.method != "POST":
-            return route.fulfill(json=ROWS)
-        held.append(route)
-
-    page.route("**/api/extensions", install)
-    load(page, site.url)
-    open_settings(page, "Extensions")
-    official = pane(page).locator(".lv-ext-official")
-
-    def ask(ext: str) -> None:
-        official.locator(f'[data-official="{ext}"]').get_by_role(
-            "button", name="Install"
-        ).click()
-        confirm = page.locator("dialog.lv-custom-dialog .lv-dialog-actions")
-        confirm.get_by_role("button", name="Install").click()
-
-    ask("todos")
-    ask("snake")  # while todos installs
-    todos = official.locator('[data-official="todos"]')
-    snake = official.locator('[data-official="snake"]')
-    expect(todos.locator(".lv-ext-doing")).to_have_text("Installing…")
-    expect(snake.locator(".lv-ext-doing")).to_have_text("Waiting…")
-    expect(snake.locator(".lv-ext-waiting")).to_have_count(1)
-    # One at a time: snake's request waits for todos' answer.
-    page.wait_for_timeout(300)
-    assert len(held) == 1
-    # Everything else stays usable meanwhile.
-    expect(row(page, "no-page").locator(".lv-ext-more")).to_be_enabled()
-    expect(pane(page).locator(".lv-ext-add input")).to_be_enabled()
-    expect(
-        restart_note(page).get_by_role("button")
-    ).to_be_disabled()  # not while pip writes
-
-    # Snake's turn: its request goes once todos' answer is in.
-    with page.expect_request(
-        lambda r: r.method == "POST" and "snake" in r.url + (r.post_data or "")
-    ):
-        held[0].fulfill(status=201, json=_row("todos", "pending"))
-    expect(snake.locator(".lv-ext-doing")).to_have_text("Installing…")
-    expect(todos.locator(".lv-ext-doing")).to_have_count(0)
-    assert [r.request.post_data_json["source"] for r in held] == [
-        FOLDER.format("todos"),
-        FOLDER.format("snake"),
-    ]
-    held[1].fulfill(status=201, json=_row("snake", "pending"))
-    expect(snake.locator(".lv-ext-doing")).to_have_count(0)
+    opened(page, site)
+    install(page, "todos")
+    expect(offered(page, "todos").locator(".lv-ext-doing")).to_be_visible()
+    opened(page, site)
+    expect(offered(page, "todos").locator(".lv-ext-doing")).to_have_text("Installing…")
+    page.keyboard.press("Escape")
+    expect(dialog(page)).to_have_count(0)
+    server.rows.append(_row("todos", "pending"))
+    server.end()
+    expect(page.locator(".lv-toast")).to_contain_text("Extension installed")
+    # What waits is said beside Settings too, and is one click away.
+    tag(page).click()
+    expect(row(page, "todos")).to_have_attribute("data-status", "pending")
 
 
-LOADED = [_row("notify"), _row("no-page"), _row("later")]
+def test_a_failure_stays_on_its_row_until_retried_or_dismissed(
+    page: Any, site: Site, server: Server
+) -> None:
+    opened(page, site)
+    install(page, "snake")
+    expect(offered(page, "snake").locator(".lv-ext-doing")).to_be_visible()
+    server.end("failed", "network", "the install failed:\nfatal: unable to access")
+    why = offered(page, "snake").locator(".lv-ext-why")
+    expect(why).to_contain_text("Couldn't reach the source")
+    expect(why.locator("pre")).to_be_hidden()
+    why.get_by_text("Details").click()
+    expect(why.locator("pre")).to_contain_text("fatal: unable to access")
+    # Agreed to already: Retry asks nothing again.
+    offered(page, "snake").get_by_role("button", name="Retry").click()
+    expect(offered(page, "snake").locator(".lv-ext-doing")).to_be_visible()
+    expect(why).to_have_count(0)
+
+    # With Settings closed it is said, and leads to why.
+    page.keyboard.press("Escape")
+    server.end("failed", "auth", "the install failed:\n401")
+    toast = page.locator(".lv-toast-error")
+    expect(toast).to_contain_text("Couldn't install the extension")
+    toast.get_by_role("button", name="Details").click()
+    expect(why).to_contain_text("asks for a login")
+    why.get_by_role("button", name="Dismiss").click()
+    expect(why).to_have_count(0)
+    expect(offered(page, "snake").get_by_role("button", name="Install")).to_be_visible()
+    # The server still lists it as its last job; dismissed, it stays away.
+    opened(page, site)
+    expect(offered(page, "snake")).to_be_visible()
+    expect(why).to_have_count(0)
 
 
-def restart_note(page: Any) -> Any:
-    return pane(page).locator(".lv-ext-restart")
+def test_a_failed_update_is_retried_from_its_row(
+    page: Any, site: Site, server: Server
+) -> None:
+    opened(page, site)
+    notify = row(page, "notify")
+    notify.get_by_label("More actions").click()
+    page.get_by_role("menuitem", name="Update").click()
+    expect(notify.locator(".lv-ext-doing")).to_have_text("Updating…")
+    server.end("failed", "network", "the install failed:\nfatal: unable to access")
+    expect(notify.locator(".lv-ext-why")).to_contain_text("Couldn't reach the source")
+    notify.get_by_role("button", name="Retry").click()
+    expect(notify.locator(".lv-ext-doing")).to_have_text("Updating…")
+    assert server.asked == ["POST /notify/update"] * 2
 
 
-def restarting(page: Any) -> None:
-    expect(restart_note(page).locator("span")).to_have_text("Restarting…")
-    expect(restart_note(page).get_by_role("button")).to_be_hidden()
+# ---------------------------------------------------------------- the restart -
 
 
 def test_restart_now_waits_for_the_server_then_reopens_the_tab(
-    page: Any, site: Site
+    page: Any, site: Site, server: Server
 ) -> None:
-    rows = {"now": ROWS}
-    page.route("**/api/extensions", lambda r: r.fulfill(json=rows["now"]))
-    page.route("**/api/extensions/restart", lambda r: r.fulfill(status=202, body=""))
-    asked = writes_to(page, "/api/extensions/restart")
-    load(page, site.url)
-    open_settings(page, "Extensions")
+    server.rows.append(_row("later", "pending"))
+    opened(page, site)
     expect(restart_note(page)).to_contain_text("Restart lovia web to apply")
+    expect(tag(page)).to_have_count(1)
 
     restart_note(page).get_by_role("button", name="Restart now").click()
-    # Nothing runs: no question. The old process still answers, with what waits.
+    # Nothing runs: no question. The old process still answers.
     restarting(page)
-    expect(pane(page).get_by_role("button", name="Add")).to_be_disabled()
+    expect(pane(page).locator(".lv-ext-add button")).to_be_disabled()
     expect(row(page, "notify").get_by_label("More actions")).to_be_disabled()
-    assert len(asked) == 1
+    expect(row(page, "notify").get_by_role("switch")).to_be_disabled()
+    assert server.asked == ["POST /restart"]
 
-    rows["now"] = LOADED  # the new one has loaded it
+    server.rows[-1], server.boot = _row("later"), "two"
     # The page reloads itself, and comes back to where the click was.
     expect(row(page, "later")).to_have_attribute("data-status", "running")
     wait_ready(page)
@@ -264,13 +452,14 @@ def test_restart_now_waits_for_the_server_then_reopens_the_tab(
         "aria-selected", "true"
     )
     expect(restart_note(page)).to_have_count(0)
+    expect(tag(page)).to_have_count(0)
 
     load(page, site.url)  # once: a later reload opens nothing
     expect(dialog(page)).to_have_count(0)
 
 
 def test_a_server_that_cannot_restart_offers_no_restart_now(
-    page: Any, site: Site
+    page: Any, site: Site, server: Server
 ) -> None:
     # An app that mounts extensions in code (default_app): its owner restarts it.
     def info(route: Any) -> None:
@@ -279,21 +468,21 @@ def test_a_server_that_cannot_restart_offers_no_restart_now(
         route.fulfill(json=body)
 
     page.route("**/api/info", info)
-    page.route("**/api/extensions", lambda r: r.fulfill(json=ROWS))
-    load(page, site.url)
-    open_settings(page, "Extensions")
+    server.rows = [_row("later", "pending"), _row("broken", "error", error="boom")]
+    opened(page, site)
     expect(restart_note(page)).to_have_text("Restart the server to apply")
     expect(restart_note(page).get_by_role("button")).to_have_count(0)
+    expect(row(page, "broken").locator(".lv-ext-retry")).to_have_count(0)
 
 
-def test_restart_asks_first_while_chats_run(page: Any, site: Site) -> None:
+def test_restart_asks_first_while_chats_run(
+    page: Any, site: Site, server: Server
+) -> None:
     def run(status: str) -> dict[str, Any]:
         return {"session_id": status, "run_id": status, "status": status}
 
-    asked = writes_to(page, "/api/extensions/restart")
-    page.route("**/api/extensions/restart", lambda r: r.fulfill(status=202, body=""))
-    load(page, site.url)
-    open_settings(page, "Extensions")
+    server.rows.append(_row("later", "pending"))
+    opened(page, site)
     # One suspended on a card is not cut short: it is not counted.
     page.route(
         at("/api/runs"), lambda r: r.fulfill(json=[run("running"), run("waiting")])
@@ -304,60 +493,59 @@ def test_restart_asks_first_while_chats_run(page: Any, site: Site) -> None:
     )
     ask.get_by_role("button", name="Cancel").click()
     expect(restart_note(page).get_by_role("button", name="Restart now")).to_be_enabled()
-    assert asked == []
+    assert server.asked == []
 
     restart_note(page).get_by_role("button", name="Restart now").click()
     ask.get_by_role("button", name="Restart now").click()
     restarting(page)
-    assert len(asked) == 1
+    assert server.asked == ["POST /restart"]
 
 
-def test_a_server_that_never_comes_back_is_said(page: Any, site: Site) -> None:
+def test_a_server_that_never_comes_back_is_said(
+    page: Any, site: Site, server: Server
+) -> None:
+    server.rows.append(_row("later", "pending"))
     page.clock.install()
-    load(page, site.url)
-    open_settings(page, "Extensions")
-    page.route("**/api/extensions/restart", lambda r: r.fulfill(status=202, body=""))
+    opened(page, site)
     restart_note(page).get_by_role("button", name="Restart now").click()
     restarting(page)
-    page.route("**/api/extensions", lambda r: r.abort())
+    server.down = True
     page.clock.fast_forward(61_000)
     expect(restart_note(page)).to_contain_text("lovia web didn't come back")
     expect(restart_note(page)).to_contain_text("lovia web --no-extensions")
     expect(restart_note(page).get_by_role("button")).to_have_count(0)
 
 
+# ------------------------------------------------- the catalog, and no manager -
+
+
 def test_without_the_catalog_there_is_no_official_section(
-    page: Any, site: Site
+    page: Any, site: Site, server: Server
 ) -> None:
-    page.route("**/api/extensions/official", lambda r: r.fulfill(json=[]))
-    load(page, site.url)
-    open_settings(page, "Extensions")
+    server.official = []
+    opened(page, site)
     expect(row(page, "notify")).to_be_visible()
     expect(pane(page).get_by_text("Official extensions")).to_have_count(0)
 
 
-def test_a_catalog_that_comes_late_still_shows(page: Any, site: Site) -> None:
-    answers = [[], CATALOG]  # the server's first fetch timed out, its next didn't
-    page.route(
-        "**/api/extensions/official",
-        lambda r: r.fulfill(json=answers.pop(0) if answers else CATALOG),
-    )
-    load(page, site.url)
-    open_settings(page, "Extensions")
+def test_a_catalog_that_comes_late_still_shows(
+    page: Any, site: Site, server: Server
+) -> None:
+    server.official = []  # the server's first fetch timed out, its next didn't
+    opened(page, site)
     expect(row(page, "notify")).to_be_visible()
-    expect(pane(page).locator('[data-official="todos"]')).to_be_visible(timeout=8000)
+    server.official = CATALOG
+    expect(offered(page, "todos")).to_be_visible(timeout=8000)
 
 
 def test_a_server_running_one_from_source_offers_no_management(
-    page: Any, site: Site
+    page: Any, site: Site, server: Server
 ) -> None:
     # lovia web --dev-extension: its one row, and the catalog never fetched.
-    dev = {**_row("notes"), "source": "/src/notes", "from_source": True}
-    page.route("**/api/extensions", lambda r: r.fulfill(json=[dev]))
-    load(page, site.url)
-    open_settings(page, "Extensions")
+    server.rows = [_row("notes", source="/src/notes", from_source=True)]
+    opened(page, site)
     expect(row(page, "notes")).to_have_attribute("data-status", "running")
     expect(pane(page).locator(".lv-ext-dev")).to_contain_text("--dev-extension")
     expect(pane(page).get_by_text("From source", exact=True)).to_be_visible()
-    for gone in (".lv-ext-add", ".lv-ext-official", ".lv-ext-more", ".lv-ext-restart"):
+    for gone in (".lv-ext-add", ".lv-ext-official", ".lv-ext-ctl button"):
         expect(pane(page).locator(gone)).to_have_count(0)

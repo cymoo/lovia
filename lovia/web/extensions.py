@@ -42,7 +42,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from importlib.metadata import Distribution, EntryPoint, distributions
@@ -67,6 +67,7 @@ from .. import __version__ as _lovia_version
 from ..agent import Agent
 from ..exceptions import UserError
 from ..providers import Provider, provider_from_string
+from ..workspace.local import _kill_process_group, _reap
 from ._events import follow
 from .api.routing import GuardedRoute, guard_first
 from .app import Lifespan
@@ -94,6 +95,9 @@ _META = "extension.json"
 # marked. A start deletes what is marked or no longer named, as far as it
 # can; a later one goes on.
 _REMOVED = ".removed"
+#: Marks one turned off: installed, updated and removed like any other, but
+#: not loaded. Beside ``extension.json``, which an update replaces.
+_DISABLED = ".disabled"
 #: What each ``site-<n>/`` is named from.
 _SITE = "site"
 #: Beside ``extensions/`` in a home: the data of each loaded from source.
@@ -107,7 +111,7 @@ _GITHUB = re.compile(
 )
 _ARCHIVES = (".zip", ".whl", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")
 
-Status = Literal["running", "error", "pending", "removed"]
+Status = Literal["running", "error", "pending", "removed", "disabled"]
 
 
 @dataclass(frozen=True)
@@ -241,6 +245,12 @@ class ExtensionInfo(BaseModel):
     """The package's own one line (``description`` in its pyproject)."""
     source: str
     status: Status
+    """``pending``: installed, updated, turned on or turned off since the
+    start. ``removed``: the next start deletes it."""
+    enabled: bool = True
+    """Turned off, it stays installed and is not loaded."""
+    restart: bool = False
+    """Whether a restart would change what runs."""
     error: str | None = None
     from_source: bool = False
     """Loaded from its project's source (``lovia web --dev-extension``):
@@ -256,11 +266,37 @@ class SourceOut(BaseModel):
     source: str
 
 
+class Job(BaseModel):
+    """The install or update under way, or how the last one ended."""
+
+    id: int
+    action: Literal["install", "update"]
+    target: str
+    """The source installed from, or the id updated."""
+    state: Literal["running", "done", "failed", "cancelled"] = "running"
+    code: str | None = None
+    """Why it failed, where it is one of the common reasons: ``auth``,
+    ``network``, ``not_found``, ``timeout``, ``installed``, ``not_extension``;
+    ``failed`` is any other the installer gave."""
+    message: str = ""
+
+
+class Listing(BaseModel):
+    """``GET /api/extensions``."""
+
+    boot: str
+    """This process's own: another one means the server has restarted."""
+    job: Job | None
+    extensions: list[ExtensionInfo]
+
+
 class Official(BaseModel):
     """An official extension, as lovia-extensions' ``catalog.json`` lists it."""
 
     id: str
     source: str
+    name: dict[str, str] = {}
+    """What to call it in each language; its id where there is none."""
     description: dict[str, str] = {}
     """A line in each language it has, by code (``en``, ``zh``)."""
 
@@ -402,26 +438,75 @@ def _pip_index() -> list[str]:
 _UV_INDEX = ("DEFAULT_INDEX", "INDEX", "INDEX_URL", "EXTRA_INDEX_URL")
 
 
+def _installer_env() -> dict[str, str]:
+    """The environment, with the git an installer runs told that nobody is
+    there to answer it, and to give up on a server gone silent (its keepalive
+    while it packs a large repository is already over 1 byte/s). What the
+    user has set wins."""
+    quiet = {
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_HTTP_LOW_SPEED_LIMIT": "1",
+        "GIT_HTTP_LOW_SPEED_TIME": "60",
+    }
+    return {**quiet, **os.environ}
+
+
 async def _run(command: list[str], *, cwd: Path | None = None) -> None:
+    """Run the installer to its end. Timed out or cancelled, it is killed with
+    everything it started: a git it left behind would go on, holding locks
+    the next install waits for."""
     proc = await asyncio.create_subprocess_exec(
         *command,
         cwd=cwd,
+        env=_installer_env(),
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
+        # A group to kill as one; and no terminal, where ssh would ask for a
+        # password or a host key and wait for ever.
+        start_new_session=True,
     )
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), _TIMEOUT)
-    except asyncio.TimeoutError:
-        raise UserError(
-            f"the install took over {_TIMEOUT / 60:.0f} minutes and was stopped"
-        ) from None
-    finally:
-        if proc.returncode is None:
-            proc.kill()
+    except BaseException as exc:
+        _kill_process_group(proc)
+        await _reap(proc)
+        if isinstance(exc, asyncio.TimeoutError):
+            raise UserError(
+                f"the install took over {_TIMEOUT / 60:.0f} minutes and was stopped",
+                code="timeout",
+            ) from None
+        raise
     if proc.returncode:
-        tail = out.decode("utf-8", "replace").strip().splitlines()[-8:]
-        raise UserError("the install failed:\n" + "\n".join(tail))
+        said = out.decode("utf-8", "replace").strip()
+        raise UserError(
+            "the install failed:\n" + "\n".join(said.splitlines()[-8:]),
+            code=_why(said),
+        )
+
+
+# What pip, uv and the git they run print, by what it means to the user; the
+# first that matches, so a login refused isn't taken for an unreachable host.
+_WHY = {
+    "auth": r"could not read (?:username|password)|authentication failed"
+    r"|permission denied \(|host key verification failed"
+    r"|(?:returned error: |http error |client error \()40[13]\b",
+    "network": r"could not resolve|failed to connect|couldn't connect"
+    r"|connection (?:refused|reset|timed out|broken)|error sending request"
+    r"|max retries exceeded|unable to access|operation too slow|timed out",
+    "not_found": r"not found in the package registry|no matching distribution"
+    r"|repository .*not found|(?:http error |client error \()404\b",
+}
+
+
+def _why(output: str) -> str:
+    """The code of a failed install: what the page says in its own words,
+    with ``output``'s last lines for the rest."""
+    text = re.sub(r"[\s│]+", " ", output)  # uv wraps its lines
+    for code, pattern in _WHY.items():
+        if re.search(pattern, text, re.IGNORECASE):
+            return code
+    return "failed"
 
 
 # --------------------------------------------------------------- the disk -
@@ -687,8 +772,9 @@ def _delete(directory: Path) -> None:
         shutil.rmtree(directory, ignore_errors=True)
 
 
-def _installed(root: Path) -> dict[str, Path]:
-    """The extensions on disk, by id, in load order."""
+def _installed(root: Path, *, removed: bool = False) -> dict[str, Path]:
+    """The extensions on disk, by id, in load order; or the ``removed``
+    ones, which the next start deletes."""
     if not root.is_dir():
         return {}
     return {
@@ -697,7 +783,7 @@ def _installed(root: Path) -> dict[str, Path]:
         if d.is_dir()
         and _ID.fullmatch(d.name)
         and not d.name.startswith("lovia")
-        and not (d / _REMOVED).exists()
+        and (d / _REMOVED).exists() is removed
     }
 
 
@@ -763,8 +849,12 @@ class Extensions:
         # Deployment.workspace_lock() of the server: none is installed or
         # updated under --readonly or --no-workspace.
         self.lock: str | None = None
-        # One install, update or removal at a time.
-        self._busy = asyncio.Lock()
+        self._boot = os.urandom(6).hex()
+        # The ids removed by this process.
+        self._gone: set[str] = set()
+        # One install or update at a time: the last begun, and its task.
+        self._job: Job | None = None
+        self._work: asyncio.Task[str] | None = None
         # The last catalog fetched, and when (time.monotonic()).
         self._official: tuple[float, list[Official]] | None = None
         # PyPI's latest release of each package asked about, and when.
@@ -773,9 +863,9 @@ class Extensions:
     # --------------------------------------------------------------- loading -
 
     def load(self) -> Extensions:
-        """Load every installed extension; one that fails is recorded and
-        skipped. Around that, deletes what was removed, what an update
-        replaced and what an interrupted install left."""
+        """Load every installed extension that is turned on; one that fails
+        is recorded and skipped. Around that, deletes what was removed, what
+        an update replaced and what an interrupted install left."""
         if self.root.is_dir():
             for entry in self.root.iterdir():
                 if entry.name.startswith("."):
@@ -783,7 +873,8 @@ class Extensions:
                 elif (entry / _REMOVED).exists():
                     _delete(entry)
         for name, directory in _installed(self.root).items():
-            self.loaded[name] = self._load(name, directory)
+            if not (directory / _DISABLED).exists():
+                self.loaded[name] = self._load(name, directory)
             _prune(directory, _site(directory, _meta(directory)))
         return self
 
@@ -944,6 +1035,7 @@ class Extensions:
             for item, extension in self._running():
                 if extension.lifespan is not None:
                     await stack.enter_async_context(_contained(item, extension, app))
+            stack.push_async_callback(self._cancel)  # first to go
             yield
 
     def _customize(self) -> Customize | None:
@@ -985,6 +1077,7 @@ class Extensions:
         guard = [Depends(check)]
         self._deps = deps = app.state.deps
         deps.restart = self._restart is not None
+        deps.extensions = True
         if deps.config_runtime is not None:
             self.lock = deps.config_runtime.deployment.workspace_lock()
         routed: set[str] = set()
@@ -1010,9 +1103,9 @@ class Extensions:
     def _router(self) -> APIRouter:
         router = APIRouter(prefix="/api/extensions", route_class=GuardedRoute)
 
-        @router.get("", response_model=list[ExtensionInfo])
-        async def list_extensions() -> list[ExtensionInfo]:
-            return self.list()
+        @router.get("", response_model=Listing)
+        async def list_extensions() -> Listing:
+            return Listing(boot=self._boot, job=self._job, extensions=self.list())
 
         @router.get("/official", response_model=list[Official])
         async def official() -> list[Official]:
@@ -1030,24 +1123,49 @@ class Extensions:
             except UserError as exc:
                 raise WebError.from_exc(400, "invalid_request", exc) from exc
 
-        @router.post("", response_model=ExtensionInfo, status_code=201)
-        async def install(body: SourceIn) -> ExtensionInfo:
+        @router.post("", response_model=Job, status_code=202)
+        async def install(body: SourceIn) -> Job:
             self._managed()
             self._unlocked()
-            return self._info(await self._changing(self.install(body.source)))
+            return self._begin("install", body.source, self.install)
 
-        @router.post("/{name}/update", response_model=ExtensionInfo)
-        async def update(name: str) -> ExtensionInfo:
+        @router.post("/{name}/update", response_model=Job, status_code=202)
+        async def update(name: str) -> Job:
             self._managed()
             self._known(name)
             self._unlocked()
-            return self._info(await self._changing(self.update(name)))
+            return self._begin("update", name, self.update)
 
-        @router.delete("/{name}", status_code=204)
-        async def remove(name: str) -> None:
+        @router.post("/cancel", status_code=204)
+        async def cancel(job: int) -> None:
+            # By id: a page may still show one that has since ended.
+            if self._job is not None and self._job.id == job:
+                await self._cancel()
+
+        # These only mark the directory: no turn to wait for.
+        @router.post("/{name}/enable", response_model=ExtensionInfo)
+        async def enable(name: str) -> ExtensionInfo:
             self._managed()
             self._known(name)
-            await self._changing(self.remove(name))
+            return self._mark(name, _DISABLED, False)
+
+        @router.post("/{name}/disable", response_model=ExtensionInfo)
+        async def disable(name: str) -> ExtensionInfo:
+            self._managed()
+            self._known(name)
+            return self._mark(name, _DISABLED, True)
+
+        @router.delete("/{name}", response_model=ExtensionInfo)
+        async def remove(name: str) -> ExtensionInfo:
+            self._managed()
+            self._known(name)
+            return self.remove(name)
+
+        @router.post("/{name}/restore", response_model=ExtensionInfo)
+        async def restore(name: str) -> ExtensionInfo:
+            self._managed()
+            self._known(name, removed=True)
+            return self._mark(name, _REMOVED, False)
 
         if (restart := self._restart) is not None:
 
@@ -1077,32 +1195,64 @@ class Extensions:
                 self.lock, "this server installs and updates no extension"
             )
 
-    def _known(self, name: str) -> None:
-        if name not in _installed(self.root):
+    def _known(self, name: str, *, removed: bool = False) -> None:
+        if name not in (self._removed() if removed else _installed(self.root)):
             raise WebError(
                 404, "extension_not_found", f"no extension {name!r} is installed"
             )
 
     def _idle(self) -> None:
-        if self._busy.locked():
+        if self._work is not None and not self._work.done():
             raise WebError(
                 409,
                 "extension_busy",
                 "another extension is being installed",
-                hint="wait for it to finish",
+                hint="wait for it to finish, or cancel it",
             )
 
-    async def _changing(self, change: Any) -> Any:
-        try:
-            self._idle()
-        except WebError:
-            change.close()
-            raise
-        async with self._busy:
-            try:
-                return await change
-            except UserError as exc:
-                raise WebError.from_exc(400, "invalid_request", exc) from exc
+    def _begin(
+        self,
+        action: Literal["install", "update"],
+        target: str,
+        change: Callable[[str], Coroutine[Any, Any, str]],
+    ) -> Job:
+        """Start ``change(target)`` in the background: no request, nor the
+        server's stop, waits for a download. What becomes of it is the job's
+        ``state``, kept until the next one begins."""
+        self._idle()
+        job = Job(id=self._job.id + 1 if self._job else 1, action=action, target=target)
+
+        def settle(work: asyncio.Task[str]) -> None:
+            if work.cancelled():
+                job.state = "cancelled"
+            elif (exc := work.exception()) is None:
+                job.state = "done"
+            else:
+                if not isinstance(exc, UserError):
+                    log.error("extension %s failed: %s", action, target, exc_info=exc)
+                job.state = "failed"
+                job.code = getattr(exc, "code", None)
+                job.message = str(exc)
+
+        self._job = job
+        self._work = asyncio.create_task(change(target))
+        self._work.add_done_callback(settle)
+        return job
+
+    async def _cancel(self) -> None:
+        """Stop the install or update under way, if any; nothing of it is kept."""
+        if self._work is not None:
+            self._work.cancel()
+            await asyncio.wait([self._work])
+
+    def _mark(self, name: str, mark: str, on: bool) -> ExtensionInfo:
+        """Put a mark on an extension's directory, or take it off."""
+        path = self.root / name / mark
+        if on:
+            path.touch()
+        else:
+            path.unlink(missing_ok=True)
+        return self._info(name)
 
     # ------------------------------------------------------------- listing -
 
@@ -1152,44 +1302,57 @@ class Extensions:
         return [self._info(name, on_disk) for name in sorted({*on_disk, *self.loaded})]
 
     def _disk(self) -> dict[str, Path]:
-        return {} if self._from_source else _installed(self.root)
+        if self._from_source:
+            return {}
+        return {**_installed(self.root), **self._removed()}
+
+    def _removed(self) -> dict[str, Path]:
+        """The ones removed since the start, whole until the next. Any other
+        with the mark is what a start could not delete all of."""
+        marked = _installed(self.root, removed=True)
+        return {name: d for name, d in marked.items() if name in self._gone}
 
     def _info(self, name: str, on_disk: dict[str, Path] | None = None) -> ExtensionInfo:
-        on_disk = self._disk() if on_disk is None else on_disk
+        directory = (self._disk() if on_disk is None else on_disk).get(name)
         item = self.loaded.get(name)
-        if name not in on_disk and not (item is not None and item.from_source):
-            assert item is not None
-            return ExtensionInfo(
-                id=name,
-                version=item.version,
-                description=item.description,
-                source=item.source,
-                status="removed",
-            )
-        meta = _meta(on_disk[name]) if name in on_disk else {}
-        # One from source has no install to compare: it is what runs.
+        if item is not None and item.from_source:
+            removed, enabled, meta = False, True, {}
+        else:
+            removed = directory is None or (directory / _REMOVED).exists()
+            enabled = directory is None or not (directory / _DISABLED).exists()
+            meta = _meta(directory) if directory is not None else {}
         if item is not None and (
-            item.from_source or meta.get("installed_at") == item.installed_at
+            item.from_source
+            or removed
+            or (enabled and meta.get("installed_at") == item.installed_at)
         ):
-            problem = item.problem()
+            problem = None if removed else item.problem()
             return ExtensionInfo(
                 id=name,
                 version=item.version,
                 description=item.description,
                 source=item.source,
-                status="error" if problem else "running",
+                status="removed" if removed else "error" if problem else "running",
+                enabled=enabled,
+                restart=removed,
                 error=problem,
                 from_source=item.from_source,
             )
-        # Installed or updated since the start: what the next start loads.
-        site = _site(on_disk[name], meta)
+        # What is on disk isn't what runs: installed, updated, turned on or
+        # off since the start — or off (or never loaded and removed) already,
+        # with nothing to restart for.
+        assert directory is not None
+        site = _site(directory, meta)
         found = _entry_points(site) if site is not None else []
+        pending = not removed and (enabled or item is not None)
         return ExtensionInfo(
             id=name,
             version=found[0][1] if found else "",
             description=found[0][2] if found else "",
             source=str(meta.get("source") or ""),
-            status="pending",
+            status="removed" if removed else "pending" if pending else "disabled",
+            enabled=enabled,
+            restart=pending,
         )
 
     # ---------------------------------------------- install, update, remove -
@@ -1224,6 +1387,7 @@ class Extensions:
                     "not a lovia extension: "
                     + ("it declares several" if names else "it declares none"),
                     hint=f'an extension has one entry point in the "{GROUP}" group',
+                    code="not_extension",
                 )
             _check_id(names[0])
             _check_dist(found[0][3])
@@ -1257,13 +1421,15 @@ class Extensions:
                 if name in self.loaded:
                     raise UserError(
                         f"{name} was removed but still runs until lovia web restarts",
-                        hint="restart lovia web, then install it again",
+                        hint="undo the removal, or restart lovia web and install "
+                        "it again",
                     )
                 _delete(target)
             if target.exists():
                 raise UserError(
                     f"{name} is already installed",
                     hint="update it, or remove it first",
+                    code="installed",
                 )
             (staging / "data").mkdir()
             os.replace(staging, target)
@@ -1292,14 +1458,11 @@ class Extensions:
             shutil.rmtree(staging, ignore_errors=True)
         return name
 
-    async def remove(self, name: str) -> str:
-        """Delete ``name``, its data included: now if this process never
-        loaded it, else at the next start."""
-        target = self.root / name
-        (target / _REMOVED).touch()
-        if name not in self.loaded:
-            _delete(target)
-        return name
+    def remove(self, name: str) -> ExtensionInfo:
+        """Mark ``name`` removed: the next start deletes it, its data
+        included, and until then the mark can be taken off."""
+        self._gone.add(name)
+        return self._mark(name, _REMOVED, True)
 
 
 @asynccontextmanager

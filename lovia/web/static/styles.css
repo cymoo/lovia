@@ -9414,9 +9414,13 @@ body > .lv-toast-container {
   color: var(--lv-danger);
   border: 1px solid var(--lv-danger-border);
 }
-/* Settings → Extensions (settings/extensions-pane-view.js). */
+/* Settings → Extensions (extensions/pane.js). */
 .lv-ext-add {
   margin-top: 0;
+}
+/* One tag fits beside Settings: what waits for a restart comes first. */
+.lv-sidebar-foot:has(.lv-ext-tag) .lv-update-tag:not(.lv-ext-tag) {
+  display: none;
 }
 .lv-ext-add + .lv-cfg-hint {
   margin-top: 6px;
@@ -9433,31 +9437,89 @@ body > .lv-toast-container {
   background: var(--lv-danger-soft);
   border-color: var(--lv-danger-border);
 }
-/* The installer's last lines, as it printed them. */
-.lv-ext-error {
+.lv-ext-typed {
+  margin-top: 12px;
+}
+/* A row opens nothing: its controls do. What went wrong is a line of its own
+   under them, at the row's full width. */
+.lv-ext-row,
+.lv-ext-row:hover {
+  flex-wrap: wrap;
+  cursor: default;
+  border-color: var(--lv-border);
+  box-shadow: none;
+}
+.lv-ext-row .lv-model-row-name {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.lv-ext-row .lv-badge {
+  flex: none;
+  white-space: nowrap;
+}
+.lv-ext-row.lv-off .lv-model-row-name > :not(.lv-badge),
+.lv-ext-row.lv-off:not([data-status='removed']) .lv-model-row-meta {
+  opacity: 0.6;
+}
+.lv-ext-ctl {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .lv-ext-row .lv-model-row-info {
+    flex-basis: 180px; /* less than this left beside them: the controls wrap */
+  }
+  .lv-ext-row .lv-ext-ctl {
+    margin-left: auto;
+  }
+}
+/* Why a change failed, and the installer's last lines behind Details. */
+.lv-ext-why {
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.lv-ext-why-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--lv-danger);
+  overflow-wrap: anywhere;
+}
+.lv-ext-dismiss {
+  flex: none;
+  margin-block: -7px; /* its center on the first line's */
+}
+.lv-ext-why summary {
+  width: fit-content;
+  color: var(--lv-muted);
+  cursor: pointer;
+}
+.lv-ext-why pre,
+.lv-ext-reason {
   font-family: var(--lv-mono);
   font-size: 11.5px;
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 180px;
   overflow-y: auto;
 }
-.lv-ext-list {
-  margin-top: 16px;
+.lv-ext-why pre {
+  margin: 6px 0 0;
+  padding: 8px 11px;
+  background: var(--lv-surface-2);
+  border-radius: var(--lv-radius-sm);
 }
-.lv-ext-heading + .lv-ext-list {
-  margin-top: 0;
-}
-/* A row opens nothing: its actions are the menu's. */
-.lv-ext-row,
-.lv-ext-row:hover {
-  cursor: default;
-  border-color: var(--lv-border);
-  box-shadow: none;
-}
-.lv-ext-row .lv-badge {
-  flex: none;
-  white-space: nowrap;
+/* Where a typed install comes from: read whole, it is all the row says. */
+.lv-ext-from {
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 /* A change under way, or waiting its turn (its spinner still). */
 .lv-ext-doing {
@@ -9491,13 +9553,20 @@ body > .lv-toast-container {
 .lv-ext-newer {
   color: var(--lv-accent-text);
 }
+/* Why it failed to load. */
 .lv-ext-reason {
+  flex-basis: 100%;
+  min-width: 0;
   color: var(--lv-danger);
 }
 /* What it is, in words: not a path. */
 .lv-model-row-meta.lv-ext-about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-family: inherit;
   font-size: 12.5px;
+  white-space: normal;
 }
 .lv-dialog-body .lv-ext-ask {
   font-weight: 600;

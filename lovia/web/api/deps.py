@@ -148,6 +148,8 @@ class RouterDeps:
     # Whether a newer lovia is out (update.py); set by the ``lovia web`` CLI
     # only — an embedder's lock file decides its version.
     update: "UpdateCheck | None" = None
+    # /api/extensions is served: set by Extensions.mount.
+    extensions: bool = False
     # The server can start itself again (POST /api/extensions/restart): set
     # by Extensions.mount where ``lovia web`` gave it the way to.
     restart: bool = False

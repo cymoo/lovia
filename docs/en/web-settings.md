@@ -403,7 +403,8 @@ Extensions** installs one from any of these:
 | A folder of one, as the browser shows it | `https://github.com/owner/repo/tree/main/extensions/notes` |
 | A PyPI name | `lovia-telegram` |
 | A path on the machine `lovia web` runs on | a project folder, a `.zip` / `.tar.gz`, a `.whl` |
-| Anything else pip takes as one requirement | `git+ssh://git@github.com/owner/private.git` |
+| A repository on any other git server, or a private one | `git+https://git.example.com/team/notes.git`, `git+ssh://git@github.com/owner/private.git` |
+| Anything else pip takes as one requirement | `https://example.com/notes-0.1.0-py3-none-any.whl` |
 
 Below the installed ones, **Official extensions** lists those from
 [lovia-extensions](https://github.com/cymoo/lovia-extensions) not installed
@@ -414,17 +415,26 @@ when the tab opens (through lovia's proxy settings) and keeps for a day;
 where GitHub can't be reached, the section is left out. Each entry installs
 from PyPI, by its package's name. An installed row says what it is — an official one in the
 catalog's words, in the page's language; any other in its package's one-line
-`description` — and where it came from on hover. Installs, updates and
-removals asked for together run one after another: the row at work shows a
-spinner, the ones waiting their turn say so, and the rest of the tab stays in
-use.
+`description` — and where it came from on hover.
+
+Installs and updates run in the background, one after another, each with
+**Cancel**: you can close Settings meanwhile. Reloading the page keeps the
+one at work, not the ones waiting their turn. One that fails says why on its
+row, with the installer's own output under **Details** and **Retry** beside
+it. A git server that asks for a password isn't answered — sign in to it with
+git on that machine first (a credential helper, or an SSH key) — and an http
+one that stops sending for a minute is given up on.
 
 - **It runs as lovia itself.** An extension can read your files, API keys
   and chats; there is no sandbox. The confirmation before the download shows
   exactly what will be installed — install only from sources you trust.
-- **Restart to apply.** Installing, updating and removing change the disk
-  only; the next start of `lovia web` loads, swaps in or drops it. **Restart
-  now**, on the note that says so, has the server start again from the
+- **The switch turns one off.** It stays installed, with its data, and isn't
+  loaded. **Remove** deletes it with its data, at the next start: until then
+  the row offers **Undo**.
+- **Restart to apply.** Installing, updating, turning on or off and removing
+  change the disk only; the next start of `lovia web` loads, swaps in or
+  drops it. A **Restart** tag beside Settings says one is due. **Restart
+  now**, in the tab, has the server start again from the
   command it was started with (the same process on macOS and Linux) and
   reloads the page when it is back; chats that are running pause and continue
   after, background tasks stop. A server that doesn't come back says why in
@@ -449,13 +459,14 @@ use.
   `lovia web` was started with reach it. uv ignores pip's, so
   `PIP_INDEX_URL` and `PIP_EXTRA_INDEX_URL` are passed on to it, unless a
   `UV_*` index variable is set; a mirror set only in `pip.conf` isn't.
-- **One that fails is skipped.** A row says why; the rest of the server, and
-  the other extensions, start as usual. `lovia web --no-extensions` loads
+- **One that fails to load is skipped.** Its row says why, with **Restart to
+  retry**; the rest of the server, and the other extensions, start as usual.
+  Turn it off to leave it out. `lovia web --no-extensions` loads
   none and offers none to install.
 - Anyone who can change Settings can install one: on loopback with no token,
   this machine's own pages; otherwise whoever holds the token. A server
   started with `--readonly` or `--no-workspace` installs and updates none;
-  the ones already there still run, and can be removed.
+  the ones already there still run, and can be turned off, on or removed.
 
 **Writing one** — from `lovia web init-extension` to a wheel, with its
 tests: [Writing an extension](web-writing-extensions.md).

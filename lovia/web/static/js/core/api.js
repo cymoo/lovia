@@ -1,6 +1,7 @@
 // api.js — a thin client for the lovia web API.
 //
-// This is the single place the bundled UI talks to the server, and it doubles
+// This is where the bundled UI talks to the server (Settings → Extensions
+// alone has its own, extensions/api.js, on `request` below), and it doubles
 // as a reference implementation: import `api` (and `readSSE` for streaming) to
 // build your own front-end against the same endpoints. Every method returns a
 // Promise; `streamChat`/`reconnect` resolve to the raw `Response` so the caller
@@ -631,46 +632,6 @@ export const api = {
     }).then(_json),
   // Per-directory discovery report (live filesystem scan) for the pane.
   getSkills: () => request('/api/config/skills').then(_json),
-  // Settings → Extensions (experimental; `lovia web` alone). The list is
-  // [{ id, version, source, status, error }], or null where the server has
-  // no extensions (404). Every change waits for the server's restart.
-  listExtensions: () =>
-    request('/api/extensions').then((res) => (res.status === 404 ? null : _json(res))),
-  // [{ id, source, description: { en, zh, … } }]: lovia-extensions' catalog,
-  // as the server last fetched it; [] when it can't be reached.
-  officialExtensions: () => request('/api/extensions/official').then(_json),
-  // { id: version }: the newer release PyPI has of each extension installed
-  // from there, as the server last asked.
-  extensionUpdates: () => request('/api/extensions/updates').then(_json),
-  // { source }: what the installer would be given — shown before installing.
-  /** @param {string} source */
-  resolveExtension: (source) =>
-    request('/api/extensions/resolve', {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ source }),
-    }).then(_json),
-  /** @param {string} source */
-  installExtension: (source) =>
-    request('/api/extensions', {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ source }),
-    }).then(_json),
-  /** @param {string} id */
-  updateExtension: (id) =>
-    request(`/api/extensions/${encodeURIComponent(id)}/update`, { method: 'POST' }).then(_json),
-  /** @param {string} id */
-  removeExtension: async (id) => {
-    const res = await request(`/api/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (!res.ok) throw await apiError(res);
-  },
-  // The server stops as on Ctrl+C and starts again from its own command
-  // line: read the list until nothing in it waits.
-  restartExtensions: async () => {
-    const res = await request('/api/extensions/restart', { method: 'POST' });
-    if (!res.ok) throw await apiError(res);
-  },
   // Settings → MCP. `document` is the pasted mcpServers JSON (parsed); env
   // and header values come back masked, and a mask sent back unchanged keeps
   // what is stored. Each write resolves to the whole (masked) config. With

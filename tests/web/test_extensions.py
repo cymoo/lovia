@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -29,7 +30,6 @@ from lovia.exceptions import UserError  # noqa: E402
 from lovia.web import __main__ as cli  # noqa: E402
 from lovia.web import extensions as ext  # noqa: E402
 from lovia.web.config import models as models_module  # noqa: E402
-from lovia.web.errors import WebError  # noqa: E402
 from lovia.workspace import WorkspacePolicy  # noqa: E402
 
 from ..scripted_provider import ScriptedProvider, call, text  # noqa: E402
@@ -148,7 +148,17 @@ def _client(app: Any) -> TestClient:
 def _rows(client: TestClient, **headers: str) -> dict[str, dict[str, Any]]:
     res = client.get("/api/extensions", headers=headers)
     assert res.status_code == 200, res.text
-    return {row["id"]: row for row in res.json()}
+    return {row["id"]: row for row in res.json()["extensions"]}
+
+
+def _change(client: TestClient, path: str = "", **body: str) -> dict[str, Any]:
+    """Ask for an install, or an update at ``path``: the job once it ended."""
+    res = client.post(f"/api/extensions{path}", json=body)
+    assert res.status_code == 202, res.text
+    while (job := client.get("/api/extensions").json()["job"])["state"] == "running":
+        time.sleep(0.02)
+    assert job["id"] == res.json()["id"]
+    return dict(job)
 
 
 # ----------------------------------------------------------------- loading -
@@ -163,6 +173,8 @@ def test_an_extension_adds_its_page_routes_and_tool(serve: Any) -> None:
             "description": "hello for lovia web",
             "source": "",
             "status": "running",
+            "enabled": True,
+            "restart": False,
             "error": None,
             "from_source": False,
         }
@@ -293,7 +305,7 @@ def test_a_locked_server_installs_and_updates_none(
                 f"started with {flag}",
             )
         # Removing one is still the operator's to do.
-        assert c.delete("/api/extensions/hello").status_code == 204
+        assert c.delete("/api/extensions/hello").status_code == 200
 
 
 def test_no_extensions_loads_none_and_offers_none(serve: Any) -> None:
@@ -1297,22 +1309,33 @@ def test_install_restart_use_update_remove(serve: Any, tmp_path: Path) -> None:
         assert _rows(c) == {}
         res = c.post("/api/extensions/resolve", json={"source": f" {wheel} "})
         assert res.json() == {"source": str(wheel.resolve())}
-        res = c.post("/api/extensions", json=res.json())
-        assert res.status_code == 201, res.text
-        assert res.json() == {
+        assert _change(c, **res.json()) == {
+            "id": 1,
+            "action": "install",
+            "target": str(wheel.resolve()),
+            "state": "done",
+            "code": None,
+            "message": "",
+        }
+        assert _rows(c)["reading-list"] == {
             "id": "reading-list",
             "version": "0.1.0",
             "description": "",  # its METADATA has no Summary
             "source": str(wheel.resolve()),
             "status": "pending",
+            "enabled": True,
+            "restart": True,
             "error": None,
             "from_source": False,
         }
         # On disk only: this process serves nothing of it yet.
         assert c.get("/ext/reading-list/links").status_code == 404
-        again = c.post("/api/extensions", json={"source": str(wheel)})
-        assert again.status_code == 400
-        assert "already installed" in again.json()["detail"]["message"]
+        again = _change(c, source=str(wheel))
+        assert (again["id"], again["state"], again["code"]) == (
+            2,
+            "failed",
+            "installed",
+        )
     assert not [d for d in home.parent.iterdir() if d.name.startswith(".")]
 
     serve.script.extend(
@@ -1332,9 +1355,8 @@ def test_install_restart_use_update_remove(serve: Any, tmp_path: Path) -> None:
         link = {"url": "https://example.com/a", "title": "A"}
         assert c.get("/ext/reading-list/links").json() == [link]
 
-        res = c.post("/api/extensions/reading-list/update")
-        assert res.status_code == 200, res.text
-        assert res.json()["status"] == "pending"
+        assert _change(c, "/reading-list/update")["state"] == "done"
+        assert _rows(c)["reading-list"]["status"] == "pending"
         # The new site directory waits beside the one this process imports
         # from.
         sites = list(home.glob("site-*"))
@@ -1357,14 +1379,18 @@ def test_install_restart_use_update_remove(serve: Any, tmp_path: Path) -> None:
         removed = c.delete("/ext/reading-list/links", params={"url": link["url"]})
         assert removed.json() == []
 
-        assert c.delete("/api/extensions/reading-list").status_code == 204
-        # Marked, not deleted: this process still runs its code.
-        assert (home / ext._REMOVED).exists()
+        row = c.delete("/api/extensions/reading-list").json()
+        assert (row["status"], row["restart"]) == ("removed", True)
+        # Marked, not deleted: this process still runs its code, and the
+        # mark can be taken off.
         assert (next(home.glob("site-*")) / "lovia_reading_list").is_dir()
-        assert _rows(c)["reading-list"]["status"] == "removed"
-        again = c.post("/api/extensions", json={"source": str(wheel)})
-        assert again.status_code == 400
-        assert "restart" in again.json()["detail"]["hint"]
+        assert _rows(c)["reading-list"] == row
+        row = c.post("/api/extensions/reading-list/restore").json()
+        assert (row["status"], row["restart"]) == ("running", False)
+        assert c.post("/api/extensions/reading-list/restore").status_code == 404
+        assert c.delete("/api/extensions/reading-list").status_code == 200
+        again = _change(c, source=str(wheel))
+        assert again["state"] == "failed" and "restart" in again["message"]
         gone = c.delete("/api/extensions/reading-list")
         assert gone.status_code == 404
         assert gone.json()["detail"]["code"] == "extension_not_found"
@@ -1385,11 +1411,10 @@ def test_a_repository_zip_installs(serve: Any, tmp_path: Path) -> None:
                 name = Path("reading-list-main") / file.relative_to(EXAMPLE)
                 out.write(file, name.as_posix())
     with _client(serve()) as c:
-        res = c.post("/api/extensions", json={"source": str(archive)})
-        if res.status_code == 400 and "setuptools" in res.text:
+        job = _change(c, source=str(archive))
+        if job["state"] == "failed" and "setuptools" in job["message"]:
             pytest.skip("no build backend without the network")
-        assert res.status_code == 201, res.text
-        assert res.json()["id"] == "reading-list"
+        assert job["state"] == "done", job
     with _client(serve()) as c:
         assert _rows(c)["reading-list"]["status"] == "running"
 
@@ -1409,14 +1434,13 @@ def test_what_is_not_an_extension_is_not_kept(
 
     monkeypatch.setattr(ext, "_run", fake_run)
     with _client(serve()) as c:
-        res = c.post("/api/extensions", json={"source": "plain"})
-        assert res.status_code == 400
-        assert "not a lovia extension" in res.json()["detail"]["message"]
-        assert "lovia.web.extensions" in res.json()["detail"]["hint"]
+        job = _change(c, source="plain")
+        assert (job["state"], job["code"]) == ("failed", "not_extension")
+        assert "lovia.web.extensions" in job["message"]
         assert commands[0][-2:] == ["--", "plain"]
         assert list((serve.home / "extensions").iterdir()) == []
-        res = c.post("/api/extensions", json={"source": "--upgrade pip"})
-        assert res.status_code == 400 and len(commands) == 1
+        job = _change(c, source="--upgrade pip")
+        assert job["state"] == "failed" and len(commands) == 1
 
 
 def test_a_failed_install_says_the_installers_last_lines(
@@ -1429,12 +1453,129 @@ def test_a_failed_install_says_the_installers_last_lines(
         ext, "install_command", lambda *a: [sys.executable, "-c", script]
     )
     with _client(serve()) as c:
-        res = c.post("/api/extensions", json={"source": "pkg"})
-        assert res.status_code == 400
-        message = res.json()["detail"]["message"]
+        job = _change(c, source="pkg")
+        assert (job["state"], job["code"]) == ("failed", "failed")
+        message = job["message"]
         assert message.endswith("line 19") and "line 12" in message
         assert "line 11" not in message
     assert list((serve.home / "extensions").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "code"),
+    [
+        # uv, which wraps its lines
+        ("Because lovia-x was not found in the package\n      │ registry", "not_found"),
+        ("HTTP status client error (404 Not Found) for url (…)", "not_found"),
+        ("Caused by: error sending request for url (…)", "network"),
+        # pip: retries over a dead network end in "no matching distribution"
+        ("connection broken by 'X'\nERROR: No matching distribution", "network"),
+        ("ERROR: No matching distribution found for lovia-x", "not_found"),
+        # git, http and ssh
+        ("fatal: could not read Username for 'http://h': disabled", "auth"),
+        ("unable to access 'u': The requested URL returned error: 403", "auth"),
+        ("unable to access 'u': Failed to connect to h port 443", "network"),
+        ("git@h: Permission denied (publickey).", "auth"),
+        ("SyntaxError: invalid syntax", "failed"),
+    ],
+)
+def test_why_an_install_failed(said: str, code: str) -> None:
+    assert ext._why(said) == code
+
+
+# A git that never hears back, in an installer that waits for it.
+STUCK = """
+import pathlib, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+pathlib.Path(sys.argv[1]).write_text(str(child.pid))
+child.wait()
+"""
+
+
+def _running(pid: int) -> bool:
+    if sys.platform == "win32":
+        out = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True
+        )
+        return str(pid) in out.stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _until(what: Callable[[], Any]) -> None:
+    deadline = time.monotonic() + 20
+    while not what():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+@pytest.mark.parametrize("by", ["cancel", "stop"])
+def test_a_stuck_install_ends_with_all_it_started(
+    serve: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    pidfile = tmp_path / "pid"
+    monkeypatch.setattr(
+        ext,
+        "install_command",
+        lambda *a: [sys.executable, "-c", STUCK, str(pidfile)],
+    )
+    with _client(serve()) as c:
+        assert c.post("/api/extensions", json={"source": "pkg"}).status_code == 202
+        _until(lambda: pidfile.exists() and pidfile.read_text())
+        for path in ("", "/restart"):
+            res = c.post(f"/api/extensions{path}", json={"source": "other"})
+            assert res.status_code == 409
+            assert res.json()["detail"]["code"] == "extension_busy"
+        if by == "cancel":
+            job = c.get("/api/extensions").json()["job"]
+            cancel = "/api/extensions/cancel?job="
+            # One that has ended, as a page behind the times may ask: not this.
+            assert c.post(f"{cancel}{job['id'] - 1}").status_code == 204
+            assert c.get("/api/extensions").json()["job"]["state"] == "running"
+            assert c.post(f"{cancel}{job['id']}").status_code == 204
+            assert c.get("/api/extensions").json()["job"]["state"] == "cancelled"
+            assert c.post("/api/extensions/restart").status_code == 202
+            assert c.post(f"{cancel}{job['id']}").status_code == 204  # nothing to
+    # Cancelled, or the server stopped: the installer's child is gone too.
+    _until(lambda: not _running(int(pidfile.read_text())))
+    assert list((serve.home / "extensions").iterdir()) == []
+
+
+def test_turned_off_it_stays_installed_and_is_not_loaded(serve: Any) -> None:
+    _place(serve.home, "hello", PAGE.replace("{tool}", "greet"))
+
+    def state(row: dict[str, Any]) -> tuple[str, bool, bool]:
+        return row["status"], row["enabled"], row["restart"]
+
+    with _client(serve()) as c:
+        off = c.post("/api/extensions/hello/disable").json()
+        assert state(off) == ("pending", False, True)
+        # Back on before any restart: nothing has changed.
+        on = c.post("/api/extensions/hello/enable").json()
+        assert state(on) == ("running", True, False)
+        c.post("/api/extensions/hello/disable")
+        assert c.get("/ext/hello/hello").status_code == 200  # until the restart
+    with _client(serve()) as c:
+        row = _rows(c)["hello"]
+        assert state(row) == ("disabled", False, False)
+        assert c.get("/ext/hello/hello").status_code == 404
+        assert "/ext/hello/" not in c.get("/").text
+        # Removed without ever having been loaded: nothing to restart for.
+        assert state(c.delete("/api/extensions/hello").json()) == (
+            "removed",
+            False,
+            False,
+        )
+        assert state(c.post("/api/extensions/hello/restore").json()) == state(row)
+        on = c.post("/api/extensions/hello/enable").json()
+        assert state(on) == ("pending", True, True)
+        assert c.post("/api/extensions/nope/disable").status_code == 404
+    with _client(serve()) as c:
+        assert state(_rows(c)["hello"]) == ("running", True, False)
+        assert c.get("/ext/hello/hello").json() == {"data": "data"}
 
 
 BARE = """
@@ -1628,7 +1769,7 @@ async def test_a_removed_extension_still_in_use_stays_removed_until_it_can_go(
     home = tmp_path / "extensions" / "hello"
     await _started(tmp_path).install("hello")
     running = _started(tmp_path)
-    await running.remove("hello")
+    running.remove("hello")
     assert _row(running) == ("removed", "1.0")
     site, _ = _on_disk(home)
 
@@ -1645,38 +1786,23 @@ async def test_a_removed_extension_still_in_use_stays_removed_until_it_can_go(
     assert not home.exists()
 
 
-async def test_removing_one_never_loaded_leaves_no_half_of_it_installed(
-    tmp_path: Path, release: dict[str, str], held: set[Path]
+async def test_one_removed_before_it_was_ever_loaded_can_come_back(
+    tmp_path: Path, release: dict[str, str]
 ) -> None:
     home = tmp_path / "extensions" / "hello"
     extensions = _started(tmp_path)
     await extensions.install("hello")
-    site, _ = _on_disk(home)
-    held.add(home / site / "ext_hello" / "__init__.py")
-    await extensions.remove("hello")
-    assert extensions.list() == []
-    assert sorted(entry.name for entry in home.iterdir()) == [".removed", site]
-
-    held.clear()
+    row = extensions.remove("hello")
+    assert (row.status, row.restart) == ("removed", False)
+    # Installed again instead of put back: a fresh one, at once.
+    first, _ = _on_disk(home)
+    await extensions.install("hello")
+    assert _row(extensions) == ("pending", "1.0")
+    assert _on_disk(home)[0] != first
+    # Left removed: the next start deletes it.
+    extensions.remove("hello")
     assert _started(tmp_path).list() == []
     assert not home.exists()
-    # Nothing held: gone at once.
-    await extensions.install("hello")
-    await extensions.remove("hello")
-    assert not home.exists()
-
-
-async def test_a_second_change_while_one_runs_is_refused(tmp_path: Path) -> None:
-    extensions = ext.Extensions(tmp_path, base_url="http://127.0.0.1:9")
-
-    async def change() -> str:
-        return "done"
-
-    async with extensions._busy:
-        with pytest.raises(WebError) as refused:
-            await extensions._changing(change())
-    assert (refused.value.status_code, refused.value.code) == (409, "extension_busy")
-    assert await extensions._changing(change()) == "done"
 
 
 # --------------------------------------------- the lovia it runs on (host) -
@@ -2017,9 +2143,8 @@ def test_a_scaffolded_extension_goes_from_wheel_to_a_restart_with_its_data(
     init_extension(project)
     wheel = _uv_wheel(project, tmp_path / "dist")
     with _client(serve()) as c:
-        res = c.post("/api/extensions", json={"source": str(wheel)})
-        assert res.status_code == 201, res.text
-        assert res.json()["status"] == "pending"
+        assert _change(c, source=str(wheel))["state"] == "done"
+        assert _rows(c)["jotter"]["status"] == "pending"
 
     serve.script.extend([call("jotter_add_note", {"text": "buy milk"}), text("Noted.")])
     for start in ("first", "restart"):
@@ -2089,25 +2214,6 @@ def test_an_app_built_in_code_loads_them_as_lovia_web_does(
             403,
             "workspace_locked",
         )
-
-
-async def test_restart_waits_for_an_install(tmp_path: Path) -> None:
-    asked: list[int] = []
-    extensions = ext.Extensions(
-        tmp_path, base_url="http://127.0.0.1:9", restart=lambda: asked.append(1)
-    )
-    endpoint = next(
-        r.endpoint  # type: ignore[attr-defined]
-        for r in extensions._router().routes
-        if r.path == "/api/extensions/restart"  # type: ignore[attr-defined]
-    )
-    async with extensions._busy:
-        with pytest.raises(WebError) as refused:
-            await endpoint()
-    assert (refused.value.status_code, refused.value.code) == (409, "extension_busy")
-    assert asked == []
-    await endpoint()
-    assert asked == [1]
 
 
 class _Exec(Exception):
@@ -2301,6 +2407,7 @@ def test_the_official_list_is_fetched_once_a_day_and_empty_offline(
                 {
                     "id": "todos",
                     "source": "https://github.com/cymoo/lovia-extensions/tree/main/todos",
+                    "name": {"zh": "待办"},
                     "description": {"en": "To-dos", "zh": "待办"},
                 },
                 {"id": "Bad Id", "source": "https://x"},  # skipped
@@ -2324,6 +2431,7 @@ def test_the_official_list_is_fetched_once_a_day_and_empty_offline(
         todos = {
             "id": "todos",
             "source": "https://github.com/cymoo/lovia-extensions/tree/main/todos",
+            "name": {"zh": "待办"},
             "description": {"en": "To-dos", "zh": "待办"},
         }
         assert c.get("/api/extensions/official").json() == [todos]

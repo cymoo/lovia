@@ -56,7 +56,8 @@ class Served:
             return json.loads(answer.read() or b"null")
 
     def rows(self) -> dict[str, str]:
-        return {row["id"]: row["status"] for row in self.ask("/api/extensions")}
+        rows = self.ask("/api/extensions")["extensions"]
+        return {row["id"]: row["status"] for row in rows}
 
     def until(self, what: Callable[[], bool], why: str) -> None:
         """Wait for ``what``; an unreachable server is "not yet"."""
@@ -119,6 +120,7 @@ def test_restart_loads_what_waits_in_the_same_process(
     served: Served, tmp_path: Path
 ) -> None:
     first = served.ask("/ext/probe/pid")["pid"]
+    boot = served.ask("/api/extensions")["boot"]
     _place(tmp_path / "home", "later", PROBE)
     assert served.rows() == {"later": "pending", "probe": "running"}
 
@@ -146,6 +148,8 @@ def test_restart_loads_what_waits_in_the_same_process(
         lambda: served.rows() == {"later": "running", "probe": "running"},
         "the restarted server did not load what waited",
     )
+    # How a page tells it from the old one, where nothing waited.
+    assert served.ask("/api/extensions")["boot"] != boot
     assert served.ask("/ext/later/pid") == served.ask("/ext/probe/pid")
     assert served.proc.poll() is None
     if WINDOWS:  # the first process waits on the one that serves

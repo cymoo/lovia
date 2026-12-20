@@ -6,7 +6,7 @@
 // features.chat_model, and Assistant, Skills, MCP, Web search, Voice input
 // where it reports features.settings (config.json through config.js,
 // assistant-pane-view.js, mcp-config.js, voice-pane-view.js), and Extensions
-// where it installs them (extensions-pane-view.js). Then About.
+// where it reports features.extensions (../extensions/pane.js). Then About.
 // Drawn with Preact; what it decides is settings-model.js's.
 import { render } from '../../vendor/preact.js';
 import { useLayoutEffect, useRef, useState } from '../../vendor/preact-hooks.js';
@@ -28,7 +28,7 @@ import { buildModelsPane } from './models-pane-view.js';
 import { buildAssistantPane } from './assistant-pane-view.js';
 import { mcpPane } from './mcp-config.js';
 import { buildVoicePane } from './voice-pane-view.js';
-import { buildExtensionsPane } from './extensions-pane-view.js';
+import { buildExtensionsPane } from '../extensions/pane.js';
 import { hasMemory, memoryPane } from './memory.js';
 import { buildAppearancePane, initAppearance } from './appearance-pane-view.js';
 import { enterHint, proxyPick, startTab, tabGroups, tabLabel } from './settings-model.js';
@@ -368,6 +368,7 @@ function SettingsShell({ groups, start, onClose }) {
  */
 export function openSettings(initialTab = 'general', opts = {}) {
   const memory = hasMemory();
+  const extensions = !!store.serverInfo?.features?.extensions;
   /** @type {Record<string, Tab['build']>} */
   const builds = {
     general: buildGeneralPane,
@@ -383,14 +384,14 @@ export function openSettings(initialTab = 'general', opts = {}) {
           voice: buildVoicePane,
         }
       : {}),
-    ...(store.hasExtensions ? { extensions: buildExtensionsPane } : {}),
+    ...(extensions ? { extensions: buildExtensionsPane } : {}),
     about: buildAboutPane,
   };
   const ids = tabGroups({
     memory,
     models: store.hasModels,
     configure: store.canConfigure,
-    extensions: store.hasExtensions,
+    extensions,
   });
   const groups = ids.map((group) => group.map((id) => ({ id, label: t(tabLabel(id)), build: builds[id] })));
 

@@ -1,4 +1,4 @@
-// extensions-pane.js: what a row of Settings → Extensions says and offers,
+// extensions/model.js: what a row of Settings → Extensions says and offers,
 // and settings-model.js's tab for it.
 //
 //   node --test tests/web/js/
@@ -10,15 +10,17 @@ import {
   about,
   canOpen,
   fromSource,
-  jobOf,
   metaLine,
+  nameOf,
   newerOf,
   notInstalled,
   pill,
   restartOwed,
-  restarted,
   rowActions,
-} from '../../../lovia/web/static/js/settings/extensions-pane.js';
+  rowOf,
+  underWay,
+  why,
+} from '../../../lovia/web/static/js/extensions/model.js';
 import { tabGroups, tabLabel } from '../../../lovia/web/static/js/settings/settings-model.js';
 import { EN as en } from '../../../lovia/web/static/js/core/i18n/en.js';
 
@@ -28,86 +30,96 @@ const row = (over = {}) => ({
   version: '0.1.0',
   source: 'https://github.com/o/r/archive/HEAD.zip',
   status: 'running',
+  enabled: true,
+  restart: false,
   error: null,
   ...over,
 });
 
-test('each status has its pill, and its words', () => {
-  for (const status of ['running', 'pending', 'error', 'removed']) {
-    const { key, look } = pill(row({ status }));
-    assert.ok(en[key], `${status}: ${key}`);
-    assert.match(look, /^lv-badge-/);
+const OFFICIAL = [
+  {
+    id: 'reading-list',
+    source: 'lovia-reading-list',
+    name: { en: 'Reading list', zh: '稍后读' },
+    description: { en: 'Links for later', zh: '留着以后读的链接' },
+  },
+  { id: 'todos', source: 'lovia-todos', description: { en: 'To-dos' } },
+];
+
+test("a row's word is for what its switch can't say", () => {
+  for (const status of ['pending', 'error', 'removed']) {
+    const word = pill(row({ status }));
+    assert.ok(word && en[word.key], status);
+    assert.match(word.look, /^lv-badge-/);
   }
-  assert.equal(pill(row({ status: 'error' })).look, 'lv-badge-danger');
-  // A status a newer server added reads as running, not as a crash.
-  assert.equal(pill(row({ status: 'later' })).key, 'ext.running');
+  assert.equal(pill(row()), null);
+  assert.equal(pill(row({ status: 'disabled', enabled: false })), null);
+  // A status a newer server added says nothing, rather than something wrong.
+  assert.equal(pill(row({ status: 'later' })), null);
 });
 
-test('the line under the name is why it failed, else what it is, else its source', () => {
-  assert.equal(metaLine(row(), [], 'en'), 'https://github.com/o/r/archive/HEAD.zip');
-  assert.equal(metaLine(row({ description: 'Links to read later' }), [], 'en'), 'Links to read later');
-  const failed = row({
-    status: 'error',
-    error: 'load: boom',
-    description: 'Links',
-  });
-  assert.equal(metaLine(failed, [], 'en'), 'load: boom');
-  // Updated since: the old failure is no longer what is on disk.
-  assert.equal(metaLine(row({ status: 'pending', error: null }), [], 'en'), row().source);
-});
+test("a name and a line are the catalog's in the page's language, else the package's", () => {
+  assert.equal(nameOf('reading-list', OFFICIAL, 'zh'), '稍后读');
+  assert.equal(nameOf('reading-list', OFFICIAL, 'fr'), 'Reading list');
+  assert.equal(nameOf('todos', OFFICIAL, 'zh'), 'todos'); // a catalog with no name for it
+  assert.equal(nameOf('mine', OFFICIAL, 'en'), 'mine');
 
-test("an official extension's row says what it is in the page's language", () => {
-  const official = [{ id: 'reading-list', source: 'https://x', description: { en: 'Read later', zh: '稍后读' } }];
   const mine = row({ description: 'Links to read later (the package)' });
-  assert.equal(metaLine(mine, official, 'zh'), '稍后读');
-  assert.equal(metaLine(mine, official, 'fr'), 'Read later');
-  // A catalog entry with no line: the package's own.
-  assert.equal(metaLine(mine, [{ ...official[0], description: {} }], 'zh'), mine.description);
-  assert.equal(metaLine(row({ status: 'error', error: 'boom' }), official, 'zh'), 'boom');
-});
-
-test('changes wait their turn: the first runs, the rest wait, on their own rows', () => {
-  const jobs = [
-    { key: 'ext.installing', id: 'todos' },
-    { key: 'ext.updating', id: 'usage' },
-    { key: 'ext.installing' },
-  ];
-  assert.deepEqual(jobOf(jobs, 'todos'), { key: 'ext.installing', waiting: false });
-  assert.deepEqual(jobOf(jobs, 'usage'), { key: 'ext.queued', waiting: true });
-  assert.deepEqual(jobOf(jobs, undefined), { key: 'ext.queued', waiting: true }); // typed in
-  assert.equal(jobOf(jobs, 'snake'), null);
-  assert.ok(en['ext.queued']);
+  assert.equal(metaLine(mine, OFFICIAL, 'zh'), '留着以后读的链接');
+  assert.equal(metaLine(mine, [], 'zh'), mine.description);
+  assert.equal(metaLine(row(), [], 'en'), row().source);
+  assert.equal(about(OFFICIAL[1], 'zh'), 'To-dos');
+  assert.equal(about({ ...OFFICIAL[1], description: {} }, 'zh'), '');
 });
 
 test('the official extensions not installed are offered, in the catalog order', () => {
-  const entry = (/** @type {string} */ id) => ({ id, source: `https://x/${id}`, description: {} });
-  const official = ['todos', 'snake', 'usage'].map(entry);
-  assert.deepEqual(notInstalled(official, []), official);
-  const left = notInstalled(official, [row({ id: 'todos' }), row({ id: 'snake', status: 'removed' })]);
-  assert.deepEqual(left, [entry('usage')]);
+  assert.deepEqual(notInstalled(OFFICIAL, []), OFFICIAL);
+  assert.deepEqual(notInstalled(OFFICIAL, [row({ status: 'removed' })]), [OFFICIAL[1]]);
   assert.deepEqual(notInstalled([], [row()]), []);
 });
 
-test("an official extension's line is in the page's language, else English", () => {
-  const entry = { id: 'todos', source: 'https://x', description: { en: 'To-dos', zh: '待办' } };
-  assert.equal(about(entry, 'zh'), '待办');
-  assert.equal(about(entry, 'fr'), 'To-dos');
-  assert.equal(about({ ...entry, description: {} }, 'zh'), '');
+test("the server's change runs, this page's wait behind it", () => {
+  const job = { id: 1, action: 'update', target: 'usage', state: 'running', code: null, message: '' };
+  const next = { action: 'install', target: 'lovia-todos' };
+  assert.deepEqual(underWay(job, [next]), [
+    { change: job, waiting: false },
+    { change: next, waiting: true },
+  ]);
+  assert.deepEqual(underWay({ ...job, state: 'failed' }, []), []);
+  assert.deepEqual(underWay(null, []), []);
 });
 
-test('a restart is owed for what was installed, updated or removed', () => {
+test('a change is drawn on the row it is about, a typed source on none', () => {
+  assert.equal(rowOf({ action: 'update', target: 'usage' }, OFFICIAL), 'usage');
+  assert.equal(rowOf({ action: 'install', target: 'lovia-todos' }, OFFICIAL), 'todos');
+  assert.equal(rowOf({ action: 'install', target: 'git+https://h/x.git' }, OFFICIAL), '');
+});
+
+test('why a change failed: our words, with what the installer said behind them', () => {
+  const failure = { action: 'install', target: 'x', message: 'fatal: …' };
+  // `installed`: the server's line names the one a typed source led to.
+  for (const code of ['auth', 'network', 'not_found', 'installed', 'failed']) {
+    const said = why({ ...failure, code });
+    assert.ok(en[said.key], code);
+    assert.equal(said.details, 'fatal: …', code);
+  }
+  for (const code of ['timeout', 'not_extension']) {
+    const said = why({ ...failure, code });
+    assert.ok(en[said.key], code);
+    assert.equal(said.details, '', code);
+  }
+  // No words of ours: the server's, whole.
+  for (const code of [null, 'later']) {
+    assert.deepEqual(why({ ...failure, code }), { key: '', text: 'fatal: …', details: '' });
+  }
+});
+
+test('a restart is owed where the server says a row waits for one', () => {
   assert.equal(restartOwed([]), false);
   assert.equal(restartOwed([row(), row({ status: 'error' })]), false);
-  assert.equal(restartOwed([row(), row({ status: 'pending' })]), true);
-  assert.equal(restartOwed([row({ status: 'removed' })]), true);
-});
-
-test('the restart is over once the list answers with nothing waiting', () => {
-  assert.equal(restarted(null), false); // nothing answers yet
-  assert.equal(restarted([row(), row({ status: 'pending' })]), false); // the old process, still
-  assert.equal(restarted([row({ status: 'removed' })]), false);
-  assert.equal(restarted([row(), row({ status: 'error' })]), true); // failed to load: it says so
-  assert.equal(restarted([]), true);
+  // Removed before it was ever loaded: nothing changes at a restart.
+  assert.equal(restartOwed([row({ status: 'removed' })]), false);
+  assert.equal(restartOwed([row(), row({ status: 'pending', restart: true })]), true);
 });
 
 test('a row offers the newer release until it holds it or is removed', () => {
@@ -122,6 +134,7 @@ test('a row offers the newer release until it holds it or is removed', () => {
 test('a removed row has no menu; one placed by hand cannot be updated', () => {
   assert.deepEqual(rowActions(row()), ['update', 'remove']);
   assert.deepEqual(rowActions(row({ status: 'error' })), ['update', 'remove']);
+  assert.deepEqual(rowActions(row({ status: 'disabled', enabled: false })), ['update', 'remove']);
   assert.deepEqual(rowActions(row({ source: '' })), ['remove']);
   assert.deepEqual(rowActions(row({ status: 'removed' })), []);
 });
@@ -141,7 +154,7 @@ test('Open is offered for a running extension with a view of its own id', () => 
   const has = (/** @type {string} */ id) => views.has(id);
   assert.equal(canOpen(row(), has), true);
   assert.equal(canOpen(row({ id: 'no-page' }), has), false);
-  for (const status of ['pending', 'error', 'removed']) {
+  for (const status of ['pending', 'error', 'removed', 'disabled']) {
     assert.equal(canOpen(row({ status }), has), false, status);
   }
   assert.ok(en['ext.open']);

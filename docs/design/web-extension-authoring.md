@@ -347,7 +347,7 @@ notes/lovia_notes/__init__.py
 | 对话、运行记录、定时任务 | 存 `<home>/dev-extensions/lovia.db`，与 `<home>/lovia.db` 分开。开发进程里看不到平时的对话，这是有意的代价 |
 | `ctx.data` | `<home>/dev-extensions/<id>/`，不复用同 id 的正式数据（例如正式的 bot token），由 §2 一并保护。两个同 id 的项目共用这一份，文档写明 |
 | 扩展 | 只加载指定项目，不加载已安装扩展，也不对安装树做任何清理（`site-…` 的修剪等） |
-| Settings → Extensions | 只列这一个开发来源及其版本、错误；安装、更新、卸载和立即重启都拒绝，页面上相应的按钮不显示（`extensions-pane.js:110–113`） |
+| Settings → Extensions | 只列这一个开发来源及其版本、错误；安装、更新、卸载和立即重启都拒绝，页面上相应的按钮不显示（`extensions/model.js` 的 `fromSource`） |
 | 监听 | loopback，独立端口（正式服务通常占着默认端口），启动横幅标明正在执行源码 |
 | `--app`、`--no-extensions` | 与 `--dev-extension` 互斥，包括从 `LOVIA_APP` 取得的应用 |
 

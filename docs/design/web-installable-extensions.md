@@ -162,7 +162,7 @@ def extension(ctx: ExtensionContext) -> Extension: ...   # 作者实现
 | `lovia/web/__main__.py` | `--no-extensions`；加载并把结果传给 `default_app`；把监听地址交给 `ctx.api`；启动横幅里报加载失败 | ~30 行 |
 | `lovia/web/app.py` | 把守卫存到 `_Serving` | 2 行 |
 | `lovia/workspace/rules.py` | 基线里加一条 `~/.lovia/extensions` 的写入拒绝（§7） | 1 行 |
-| `static/js/settings/extensions-pane*.js`（新）、`settings.js`、`api.js`、i18n | Settings → Extensions 标签页 | ~220 行 JS + 约 20 条文案 ×2 |
+| `static/js/extensions/`（新）、`settings.js`、i18n | Settings → Extensions 标签页 | ~220 行 JS + 约 20 条文案 ×2 |
 | `tests/web/test_extensions.py`（新） | 手写一个 `site/` 目录（包 + `.dist-info/entry_points.txt`）做加载测试，不依赖网络；安装器对 pip 命令行做单测 | ~200 行 |
 | `examples/extensions/` | `hello`（页面）和 `telegram`（IM）两个最小扩展 | ~150 行 |
 
@@ -337,16 +337,19 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 
 | 路由 | 作用 |
 | --- | --- |
-| `GET /api/extensions` | `[{id, version, source, status, error}]`；`status`：`running` / `error` / `pending`（装了或更新了，等重启）/ `removed`（删了，进程里还在跑） |
-| `POST /api/extensions/resolve` `{source}` | `{source}`：改写后、将要交给安装器的来源。什么都不下载；确认框显示的就是它，页面随后把它原样发给安装 |
-| `POST /api/extensions` `{source}` | 安装。跑 pip，一次只跑一个（已有一个在跑时答 409 `extension_busy`），超时 10 分钟；失败时返回 pip 输出的最后几行。一个已卸载、但本进程还在跑的扩展，要重启后才能再装 |
-| `POST /api/extensions/{id}/update` | 用 `extension.json` 里记的 `source` 重装到一个新的 `site-…/`，下次启动加载它；保留 `data/` |
-| `DELETE /api/extensions/{id}` | 删除整个目录，包括 `data/`：先打标记；本进程没加载过的随即删（删不完就留着标记），加载过的下次启动删。不存在答 404 `extension_not_found` |
-| `POST /api/extensions/restart` | 答 `202`，随后服务收尾并重新启动自己（§6.4）。pip 在跑时答 409 `extension_busy`。不检查有没有待生效的改动：加载失败的扩展修好后也用它重试 |
+| `GET /api/extensions` | `{boot, job, extensions}`。`boot`：这个进程自己的标识，变了就是重启过。`job`：正在进行的安装 / 更新，或上一个的结局（§6.5）。`extensions`：`[{id, version, source, status, enabled, restart, error}]`；`status`：`running` / `error` / `pending`（启动之后装了、更新了、开了或关了）/ `disabled` / `removed`（下次启动时删）；`restart`：重启会不会改变正在运行的东西 |
+| `POST /api/extensions/resolve` `{source}` | `{source}`：改写后、将要交给安装器的来源。什么都不下载；确认框显示的就是它 |
+| `POST /api/extensions` `{source}` | 安装，答 `202` 和 job，在后台进行（§6.5）。一次只有一个（已有一个在跑时答 409 `extension_busy`），超时 10 分钟。一个已卸载、但本进程还在跑的扩展，要重启后才能再装 |
+| `POST /api/extensions/{id}/update` | 同上，答 `202` 和 job。用 `extension.json` 里记的 `source` 重装到一个新的 `site-…/`，下次启动加载它；保留 `data/` |
+| `POST /api/extensions/cancel?job=` | 取消这个 job（已经结束就什么也不做，免得误停另一个标签页刚开始的）；安装器连同它启动的进程一起结束后才答 |
+| `POST /api/extensions/{id}/enable` `/disable` | 目录里去掉或放上 `.disabled`，下次启动照它决定加不加载；答那一行 |
+| `DELETE /api/extensions/{id}` | 放上 `.removed`，下次启动删除整个目录，包括 `data/`；答那一行。不存在答 404 `extension_not_found` |
+| `POST /api/extensions/{id}/restore` | 去掉 `.removed`。只对这个进程卸载的有效：启动时没删干净的残留不算，也不列出来 |
+| `POST /api/extensions/restart` | 答 `202`，随后服务收尾并重新启动自己（§6.4）。有安装在跑时答 409 `extension_busy`。不检查有没有待生效的改动：加载失败的扩展也用它重试 |
 
-没有扩展功能的服务（`--no-extensions`，或不是 `lovia web` 起的）没有这些路由，页面请求得到 404 就不显示这个标签页——不给 `/api/info` 加字段。
+`/api/info` 的 `features.extensions` 说有没有这些路由；没有（`--no-extensions`，或代码里没挂）就不显示这个标签页。
 
-没有“启用 / 停用”开关：排查问题用 `--no-extensions`，不想要就卸载。没有自动更新，没有版本检查。
+没有自动更新。
 
 这样 Windows 上“删除正被加载的原生模块会失败”也不再是特例：装好的文件从不原地替换，删除都是“能删多少删多少，剩下的以后再删”，没有哪一步失败会留下一个加载不了的扩展。
 
@@ -376,9 +379,27 @@ POST /api/extensions/restart → 202
 
 **运行中的对话**就是优雅关闭再启动的既有语义：主 run 留检查点，页面重连后继续；停在审批卡上的照旧挂着；后台子任务和后台命令停止、不恢复。所以有 run 在跑时页面先确认。
 
-**页面**（只动那条提示）：`GET /api/runs` 有在跑的 → 确认框；`POST` 之后提示变成“正在重启…”、面板禁用；每 500 ms 读一次列表，**没有 `pending` / `removed` 了**即新进程已加载完（目标状态本身，不需要 boot id）；然后记一个 `sessionStorage` 标记并刷新页面（扩展的页面脚本只在页面启动时加载），启动后回到 Settings → Extensions。60 秒没等到 → 指向终端和 `--no-extensions` 的失败文案。
+**页面**（只动那条提示）：`GET /api/runs` 有在跑的 → 确认框；`POST` 之后提示变成“正在重启…”、面板禁用；每 500 ms 读一次列表，**`boot` 变了**即是新进程（原来看“没有 `pending` / `removed` 了”：没有待生效的改动时，旧进程的第一个回答就满足，所以“重启重试”会在旧进程上刷新页面）；然后记一个 `sessionStorage` 标记并刷新页面（扩展的页面脚本只在页面启动时加载），启动后回到 Settings → Extensions。60 秒没等到 → 指向终端和 `--no-extensions` 的失败文案。
 
 明确不处理：传递监听 socket 消掉约 1 秒空档；其他标签页自动刷新；等空闲了自动重启；重启前预检、起不来时回滚（`--no-extensions` 是出路）；`--port 0`；通用的 `POST /api/restart`。
+
+### 6.5 安装是后台任务，能取消（2026-12-20）
+
+起因：一个用户从自托管的 git 仓库安装，对方接受连接却不回答，页面一直“正在安装”，别的扩展也装不了，重启服务后依然如此。
+
+- 原来安装占着一个请求，等 `uv → git → git-remote-http` 结束，上限 10 分钟，没有取消。这期间其他安装和“立即重启”都答 409。
+- 服务被 `kill`（SIGKILL、进程管理器）时，`uv` 和 `git` 变成孤儿进程，继续占着 uv 给这个仓库加的缓存锁。重启后再装同一个来源，会在这把锁上无声地等下去，又把其他安装挡住。（锁的行为在 macOS、uv 0.11.1 上验证过；“那个用户遇到的就是这一种”是推断。）
+
+| | 做法 |
+| --- | --- |
+| 请求 | 安装和更新立即答 `202`，工作是 `Extensions` 持有的一个 asyncio 任务。没有请求等着它，所以关闭服务不等它，反向代理的超时也碰不到它；刷新页面、另一个标签页都能从列表的 `job` 接着看 |
+| 取消 | 取消任务。安装器在自己的进程组里启动，取消、超时、关闭服务（lifespan 退出时第一个做）都结束整个组；`.staging-…` 照常删掉 |
+| 没有回答的 git | `GIT_TERMINAL_PROMPT=0`；`GIT_HTTP_LOW_SPEED_LIMIT` / `_TIME`：http(s) 上 60 秒没有数据就放弃。用户自己设过的优先。ssh 没有对应的，只有取消和 10 分钟上限；它自己的会话里没有终端，问不了密码和主机指纹 |
+| 为什么失败 | `job.code`：`auth` / `network` / `not_found` / `timeout` / `installed` / `not_extension` / `failed`，在服务端从安装器的输出判断（`_why`），页面给出一句话，输出的最后几行收在“详细信息”里。认不出的就是 `failed` |
+
+排队在页面上：一次一个是服务端的规则，页面记着还没开始的那些（`static/js/extensions/changes.js`），关掉设置不影响，刷新页面会丢掉它们：存下来的话，浏览器几天后恢复标签页时会突然开始安装。
+
+不处理：服务自己被 SIGKILL 时仍会留下孤儿安装器（http 的一分钟后自己放弃）；不记 pid 文件。
 
 ## 7. 信任与安全
 
@@ -409,12 +430,13 @@ POST /api/extensions/restart → 202
 
 ## 8. Settings 界面（草图之前的几句话）
 
-Settings 里多一个 **Extensions** 标签页：
+Settings 里多一个 **Extensions** 标签页（2026-12-20 重排），从上到下：
 
-- 顶部一个输入框加“添加”按钮，占位符 `https://github.com/owner/repo`。
-- 点“添加”弹确认框：来源一行，§7 那句警告，“安装 / 取消”。安装中显示进行状态；失败显示 pip 的最后几行。
-- 列表每行：名字、版本、来源、状态（运行中 / 重启后生效 / 加载失败 + 一行原因 / 已卸载，重启后停止），行尾菜单：更新、卸载。
-- 有任何待生效的改动时，顶部一行：“重启 lovia web 后生效”，行尾“立即重启”（§6.4）。
+- 有待生效的改动时一行提示：“重启 lovia web 后生效”，行尾“立即重启”（§6.4）。设置关着时，侧栏的设置旁边有“待重启”标签。
+- **已安装**。每行：名字、版本、一句说明；右边是“打开”、“更新”、开关和菜单（更新、卸载）。正常运行的不写状态，开关就是状态；只有要说明的才有标签：重启后生效 / 加载失败 / 已卸载。加载失败的原因完整显示，旁边“重启重试”。卸载不先确认，行上可以撤销，直到重启。
+- **官方扩展**，还没装的。
+- **从其他来源安装**：一个输入框。它的每次安装在输入框下面有自己的一行。
+- 安装前的确认框：来源一行，§7 那句警告，“安装 / 取消”。进行中的和等待中的都在自己那一行上，都能取消；失败留在那一行，直到重试或关掉；设置关着时用一条通知说。
 
 扩展自己的设置不在这里，在它自己的页面里。具体样式等草图。
 
@@ -463,5 +485,8 @@ Settings 里多一个 **Extensions** 标签页：
 | 管理路由的错误码 | 新增 `extension_not_found`（404）、`extension_busy`（409），两份 http-api.md 同步 | 起初借用 `file_not_found` / `file_changing`，语义不贴 |
 | 写入拒绝规则“在基线里” | 放在 `PROTECTED_CONFIG` 末尾，`deny`、只管写 | `CREDENTIAL_PATHS` 是读写都拒绝，扩展目录要能读 |
 | 只提示重启，没有按钮（§9、§10 第 1 条） | 2026-12-13 加了“立即重启”（§6.4），Windows 一起做，`--readonly` / `--no-workspace` 也有，刷新后回到 Extensions | 没有它，这个功能在体验上不完整；exec 的顾虑逐条核对后只剩 Windows |
+| 没有“启用 / 停用”开关（§6.3 原文：排查问题用 `--no-extensions`，不想要就卸载） | 2026-12-20 加了开关 | Neo 定：卸载会删数据，`--no-extensions` 会关掉全部，两样都代替不了“先不用这一个”。`--readonly` / `--no-workspace` 下也能开关，和 MCP 的开关一致：装进来的时候已经被允许过 |
+| 安装占着一个请求，卸载前先确认，卸载没加载过的随即删 | 2026-12-20：安装是后台任务（§6.5）；卸载只打标记，行上可以撤销 | 见 §6.5；撤销比确认少打断一次，也真的能挽回 |
+| 页面代码在 `settings/` 和 `core/api.js` 里，`main.js` 请求一次列表来判断有没有 | 都在 `static/js/extensions/`；`main.js` 调一次 `initExtensions()`，`settings.js` 引一个 `buildExtensionsPane`，有没有看 `features.extensions` | 和其他功能只剩这两个接点 |
 
 没有实测的：Windows 上的“立即重启”只由 CI 的真实进程测试（`tests/web/test_restart_process.py`）覆盖，`lovia.exe` 下的 `sys.orig_argv` 没有单独验证。那里第一个进程一直活着、占着它加载过的原生模块（`.pyd`）：更新不再受影响（新的 `site-…/` 直接加载，旧的以后再删），卸载的目录要到完整重启后才删干净，只剩 §6.3 末尾那一种不处理的情况。文件被占用时的行为只在单元测试里模拟过（让删除对某个文件失败），没有在真的 Windows 上跑过；pip（而不是 uv）装本地归档只在探针里跑过，测试套件在本仓库的 `.venv`（没有 pip）里走的是 uv。

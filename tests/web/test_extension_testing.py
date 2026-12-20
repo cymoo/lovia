@@ -259,7 +259,7 @@ async def test_a_flat_project_loads(tmp_path: Path) -> None:
     async with serve_extension(FLAT, root=tmp_path) as web:
         res = await web.client.get("/ext/flat/ping")
         assert res.json() == {"pong": "flat"}
-        listed = (await web.client.get("/api/extensions")).json()
+        listed = (await web.client.get("/api/extensions")).json()["extensions"]
         assert [(e["id"], e["version"], e["status"]) for e in listed] == [
             ("flat", "0.2.0", "running")
         ]

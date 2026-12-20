@@ -33,6 +33,10 @@ context manager taking the FastAPI app, entered only by the serving process.
   runs at start and after every save in Settings.
 - `skills`: `Path(__file__).parent / "skills"`, holding `<name>/SKILL.md`.
 - `lifespan`: what keeps running while the server does.
+- `needs_setup`: `() -> bool`, true while the extension can do nothing until
+  the user sets it up on its page (a token, an account): Settings then says
+  so. A plain function that answers from memory. Only with a `host` extra of
+  `lovia[web]>=1.5.0` or later.
 
 Package data: a non-Python file the wheel leaves out fails the load. The
 scaffold's `pyproject.toml` lists `static/*` and `skills/**/*`; keep it so.

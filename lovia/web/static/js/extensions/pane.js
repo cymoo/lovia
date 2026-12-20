@@ -19,6 +19,7 @@ import {
   about,
   canOpen,
   fromSource,
+  homepageOf,
   metaLine,
   nameOf,
   newerOf,
@@ -156,6 +157,7 @@ function ExtensionsPane() {
             row=${row}
             name=${nameOf(row.id, official, lang)}
             meta=${metaLine(row, official, lang)}
+            homepage=${homepageOf(row.id, official, lang)}
             newer=${newerOf(row, latest)}
             progress=${progress(row.id)}
             off=${off}
@@ -174,6 +176,7 @@ function ExtensionsPane() {
               entry=${o}
               name=${nameOf(o.id, official, lang)}
               meta=${about(o, lang)}
+              homepage=${homepageOf(o.id, official, lang)}
               progress=${progress(o.id)}
               off=${off}
             />
@@ -273,25 +276,26 @@ function Why({ failure }) {
 }
 
 /**
- * `newer`: a later release to update to, '' for none; `off`: the server is
- * restarting.
- * @param {{ row: ExtensionRow, name: string, meta: string, newer: string,
+ * `homepage`: where to read more, '' for nowhere; `newer`: a later release to
+ * update to, '' for none; `off`: the server is restarting.
+ * @param {{ row: ExtensionRow, name: string, meta: string, homepage: string, newer: string,
  *   progress: Progress, off: boolean }} props
  */
-function InstalledRow({ row, name, meta, newer, progress: { doing, failure }, off }) {
+function InstalledRow({ row, name, meta, homepage, newer, progress: { doing, failure }, off }) {
   const word = pill(row);
-  const actions = rowActions(row);
+  const actions = rowActions(row, homepage);
   const removed = row.status === 'removed';
   const retry = !removed && failure?.action === 'update';
   const update = () => ask({ action: 'update', target: row.id });
+  const items = {
+    update: { label: t('ext.update'), onSelect: update },
+    read: { label: t('ext.learnMore'), onSelect: () => void window.open(homepage, '_blank', 'noopener,noreferrer') },
+    remove: { label: t('ext.remove'), danger: true, onSelect: () => void mark(api.remove(row.id)).catch(failed) },
+  };
   const menu = (/** @type {MouseEvent} */ e) =>
     openMenu(
       /** @type {HTMLElement} */ (e.currentTarget),
-      actions.map((action) =>
-        action === 'update'
-          ? { label: t('ext.update'), onSelect: update }
-          : { label: t('ext.remove'), danger: true, onSelect: () => void mark(api.remove(row.id)).catch(failed) },
-      ),
+      actions.map((action) => items[action]),
     );
   return html`
     <div
@@ -337,7 +341,7 @@ function InstalledRow({ row, name, meta, newer, progress: { doing, failure }, of
               openView(row.id);
             }}
           >
-            ${t('ext.open')}
+            ${t(row.needs_setup ? 'ext.setUp' : 'ext.open')}
           </button>
         `}
         ${(newer || retry) &&
@@ -387,8 +391,8 @@ function InstalledRow({ row, name, meta, newer, progress: { doing, failure }, of
   `;
 }
 
-/** @param {{ entry: Official, name: string, meta: string, progress: Progress, off: boolean }} props */
-function OfficialRow({ entry, name, meta, progress: { doing, failure }, off }) {
+/** @param {{ entry: Official, name: string, meta: string, homepage: string, progress: Progress, off: boolean }} props */
+function OfficialRow({ entry, name, meta, homepage, progress: { doing, failure }, off }) {
   const install = async () => {
     try {
       const { source } = await api.resolve(entry.source);
@@ -401,7 +405,20 @@ function OfficialRow({ entry, name, meta, progress: { doing, failure }, off }) {
     <div class="lv-model-row lv-ext-row" data-official=${entry.id}>
       <div class="lv-model-row-info">
         <div class="lv-model-row-name"><span>${name}</span></div>
-        <div class="lv-model-row-meta lv-ext-about" title=${entry.source}>${meta}</div>
+        <div class="lv-model-row-meta lv-ext-about" title=${entry.source}>
+          ${meta}${' '}
+          ${homepage &&
+          html`
+            <a
+              class="lv-ext-read"
+              href=${homepage}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label=${t('ext.learnMoreAbout', { name })}
+              >${t('ext.learnMore')}</a
+            >
+          `}
+        </div>
       </div>
       <div class="lv-ext-ctl">
         ${doing

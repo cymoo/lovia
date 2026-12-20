@@ -45,6 +45,7 @@ def _row(
         "enabled": enabled,
         "restart": status == "pending",
         "error": None,
+        "needs_setup": False,
         "from_source": False,
         **over,
     }
@@ -56,6 +57,7 @@ CATALOG = [
         "source": f"lovia-{i}",
         "name": {"en": name},
         "description": {"en": line},
+        "homepage": {"en": f"https://example.com/{i}"},
     }
     for i, name, line in [
         ("todos", "To-dos", "Every chat's, on one page"),
@@ -226,6 +228,60 @@ def test_open_leaves_settings_for_the_extensions_own_view(
     assert "view=notify" in page.url
 
 
+def test_one_to_set_up_says_so_until_its_page_has_done_it(
+    page: Any, site: Site, server: Server
+) -> None:
+    server.rows = [
+        _row("notify", needs_setup=True),
+        _row("no-page", needs_setup=True),
+    ]
+    load(page, site.url)
+    page.evaluate(
+        """() => {
+          lovia.registerView('notify', {
+            title: 'notify',
+            render(el) { el.textContent = 'its page'; },
+          });
+        }"""
+    )
+    open_settings(page, "Extensions")
+    notify = row(page, "notify")
+    expect(notify.locator(".lv-badge")).to_have_text("needs setup")
+    # Without a page of its own there is nowhere to send the user.
+    expect(row(page, "no-page").locator(".lv-badge")).to_have_text("needs setup")
+    expect(row(page, "no-page").locator(".lv-ext-open")).to_have_count(0)
+    notify.get_by_role("button", name="Set up").click()
+    expect(page.get_by_text("its page")).to_be_visible()
+
+    server.rows[0] = _row("notify")  # done there
+    open_settings(page, "Extensions")
+    expect(notify.get_by_role("button", name="Open")).to_be_visible()
+    expect(notify.locator(".lv-badge")).to_have_count(0)
+
+
+def test_an_official_one_links_to_where_to_read_more(
+    page: Any, site: Site, server: Server
+) -> None:
+    server.official = [*CATALOG[:2], {**CATALOG[2], "homepage": {}}]
+    page.context.route("https://example.com/**", lambda r: r.fulfill(body="read me"))
+    opened(page, site)
+    link = offered(page, "todos").get_by_role("link")
+    expect(link).to_have_accessible_name("Learn more about To-dos")
+    with page.expect_popup() as popup:
+        link.click()
+    popup.value.wait_for_url("https://example.com/todos")
+    expect(offered(page, "snake").get_by_role("link")).to_have_count(0)
+
+    # Installed, its menu has it; one not in the catalog has no such item.
+    row(page, "notify").get_by_label("More actions").click()
+    with page.expect_popup() as popup:
+        page.get_by_role("menuitem", name="Learn more").click()
+    popup.value.wait_for_url("https://example.com/notify")
+    row(page, "no-page").get_by_label("More actions").click()
+    expect(page.get_by_role("menuitem", name="Remove")).to_be_visible()
+    expect(page.get_by_role("menuitem", name="Learn more")).to_have_count(0)
+
+
 def test_a_row_says_what_it_is_and_what_is_not_installed_is_offered(
     page: Any, site: Site, server: Server
 ) -> None:
@@ -297,6 +353,7 @@ def test_one_that_failed_to_load_says_why_in_full_and_retries(
 
 def test_the_controls_fit_a_phone(page: Any, site: Site, server: Server) -> None:
     server.latest = {"notify": "0.2.0"}
+    server.rows[0]["needs_setup"] = True
     opened(page, site)
     page.set_viewport_size({"width": 390, "height": 844})
     notify = row(page, "notify")

@@ -261,7 +261,7 @@ MCP 支持随 `web` 扩展一起安装。服务器保存在 `config.json` 的 `m
 | 其他 git 服务器上的仓库，或私有仓库 | `git+https://git.example.com/team/notes.git`、`git+ssh://git@github.com/owner/private.git` |
 | pip 认得的其他单个依赖写法 | `https://example.com/notes-0.1.0-py3-none-any.whl` |
 
-已安装的下面是**官方扩展**：[lovia-extensions](https://github.com/cymoo/lovia-extensions) 里还没装的那些——待办、书签、用量、手机通知、配色、微信、Telegram、一个小游戏——每个都有**安装**，和输入来源安装走的是同样的步骤。这个列表就是那个仓库的 `catalog.json`：打开这个标签页时由服务端去取（走 lovia 的代理设置），保留一天；连不上 GitHub 时这一块就不显示。每一项按包名从 PyPI 安装。已安装的每一行说明它是什么——官方扩展用这个列表里当前界面语言的说明，其他扩展用包自己的一句 `description`——鼠标悬停时显示来源。
+已安装的下面是**官方扩展**：[lovia-extensions](https://github.com/cymoo/lovia-extensions) 里还没装的那些——待办、书签、用量、手机通知、配色、微信、Telegram、一个小游戏——每个都有**安装**，和输入来源安装走的是同样的步骤。这个列表就是那个仓库的 `catalog.json`：打开这个标签页时由服务端去取（走 lovia 的代理设置），保留一天；连不上 GitHub 时这一块就不显示。每一项按包名从 PyPI 安装。已安装的每一行说明它是什么——官方扩展用这个列表里当前界面语言的说明，其他扩展用包自己的一句 `description`——鼠标悬停时显示来源。官方扩展的**了解更多**打开它的 README（装好后在那一行的菜单里）。标着**需要设置**的还不能用：点**去设置**，在它的页面里设置好。
 
 安装和更新在后台依次进行，每个都能**取消**；这期间可以关掉设置。刷新页面时，正在进行的那个会继续，还在等待的会丢掉。失败的那一行会写明原因，**详细信息**里是安装器自己的输出，旁边可以**重试**。git 服务器要求输入密码时，lovia 不会代答：先在那台机器上用 git 登录好（credential helper 或 SSH key）；http 的 git 服务器一分钟没有传来数据，就会放弃。
 

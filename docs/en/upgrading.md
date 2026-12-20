@@ -6,6 +6,12 @@ release. Each table maps what you wrote before to what you write now. From
 1.0 on, each comes with a deprecation shim kept for at least one minor
 release; before 1.0 they shipped in patch releases with no shim.
 
+## v1.5.0
+
+No breaking changes. New: [`Extension(needs_setup=)`](web-writing-extensions.md#extension),
+with which an extension says it waits to be set up. One that passes it needs
+`lovia[web]>=1.5.0` in its `host` extra: an older lovia refuses the field.
+
 ## v1.4.0
 
 No breaking changes. New: an [extension](web-settings.md#extensions) can be

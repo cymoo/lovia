@@ -102,6 +102,7 @@ class Extension:
     router: APIRouter | None = None   # 挂在 /ext/<id>/，在 lovia 的鉴权守卫之后
     lifespan: Lifespan | None = None  # 和 FastAPI(lifespan=) 同形：随服务启停
     customize: Customize | None = None  # default_app(customize=) 的同一个类型：Agent -> Agent
+    needs_setup: Callable[[], bool] | None = None  # 还要用户在它的页面里设置（§8，1.5.0 补上）
 
 @dataclass(frozen=True)
 class ExtensionContext:
@@ -337,7 +338,7 @@ pip install --target <home>/extensions/.staging-<随机>/site --constraint <当�
 
 | 路由 | 作用 |
 | --- | --- |
-| `GET /api/extensions` | `{boot, job, extensions}`。`boot`：这个进程自己的标识，变了就是重启过。`job`：正在进行的安装 / 更新，或上一个的结局（§6.5）。`extensions`：`[{id, version, source, status, enabled, restart, error}]`；`status`：`running` / `error` / `pending`（启动之后装了、更新了、开了或关了）/ `disabled` / `removed`（下次启动时删）；`restart`：重启会不会改变正在运行的东西 |
+| `GET /api/extensions` | `{boot, job, extensions}`。`boot`：这个进程自己的标识，变了就是重启过。`job`：正在进行的安装 / 更新，或上一个的结局（§6.5）。`extensions`：`[{id, version, source, status, enabled, restart, error, needs_setup}]`；`status`：`running` / `error` / `pending`（启动之后装了、更新了、开了或关了）/ `disabled` / `removed`（下次启动时删）；`restart`：重启会不会改变正在运行的东西 |
 | `POST /api/extensions/resolve` `{source}` | `{source}`：改写后、将要交给安装器的来源。什么都不下载；确认框显示的就是它 |
 | `POST /api/extensions` `{source}` | 安装，答 `202` 和 job，在后台进行（§6.5）。一次只有一个（已有一个在跑时答 409 `extension_busy`），超时 10 分钟。一个已卸载、但本进程还在跑的扩展，要重启后才能再装 |
 | `POST /api/extensions/{id}/update` | 同上，答 `202` 和 job。用 `extension.json` 里记的 `source` 重装到一个新的 `site-…/`，下次启动加载它；保留 `data/` |
@@ -433,12 +434,20 @@ POST /api/extensions/restart → 202
 Settings 里多一个 **Extensions** 标签页（2026-12-20 重排），从上到下：
 
 - 有待生效的改动时一行提示：“重启 lovia web 后生效”，行尾“立即重启”（§6.4）。设置关着时，侧栏的设置旁边有“待重启”标签。
-- **已安装**。每行：名字、版本、一句说明；右边是“打开”、“更新”、开关和菜单（更新、卸载）。正常运行的不写状态，开关就是状态；只有要说明的才有标签：重启后生效 / 加载失败 / 已卸载。加载失败的原因完整显示，旁边“重启重试”。卸载不先确认，行上可以撤销，直到重启。
-- **官方扩展**，还没装的。
+- **已安装**。每行：名字、版本、一句说明；右边是“打开”、“更新”、开关和菜单（更新、卸载）。正常运行的不写状态，开关就是状态；只有要说明的才有标签：重启后生效 / 加载失败 / 已卸载 / 需要设置。加载失败的原因完整显示，旁边“重启重试”。卸载不先确认，行上可以撤销，直到重启。
+- **官方扩展**，还没装的。简介后面“了解更多”，指向 `catalog.json` 里的 `homepage`（按语言，只收 `https://`）；装好后在菜单里。第三方扩展没有：包元数据里有 Project-URL，等有人要再说。
 - **从其他来源安装**：一个输入框。它的每次安装在输入框下面有自己的一行。
 - 安装前的确认框：来源一行，§7 那句警告，“安装 / 取消”。进行中的和等待中的都在自己那一行上，都能取消；失败留在那一行，直到重试或关掉；设置关着时用一条通知说。
 
-扩展自己的设置不在这里，在它自己的页面里。具体样式等草图。
+扩展自己的设置不在这里，在它自己的页面里。
+
+**需要设置**（2026-12-20）：Telegram、微信、通知装好后要先在自己的页面里设置，之前那一行和正常运行的没有区别。现在由扩展回答 `needs_setup()`，答“是”时有标签，“打开”变成“去设置”。
+
+- 它不是新的 `status`：扩展在正常运行，`status` 决定的是要不要重启。只问正在运行、没有出错的。
+- 只有是或否，缺什么由扩展自己的页面说。只认 `bool`：协程之类的返回值永远为真，标签会一直在。抛错或返回别的，记一次日志，当作否，不算加载失败——提示出错不该让扩展不能用。
+- 同步、从内存回答：每次读列表都在事件循环上调用。不轮询，打开标签页时读一次就够。
+- “现在做不了事，等用户来设置”才算。会自己重试的（断网、对方限流）不算；不再重试、必须用户重新设置的（运行中 token 被拒）算。
+- 没选：页面侧的 `registerView({needsSetup})`（服务端才知道，而且视图还没打开）；带原因的字符串（同一句话写在两处）。
 
 ## 9. 明确不做
 

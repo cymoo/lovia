@@ -121,6 +121,7 @@ def test_a_src_layout_project_is_served_and_nothing_installed_is(
                 "enabled": True,
                 "restart": False,
                 "error": None,
+                "needs_setup": False,
                 "from_source": True,
             }
         ]

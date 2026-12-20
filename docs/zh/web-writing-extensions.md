@@ -67,6 +67,7 @@ def extension(ctx: ExtensionContext) -> Extension:
 | `lifespan` | 随服务运行（形状同 `FastAPI(lifespan=)`）：持续运行的东西，比如聊天应用的连接（见[聊天桥](#聊天桥)） |
 | `customize` | 传入 agent、返回要服务的 agent，同 [`default_app(customize=)`](web-server.md#三个入口)：给助手加工具，后台子 Agent 也一样拿到；[`is_task_run()`](web-server.md#三个入口) 分辨任务的运行。启动时和每次在设置里保存后运行。做不到的改动会被拒绝，见[下文](#customize-能改什么) |
 | `skills` | 包里的技能目录，扩展须是一个包目录而不是单个模块（`Path(__file__).parent / "skills"`，或者 `"skills"`，从包所在目录算起），每个目录下是 `<name>/SKILL.md` 子目录：成为助手的[技能](web-settings.md#skills)，排在所有其他目录之后 |
+| `needs_setup` | `() -> bool`，给那些要用户先在扩展自己的页面里设置好（填 token、绑定账号）才能用的扩展：它返回 `True` 时，设置 → 扩展里那一行标着**需要设置**，**打开**变成**去设置**。每次读取列表时都在事件循环上调用，所以写成普通函数，直接从内存里回答。连接断开不算没设置好，在自己的页面里说明。lovia 1.5.0 起提供：在 [`host` extra](#声明需要的-lovia-版本) 里写明 |
 
 页面用到的文件必须在 wheel 里：`scripts`、`styles` 里的每一项都得是 `static` 里的文件，`skills` 目录得在包里，否则扩展加载失败，那一行会写明是哪一项。源码里有、安装后却没有的文件，是构建时漏掉的 package data，去看 `pyproject.toml` 打包了哪些文件（脚手架列的是 `static/*` 和 `skills/**/*`）。
 

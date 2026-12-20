@@ -107,7 +107,7 @@ Browser tests wait for `domcontentloaded`, never `networkidle` — the page's SS
 - Don't import `workspace/` or `web/` from core (type-only imports excepted).
 - Don't add a hard dependency beyond the current core set — every other capability is an opt-in extra.
 - Don't rename or remove public API (what `docs/en/stability.md` covers) without a deprecation shim
-  kept for ≥ 1 minor release.
+  kept for ≥ 1 minor release and ≥ 30 days. What can't have a shim waits for 2.0.
 - Don't build a framework abstraction for what fits in a ~10-line user-side recipe. **Decline before designing.**
 
 ## Commit convention
@@ -115,9 +115,15 @@ Browser tests wait for `domcontentloaded`, never `networkidle` — the page's SS
 [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): imperative summary`
 (`feat` / `fix` / `docs` / `refactor` / `perf` / `test` / `chore`).
 
-**Versions**: a feature bumps the minor version, a bug fix the patch (`1.1.0`, `1.0.1`); docs and tests
-alone bump nothing. The version lives in three places — `pyproject.toml`, `lovia/__init__.py` and the
-editable `lovia` entry in `uv.lock` — and a merge to main carrying a new one publishes it to PyPI.
+**Versions**: merging is not releasing. A PR leaves the version alone; if users will notice the change,
+it adds a line under `## Unreleased`, the top section of `docs/{en,zh}/upgrading.md`. The docs site
+follows main, so the docs of something new name the version it will arrive in.
+
+**Releases** go out on demand: when a batch of related changes is worth an upgrade, or at once for a
+serious bug or a security fix. A release is a PR of its own that names the Unreleased section and bumps
+the version: the minor if it holds a feature, the patch if only fixes. The version lives in three places —
+`pyproject.toml`, `lovia/__init__.py` and the editable `lovia` entry in `uv.lock` — and a merge to main
+carrying a new one publishes all that main holds to PyPI.
 
 ## Design philosophy
 

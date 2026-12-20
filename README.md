@@ -225,8 +225,9 @@ lovia needs Python 3.10 or newer.
 
 lovia is stable as of 1.0. What [Stability](https://cymoo.github.io/lovia/stability/)
 covers is renamed or removed only behind a deprecation shim kept for at least
-one minor release, and [Upgrading](https://cymoo.github.io/lovia/upgrading/)
-lists every breaking change.
+one minor release and 30 days, and
+[Upgrading](https://cymoo.github.io/lovia/upgrading/) lists every breaking
+change.
 
 ## License
 

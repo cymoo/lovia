@@ -2,9 +2,10 @@
 
 This page lists the breaking changes to the surface
 [Stability](stability.md#covered) covers, newest first, one section per
-release. Each table maps what you wrote before to what you write now. From
-1.0 on, each comes with a deprecation shim kept for at least one minor
-release; before 1.0 they shipped in patch releases with no shim.
+release; an **Unreleased** one on top holds what the next release brings.
+Each table maps what you wrote before to what you write now. From 1.0 on,
+each comes with a deprecation shim kept for at least one minor release and
+30 days; before 1.0 they shipped in patch releases with no shim.
 
 ## v1.5.0
 

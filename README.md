@@ -8,10 +8,11 @@
 
 **English** | [简体中文](https://github.com/cymoo/lovia/blob/main/README-zh.md)
 
-**From a Python function to a full AI assistant.** lovia is a lightweight,
-provider-neutral Python agent framework. Turn a function into a tool, run an
-assistant in your project folder, or build a product around your own agent.
-All three use the same agent loop.
+**lovia is a lightweight Python agent framework with a built-in local AI assistant.**
+
+Use `lovia web` in your browser to analyze data, edit code or run tests in a
+project folder. We built the assistant with lovia’s public APIs. Use them to
+add tools to the assistant, give your own agent a chat page or serve it over HTTP.
 
 [Quickstart](https://cymoo.github.io/lovia/quickstart/) ·
 [Documentation](https://cymoo.github.io/lovia/) ·
@@ -25,22 +26,47 @@ pip install "lovia[web]"
 lovia web
 ```
 
-Open [the chat page](http://127.0.0.1:5683), add a model, and ask
-“Where does this project start, and how do I run its tests?”
+Open [the chat page](http://127.0.0.1:5683) and add a model. Try asking
+“Read the README and tell me how to run this project's tests.”
 
-![lovia web showing a performance chart and a code fix alongside background tasks and commands](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
+![lovia web charts six months of cancellations, saves report.md and shows two background tasks](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
+
+*Demo with sample data. The assistant reads a CSV and writes a report while two subagents check refunds and compare signup cohorts.*
 
 ## Why lovia?
 
-- **Start small.** The core depends only on `httpx`, `pydantic` and `pyyaml`.
-  Switch between OpenAI-compatible and Anthropic-compatible endpoints or
-  [bring your own provider](https://cymoo.github.io/lovia/providers/).
-- **Keep control of long runs.** Ask for approval before a tool runs, steer
-  work in progress, or [resume from a checkpoint](https://cymoo.github.io/lovia/sessions-and-checkpoints/)
-  after an interruption.
-- **Reuse the same code.** The local assistant is built with the public API.
-  Add your tools to it, give your agent a chat page, or use the HTTP API
-  with your own front end.
+- **Use your existing Python code.** Decorate a typed function with `@tool`
+  so an agent can call it. Define a Pydantic model to validate the answer.
+- **Choose your model.** Connect to a hosted or local model through an
+  OpenAI- or Anthropic-compatible API, or [implement a provider](https://cymoo.github.io/lovia/providers/).
+- **Decide when to intervene.** Require approval before a tool runs, send new
+  instructions during a run or cancel it. Configure [checkpoints](https://cymoo.github.io/lovia/sessions-and-checkpoints/)
+  to resume interrupted work.
+
+## Work in a project with lovia web
+
+`lovia web` starts in the current directory. Use `lovia web ~/code/app` to
+choose another project. Each chat can use its own model, folder and permissions.
+
+- **Files and commands.** Edit files, run commands and inspect changes
+  locally, over SSH or in a container.
+- **Background tasks.** Tasks keep running on the server when you close
+  the tab and report back to the chat when they finish. Schedule recurring work and edit what the
+  assistant remembers.
+- **Connect other tools.** Load project skills and MCP servers or install
+  [extensions](https://cymoo.github.io/lovia/web-settings/#extensions)
+  for WeChat, Telegram and notifications. Extensions run with your account's
+  permissions. Install only those you trust.
+
+**Changes and permissions.** Review diffs and restore [saved file versions](https://cymoo.github.io/lovia/web-files/).
+Shell commands can change files that lovia cannot restore. In the default mode,
+commands such as `git push` require approval. [Command rules](https://cymoo.github.io/lovia/workspace/)
+do not sandbox the programs you run.
+
+**Storage and access.** By default, `lovia web` keeps settings and chat history
+in `~/.lovia`. Model requests go to the configured provider. Loopback addresses
+need no token by default. On other addresses the CLI generates a token if you
+haven't supplied one. [Settings and CLI](https://cymoo.github.io/lovia/web-settings/)
 
 ## Build your first agent
 
@@ -58,8 +84,21 @@ base URL. For Anthropic, use `ANTHROPIC_API_KEY` and
 `LOVIA_MODEL="anthropic:<model-id>"` instead.
 [Model configuration](https://cymoo.github.io/lovia/quickstart/#2-configure-a-model)
 
-Save this as `support.py`. The tool returns sample data so you can try it
-without an order database.
+### Ask a question
+
+Run this Python snippet in the same environment.
+
+```python
+from lovia import Agent, model_from_env
+
+agent = Agent(name="assistant", model=model_from_env())
+print(agent.run_sync("What does a 5% monthly churn rate mean?").output)
+```
+
+### Let the agent look up an order
+
+Save the following as `support.py`. The function returns sample data.
+In your application, it could query an order database.
 
 ```python
 from lovia import Agent, model_from_env, tool
@@ -85,8 +124,32 @@ if __name__ == "__main__":
 Run `python support.py`. A typical reply is “Your order A-1042 has shipped
 and should arrive on Thursday.”
 
-For async code, import `Runner` from `lovia` and use `await Runner.run(agent, prompt)`
-or iterate over `Runner.stream(agent, prompt)` with `async for`.
+### Stream the reply
+
+Save this as `stream.py` next to `support.py` and run `python stream.py`. The
+[streaming example](https://github.com/cymoo/lovia/blob/main/examples/03_streaming.py)
+also handles retries and discarded output.
+
+```python
+import asyncio
+
+from lovia import events
+from support import agent
+
+
+async def reply(prompt: str) -> None:
+    run = agent.stream(prompt)
+    async for event in run:
+        if isinstance(event, events.TextDelta):
+            print(event.delta, end="", flush=True)
+    await run.result()
+
+
+if __name__ == "__main__":
+    asyncio.run(reply("Where is my order A-1042?"))
+```
+
+### More Python guides
 
 | To explore | Start with |
 | --- | --- |
@@ -96,35 +159,22 @@ or iterate over `Runner.stream(agent, prompt)` with `async for`.
 | Control tool access and costs | [Approvals](https://cymoo.github.io/lovia/tools/#tool-approval) · [Workspaces](https://cymoo.github.io/lovia/workspace/) · [Retries and budgets](https://cymoo.github.io/lovia/budgets/) |
 | Extend and test an agent | [Plugins](https://cymoo.github.io/lovia/plugins/) · [Offline testing](https://cymoo.github.io/lovia/testing/) |
 
-## Work in a project with lovia web
-
-`lovia web` starts in the current directory. Use `lovia web ~/code/app` to
-choose another project. Each chat can use its own model, folder and permissions.
-
-- **Work across machines.** Edit files, run commands and inspect changes
-  locally, over SSH or in a container.
-- **Keep work going.** Close the tab while the server runs. Background
-  tasks report back to the chat. Schedule recurring work and edit what the
-  assistant remembers.
-- **Connect other tools.** Load project skills and MCP servers or install
-  [extensions](https://cymoo.github.io/lovia/web-settings/#extensions)
-  for WeChat, Telegram and notifications. Extensions run with your account's
-  permissions. Install only those you trust.
-
-**Changes and permissions.** Review diffs and restore [saved file versions](https://cymoo.github.io/lovia/web-files/).
-Shell commands can change files that lovia cannot restore. In the default mode,
-commands such as `git push` require approval. [Command rules](https://cymoo.github.io/lovia/workspace/)
-do not sandbox the programs you run.
-
-**Storage and access.** By default, `lovia web` keeps settings and chat history
-in `~/.lovia`. Model requests go to the configured provider. Loopback addresses
-need no token by default. On other addresses the CLI generates a token if you
-haven't supplied one. [Settings and CLI](https://cymoo.github.io/lovia/web-settings/)
-
 ## Build your own agent app
 
-Run `pip install "lovia[web]"` and keep the model settings from the
-Python example. Save this as `app.py` next to `support.py`.
+Install the web extra with `pip install "lovia[web]"`. Choose one of the
+following examples for `app.py` and run `python app.py`. Stop any running
+`lovia web` first so port 5683 is free.
+
+**Start the built-in assistant.** The CLI builds its app with `default_app()`.
+
+```python
+from lovia.web import default_app, serve
+
+serve(default_app())
+```
+
+**Serve your own agent.** Put `app.py` next to `support.py` and keep the
+model environment variables from the Python example.
 
 ```python
 from lovia.web import create_app, serve
@@ -133,18 +183,11 @@ from support import agent
 serve(create_app(agent))
 ```
 
-Run `python app.py` and ask about order A-1042 in the chat page.
+Ask about order A-1042 in the chat page.
 `create_app` returns a FastAPI app you can extend with your own routes.
 
-| Goal | Entry point |
-| --- | --- |
-| Add tools to the built-in assistant and keep its settings, memory and workspaces | `default_app(customize=...)` |
-| Customize the chat page for your agent | `create_app(agent, ui=ChatUI(...))` |
-| Let users choose a model in the page | `create_app(agent.clone(model=None), settings_dir="settings")` |
-| Serve the JSON and SSE API for your own front end | `create_app(agent, ui=False)` |
-
-To give the built-in assistant the same order lookup tool, use this
-alternative `app.py`. The assistant uses its own model settings.
+**Extend the built-in assistant.** Import just the order lookup tool from
+`support.py`. The assistant uses its own model settings.
 
 ```python
 from lovia.web import default_app, serve
@@ -153,11 +196,25 @@ from support import get_order
 serve(default_app(customize=lambda a: a.clone(tools=[*a.tools, get_order])))
 ```
 
+| Goal | Entry point |
+| --- | --- |
+| Add tools to the built-in assistant and keep its settings, memory and workspaces | `default_app(customize=...)` |
+| Customize the chat page for your agent | `create_app(agent, ui=ChatUI(...))` |
+| Let users choose a model in the page | `create_app(agent.clone(model=None), settings_dir="settings")` |
+| Serve the JSON and SSE API for your own front end | `create_app(agent, ui=False)` |
+
 For a standalone starter project with an offline test, run `lovia web init myapp`.
 Explore [customizing the UI](https://cymoo.github.io/lovia/web-customizing/),
 [the web server](https://cymoo.github.io/lovia/web-server/),
 [HTTP API](https://cymoo.github.io/lovia/http-api/) and
 [deployment](https://cymoo.github.io/lovia/deployment/).
+
+## Design
+
+The core has three direct dependencies, `httpx`, `pydantic` and `pyyaml`.
+A stateless `Runner` drives each run through a single loop. Workspaces,
+memory and MCP use the same [plugin API](https://cymoo.github.io/lovia/plugins/)
+available to your own code. Follow a run in the [architecture overview](https://github.com/cymoo/lovia/blob/main/docs/architecture.md).
 
 ## Installation
 

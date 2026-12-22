@@ -1,72 +1,60 @@
 # lovia
 
-**One agent loop, three ways to use it.** Import lovia as a library, run it as
-a ready-made assistant in your browser, or take that assistant apart to build
-your own. Each layer is built on the one below. The core depends only on
-`httpx`, `pydantic` and `pyyaml`; everything else is opt-in.
+lovia is a lightweight Python agent framework with a built-in local assistant,
+`lovia web`. Use the assistant directly or build an application with the same public APIs.
 
-| Use lovia as… | What you get | Start with |
-| --- | --- | --- |
-| **A library** | An agent loop in ordinary Python: tools, streaming, sessions, approvals, context management | [Quickstart](quickstart.md) |
-| **A ready-made assistant** | `lovia web`: a local assistant that works in your project folders, with files, shell, memory, skills and MCP | [Using lovia web](web-ui.md) |
-| **The base for your own** | That assistant as a toolkit: add tools, brand the page, add views, or keep only the API | [Build your own harness](web-tutorial.md) |
+[Use the local assistant](web-ui.md){ .md-button .md-button--primary }
+[Write your first agent](quickstart.md){ .md-button }
+[Build a web app](web-tutorial.md){ .md-button }
 
-## A library
+## Work in a project
 
-```bash
-pip install lovia
-```
-
-Configure an endpoint in [Quickstart: configure a model](quickstart.md#2-configure-a-model),
-then replace `<model>` below with a model name exposed by that endpoint.
-
-```python
-from lovia import Agent
-
-agent = Agent(
-    name="assistant",
-    instructions="Answer clearly and concretely.",
-    model="<model>",
-)
-
-print(agent.run_sync("Why is the sky blue?").output)
-```
-
-[Complete your first run →](quickstart.md){ .md-button .md-button--primary }
-[Cheatsheet →](cheatsheet.md){ .md-button }
-
-## A ready-made assistant
+Run these commands in a project directory you trust. You'll need Python 3.10 or newer.
 
 ```bash
 pip install "lovia[web]"
 lovia web
 ```
 
-Open `http://127.0.0.1:5683`, add a model, and it works in the folder you
-started from: it edits files, runs commands, searches the web and keeps a
-memory, and its edits can be undone.
+Open [the chat page](http://127.0.0.1:5683) and [add a model](web-settings.md).
+Start in read-only mode and ask the assistant to read the project overview.
+[Adjust the permissions](web-ui.md) when you want it to edit files or run commands.
 
-![The lovia web UI](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
+![The assistant plots subscription churn and writes a report while the side panel tracks two tasks](../images/web-ui.webp#gh-light-mode-only)
+![The assistant plots subscription churn and writes a report while the side panel tracks two tasks](../images/web-ui-dark.webp#gh-dark-mode-only)
 
-[Using lovia web →](web-ui.md){ .md-button .md-button--primary }
-[Build on it →](web-tutorial.md){ .md-button }
+*Demo with sample data. Review the chart and report in the chat and follow background tasks on the right.*
 
-## Start from your goal
+- [Inspect files and changes](web-files.md) and learn which versions you can restore.
+- [Configure skills, MCP and extensions](web-settings.md) to connect your existing tools.
+- [Explore workspaces](workspace.md) and file and command permissions locally, over SSH or in a container.
 
-| I want to… | Start with | Then explore |
-| --- | --- | --- |
-| Run my first agent | [Quickstart](quickstart.md) | [Core concepts](concepts.md) |
-| See every feature on one page | [Cheatsheet](cheatsheet.md) | Each feature's full guide |
-| Connect a model or gateway | [Configure a model](quickstart.md#2-configure-a-model) | [Providers & models](providers.md) |
-| Let the model call code | [Tools](tools.md) | [Built-in tools](built-in-tools.md) |
-| Read files or run commands | [Workspace](workspace.md) | [Tool approvals](tools.md#tool-approval) |
-| Preserve conversations or resume work | [Sessions & checkpoints](sessions-and-checkpoints.md) | [Context management](context.md) |
-| Compose multiple agents | [Multi-agent](multi-agent.md) | [Plugins](plugins.md) |
-| Use the ready-made assistant | [Using lovia web](web-ui.md) | [Files and changes](web-files.md) · [Settings and CLI](web-settings.md) |
-| Serve my own agent in a chat page | [Web server](web-server.md) | [Customizing the page](web-customizing.md) · [HTTP API](http-api.md) |
-| Build my own harness on lovia web | [Build your own harness](web-tutorial.md) | [Three ways in](web-server.md#three-ways-in) · [Extending the page](web-extensions.md) |
-| Add a page, tools or a chat app to lovia web | [Writing an extension](web-writing-extensions.md) | [Extending the page](web-extensions.md) · [Chat bridges](web-bridges.md) |
-| Test agent behavior | [Testing](testing.md) | [Observability](observability.md) |
+## Develop an agent in Python
+
+Install the library with `pip install lovia`. The [quickstart](quickstart.md) walks
+you through model setup and your first run. Then use [`@tool`](tools.md) to call
+your own Python functions. For short recipes, see the [cheatsheet](cheatsheet.md).
+
+| Question | Recommended reading |
+| --- | --- |
+| How do I connect a model or gateway? | [Model configuration](quickstart.md#2-configure-a-model) · [Providers and models](providers.md) |
+| How do I require approval for a tool call? | [Tool approvals](tools.md#tool-approval) · [Built-in tools](built-in-tools.md) |
+| How do I save conversations or resume an interrupted run? | [Sessions and checkpoints](sessions-and-checkpoints.md) · [Context management](context.md) |
+| How can agents work together? | [Multi-agent](multi-agent.md) · [Plugins](plugins.md) |
+| How do I verify results and diagnose problems? | [Offline testing](testing.md) · [Observability](observability.md) |
+
+## Add an agent to your application
+
+Start with the [web app tutorial](web-tutorial.md) or choose a [server entry point](web-server.md#three-ways-in)
+based on what you already have.
+
+- **Extend the built-in assistant.** Add tools with `default_app(customize=...)` or [write an extension](web-writing-extensions.md) for new pages, tools or [chat bridges](web-bridges.md).
+- **Serve your Python agent.** Get a chat page with `create_app(agent)`, then [customize its appearance](web-customizing.md) or [extend the page](web-extensions.md).
+- **Keep your front end.** Serve the [HTTP API](http-api.md) with `create_app(agent, ui=False)` and read the [deployment guide](deployment.md) before going live.
+
+## Further reading
+
+Explore [core concepts](concepts.md) or follow a run through the [architecture overview](../architecture.md).
 
 The examples are ordered by difficulty and run independently:
 [all examples](../../examples/README.md), starting with

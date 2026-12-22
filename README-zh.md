@@ -10,9 +10,9 @@
 
 **lovia 是一个轻量、可扩展的 Python Agent 框架，自带本地 AI 助手。**
 
-在浏览器里打开 `lovia web`，就能让助手分析数据、修改代码、运行测试。
-我们用 lovia 的公开 API 构建了这个助手。你可以用同一套 API 给它添加工具，为自己的 Agent
-配上聊天界面，或通过 HTTP 提供服务。
+你可以用 Python 编写自己的 Agent，也可以运行 `lovia web`，让助手分析数据、编辑文件、执行命令。
+内置助手基于 lovia 的公开 API 构建。你可以用同一套接口扩展助手，为自己的 Agent 配上聊天界面，
+或将它接入现有应用。
 
 [快速开始](https://cymoo.github.io/lovia/zh/quickstart/) ·
 [完整文档](https://cymoo.github.io/lovia/zh/) ·
@@ -22,8 +22,8 @@
 | 从这里开始 | 安装（Python 3.10+） | 下一步 |
 | --- | --- | --- |
 | [用 Python 编写 Agent](#构建你的第一个-agent) | `pip install lovia` | 让 Agent 调用自己的函数 |
-| [试用本地助手](#用-lovia-web-处理项目任务) | `pip install "lovia[web]"` | 在信任的项目目录里运行 `lovia web` |
-| [开发 Web 应用](#构建你自己的-agent-应用) | `pip install "lovia[web]"` | 托管自己的 Agent 或扩展内置助手 |
+| [使用本地 AI 助手](#用-lovia-web-处理项目任务) | `pip install "lovia[web]"` | 在信任的项目目录里运行 `lovia web` |
+| [构建自己的 Agent 应用](#构建自己的-agent-应用) | `pip install "lovia[web]"` | 复用聊天界面、扩展助手或接入现有系统 |
 
 ![lovia web 展示半年内两个套餐的用户流失趋势、生成的 report.md 和两项后台任务](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui-zh.webp)
 
@@ -34,9 +34,8 @@
 **内置助手与应用定制。** 可以给 `lovia web` 添加业务工具。
 如果已经写好了自己的 Agent，可以复用内置的聊天界面，也可以只提供 HTTP API，接入自己的前端。
 
-**轻量的 Python API。** 核心只依赖 `httpx`、`pydantic` 和 `pyyaml`。
-给带类型注解的函数加上 `@tool`，Agent 就能调用它。需要[结构化输出](https://cymoo.github.io/lovia/zh/structured-output/)时，
-用 Pydantic 模型定义并校验结果。Web、MCP 和 PDF 支持都按需安装。
+**简洁的 Python API。** 用 `@tool` 将带类型注解的函数注册为工具，用 Pydantic 模型校验[结构化输出](https://cymoo.github.io/lovia/zh/structured-output/)。
+从一个简单的 Agent 开始，按需加入会话、记忆和审批。核心只依赖 `httpx`、`pydantic` 和 `pyyaml`。
 
 **多 Agent 协作与长任务。** 把独立的工作交给[后台子 Agent](https://cymoo.github.io/lovia/zh/multi-agent/)，
 运行期间可以继续补充指令。对话变长时，[上下文压缩](https://cymoo.github.io/lovia/zh/context/)会精简发给模型的内容，保留原始对话记录。
@@ -49,8 +48,8 @@
 也可以[实现自己的 Provider](https://cymoo.github.io/lovia/zh/providers/)。工作区、记忆和 MCP 都通过[插件接口](https://cymoo.github.io/lovia/zh/plugins/)接入，
 你可以用同一套接口扩展 Agent。
 
-**运行追踪与测试。** 无状态的 `Runner` 通过[同一个循环](https://github.com/cymoo/lovia/blob/main/docs/architecture.md)
-协调模型调用、工具执行和重试。通过类型化事件跟踪进度，用 `ScriptedProvider` 模拟模型响应来测试工具调用。
+**透明的运行机制。** 模型调用、工具执行、重试和持久化都由[同一个运行循环](https://github.com/cymoo/lovia/blob/main/docs/architecture.md)协调。
+你可以订阅类型化事件了解进度，借助[追踪记录](https://cymoo.github.io/lovia/zh/observability/)排查问题，也可以在测试中用预设的模型响应复现执行过程。
 
 ## 构建你的第一个 Agent
 
@@ -84,8 +83,8 @@ def cancellations(plan: Literal["Basic", "Pro"]) -> int:
 
 agent = Agent(
     name="analyst",
-    model=model_from_env(required=False),  # 未配置模型时也能单独导入工具。
-    instructions="分别查询 Basic（基础版）和 Pro（专业版）的流失人数，再计算占比，列出算式。",
+    model=model_from_env(),
+    instructions="先查询 Basic（基础版）和 Pro（专业版）的人数，再计算占比。",
     tools=[cancellations],
 )
 question = "6 月流失的用户中，基础版用户占多少？"
@@ -104,22 +103,30 @@ result = await agent.run(question)
 print(result.output)
 ```
 
-## 构建你自己的 Agent 应用
+## 构建自己的 Agent 应用
 
-运行 `pip install "lovia[web]"` 安装 Web 组件。把下面的代码保存为 `churn.py` 同目录下的 `app.py`，
-保留刚才的模型配置，运行 `python app.py`。
+运行 `pip install "lovia[web]"` 安装 Web 组件，沿用上面的模型配置。
+要给分析 Agent 配上聊天界面，在 `churn.py` 旁边新建 `app.py`，写入以下代码。
 
 ```python
 from churn import agent
+from lovia.web import serve
 
-from lovia.web import create_app, serve
-
-if __name__ == "__main__":
-    serve(create_app(agent, db_path="tmp/analyst.db"))
+serve(agent)
 ```
 
-打开[聊天页面](http://127.0.0.1:5683)，再问一次「6 月流失的用户中，基础版用户占多少？」
-`create_app` 返回一个 FastAPI 应用，可以直接添加自己的路由。示例把聊天记录保存在当前目录下的 `tmp/analyst.db`。
+运行 `python app.py`，打开[聊天页面](http://127.0.0.1:5683)，再问一次「6 月流失的用户中，基础版用户占多少？」
+这个应用默认把聊天记录保存在当前目录下的 `.lovia/analyst.db`。
+
+如果需要自定义标题或添加路由，可以用 `create_app` 创建 FastAPI 应用。
+把 `serve(agent)` 换成下面几行即可。
+
+```python
+from lovia.web import create_app
+
+app = create_app(agent, title="订阅分析助手")
+serve(app)
+```
 
 | 想做什么 | 入口 |
 | --- | --- |
@@ -134,13 +141,14 @@ if __name__ == "__main__":
 ## 用 lovia web 处理项目任务
 
 在信任的项目目录里运行 `lovia web`，或用 `lovia web ~/code/app` 指定项目。
-打开[聊天页面](http://127.0.0.1:5683)，添加一个模型。如果 `app.py` 正占用端口 5683，请先停止它再启动助手。
-每个对话都可以单独选择模型、目录和权限。
+打开[聊天页面](http://127.0.0.1:5683)，添加一个模型。需要换端口时，可以运行 `lovia web --port 8000`。
+
+每个对话都可以单独选择模型、目录和权限。助手会读取项目中的 `AGENTS.md`，并加载 `.agents/skills` 下的技能。
 
 - **文件与命令。** 在本机、SSH 主机或容器里编辑文件、运行命令、查看改动。
 - **后台任务。** 关掉标签页后，任务仍会在服务端继续运行。后台任务完成后会在对话里汇报。
   你还可以安排定时任务、编辑助手的长期记忆。
-- **技能与扩展。** 加载项目技能和 MCP 服务器，或通过[扩展](https://cymoo.github.io/lovia/zh/web-settings/#扩展)
+- **MCP 与扩展。** 连接已有的 MCP 服务器，或通过[扩展](https://cymoo.github.io/lovia/zh/web-settings/#扩展)
   接入微信、Telegram 和消息通知。扩展以你的账户权限运行，请只安装信任的扩展。
 
 **改动与权限。** 可以查看差异、恢复[已保存的文件版本](https://cymoo.github.io/lovia/zh/web-files/)。
@@ -159,7 +167,7 @@ Shell 命令造成的部分改动无法恢复。默认模式下，执行 `git pu
 | 使用本地助手 | [Web 界面](https://cymoo.github.io/lovia/zh/web-ui/) · [文件与改动](https://cymoo.github.io/lovia/zh/web-files/) · [设置与 CLI](https://cymoo.github.io/lovia/zh/web-settings/) |
 | 编写 Agent | [工具](https://cymoo.github.io/lovia/zh/tools/) · [护栏](https://cymoo.github.io/lovia/zh/guardrails/) · [会话与检查点](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/) · [记忆](https://cymoo.github.io/lovia/zh/memory/) |
 | 管理运行过程 | [子 Agent](https://cymoo.github.io/lovia/zh/multi-agent/) · [取消与引导](https://cymoo.github.io/lovia/zh/cancellation/) · [重试与预算](https://cymoo.github.io/lovia/zh/budgets/) |
-| 构建 Web 应用 | [教程](https://cymoo.github.io/lovia/zh/web-tutorial/) · [Web 服务端](https://cymoo.github.io/lovia/zh/web-server/) · [界面定制](https://cymoo.github.io/lovia/zh/web-customizing/) · [HTTP API](https://cymoo.github.io/lovia/zh/http-api/) |
+| 构建自己的 Agent 应用 | [教程](https://cymoo.github.io/lovia/zh/web-tutorial/) · [Web 服务端](https://cymoo.github.io/lovia/zh/web-server/) · [界面定制](https://cymoo.github.io/lovia/zh/web-customizing/) · [HTTP API](https://cymoo.github.io/lovia/zh/http-api/) |
 | 测试与部署 | [离线测试](https://cymoo.github.io/lovia/zh/testing/) · [可观测性](https://cymoo.github.io/lovia/zh/observability/) · [生产部署](https://cymoo.github.io/lovia/zh/deployment/) |
 
 ## 安装
@@ -178,9 +186,9 @@ Shell 命令造成的部分改动无法恢复。默认模式下，执行 `git pu
 
 ## 稳定性与兼容性
 
-CI 在 Python 3.10 至 3.14 上运行测试。自 1.0 起，[稳定性政策](https://cymoo.github.io/lovia/zh/stability/)规定，
-重命名或移除承诺范围内的 API 时，弃用兼容层至少保留一个次版本，且不少于 30 天。
-迁移方法和历史例外见[升级指南](https://cymoo.github.io/lovia/zh/upgrading/)，包括 [1.3.0 的事件更名](https://cymoo.github.io/lovia/zh/upgrading/#v130)。
+CI 覆盖 Python 3.10 至 3.14。根据自 1.0 起实施的[稳定性政策](https://cymoo.github.io/lovia/zh/stability/)，
+重命名或移除承诺范围内的 API 时，原则上保留至少一个次版本且不少于 30 天的兼容期。
+破坏性改动、例外及迁移方法见[升级指南](https://cymoo.github.io/lovia/zh/upgrading/)。
 
 ## 参与贡献
 

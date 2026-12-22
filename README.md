@@ -35,13 +35,28 @@ Open [the chat page](http://127.0.0.1:5683) and add a model. Try asking
 
 ## Why lovia?
 
-- **Use your existing Python code.** Decorate a typed function with `@tool`
-  so an agent can call it. Define a Pydantic model to validate the answer.
-- **Choose your model.** Connect to a hosted or local model through an
-  OpenAI- or Anthropic-compatible API, or [implement a provider](https://cymoo.github.io/lovia/providers/).
-- **Decide when to intervene.** Require approval before a tool runs, send new
-  instructions during a run or cancel it. Configure [checkpoints](https://cymoo.github.io/lovia/sessions-and-checkpoints/)
-  to resume interrupted work.
+- **Extend the built-in assistant.** Use the public API to add your own
+  tools to `lovia web`. If you already have an agent, give
+  it the same chat interface or serve just the HTTP API for your own front end.
+- **A small Python core.** The core depends on `httpx`, `pydantic` and `pyyaml`.
+  Expose a typed function with `@tool` and use a Pydantic model to validate
+  [structured output](https://cymoo.github.io/lovia/structured-output/). Web, MCP and PDF support are optional.
+- **Long-running tasks.** Delegate work to [background agents](https://cymoo.github.io/lovia/multi-agent/)
+  and send new instructions while a run is in progress. [Context compaction](https://cymoo.github.io/lovia/context/)
+  shortens what the model sees while preserving the original transcript.
+- **Control over execution.** Require [approval](https://cymoo.github.io/lovia/tools/#tool-approval)
+  before sending an email and set a [budget](https://cymoo.github.io/lovia/budgets/) for the run.
+  With [checkpoints](https://cymoo.github.io/lovia/sessions-and-checkpoints/) enabled, a run can resume
+  after a crash. If a tool may already have run, lovia only replays that call
+  if the tool is marked idempotent.
+- **Choice of models and tools.** Connect a hosted model, local server or
+  gateway through an OpenAI- or Anthropic-compatible API, or [write a provider](https://cymoo.github.io/lovia/providers/).
+  Workspaces, memory and MCP use the same [plugin interface](https://cymoo.github.io/lovia/plugins/)
+  available to your code.
+- **An execution loop you can inspect and test.** A stateless `Runner` drives
+  model calls, tools and retries through [one loop](https://github.com/cymoo/lovia/blob/main/docs/architecture.md).
+  Follow a run through typed events or use `ScriptedProvider` to test it
+  offline with your real tools.
 
 ## Work in a project with lovia web
 
@@ -70,11 +85,12 @@ haven't supplied one. [Settings and CLI](https://cymoo.github.io/lovia/web-setti
 
 ## Build your first agent
 
-Install the core library. For OpenAI, replace
-both placeholders with your key and a model that supports tool calling.
+Install the core library with `pip install lovia`. To try it without an API key,
+save `churn.py` below and go straight to the [offline test](#test-the-tool-offline).
+
+For OpenAI, set your API key and choose a model that supports tool calling.
 
 ```bash
-pip install lovia
 export OPENAI_API_KEY="<your-api-key>"
 export LOVIA_MODEL="<model-id>"
 ```
@@ -84,49 +100,40 @@ base URL. For Anthropic, use `ANTHROPIC_API_KEY` and
 `LOVIA_MODEL="anthropic:<model-id>"` instead.
 [Model configuration](https://cymoo.github.io/lovia/quickstart/#2-configure-a-model)
 
-### Ask a question
+### Give the agent access to subscription data
 
-Run this Python snippet in the same environment.
-
-```python
-from lovia import Agent, model_from_env
-
-agent = Agent(name="assistant", model=model_from_env())
-print(agent.run_sync("What does a 5% monthly churn rate mean?").output)
-```
-
-### Let the agent look up an order
-
-Save the following as `support.py`. The function returns sample data.
-In your application, it could query an order database.
+Save this as `churn.py`. The tool uses the June counts from the screenshot.
+In your application, replace the lookup with a database query.
 
 ```python
+from typing import Literal
+
 from lovia import Agent, model_from_env, tool
 
 
 @tool
-def get_order(order_id: str) -> str:
-    """Look up an order's status by ID."""
-    return f"Order {order_id} has shipped and will arrive Thursday."
+def cancellations(plan: Literal["Basic", "Pro"]) -> int:
+    """Return the number of subscribers who canceled this plan in June."""
+    return {"Basic": 108, "Pro": 36}[plan]
 
 
 agent = Agent(
-    name="support",
+    name="analyst",
     model=model_from_env(required=False),
-    instructions="Look up the order before answering. Keep the reply brief.",
-    tools=[get_order],
+    instructions="Look up both plans before calculating shares. Show your calculation.",
+    tools=[cancellations],
 )
 
 if __name__ == "__main__":
-    print(agent.run_sync("Where is my order A-1042?").output)
+    print(agent.run_sync("What share of June cancellations came from Basic?").output)
 ```
 
-Run `python support.py`. A typical reply is “Your order A-1042 has shipped
-and should arrive on Thursday.”
+Run `python churn.py`. A typical reply is “Basic accounted for **75%** of
+June cancellations (108 out of 144).”
 
 ### Stream the reply
 
-Save this as `stream.py` next to `support.py` and run `python stream.py`. The
+Save this as `stream.py` next to `churn.py` and run `python stream.py`. The
 [streaming example](https://github.com/cymoo/lovia/blob/main/examples/03_streaming.py)
 also handles retries and discarded output.
 
@@ -134,7 +141,7 @@ also handles retries and discarded output.
 import asyncio
 
 from lovia import events
-from support import agent
+from churn import agent
 
 
 async def reply(prompt: str) -> None:
@@ -146,18 +153,32 @@ async def reply(prompt: str) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(reply("Where is my order A-1042?"))
+    asyncio.run(reply("What share of June cancellations came from Basic?"))
 ```
 
-### More Python guides
+### Test the tool offline
 
-| To explore | Start with |
-| --- | --- |
-| Validate inputs and outputs | [Tools](https://cymoo.github.io/lovia/tools/) · [Structured output](https://cymoo.github.io/lovia/structured-output/) · [Guardrails](https://cymoo.github.io/lovia/guardrails/) |
-| Delegate work and steer a run | [Subagents](https://cymoo.github.io/lovia/multi-agent/) · [Cancellation and steering](https://cymoo.github.io/lovia/cancellation/) |
-| Manage long conversations | [Sessions](https://cymoo.github.io/lovia/sessions-and-checkpoints/) · [Context compaction](https://cymoo.github.io/lovia/context/) · [Memory](https://cymoo.github.io/lovia/memory/) |
-| Control tool access and costs | [Approvals](https://cymoo.github.io/lovia/tools/#tool-approval) · [Workspaces](https://cymoo.github.io/lovia/workspace/) · [Retries and budgets](https://cymoo.github.io/lovia/budgets/) |
-| Extend and test an agent | [Plugins](https://cymoo.github.io/lovia/plugins/) · [Offline testing](https://cymoo.github.io/lovia/testing/) |
+After `pip install lovia`, you can skip model setup and run this as
+`check_churn.py` next to `churn.py`. `ScriptedProvider` supplies the model's
+two turns. The test checks the actual tool result sent back to the model.
+
+```python
+from lovia.testing import ScriptedProvider, call, text
+from churn import agent
+
+provider = ScriptedProvider([
+    call("cancellations", {"plan": "Basic"}),
+    text("Basic lost 108 subscribers in June."),
+])
+test_agent = agent.clone(model=provider)
+test_agent.run_sync("How many Basic subscribers canceled in June?")
+
+tool_result = provider.calls[1][-1]
+assert tool_result.role == "tool"
+assert tool_result.content == "108"
+```
+
+Run `python check_churn.py`. If both assertions pass, the script exits silently.
 
 ## Build your own agent app
 
@@ -173,27 +194,27 @@ from lovia.web import default_app, serve
 serve(default_app())
 ```
 
-**Serve your own agent.** Put `app.py` next to `support.py` and keep the
+**Serve your own agent.** Put `app.py` next to `churn.py` and keep the
 model environment variables from the Python example.
 
 ```python
 from lovia.web import create_app, serve
-from support import agent
+from churn import agent
 
 serve(create_app(agent))
 ```
 
-Ask about order A-1042 in the chat page.
+Ask the same question about June cancellations in the chat page.
 `create_app` returns a FastAPI app you can extend with your own routes.
 
-**Extend the built-in assistant.** Import just the order lookup tool from
-`support.py`. The assistant uses its own model settings.
+**Extend the built-in assistant.** Import just the subscription lookup tool from
+`churn.py`. The assistant uses its own model settings.
 
 ```python
 from lovia.web import default_app, serve
-from support import get_order
+from churn import cancellations
 
-serve(default_app(customize=lambda a: a.clone(tools=[*a.tools, get_order])))
+serve(default_app(customize=lambda a: a.clone(tools=[*a.tools, cancellations])))
 ```
 
 | Goal | Entry point |
@@ -204,17 +225,17 @@ serve(default_app(customize=lambda a: a.clone(tools=[*a.tools, get_order])))
 | Serve the JSON and SSE API for your own front end | `create_app(agent, ui=False)` |
 
 For a standalone starter project with an offline test, run `lovia web init myapp`.
-Explore [customizing the UI](https://cymoo.github.io/lovia/web-customizing/),
-[the web server](https://cymoo.github.io/lovia/web-server/),
-[HTTP API](https://cymoo.github.io/lovia/http-api/) and
-[deployment](https://cymoo.github.io/lovia/deployment/).
 
-## Design
+## Documentation
 
-The core has three direct dependencies, `httpx`, `pydantic` and `pyyaml`.
-A stateless `Runner` drives each run through a single loop. Workspaces,
-memory and MCP use the same [plugin API](https://cymoo.github.io/lovia/plugins/)
-available to your own code. Follow a run in the [architecture overview](https://github.com/cymoo/lovia/blob/main/docs/architecture.md).
+| Goal | Guides |
+| --- | --- |
+| Get started | [Quickstart](https://cymoo.github.io/lovia/quickstart/) · [Cheatsheet](https://cymoo.github.io/lovia/cheatsheet/) · [Examples](https://github.com/cymoo/lovia/tree/main/examples) |
+| Use the assistant | [Web UI](https://cymoo.github.io/lovia/web-ui/) · [Files and changes](https://cymoo.github.io/lovia/web-files/) · [Settings and CLI](https://cymoo.github.io/lovia/web-settings/) |
+| Build an agent | [Tools](https://cymoo.github.io/lovia/tools/) · [Guardrails](https://cymoo.github.io/lovia/guardrails/) · [Sessions and checkpoints](https://cymoo.github.io/lovia/sessions-and-checkpoints/) · [Memory](https://cymoo.github.io/lovia/memory/) |
+| Manage a run | [Subagents](https://cymoo.github.io/lovia/multi-agent/) · [Cancellation and steering](https://cymoo.github.io/lovia/cancellation/) · [Retries and budgets](https://cymoo.github.io/lovia/budgets/) |
+| Build a web app | [Tutorial](https://cymoo.github.io/lovia/web-tutorial/) · [Web server](https://cymoo.github.io/lovia/web-server/) · [UI customization](https://cymoo.github.io/lovia/web-customizing/) · [HTTP API](https://cymoo.github.io/lovia/http-api/) |
+| Test and deploy | [Offline testing](https://cymoo.github.io/lovia/testing/) · [Observability](https://cymoo.github.io/lovia/observability/) · [Deployment](https://cymoo.github.io/lovia/deployment/) |
 
 ## Installation
 
@@ -230,11 +251,13 @@ Python 3.10 or newer is required. Install only the extras you need.
 For the [example scripts](https://github.com/cymoo/lovia/tree/main/examples),
 clone the repository and run `pip install -e ".[examples,web]"` from its root.
 
-## Stability
+## Stability and compatibility
 
-lovia has been stable since 1.0. The [stability policy](https://cymoo.github.io/lovia/stability/)
-covers public APIs and deprecation timelines. Check the
-[upgrade guide](https://cymoo.github.io/lovia/upgrading/) for breaking changes.
+CI runs the test suite on Python 3.10 through 3.14. Since 1.0, the
+[stability policy](https://cymoo.github.io/lovia/stability/) calls for a compatibility shim for at least
+one minor release and 30 days when a covered API is renamed or removed.
+Check the [upgrade guide](https://cymoo.github.io/lovia/upgrading/) for migrations and exceptions,
+including the [event renames in 1.3.0](https://cymoo.github.io/lovia/upgrading/#v130).
 
 ## Contributing
 

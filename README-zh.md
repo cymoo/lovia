@@ -34,12 +34,21 @@ lovia web
 
 ## 为什么选择 lovia？
 
-- **复用现有的 Python 代码。** 给带类型注解的函数加上 `@tool`，Agent 就能调用它。
-  需要固定格式的回答时，可以用 Pydantic 模型定义并校验结果。
-- **自由选择模型。** 通过兼容 OpenAI 或 Anthropic 的 API 连接云端服务、本地模型或自建网关，
-  也可以[实现自己的 Provider](https://cymoo.github.io/lovia/zh/providers/)。
-- **控制 Agent 的执行过程。** 可以指定哪些工具调用需要审批，在运行中补充指令或取消任务。
-  配置[检查点](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/)后，还能在意外中断后恢复运行。
+- **直接扩展内置助手。** 你可以直接给 `lovia web` 添加业务工具。
+  如果已经写好了自己的 Agent，可以复用内置的聊天界面，也可以只提供 HTTP API，接入自己的前端。
+- **轻量的 Python API。** 核心只依赖 `httpx`、`pydantic` 和 `pyyaml`。
+  给带类型注解的函数加上 `@tool`，Agent 就能调用它。需要[结构化输出](https://cymoo.github.io/lovia/zh/structured-output/)时，
+  用 Pydantic 模型定义并校验结果。Web、MCP 和 PDF 支持都按需安装。
+- **长任务可以分工，也能中途调整。** 把独立的工作交给[后台子 Agent](https://cymoo.github.io/lovia/zh/multi-agent/)，
+  运行期间可以继续补充指令。对话变长时，[上下文压缩](https://cymoo.github.io/lovia/zh/context/)会精简发给模型的内容，保留原始对话记录。
+- **工具审批与故障恢复。** 可以要求发送邮件前先[审批](https://cymoo.github.io/lovia/zh/tools/#工具审批)，也可以为一次运行设置[预算](https://cymoo.github.io/lovia/zh/budgets/)。
+  配置[检查点](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/)后，进程重启后可以从中断处继续。
+  如果无法确定某次调用是否已经执行，框架只会自动重试标记为幂等的工具。
+- **自由选择模型和工具。** 通过兼容 OpenAI 或 Anthropic 的 API 连接云端服务、本地模型或自建网关，
+  也可以[实现自己的 Provider](https://cymoo.github.io/lovia/zh/providers/)。工作区、记忆和 MCP 都通过[插件接口](https://cymoo.github.io/lovia/zh/plugins/)接入，
+  你可以用同一套接口扩展 Agent。
+- **执行过程可追踪、可测试。** 无状态的 `Runner` 通过[同一个循环](https://github.com/cymoo/lovia/blob/main/docs/architecture.md)
+  协调模型调用、工具执行和重试。你可以订阅类型化事件跟踪进度，也可以用 `ScriptedProvider` 模拟模型响应，离线测试真实工具。
 
 ## 用 lovia web 处理项目任务
 
@@ -62,10 +71,11 @@ Shell 命令造成的部分改动无法恢复。默认模式下，执行 `git pu
 
 ## 构建你的第一个 Agent
 
-用 Python 写 Agent 只需安装核心库。以 OpenAI 为例，把下面两个占位符换成你的 API 密钥和支持工具调用的模型名。
+运行 `pip install lovia` 安装核心库。没有 API 密钥也可以试用。保存下方的 `churn.py`，直接跳到[离线测试](#离线测试工具调用)。
+
+使用 OpenAI 时，把下面两个占位符换成你的 API 密钥和支持工具调用的模型名。
 
 ```bash
-pip install lovia
 export OPENAI_API_KEY="<your-api-key>"
 export LOVIA_MODEL="<model-id>"
 ```
@@ -74,43 +84,36 @@ export LOVIA_MODEL="<model-id>"
 使用 Anthropic 时，改用 `ANTHROPIC_API_KEY` 和 `LOVIA_MODEL="anthropic:<model-id>"`。
 [查看模型配置](https://cymoo.github.io/lovia/zh/quickstart/#2-配置模型)
 
-### 先提一个问题
+### 让 Agent 查询订阅数据
 
-在刚才配置好环境变量的终端里运行这段 Python 代码。
-
-```python
-from lovia import Agent, model_from_env
-
-agent = Agent(name="assistant", model=model_from_env())
-print(agent.run_sync("每月 5% 的用户流失率意味着什么？").output)
-```
-
-### 让 Agent 查询订单
-
-把下面的代码保存为 `support.py`。这里用示例数据演示工具调用，在实际应用中可以把函数体换成数据库查询。
+把下面的代码保存为 `churn.py`。工具返回截图中两个套餐 6 月的流失人数。
+在实际应用中，可以把这两条示例数据换成数据库查询。
 
 ```python
+from typing import Literal
+
 from lovia import Agent, model_from_env, tool
 
 
 @tool
-def get_order(order_id: str) -> str:
-    """根据订单号查询订单状态。"""
-    return f"订单 {order_id} 已发货，预计周四送达。"
+def cancellations(plan: Literal["Basic", "Pro"]) -> int:
+    """查询指定套餐在 6 月流失的用户数。"""
+    return {"Basic": 108, "Pro": 36}[plan]
 
 
 agent = Agent(
-    name="support",
+    name="analyst",
     model=model_from_env(required=False),
-    instructions="先查询订单，再简洁地回答用户。",
-    tools=[get_order],
+    instructions="分别查询 Basic（基础版）和 Pro（专业版）的流失人数，再计算占比，列出算式。",
+    tools=[cancellations],
 )
 
 if __name__ == "__main__":
-    print(agent.run_sync("我的订单 A-1042 到哪了？").output)
+    print(agent.run_sync("6 月流失的用户中，基础版用户占多少？").output)
 ```
 
-运行 `python support.py`，你会看到类似的回答：「你的订单 A-1042 已发货，预计周四送达。」
+运行 `python churn.py`，你会看到类似的回答：「6 月基础版流失 108 人，专业版流失 36 人。
+基础版占比为 108 ÷ (108 + 36) = **75%**。」
 
 ### 流式输出
 
@@ -121,7 +124,7 @@ if __name__ == "__main__":
 import asyncio
 
 from lovia import events
-from support import agent
+from churn import agent
 
 
 async def reply(prompt: str) -> None:
@@ -133,18 +136,31 @@ async def reply(prompt: str) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(reply("我的订单 A-1042 到哪了？"))
+    asyncio.run(reply("6 月流失的用户中，基础版用户占多少？"))
 ```
 
-### 更多开发指南
+### 离线测试工具调用
 
-| 想做什么 | 从这里开始 |
-| --- | --- |
-| 校验输入和输出 | [工具](https://cymoo.github.io/lovia/zh/tools/) · [结构化输出](https://cymoo.github.io/lovia/zh/structured-output/) · [护栏](https://cymoo.github.io/lovia/zh/guardrails/) |
-| 分派任务、调整运行方向 | [子 Agent](https://cymoo.github.io/lovia/zh/multi-agent/) · [取消与引导](https://cymoo.github.io/lovia/zh/cancellation/) |
-| 管理长对话 | [会话](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/) · [上下文压缩](https://cymoo.github.io/lovia/zh/context/) · [记忆](https://cymoo.github.io/lovia/zh/memory/) |
-| 控制工具权限和成本 | [审批](https://cymoo.github.io/lovia/zh/tools/#工具审批) · [工作区](https://cymoo.github.io/lovia/zh/workspace/) · [重试与预算](https://cymoo.github.io/lovia/zh/budgets/) |
-| 扩展和测试 Agent | [插件](https://cymoo.github.io/lovia/zh/plugins/) · [离线测试](https://cymoo.github.io/lovia/zh/testing/) |
+安装核心库后，即使没有配置模型或 API 密钥，也可以运行这个示例。把它保存为 `churn.py` 同目录下的
+`check_churn.py`。由 `ScriptedProvider` 模拟两轮模型响应，测试会检查真实工具返回给模型的数据。
+
+```python
+from lovia.testing import ScriptedProvider, call, text
+from churn import agent
+
+provider = ScriptedProvider([
+    call("cancellations", {"plan": "Basic"}),
+    text("基础版 6 月流失了 108 名用户。"),
+])
+test_agent = agent.clone(model=provider)
+test_agent.run_sync("基础版 6 月流失了多少名用户？")
+
+tool_result = provider.calls[1][-1]
+assert tool_result.role == "tool"
+assert tool_result.content == "108"
+```
+
+运行 `python check_churn.py`。两项断言都通过时，脚本会正常退出，没有额外输出。
 
 ## 构建你自己的 Agent 应用
 
@@ -159,25 +175,25 @@ from lovia.web import default_app, serve
 serve(default_app())
 ```
 
-**托管自己的 Agent。** 把 `app.py` 放在 `support.py` 旁边，保留上面 Python 示例的模型环境变量。
+**托管自己的 Agent。** 把 `app.py` 放在 `churn.py` 旁边，保留上面 Python 示例的模型环境变量。
 
 ```python
 from lovia.web import create_app, serve
-from support import agent
+from churn import agent
 
 serve(create_app(agent))
 ```
 
-在聊天页面里试着查询订单 A-1042。
+在聊天页面里再问一次「6 月流失的用户中，基础版用户占多少？」
 `create_app` 返回一个 FastAPI 应用，可以直接添加自己的路由。
 
-**扩展内置助手。** 只从 `support.py` 导入订单查询工具，保留内置助手自己的模型设置。
+**扩展内置助手。** 只从 `churn.py` 导入订阅查询工具，保留内置助手自己的模型设置。
 
 ```python
 from lovia.web import default_app, serve
-from support import get_order
+from churn import cancellations
 
-serve(default_app(customize=lambda a: a.clone(tools=[*a.tools, get_order])))
+serve(default_app(customize=lambda a: a.clone(tools=[*a.tools, cancellations])))
 ```
 
 | 想做什么 | 入口 |
@@ -188,16 +204,17 @@ serve(default_app(customize=lambda a: a.clone(tools=[*a.tools, get_order])))
 | 只为自己的前端提供 JSON 和 SSE API | `create_app(agent, ui=False)` |
 
 想从独立项目开始，可以运行 `lovia web init myapp` 生成带离线测试的起步项目。
-进一步了解[界面定制](https://cymoo.github.io/lovia/zh/web-customizing/)、
-[Web 服务端](https://cymoo.github.io/lovia/zh/web-server/)、
-[HTTP API](https://cymoo.github.io/lovia/zh/http-api/) 和
-[生产部署](https://cymoo.github.io/lovia/zh/deployment/)。
 
-## 设计理念
+## 文档导航
 
-核心只依赖 `httpx`、`pydantic` 和 `pyyaml`。无状态的 `Runner` 通过同一个循环协调模型调用、
-工具执行和重试。工作区、记忆和 MCP 都通过[插件接口](https://cymoo.github.io/lovia/zh/plugins/)接入，
-你也可以用它扩展 Agent。[架构概览](https://github.com/cymoo/lovia/blob/main/docs/architecture.md)介绍了一次运行从开始到结束的全过程。
+| 想做什么 | 推荐阅读 |
+| --- | --- |
+| 快速上手 | [快速开始](https://cymoo.github.io/lovia/zh/quickstart/) · [速查表](https://cymoo.github.io/lovia/zh/cheatsheet/) · [示例](https://github.com/cymoo/lovia/blob/main/examples/README-zh.md) |
+| 使用本地助手 | [Web 界面](https://cymoo.github.io/lovia/zh/web-ui/) · [文件与改动](https://cymoo.github.io/lovia/zh/web-files/) · [设置与 CLI](https://cymoo.github.io/lovia/zh/web-settings/) |
+| 编写 Agent | [工具](https://cymoo.github.io/lovia/zh/tools/) · [护栏](https://cymoo.github.io/lovia/zh/guardrails/) · [会话与检查点](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/) · [记忆](https://cymoo.github.io/lovia/zh/memory/) |
+| 管理运行过程 | [子 Agent](https://cymoo.github.io/lovia/zh/multi-agent/) · [取消与引导](https://cymoo.github.io/lovia/zh/cancellation/) · [重试与预算](https://cymoo.github.io/lovia/zh/budgets/) |
+| 构建 Web 应用 | [教程](https://cymoo.github.io/lovia/zh/web-tutorial/) · [Web 服务端](https://cymoo.github.io/lovia/zh/web-server/) · [界面定制](https://cymoo.github.io/lovia/zh/web-customizing/) · [HTTP API](https://cymoo.github.io/lovia/zh/http-api/) |
+| 测试与部署 | [离线测试](https://cymoo.github.io/lovia/zh/testing/) · [可观测性](https://cymoo.github.io/lovia/zh/observability/) · [生产部署](https://cymoo.github.io/lovia/zh/deployment/) |
 
 ## 安装
 
@@ -215,8 +232,9 @@ serve(default_app(customize=lambda a: a.clone(tools=[*a.tools, get_order])))
 
 ## 稳定性与兼容性
 
-lovia 从 1.0 起进入稳定版。[稳定性承诺](https://cymoo.github.io/lovia/zh/stability/)说明了公开 API 的范围和弃用期限。
-破坏性改动请查阅[升级指南](https://cymoo.github.io/lovia/zh/upgrading/)。
+CI 在 Python 3.10 至 3.14 上运行测试。自 1.0 起，[稳定性政策](https://cymoo.github.io/lovia/zh/stability/)规定，
+重命名或移除承诺范围内的 API 时，弃用兼容层至少保留一个次版本，且不少于 30 天。
+迁移方法和历史例外见[升级指南](https://cymoo.github.io/lovia/zh/upgrading/)，包括 [1.3.0 的事件更名](https://cymoo.github.io/lovia/zh/upgrading/#v130)。
 
 ## 参与贡献
 

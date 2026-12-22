@@ -8,11 +8,12 @@
 
 **English** | [简体中文](https://github.com/cymoo/lovia/blob/main/README-zh.md)
 
-**lovia is a lightweight Python agent framework with a built-in local AI assistant.**
+**lovia is a lightweight, extensible Python agent framework with a built-in local AI assistant.**
 
-Use `lovia web` in your browser to analyze data, edit code or run tests in a
-project folder. We built the assistant with lovia’s public APIs. Use them to
-add tools to the assistant, give your own agent a chat page or serve it over HTTP.
+Build agents in Python, or run `lovia web` to analyze data, edit files and run
+commands in your projects. The assistant is built with lovia’s public APIs.
+Use those APIs to add tools, give your agent a chat interface or integrate it
+into an existing application.
 
 [Quickstart](https://cymoo.github.io/lovia/quickstart/) ·
 [Documentation](https://cymoo.github.io/lovia/) ·
@@ -22,8 +23,8 @@ add tools to the assistant, give your own agent a chat page or serve it over HTT
 | Start here | Install (Python 3.10+) | Next step |
 | --- | --- | --- |
 | [Build a Python agent](#build-your-first-agent) | `pip install lovia` | Give an agent a tool |
-| [Try the local assistant](#work-in-a-project-with-lovia-web) | `pip install "lovia[web]"` | Run `lovia web` in a project you trust |
-| [Build a web app](#build-your-own-agent-app) | `pip install "lovia[web]"` | Serve your agent or extend the assistant |
+| [Use the local AI assistant](#work-in-a-project-with-lovia-web) | `pip install "lovia[web]"` | Run `lovia web` in a project you trust |
+| [Build your own agent app](#build-your-own-agent-app) | `pip install "lovia[web]"` | Add a chat UI, extend the assistant or use the HTTP API |
 
 ![lovia web charts six months of cancellations, saves report.md and shows two background tasks](https://raw.githubusercontent.com/cymoo/lovia/main/docs/images/web-ui.webp)
 
@@ -35,9 +36,10 @@ add tools to the assistant, give your own agent a chat page or serve it over HTT
 tools to `lovia web`. If you already have an agent, give
 it the same chat interface or serve just the HTTP API for your own front end.
 
-**A small Python core.** The core depends on `httpx`, `pydantic` and `pyyaml`.
-Expose a typed function with `@tool` and use a Pydantic model to validate
-[structured output](https://cymoo.github.io/lovia/structured-output/). Web, MCP and PDF support are optional.
+**A simple Python API.** Turn typed functions into tools with `@tool` and
+validate [structured output](https://cymoo.github.io/lovia/structured-output/) with Pydantic.
+Add sessions, memory and approvals as you need them. The core depends only
+on `httpx`, `pydantic` and `pyyaml`.
 
 **Background agents and long runs.** Delegate work to [background agents](https://cymoo.github.io/lovia/multi-agent/)
 and send new instructions while a run is in progress. [Context compaction](https://cymoo.github.io/lovia/context/)
@@ -54,10 +56,10 @@ gateway through an OpenAI- or Anthropic-compatible API, or [write a provider](ht
 Workspaces, memory and MCP use the same [plugin interface](https://cymoo.github.io/lovia/plugins/)
 available to your code.
 
-**Tracing and testing.** A stateless `Runner` drives
-model calls, tools and retries through [one loop](https://github.com/cymoo/lovia/blob/main/docs/architecture.md).
-Follow a run through typed events or use `ScriptedProvider` to test it
-with your real tools.
+**An execution loop you can inspect.** Follow model calls, tool execution,
+retries and persistence through [one loop](https://github.com/cymoo/lovia/blob/main/docs/architecture.md).
+Use typed events to track progress, [traces](https://cymoo.github.io/lovia/observability/)
+to diagnose failures and scripted model responses to reproduce a run in tests.
 
 ## Build your first agent
 
@@ -93,7 +95,7 @@ def cancellations(plan: Literal["Basic", "Pro"]) -> int:
 
 agent = Agent(
     name="analyst",
-    model=model_from_env(required=False),  # Allow importing the tool without a model.
+    model=model_from_env(),
     instructions="Look up both plans before calculating shares. Show your calculation.",
     tools=[cancellations],
 )
@@ -116,21 +118,29 @@ print(result.output)
 
 ## Build your own agent app
 
-Run `pip install "lovia[web]"`. Save this as `app.py` next to `churn.py`
-and run `python app.py` with the same model settings.
+Run `pip install "lovia[web]"` and keep the model settings from the Python
+example. To give the analyst a chat page, save this as `app.py` next to `churn.py`.
 
 ```python
 from churn import agent
+from lovia.web import serve
 
-from lovia.web import create_app, serve
-
-if __name__ == "__main__":
-    serve(create_app(agent, db_path="tmp/analyst.db"))
+serve(agent)
 ```
 
-Open [the chat page](http://127.0.0.1:5683) and ask the same question about June.
-`create_app` returns a FastAPI app, so you can add your own routes.
-The example stores chats in `tmp/analyst.db` under the current directory.
+Run `python app.py`, open [the chat page](http://127.0.0.1:5683) and ask the
+same question about June. By default the app stores chats in `.lovia/analyst.db`
+under the current directory.
+
+For a custom title or your own routes, use `create_app` to build a FastAPI
+app. Replace `serve(agent)` with the following lines.
+
+```python
+from lovia.web import create_app
+
+app = create_app(agent, title="Subscription Analyst")
+serve(app)
+```
 
 | Goal | Entry point |
 | --- | --- |
@@ -144,16 +154,19 @@ For a standalone starter project, run `lovia web init myapp`.
 
 ## Work in a project with lovia web
 
-Run `lovia web` in a project you trust or choose a folder with `lovia web ~/code/app`.
-Open [the chat page](http://127.0.0.1:5683) and add a model. If `app.py` is using
-port 5683, stop it before launching the assistant. Each chat can use its own model, folder and permissions.
+Run `lovia web` in a project you trust, or point it at a folder with
+`lovia web ~/code/app`. Open [the chat page](http://127.0.0.1:5683) and add a
+model. To use another port, run `lovia web --port 8000`.
+
+Each chat can use its own model, folder and permissions. The assistant reads
+project instructions from `AGENTS.md` and loads skills from `.agents/skills`.
 
 - **Files and commands.** Edit files, run commands and inspect changes
   locally, over SSH or in a container.
 - **Background tasks.** Tasks keep running on the server when you close
   the tab and report back to the chat when they finish. Schedule recurring work and edit what the
   assistant remembers.
-- **Connect other tools.** Load project skills and MCP servers or install
+- **MCP and extensions.** Connect existing MCP servers or install
   [extensions](https://cymoo.github.io/lovia/web-settings/#extensions)
   for WeChat, Telegram and notifications. Extensions run with your account's
   permissions. Install only those you trust.
@@ -176,7 +189,7 @@ haven't supplied one. [Settings and CLI](https://cymoo.github.io/lovia/web-setti
 | Use the assistant | [Web UI](https://cymoo.github.io/lovia/web-ui/) · [Files and changes](https://cymoo.github.io/lovia/web-files/) · [Settings and CLI](https://cymoo.github.io/lovia/web-settings/) |
 | Build an agent | [Tools](https://cymoo.github.io/lovia/tools/) · [Guardrails](https://cymoo.github.io/lovia/guardrails/) · [Sessions and checkpoints](https://cymoo.github.io/lovia/sessions-and-checkpoints/) · [Memory](https://cymoo.github.io/lovia/memory/) |
 | Manage a run | [Subagents](https://cymoo.github.io/lovia/multi-agent/) · [Cancellation and steering](https://cymoo.github.io/lovia/cancellation/) · [Retries and budgets](https://cymoo.github.io/lovia/budgets/) |
-| Build a web app | [Tutorial](https://cymoo.github.io/lovia/web-tutorial/) · [Web server](https://cymoo.github.io/lovia/web-server/) · [UI customization](https://cymoo.github.io/lovia/web-customizing/) · [HTTP API](https://cymoo.github.io/lovia/http-api/) |
+| Build your own agent app | [Tutorial](https://cymoo.github.io/lovia/web-tutorial/) · [Web server](https://cymoo.github.io/lovia/web-server/) · [UI customization](https://cymoo.github.io/lovia/web-customizing/) · [HTTP API](https://cymoo.github.io/lovia/http-api/) |
 | Test and deploy | [Offline testing](https://cymoo.github.io/lovia/testing/) · [Observability](https://cymoo.github.io/lovia/observability/) · [Deployment](https://cymoo.github.io/lovia/deployment/) |
 
 ## Installation
@@ -195,11 +208,11 @@ clone the repository and run `pip install -e ".[examples,web]"` from its root.
 
 ## Stability and compatibility
 
-CI runs the test suite on Python 3.10 through 3.14. Since 1.0, the
-[stability policy](https://cymoo.github.io/lovia/stability/) calls for a compatibility shim for at least
-one minor release and 30 days when a covered API is renamed or removed.
-Check the [upgrade guide](https://cymoo.github.io/lovia/upgrading/) for migrations and exceptions,
-including the [event renames in 1.3.0](https://cymoo.github.io/lovia/upgrading/#v130).
+CI covers Python 3.10 through 3.14. Since 1.0, the
+[stability policy](https://cymoo.github.io/lovia/stability/) calls for a compatibility
+shim for at least one minor release and 30 days when a covered API is renamed
+or removed. The [upgrade guide](https://cymoo.github.io/lovia/upgrading/) lists
+breaking changes, exceptions and migration steps.
 
 ## Contributing
 

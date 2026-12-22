@@ -15,6 +15,9 @@ commands in your projects. The assistant is built with lovia’s public APIs.
 Use those APIs to add tools, give your agent a chat interface or integrate it
 into an existing application.
 
+The core depends only on `httpx`, `pydantic` and `pyyaml`. Connect to hosted
+or local models through OpenAI- or Anthropic-compatible APIs.
+
 [Quickstart](https://cymoo.github.io/lovia/quickstart/) ·
 [Documentation](https://cymoo.github.io/lovia/) ·
 [Cheatsheet](https://cymoo.github.io/lovia/cheatsheet/) ·
@@ -32,31 +35,33 @@ into an existing application.
 
 ## Why lovia?
 
-**A customizable assistant.** Use the public API to add your own
+**A built-in assistant you can extend.** Use the public API to add your own
 tools to `lovia web`. If you already have an agent, give
 it the same chat interface or serve just the HTTP API for your own front end.
 
-**A simple Python API.** Turn typed functions into tools with `@tool` and
+**A Python-first API.** Register typed functions with `@tool` and
 validate [structured output](https://cymoo.github.io/lovia/structured-output/) with Pydantic.
-Add sessions, memory and approvals as you need them. The core depends only
-on `httpx`, `pydantic` and `pyyaml`.
+Write your application logic in ordinary Python without inheriting from
+a base class or defining a workflow up front.
 
-**Background agents and long runs.** Delegate work to [background agents](https://cymoo.github.io/lovia/multi-agent/)
+**Long-running tasks.** Delegate work to [background agents](https://cymoo.github.io/lovia/multi-agent/)
 and send new instructions while a run is in progress. [Context compaction](https://cymoo.github.io/lovia/context/)
 shortens what the model sees while preserving the original transcript.
 
 **Approvals and recovery.** Require [approval](https://cymoo.github.io/lovia/tools/#tool-approval)
 before sending an email and set a [budget](https://cymoo.github.io/lovia/budgets/) for the run.
-With persistent [checkpoints](https://cymoo.github.io/lovia/sessions-and-checkpoints/) enabled, a run can resume
-after a crash. If the email may already have been sent, lovia won’t replay the
-call on recovery unless you marked the tool idempotent.
+[Sessions](https://cymoo.github.io/lovia/sessions-and-checkpoints/) preserve
+conversation history across runs. Persistent checkpoints record progress
+within a single run so you can resume it after a restart.
+If the email may already have been sent, lovia won’t replay the call on
+recovery unless you marked the tool idempotent.
 
-**Models and plugins.** Connect a hosted model, local server or
-gateway through an OpenAI- or Anthropic-compatible API, or [write a provider](https://cymoo.github.io/lovia/providers/).
-Workspaces, memory and MCP use the same [plugin interface](https://cymoo.github.io/lovia/plugins/)
+**Models and plugins.** To support another model protocol,
+[write a provider](https://cymoo.github.io/lovia/providers/).
+Workspaces, memory, skills and MCP use the same [plugin interface](https://cymoo.github.io/lovia/plugins/)
 available to your code.
 
-**An execution loop you can inspect.** Follow model calls, tool execution,
+**A transparent runtime.** Follow model calls, tool execution,
 retries and persistence through [one loop](https://github.com/cymoo/lovia/blob/main/docs/architecture.md).
 Use typed events to track progress, [traces](https://cymoo.github.io/lovia/observability/)
 to diagnose failures and scripted model responses to reproduce a run in tests.
@@ -67,6 +72,8 @@ Install the core library with `pip install lovia`. This example uses the June
 figures in the screenshot to answer a question about subscription cancellations.
 [View the complete example and setup instructions](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/README.md).
 
+This example reads model settings from environment variables. The models you
+configure in `lovia web` are separate.
 For OpenAI, set your API key and choose a model that supports tool calling.
 
 ```bash
@@ -95,7 +102,7 @@ def cancellations(plan: Literal["Basic", "Pro"]) -> int:
 
 agent = Agent(
     name="analyst",
-    model=model_from_env(),
+    model=model_from_env(required=False),  # Allow importing the tool without a model.
     instructions="Look up both plans before calculating shares. Show your calculation.",
     tools=[cancellations],
 )
@@ -105,11 +112,16 @@ if __name__ == "__main__":
     print(agent.run_sync(question).output)
 ```
 
-Run `python churn.py`. A typical reply is “Basic accounted for **75%** of
-June cancellations (108 out of 144).”
+Run `python churn.py`. You should see a reply like this.
 
-Inside an async function, [await the complete answer](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/async_run.py) or
-[stream events](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/stream.py) as the agent works.
+> Of the 144 subscribers who canceled in June, 108 were on Basic and 36 on Pro.
+> Basic accounted for **75%** of cancellations (108 / 144).
+
+lovia’s API is async-first. Use `run_sync()` in a synchronous script. Inside
+an async function, [`agent.stream()`](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/stream.py)
+streams events as the agent works, or you can
+[`await agent.run()`](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/async_run.py)
+for the complete result.
 
 ```python
 result = await agent.run(question)
@@ -141,6 +153,11 @@ from lovia.web import create_app
 app = create_app(agent, title="Subscription Analyst")
 serve(app)
 ```
+
+`create_app(agent)` gives your agent a chat page and HTTP API, using the agent’s
+own model by default. `default_app()` builds the full `lovia web` assistant
+with the model configured in Settings. Use `customize` to add the `cancellations`
+tool while keeping the assistant’s workspaces and memory.
 
 | Goal | Entry point |
 | --- | --- |

@@ -14,6 +14,8 @@
 内置助手基于 lovia 的公开 API 构建。你可以用同一套接口扩展助手，为自己的 Agent 配上聊天界面，
 或将它接入现有应用。
 
+核心只依赖 `httpx`、`pydantic` 和 `pyyaml`。通过兼容 OpenAI 或 Anthropic 的 API，可以连接云端服务或本地模型。
+
 [快速开始](https://cymoo.github.io/lovia/zh/quickstart/) ·
 [完整文档](https://cymoo.github.io/lovia/zh/) ·
 [速查表](https://cymoo.github.io/lovia/zh/cheatsheet/) ·
@@ -35,18 +37,17 @@
 如果已经写好了自己的 Agent，可以复用内置的聊天界面，也可以只提供 HTTP API，接入自己的前端。
 
 **简洁的 Python API。** 用 `@tool` 将带类型注解的函数注册为工具，用 Pydantic 模型校验[结构化输出](https://cymoo.github.io/lovia/zh/structured-output/)。
-从一个简单的 Agent 开始，按需加入会话、记忆和审批。核心只依赖 `httpx`、`pydantic` 和 `pyyaml`。
+你可以直接用 Python 编写业务逻辑，无需继承框架基类或预先定义工作流。
 
 **多 Agent 协作与长任务。** 把独立的工作交给[后台子 Agent](https://cymoo.github.io/lovia/zh/multi-agent/)，
 运行期间可以继续补充指令。对话变长时，[上下文压缩](https://cymoo.github.io/lovia/zh/context/)会精简发给模型的内容，保留原始对话记录。
 
 **工具审批与故障恢复。** 可以要求发送邮件前先[审批](https://cymoo.github.io/lovia/zh/tools/#工具审批)，也可以为一次运行设置[预算](https://cymoo.github.io/lovia/zh/budgets/)。
-配置持久化[检查点](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/)，就能在进程重启后从中断处继续。
-例如，发信后还没来得及保存结果就中断了，恢复时框架不会自动重发，除非你把发信工具标记为幂等。
+[Session 与 Checkpoint](https://cymoo.github.io/lovia/zh/sessions-and-checkpoints/) 分别保存对话历史和单次运行的进度。
+配置持久化检查点后，进程重启时可以恢复未完成的任务。如果邮件可能已经发出，恢复时框架不会自动重发，除非发信工具被标记为幂等。
 
-**模型与扩展机制。** 通过兼容 OpenAI 或 Anthropic 的 API 连接云端服务、本地模型或自建网关，
-也可以[实现自己的 Provider](https://cymoo.github.io/lovia/zh/providers/)。工作区、记忆和 MCP 都通过[插件接口](https://cymoo.github.io/lovia/zh/plugins/)接入，
-你可以用同一套接口扩展 Agent。
+**模型与扩展机制。** 接入其他模型协议时，可以[实现自己的 Provider](https://cymoo.github.io/lovia/zh/providers/)。
+工作区、记忆、Skills 和 MCP 都通过[插件接口](https://cymoo.github.io/lovia/zh/plugins/)接入，你可以用同一套接口扩展 Agent。
 
 **透明的运行机制。** 模型调用、工具执行、重试和持久化都由[同一个运行循环](https://github.com/cymoo/lovia/blob/main/docs/architecture.md)协调。
 你可以订阅类型化事件了解进度，借助[追踪记录](https://cymoo.github.io/lovia/zh/observability/)排查问题，也可以在测试中用预设的模型响应复现执行过程。
@@ -56,6 +57,7 @@
 运行 `pip install lovia` 安装核心库。下面用截图里的 6 月数据，让 Agent 算出基础版用户占当月流失用户的比例。
 [查看完整示例和运行说明](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/README-zh.md)。
 
+这个 Python 示例从环境变量读取模型配置，不会使用你在 `lovia web` 设置页里添加的模型。
 使用 OpenAI 时，把下面两个占位符换成你的 API 密钥和支持工具调用的模型名。
 
 ```bash
@@ -83,7 +85,7 @@ def cancellations(plan: Literal["Basic", "Pro"]) -> int:
 
 agent = Agent(
     name="analyst",
-    model=model_from_env(),
+    model=model_from_env(required=False),  # 未配置模型时也能单独导入工具。
     instructions="先查询 Basic（基础版）和 Pro（专业版）的人数，再计算占比。",
     tools=[cancellations],
 )
@@ -93,10 +95,13 @@ if __name__ == "__main__":
     print(agent.run_sync(question).output)
 ```
 
-运行 `python churn.py`，你会看到类似的回答：「6 月基础版流失 108 人，专业版流失 36 人。
-基础版占比为 108 ÷ (108 + 36) = **75%**。」
+运行 `python churn.py`，你会看到类似的回答。
 
-在异步函数里，可以[等待完整回答](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/async_run.py)，也可以[逐段显示回答](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/stream.py)。
+> 6 月共流失 144 名用户，其中基础版 108 人，专业版 36 人。基础版占比为 **75%**（108 ÷ 144）。
+
+lovia 的 API 以异步调用为主。普通脚本可以用 `run_sync()`，异步函数里可以用
+[`agent.stream()`](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/stream.py) 逐段显示回答，
+或用 [`await agent.run()`](https://github.com/cymoo/lovia/blob/main/examples/subscription_analysis/async_run.py) 等待完整结果。
 
 ```python
 result = await agent.run(question)
@@ -127,6 +132,10 @@ from lovia.web import create_app
 app = create_app(agent, title="订阅分析助手")
 serve(app)
 ```
+
+`create_app(agent)` 为你写的 Agent 提供聊天界面和 HTTP API，默认沿用 Agent 的模型。
+`default_app()` 创建完整的 `lovia web` 助手，沿用设置页里的模型。你可以只导入 `cancellations` 工具，
+通过 `customize` 把它加到助手里，保留原有的工作区和记忆。
 
 | 想做什么 | 入口 |
 | --- | --- |

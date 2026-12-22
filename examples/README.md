@@ -2,12 +2,16 @@
 
 [中文文档](./README-zh.md)
 
-Every file is a small, self-contained, runnable script for one feature.
+Each numbered example is a small, self-contained, runnable script for one feature.
 Read them in order and you have a tour of the framework; copy any one of
 them and you have a starting point. Each feature's full guide lives in
 [docs/en](../docs/en/README.md).
 
+Start with the [subscription analysis walkthrough](subscription_analysis/README.md) to run the README agent as a script, stream its reply or serve it in a browser.
+
 ## Setup
+
+For the numbered examples, run these commands from the repository root.
 
 ```bash
 pip install -e ".[examples,web]"     # from the repo root
@@ -15,13 +19,13 @@ cp .env.example .env                 # then set LOVIA_MODEL + your API key
 python examples/01_hello.py
 ```
 
-`LOVIA_MODEL` picks the model for every example: use the bare model name from
+`LOVIA_MODEL` picks the model for the numbered examples: use the bare model name from
 an OpenAI-compatible service, or `anthropic:<model>` for an
 Anthropic-compatible service. Point `OPENAI_BASE_URL` at any OpenAI-compatible
 service (DeepSeek, Ollama, vLLM, ...) and use the bare model name it provides.
 Scripts that write anything write into `tmp/` (gitignored).
 
-Two examples run fully offline, no key needed: `10_custom_provider.py` and
+Two numbered examples run fully offline, no key needed: `10_custom_provider.py` and
 `19_workspace.py`.
 
 ## Learning path

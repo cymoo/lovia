@@ -2,11 +2,15 @@
 
 [English](./README.md)
 
-每个文件都是自包含、可直接运行的小脚本，对应一个功能。按顺序读完就是一遍
+每个编号示例都是自包含、可直接运行的小脚本，对应一个功能。按顺序读完就是一遍
 框架之旅；任何一个文件复制出去就是一个起点。每项功能的完整指南都位于
 [`docs/zh`](../docs/zh/README.md)。
 
+想运行首页的 Agent？[订阅用户流失分析](subscription_analysis/README-zh.md) 演示了脚本调用、流式输出和 Web 应用。
+
 ## 准备
+
+运行编号示例前，在仓库根目录执行以下命令。
 
 ```bash
 pip install -e ".[examples,web]"     # 在仓库根目录执行
@@ -14,13 +18,13 @@ cp .env.example .env                 # 然后设置 LOVIA_MODEL 和你的 API ke
 python examples/01_hello.py
 ```
 
-`LOVIA_MODEL` 决定所有示例使用的模型：OpenAI-compatible 服务使用其提供的裸模型名，
+`LOVIA_MODEL` 决定编号示例使用的模型：OpenAI-compatible 服务使用其提供的裸模型名，
 Anthropic-compatible 服务使用 `anthropic:<model>`。把 `OPENAI_BASE_URL` 指向任意
 OpenAI-compatible 服务
 （DeepSeek、Ollama、vLLM 等），模型名直接写服务提供的裸名即可。
 需要写文件的脚本一律写入 `tmp/`（已被 gitignore）。
 
-两个示例完全离线、无需 key：`10_custom_provider.py` 和 `19_workspace.py`。
+两个编号示例完全离线、无需 key：`10_custom_provider.py` 和 `19_workspace.py`。
 
 ## 学习路径
 

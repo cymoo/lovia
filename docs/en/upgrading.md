@@ -7,6 +7,12 @@ Each table maps what you wrote before to what you write now. From 1.0 on,
 each comes with a deprecation shim kept for at least one minor release and
 30 days; before 1.0 they shipped in patch releases with no shim.
 
+## Unreleased
+
+No breaking changes. New: an SSH host may carry its port, `user@host:2222`, in
+the [add dialog](web-ui.md) and in
+[`RemoteHost.ssh`](workspace.md#remote-workspaces).
+
 ## v1.5.0
 
 No breaking changes. New: [`Extension(needs_setup=)`](web-writing-extensions.md#extension),

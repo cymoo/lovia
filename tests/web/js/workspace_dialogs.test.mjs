@@ -35,6 +35,7 @@ test('the Where tabs: none for this computer alone, SSH and Container, or declar
 test('the key front: a named host, a container on this or another Docker, a declared host', () => {
   assert.equal(whereFront('', 'box', ''), undefined);
   assert.equal(whereFront('ssh', ' neo@box ', 'ignored'), 'ssh://neo@box');
+  assert.equal(whereFront('ssh', 'neo@box:2222', ''), 'ssh://neo@box:2222');
   assert.equal(whereFront('docker', 'dev@api', ''), 'docker://dev@api');
   assert.equal(whereFront('docker', 'api', ' box '), 'docker+ssh://box/api');
   assert.equal(whereFront('remote://far', '', ''), 'remote://far');

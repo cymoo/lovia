@@ -19,6 +19,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shlex
 import signal
 from collections import deque
@@ -354,6 +355,18 @@ def _checked(value: str, what: str) -> str:
     return value
 
 
+def _ssh_words(destination: str) -> tuple[str, ...]:
+    """``destination`` as ``ssh`` arguments, its ``:port`` taken off: ssh
+    itself would read ``box:2222`` as a host of that name. A bare IPv6
+    address is all colons, so it carries a port only as ``[::1]:2222``."""
+    user, at, host = destination.rpartition("@")
+    port: tuple[str, ...] = ()
+    if match := re.fullmatch(r"(?:\[([^\[\]]+)\]|([^:\[\]]+)):([0-9]+)", host):
+        destination = f"{user}{at}{match[1] or match[2]}"
+        port = ("-p", match[3])
+    return (*port, "--", _checked(destination, "SSH destination"))
+
+
 @dataclass(eq=False)
 class RemoteHost:
     """Somewhere a workspace can live other than this machine.
@@ -393,8 +406,9 @@ class RemoteHost:
         options: Sequence[str] = (),
     ) -> "RemoteHost":
         """An SSH destination: a ``Host`` from ``~/.ssh/config`` or
-        ``user@host``. Everything about reaching it (port, key, jump host)
-        belongs in the SSH config; ``options`` passes extra ``ssh`` arguments.
+        ``user@host``, either with a ``:port`` after it. Everything else about
+        reaching it (key, jump host) belongs in the SSH config; ``options``
+        passes extra ``ssh`` arguments.
 
         Always non-interactive (``BatchMode``): the pipe carries the protocol,
         so a password or host-key prompt could only hang. Set up key or agent
@@ -408,8 +422,7 @@ class RemoteHost:
                 "-o",
                 "BatchMode=yes",
                 *options,
-                "--",
-                _checked(destination, "SSH destination"),
+                *_ssh_words(destination),
             ),
             python=python,
             quote=True,

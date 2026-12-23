@@ -492,7 +492,7 @@ def test_the_ssh_tab_asks_for_a_host_and_a_path_there(page: Any, site: Site) -> 
     host = box(page).get_by_role("textbox", name="host alias, or user@host")
     expect(host).to_be_visible()
     expect(host).to_be_focused()
-    expect(host).to_have_attribute("placeholder", "host alias, or user@host")
+    expect(host).to_have_attribute("placeholder", "host alias, or user@host[:port]")
     expect(path_field(page)).to_have_value("")
     expect(box(page)).not_to_contain_text("Chats in this folder read its AGENTS.md")
     expect(

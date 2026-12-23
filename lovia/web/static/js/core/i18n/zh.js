@@ -1136,7 +1136,7 @@ export const ZH = {
   'ws.whereLocal': '本机',
   'ws.whereSsh': 'SSH',
   'ws.whereDocker': '容器',
-  'ws.hostSsh': '主机别名，或 user@host',
+  'ws.hostSsh': '主机别名，或 user@host[:端口]',
   'ws.hostDocker': '[user@]容器名',
   'ws.addRemoteHint': '主机需能免密 SSH 登录（密钥或 ssh-agent），且有 python3 3.10+。',
   'ws.dockerOn': '在',

@@ -95,6 +95,7 @@ def test_a_location_is_one_string_that_reads_back() -> None:
         ("/home/me/project", None, None, "/home/me/project", None),
         ("ssh://box/srv/project", "ssh", "box", "/srv/project", "ssh:box"),
         ("ssh://neo@10.0.0.2/srv/a b", "ssh", "neo@10.0.0.2", "/srv/a b", "ssh:neo@10.0.0.2"),
+        ("ssh://neo@box:2222/srv", "ssh", "neo@box:2222", "/srv", "ssh:neo@box:2222"),
         ("docker://dev@api/app", "docker", "dev@api", "/app", "docker:dev@api"),
         ("docker+ssh://me@box/dev@api/app", "docker+ssh", "me@box", "/app", "docker:dev@api (me@box)"),
         ("docker+ssh://box/api/~/app", "docker+ssh", "box", "~/app", "docker:api (box)"),

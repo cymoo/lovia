@@ -846,6 +846,33 @@ def test_host_commands_are_built_safely() -> None:
             RemoteHost.docker("api", ssh=bad)
 
 
+@pytest.mark.parametrize(
+    ("destination", "words"),
+    [
+        ("box:2222", ["-p", "2222", "--", "box"]),
+        ("neo@10.0.0.2:2222", ["-p", "2222", "--", "neo@10.0.0.2"]),
+        ("neo@[fe80::1]:2222", ["-p", "2222", "--", "neo@fe80::1"]),
+        # No port to take: left to ssh as typed.
+        ("neo@fe80::1", ["--", "neo@fe80::1"]),
+        ("box:web", ["--", "box:web"]),
+    ],
+)
+def test_an_ssh_destination_may_carry_a_port(
+    destination: str, words: list[str]
+) -> None:
+    host = RemoteHost.ssh(destination)
+    assert list(host.command[4:]) == words
+    assert host.name == destination  # two ports, two hosts to an approval
+    far = RemoteHost.docker("api", ssh=destination)
+    assert list(far.command[4:]) == [*words, "docker", "exec", "-i", "api"]
+
+
+def test_a_port_hides_no_option() -> None:
+    for bad in ("-oProxyCommand=evil:22", "[-oProxyCommand=evil]:22"):
+        with pytest.raises(UserError):
+            RemoteHost.ssh(bad)
+
+
 async def test_remote_workspace_runs_an_agent(host, tmp_path) -> None:
     (tmp_path / ".git").mkdir()
     (tmp_path / "uv.lock").write_text("", encoding="utf-8")

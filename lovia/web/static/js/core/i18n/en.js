@@ -1135,7 +1135,7 @@ export const EN = {
   'ws.whereLocal': 'Local',
   'ws.whereSsh': 'SSH',
   'ws.whereDocker': 'Container',
-  'ws.hostSsh': 'host alias, or user@host',
+  'ws.hostSsh': 'host alias, or user@host[:port]',
   'ws.hostDocker': '[user@]container',
   'ws.addRemoteHint': 'The host needs passwordless SSH (a key or ssh-agent) and python3 3.10+.',
   'ws.dockerOn': 'on',

@@ -101,7 +101,7 @@ agent reads that folder's [`AGENTS.md`](#project-instructions) and
 `--lock-workspace` (or `--no-workspace`), the add dialog has three tabs:
 **Local**, **SSH** and **Container**. On the last two, name the host — an alias
 from `~/.ssh/config` or `user@host`, with `:port` after it when SSH is not on
-22 (`user@host:2222`, from v1.6.0); a running container, or
+22 (`user@host:2222`, from v1.5.1); a running container, or
 `user@container` to be someone other than its default user — and the list
 shows *its* folders. A container runs on this machine's Docker unless the box
 after it names an SSH host: then it is that host's Docker, reached over SSH,

@@ -521,7 +521,7 @@ at another interpreter with `RemoteHost.ssh("box", python="/opt/py/bin/python3")
 
 - **SSH** is always non-interactive (`BatchMode`): set up key or agent
   authentication first — a password prompt could only hang. A port may follow
-  the host (`RemoteHost.ssh("user@host:2222")`, from v1.6.0; an IPv6 address
+  the host (`RemoteHost.ssh("user@host:2222")`, from v1.5.1; an IPv6 address
   then takes brackets, `[::1]:2222`); key and jump host belong in
   `~/.ssh/config`.
 - **Containers** are entered as the image's default user, often root; pass

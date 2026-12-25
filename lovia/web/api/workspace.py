@@ -233,9 +233,9 @@ def raw_head(
             415, "unsupported_file_type", "inline preview is images and PDFs only"
         )
     # `no-cache` = cache but revalidate: the viewer re-opens the same URL
-    # constantly (and re-renders after every agent edit), so unchanged
-    # files answer 304 from the ETag instead of re-sending bytes — and
-    # changed files show fresh without any query-string busting.
+    # constantly, so unchanged files answer 304 from the ETag instead of
+    # re-sending bytes. An <img> the page already shows is reused without
+    # asking at all: the page's own `v=` is for that (core/util.js).
     # `nosniff` stops a browser from MIME-sniffing a mislabeled file (e.g. a
     # non-image named .png) and rendering it as HTML — defense in depth for
     # serving user-uploaded bytes inline, on top of the images-only gate.

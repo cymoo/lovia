@@ -11,7 +11,9 @@ each comes with a deprecation shim kept for at least one minor release and
 
 No breaking changes. New: an SSH host may carry its port, `user@host:2222`, in
 the [add dialog](web-ui.md) and in
-[`RemoteHost.ssh`](workspace.md#remote-workspaces).
+[`RemoteHost.ssh`](workspace.md#remote-workspaces). Fixed: an image the assistant
+drew again under the same file name showed its earlier version in the chat
+until the page was reloaded.
 
 ## v1.5.0
 

@@ -135,8 +135,18 @@ function servesInline(path) {
   return isImagePath(path) || path.toLowerCase().endsWith('.pdf');
 }
 
+let _reads = 0;
+
 /**
- * The raw URL to render `path` inside an `<img>`.
+ * A `v=` for a workspace file's URL that no earlier one had. The page reuses
+ * an image it already holds for the same URL without asking the server, so
+ * `no-cache` can't help: drawing the file as it is now takes a new URL.
+ */
+export const freshRead = () => ++_reads;
+
+/**
+ * The raw URL to render `path` inside an `<img>`, as the file is now — or as
+ * read `v` got it, for a redraw that should not load it again.
  *
  * SVG is the exception: the server never serves it inline, because as a
  * *document* its scripts would run in this origin. The attachment form is the
@@ -145,10 +155,11 @@ function servesInline(path) {
  * SVG renders with scripts and external references disabled.
  * @param {string | undefined} agent
  * @param {string} path
+ * @param {number} [v]
  * @returns {string}
  */
-export function workspaceImageUrl(agent, path) {
-  return api.workspaceRawUrl({ agent, path, download: isSvgPath(path) });
+export function workspaceImageUrl(agent, path, v = freshRead()) {
+  return `${api.workspaceRawUrl({ agent, path, download: isSvgPath(path) })}&v=${v}`;
 }
 
 /**
@@ -167,9 +178,9 @@ function isSvgPath(path) {
  * passes `refUrl` instead: a relative ref's URL, `download` for one served
  * only as a download, or null for one that names nothing.
  * @param {ParentNode} root Container of freshly rendered markdown.
- * @param {{ agent?: string, base?: string, refUrl?: RefUrl }} [opts]
+ * @param {{ agent?: string, base?: string, refUrl?: RefUrl, v?: number }} [opts]
  */
-function resolveWorkspaceRefs(root, { agent, base = '', refUrl = undefined } = {}) {
+function resolveWorkspaceRefs(root, { agent, base = '', refUrl = undefined, v = undefined } = {}) {
   root.querySelectorAll('img[src]').forEach((/** @type {HTMLImageElement} */ img) => {
     const src = img.getAttribute('src') || '';
     if (!src || EXTERNAL_REF.test(src)) return;
@@ -184,7 +195,7 @@ function resolveWorkspaceRefs(root, { agent, base = '', refUrl = undefined } = {
     if (!candidates.length) return;
     let i = 0;
     const show = () => {
-      img.src = workspaceImageUrl(agent, candidates[i]);
+      img.src = workspaceImageUrl(agent, candidates[i], v);
     };
     // 404 (wrong base) / 403 (outside the root) → try the next reading before
     // giving up and showing the browser's broken-image glyph.
@@ -257,10 +268,10 @@ function resolveWorkspaceRefs(root, { agent, base = '', refUrl = undefined } = {
  * only fetch the browser makes.
  * @param {Element} el Target; its children are replaced.
  * @param {string} text Markdown source.
- * @param {{ agent?: string, base?: string, refUrl?: RefUrl }} [opts] `base` is
+ * @param {{ agent?: string, base?: string, refUrl?: RefUrl, v?: number }} [opts] `base` is
  *   the directory the markdown lives in — '' (the workspace root) for chat
  *   replies; `refUrl` resolves refs for markdown not in the workspace (see
- *   resolveWorkspaceRefs).
+ *   resolveWorkspaceRefs); `v` keeps a redraw's images (workspaceImageUrl).
  */
 export function renderMarkdownInto(el, text, opts = {}) {
   el.replaceChildren(fragmentFromHtml(renderMarkdown(text), opts));
@@ -273,7 +284,7 @@ export function renderMarkdownInto(el, text, opts = {}) {
  * sanitized on its own, which is at least as strict as sanitizing the whole
  * document: there is no cross-fragment context to exploit.
  * @param {string} html Output of marked for one or more blocks.
- * @param {{ agent?: string, base?: string }} [opts]
+ * @param {{ agent?: string, base?: string, v?: number }} [opts]
  * @returns {DocumentFragment}
  */
 export function sanitizedFragment(html, opts = {}) {

@@ -73,7 +73,7 @@ import { drawFilesButton, drawFilter, drawPanelHead } from './files-head-view.js
 import { drawFilesList } from './files-list-view.js';
 import { goKey, goView, isGoShortcut, step } from './go-to-file.js';
 import { focusLost } from '../ui/form-view.js';
-import { IMAGE_EXT, isAbsolutePath, normalizeRel, workspaceImageUrl } from '../core/util.js';
+import { IMAGE_EXT, freshRead, isAbsolutePath, normalizeRel, workspaceImageUrl } from '../core/util.js';
 
 const els = {};
 const state = {
@@ -101,10 +101,6 @@ const state = {
   // Message groups the user folded or unfolded, by heading (the rest: the
   // newest open). The chat's own: another chat starts afresh.
   groupOpen: /** @type {Map<string, boolean>} */ (new Map()),
-  // Per-path edit counter — busts the browser's in-page image cache only when
-  // the agent actually touched the file. First opens use the bare URL, so the
-  // HTTP cache (revalidated via the server's ETag/no-cache) does its job.
-  revs: new Map(),
   stale: false, // a shell run may have changed files
   // Deliverable paths written by the live run since the panel was last open
   // (the button badge). A set: three edits to one file are one new file.
@@ -140,16 +136,6 @@ const fileViewing = () =>
   state.viewing && !state.viewing.guest
     ? /** @type {import('./viewer/viewer-chrome.js').FileView} */ (state.viewing)
     : null;
-
-// Sum of edit revisions for a path (same relative/absolute matching as
-// isTouched); 0 = never touched this chat → cacheable bare URL.
-function revOf(path) {
-  let n = 0;
-  for (const [p, r] of state.revs) {
-    if (p === path || p.endsWith(`/${path}`)) n += r;
-  }
-  return n;
-}
 
 // ---- Panel sizing -----------------------------------------------------------
 // The divider on the panel's left edge drags the width (arrow keys nudge it,
@@ -425,7 +411,7 @@ function clearFilter() {
 }
 
 /**
- * One key per file for `touched` / `revs` / `unseen`: tool args spell the
+ * One key per file for `touched` / `unseen`: tool args spell the
  * same path as `report.md`, `./report.md` or `a/../report.md`. Absolute
  * paths stay as written — the page never learns the root to relativize them.
  */
@@ -1660,19 +1646,17 @@ async function openFile(path, { silent = false, view = undefined, vid = undefine
     return true;
   }
 
-  const rev = revOf(path);
-  const fresh = rev ? `&v=${rev}` : '';
   if (kind === 'image') {
     // SVG included: workspaceImageUrl asks for the form that renders in an
     // <img> and downloads on navigation (util.js) — script-inert either way.
-    showBody({ kind: 'image', src: workspaceImageUrl(store.agent, path) + fresh, alt: name });
+    showBody({ kind: 'image', src: workspaceImageUrl(store.agent, path), alt: name });
     return true;
   }
   if (kind === 'pdf') {
     // The browser's PDF viewer renders in its own sandbox; /raw serves PDFs
     // inline for exactly this embed (older servers answer 415 — the header's
     // download link still works).
-    showBody({ kind: 'pdf', src: api.workspaceRawUrl({ agent: store.agent, path }) + fresh });
+    showBody({ kind: 'pdf', src: `${api.workspaceRawUrl({ agent: store.agent, path })}&v=${freshRead()}` });
     return true;
   }
 
@@ -2202,7 +2186,6 @@ export function initFiles() {
   store.on('agent-changed', () => {
     parked.changes = parked.browse = null;
     state.touched.clear();
-    state.revs.clear();
     clearFilter();
     dropPaths();
     clearUnseen();
@@ -2222,9 +2205,9 @@ export function initFiles() {
     clearList();
     if (state.open) refresh();
   });
-  // "touched" (and the edit revisions) are scoped to the chat on screen, and
-  // so is a guest in the viewer. The list drops at once what the chat just
-  // left wrote; the replay of the new one's history asks for its own.
+  // "touched" is scoped to the chat on screen, and so is a guest in the
+  // viewer. The list drops at once what the chat just left wrote; the replay
+  // of the new one's history asks for its own.
   const chatChanged = () => {
     if (viewedGuest()) closeViewer();
     originals.forgetEntries();
@@ -2250,7 +2233,6 @@ export function initFiles() {
     state.kept = new Map();
     state.turns = new Map();
     state.groupOpen = new Map();
-    state.revs.clear();
     clearUnseen();
     state.entries = state.entries.filter((e) => !e.touched);
     updateStat();
@@ -2266,7 +2248,6 @@ export function initFiles() {
     queueRefresh();
     if (attached) return; // listed, but nothing about the file changed
     originals.forgetEntries(); // the write may have kept a version
-    state.revs.set(key, (state.revs.get(key) || 0) + 1);
     maybeReloadViewing(key);
     // Badge only live-run writes: replayed history re-emits old touches.
     if (filesShown() || !store.streaming) return;
@@ -2278,7 +2259,6 @@ export function initFiles() {
   store.on('workspace-file-restored', ({ sessionId, path }) => {
     if (sessionId !== store.sessionId) return;
     const key = touchKey(path);
-    state.revs.set(key, (state.revs.get(key) || 0) + 1);
     queueRefresh();
     if (state.mode !== 'changes') void refreshChangeMap();
     maybeReloadViewing(key);

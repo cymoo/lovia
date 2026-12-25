@@ -370,7 +370,7 @@ await box.aclose()
 `RemoteHost.ssh("box", python="/opt/py/bin/python3")`。
 
 - **SSH** 始终是非交互的（`BatchMode`）：先配好密钥或 agent 认证，密码提示只会让连接卡住。端口可以直接写在
-  主机后面（`RemoteHost.ssh("user@host:2222")`，v1.6.0 起支持；IPv6 地址这时要加方括号：`[::1]:2222`），密钥、跳板机
+  主机后面（`RemoteHost.ssh("user@host:2222")`，v1.5.1 起支持；IPv6 地址这时要加方括号：`[::1]:2222`），密钥、跳板机
   写在 `~/.ssh/config` 里。
 - **容器**默认以镜像的默认用户进入，通常是 root；传 `user=`，让智能体写出的文件有合适的属主。另一台机器
   Docker 上的容器加 `ssh=`：`RemoteHost.docker("my-api", ssh="box")` 经 SSH 在 `box` 上执行 `docker exec`，

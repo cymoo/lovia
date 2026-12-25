@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lovia"
-version = "1.5.0"
+version = "1.5.1"
 description = "A lightweight agent framework: a Python library, a ready-made local assistant, and the base for your own"
 readme = "README.md"
 license = { text = "MIT" }

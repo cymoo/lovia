@@ -41,6 +41,7 @@ import {
   toolWaitingNote,
 } from './notice-rows.js';
 import {
+  freshRead,
   renderMarkdownInto,
   sanitizedFragment,
   toDate,
@@ -242,6 +243,9 @@ function selectionIntersects(nodes) {
 // fresh with no bookkeeping.
 const _incremental = new WeakMap();
 
+// The read a streaming body's images are of: its flushes redraw them in place.
+const _imageReads = new WeakMap();
+
 function tailNodes(st) {
   const out = [];
   for (let n = st.marker.nextSibling; n; n = n.nextSibling) out.push(n);
@@ -285,7 +289,8 @@ function flushRender(force = false) {
   // so no self-reschedule is needed while the selection is held.
   if (!force && selectionIntersects(st?.marker ? tailNodes(st) : [body])) return;
   const t0 = performance.now();
-  const opts = { agent: store.agent };
+  if (!_imageReads.has(body)) _imageReads.set(body, freshRead());
+  const opts = { agent: store.agent, v: _imageReads.get(body) };
   const incremental =
     !force &&
     typeof marked !== 'undefined' &&

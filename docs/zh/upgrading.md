@@ -7,7 +7,8 @@
 ## Unreleased
 
 没有破坏性改动。新增：SSH 主机后面可以直接写端口（`user@host:2222`），[添加工作区对话框](web-ui.md)和
-[`RemoteHost.ssh`](workspace.md#远程工作区)都支持。
+[`RemoteHost.ssh`](workspace.md#远程工作区)都支持。修复：助手用同一个文件名重新生成图片后，聊天里显示的还是旧图，
+刷新页面才更新。
 
 ## v1.5.0
 

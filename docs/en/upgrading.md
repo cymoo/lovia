@@ -7,6 +7,12 @@ Each table maps what you wrote before to what you write now. From 1.0 on,
 each comes with a deprecation shim kept for at least one minor release and
 30 days; before 1.0 they shipped in patch releases with no shim.
 
+## Unreleased
+
+Fixed: `lovia[web]` could reach no public HTTPS endpoint on a Linux without
+system certificates; it now [uses `certifi`'s](providers.md#networking-timeouts-proxies-tls)
+there. An error over a certificate says which setting to check.
+
 ## v1.5.2
 
 No breaking changes. Changed: the workspace section of the system prompt states the root's absolute

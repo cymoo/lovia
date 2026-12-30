@@ -167,6 +167,9 @@ export const EN = {
   'chat.cancelled': '_Cancelled._',
   'chat.sendToContinue': 'The run was interrupted. Send a message to continue where it stopped.',
   'chat.runStopped': 'The run stopped.',
+  'chat.replyCut': 'The reply hit the model’s output limit and was cut off. Try asking for less at a time.',
+  'chat.replyCutRaise':
+    'The reply hit the model’s output limit and was cut off. Raise “Max output tokens” in the model’s settings, or ask for less at a time.',
   'chat.retrying': 'The model provider hit a snag — retrying ({n}/{max})…',
   'chat.mcpUnavailable': 'Couldn’t connect to MCP: {names}. This reply goes on without their tools.',
   'chat.mcpSettings': 'MCP settings',

@@ -639,6 +639,10 @@ class MessageOut(BaseModel):
     # True for the ``tool`` message that is its run's answer: a
     # ``return_direct`` tool ended the run (``Segment.meta["direct"]``).
     direct: bool = False
+    # True on the last message (bar tool results) of a run whose answer was cut
+    # at the output limit (``Segment.meta["cut"]``): the answer itself, or, when
+    # nothing of it was kept, what came before it.
+    cut: bool = False
     # Populated only for a synthetic ``role="context_compacted"`` entry: the
     # persisted compaction notice ({reason, reactive, summary, tokens_before,
     # tokens_after, detail}) that ``renderHistory`` replays. ``None`` for every

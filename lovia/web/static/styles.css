@@ -9893,9 +9893,10 @@ body > .lv-toast-container {
   }
 }
 
-/* The chat's note that a run started without some MCP servers: a warning,
-   not an error — the run goes on. */
-.lv-mcp-notice {
+/* The chat's notes that a run started without some MCP servers, or that a
+   reply was cut at the output limit: warnings, not errors. */
+.lv-mcp-notice,
+.lv-cut-notice {
   display: flex;
   gap: 9px;
   margin: 10px 0;
@@ -9907,15 +9908,18 @@ body > .lv-toast-container {
   border: 1px solid var(--lv-warn-border);
   border-radius: var(--lv-radius-sm);
 }
-.lv-mcp-notice-icon {
+.lv-mcp-notice-icon,
+.lv-cut-notice-icon {
   flex-shrink: 0;
   margin-top: 3px;
   color: var(--lv-warn);
 }
-.lv-mcp-notice-main {
+.lv-mcp-notice-main,
+.lv-cut-notice-main {
   min-width: 0;
 }
-.lv-mcp-notice-open {
+.lv-mcp-notice-open,
+.lv-cut-notice-open {
   margin: 4px 0 0 -8px;
 }
 .lv-skills-add {

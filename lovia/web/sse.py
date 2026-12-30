@@ -246,9 +246,11 @@ class _RunCompletedRequired(TypedDict):
 class RunCompletedData(_RunCompletedRequired, total=False):
     """``direct`` (only ever ``True``): ``output`` is the run's last tool
     result — a ``return_direct`` tool ended it — so the page draws it as the
-    answer."""
+    answer. ``cut`` (likewise): the answer was cut at the output limit, so
+    ``output`` is partial, or empty."""
 
     direct: bool
+    cut: bool
 
 
 class EntryAtData(TypedDict):
@@ -855,6 +857,8 @@ def event_to_sse(ev: events.Event | LegFrame) -> dict[str, str] | None:
         )
         if ev.result.direct:
             done["direct"] = True
+        elif ev.result.finish_reason == "length":
+            done["cut"] = True
         return frame("run_completed", done, default=str)
     return None
 

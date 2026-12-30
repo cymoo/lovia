@@ -1,6 +1,7 @@
 // The inline rows the transcript says a run's trouble with: an error notice,
-// the "send a message to continue" row, the MCP servers a run started
-// without, a refused message's reason, a call that waits, the Reconnect row.
+// the "send a message to continue" row, a reply cut at the output limit, the
+// MCP servers a run started without, a refused message's reason, a call that
+// waits, the Reconnect row.
 // Builders only: chat.js puts each where it goes (most at the cursor) and
 // imports nothing from here but these; this imports nothing of chat.js.
 import { t } from '../core/i18n.js';
@@ -65,22 +66,51 @@ export function continueRow(code) {
   }
   const fix = settingsPageFor(code);
   if (fix === 'models' && store.hasModels) {
-    const settings = document.createElement('button');
-    settings.type = 'button';
-    settings.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    settings.textContent = t('chat.openModelSettings');
-    settings.addEventListener('click', () => openSettings('models'));
-    node.appendChild(settings);
+    node.appendChild(settingsButton('models', t('chat.openModelSettings')));
   }
   if (fix === 'assistant' && store.canConfigure) {
-    const limit = document.createElement('button');
-    limit.type = 'button';
-    limit.className = 'lv-btn lv-btn-ghost lv-btn-sm';
-    limit.textContent = t('chat.changeTurnLimit');
-    limit.addEventListener('click', () => openSettings('assistant'));
-    node.appendChild(limit);
+    node.appendChild(settingsButton('assistant', t('chat.changeTurnLimit')));
   }
   return node;
+}
+
+/**
+ * A notice's way to the settings page that fixes it.
+ * @param {'models' | 'assistant' | 'mcp'} page
+ * @param {string} label
+ * @returns {HTMLButtonElement}
+ */
+function settingsButton(page, label) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'lv-btn lv-btn-ghost lv-btn-sm';
+  btn.textContent = label;
+  btn.addEventListener('click', () => openSettings(page));
+  return btn;
+}
+
+/**
+ * Under a reply cut at the model's output limit: why it stops short, or says
+ * nothing at all.
+ * @returns {HTMLElement}
+ */
+export function cutNotice() {
+  const note = document.createElement('div');
+  note.className = 'lv-cut-notice';
+  note.setAttribute('role', 'status');
+  note.innerHTML = icon('triangle-alert', { size: 15, cls: 'lv-cut-notice-icon' });
+  const main = document.createElement('div');
+  main.className = 'lv-cut-notice-main';
+  const head = document.createElement('div');
+  head.textContent = t(store.hasModels ? 'chat.replyCutRaise' : 'chat.replyCut');
+  main.appendChild(head);
+  if (store.hasModels) {
+    const open = settingsButton('models', t('chat.openModelSettings'));
+    open.classList.add('lv-cut-notice-open');
+    main.appendChild(open);
+  }
+  note.appendChild(main);
+  return note;
 }
 
 // Settings → MCP servers this run started without (it goes on, minus their
@@ -116,11 +146,8 @@ export function mcpNotice(existing, added) {
   detail.append(summary, why);
   main.append(head, detail);
   if (store.canConfigure) {
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'lv-btn lv-btn-ghost lv-btn-sm lv-mcp-notice-open';
-    open.textContent = t('chat.mcpSettings');
-    open.addEventListener('click', () => openSettings('mcp'));
+    const open = settingsButton('mcp', t('chat.mcpSettings'));
+    open.classList.add('lv-mcp-notice-open');
     main.appendChild(open);
   }
   note.appendChild(main);

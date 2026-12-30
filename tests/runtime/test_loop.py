@@ -18,6 +18,7 @@ from lovia.checkpointer import RunSnapshot
 from lovia.exceptions import MaxTurnsExceeded, UserError
 from lovia.messages import AssistantTurn, Message, Usage
 from lovia.runtime.loop import _CUT_PROMPT
+from lovia.session import CUT_META_KEY
 from lovia.stores import InMemoryCheckpointer, InMemorySession
 from lovia.transcript import (
     AssistantTextEntry,
@@ -208,6 +209,45 @@ async def test_a_cut_reply_with_no_turn_left_ends_the_run_empty() -> None:
     result = await Runner.run(Agent(name="a", model=provider), "go", max_turns=1)
     assert result.output == "" and result.finish_reason == "length"
     assert len(provider.calls) == 1
+
+
+class _LosesFirstAppend(InMemorySession):
+    lost = False
+
+    async def append(self, session_id, entries, *, run_id=None, meta=None):  # type: ignore[override]
+        if not self.lost:
+            self.lost = True
+            raise ConnectionError("session store down")
+        return await super().append(session_id, entries, run_id=run_id, meta=meta)
+
+
+async def test_the_session_marks_a_run_that_ended_on_a_cut_reply() -> None:
+    session = InMemorySession()
+    partial = text("Half an")
+    partial.finish_reason = "length"
+    provider = ScriptedProvider([partial, _cut(), text("done")])
+    agent = Agent(name="a", model=provider)
+    await Runner.run(agent, "go", session=session, session_id="s")
+    await Runner.run(agent, "again", session=session, session_id="s")  # recovers
+    marks = [(s.meta or {}).get(CUT_META_KEY) for s in await session.segments("s")]
+    assert marks == [True, None]
+
+
+async def test_a_segment_written_from_a_completed_checkpoint_keeps_the_mark() -> None:
+    session = _LosesFirstAppend()
+    partial = text("Half an")
+    partial.finish_reason = "length"
+    agent = Agent(name="a", model=ScriptedProvider([partial]))
+    opts: dict[str, Any] = {
+        "checkpoint": _options(InMemoryCheckpointer()),
+        "session": session,
+        "session_id": "s",
+    }
+    with pytest.raises(ConnectionError):
+        await Runner.run(agent, "go", **opts)
+    await Runner.run(agent, "go", **opts)
+    [seg] = await session.segments("s")
+    assert (seg.meta or {})[CUT_META_KEY] is True
 
 
 _SENT_BACK = InputEntry(role="user", content=_CUT_PROMPT, origin="runtime")

@@ -26,9 +26,11 @@ from lovia.tracing import NoopTracer
 from lovia.transcript import (
     IMAGE_NOT_SHOWN,
     AssistantTextEntry,
+    EntryCompletedDelta,
     FinishDelta,
     InputEntry,
     has_images,
+    ReasoningDelta,
     ReasoningEntry,
     TextDelta,
     ToolCallDelta,
@@ -252,6 +254,54 @@ async def test_each_retry_announces_itself_and_a_give_up_does_not() -> None:
     assert [(d.attempt, d.max_attempts) for d in seen] == [(1, 3), (2, 3)]
     assert [d.delay for d in seen] == slept
     assert all(isinstance(d, _Retrying) and str(d.error) for d in seen)
+
+
+@pytest.mark.parametrize(
+    ("deltas", "calls"),
+    [
+        ([], 3),
+        ([UsageDelta(Usage(input_tokens=5)), FinishDelta("stop")], 3),
+        ([EntryCompletedDelta(AssistantTextEntry(content="")), FinishDelta(None)], 3),
+        # Anything the model did, or a reason to end, is a reply.
+        ([TextDelta("hi"), FinishDelta("stop")], 1),
+        ([ReasoningDelta("hm"), FinishDelta("stop")], 1),
+        ([ToolCallDelta(index=0, name="f"), FinishDelta("stop")], 1),
+        ([UsageDelta(Usage(output_tokens=2)), FinishDelta("stop")], 1),
+        ([FinishDelta("length")], 1),
+        ([FinishDelta("content_filter")], 1),
+    ],
+)
+async def test_only_a_reply_with_nothing_in_it_is_retried(deltas, calls) -> None:
+    from lovia.reliability import RetryPolicy
+
+    class _Same:
+        name = "same"
+        called = 0
+
+        async def stream(
+            self, entries, *, tools=None, response_format=None, settings=None
+        ):
+            self.called += 1
+            for delta in deltas:
+                yield delta
+
+    async def run(retry: RetryPolicy | None) -> int:
+        provider = _Same()
+        async for _ in stream_with_retries(
+            provider,
+            [],
+            tools=None,
+            response_format=None,
+            settings=None,
+            retry=retry,
+        ):
+            pass
+        return provider.called
+
+    assert await run(RetryPolicy(max_attempts=3, backoff_base=0)) == calls
+    # The policy has the last word.
+    assert await run(None) == 1
+    assert await run(RetryPolicy(backoff_base=0, retry_on=lambda exc: False)) == 1
 
 
 async def test_non_retryable_after_partial_raises_without_orphan_reset() -> None:

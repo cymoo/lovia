@@ -387,6 +387,23 @@ def _cancelling(task: asyncio.Task[Any] | None) -> int:
     return cancelling() if cancelling is not None else 0
 
 
+def _is_blank(delta: ModelDelta) -> bool:
+    """Whether ``delta`` adds nothing to a reply. When all of a stream's do,
+    the provider sent an ordinary end and no output: a hiccup of its own. One
+    that spent output tokens, or ended for a reason (cut at the limit,
+    filtered), would likely end the same way again."""
+    if isinstance(delta, (TextDelta, ReasoningDelta)):
+        return not delta.text
+    if isinstance(delta, UsageDelta):
+        return delta.usage.output_tokens == 0
+    if isinstance(delta, FinishDelta):
+        return delta.reason in (None, "stop")
+    if isinstance(delta, EntryCompletedDelta):
+        # A provider may complete a text entry with nothing in it.
+        return isinstance(delta.entry, AssistantTextEntry) and not delta.entry.content
+    return False
+
+
 async def stream_with_retries(
     provider: Provider,
     input_entries: list[TranscriptEntry],
@@ -409,6 +426,10 @@ async def stream_with_retries(
     off, a mid-stream error propagates immediately. Cancellation and
     :class:`ContextOverflowError` always propagate immediately.
 
+    A reply with nothing in it (:func:`_is_blank`) counts as such a failure
+    while attempts are left. The last attempt's stands: a model may have
+    nothing to add, and the caller decides what an empty turn means.
+
     ``cancel_token``, when supplied, cuts the stream as soon as it is
     cancelled (:func:`_cut_on_cancel`) and is checked around each retry
     backoff, so a stopped run neither reads a reply to its end nor sleeps out
@@ -428,6 +449,8 @@ async def stream_with_retries(
             pending_reset = None
         produced_any = False
         produced_visible = False
+        blank = True
+        empty: ProviderError | None = None
         try:
             deltas = provider.stream(
                 input_entries,
@@ -441,14 +464,25 @@ async def stream_with_retries(
                 produced_any = True
                 if isinstance(delta, (TextDelta, ReasoningDelta)):
                     produced_visible = True
+                blank = blank and _is_blank(delta)
                 yield delta
-            return
+            if not blank or retry is None or attempt >= max_attempts:
+                return
+            empty = ProviderError(
+                "the model returned an empty reply: no text, no tool call",
+                vendor=getattr(provider, "name", None),
+                model=getattr(provider, "model", None),
+                retryable=True,
+            )
+            if not retry.retry_on(empty):
+                return
+            raise empty
         except (asyncio.CancelledError, ContextOverflowError, RunCancelled):
             raise
         except Exception as exc:
             # Retries are INFO: expected, and the run may still succeed. One
             # that fails anyway says so once, as the run's own end (loop.py).
-            if produced_any and not restart_on_partial:
+            if produced_any and not restart_on_partial and exc is not empty:
                 logger.info(
                     "run.retry_skipped: mid-stream error after partial output,"
                     " not retrying provider=%s error=%s(%s)",

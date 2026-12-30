@@ -7,6 +7,12 @@ Each table maps what you wrote before to what you write now. From 1.0 on,
 each comes with a deprecation shim kept for at least one minor release and
 30 days; before 1.0 they shipped in patch releases with no shim.
 
+## Unreleased
+
+Fixed: a model reply with nothing in it, a provider hiccup, is
+[retried](retries.md#retry-policy) instead of ending the run at once with an
+empty output.
+
 ## v1.5.2
 
 No breaking changes. Changed: the workspace section of the system prompt states the root's absolute

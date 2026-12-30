@@ -144,7 +144,8 @@ checkpoint. For the full conversation, read `ctx.entries` inside a hook, or
 - **A model reply with no content and no tool calls completes the run** with
   an empty-string output (logged as a warning). It's almost always a
   provider hiccup or `max_tokens` truncation — check `finish_reason` before
-  trusting an empty answer.
+  trusting an empty answer. From 1.5.3 a wholly empty reply is first
+  [retried](retries.md#retry-policy).
 - **A reply cut at `max_tokens` before any text or tool call is sent back**
   (from 1.5.2; without an `output_type`, where it goes to output repair
   instead): the runner tells the model so, in a user entry with

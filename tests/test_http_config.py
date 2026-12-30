@@ -3,10 +3,13 @@ from __future__ import annotations
 import ssl
 import sys
 import types
+from pathlib import Path
 
 import certifi
+import httpx
 import pytest
 
+from lovia.exceptions import ProviderError
 from lovia.http_config import (
     client_options,
     proxy_env,
@@ -14,7 +17,9 @@ from lovia.http_config import (
     resolve_timeout,
     resolve_trust_env,
     resolve_verify,
+    tls_note,
 )
+from lovia.providers._http import raise_for_transport_error
 
 # --------------------------------------------------------------- verify -
 
@@ -37,6 +42,58 @@ def test_resolve_verify_uses_truststore_when_available(
     fake = types.SimpleNamespace(SSLContext=lambda proto: sentinel)
     monkeypatch.setitem(sys.modules, "truststore", fake)
     assert resolve_verify() is sentinel
+
+
+def _linux(monkeypatch: pytest.MonkeyPatch, capath: str | None = None) -> None:
+    """A Linux with truststore, whose OpenSSL names no file, only ``capath``."""
+    monkeypatch.delenv("LOVIA_HTTP_INSECURE", raising=False)
+    monkeypatch.delenv("LOVIA_HTTP_CA_BUNDLE", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    paths = types.SimpleNamespace(cafile=None, capath=capath)
+    monkeypatch.setattr(ssl, "get_default_verify_paths", lambda: paths)
+
+
+def test_resolve_verify_without_system_certificates_uses_certifi(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "README").touch()  # a directory with no certificate in it
+    _linux(monkeypatch, str(tmp_path))
+    empty = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    fake = types.SimpleNamespace(SSLContext=lambda proto: empty)
+    monkeypatch.setitem(sys.modules, "truststore", fake)
+    context = resolve_verify()
+    assert isinstance(context, ssl.SSLContext) and context is not empty
+    assert context.verify_mode is ssl.CERT_REQUIRED and context.check_hostname
+    assert context.cert_store_stats()["x509_ca"] > 0
+
+
+def test_resolve_verify_keeps_a_system_store_that_exists(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A bundle file truststore found...
+    _linux(monkeypatch)
+    found = ssl.create_default_context(cafile=certifi.where())
+    fake = types.SimpleNamespace(SSLContext=lambda proto: found)
+    monkeypatch.setitem(sys.modules, "truststore", fake)
+    assert resolve_verify() is found
+    # ... or a directory, which nothing has read yet.
+    (tmp_path / "1a2b3c4d.0").touch()
+    _linux(monkeypatch, str(tmp_path))
+    unread = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    fake = types.SimpleNamespace(SSLContext=lambda proto: unread)
+    monkeypatch.setitem(sys.modules, "truststore", fake)
+    assert resolve_verify() is unread
+
+
+def test_tls_note_reads_the_cause_of_a_failure() -> None:
+    refused = httpx.ConnectError("connect failed")
+    refused.__cause__ = ssl.SSLCertVerificationError("not trusted")
+    note = tls_note(refused)
+    assert note and "LOVIA_HTTP_CA_BUNDLE" in note and "ca-certificates" in note
+    assert tls_note(httpx.ConnectError("connection refused")) is None
+    with pytest.raises(ProviderError) as failed:
+        raise_for_transport_error(refused, vendor="v", model="m", label="V")
+    assert failed.value.hint == note
 
 
 def test_resolve_verify_ca_bundle_beats_truststore(

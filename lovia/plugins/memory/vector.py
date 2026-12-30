@@ -33,7 +33,12 @@ from urllib.parse import urlparse
 import httpx
 
 from ...exceptions import ProviderError, UserError
-from ...http_config import client_options, resolve_timeout, resolve_trust_env
+from ...http_config import (
+    client_options,
+    resolve_timeout,
+    resolve_trust_env,
+    tls_note,
+)
 from ...providers._http import is_retryable_status, proxy_hint, proxy_route
 from ...stores._sqlite import SQLiteStore
 from .index import Doc, Fusable, Hit, _dump_meta, _hit_from_row
@@ -190,7 +195,8 @@ class OpenAIEmbedder:
                 model=self.model,
                 retryable=isinstance(exc, httpx.TimeoutException | httpx.NetworkError),
                 hint=proxy_hint(
-                    "Check network connectivity, proxy settings, and base_url.",
+                    tls_note(exc)
+                    or "Check network connectivity, proxy settings, and base_url.",
                     self.base_url,
                     self._route,
                 ),

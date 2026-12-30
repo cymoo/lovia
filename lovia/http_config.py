@@ -20,7 +20,9 @@ import functools
 import ipaddress
 import logging
 import os
+import re
 import ssl
+import sys
 import urllib.request
 from typing import Any
 from urllib.parse import urlsplit
@@ -33,6 +35,7 @@ __all__ = [
     "resolve_timeout",
     "resolve_trust_env",
     "resolve_verify",
+    "tls_note",
 ]
 
 logger = logging.getLogger(__name__)
@@ -65,7 +68,8 @@ def resolve_verify() -> ssl.SSLContext | bool:
     * the optional ``truststore`` package, when installed, uses the operating
       system trust store — so a CA installed system-wide (what the browser
       already trusts) works with zero configuration. Handy on an intranet.
-    * otherwise certifi's bundle is used.
+    * otherwise — or on a Linux that has no certificates at all, as a slim
+      image without ``ca-certificates`` — certifi's bundle is used.
 
     Applies to both the model providers and the fetching tools. Returns an
     :class:`ssl.SSLContext` (httpx deprecates ``verify=<path string>``) or
@@ -78,14 +82,50 @@ def resolve_verify() -> ssl.SSLContext | bool:
     try:
         import truststore
     except ImportError:
-        # certifi reaches us transitively via httpx, not as a declared
-        # dependency — import it only on this fallback path so ``import lovia``
-        # never hard-requires it.
-        import certifi
+        pass
+    else:
+        context: ssl.SSLContext = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        if not sys.platform.startswith("linux") or _finds_certificates(context):
+            return context
+    # certifi reaches us transitively via httpx, not as a declared dependency —
+    # import it only on this fallback path so ``import lovia`` never
+    # hard-requires it.
+    import certifi
 
-        return ssl.create_default_context(cafile=certifi.where())
-    context: ssl.SSLContext = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    return context
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def _finds_certificates(context: ssl.SSLContext) -> bool:
+    """Whether ``context``, truststore's, has any certificate to trust on
+    this Linux. One is enough: a system store that exists stays the only
+    authority, whatever was removed from it."""
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile:
+        return True
+    # OpenSSL reads a directory only as it verifies, by names like 1a2b3c4d.0.
+    if paths.capath and any(
+        re.fullmatch(r"[0-9a-fA-F]{8}\.\d", name) for name in os.listdir(paths.capath)
+    ):
+        return True
+    # truststore looks for the distributions' bundle files as a connection
+    # opens: open one, to nowhere, rather than keep a copy of its list.
+    opened = context.wrap_bio(ssl.MemoryBIO(), ssl.MemoryBIO(), server_hostname="x")
+    return opened.context.cert_store_stats()["x509_ca"] > 0
+
+
+def tls_note(exc: BaseException) -> str | None:
+    """What to check when ``exc`` comes of a certificate that failed to
+    verify, in a sentence; ``None`` when it does not."""
+    cause: BaseException | None = exc
+    while cause is not None:
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            return (
+                "The server's certificate is not trusted here: for a private CA, "
+                f"set {_CA_BUNDLE_ENV} to its PEM file; on Linux, check that the "
+                "ca-certificates package is installed."
+            )
+        cause = cause.__cause__ or cause.__context__
+    return None
 
 
 def resolve_timeout(timeout: float | None) -> float:

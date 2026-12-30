@@ -11,7 +11,7 @@ import enum
 
 import httpx
 
-from ...http_config import client_options, proxy_note, resolve_trust_env
+from ...http_config import client_options, proxy_note, resolve_trust_env, tls_note
 from ...providers import Provider, provider_from_string
 from ...providers._windows import window_from_models_payload
 from ...providers.base import context_window as provider_context_window
@@ -62,9 +62,10 @@ def validate_connection(
             failed = str(exc.request.url)
         except RuntimeError:  # raised before any request was built
             failed = url
-        return ValidationOutcome.UNREACHABLE, noted(
-            str(exc) or type(exc).__name__, failed
-        )
+        detail = str(exc) or type(exc).__name__
+        if tls := tls_note(exc):
+            detail = f"{detail.rstrip('.')}. {tls}"
+        return ValidationOutcome.UNREACHABLE, noted(detail, failed)
     if response.status_code in (401, 403):
         return ValidationOutcome.AUTH_FAILED, f"HTTP {response.status_code}"
     if response.is_success:

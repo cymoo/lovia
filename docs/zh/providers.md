@@ -340,7 +340,8 @@ entry point 不能覆盖内置的 `openai:` / `anthropic:` 前缀（安装包不
 构造器参数（`timeout=`、`trust_env=`）优先于环境变量。
 TLS 校验按顺序解析：
 `LOVIA_HTTP_INSECURE` → CA bundle → 安装了可选 `truststore` 包时使用 OS trust store
-（`lovia[web]` 会带上）→ `certifi`。
+（`lovia[web]` 会带上）→ `certifi`。1.5.3 起，Linux 上一份系统证书都没有时（例如没装
+`ca-certificates` 的精简镜像）也用 `certifi`。
 
 `LOVIA_HTTP_*` 覆盖 lovia 建的所有 HTTP 客户端：provider、[HTTP 方式的 MCP](mcp.md)、
 [URL 读取等工具](built-in-tools.md#读取-url)和 embedding。所以一处内网 CA 或代理设置就能

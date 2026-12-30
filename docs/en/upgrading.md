@@ -7,6 +7,12 @@ Each table maps what you wrote before to what you write now. From 1.0 on,
 each comes with a deprecation shim kept for at least one minor release and
 30 days; before 1.0 they shipped in patch releases with no shim.
 
+## Unreleased
+
+Fixed: a model reply cut at the output token limit while still reasoning, with
+no text and no tool call, [is sent back to the model](running.md#sharp-edges)
+instead of ending the run with an empty output.
+
 ## v1.5.1
 
 No breaking changes. New: an SSH host may carry its port, `user@host:2222`, in

@@ -70,6 +70,7 @@ from ..tools.progress import ProgressSlot, _slot as _progress_slot
 from ..transcript import (
     AssistantTextEntry,
     InputEntry,
+    ReasoningEntry,
     ToolCallEntry,
     ToolResultEntry,
     TranscriptEntry,
@@ -126,6 +127,16 @@ _NO_WINDOW_FIELD: object = object()
 # Deliberately permissive — it exists to skip near-no-op retries, not to
 # second-guess a real shrink.
 _RETRY_SHRINK_FACTOR = 0.95
+
+# What a reply cut at the output token limit before any text or tool call is
+# answered with, and how many such replies in a row get it: each can cost a
+# full output budget.
+_CUT_PROMPT = (
+    "Your last reply was cut off at the output token limit (finish_reason=length) "
+    "before it gave an answer or called a tool, so nothing of it was kept. "
+    "Keep your reasoning short, and answer or call a tool now."
+)
+_CUT_RETRIES = 2
 
 _logged_once: set[tuple[object, ...]] = set()
 
@@ -1747,14 +1758,27 @@ class RunLoop:
         """Settle a final answer: the run's output, or a prompt sent back.
 
         ``content`` is parsed, then put to the output guardrails. Returns the
-        output and ``None`` when it stands. When it does not — it failed to
-        parse and a repair is allowed, or a guardrail asked to continue — a
-        prompt of the runner's own joins the transcript, and the result is
-        :data:`_UNSET` with the event that announces the prompt: the loop
-        rolls another turn. A rejection raises. ``direct``: ``content`` is a
-        ``return_direct`` tool's result, where empty is no provider hiccup.
+        output and ``None`` when it stands. When it does not — it was cut at
+        the output limit before it began, it failed to parse and a repair is
+        allowed, or a guardrail asked to continue — a prompt of the runner's
+        own joins the transcript, and the result is :data:`_UNSET` with the
+        event that announces the prompt: the loop rolls another turn. A
+        rejection raises. ``direct``: ``content`` is a ``return_direct``
+        tool's result, where empty is no provider hiccup.
         """
         if not content and not direct and state.active.structured_output is None:
+            cuts = _cuts_in_a_row(state.run_entries)
+            if (
+                finish_reason == "length"
+                and cuts < _CUT_RETRIES
+                and self._turn_left(state)
+            ):
+                # Cut before it answered or acted (the output went on
+                # reasoning): not an answer to judge, so the model is told.
+                logger.warning(
+                    "run.output_cut: agent=%r attempt=%d", state.agent.name, cuts + 1
+                )
+                return self._send_back(state, _CUT_PROMPT)
             # No content and no tool calls still completes the run (the empty
             # string is the output), but it is almost always a provider hiccup
             # or a max_tokens truncation — leave a trace. The structured-output
@@ -1807,6 +1831,12 @@ class RunLoop:
                 state.agent.name,
                 state.output_continues,
             )
+        return self._send_back(state, prompt)
+
+    def _send_back(
+        self, state: RunState, prompt: str
+    ) -> tuple[object, events.InputInjected]:
+        """Answer the pending reply with a prompt of the runner's own."""
         state.candidate_start = None
         state.transcript.append(
             InputEntry(role="user", content=prompt, origin="runtime")
@@ -2284,6 +2314,23 @@ def pending_tool_calls(entries: list[TranscriptEntry]) -> list[ToolCall]:
         ToolCall(id=entry.call_id, name=entry.name, arguments=entry.arguments)
         for entry in unanswered_tool_calls(entries)
     ]
+
+
+def _cuts_in_a_row(entries: list[TranscriptEntry]) -> int:
+    """How many replies just before the one ending ``entries`` were cut and
+    sent back: read off the entries, so a resume counts the same."""
+    cuts = 0
+    for entry in reversed(entries):
+        if isinstance(entry, InputEntry):
+            if entry.origin != "runtime" or entry.content != _CUT_PROMPT:
+                break
+            cuts += 1
+        elif not isinstance(entry, ReasoningEntry) and not (
+            # A provider may complete a text entry with nothing in it.
+            isinstance(entry, AssistantTextEntry) and not entry.content
+        ):
+            break
+    return cuts
 
 
 def _direct_answer(state: RunState) -> str | None:

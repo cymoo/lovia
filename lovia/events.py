@@ -209,7 +209,8 @@ class InputInjected(InputEvent):
     there. Either the run took a :class:`~lovia.steering.Mailbox` message at
     the start of ``turn`` — ``token`` is the one its ``push`` returned, so a
     sender can tell which of its messages this is — or the run itself sent
-    the answer back for another try (an output to repair or continue): then it
+    the answer back for another try (an output to repair or continue, a reply
+    cut at the output limit before it began): then it
     comes after the turn's :class:`ModelCallCompleted`, with ``origin``
     ``"runtime"`` and no ``token``. ``origin`` is who produced it
     (``InputEntry.origin``): not everything injected was typed.

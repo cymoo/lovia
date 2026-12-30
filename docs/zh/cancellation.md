@@ -107,7 +107,7 @@ user 角色的消息并不都是用户输入的：子 Agent 的报告、定时�
 | `"agent"` | 另一个模型：Agent-as-tool 的提示、子 Agent 的任务、`send_to_subagent` |
 | `"subagent"` | 子 Agent 交回的报告 |
 | `"scheduler"` | 定时任务的触发（`lovia web`） |
-| `"runtime"` | Runner 自己，例如输出修复的提示 |
+| `"runtime"` | Runner 自己，例如输出修复的提示、回复被截断的提示 |
 | `None` | 不知道：有 origin 之前的记录，或调用方自己构造、没有说明的历史 |
 
 没有写 origin 的新输入算作用户的：传给 `Runner.run` 的字符串或普通 `user(...)` 消息，以及

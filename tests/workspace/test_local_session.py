@@ -1251,6 +1251,43 @@ async def test_workspace_instructions_state_no_venv_that_is_not_there(
     assert "with this host's interpreter inside" in text
 
 
+async def test_workspace_instructions_state_the_root_path(tmp_path) -> None:
+    # Unsaid, a model spends a step on `pwd` to learn where '.' is.
+    root = tmp_path.resolve().as_posix()
+    workspace = Workspace.local(str(tmp_path), mode="coding")
+    text = workspace.instructions()
+    assert f"Its root directory, '.', is '{root}' — address files" in text
+    assert "preferred) or absolute ones, never with the workspace name" in text
+    assert text.count(f"'{root}'") == 1
+    assert workspace.instructions() == text  # byte-stable across runs
+    assert local_module.root_facts(tmp_path.resolve(), writes=False).path == root
+
+    # Not known (a remote root nothing has opened yet): nothing is guessed.
+    unknown = render_instructions(WorkspacePolicy.coding(), RootFacts(name="ws"))
+    assert "Its root directory is '.' — address files" in unknown
+    # A Windows root is written as the scratch folder is: forward slashes.
+    windows = render_instructions(
+        WorkspacePolicy.coding(),
+        RootFacts(name="ws", path="C:/Users/me/ws", system="Windows"),
+    )
+    assert "Its root directory, '.', is 'C:/Users/me/ws' — " in windows
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="reads the shell's pwd")
+async def test_workspace_instructions_root_path_is_the_shells(tmp_path) -> None:
+    # Through a symlinked root the prompt names the link's target, which is
+    # where the shell starts and what the file tools resolve against.
+    (real := tmp_path / "real").mkdir()
+    (link := tmp_path / "link").symlink_to(real, target_is_directory=True)
+    text = Workspace.local(str(link), mode="coding").instructions()
+    session = LocalWorkspaceSession(link, policy=WorkspacePolicy.coding())
+    for command in ("pwd", "pwd -P"):
+        cwd = (await session.run(command)).stdout.strip()
+        assert cwd == real.resolve().as_posix()
+        assert f"Its root directory, '.', is '{cwd}'" in text
+    assert link.as_posix() not in text
+
+
 async def test_workspace_instructions_layout_needs_writes(tmp_path) -> None:
     # Writable workspaces carry the tidiness convention (scratch in a folder
     # outside the root, no unsolicited files); read-only ones have nothing

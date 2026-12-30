@@ -10,18 +10,32 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
+import certifi
 from lovia import Agent, Compaction, Runner, events
 from lovia.plugins import Todo
 from lovia.workspace import Workspace
 
 LOGS = Path(os.environ.get("LOVIA_BENCH_LOGS", "/logs/agent"))
-INSTRUCTIONS = (
-    "Complete the user's task in this environment. Nobody can answer "
-    "questions: decide yourself, and check the result before you finish."
+# Many task images have no system certificates, which lovia would look for since
+# the ``web`` extra brings ``truststore``: use the bundle's own.
+os.environ.setdefault("LOVIA_HTTP_CA_BUNDLE", certifi.where())
+WINDOW = int(os.environ.get("LOVIA_BENCH_WINDOW", "1000000"))
+WEB = bool(os.environ.get("LOVIA_BENCH_WEB"))
+INSTRUCTIONS = os.environ.get("LOVIA_BENCH_INSTRUCTIONS", "").replace(
+    "{cwd}", os.getcwd()
 )
+if not INSTRUCTIONS and not WEB:  # lovia web has its own
+    INSTRUCTIONS = (
+        "Complete the user's task in this environment. Nobody can answer "
+        "questions: decide yourself, and check the result before you finish."
+    )
+# The container is the sandbox, and nobody is there to approve: what the
+# baseline would ask about would only be refused.
+WORKSPACE = Workspace.local(".", mode="trusted", baseline=())
 
 
 def build_agent(model: str) -> Agent[Any]:
@@ -29,21 +43,45 @@ def build_agent(model: str) -> Agent[Any]:
         name="bench",
         instructions=INSTRUCTIONS,
         model=model,
-        context_policy=Compaction(
-            context_window=int(os.environ.get("LOVIA_BENCH_WINDOW", "1000000"))
-        ),
+        context_policy=Compaction(context_window=WINDOW),
         plugins=[
-            # The container is the sandbox, and nobody is there to approve:
-            # what the baseline would ask about would only be refused.
-            Workspace.local(".", mode="trusted", baseline=()),
+            WORKSPACE,
             *([] if os.environ.get("LOVIA_BENCH_NO_TODO") else [Todo()]),
         ],
+    )
+
+
+def build_web_agent(model: str) -> Agent[Any]:
+    """``lovia web``'s own assistant with its defaults, except what a benchmark
+    rules out: the workspace asks nobody, web search (it could look the task
+    up) is off, and there is no ``ask_human``. Needs the ``web`` extra."""
+    from lovia.providers import provider_from_string
+    from lovia.web.builder import Deployment, build_agent as build
+    from lovia.web.config.schema import AssistantConfig, WebConfig
+    from lovia.web.store import ChatStore
+
+    home = Path(tempfile.mkdtemp(prefix="lovia-home-"))
+    agent = build(
+        Deployment(workspace=".", home=home),
+        ChatStore.sqlite(str(home / "lovia.db")),
+        provider_from_string(model),
+        config=WebConfig(
+            assistant=AssistantConfig(
+                mode="trusted", search=False, instructions=INSTRUCTIONS
+            )
+        ),
+    )
+    return agent.clone(
+        plugins=[WORKSPACE, *agent.plugins[1:]],
+        context_policy=Compaction(context_window=WINDOW),
     )
 
 
 async def main(model: str, task: str) -> None:
     usage: dict[str, Any] = {
         "status": "running",
+        "agent": "web" if WEB else "bench",
+        "instructions": INSTRUCTIONS or None,
         "calls": 0,
         "input_tokens": 0,
         "cache_read_tokens": 0,
@@ -61,7 +99,7 @@ async def main(model: str, task: str) -> None:
 
     save()
     handle = Runner.stream(
-        build_agent(model),
+        build_web_agent(model) if WEB else build_agent(model),
         task,
         # The task's own time limit is the only one, as for the control.
         max_turns=sys.maxsize,

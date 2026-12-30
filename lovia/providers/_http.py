@@ -15,7 +15,7 @@ from typing import NoReturn
 import httpx
 
 from ..exceptions import ContextOverflowError, ProviderError
-from ..http_config import proxy_note, resolve_trust_env
+from ..http_config import proxy_note, resolve_trust_env, tls_note
 
 # What a proxy answers when it cannot reach (or will not relay to) the host.
 _PROXY_STATUSES = frozenset({407, 502, 504})
@@ -172,7 +172,8 @@ def raise_for_transport_error(
         model=model,
         retryable=retryable,
         hint=proxy_hint(
-            "Check network connectivity, proxy settings, provider base_url, and retry policy.",
+            tls_note(exc)
+            or "Check network connectivity, proxy settings, provider base_url, and retry policy.",
             url,
             route,
         ),

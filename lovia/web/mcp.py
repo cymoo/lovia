@@ -56,7 +56,7 @@ from urllib.parse import urlsplit
 
 from ..approvals import Verdict
 from ..exceptions import UserError
-from ..http_config import proxy_note, resolve_trust_env
+from ..http_config import proxy_note, resolve_trust_env, tls_note
 from ..plugins.base import PluginInstance
 from ..plugins.mcp import (
     ElicitationHandler,
@@ -273,6 +273,8 @@ def describe(
     if cfg is not None and cfg.url and (diverted := _diverted(exc, cfg.url)):
         return diverted
     line = _cause(exc, timeout, cfg)
+    if tls := tls_note(exc):
+        line = f"{line.rstrip('.')}. {tls}"
     # A proxy in the way, or one skipped, shows only as a timeout or an HTTP
     # error the SDK words its own way: say which, when one applies.
     if cfg is not None and cfg.url:

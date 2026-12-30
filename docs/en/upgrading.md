@@ -13,6 +13,10 @@ Fixed: a model reply with nothing in it, a provider hiccup, is
 [retried](retries.md#retry-policy) instead of ending the run at once with an
 empty output.
 
+Fixed: `lovia[web]` could reach no public HTTPS endpoint on a Linux without
+system certificates; it now [uses `certifi`'s](providers.md#networking-timeouts-proxies-tls)
+there. An error over a certificate says which setting to check.
+
 ## v1.5.2
 
 No breaking changes. Changed: the workspace section of the system prompt states the root's absolute

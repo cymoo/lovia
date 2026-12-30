@@ -403,7 +403,8 @@ Both adapters share one HTTP configuration layer:
 Constructor arguments (`timeout=`, `trust_env=`) win over the environment.
 TLS verification resolves in order: `LOVIA_HTTP_INSECURE` → the CA bundle →
 the OS trust store when the optional `truststore` package is installed
-(bundled with `lovia[web]`) → `certifi`.
+(bundled with `lovia[web]`) → `certifi`, also used from 1.5.3 on a Linux with no
+certificates of its own, such as a slim image without `ca-certificates`.
 
 The `LOVIA_HTTP_*` settings cover every HTTP client lovia builds — the
 providers, [MCP over HTTP](mcp.md), the [fetching tools](built-in-tools.md#fetching-urls)

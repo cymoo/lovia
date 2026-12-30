@@ -112,6 +112,7 @@ plugins:
             Stability: 稳定性
             Upgrading: 升级指南
             Troubleshooting: 故障排查
+            Benchmark: 评测
             Internals: 内部机制
             Architecture: Architecture（英文）
 
@@ -192,5 +193,6 @@ nav:
       - Stability: stability.md
       - Upgrading: upgrading.md
       - Troubleshooting: troubleshooting.md
+      - Benchmark: benchmark.md
   - Internals:
       - Architecture: architecture.md

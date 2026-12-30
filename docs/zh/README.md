@@ -56,6 +56,8 @@ lovia web
 示例按难度排列，每个文件都可以单独运行：[全部示例](../../examples/README-zh.md)，
 从 [`01_hello.py`](../../examples/01_hello.py) 开始。
 
+[评测](benchmark.md)用 20 道终端任务，对比了 `lovia web` 的助手与 mini-swe-agent、OpenCode 和 Pi。
+
 !!! note "版本说明"
 
     本站对应 `main` 分支，可能比已安装的版本更新。运行

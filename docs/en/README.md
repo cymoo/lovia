@@ -60,6 +60,9 @@ The examples are ordered by difficulty and run independently:
 [all examples](../../examples/README.md), starting with
 [`01_hello.py`](../../examples/01_hello.py).
 
+The [benchmark](benchmark.md) compares the `lovia web` assistant with
+mini-swe-agent, OpenCode and Pi on 20 terminal tasks.
+
 !!! note "Version"
 
     This site follows `main` and may be newer than your installed package. Run

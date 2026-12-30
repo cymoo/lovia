@@ -191,6 +191,9 @@ class RootFacts:
     read from the filesystem, so a session reports it for where it runs."""
 
     name: str
+    path: str = ""
+    """The root as the tools and the shell there see it: absolute, resolved
+    and POSIX (``""``: not known)."""
     git: bool = False
     python: Literal["uv", "poetry", "pip"] = "pip"
     system: str = ""

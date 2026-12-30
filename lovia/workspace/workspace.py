@@ -245,12 +245,15 @@ def render_instructions(
     the remote machine the workspace lives on, if any; ``minimal_env``: its
     shell commands get the scrubbed environment (no ``inherit_env``).
     """
+    # Unsaid, a model spends a step on `pwd`; unknown (a remote root nothing
+    # has opened yet), it stays unsaid.
+    where = f", '.', is '{facts.path}'" if facts.path else " is '.'"
     lines = [
         "## Workspace",
         # The name is a label, never a path: presenting it path-like makes
         # models call list_files('<name>') and miss ('.' is the root).
-        f"You work in a workspace named {facts.name!r}. Its root directory "
-        "is '.' — address files with workspace-relative paths ('.', "
+        f"You work in a workspace named {facts.name!r}. Its root directory"
+        f"{where} — address files with workspace-relative paths ('.', "
         "'notes/plan.md'; preferred) or absolute ones, never with the "
         "workspace name. Symlinks resolve to their targets and are judged "
         "by where they lead.",

@@ -7,6 +7,12 @@ Each table maps what you wrote before to what you write now. From 1.0 on,
 each comes with a deprecation shim kept for at least one minor release and
 30 days; before 1.0 they shipped in patch releases with no shim.
 
+## Unreleased
+
+Changed: the workspace section of the system prompt states the root's absolute
+path (on the remote host, for a remote workspace), so a model need not run
+`pwd` to learn it.
+
 ## v1.5.1
 
 No breaking changes. New: an SSH host may carry its port, `user@host:2222`, in

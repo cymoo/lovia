@@ -32,6 +32,8 @@ from lovia.workspace import (
 )
 from lovia.workspace.remote import host as host_module
 from lovia.workspace.remote.wire import decode, decode_error, encode, encode_error
+from lovia.workspace.types import RootFacts
+from lovia.workspace.workspace import render_instructions
 
 from ..scripted_provider import ScriptedProvider, call, text
 
@@ -882,6 +884,7 @@ async def test_remote_workspace_runs_an_agent(host, tmp_path) -> None:
     # Before any session: a plain directory, by its name.
     assert f"named {tmp_path.name!r}" in workspace.instructions()
     assert "git repository" not in workspace.instructions()
+    assert "Its root directory is '.' — " in workspace.instructions()
     # It says where it is, so "check the server" never starts with ssh.
     assert f"on the remote host {host.name!r}" in workspace.instructions()
     assert "remote host" not in Workspace.local(str(tmp_path)).instructions()
@@ -902,9 +905,37 @@ async def test_remote_workspace_runs_an_agent(host, tmp_path) -> None:
     # The prompt the run saw describes the root as the far side found it.
     system = provider.calls[0][0]
     assert "git repository" in str(system) and "uv-managed" in str(system)
+    assert f"'.', is '{tmp_path.resolve().as_posix()}'" in str(system)
     # Same tool bundle as the local workspace under the same policy.
     local = Workspace.local(str(tmp_path), mode="trusted")
     assert [t.name for t in workspace.tools()] == [t.name for t in local.tools()]
+
+
+async def test_remote_prompt_names_the_root_as_the_far_side_resolved_it(
+    host, tmp_path
+) -> None:
+    (real := tmp_path / "real").mkdir()
+    (link := tmp_path / "link").symlink_to(real, target_is_directory=True)
+    workspace = Workspace.remote(host, str(link), mode="coding")
+    assert link.as_posix() not in workspace.instructions()  # not opened: unsaid
+    session = await workspace.open()
+    there = real.resolve().as_posix()
+    assert f"Its root directory, '.', is '{there}' — " in workspace.instructions()
+    assert link.as_posix() not in workspace.instructions()
+    if sys.platform != "win32":
+        assert (await session.run("pwd")).stdout.strip() == there
+    await session.close()
+
+
+def test_root_facts_from_an_engine_that_sent_no_path_decode() -> None:
+    # A far process started before an upgrade keeps running the old engine.
+    sent = encode(RootFacts(name="ws", git=True))
+    del sent["path"]
+    facts = decode(sent)
+    assert facts == RootFacts(name="ws", git=True) and facts.path == ""
+    assert "Its root directory is '.' — " in render_instructions(
+        WorkspacePolicy.coding(), facts, host="far"
+    )
 
 
 async def test_remote_denials_and_asks_reach_the_run(host, tmp_path) -> None:

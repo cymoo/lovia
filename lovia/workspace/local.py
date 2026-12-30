@@ -213,6 +213,7 @@ def root_facts(root: Path, *, writes: bool = True) -> RootFacts:
     scratch = scratch_dir(root) if writes else None
     return RootFacts(
         name=root.name or str(root),
+        path=root.as_posix(),
         git=_git_level((root, *root.parents)) is not None,
         python=_python_pkg_flavor(root),
         system=platform.system(),

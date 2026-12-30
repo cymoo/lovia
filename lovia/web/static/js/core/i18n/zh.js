@@ -174,6 +174,9 @@ export const ZH = {
   'chat.cancelled': '_已取消。_',
   'chat.sendToContinue': '运行已中断，发送消息可从中断处继续。',
   'chat.runStopped': '运行中断了。',
+  'chat.replyCut': '回复达到模型的输出上限，被截断了。可以把任务拆小一些再试。',
+  'chat.replyCutRaise':
+    '回复达到模型的输出上限，被截断了。可以在模型设置里调高「最大输出 tokens」，或者把任务拆小一些。',
   'chat.retrying': '模型服务暂时出错，正在重试（{n}/{max}）…',
   'chat.mcpUnavailable': 'MCP 服务器没有连上：{names}。这次回复用不了它们的工具。',
   'chat.mcpSettings': '查看 MCP 设置',

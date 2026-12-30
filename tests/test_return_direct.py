@@ -33,7 +33,7 @@ from lovia import (
 from lovia.checkpointer import RunSnapshot
 from lovia.exceptions import UserError
 from lovia.messages import Usage
-from lovia.session import DIRECT_META_KEY
+from lovia.session import CUT_META_KEY, DIRECT_META_KEY
 from lovia.stores import InMemoryCheckpointer, InMemorySession
 from lovia.transcript import (
     AssistantTextEntry,
@@ -365,6 +365,16 @@ async def test_a_completed_replay_keeps_direct_and_heals_the_session() -> None:
     assert result.output == CLAUSE and result.direct is True
     [seg] = await session.segments("s")
     assert (seg.meta or {})[DIRECT_META_KEY] is True
+
+
+async def test_a_call_from_a_cut_reply_still_answers_whole() -> None:
+    session = InMemorySession()
+    agent, _ = _agent([replace(call("lookup", {"n": 7}), finish_reason="length")])
+    result = await Runner.run(agent, "hi", session=session, session_id="s")
+    assert result.output == CLAUSE and result.finish_reason == "length"
+    [seg] = await session.segments("s")
+    assert (seg.meta or {})[DIRECT_META_KEY] is True
+    assert CUT_META_KEY not in (seg.meta or {})
 
 
 # ------------------------------------------------------ as_tool, contract ----

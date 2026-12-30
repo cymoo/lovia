@@ -15,7 +15,9 @@ path (on the remote host, for a remote workspace), so a model need not run
 
 Fixed: a model reply cut at the output token limit while still reasoning, with
 no text and no tool call, [is sent back to the model](running.md#sharp-edges)
-instead of ending the run with an empty output.
+instead of ending the run with an empty output. When a run still ends on a
+reply cut at that limit, partial or empty, `lovia web` says so under it, and the
+HTTP API marks it `cut`.
 
 ## v1.5.1
 

@@ -20,7 +20,13 @@ from typing import Any, Literal, NamedTuple, cast
 from ...messages import Message
 from ...parts import ImagePart
 from ...plugins.subagents import _FORK_HEAD, leg_started
-from ...session import DIRECT_META_KEY, NOTICE_META_KEY, TIMING_META_KEY, Segment
+from ...session import (
+    CUT_META_KEY,
+    DIRECT_META_KEY,
+    NOTICE_META_KEY,
+    TIMING_META_KEY,
+    Segment,
+)
 from ...transcript import (
     InputEntry,
     ToolResultEntry,
@@ -290,12 +296,14 @@ class Run(NamedTuple):
     """One run a view covers. ``run_id`` is None while it is in flight (its
     turns get no ref yet); ``timing`` is its segment's recorded ``(started_at,
     finished_at)``, None when unrecorded; ``direct``: its last tool result is
-    its answer (``DIRECT_META_KEY``)."""
+    its answer (``DIRECT_META_KEY``); ``cut``: its answer was cut at the
+    output limit (``CUT_META_KEY``)."""
 
     run_id: str | None
     entries: list[TranscriptEntry]
     timing: tuple[float, float] | None = None
     direct: bool = False
+    cut: bool = False
 
 
 #: The runs a view covers, in transcript order.
@@ -371,6 +379,8 @@ def _runs_to_out(
             times.extend([None] * len(msgs))
         if run.direct and msgs and msgs[-1].role == "tool":
             msgs[-1].direct = True
+        if run.cut and (said := [m for m in msgs if m.role != "tool"]):
+            said[-1].cut = True
         outs.extend(msgs)
         ends.append(len(outs))
     for out, ts in zip(outs, _fill_gaps(times, created_at, updated_at)):
@@ -479,6 +489,7 @@ def segments_runs(segments: list[Segment]) -> Runs:
             seg.entries,
             segment_timing(seg.meta),
             segment_direct(seg.meta),
+            (seg.meta or {}).get(CUT_META_KEY) is True,
         )
         for seg in segments
     ]

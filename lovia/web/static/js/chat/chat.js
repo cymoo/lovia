@@ -34,6 +34,7 @@ import {
 } from './question-card.js';
 import {
   continueRow,
+  cutNotice,
   errorNotice,
   mcpNotice,
   reconnectRow,
@@ -1132,6 +1133,16 @@ function appendMcpUnavailable(/** @type {{ servers: { name: string, error: strin
   if (!existing) appendBubbleContent(store.bubble, note);
 }
 
+/**
+ * A reply cut at the output limit says so (notice-rows.js), once: a replayed
+ * `run_completed` finds it drawn.
+ * @param {HTMLElement | null} bubble
+ */
+function drawCut(bubble) {
+  if (!bubble || bubble.querySelector(':scope > .lv-cut-notice')) return;
+  appendBubbleContent(bubble, cutNotice());
+}
+
 // ---- A turn's footer: message-footer.js -----------------------------------
 // Its edit pencil and regenerate rewind through rewindTo above; it redraws
 // the message actions when the registered ones change (registered here).
@@ -1826,6 +1837,11 @@ function renderHistoryWindow({ stickBottom }) {
       }
       appendContextCompacted(currentBubble, it.compaction);
     }
+    if (it.cut) {
+      // Marked on a user turn when nothing of the reply was kept.
+      if (!currentBubble) openReply(it.timestamp);
+      drawCut(currentBubble);
+    }
   }
 
   // Remove streaming markers
@@ -2247,6 +2263,10 @@ async function applyEvent({ event, data }, stream) {
         );
         const card = /** @type {HTMLElement | undefined} */ (cards[cards.length - 1]);
         drawDirectAnswer(store.bubble, card, String(data.output ?? ''));
+        scrollDown();
+      }
+      if (data?.cut) {
+        drawCut(store.bubble);
         scrollDown();
       }
       if (_shownRun) _shownRun.usage = data?.usage ?? null;

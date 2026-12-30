@@ -101,6 +101,7 @@ from ..run_context import ForkSeed, RunContext
 from .result import RunResult
 from ..session import (
     CALIBRATION_META_KEY,
+    CUT_META_KEY,
     DIRECT_META_KEY,
     NOTICE_META_KEY,
     STATE_META_KEY,
@@ -404,6 +405,7 @@ class RunLoop:
                         # It finished when its completion was checkpointed.
                         timing=(completed.started_at, completed.updated_at),
                         direct=completed.output_step.get("direct") is True,
+                        cut=completed.output_step.get("finish") == "length",
                     )
                 try:
                     result = result_from_completed_snapshot(
@@ -2179,6 +2181,7 @@ class RunLoop:
             notices=state.context_notices,
             timing=(state.started_at, time.time()),
             direct=state.direct,
+            cut=state.last_finish_reason == "length",
         )
 
     async def _append_session_segment(
@@ -2190,6 +2193,7 @@ class RunLoop:
         notices: list[events.CompactionNotice],
         timing: tuple[float | None, float],
         direct: bool,
+        cut: bool,
     ) -> None:
         """Append one run's ``entries`` to the Session as a segment.
 
@@ -2210,7 +2214,10 @@ class RunLoop:
         * its ``timing`` — ``(started_at, finished_at)``, untimed when the
           start is unknown (a resume from a snapshot that predates it);
         * ``direct`` — present (``True``) when the answer is the run's last
-          tool result rather than model text.
+          tool result rather than model text;
+        * ``cut`` — present (``True``) when the answer is model text cut at
+          the output limit; a ``direct`` answer is whole whatever its call's
+          reply was.
         """
         assert self.session is not None and self.session_id is not None
         if not entries:
@@ -2238,6 +2245,8 @@ class RunLoop:
             }
         if direct:
             meta[DIRECT_META_KEY] = True
+        elif cut:
+            meta[CUT_META_KEY] = True
         # Key the segment by the run's ``run_id`` (passed as the ``run_id=``
         # argument; ``None`` when not checkpointing -> the store generates
         # one). Append is idempotent on it, so a completed run's entries land

@@ -78,11 +78,15 @@ class Segment:
 #   ``return_direct`` tool (``RunResult.direct``), not model text. Absent
 #   otherwise: a run that merely ends on a tool result (a stopped one) is no
 #   such answer.
+# * ``cut`` — ``True`` when the run ended on a reply cut at the output token
+#   limit (``RunResult.finish_reason`` is ``"length"``): its answer is partial,
+#   or empty. Absent otherwise.
 STATE_META_KEY = "context_state"
 CALIBRATION_META_KEY = "calibration"
 NOTICE_META_KEY = "context_notice"
 TIMING_META_KEY = "timing"
 DIRECT_META_KEY = "direct"
+CUT_META_KEY = "cut"
 
 
 class Session(Protocol):

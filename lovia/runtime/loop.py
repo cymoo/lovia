@@ -1783,7 +1783,8 @@ class RunLoop:
                 return self._send_back(state, _CUT_PROMPT)
             # No content and no tool calls still completes the run (the empty
             # string is the output), but it is almost always a provider hiccup
-            # or a max_tokens truncation — leave a trace. The structured-output
+            # the retries did not get past (stream_with_retries) or a
+            # max_tokens truncation — leave a trace. The structured-output
             # path needs no twin: an empty reply fails to parse there and goes
             # through output repair instead.
             logger.warning(

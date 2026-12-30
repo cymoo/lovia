@@ -45,6 +45,11 @@ streams as retryable. Configuration errors generally are not. A
 `ContextOverflowError` goes through [context compaction](context.md), not the
 retry policy.
 
+From 1.5.3 a reply with nothing in it — no text, reasoning, or tool call, no
+output tokens, and an ordinary finish — is retried like a transient error. If
+the last attempt's is empty too, no error is raised: the reply stands, and the
+run [completes with an empty output](running.md#sharp-edges).
+
 Before each backoff the stream yields
 [`ModelCallRetrying`](streaming.md#model-output) (`error`, `attempt`,
 `max_attempts`, `delay`), so a UI can say it is retrying instead of looking

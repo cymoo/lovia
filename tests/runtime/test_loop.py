@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from lovia import Agent, CheckpointOptions, Runner, events, tool
+from lovia import Agent, CheckpointOptions, RetryPolicy, Runner, events, tool
 from lovia.checkpointer import RunSnapshot
 from lovia.exceptions import MaxTurnsExceeded, UserError
 from lovia.messages import AssistantTurn, Message, Usage
@@ -100,17 +100,51 @@ async def test_max_turns_is_logged_once_at_the_boundary(
 async def test_empty_final_message_completes_with_a_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # No content and no tool calls still completes the run (output "") — but
-    # that is almost always a provider hiccup or max_tokens truncation, so a
-    # run.empty_output warning must be left behind.
+    # No content and no tool calls still completes the run (output "") once the
+    # retries are spent — but that is almost always a provider hiccup or
+    # max_tokens truncation, so a run.empty_output warning must be left behind.
     from lovia.messages import AssistantTurn, Usage
 
     empty = AssistantTurn(content=None, usage=Usage(input_tokens=1, output_tokens=0))
-    agent = Agent(name="a", model=ScriptedProvider([empty]))
+    provider = ScriptedProvider([empty] * 3)
+    agent = Agent(
+        name="a", model=provider, retry=RetryPolicy(max_attempts=3, backoff_base=0)
+    )
     with caplog.at_level(logging.WARNING, logger="lovia.runtime.loop"):
         result = await Runner.run(agent, "go")
     assert result.output == ""
-    assert any(r.message.startswith("run.empty_output:") for r in caplog.records)
+    assert len(provider.calls) == 3
+    assert sum(r.message.startswith("run.empty_output:") for r in caplog.records) == 1
+
+
+@pytest.mark.parametrize("restart_on_partial", [True, False])
+async def test_an_empty_reply_is_asked_for_again(restart_on_partial: bool) -> None:
+    # Mid-task, after a tool: the hiccup must not end the run as if it were done.
+    from lovia.messages import AssistantTurn, Usage
+
+    @tool
+    def look() -> str:
+        """Look."""
+        return "seen"
+
+    empty = AssistantTurn(
+        content=None, usage=Usage(input_tokens=9), finish_reason="stop"
+    )
+    provider = ScriptedProvider([call("look", {}), empty, text("done")])
+    retry = RetryPolicy(backoff_base=0, restart_on_partial=restart_on_partial)
+    agent = Agent(name="a", model=provider, tools=[look], retry=retry)
+    handle = Runner.stream(agent, "go")
+    seen = [ev async for ev in handle]
+    result = await handle.result()
+
+    assert result.output == "done"
+    assert provider.entries[1] == provider.entries[2]  # the same request again
+    retries = [ev for ev in seen if isinstance(ev, events.ModelCallRetrying)]
+    assert [(ev.turn, ev.attempt) for ev in retries] == [(2, 1)]
+    assert "empty reply" in str(retries[0].error)
+    # Nothing had been shown, and nothing of it is kept.
+    assert not any(isinstance(ev, events.OutputDiscarded) for ev in seen)
+    assert result.turns == 2
 
 
 async def test_finish_reason_surfaces_on_the_result() -> None:

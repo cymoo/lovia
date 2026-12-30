@@ -6,6 +6,9 @@
 
 ## Unreleased
 
+修复：模型返回完全空的回复（多半是 provider 抖动）时，现在会先[重试](retries.md#重试策略)，
+而不是立刻让运行以空输出结束。
+
 修复：Linux 上没有系统证书时，`lovia[web]` 连不上任何公网 HTTPS 地址；现在这种情况会改用
 [`certifi` 的证书](providers.md#网络超时代理tls)。证书校验失败的报错也会说明该检查哪项设置。
 

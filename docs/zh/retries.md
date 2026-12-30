@@ -41,6 +41,9 @@ Provider 重试默认开启。`Agent.retry` 默认为 `RetryPolicy()`：最多�
 Provider 适配器通常把 HTTP 408、429、5xx、网络超时和流中断标为可重试；配置错误通常
 不可重试。`ContextOverflowError` 会进入[上下文压缩](context.md)，不走重试策略。
 
+1.5.3 起，完全空的回复（没有正文、推理和工具调用，输出 token 为 0，且正常结束）也按临时故障重试。
+如果最后一次尝试仍是空的，不会抛错：这个回复照样算数，运行[以空输出完成](running.md#使用建议)。
+
 每次退避前，事件流会发出 [`ModelCallRetrying`](streaming.md#模型输出)（`error`、`attempt`、
 `max_attempts`、`delay`），UI 可以据此提示“正在重试”，而不是看起来像卡住了。
 

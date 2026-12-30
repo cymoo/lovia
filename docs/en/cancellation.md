@@ -129,7 +129,7 @@ model the same way. Each input entry therefore carries an `origin`:
 | `"agent"` | another model: an Agent-as-tool prompt, a subagent's task, `send_to_subagent` |
 | `"subagent"` | a subagent, as its report |
 | `"scheduler"` | a schedule's fire (`lovia web`) |
-| `"runtime"` | the runner, such as an output-repair request |
+| `"runtime"` | the runner, such as an output-repair request or the notice that a reply was cut |
 | `None` | unknown: a record from before origins, or history a caller built without saying |
 
 New input that names no origin is the user's: a string or a plain

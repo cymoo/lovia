@@ -130,6 +130,11 @@ result = await Runner.run(
   已完成 checkpoint 重放结果时也如此。
 - **模型回复既没有内容也没有工具调用时，运行会完成**，输出为空字符串（会记录 warning 日志）。
   这几乎总是 provider 抖动或 `max_tokens` 截断；在相信空答案之前，先检查 `finish_reason`。
+- **回复在 `max_tokens` 处被截断、还没有任何正文或工具调用时，会被退回重来**（1.5.2 起；
+  仅限没有 `output_type` 时，有的话照旧进入输出修复）：Runner 用一条 `origin="runtime"` 的
+  user entry 把这一点告诉模型，运行再走一轮，连续最多退回两次。连续第三次这样的回复，或者
+  `max_turns`、预算已不允许再走一轮时，运行照上一条结束，`finish_reason="length"`。每次
+  都会花掉整整 `max_tokens` 的输出。已经写出部分正文再被截断的回复不会退回：那段正文就是答案。
 - **`run_sync` 拥有事件循环**：它拒绝在现有事件循环里运行。notebook 里如果已经有
   正在运行的事件循环，请用 `await Runner.run(...)`。
 

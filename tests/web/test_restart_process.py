@@ -91,17 +91,23 @@ def served(tmp_path: Path) -> Iterator[Served]:
     port = _free_port()
     log = tmp_path / "server.log"
     env = {k: v for k, v in os.environ.items() if not k.startswith("LOVIA_")}
-    with log.open("wb") as out:
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "lovia.web", str(ws)]
-            + ["--home", str(home), "--port", str(port)],
-            cwd=tmp_path,
-            env={**env, "BROWSER": "true", "PYTHONUNBUFFERED": "1"},
-            stdout=out,
-            stderr=subprocess.STDOUT,
-            # Its own group: Ctrl+Break can be sent to it alone.
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0,
-        )
+    # A script's `pytest &` ignores SIGINT, and a child inherits that: start
+    # the server as a terminal would, where Ctrl+C counts.
+    inherited = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with log.open("wb") as out:
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "lovia.web", str(ws)]
+                + ["--home", str(home), "--port", str(port)],
+                cwd=tmp_path,
+                env={**env, "BROWSER": "true", "PYTHONUNBUFFERED": "1"},
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                # Its own group: Ctrl+Break can be sent to it alone.
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0,
+            )
+    finally:
+        signal.signal(signal.SIGINT, inherited)
     site = Served(proc, port, log)
     try:
         site.until(lambda: site.rows() == {"probe": "running"}, "it did not start")
@@ -177,6 +183,7 @@ def test_restart_loads_what_waits_in_the_same_process(
 def test_a_stop_during_the_restart_wins(served: Served) -> None:
     served.ask("/api/extensions/restart", "POST")
     served.proc.send_signal(signal.SIGINT)
-    assert served.proc.wait(SLOW) == 130
+    # 130 from main(); the signal itself once the new process is importing.
+    assert served.proc.wait(SLOW) in (130, -signal.SIGINT)
     time.sleep(1.0)  # long enough for a restart to have come back
     assert not served.listening()

@@ -317,6 +317,35 @@ def test_message_translation_replay_thinking_off_drops_reasoning() -> None:
     assert [block["type"] for block in out[0]["content"]] == ["tool_use"]
 
 
+@pytest.mark.parametrize("metadata", [{}, {"signature": "sig"}])
+def test_a_reply_cut_while_thinking_leaves_a_valid_next_request(
+    metadata: dict[str, Any],
+) -> None:
+    # What the runner sends after such a reply: the cut thinking (signed or
+    # not), then its own prompt. The thinking cannot stand alone, and the
+    # prompt joins the tool result's user message.
+    cut = ReasoningEntry(
+        content="cut mid-thought", provider="anthropic", metadata=metadata
+    )
+    _, out = _to_anthropic_messages(
+        [
+            InputEntry(role="user", content="go"),
+            ToolCallEntry(call_id="c1", name="add", arguments="{}"),
+            ToolResultEntry(call_id="c1", output="3"),
+            cut,
+            InputEntry(role="user", content="cut, act now", origin="runtime"),
+            cut,
+            InputEntry(role="user", content="cut, act now", origin="runtime"),
+        ]
+    )
+
+    assert [m["role"] for m in out] == ["user", "assistant", "user"]
+    assert [b["type"] for b in out[1]["content"]] == ["tool_use"]
+    assert "cut mid-thought" not in json.dumps(out)
+    assert out[2]["content"][0]["type"] == "tool_result"
+    assert out[2]["content"][-1] == {"type": "text", "text": "cut, act now"}
+
+
 def test_message_translation_keeps_thinking_with_tool_use() -> None:
     _, out = _to_anthropic_messages(
         [

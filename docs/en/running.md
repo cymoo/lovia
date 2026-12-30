@@ -145,6 +145,14 @@ checkpoint. For the full conversation, read `ctx.entries` inside a hook, or
   an empty-string output (logged as a warning). It's almost always a
   provider hiccup or `max_tokens` truncation — check `finish_reason` before
   trusting an empty answer.
+- **A reply cut at `max_tokens` before any text or tool call is sent back**
+  (from 1.5.2; without an `output_type`, where it goes to output repair
+  instead): the runner tells the model so, in a user entry with
+  `origin="runtime"`, and the run takes another turn — up to twice in a
+  row. A third such reply in a row, or one with no turn left under
+  `max_turns` or the budget, completes the run as above, with
+  `finish_reason="length"`. Each costs a full `max_tokens` of output. A
+  reply cut *after* some text is not sent back: that text is the answer.
 - **`run_sync` owns the event loop** — it refuses to run inside one. In
   notebooks with a live loop, use `await Runner.run(...)`.
 

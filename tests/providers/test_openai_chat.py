@@ -341,6 +341,41 @@ def _reasoning_replayed(provider: OpenAIChatProvider) -> bool:
     return "reasoning_content" in assistant
 
 
+@pytest.mark.parametrize("base_url", ["https://api.deepseek.com", None])
+def test_a_reply_cut_while_reasoning_leaves_a_valid_next_request(
+    base_url: str | None,
+) -> None:
+    # What the runner sends after such a reply: the cut reasoning, then its
+    # own prompt. No assistant message may hold reasoning alone, whether or
+    # not the endpoint has reasoning replayed.
+    provider = OpenAIChatProvider(model="m", api_key="k", base_url=base_url)
+    cut = ReasoningEntry(content="cut mid-thought", provider=provider.name)
+    payload = provider._build_payload(
+        [
+            InputEntry(role="user", content="go"),
+            ToolCallEntry(call_id="c1", name="add", arguments="{}"),
+            ToolResultEntry(call_id="c1", output="3"),
+            cut,
+            InputEntry(role="user", content="cut, act now", origin="runtime"),
+            cut,
+            InputEntry(role="user", content="cut, act now", origin="runtime"),
+        ],
+        tools=None,
+        response_format=None,
+        settings=ModelSettings(),
+        stream=True,
+    )
+
+    assert [m["role"] for m in payload["messages"]] == [
+        "user",
+        "assistant",
+        "tool",
+        "user",
+    ]
+    assert "cut mid-thought" not in json.dumps(payload)
+    assert payload["messages"][-1]["content"] == "cut, act now\n\ncut, act now"
+
+
 def test_reasoning_replay_defaults_per_endpoint_host() -> None:
     # DeepSeek requires the echo; the official API rejects the field;
     # unknown compatible endpoints default to replaying.

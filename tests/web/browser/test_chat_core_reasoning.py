@@ -248,6 +248,106 @@ def test_reasoning_folds_away_once_the_answer_begins_and_comes_back_folded(
     expect(fold.locator(":scope > summary")).to_be_hidden()
 
 
+# Several blocks' worth (REASONING_BLOCK_CHARS in chat.js), blank lines and all.
+LONG_THOUGHT = "".join(f"{i}. Weigh option {i}.\n" + "\n" * (i % 3) for i in range(400))
+
+
+def test_a_long_thought_grows_by_appending_and_reads_as_one_text(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    more, answer = threading.Event(), threading.Event()
+    model.script(
+        [
+            ("reasoning", LONG_THOUGHT),
+            more,
+            ("reasoning", LONG_THOUGHT),
+            ("reasoning", "Blue it is."),
+            answer,
+            # Nothing between the thought's last piece and the answer's first.
+            ("reasoning", " Sure."),
+            ("content", "Blue."),
+        ]
+    )
+    open_app(page, site.url)
+    send(page, "Which color?")
+    reply = replies(page).first
+    reply.locator("details.lv-activity > summary").click()
+    content = reply.locator(".lv-reasoning-content")
+
+    def shows(text: str) -> None:
+        page.wait_for_function(
+            "(t) => document.querySelector('.lv-reasoning-content')?.textContent === t",
+            arg=text,
+        )
+
+    shows(LONG_THOUGHT)
+    # Something is selected in it when more comes.
+    content.evaluate(
+        """(el) => {
+            window.firstNode = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+            getSelection().setBaseAndExtent(window.firstNode, 3, window.firstNode, 18);
+        }"""
+    )
+    assert page.evaluate("() => getSelection().toString()") == "Weigh option 0."
+    more.set()
+    whole = LONG_THOUGHT * 2 + "Blue it is."
+    shows(whole)
+    assert page.evaluate("() => getSelection().toString()") == "Weigh option 0."
+    assert content.evaluate("(el) => el.contains(window.firstNode)")
+
+    answer.set()
+    expect(reply.locator(".lv-body")).to_have_text("Blue.")
+    shows(whole + " Sure.")
+    # Looks and copies as the same text in one piece (what a reload draws).
+    drawn = content.evaluate(
+        """(el) => {
+            const read = () => {
+                getSelection().selectAllChildren(el);
+                return [el.scrollHeight, getSelection().toString()];
+            };
+            const blocks = read();
+            el.textContent = el.textContent;
+            return { blocks, one: read() };
+        }"""
+    )
+    assert drawn["blocks"] == drawn["one"]
+    idle(page)
+
+
+def test_a_reload_while_the_model_thinks_draws_the_thought_in_a_few_writes(
+    page: Any,
+    site: Site,
+    model: Model,  # noqa: F811  (shadows the imported fixture)
+) -> None:
+    answer = threading.Event()
+    pieces = [f"piece {i}\n" for i in range(3000)]
+    model.script([*(("reasoning", p) for p in pieces), answer, ("content", "Blue.")])
+    drawn = """(t) =>
+        document.querySelector('.lv-reasoning-content')?.textContent === t"""
+    page.add_init_script(
+        """window.writes = 0;
+        new MutationObserver((records) => {
+            for (const r of records) {
+                const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+                if (el?.closest('.lv-reasoning-content')) window.writes += 1;
+            }
+        }).observe(document, { childList: true, characterData: true, subtree: true });"""
+    )
+    open_app(page, site.url)
+    send(page, "Which color?")
+    page.wait_for_function(drawn, arg="".join(pieces))
+    # The run's deltas are replayed one by one: not a write each.
+    open_app(page, site.url, wait_for_session(page))
+    page.wait_for_function(drawn, arg="".join(pieces))
+    assert page.evaluate("() => window.writes") < len(pieces) / 5
+
+    answer.set()
+    expect(replies(page).first.locator(".lv-body")).to_have_text("Blue.")
+    idle(page)
+
+
 def test_a_folded_line_flags_a_failed_step_and_a_read_file_is_coloured_once_opened(
     page: Any,
     site: Site,

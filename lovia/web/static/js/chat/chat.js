@@ -206,21 +206,13 @@ function cancelRender() {
 }
 
 // Whether anything on the page is selected, as `selectionchange` last said.
-// The guards below run on every streamed delta, and asking the selection
-// itself brings the page's style up to date first: with nothing selected —
-// nearly always — they must not ask.
+// The guard below runs on every flush, and asking the selection itself brings
+// the page's style up to date first: with nothing selected — nearly always —
+// it must not ask.
 let _selected = false;
 document.addEventListener('selectionchange', () => {
   _selected = !document.getSelection()?.isCollapsed;
 });
-
-// True while the user has an active (non-collapsed) selection inside `node`.
-function selectionInside(node) {
-  if (!_selected) return false;
-  const sel = document.getSelection();
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
-  return node.contains(sel.getRangeAt(0).commonAncestorContainer);
-}
 
 // True while an active selection touches any of `nodes`.
 function selectionIntersects(nodes) {
@@ -469,6 +461,9 @@ function closeBody() {
 
 /** The thinking block is over: the next reasoning opens a new fold. */
 function resetReasoning() {
+  cancelAnimationFrame(_reasoningFrame);
+  _reasoningFrame = 0;
+  _reasoningDrawn = 0;
   store.reasoningText = '';
   store.reasoningNode = null;
   store.reasoningStart = 0;
@@ -596,7 +591,36 @@ function ensureReasoning() {
   return store.reasoningNode;
 }
 
+// Thinking is drawn at most once a frame (a reattach replays every delta in one
+// burst) and only ever appended, in blocks: a new line of text lays out its own
+// block, not all the thinking before it. Blocks end at a line break, which they
+// keep, so they read and copy as one text. Appending leaves a selection alone.
+const REASONING_BLOCK_CHARS = 2000;
+let _reasoningFrame = 0;
+let _reasoningDrawn = 0; // how much of store.reasoningText is on the page
+
+function flushReasoning() {
+  cancelAnimationFrame(_reasoningFrame);
+  _reasoningFrame = 0;
+  const content = store.reasoningNode?.querySelector('.lv-reasoning-content');
+  if (!content) return;
+  let rest = store.reasoningText.slice(_reasoningDrawn);
+  _reasoningDrawn = store.reasoningText.length;
+  while (rest) {
+    let block = /** @type {Text | null | undefined} */ (content.lastElementChild?.firstChild);
+    if (!block || (block.length >= REASONING_BLOCK_CHARS && block.data.endsWith('\n'))) {
+      block = document.createTextNode('');
+      content.appendChild(document.createElement('div')).append(block);
+    }
+    const lineEnd = rest.indexOf('\n', Math.max(0, REASONING_BLOCK_CHARS - block.length));
+    const cut = lineEnd < 0 ? rest.length : lineEnd + 1;
+    block.appendData(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+}
+
 function finalizeReasoning() {
+  flushReasoning();
   if (!store.reasoningNode || !store.reasoningText) return;
   // Only on the first call — subsequent calls (e.g. from repeated text_delta
   // events) must not reset the user's toggle.
@@ -1995,19 +2019,14 @@ async function applyEvent({ event, data }, stream) {
       scheduleRender();
       break;
 
-    case 'reasoning_delta': {
+    case 'reasoning_delta':
       ensureReasoning();
       if (!store.reasoningStart) store.reasoningStart = Date.now();
       store.reasoningEnd = Date.now();
       store.reasoningText += data.delta;
-      const content = store.reasoningNode?.querySelector('.lv-reasoning-content');
-      // Same selection guard as flushRender — the next delta catches up.
-      if (content && !selectionInside(content)) {
-        content.textContent = store.reasoningText;
-      }
+      _reasoningFrame ||= requestAnimationFrame(flushReasoning);
       scrollDown();
       break;
-    }
 
     case 'output_discarded':
       // A transient mid-stream error discarded this turn's partial output; a
@@ -2033,8 +2052,6 @@ async function applyEvent({ event, data }, stream) {
       if (!store.reasoningNode && data.message?.reasoning && store.bubble) {
         ensureReasoning();
         store.reasoningText = data.message.reasoning;
-        if (store.reasoningNode)
-          store.reasoningNode.querySelector('.lv-reasoning-content').textContent = store.reasoningText;
         store.reasoningEnd = Date.now();
       }
       finalizeReasoning();

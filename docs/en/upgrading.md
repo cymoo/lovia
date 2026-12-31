@@ -7,6 +7,12 @@ Each table maps what you wrote before to what you write now. From 1.0 on,
 each comes with a deprecation shim kept for at least one minor release and
 30 days; before 1.0 they shipped in patch releases with no shim.
 
+## Unreleased
+
+No breaking changes. Fixed: `lovia web` stuttered while a long thought streamed
+into an opened thinking block, and froze for a moment when such a chat was
+reloaded or reopened mid-thought.
+
 ## v1.5.3
 
 No breaking changes. Fixed: a model reply with nothing in it, a provider hiccup, is
